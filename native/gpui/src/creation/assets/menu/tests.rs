@@ -61,7 +61,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
                 p.enabled = true;
                 p.settings = json!({"installed":true,"enabled":true});
                 p.page = CreationPage::Assets;
-                p.data = json!({"assetFolders":[{"id":"image","name":"图像/素材"},{"id":"video:a","name":"视频/海/素材"}],
+                p.data = json!({"folderFavorites":["group:image","video:"],"assetFolders":[{"id":"image","name":"图像/素材"},{"id":"video:a","name":"视频/海/素材"}],
                     "assetDirectories":{"image":"assets/图像/素材","video:a":"assets/视频/海/素材"},
                     "assetTree":[{"id":"group:image","name":"图像","parent":"","group":true,"destination":"image"},
                         {"id":"video:","name":"视频","parent":"","group":true},
@@ -165,7 +165,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         };
         let ctrl = gpui::Modifiers::control();
         let larger = ScrollDelta::Lines(point(0., 1.));
-        let grid = |cx: &App| panel.read(cx).asset_grid.measured.unwrap().0;
+        let grid = |cx: &App| panel.read(cx).asset_grid.library.measured.unwrap().0;
         let before = grid(cx);
         let position = point(before.bounds(7).center().x, px(440.));
         panel.read(cx).scroll.set_offset(point(px(0.), position.y - before.bounds(7).center().y));
@@ -383,13 +383,13 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         click(MouseButton::Left, video, cx);
         draw(cx);
         assert_eq!(panel.read(cx).form["assetGroup"], "video:");
-        let project_folder = cx.global::<Faces>().folders.borrow()[0].center();
-        assert_eq!(project_folder, first_folder, "切换分类后保持路径条与首张目录卡位置");
+        let project_folder = cx.global::<Faces>().folders.borrow()[2].center();
+        assert_eq!(cx.global::<Faces>().folders.borrow()[0].center(), first_folder);
         click(MouseButton::Left, project_folder, cx);
         draw(cx);
         assert_eq!(panel.read(cx).form["assetGroup"], "group:video:a");
-        let shared = cx.global::<Faces>().folders.borrow()[0].center();
-        assert_eq!(shared, first_folder);
+        let shared = cx.global::<Faces>().folders.borrow()[2].center();
+        assert_eq!(shared, project_folder);
         click(MouseButton::Left, shared, cx);
         draw(cx);
         assert_eq!(panel.read(cx).asset_folder().as_deref(), Some("video:a"));
@@ -399,7 +399,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         key("ctrl-v", cx);
         assert!(requests.borrow().is_empty());
         assert_eq!(panel.read(cx).page_assets().map(|(i, _)| i).collect::<Vec<_>>(), [0, 2]);
-        assert_eq!(panel.read(cx).asset_grid.measured.unwrap().1, 2);
+        assert_eq!(panel.read(cx).asset_grid.library.measured.unwrap().1, 2);
         let mut after = panel.read(cx).data["project"].clone();
         let original = studio::id(&after["assets"][2]).to_owned();
         panel.update(cx, |p, _| p.form["assetIds"] = json!({"sky":true, (original.clone()):true}));
@@ -460,18 +460,45 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert!(requests.borrow().is_empty());
         type_text("  远景  ", cx);
         key("enter", cx);
-        finish("assets.createFolder", json!({"projectId":"p","revision":5,"name":"远景"}), json!({
+        finish("assets.createFolder", json!({"projectId":"p","revision":5,"parent":"folder:","name":"远景"}), json!({
+            "createdFolder":"folder:远景",
             "project":{"id":"p","name":"海","revision":6,"assets":[],"libraryFolders":["远景"]},
             "assetFolders":[{"id":"folder:远景","name":"远景"}]
         }), cx);
         assert!(panel.read(cx).asset_menu.is_none());
-        assert_eq!(panel.read(cx).form["assetFolder"], "folder:远景");
+        assert_eq!(panel.read(cx).form["pickedFolder"], "folder:远景");
+        panel.update(cx, |p, _| p.visit_asset_folder("folder:远景"));
+        draw(cx);
+        blank_menu(blank, cx);
+        key("escape", cx);
+        draw(cx);
+        key("ctrl-shift-n", cx);
+        draw(cx);
+        type_text("山顶", cx);
+        draw(cx);
+        let create = cx.global::<Faces>().buttons.borrow().last().unwrap().center();
+        click(MouseButton::Left, create, cx);
+        let args = json!({"projectId":"p","revision":6,"name":"山顶","parent":"folder:远景"});
+        assert!(panel.read(cx).asset_menu.is_none());
+        finish("assets.createFolder", args, json!({"error":"已有同名文件夹"}), cx);
+        draw(cx);
+        assert_eq!(panel.read(cx).error.as_deref(), Some("已有同名文件夹"));
+        assert!(panel.read(cx).asset_menu.is_none() && !panel.read(cx).fields.contains_key(QUICK));
         panel.update(cx, |p, _| {
             p.data["assetTree"] = json!([{"id":"folder:远景","name":"远景","parent":"","group":false}]);
             p.visit_asset_folder("");
         });
         draw(cx);
         let at = cx.global::<Faces>().folders.borrow()[0].center();
+        assert_eq!(at, grid(cx).bounds(0).center());
+        click(MouseButton::Right, at, cx);
+        draw(cx);
+        choose(cx.global::<Faces>().menu.get().unwrap(), -4, cx);
+        finish("folders.edit", json!({"projectId":"p","revision":6,"id":"folder:远景","action":"favorite","enabled":true}),
+            json!({"folderFavorites":["folder:远景"]}), cx);
+        draw(cx);
+        assert_eq!(cx.global::<Faces>().folders.borrow().len(), 2);
+        let at = grid(cx).bounds(0).center();
         click(MouseButton::Right, at, cx);
         draw(cx);
         key("ctrl-c", cx);

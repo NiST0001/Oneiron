@@ -422,7 +422,8 @@ impl CreationPanel {
                 bar = bar.child(self.path_button(Choose::Import, window, cx))
                     .child(self.action("library-media", if media { crate::i18n::tr("预览与代理 ▾") } else { crate::i18n::tr("预览与代理 ›") }, window, cx,
                         move |this, _| this.form["libraryMedia"] = json!(!media))
-                        .aria_expanded(media).selected(self.form["useProxies"] == true));
+                        .aria_expanded(media).selected(self.form["useProxies"] == true))
+                    .child(self.new_folder_button(window, cx));
                 if !self.form["assetGroup"].is_string() { bar = self.import_target(bar, cx); }
             }
             body = body.child(bar).children(motion::drawer("project-tools", open.then_some((0, tools)), p, window, cx));
@@ -440,6 +441,9 @@ impl CreationPanel {
         };
         let content = if studio { motion::page("creation-jobs", inbox as usize, content, p, window, cx) } else { content };
         if has_project && !inbox && !self.form["assetGroup"].is_string() && matches!(self.page, Assets | Images | Nodes | Video) {
+            if matches!(self.page, Images | Video) {
+                body = body.children(self.module_menu_popup(window, cx));
+            }
             let folder = self.asset_folder().unwrap_or_else(|| "folder:".into());
             if studio::find(&self.data["assetFolders"], &folder).is_some() {
                 return self.asset_destination(body.child(content), folder, cx);

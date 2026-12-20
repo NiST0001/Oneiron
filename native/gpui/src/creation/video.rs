@@ -86,6 +86,11 @@ impl VideoState {
         self.playback.request_still(self.cursor);
     }
 
+    pub(super) fn reset_library(&mut self) {
+        self.asset.clear();
+        self.desk.library.set_offset(Default::default());
+    }
+
     pub(super) fn asset_folder(&self) -> String { format!("video:{}", self.sequence) }
 
     fn switch(&mut self, sequence: &str) -> String {
@@ -219,21 +224,37 @@ impl CreationPanel {
         let owner = cx.weak_entity();
         let items: Vec<_> = self.page_assets().map(|(i, _)| i).collect();
         let count = items.len();
+        let list = self.form["videoAssetList"] == true;
+        let (surface, zoom) = if list { (assets::Surface::List, &self.asset_grid.list) }
+            else { (assets::Surface::Video, &self.asset_grid.video) };
+        let side = zoom.size(surface);
+        let scroll = self.video.desk.library.clone();
+        let build = move |visible: std::ops::Range<usize>, grid: crate::controls::RowGrid, window: &mut Window, cx: &mut App| {
+            owner.update(cx, |view, cx| {
+                surface.measure(view, grid, count, &scroll);
+                let assets = rows(&view.data["project"]["assets"]);
+                visible.map(|i| view.video_asset_card(&assets[items[i]], list, grid.bounds(i).size, window, cx)).collect()
+            }).unwrap_or_default()
+        };
+        let band = if list { crate::controls::RowBand::new(count, side, surface.gap(), build) }
+            else { crate::controls::RowBand::squares(count, side, surface.gap(), build) };
         let library = pane_scroll("video-library", window, cx, Some(&self.video.desk.library))
-            .child(crate::controls::RowBand::new(count, 62., 4., move |visible, _, window, cx| {
-                owner.update(cx, |view, cx| {
-                    let assets = rows(&view.data["project"]["assets"]);
-                    items[visible].iter().map(|&i| view.video_asset_card(&assets[i], window, cx)).collect()
-                }).unwrap_or_default()
-            }));
-        pane(p, cx).child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("素材")))
-            .child(studio::caption(&crate::tr_format!("{count} 项", "{count} items"), p)))
+            .child(surface.content(band, &self.video.desk.library, cx));
+        let switch = self.action("video-library-layout", if list { crate::i18n::tr("网格") } else { crate::i18n::tr("列表") },
+            window, cx, move |this, _| {
+                this.form["videoAssetList"] = json!(!list);
+                this.video.desk.library.set_offset(Default::default());
+            });
+        self.module_asset_menu(pane(p, cx), None, cx).child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("素材")))
+            .child(studio::caption(&crate::tr_format!("{count} 项", "{count} items"), p)).child(switch))
             .child(actions.flex_none())
+            .children(self.module_folders(window, cx))
             .when(count == 0, |panel| panel.child(studio::caption(crate::i18n::tr("可直接导入，或从素材库链接到本视频。"), p)))
             .child(library)
     }
 
-    fn video_asset_card(&self, asset: &Value, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn video_asset_card(&self, asset: &Value, list: bool, size: gpui::Size<gpui::Pixels>,
+        window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let key = id(asset).to_owned();
         let selected = key == self.video.asset;
@@ -244,14 +265,28 @@ impl CreationPanel {
         let mut detail = track_name(kind(asset)).to_owned();
         if let Some(s) = asset["duration"].as_f64() { detail.push_str(&format!(" · {s:.2} s")); }
         if frame(&asset["audioStreams"]) > 0 { detail.push_str(crate::i18n::tr(" · 有声")); }
+        let hint = gpui::SharedString::from(format!("{name} · {detail}"));
+        let show_detail = list || size.width >= px(150.);
+        let height = (size.height.as_f32() - if list { 16. } else if show_detail { 62. } else { 40. }).max(1.);
+        let width = if list { (height * 1.4).min(size.width.as_f32() * 0.45) } else { (size.width.as_f32() - 16.).max(1.) };
+        let mut media = div().flex_none().w(px(width)).h(px(height)).flex().items_center().justify_center().overflow_hidden();
+        if !preview.is_empty() {
+            media = media.child(self.thumb(preview, width, height));
+        } else if !rows(&asset["waveform"]).is_empty() {
+            media = media.child(assets::waveform(rows(&asset["waveform"]), p.colors().text, height.min(64.)));
+        } else {
+            media = media.child(track_name(kind(asset)).to_owned());
+        }
         let card = style::selection_card(Button::new(button_id.clone()).disabled(!enabled)
-            .when(enabled, |b| b.cursor_pointer()).accessibility_label(name.clone())
+            .when(enabled, |b| b.cursor_pointer()).accessibility_label(hint.clone())
+            .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
             .focus_visible(|s| s.underline()), selected, p)
-            .flex_row().h(px(62.)).flex_none().gap_2().items_center().p_2()
-            .when(!preview.is_empty(), |b| b.child(self.thumb(preview, 60., 43.)))
-            .child(div().flex_1().min_w_0().flex().flex_col().text_left()
-                .child(div().truncate().text_size(type_px(16.)).text_color(rgb(p.colors().text)).child(name))
-                .child(div().truncate().text_size(type_px(14.)).text_color(rgb(p.colors().muted)).child(detail)));
+            .overflow_hidden().p(px(8.)).items_center().when(list, |b| b.flex_row().gap_2())
+            .child(media)
+            .child(div().min_w_0().flex().flex_col().text_left().when(list, |d| d.flex_1()).when(!list, |d| d.w_full())
+                .child(div().truncate().text_size(type_px(15.)).line_height(px(20.)).text_color(rgb(p.colors().text)).child(name))
+                .when(show_detail, |d| d.child(div().truncate().text_size(type_px(14.)).line_height(px(20.)).text_color(rgb(p.colors().muted)).child(detail))));
+        let card = self.module_asset_menu(card, Some(asset), cx);
         let card = self.asset_source(card, asset, cx);
         let card = self.video_asset_source(card, asset, cx);
         self.asset_feedback(card, button_id, selected, window, cx)

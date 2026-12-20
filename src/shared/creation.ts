@@ -117,6 +117,7 @@ export interface CreationProject {
   assets: Asset[]; types: EntityType[]; entities: CreationEntity[]; sequences: Sequence[]; jobs: GenerationJob[]
   retainedOutputs?: { id: string; canvasId: string; name: string }[]
   libraryFolders?: string[]
+  folderFavorites?: string[]
   folderLocations?: { id: string; parent: string; name: string }[]
   folderLinks?: { id: string; parent: string }[]
   libraryTags?: string[]

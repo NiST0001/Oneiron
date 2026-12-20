@@ -25,7 +25,7 @@ pub(in crate::creation) struct Menu {
 }
 
 #[derive(Clone, Copy)]
-enum Command { Tags, Edit(Edit), Import, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { Favorite, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -34,9 +34,36 @@ impl CreationPanel {
         self.fields.remove(COLOR);
     }
 
+    pub(in crate::creation) fn new_folder_button(&self, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let enabled = self.ready() && !self.form["assetGroup"].is_string();
+        style::action("asset-new-folder", crate::i18n::tr("新建文件夹"), enabled, self.wire.scope().epoch, self.palette, window, cx)
+            .on_click(cx.listener(|this, event, window, cx| {
+                if primary_activation(event) { this.new_library_folder(window, cx); }
+            }))
+    }
+
+    fn new_library_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready() || self.form["assetGroup"].is_string() || self.settings_composing(window, cx) { return; }
+        let focus = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
+        self.open_asset_menu(None, &focus, window.mouse_position(), false, window, cx);
+        self.asset_command(Command::Edit(Edit::NewFolder), window, cx);
+    }
+
+    pub(in crate::creation) fn module_asset_menu<E: InteractiveElement>(&self, element: E, asset: Option<&Value>, cx: &Context<Self>) -> E {
+        let target = asset.map(|a| studio::id(a).to_owned());
+        element.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            let trigger = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
+            this.open_asset_menu(target.as_deref(), &trigger, event.position, false, window, cx);
+        }))
+    }
+
+    pub(in crate::creation) fn module_menu_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.asset_popup(1, window, cx).or_else(|| self.folder_picker(window, cx))
+    }
+
     pub(super) fn asset_grid_area(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let focus = window.use_keyed_state("asset-grid-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        div().w_full().min_h(px(64.)).flex().flex_col().flex_grow(1.).flex_shrink_0().track_focus(&focus)
+        div().w_full().min_h(px(64.)).pb(px(52.)).flex().flex_col().flex_grow(1.).flex_shrink_0().track_focus(&focus)
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 this.open_asset_menu(None, &focus, event.position, false, window, cx);
             }))
@@ -67,9 +94,9 @@ impl CreationPanel {
     }
 
     fn selected_links(&self) -> Vec<String> {
-        let Some(folder) = self.form["assetFolder"].as_str() else { return Vec::new() };
+        let Some(folder) = self.asset_folder() else { return Vec::new() };
         rows(&self.data["project"]["assets"]).iter()
-            .filter(|a| self.form["assetIds"][studio::id(a)] == true && rows(&a["links"]).iter().any(|v| v == folder))
+            .filter(|a| self.form["assetIds"][studio::id(a)] == true && rows(&a["links"]).iter().any(|v| v == &folder))
             .map(|a| studio::id(a).to_owned()).collect()
     }
 
@@ -78,13 +105,17 @@ impl CreationPanel {
         let project = &self.data["project"];
         if let Some((id, shortcut)) = &menu.folder {
             match command {
+                Command::Favorite => {
+                    let enabled = !rows(&self.data["folderFavorites"]).iter().any(|f| f == id);
+                    self.send("folders.edit", json!({"id":id, "action":"favorite", "enabled":enabled}), cx);
+                }
                 Command::Edit(Edit::Name) => return self.quick_edit(menu, Edit::Name, window, cx),
                 Command::MoveFolder | Command::Links => {
                     let action = if matches!(command, Command::MoveFolder) { "move" } else { "link" };
                     return self.open_destination(json!({"id":id,"action":action}), true, window, cx);
                 }
                 Command::Unlink if *shortcut => {
-                    let parent = self.form["assetFolder"].as_str().unwrap_or("folder:");
+                    let parent = self.asset_folder().unwrap_or_else(|| "folder:".into());
                     self.send("folders.edit", json!({"action":"unlink","id":id,"parent":parent}), cx);
                 }
                 Command::Delete => {
@@ -105,6 +136,13 @@ impl CreationPanel {
                 menu.tags.manage = None;
                 self.asset_menu = Some(menu);
                 return;
+            }
+            (Command::FromLibrary, _) => {
+                return self.open_destination(json!({"action":"collect","folderId":self.asset_folder()}), true, window, cx);
+            }
+            (Command::Edit(Edit::NewFolder), _) => {
+                menu.target = None;
+                return self.quick_edit(menu, Edit::NewFolder, window, cx);
             }
             (Command::Import, None) => {
                 window.focus(&menu.trigger, cx);
@@ -127,7 +165,7 @@ impl CreationPanel {
             (Command::Unlink, Some(_)) => {
                 let ids = self.selected_links();
                 if !ids.is_empty() {
-                    self.send("assets.update", json!({"ids":ids,"unlink":self.form["assetFolder"]}), cx);
+                    self.send("assets.update", json!({"ids":ids,"unlink":self.asset_folder()}), cx);
                 }
             }
             (Command::Delete, Some(_)) => {
@@ -190,13 +228,22 @@ impl CreationPanel {
                 return body.child(list.child(item("cancel", crate::i18n::tr("取消"), Command::Cancel))
                     .child(item("remove-folder", crate::i18n::tr("确认永久删除"), Command::ConfirmDelete)));
             }
+            let favorite = rows(&self.data["folderFavorites"]).iter().any(|f| f == id);
+            let title = if favorite { crate::i18n::tr("取消收藏") } else { crate::i18n::tr("收藏文件夹") };
+            let favorite = item("favorite", title, Command::Favorite);
+            if !id.starts_with("folder:") { return body.child(list.child(favorite)); }
             return body.child(list.child(item("rename-folder", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
+                .child(favorite)
                 .child(item("move-folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
                 .child(item("link-folder", crate::i18n::tr("链接到目录…"), Command::Links))
                 .child(item("delete-folder", crate::i18n::tr("删除文件夹…"), Command::Delete)));
         }
+        let module = matches!(self.page, CreationPage::Images | CreationPage::Video);
+        let list = list.when(module && menu.deleting.is_none(), |list| list
+            .child(item("collect", crate::i18n::tr("从素材库链接…"), Command::FromLibrary))
+            .child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
         let Some(asset) = asset else {
-            return body.child(list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder)))
+            return body.child(list.when(!module, |list| list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))))
                 .child(item("import", crate::i18n::tr("导入素材…"), Command::Import)));
         };
         if let Some(args) = &menu.deleting {
@@ -210,7 +257,7 @@ impl CreationPanel {
         }
         let mut list = list.child(studio::caption(file_name(asset), p).truncate().px_3().py_1().flex_none())
             .child(item("name", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
-            .child(item("references", crate::i18n::tr("查看引用"), Command::References))
+            .when(self.page == CreationPage::Assets, |list| list.child(item("references", crate::i18n::tr("查看引用"), Command::References)))
             .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
             .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
             .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen));
@@ -222,7 +269,7 @@ impl CreationPanel {
             .child(item("folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
             .child(item("tags", crate::i18n::tr("标签"), Command::Tags))
             .child(item("previews", crate::i18n::tr("补齐预览"), Command::Previews))
-            .child(item("transfer", crate::i18n::tr("发送到其他工程…"), Command::Transfer))
+            .when(self.page == CreationPage::Assets, |list| list.child(item("transfer", crate::i18n::tr("发送到其他工程…"), Command::Transfer)))
             .when(linked > 0, |list| {
                 let title = if count > 1 { crate::tr_format!("删除链接（{linked} 项）", "Delete links ({linked})") } else { crate::i18n::tr("删除链接").into() };
                 list.child(item("unlink", &title, Command::Unlink))
@@ -279,6 +326,7 @@ impl CreationPanel {
             s.set_selected_range(0..end, cx);
             s.focus(window, cx);
         });
+        if edit == Edit::NewFolder { self.error = None; }
         menu.editing = Some(edit);
         self.asset_menu = Some(menu);
     }
@@ -291,6 +339,13 @@ impl CreationPanel {
         if value.trim().is_empty() { return; }
         if self.fields.contains_key(COLOR) && self.draft_tag_color(cx).is_none() { return; }
         window.focus(&menu.trigger, cx);
+        if edit == Edit::NewFolder {
+            self.close_asset_menu();
+            self.send("assets.createFolder", json!({
+                "parent":self.asset_folder().as_deref().unwrap_or("folder:"), "name":value.trim()
+            }), cx);
+            return;
+        }
         if let Some((id, _)) = &menu.folder {
             return self.send("folders.edit", json!({"action":"rename","id":id,"name":value.trim()}), cx);
         }
@@ -307,14 +362,22 @@ impl CreationPanel {
             return self.change_tag("rename", &tag, Some(value.trim()), cx);
         }
         let ids: Vec<_> = menu.target.iter().cloned().collect();
-        let (op, mut args) = edit.request(&ids, &value);
-        if edit == Edit::NewFolder && self.form["assetFolder"].is_string() {
-            args["parent"] = self.form["assetFolder"].clone();
-        }
+        let (op, args) = edit.request(&ids, &value);
         self.send(op, args, cx);
     }
 
     pub(in crate::creation) fn asset_edit_saved(&mut self, created: Option<&str>, cx: &App) {
+        if let Some(folder) = created {
+            if matches!(self.page, CreationPage::Images | CreationPage::Video) {
+                self.visit_asset_folder(folder);
+                return;
+            }
+            let parent = self.form["assetFolder"].as_str().unwrap_or("folder:").to_owned();
+            self.visit_asset_folder(&parent);
+            self.form["pickedFolder"] = json!(folder);
+            self.form["createdFolder"] = json!(folder);
+            return;
+        }
         if let Some(menu) = &self.asset_menu
             && let Some(tag) = menu.tags.manage.as_deref()
             && self.form["assetTag"] == tag && (menu.editing == Some(Edit::RenameTag) || menu.tags.deleting) {
@@ -322,13 +385,7 @@ impl CreationPanel {
         }
         if self.asset_menu.as_ref().is_some_and(|m| m.tags.deleting) { self.close_asset_menu(); }
         if let Some(edit) = self.asset_menu.as_ref().and_then(|m| m.editing) {
-            if edit == Edit::NewFolder {
-                let folder = created.map(str::to_owned).unwrap_or_else(|| format!("folder:{}", self.value(QUICK, cx).trim()));
-                self.visit_asset_folder(&folder);
-            } else {
-                // Only refresh the matching row if the full editor is also open.
-                self.fields.remove(edit.labels().0);
-            }
+            self.fields.remove(edit.labels().0);
             self.close_asset_menu();
         }
     }
@@ -389,7 +446,7 @@ impl CreationPanel {
                 window.focus(&menu.trigger, cx);
                 self.close_asset_menu();
             }
-            "f2" if (menu.target.is_some() || matches!(menu.folder, Some((_, false)))) && menu.deleting.is_none() && menu.editing.is_none() && self.ready() => self.asset_command(Command::Edit(Edit::Name), window, cx),
+            "f2" if (menu.target.is_some() || matches!(&menu.folder, Some((id, false)) if id.starts_with("folder:"))) && menu.deleting.is_none() && menu.editing.is_none() && self.ready() => self.asset_command(Command::Edit(Edit::Name), window, cx),
             "enter" if menu.editing.is_some() && [QUICK, COLOR].iter().any(|key|
                 self.fields.get(*key).is_some_and(|field| field.read(cx).focus_handle(cx).is_focused(window))) => {
                 self.submit_quick_edit(window, cx);

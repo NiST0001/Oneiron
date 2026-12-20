@@ -191,6 +191,24 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                         position, pressed_button: Some(MouseButton::Left), ..Default::default()
                     }), cx);
                 };
+                let asset_menu = |position, window: &mut Window, cx: &mut App| {
+                    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Right, position, click_count: 1, ..Default::default()
+                    }), cx);
+                    draw(window, cx);
+                    assert_eq!(panel.read(cx).form["assetIds"]["image"], true);
+                    assert!(panel.read(cx).asset_menu.is_some());
+                    press("escape", window, cx);
+                    draw(window, cx);
+                    assert!(panel.read(cx).asset_menu.is_none());
+                };
+                let zoom_in = |position, window: &mut Window, cx: &mut App| {
+                    window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                        position, delta: ScrollDelta::Lines(point(0., 1.)),
+                        modifiers: gpui::Modifiers::control(), ..Default::default()
+                    }), cx);
+                    draw(window, cx);
+                };
                 let empty = draw(window, cx);
                 let [editor, canvas, empty_gallery] = empty[..] else { panic!("{empty:?}") };
                 let prompt = panel.read(cx).bodies["image.prompt"].clone();
@@ -212,6 +230,13 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     assert!(stage.left() > editor.right() && stage.size.width > editor.size.width, "{plates:?}");
                 } else { assert!(stage.top() > editor.bottom(), "{plates:?}"); }
 
+                if width == 1260. && height == 1100. {
+                    let tile = |cx: &App| panel.read(cx).asset_grid.gallery.measured.unwrap().0.bounds(0);
+                    let before = tile(cx);
+                    asset_menu(before.center(), window, cx);
+                    zoom_in(before.center(), window, cx);
+                    assert!(tile(cx).size.width > before.size.width);
+                }
                 let across = point(stage.center().x, (stage.bottom() + gallery.top()) * 0.5);
                 let taller_gallery = across - point(px(0.), px(24.));
                 down(across, 1, window, cx);
@@ -296,6 +321,20 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     assert!(d.bottom() > px(height - 30.) && d.bottom() <= px(height), "{plates:?}");
                 } else { assert!(b.top() > a.bottom() && c.top() > b.bottom() && d.top() > c.bottom(), "{plates:?}"); }
                 if width == 1260. && height == 1100. {
+                    let tile = |cx: &App| panel.read(cx).asset_grid.video.measured.unwrap().0.bounds(0);
+                    let before = tile(cx);
+                    assert_eq!(before.size.width, before.size.height);
+                    asset_menu(before.center(), window, cx);
+                    zoom_in(before.center(), window, cx);
+                    assert!(tile(cx).size.width > before.size.width);
+                    panel.update(cx, |p, _| p.form["videoAssetList"] = json!(true));
+                    draw(window, cx);
+                    let row = |cx: &App| panel.read(cx).asset_grid.list.measured.unwrap().0.bounds(0);
+                    let first = row(cx);
+                    zoom_in(first.center(), window, cx);
+                    assert!(row(cx).size.height > first.size.height);
+                    panel.update(cx, |p, _| p.form["videoAssetList"] = Value::Null);
+                    assert_eq!(draw(window, cx), plates);
                     cx.set_global(motion::TestForeground);
                     // The first frame retains the monitor, mounts only the new tool
                     // and clips its full-width content through the opening shelf.

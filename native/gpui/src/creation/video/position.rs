@@ -35,6 +35,8 @@ impl VideoState {
 
     fn visit(&mut self, project: &str, sequence: &str, form: &mut Value, scroll: &mut ScrollHandle) -> bool {
         if self.project == project && self.sequence == sequence { return false; }
+        form["assetFolder"] = Value::Null;
+        form["moduleFolders"] = Value::Null;
         let previous = self.switch(sequence);
         let parked = self.positions.get_mut(project).and_then(|p| p.sequences.remove(sequence));
         let first_visit = parked.is_none();

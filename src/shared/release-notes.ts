@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.17',
+    changes: [
+      '素材库支持按工程收藏目录。图片画廊和视频素材栏可右键新建文件夹、从素材库链接素材。',
+      '视频素材栏可切换网格和列表。图片画廊、参考图和视频素材栏支持 Ctrl 加滚轮调整显示大小。'
+    ]
+  },
+  {
     version: '0.2.16',
     changes: [
       '创作工作台的图像、视频和节点页统一按所选 CLI 和模型显示可用参数。',

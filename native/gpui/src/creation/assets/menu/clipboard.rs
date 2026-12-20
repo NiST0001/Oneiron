@@ -23,8 +23,11 @@ impl CreationPanel {
         let key = event.keystroke.key.as_str();
         let command = mods.control ^ mods.platform;
         let project = &self.data["project"];
-        let folder = self.asset_menu.as_ref().and_then(|m| m.folder.as_ref().filter(|(_, link)| !link).map(|(id, _)| id.as_str()))
-            .or_else(|| self.form["pickedFolder"].as_str());
+        let folder = match self.asset_menu.as_ref().and_then(|m| m.folder.as_ref()) {
+            Some((id, false)) if id.starts_with("folder:") => Some(id.as_str()),
+            Some(_) => return,
+            None => self.form["pickedFolder"].as_str(),
+        };
         match key {
             "c" | "x" if command && !mods.shift => {
                 let ids = self.selected_assets();
@@ -54,9 +57,7 @@ impl CreationPanel {
                 self.select_matching(&query);
             }
             "n" if command && mods.shift && !self.form["assetGroup"].is_string() => {
-                let focus = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
-                self.open_asset_menu(None, &focus, window.mouse_position(), false, window, cx);
-                self.asset_command(Command::Edit(Edit::NewFolder), window, cx);
+                self.new_library_folder(window, cx);
             }
             "z" if command => self.send(if mods.shift { "redo" } else { "undo" }, json!({}), cx),
             "y" if command && !mods.shift => self.send("redo", json!({}), cx),

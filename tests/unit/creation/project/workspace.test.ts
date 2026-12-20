@@ -284,6 +284,10 @@ it('自建目录移动和改名沿真实父级，快捷入口只跳转，递归�
   expect(view.assetTree.some(t => t.id === 'folder:' || t.id === 'folders')).toBe(false)
   await step('assets.createFolder', { parent, name: '海' })
   const id = view.createdFolder
+  await step('folders.edit', { action: 'favorite', id, enabled: true })
+  expect(view.project.folderFavorites).toEqual(['group:image', 'video:', 'canvas:', id])
+  await step('folders.edit', { action: 'favorite', id: 'group:image', enabled: false })
+  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:', id])
   const source = join(root, '海.png')
   await writeFile(source, makeStaticPng())
   await step('assets.import', { paths: [source], folderId: id })
@@ -303,6 +307,7 @@ it('自建目录移动和改名沿真实父级，快捷入口只跳转，递归�
   await step('assets.update', { ids: [inside.id], link: 'image' })
   await step('folders.edit', { id, action: 'link', parent: 'folder:' })
   await step('folders.delete', { id: parent })
+  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:'])
   expect(view.project.assets).toEqual([outside])
   expect(view.assetTree.some(t => t.id === id || t.id === parent)).toBe(false)
   await expect(readdir(join(dirname(view.entry.file), 'assets/图像/素材/自然'))).rejects.toMatchObject({ code: 'ENOENT' })

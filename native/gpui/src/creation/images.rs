@@ -229,7 +229,7 @@ impl CreationPanel {
             let items = rows(&project["assets"]).iter().enumerate().filter_map(|(i, a)|
                 (a["kind"] == "image" && (ids.contains(&a["id"])
                     || image["pickImages"] == true && (assets::in_folder(a, assets::IMAGE_FOLDER) || assets::in_folder(a, "output:image")))).then_some(i)).collect();
-            body = body.child(div().id("image-references").w_full().max_h(px(258.)).smooth_y(window, cx, None)
+            body = body.child(div().id("image-references").w_full().max_h(px(258.)).smooth_y(window, cx, Some(&self.asset_grid.references.scroll))
                 .flex().flex_col().child(self.image_grid(items, None, cx)));
             for id in ids.iter().filter(|id| !rows(&project["assets"]).iter().any(|a| a["id"] == **id && a["kind"] == "image")) {
                 let id = id.clone();
@@ -313,9 +313,12 @@ impl CreationPanel {
 
     fn image_grid(&self, items: Vec<usize>, current: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let owner = cx.weak_entity();
-        let size = if current.is_some() { 124. } else { 108. };
-        RowBand::squares(items.len(), size, 8., move |visible, grid, window, cx| {
+        let (surface, zoom) = if current.is_some() { (assets::Surface::Gallery, &self.asset_grid.gallery) }
+            else { (assets::Surface::References, &self.asset_grid.references) };
+        let scroll = zoom.scroll.clone();
+        let band = RowBand::squares(items.len(), zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
+                surface.measure(view, grid, items.len(), &scroll);
                 let prompt = current.is_none().then(|| view.value("image.prompt", cx)).unwrap_or_default();
                 visible.map(|i| {
                     let asset = &view.data["project"]["assets"][items[i]];
@@ -330,7 +333,8 @@ impl CreationPanel {
                     view.image_tile(asset, current.as_deref(), &title, selected, grid.bounds(i).size.width.as_f32(), window, cx)
                 }).collect()
             }).unwrap_or_default()
-        })
+        });
+        surface.content(band, &zoom.scroll, cx)
     }
 
     fn image_tile(&self, asset: &Value, current: Option<&str>, title: &str, selected: bool, side: f32,
@@ -358,6 +362,7 @@ impl CreationPanel {
             .child(thumb)
             .child(div().w_full().text_left().truncate().text_size(type_px(15.)).line_height(px(20.))
                 .text_color(rgb(p.colors().text)).child(title.to_owned()));
+        let button = if history { self.module_asset_menu(button, Some(asset), cx) } else { button };
         let button = self.asset_source(button, asset, cx);
         self.asset_feedback(button, id, selected, window, cx)
             .on_click(cx.listener(move |this, event, window, cx| {

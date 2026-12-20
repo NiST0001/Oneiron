@@ -110,7 +110,7 @@ function folderName(layout: ReturnType<typeof assetLayout>, parent: string, valu
   if (!name || name === '.' || name === '..' || /[\\/<>:"|?*\x00-\x1f]/.test(name)) throw new Error('请填写有效的文件夹名称')
   const target = layout.directories.get(parent) + '/' + diskName(name)
   if (!layout.folders.has(parent)) throw new Error('请重新选择目标目录')
-  if ([...layout.directories].some(([id, path]) => id !== except && diskKey(path) === diskKey(target))) throw new Error('已有同名素材文件夹')
+  if ([...layout.directories].some(([id, path]) => id !== except && diskKey(path) === diskKey(target))) throw new Error('已有同名文件夹')
   return name
 }
 
@@ -137,8 +137,19 @@ export function folderBranch(project: CreationProject, id: string) {
   return { layout, item, branch }
 }
 
+export const defaultFavorites = ['group:image', 'video:', 'canvas:']
+
 export function editFolder(project: CreationProject, args: Record<string, unknown>) {
   const id = String(args.id)
+  if (args.action === 'favorite') {
+    const { tree } = assetLayout(project)
+    if (!tree.some(node => node.id === id)) throw new Error('请重新选择素材目录')
+    const favorites = new Set(project.folderFavorites ?? defaultFavorites)
+    if (args.enabled) favorites.add(id)
+    else favorites.delete(id)
+    project.folderFavorites = [...favorites]
+    return
+  }
   const { layout, item, branch } = folderBranch(project, id)
   const original = item.parent || 'folder:'
   const parent = args.action === 'rename' ? original : String(args.parent)
@@ -160,6 +171,7 @@ export function editFolder(project: CreationProject, args: Record<string, unknow
 
 export function forgetFolders(project: CreationProject, branch: Set<string>) {
   project.libraryFolders = project.libraryFolders?.filter(name => !branch.has(ordinary(name)))
+  project.folderFavorites = project.folderFavorites?.filter(id => !branch.has(id))
   project.folderLocations = project.folderLocations?.filter(f => !branch.has(f.id))
   project.folderLinks = project.folderLinks?.filter(l => !branch.has(l.id) && !branch.has(l.parent))
   for (const asset of project.assets) if (asset.links) links(asset, asset.links.filter(key => !branch.has(key)))

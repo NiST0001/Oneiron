@@ -35,6 +35,17 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
     targets
 }
 
+fn link_sources(data: &Value, folder: &str, images: bool, query: &str) -> Vec<Target> {
+    let assets = &data["project"]["assets"];
+    let filter = if images { json!({"assetKind":"image"}) } else { Value::Null };
+    matching_assets(data, &filter, query).into_iter().filter_map(|i| {
+        let asset = &assets[i];
+        if in_folder(asset, folder) { return None; }
+        Some(Target { id: studio::id(asset).to_owned(), name: file_name(asset).to_owned(),
+            detail: format!("{} · {}", media_info(asset), original_crumbs(data, asset)), field: "collect" })
+    }).collect()
+}
+
 fn destinations(entries: &[Value], current: &Value, query: &str) -> Vec<usize> {
     let mut matches: Vec<_> = (0..entries.len()).filter(|&i| {
         let entry = &entries[i];
@@ -63,6 +74,7 @@ impl CreationPanel {
         let mut args = self.form[TRANSFER]["args"].take();
         self.close_transfer();
         match field {
+            "collect" => self.send("assets.update", json!({"ids":[target],"link":args["folderId"]}), cx),
             "move" => self.send("assets.move", json!({"ids":args["assetIds"],"from":args["from"],"folderId":target}), cx),
             "link" | "unlink" => self.send("assets.update", json!({"ids":args["assetIds"], (field):target}), cx),
             _ => {
@@ -73,7 +85,9 @@ impl CreationPanel {
     }
 
     pub(super) fn open_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_destination(json!({"assetIds": self.selected_assets()}), true, window, cx);
+        let mut args = json!({"assetIds": self.selected_assets()});
+        if self.page != CreationPage::Assets { args["action"] = json!("links"); }
+        self.open_destination(args, true, window, cx);
     }
 
     pub(super) fn folder_picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -82,7 +96,8 @@ impl CreationPanel {
 
     pub(super) fn open_destination(&mut self, args: Value, links: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.close_transfer();
-        let hint = if links { crate::i18n::tr("搜索或输入工程相对路径，如 assets/图像/素材") } else { crate::i18n::tr("搜索工程名或路径") };
+        let hint = if args["action"] == "collect" { crate::i18n::tr("搜索名称、路径、目录和标签") }
+            else if links { crate::i18n::tr("搜索或输入工程相对路径，如 assets/图像/素材") } else { crate::i18n::tr("搜索工程名或路径") };
         let search = self.search_input(TRANSFER, hint, window, cx);
         let anchor = window.mouse_position();
         self.form[TRANSFER] = json!({"args":args, "links":links, "x":anchor.x.as_f32(), "y":anchor.y.as_f32()});
@@ -128,9 +143,12 @@ impl CreationPanel {
         let links = menu["links"] == true;
         let folder = menu["args"]["id"].as_str();
         let moving = menu["args"]["action"] == "move";
-        let targets = if let Some(id) = folder {
+        let collect = menu["args"]["action"] == "collect";
+        let targets = if collect {
+            link_sources(&self.data, label(&menu["args"]["folderId"]), self.page == CreationPage::Images, &query)
+        } else if let Some(id) = folder {
             let branch = folder_branch(&self.data, id);
-            let current = self.form["assetFolder"].as_str().unwrap_or("folder:");
+            let current = self.asset_folder().unwrap_or_else(|| "folder:".into());
             paths(&self.data).filter(|(key, name)| !branch.contains(key) && *key != current
                 && name.to_lowercase().contains(&query) && (moving || !rows(&self.data["project"]["folderLinks"]).iter()
                     .any(|l| l["id"] == id && l["parent"] == *key)))
@@ -156,7 +174,8 @@ impl CreationPanel {
         let option = glass.as_ref().map(|g| g.option.clone());
         let viewport = window.viewport_size();
         let count = rows(&menu["args"]["assetIds"]).len();
-        let title = if folder.is_some() { if moving { crate::i18n::tr("移动文件夹") } else { crate::i18n::tr("链接文件夹") } }
+        let title = if collect { crate::i18n::tr("从素材库链接…") }
+            else if folder.is_some() { if moving { crate::i18n::tr("移动文件夹") } else { crate::i18n::tr("链接文件夹") } }
             else if moving { crate::i18n::tr("移动到目录") } else if links { crate::i18n::tr("管理素材链接") } else { crate::i18n::tr(TITLE) };
         let title = if count > 1 { crate::tr_format!("{title} · {count} 项", "{title} · {count} items") } else { title.to_owned() };
         let exact = targets.iter().find(|t| moving && t.name == path).map(|t| (t.field, t.id.clone()));
@@ -187,7 +206,8 @@ impl CreationPanel {
                 }
             }));
         if targets.is_empty() {
-            let hint = if links { crate::i18n::tr("没有可用的目标目录。") }
+            let hint = if collect { crate::i18n::tr("没有匹配的可链接素材。") }
+                else if links { crate::i18n::tr("没有可用的目标目录。") }
                 else if query.is_empty() { crate::i18n::tr("请先在创作首页添加其他工程。") } else { crate::i18n::tr("没有匹配的工程。") };
             body = body.child(creation_hint(hint, p));
         } else {
@@ -207,16 +227,20 @@ impl CreationPanel {
                             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into()), false, p)
                             .text_left().p_2().justify_center();
                         let (button, lift) = style::feedback(button, key, view.wire.scope().epoch, true, p, window, cx);
-                        style::Projected(button.relative().children(option.as_ref().map(|layer| layer(15., lift))))
+                        let text = div().min_w_0().flex_1().flex().flex_col()
                             .child(div().w_full().truncate().text_size(type_px(18.)).line_height(px(24.)).child(name.to_owned()))
                             .child(div().w_full().truncate().text_size(type_px(15.)).line_height(px(20.))
-                                .text_color(rgb(if field == "unlink" { p.selection_ink() } else { p.colors().muted })).child(detail.to_owned()))
+                                .text_color(rgb(if field == "unlink" { p.selection_ink() } else { p.colors().muted })).child(detail.to_owned()));
+                        let thumb = collect.then(|| studio::find(&view.data["project"]["assets"], &target))
+                            .flatten().and_then(|a| a["thumbnail"].as_str()).map(|path| view.thumb(path, 60., 44.));
+                        style::Projected(button.relative().children(option.as_ref().map(|layer| layer(15., lift))))
+                            .child(div().w_full().flex().items_center().gap_2().children(thumb).child(text))
                             .on_click(cx.listener(move |this, event, _, cx| {
                                 if !this.ready() || !primary_activation(event)
                                     || this.fields.get(TRANSFER).is_none_or(|s| s.entity_id() != editor) { return; }
                                 this.choose_destination(field, &target, cx);
                                 cx.stop_propagation();
-                            })).into_any_element()
+                            })).with_images().into_any_element()
                     }).collect()
                 }).unwrap_or_default()
             });
@@ -230,6 +254,20 @@ impl CreationPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn module_library_sources_follow_the_current_folder_and_media_kind() {
+        let data = json!({"project":{"assets":[
+            {"id":"a","kind":"image","folderId":"image"},
+            {"id":"b","kind":"image","links":["image"]},
+            {"id":"c","kind":"image","path":"assets/山.png","tags":["夜景"]},
+            {"id":"d","kind":"audio","path":"assets/山.wav"}
+        ]}});
+        let ids = |folder, images, query| link_sources(&data, folder, images, query).into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids("image", true, ""), ["c"]);
+        assert_eq!(ids("folder:外景", true, "夜景"), ["c"]);
+        assert_eq!(ids("video:v", false, "山"), ["c","d"]);
+    }
 
     #[test]
     fn shared_links_distinguish_equal_names_partial_batches_and_originals() {
