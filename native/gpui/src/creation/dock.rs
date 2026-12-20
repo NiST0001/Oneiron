@@ -5,6 +5,7 @@ impl CreationPanel {
     pub(crate) fn route(&self) -> CreationPage {
         match self.page() {
             CreationPage::Permissions => CreationPage::Home,
+            CreationPage::Entities => CreationPage::Assets,
             page => page,
         }
     }
@@ -28,6 +29,10 @@ impl CreationPanel {
             #[cfg(feature = "creation")]
             if self.page == CreationPage::Nodes && !self.selected.is_empty() {
                 other.locate_node(&self.selected, cx);
+            } else if self.page == CreationPage::Entities {
+                if !other.editing_entity() {
+                    other.switch_page(self.page, &self.selected, None);
+                }
             } else if !self.selected.is_empty() {
                 other.switch_page(self.page, &self.selected, None);
             } else if self.page == CreationPage::Video && let Some(position) = self.video_position() {
@@ -89,7 +94,7 @@ impl CreationPanel {
 #[test]
 fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_controls() {
     use crate::{backend_interactions::InteractionPanel, business_workbench::BusinessWorkbench};
-    use CreationPage::{Assets, Entities};
+    use CreationPage::{Assets, Entities, Nodes};
     use gpui::{AnyWindowHandle, WindowBounds, WindowOptions, bounds, size};
     use std::cell::RefCell;
 
@@ -127,32 +132,32 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         let pages = |pages: &[CreationPage], cx: &mut App| view.update(cx, |p, cx| p.set_creation_pages(pages, cx));
         view.update(cx, |p, cx| p.set_creation_scope(BusinessScope { target: None, epoch: 1, selection: 1, active: true }, cx));
         reply("settings", json!({"settings":{"installed":true,"enabled":true}}), cx);
-        pages(&[CreationPage::Home, Entities], cx);
-        pages(&[Assets, CreationPage::Home, Entities], cx);
+        pages(&[CreationPage::Home, Assets], cx);
+        pages(&[Nodes, CreationPage::Home, Assets], cx);
         reply("home", json!({"entries":[{"id":"a","openedAt":1}]}), cx);
         let project = |revision| json!({"project":{"id":"a","name":"剪辑","revision":revision,"assets":[],"entities":[],"types":[]}});
         reply("open", project(5), cx);
-        pages(&[Assets, Entities], cx);
+        pages(&[Nodes, Assets], cx);
         let panel = |page, cx: &App| view.read(cx).creation_panes().into_iter().find(|&(p, _)| p == page).unwrap().1;
-        let assets = panel(Assets, cx);
-        let entities = panel(Entities, cx);
-        assert_ne!(assets, entities);
-        assert_eq!(assets.read(cx).data["project"]["revision"], 5);
+        let nodes = panel(Nodes, cx);
+        let entities = panel(Assets, cx);
+        assert_ne!(nodes, entities);
+        assert_eq!(nodes.read(cx).data["project"]["revision"], 5);
         AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
         }).unwrap();
         entities.update(cx, |p, _| p.selected = "local".into());
-        assets.update(cx, |p, cx| p.send("save", json!({}), cx));
-        pages(&[Entities, Assets], cx);
-        assert!(entities.read(cx).ready() && !assets.read(cx).ready());
+        nodes.update(cx, |p, cx| p.send("save", json!({}), cx));
+        pages(&[Assets, Nodes], cx);
+        assert!(entities.read(cx).ready() && !nodes.read(cx).ready());
         reply("save", project(6), cx);
-        assert!(assets.read(cx).saved.is_some() && assets.read(cx).notice.is_none());
+        assert!(nodes.read(cx).saved.is_some() && nodes.read(cx).notice.is_none());
         assert!(entities.read(cx).saved.is_none());
-        assert_eq!(panel(Entities, cx), entities);
+        assert_eq!(panel(Assets, cx), entities);
         assert_eq!(entities.read(cx).selected, "local");
         assert_eq!(entities.read(cx).data["project"]["revision"], 6);
-        assert!(assets.read(cx).ready());
+        assert!(nodes.read(cx).ready());
 
         let reading = |pane: &Entity<CreationPanel>, cx: &App| {
             let pane = pane.read(cx);
@@ -162,22 +167,22 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
             window.refresh();
             window.draw(cx).clear(cx);
         }).unwrap();
-        assets.update(cx, |p, cx| p.send("assets.import", json!({"paths":["a","b"]}), cx));
+        nodes.update(cx, |p, cx| p.send("assets.import", json!({"paths":["a","b"]}), cx));
         let ticket = requests.borrow().last().unwrap().ticket;
         let measure = |ticket, cx: &mut App| view.update(cx, |w, cx|
             w.creation_progress(&json!({"ticket":ticket,"frame":1,"total":2}), cx));
         assert_eq!(reading(&entities, cx), Some(("导入中", None)));
         draw(cx);
         measure(ticket + 1, cx);
-        assert_eq!(reading(&assets, cx), Some(("导入中", None)));
+        assert_eq!(reading(&nodes, cx), Some(("导入中", None)));
         measure(ticket, cx);
         assert_eq!(reading(&entities, cx), Some(("导入中", Some(50.))));
         draw(cx);
-        pages(&[Entities], cx);
+        pages(&[Assets], cx);
         reply("assets.import", json!({"error":"导入失败"}), cx);
         measure(ticket, cx);
         assert!(reading(&entities, cx).is_none());
-        pages(&[Entities, Assets], cx);
+        pages(&[Assets, Nodes], cx);
         let notice = |id: &str, revision, text: &str, cx: &mut App| view.update(cx, |w, cx|
             w.creation_changed(id, revision, &json!({"notice":text}), cx));
         notice("a", 7, "部分文件同步失败", cx);
@@ -186,7 +191,7 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         notice("a", 7, "角色/entity.json：格式错误", cx);
         notice("b", 9, "其他工程", cx);
         notice("a", 6, "旧版本", cx);
-        assert_eq!(assets.read(cx).sync_notice(cx), Some("角色/entity.json：格式错误"));
+        assert_eq!(nodes.read(cx).sync_notice(cx), Some("角色/entity.json：格式错误"));
         assert!(requests.borrow().is_empty());
         draw(cx);
         entities.update(cx, |p, cx| p.set_input_enabled(false, cx));
@@ -195,20 +200,22 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         entities.update(cx, |p, cx| p.set_input_enabled(true, cx));
         reply("open", project(8), cx);
         assert_eq!(entities.read(cx).data["project"]["revision"], 8);
-        assert_eq!(assets.read(cx).data["project"]["revision"], 8);
-        assert_eq!(assets.read(cx).sync_notice(cx), None);
+        assert_eq!(nodes.read(cx).data["project"]["revision"], 8);
+        assert_eq!(nodes.read(cx).sync_notice(cx), None);
 
         let links = Rc::new(RefCell::new(Vec::new()));
         let log = links.clone();
         let _link = cx.subscribe(&view, move |_, link: &crate::business_workbench::CreationLink, _|
             log.borrow_mut().push((link.from, link.to)));
-        assets.update(cx, |p, cx| p.open_project("a", Entities, "actor", cx));
+        nodes.update(cx, |p, cx| p.open_project("a", Entities, "actor", cx));
         reply("open", project(8), cx);
-        assert_eq!(links.take(), [(Assets, Entities)]);
-        assert_eq!(assets.read(cx).page(), Assets);
+        assert_eq!(links.take(), [(Nodes, Assets)]);
+        assert_eq!(nodes.read(cx).page(), Nodes);
         assert_eq!(entities.read(cx).selected, "actor");
-        pages(&[Entities], cx);
-        assert!(!assets.read(cx).enabled);
+        assert_eq!(entities.read(cx).page(), Entities);
+        assert_eq!(entities.read(cx).route(), Assets);
+        pages(&[Assets], cx);
+        assert!(!nodes.read(cx).enabled);
         entities.update(cx, |p, cx| p.refresh(cx));
         let mut active = project(8);
         active["project"]["jobs"] = json!([{"id":"j","input":{"kind":"image","provider":"evolink"},"status":"submitted"}]);

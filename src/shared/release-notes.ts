@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.26',
+    changes: [
+      '实体管理移至「素材库 → 实体」，单击选中，双击编辑。',
+      '素材库新增「扁平显示」，可集中浏览当前目录和子目录中的实体与素材。右键「打开所在目录」可定位到原件。'
+    ]
+  },
+  {
     version: '0.2.25',
     changes: [
       '创作实体支持用文件夹和独立彩色标签整理，可拖动移动、批量增减标签。旧类型目录转为普通文件夹，类型名保留为标签，模板字段转为实体自定义属性。',

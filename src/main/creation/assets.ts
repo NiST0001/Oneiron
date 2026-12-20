@@ -665,10 +665,21 @@ export async function applyAssetEdit(open: OpenProject, op: string, args: Record
         await renameOriginal(open, selected[0], args.name.trim(), pending)
       }
       const updatedAt = Date.now()
+      const tree = (args.from as { tree?: string } | undefined)?.tree
+      const branch = tree && tree !== 'folder:' ? new Set([tree]) : undefined
+      if (branch) for (const node of assetLayout(open.project).tree) {
+        if (!node.shortcut && branch.has(node.parent)) branch.add(node.id)
+      }
       for (const asset of selected) {
-        if (op === 'assets.move' && folder && typeof args.from === 'string' && asset.links?.includes(args.from)) {
+        // A flat selection can contain originals and links from different subdirectories.
+        let from = args.from
+        if (branch && !branch.has(primary(asset))) {
+          from = asset.links?.find(id => branch.has(id))
+          if (!from) continue
+        }
+        if (op === 'assets.move' && folder && typeof from === 'string' && asset.links?.includes(from)) {
           // Moving a linked entry leaves the original in its own directory.
-          linkAsset(asset, args.from, true)
+          linkAsset(asset, from, true)
           linkAsset(asset, folder.id)
         } else if (folder) placeAsset(asset, folder)
         if (typeof link === 'string') linkAsset(asset, link, args.unlink !== undefined)

@@ -11,8 +11,8 @@ impl From<TabId> for OneironNav {
     }
 }
 
-pub(crate) const CREATION_LINKS: [(CreationPage, &str); 6] = [
-    (CreationPage::Home, "创作"), (CreationPage::Assets, "素材库"), (CreationPage::Entities, "实体"),
+pub(crate) const CREATION_LINKS: [(CreationPage, &str); 5] = [
+    (CreationPage::Home, "创作"), (CreationPage::Assets, "素材库"),
     (CreationPage::Images, "图像"), (CreationPage::Video, "视频"), (CreationPage::Nodes, "节点"),
 ];
 // Keep the existing Home, Agent, Settings and workspace light IDs stable.
@@ -469,7 +469,7 @@ pub(super) fn selected_title_ink(base: gpui::Rgba, selection: f32) -> gpui::Rgba
 #[cfg(test)]
 #[test]
 fn creation_branch_tracks_the_active_page_and_respects_manual_collapse() {
-    use CreationPage::{Assets, Entities, Home, Images, Nodes, Permissions, Video};
+    use CreationPage::{Assets, Home, Images, Nodes, Permissions, Video};
     let mut links = CreationLinks::default();
     assert!(links.sync(true, Some(Home), 0.));
     assert!(!links.open);
@@ -483,13 +483,13 @@ fn creation_branch_tracks_the_active_page_and_respects_manual_collapse() {
     assert_eq!(links.selected(), Some(Home));
     assert_eq!(links.links(false), &CREATION_LINKS[..1]);
     assert_eq!(links.links(true), &CREATION_LINKS[..]);
-    for page in [Assets, Entities, Images, Video, Nodes, Permissions] {
+    for page in [Assets, Images, Video, Nodes, Permissions] {
         links.sync(true, Some(page), 2.);
         assert_eq!(links.selected(), Some(if page == Permissions { Home } else { page }));
     }
-    assert_eq!(links.links(false).iter().map(|&(page, _)| page).collect::<Vec<_>>(), [Home, Assets, Entities, Images, Video, Nodes]);
+    assert_eq!(links.links(false).iter().map(|&(page, _)| page).collect::<Vec<_>>(), [Home, Assets, Images, Video, Nodes]);
     for compact in [false, true] {
-        assert_eq!(child_width("素材库", compact, 1.) - child_width("实体", compact, 1.), child_font(compact));
+        assert_eq!(child_width("素材库", compact, 1.) - child_width("图像", compact, 1.), child_font(compact));
     }
     links.sync(false, Some(Video), 3.);
     assert!(links.links(true).is_empty() && !links.open && links.shown == 0.);

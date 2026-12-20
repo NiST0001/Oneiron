@@ -342,7 +342,19 @@ impl DockLayout {
         if value.get("version")?.as_u64()? != VERSION { return None; }
         let mut seen = Vec::with_capacity(ALL_TABS.len());
         let node = Node::from_json(value.get("root")?, &mut seen, MAX_DIVIDERS)?;
-        let layout = Self(node);
+        let mut layout = Self(node);
+        let old = TabId::Creation(crate::creation::CreationPage::Entities);
+        let library = TabId::Creation(crate::creation::CreationPage::Assets);
+        if let Some(path) = layout.0.group_path(old, false, 1) {
+            if seen.contains(&library) {
+                let active = layout.0.group_path(old, true, 1).is_some();
+                layout.0 = layout.0.remove(old)?;
+                if active { layout.select(library); }
+            } else if let Node::Group { tabs, active } = layout.0.at_mut(path)? {
+                *tabs.iter_mut().find(|id| **id == old)? = library;
+                if *active == old { *active = library; }
+            }
+        }
         // Older profiles keep their pane tree and active tabs.
         if layout.dividers().len() > MAX_DIVIDERS { return None; }
         if (!seen.contains(&TabId::BotStatus) || !seen.contains(&TabId::Tasks)) && ALL_TABS.iter()
@@ -555,11 +567,12 @@ impl Node {
     }
 
     fn from_json(v: &Value, seen: &mut Vec<TabId>, remaining_depth: usize) -> Option<Self> {
-        let tab = |key: &Value| dock_tabs().find(|id| Some(id.key()) == key.as_str());
+        let saved_tabs = || dock_tabs().chain([TabId::Creation(crate::creation::CreationPage::Entities)]);
+        let tab = |key: &Value| saved_tabs().find(|id| Some(id.key()) == key.as_str());
         match v.get("type")?.as_str()? {
             "group" => {
                 let ids = v.get("tabs")?.as_array()?;
-                if ids.is_empty() || ids.len() > dock_tabs().count() - seen.len() { return None; }
+                if ids.is_empty() || ids.len() > saved_tabs().count() - seen.len() { return None; }
                 let mut tabs = Vec::with_capacity(ids.len());
                 for id in ids {
                     let id = tab(id)?;
@@ -568,7 +581,7 @@ impl Node {
                     tabs.push(id);
                 }
                 let active = tab(v.get("active")?)?;
-                tabs = dock_tabs().filter(|id| tabs.contains(id)).collect();
+                tabs = saved_tabs().filter(|id| tabs.contains(id)).collect();
                 tabs.contains(&active).then_some(Self::Group { tabs, active })
             }
             "split" if remaining_depth > 0 => {
@@ -615,6 +628,21 @@ mod tests {
     use super::*;
     use crate::topbar::TabId::{Chat, Memory, Status};
     const ROOM: [f32; 2] = [1000., 640.];
+
+    #[test]
+    fn old_entity_tab_joins_the_library_without_losing_other_groups() {
+        let library = TabId::Creation(crate::creation::CreationPage::Assets);
+        let mut saved = DockLayout::default().with_profile_tabs().to_json(None);
+        saved["root"]["tabs"].as_array_mut().unwrap().push(json!("creation.entities"));
+        saved["root"]["active"] = json!("creation.entities");
+        let layout = DockLayout::from_json(&saved).unwrap();
+        assert!(layout.contains(library));
+        assert_eq!(layout.to_json(None)["root"]["active"], "creation.assets");
+        saved["root"]["tabs"].as_array_mut().unwrap().push(json!("creation.assets"));
+        let merged = DockLayout::from_json(&saved).unwrap();
+        assert!(merged.profile_tabs() && merged.contains(library));
+        assert!(!merged.to_json(None).to_string().contains("creation.entities"));
+    }
 
     #[test]
     fn task_tab_upgrades_old_profile_and_roundtrips_its_split() {

@@ -73,7 +73,7 @@ impl CreationPanel {
         let from = if let [id] = ids.as_slice() {
             studio::find(&self.data["project"]["assets"], id).and_then(|asset| self.entry_folder(asset))
         } else { self.asset_folder() };
-        self.open_destination(json!({"action":"move","assetIds":ids,"from":from}), true, window, cx);
+        self.open_destination(json!({"action":"move","assetIds":ids,"from":self.move_source(from)}), true, window, cx);
     }
 
     fn choose_destination(&mut self, field: &str, target: &str, cx: &mut Context<Self>) {
@@ -159,7 +159,7 @@ impl CreationPanel {
         let unlink = menu["args"]["action"] == "unlink";
         let targets = if collect {
             link_sources(&self.data, label(&menu["args"]["folderId"]), self.page == CreationPage::Images, &query)
-        } else if self.page == CreationPage::Entities && folder.is_some() {
+        } else if self.entity_target() && folder.is_some() {
             let branch = folder_branch(&self.data, folder.unwrap());
             let current = self.asset_folder().unwrap_or_default();
             rows(&self.data["assetTree"]).iter().filter(|f| f["shortcut"] != true)

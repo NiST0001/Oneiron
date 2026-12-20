@@ -159,7 +159,7 @@ impl CreationPanel {
     }
 
     pub(crate) fn mount_page(&mut self, page: CreationPage, refresh: bool, cx: &mut Context<Self>) {
-        if self.page != page {
+        if self.page != page && !(page == CreationPage::Assets && self.page == CreationPage::Entities) {
             #[cfg(feature = "creation")]
             if matches!(self.page, CreationPage::Video | CreationPage::Nodes) {
                 self.board.cancel();
@@ -169,7 +169,7 @@ impl CreationPanel {
             self.switch_page(page, "", None);
         }
         if page == CreationPage::Images { self.form["catalogRead"] = Value::Null; }
-        if refresh || page == CreationPage::Entities && self.has_project() && !self.editing_entity() { self.refresh(cx); }
+        if refresh && !self.editing_entity() { self.refresh(cx); }
         cx.notify();
     }
     pub(crate) fn has_project(&self) -> bool { self.data["project"]["id"].is_string() }
@@ -435,6 +435,11 @@ impl CreationPanel {
             let open = self.form["projectTools"] == true;
             bar = bar.child(self.action("creation-tools", if open { crate::i18n::tr("工程工具 ▾") } else { crate::i18n::tr("工程工具 ›") }, window, cx,
                 move |this, _| this.form["projectTools"] = json!(!open)).aria_expanded(open));
+            if matches!(self.page, Assets | Entities) && !self.editing_entity() && (self.selected.is_empty() || self.page == Assets) {
+                let flat = self.flat_library();
+                bar = bar.child(self.action("library-flat", crate::i18n::tr("扁平显示"), window, cx,
+                    |this, _| this.toggle_flat()).selected(flat));
+            }
             if self.page == Assets {
                 let media = self.form["libraryMedia"] == true;
                 bar = bar.child(self.path_button(Choose::Import, window, cx))

@@ -26,7 +26,7 @@ pub(in crate::creation) struct Menu {
 }
 
 #[derive(Clone, Copy)]
-enum Command { MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -111,6 +111,7 @@ impl CreationPanel {
     fn selected_links(&self, reference: Option<&str>) -> (Vec<String>, BTreeSet<String>) {
         let folder = self.asset_folder();
         let outputs = self.module_outputs(folder.as_deref().unwrap_or_default());
+        let branch = self.flat_library().then(|| flat::scope(&self.data, &self.form));
         let mut paths = BTreeSet::new();
         let mut ids = Vec::new();
         for asset in rows(&self.data["project"]["assets"]) {
@@ -118,7 +119,9 @@ impl CreationPanel {
             if !reference.map_or_else(|| self.form["assetIds"][id] == true, |target| id == target) { continue; }
             let mut linked = false;
             for path in rows(&asset["links"]).iter().map(label) {
-                if reference.is_some() || folder.as_deref().is_none_or(|f| f == path) || outputs.contains(path) {
+                if reference.is_some() || branch.as_ref().map_or_else(
+                    || folder.as_deref().is_none_or(|f| f == path) || outputs.contains(path),
+                    |scope| scope.as_ref().is_none_or(|ids| ids.contains(path))) {
                     paths.insert(path.to_owned());
                     linked = true;
                 }
@@ -159,6 +162,10 @@ impl CreationPanel {
             return;
         }
         match (command, menu.target.as_deref()) {
+            (Command::Locate, Some(id)) => self.locate_item(id),
+            (Command::EntityFiles, Some(id)) => {
+                self.visit_asset_folder(&format!("group:entity:{id}"));
+            }
             (Command::MoveEntity, Some(id)) => {
                 return self.open_destination(json!({"action":"entityMove","id":id}), true, window, cx);
             }
@@ -201,7 +208,7 @@ impl CreationPanel {
             }
             (Command::Unlink, Some(id)) => {
                 let (ids, paths) = self.selected_links(menu.reference.then_some(id));
-                if paths.len() == 1 && (menu.reference || self.asset_folder().is_some()) {
+                if paths.len() == 1 && (menu.reference || self.asset_folder().is_some() && !self.flat_library()) {
                     self.send("assets.update", json!({"ids":ids,"unlink":paths.first()}), cx);
                 } else if !paths.is_empty() {
                     return self.open_destination(json!({"action":"unlink","assetIds":ids,"paths":paths}), true, window, cx);
@@ -290,11 +297,13 @@ impl CreationPanel {
                 .child(item("link-folder", crate::i18n::tr("链接到目录…"), Command::Links))
                 .child(item("delete-folder", crate::i18n::tr("删除文件夹…"), Command::Delete)));
         }
-        if self.page == CreationPage::Entities {
+        if self.entity_target() {
             let Some(entity) = asset else {
                 return body.child(list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
             };
             let mut list = list.child(item("tags", crate::i18n::tr("标签"), Command::Tags))
+                .child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate))
+                .child(item("entity-files", crate::i18n::tr("打开文件夹"), Command::EntityFiles))
                 .child(item("entity-move", crate::i18n::tr("移到文件夹…"), Command::MoveEntity))
                 .child(studio::caption(crate::i18n::tr("链接到目录…"), p).px_3());
             for (folder, name) in folder_titles(&self.data) {
@@ -342,7 +351,8 @@ impl CreationPanel {
             .when(self.page == CreationPage::Assets, |list| list.child(item("references", crate::i18n::tr("查看引用"), Command::References)))
             .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
             .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
-            .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen));
+            .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen))
+            .when(self.page == CreationPage::Assets, |list| list.child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate)));
         if count > 1 {
             list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
         }
@@ -385,7 +395,7 @@ impl CreationPanel {
     }
 
     fn quick_edit(&mut self, mut menu: Menu, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
-        let asset = menu.target.as_deref().and_then(|id| studio::find(&self.data["project"]["assets"], id));
+        let asset = menu.target.as_deref().and_then(|id| studio::find(&self.data["project"][self.tag_items()], id));
         menu.tags.open = false;
         menu.tags.since = None;
         let value = if let Some((id, _)) = &menu.folder {
@@ -528,7 +538,7 @@ impl CreationPanel {
                 window.focus(&menu.trigger, cx);
                 self.close_asset_menu();
             }
-            "f2" if !menu.reference && (menu.target.is_some() && self.page != CreationPage::Entities || matches!(&menu.folder, Some((id, false)) if id.starts_with("folder:"))) && menu.deleting.is_none() && menu.editing.is_none() && self.ready() => self.asset_command(Command::Edit(Edit::Name), window, cx),
+            "f2" if !menu.reference && (menu.target.is_some() && !self.entity_target() || matches!(&menu.folder, Some((id, false)) if id.starts_with("folder:"))) && menu.deleting.is_none() && menu.editing.is_none() && self.ready() => self.asset_command(Command::Edit(Edit::Name), window, cx),
             "enter" if menu.editing.is_some() && [QUICK, COLOR].iter().any(|key|
                 self.fields.get(*key).is_some_and(|field| field.read(cx).focus_handle(cx).is_focused(window))) => {
                 self.submit_quick_edit(window, cx);

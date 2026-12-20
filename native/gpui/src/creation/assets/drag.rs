@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 pub(super) struct Drag {
     project: String,
     revision: Value,
-    from: Option<String>,
+    from: Value,
     ids: OnceCell<Vec<String>>,
     token: Rc<()>,
 }
@@ -38,7 +38,7 @@ impl CreationPanel {
         if !self.ready() { return element; }
         let project = &self.data["project"];
         let drag = Drag { project: studio::id(project).to_owned(), revision: project["revision"].clone(),
-            from: self.entry_folder(asset), ids: OnceCell::new(), token: Rc::new(()) };
+            from: self.move_source(self.entry_folder(asset)), ids: OnceCell::new(), token: Rc::new(()) };
         let owner = cx.entity();
         let id = studio::id(asset).to_owned();
         let name = file_name(asset).to_owned();
@@ -46,7 +46,7 @@ impl CreationPanel {
             cx.set_global(Active(window.window_handle().window_id(), Rc::downgrade(&drag.token)));
             let view = owner.read(cx);
             let ids = drag.ids.get_or_init(|| {
-                if view.page == CreationPage::Assets && view.form["assetIds"][&id] == true { view.selected_assets() }
+                if view.page == CreationPage::Assets && !view.entity_target() && view.form["assetIds"][&id] == true { view.selected_assets() }
                 else { vec![id.clone()] }
             });
             let title = if ids.len() == 1 { name.clone() } else { crate::tr_format!("{} 项素材", "{} assets", ids.len()) };
@@ -55,17 +55,17 @@ impl CreationPanel {
     }
 
     pub(in crate::creation) fn asset_receiver<E: InteractiveElement>(&self, element: E, cx: &Context<Self>,
-        receive: impl Fn(&mut Self, &[String], Option<&str>, gpui::Modifiers, &mut Context<Self>) + 'static) -> E {
+        receive: impl Fn(&mut Self, &[String], &Value, gpui::Modifiers, &mut Context<Self>) + 'static) -> E {
         self.receive_assets(element, cx, move |this, ids, from, window, cx| receive(this, ids, from, window.modifiers(), cx))
     }
 
     pub(in crate::creation) fn receive_assets<E: InteractiveElement>(&self, element: E, cx: &Context<Self>,
-        receive: impl Fn(&mut Self, &[String], Option<&str>, &mut Window, &mut Context<Self>) + 'static) -> E {
+        receive: impl Fn(&mut Self, &[String], &Value, &mut Window, &mut Context<Self>) + 'static) -> E {
         element.on_drop(cx.listener(move |this, drag: &Drag, window, cx| {
             cx.stop_propagation();
             let project = &this.data["project"];
             if !this.ready() || project["id"] != drag.project || project["revision"] != drag.revision { return; }
-            if let Some(ids) = drag.ids.get() { receive(this, ids, drag.from.as_deref(), window, cx); }
+            if let Some(ids) = drag.ids.get() { receive(this, ids, &drag.from, window, cx); }
         }))
     }
 
@@ -78,11 +78,11 @@ impl CreationPanel {
     }
 }
 
-pub(super) fn drop_args(project: &Value, ids: &[String], from: Option<&str>, folder: &str, op: &str) -> Option<Value> {
+pub(super) fn drop_args(project: &Value, ids: &[String], from: &Value, folder: &str, op: &str) -> Option<Value> {
     if op == "assets.copy" { return Some(json!({"ids":ids, "folderId":folder})); }
     let selected: BTreeSet<_> = ids.iter().map(String::as_str).collect();
     let ids: Vec<_> = rows(&project["assets"]).iter().filter(|a| selected.contains(studio::id(a)))
-        .filter(|a| if op == "assets.move" { from.map_or_else(|| primary_folder(a) != folder, |source| source != folder) }
+        .filter(|a| if op == "assets.move" { from.is_object() || from.as_str().map_or_else(|| primary_folder(a) != folder, |source| source != folder) }
             else { !in_folder(a, folder) }).map(studio::id).collect();
     if ids.is_empty() { return None; }
     Some(if op == "assets.move" { json!({"ids":ids, "from":from, "folderId":folder}) }
@@ -94,11 +94,11 @@ fn drop_uses_the_source_entry_and_skips_existing_links() {
     let project = json!({"assets":[{"id":"a","folder":"","links":["image"]},{"id":"b","folder":""}]});
     let ids = ["a".to_owned(), "b".to_owned()];
     let link = operation(gpui::Modifiers { shift:true, ..Default::default() });
-    assert_eq!(drop_args(&project, &ids, None, "entity:hero/", link), Some(json!({"ids":["a","b"],"link":"entity:hero/"})));
-    assert_eq!(drop_args(&project, &ids, None, "image", link), Some(json!({"ids":["b"],"link":"image"})));
+    assert_eq!(drop_args(&project, &ids, &Value::Null, "entity:hero/", link), Some(json!({"ids":["a","b"],"link":"entity:hero/"})));
+    assert_eq!(drop_args(&project, &ids, &Value::Null, "image", link), Some(json!({"ids":["b"],"link":"image"})));
     let mov = operation(Default::default());
     assert_eq!(mov, "assets.move");
-    assert!(drop_args(&project, &ids, None, "folder:", mov).is_none());
-    assert_eq!(drop_args(&project, &ids[..1], Some("image"), "folder:", mov).unwrap()["from"], "image");
-    assert_eq!(drop_args(&project, &ids, None, "folder:", operation(gpui::Modifiers::control())), Some(json!({"ids":ids,"folderId":"folder:"})));
+    assert!(drop_args(&project, &ids, &Value::Null, "folder:", mov).is_none());
+    assert_eq!(drop_args(&project, &ids[..1], &json!("image"), "folder:", mov).unwrap()["from"], "image");
+    assert_eq!(drop_args(&project, &ids, &Value::Null, "folder:", operation(gpui::Modifiers::control())), Some(json!({"ids":ids,"folderId":"folder:"})));
 }

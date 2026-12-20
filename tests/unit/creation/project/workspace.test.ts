@@ -447,6 +447,20 @@ it('已有设定文件的类型目录原地转为普通目录，标签删除保�
   expect(await open(a.id)).toEqual(result.project)
 })
 
+it('扁平选择中按每项所在子目录移动原件或链接，链接保留原件位置', async () => {
+  const { a, root, send } = await fixture()
+  const paths = [join(root, '外景.png'), join(root, '内景.png')]
+  await Promise.all(paths.map(path => writeFile(path, makeStaticPng())))
+  const { project } = await send<OpenProject>('assets.import', { ...target(a), paths })
+  const ids = project.assets.map(asset => asset.id)
+  const inside = await send<OpenProject>('assets.move', { ...target(project), ids: [ids[0]], folderId: 'image' })
+  const linked = await send<OpenProject>('assets.update', { ...target(inside.project), ids: [ids[1]], link: 'output:image' })
+  const moved = await send<OpenProject>('assets.move', { ...target(linked.project), ids,
+    from: { tree: 'group:image' }, folderId: 'canvas:default' })
+  expect(moved.project.assets[0].folderId).toBe('canvas:default')
+  expect(moved.project.assets[1]).toMatchObject({ path: project.assets[1].path, links: ['canvas:default'] })
+})
+
 it('跨类型实体目录共用实体标签、移动和递归复制，素材标签独立', async () => {
   const { a, root, send, open } = await fixture()
   let p = a

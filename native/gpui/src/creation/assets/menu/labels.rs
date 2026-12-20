@@ -48,11 +48,15 @@ impl TagMenu {
 
 impl CreationPanel {
     pub(in crate::creation::assets) fn tag_items(&self) -> &'static str {
-        if self.page == CreationPage::Entities { "entities" } else { "assets" }
+        if self.entity_target() { "entities" } else { "assets" }
     }
 
     pub(super) fn tag_color(&self, tag: &str) -> u32 {
-        label_rgb(label(&self.data["project"][if self.page == CreationPage::Entities { "entityTagColors" } else { "tagColors" }][tag])).unwrap_or(WHITE)
+        self.item_color(tag, self.entity_target())
+    }
+
+    fn item_color(&self, tag: &str, entity: bool) -> u32 {
+        label_rgb(label(&self.data["project"][if entity { "entityTagColors" } else { "tagColors" }][tag])).unwrap_or(WHITE)
     }
 
     pub(super) fn draft_tag_color(&self, cx: &App) -> Option<u32> {
@@ -60,7 +64,11 @@ impl CreationPanel {
     }
 
     pub(in crate::creation) fn tag_dot(&self, tag: &str) -> Div {
-        let ink = if self.palette == NativePalette::Contrast { WHITE } else { self.tag_color(tag) };
+        self.item_tag_dot(tag, self.entity_target())
+    }
+
+    pub(in crate::creation) fn item_tag_dot(&self, tag: &str, entity: bool) -> Div {
+        let ink = if self.palette == NativePalette::Contrast { WHITE } else { self.item_color(tag, entity) };
         div().flex_none().size(px(10.)).rounded_full().bg(rgb(ink))
     }
 
@@ -96,7 +104,7 @@ impl CreationPanel {
 
     pub(in crate::creation::assets) fn library_tags(&self) -> BTreeSet<&str> {
         let project = &self.data["project"];
-        rows(&project[if self.page == CreationPage::Entities { "entityTags" } else { "libraryTags" }]).iter().map(label).chain(rows(&project[self.tag_items()]).iter().flat_map(tags)).collect()
+        rows(&project[if self.entity_target() { "entityTags" } else { "libraryTags" }]).iter().map(label).chain(rows(&project[self.tag_items()]).iter().flat_map(tags)).collect()
     }
 
     pub(super) fn change_tag(&mut self, action: &str, tag: &str, next: Option<&str>, cx: &mut Context<Self>) {
@@ -106,7 +114,7 @@ impl CreationPanel {
             args["tagColor"] = json!(format!("#{rgb:06X}"));
         }
         if matches!(action, "add" | "remove") { args["ids"] = json!(self.selected_assets()); }
-        self.send(if self.page == CreationPage::Entities { "entities.tags" } else { "assets.update" }, args, cx);
+        self.send(if self.entity_target() { "entities.tags" } else { "assets.update" }, args, cx);
     }
 
     fn tag_counts(&self) -> BTreeMap<&str, usize> {

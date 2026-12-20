@@ -572,8 +572,9 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert!(matches!(picker.borrow().pending(), Some((_, Mode::Files))));
         picker.borrow_mut().begin_close();
         panel.update(cx, |p, cx| {
-            p.page = CreationPage::Entities;
+            p.page = CreationPage::Assets;
             p.form = json!({});
+            p.visit_asset_folder("entity:");
             p.data["assetTree"] = json!([{"id":"entity:","name":"实体","parent":"","group":true},
                 {"id":"folder:s","name":"第一季","parent":"entity:","group":false}]);
             p.data["project"]["entities"] = json!([{"id":"actor","name":"演员","tags":["角色"]}]);
@@ -593,6 +594,20 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert_eq!(entity(cx).size, original.size);
         assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
         let actor = panel.read(cx).asset_grid.entities.measured.unwrap().0.bounds(1);
+        click(MouseButton::Left, actor.center(), cx);
+        draw(cx);
+        assert!(!panel.read(cx).editing_entity());
+        assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
+        win.update(cx, |_, window, cx| {
+            let position = actor.center();
+            let button = MouseButton::Left;
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 2, ..Default::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 2, ..Default::default() }), cx);
+        }).unwrap();
+        draw(cx);
+        assert_eq!(panel.read(cx).form["entity"]["id"], "actor");
+        panel.update(cx, |p, cx| { p.browse_entity(""); cx.notify(); });
+        draw(cx);
         click(MouseButton::Right, actor.center(), cx);
         draw(cx);
         assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
@@ -610,6 +625,50 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         click(MouseButton::Left, entity(cx).center(), cx);
         draw(cx);
         assert_eq!(panel.read(cx).form["assetFolder"], "folder:s");
+        panel.update(cx, |p, _| p.visit_asset_folder("folder:"));
+        assert_eq!(panel.read(cx).page(), CreationPage::Assets);
+        panel.update(cx, |p, cx| {
+            p.data["assetFolders"] = json!([{"id":"folder:","name":""},{"id":"folder:s","name":"第一季"}]);
+            p.data["project"]["entities"][0]["folderId"] = json!("folder:s");
+            p.data["project"]["assets"] = json!([{"id":"still","name":"原件","kind":"image","folderId":"folder:","links":["folder:s"]}]);
+            p.visit_asset_folder("folder:s");
+            p.toggle_flat();
+            cx.notify();
+        });
+        draw(cx);
+        assert_eq!(panel.read(cx).asset_grid.library.measured.unwrap().1, 2);
+        let locate = |index, cx: &mut App| {
+            click(MouseButton::Right, grid(cx).bounds(index).center(), cx);
+            draw(cx);
+            win.update(cx, |_, window, cx| panel.update(cx, |p, cx| {
+                p.asset_command(Command::Locate, window, cx);
+                cx.notify();
+            })).unwrap();
+            draw(cx);
+            assert!(!panel.read(cx).flat_library());
+        };
+        locate(1, cx);
+        assert_eq!(panel.read(cx).form["assetFolder"], "folder:");
+        assert_eq!(panel.read(cx).selected_assets(), ["still"]);
+        panel.update(cx, |p, cx| { p.toggle_flat(); cx.notify(); });
+        draw(cx);
+        locate(0, cx);
+        assert_eq!(panel.read(cx).form["assetFolder"], "folder:s");
+        assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
+        panel.update(cx, |p, cx| {
+            p.data["project"]["assets"].as_array_mut().unwrap().extend((0..80)
+                .map(|i| json!({"id":format!("deep-{i}"),"name":"远景","kind":"image","folderId":"folder:"})));
+            p.toggle_flat();
+            p.select_kind(false);
+            p.locate_item("deep-79");
+            cx.notify();
+        });
+        draw(cx);
+        draw(cx);
+        let last = grid(cx).bounds(panel.read(cx).asset_grid.library.measured.unwrap().1 - 1);
+        assert!(panel.read(cx).scroll.bounds().contains(&last.center()), "{last:?}");
+        assert_eq!(panel.read(cx).selected_assets(), ["deep-79"]);
+        assert!(requests.borrow().is_empty());
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }

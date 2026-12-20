@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::creation::assets) struct Selection {
     project: String,
     folder: Option<String>,
-    from: Option<String>,
+    from: Value,
     ids: Vec<String>,
     cut: bool,
 }
@@ -22,7 +22,7 @@ impl CreationPanel {
             || self.asset_menu.as_ref().is_some_and(|m| m.editing.is_some() || m.deleting.is_some()) { return; }
         let key = event.keystroke.key.as_str();
         let command = mods.control ^ mods.platform;
-        if self.page == CreationPage::Entities && (matches!(key, "a" | "c" | "x" | "delete" | "f2")
+        if self.entity_target() && (matches!(key, "c" | "x" | "delete" | "f2")
             && self.form["pickedFolder"].is_null() || key == "v" && self.asset_grid.clipboard.as_ref().is_none_or(|s| s.folder.is_none())) { return; }
         let project = &self.data["project"];
         let folder = match self.asset_menu.as_ref().and_then(|m| m.folder.as_ref()) {
@@ -35,7 +35,7 @@ impl CreationPanel {
                 let ids = self.selected_assets();
                 if folder.is_none() && ids.is_empty() { return; }
                 self.asset_grid.clipboard = Some(Selection { project: studio::id(project).to_owned(),
-                    folder: folder.map(str::to_owned), from: self.asset_folder(), ids, cut: key == "x" });
+                    folder: folder.map(str::to_owned), from: self.move_source(self.asset_folder()), ids, cut: key == "x" });
                 if let Some(menu) = self.asset_menu.take() { window.focus(&menu.trigger, cx); }
                 self.notice = Some(if key == "x" { crate::i18n::tr("已剪切，进入目标目录后粘贴") } else { crate::i18n::tr("已复制，进入目标目录后粘贴") }.into());
             }
@@ -47,7 +47,7 @@ impl CreationPanel {
                     else { ("assets.copy", json!({"sourceFolder":id,"folderId":target})) }
                 } else {
                     let op = if s.cut { "assets.move" } else { "assets.copy" };
-                    let Some(args) = drag::drop_args(project, &s.ids, s.from.as_deref(), target, op) else { return };
+                    let Some(args) = drag::drop_args(project, &s.ids, &s.from, target, op) else { return };
                     (op, args)
                 };
                 if s.cut { self.form["cutPaste"] = json!(op); }
