@@ -292,7 +292,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       try {
         bot = await profile()
         if (cognitive) await workers.beginTurn()
-        else await preparePlugins()
+        await preparePlugins()
         await register(models())
         const model = actionModel(), level = botThinkingLevel(bot.settings, 'action')
         const changed = previousModel.provider !== model.provider || previousModel.id !== model.id
@@ -329,7 +329,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             memories.length = 0
           }
           if (bot.embedding && event.prompt) await recall(event.prompt)
-          const identity = { name: bot.name, instructions: bot.instructions, rules: bot.rule, projects: bot.projects }
+          const identity = { name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects }
           const beginAction = () => {
             const actual = session().model ?? model
             actionDone = start({ role: 'action', model: { provider: actual.provider, id: actual.id }, thinkingLevel: session().thinkingLevel })

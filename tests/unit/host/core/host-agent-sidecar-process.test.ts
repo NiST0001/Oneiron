@@ -180,6 +180,15 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
         const sent = await sidecar.peer.request('conversation.send', { target, message: 'Reply to the migrated Bot.', kind: 'send', mode: 'build' })
         expect(sent).toMatchObject({ phase: 'accepted', target })
         await writeFile(join(cwd, 'send-accepted'), 'reply')
+        if (kind === 'cognition') {
+          const { value: requests } = await sidecar.peer.event('oneiron:tool-permission-requests',
+            value => value.some((r: Message) => r.toolName === 'oneiron_creation'), 'action requests creation access')
+          const request = requests.find((r: Message) => r.toolName === 'oneiron_creation')
+          expect(request).toMatchObject({ cwd, sessionPath })
+          await sidecar.peer.request('permission.resolve', { requestId: request.id, resolution: 'allow-once' })
+          await sidecar.peer.event('oneiron:agent-event', value => value?.type === 'tool_execution_end'
+            && value.toolName === 'oneiron_creation' && value.isError === false, 'action reads creation home directly')
+        }
         await sidecar.peer.event('oneiron:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
           && JSON.stringify(value.message.content).includes('P1 fixture complete'), 'Bot reply')
       }

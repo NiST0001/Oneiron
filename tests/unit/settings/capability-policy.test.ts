@@ -93,7 +93,7 @@ it('applies Bot restrictions before registering tools, without changing global s
 
 it('scopes tool search, scripts and final Skills to the managed Bot worker', async () => {
   const { root, session, models, loader, provider } = await fixture(preferences(), { extensions: [pi => {
-    for (const name of ['oneiron_sessions', 'oneiron_subagents', 'codemode', 'tool_search']) pi.registerTool(tool(name))
+    for (const name of ['oneiron_sessions', 'oneiron_subagents', 'oneiron_creation', 'codemode', 'tool_search']) pi.registerTool(tool(name))
     pi.registerTool(tool('mcp__test__lookup', { exposure: 'deferred' }))
   }] })
   const beginExecution = vi.fn(async () => ({ leaseId: 'fixture' }))
@@ -136,7 +136,8 @@ it('scopes tool search, scripts and final Skills to the managed Bot worker', asy
     await run({ ...task, botStage: { read: false, memory: false, systemPrompt: 'decision' } }, new AbortController().signal, () => {})
     expect(calls[2]).toEqual(['read'])
     expect(calls[3]).toEqual([])
-    expect(calls[0]).toEqual(expect.arrayContaining(['codemode', 'tool_search', 'mcp__test__lookup']))
+    expect(calls[0]).toEqual(expect.arrayContaining(['oneiron_creation', 'codemode', 'tool_search', 'mcp__test__lookup']))
+    expect(calls[1]).not.toContain('oneiron_creation')
     expect(calls[0]).not.toContain('oneiron_sessions')
     expect(calls[0]).not.toContain('oneiron_subagents')
     expect(calls[1]).not.toContain('tool_search')

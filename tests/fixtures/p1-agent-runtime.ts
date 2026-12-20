@@ -3,8 +3,8 @@ import { existsSync, watchFile, unwatchFile, unlinkSync, writeSync } from 'node:
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
-import { createProvider } from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
+import { createProvider, getCurrentTools } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime, runRpcMode } from '@earendil-works/pi-coding-agent'
 import { createOneironRuntime } from '../../src/main/agent/runtime-host'
 import { runRuntimeLifecycle } from '../../src/main/agent/runtime-lifecycle'
@@ -51,7 +51,13 @@ async function createFixtureRuntime() {
     core.setResponses([async () => {
       while (!existsSync(release)) await new Promise(resolve => setTimeout(resolve, 25))
       return fauxAssistantMessage('P1 fixture complete')
-    }, fauxAssistantMessage('decision'), fauxAssistantMessage('P1 fixture complete')])
+    }, fauxAssistantMessage('decision'), context => {
+      const names = getCurrentTools(context.messages).map(tool => tool.name)
+      if (!['oneiron_sessions', 'oneiron_creation', 'read'].every(name => names.includes(name)) || names.includes('write')) {
+        return fauxAssistantMessage('Unexpected action tools: ' + names.join(', '))
+      }
+      return fauxAssistantMessage([fauxToolCall('oneiron_creation', { op: 'home' }, { id: 'action-home' })], { stopReason: 'toolUse' })
+    }, fauxAssistantMessage('P1 fixture complete')])
   }
   const models = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null, allowModelNetwork: false, refreshOnCreate: false })
   models.registerNativeProvider(createProvider({

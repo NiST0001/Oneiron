@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.20',
+    changes: [
+      '心智模式的行动代理可直接使用已授权的工具、技能、MCP 和插件，也可将复杂任务交给工作代理。工作代理沿用父会话授权，独立保存历史。'
+    ]
+  },
+  {
     version: '0.2.19',
     changes: [
       '智能体主会话空闲时可用 /compact 提炼记忆并重置近期对话窗口，保留历史。提炼可能产生模型费用。',

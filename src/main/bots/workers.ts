@@ -33,11 +33,7 @@ export function managedSessions(paths: BotPaths, call: BotChannel, profile: () =
   }
   const tool = defineTool({
     name: ONEIRON_TOOLS.sessions, label: '工作代理',
-    // Keep the inherited coding tools callable by the worker while presenting
-    // only orchestration tools to the action model.
-    prepareLoadout: ({ declared }) => ({ hiddenDeclarations: declared.map(t => t.name)
-      .filter(name => name !== ONEIRON_TOOLS.sessions && name !== ONEIRON_TOOLS.memoryRequest) }),
-    description: 'Manage persistent coding workers. create accepts an initial message, send continues a session, result waits for its answer, stop cancels and end retires it. Collect results before replying. models lists choices in auto mode.',
+    description: 'Delegate tasks to persistent workers with separate histories. create accepts an initial message, send continues a session, result waits for its answer, stop cancels and end retires it. Collect results before replying. models lists choices in auto mode.',
     parameters: Type.Object({ operation: Type.Union(['list','models','create','send','result','stop','end'].map(s => Type.Literal(s))),
       session: Type.Optional(Type.String()), message: Type.Optional(Type.String()),
       model: Type.Optional(Type.Object({ provider: Type.String(), id: Type.String() })),
@@ -92,7 +88,7 @@ export function managedSessions(paths: BotPaths, call: BotChannel, profile: () =
         const model = worker.model && models().getModel(worker.model.provider, worker.model.id)
         if (model) worker.thinkingLevel ??= getSupportedThinkingLevels(model)[0]
         const reply = await run({ name: id, task: message, model: worker.model, workerSession: manager,
-          workerPrompt: `Bot coding workspace: ${bot.cwd}. Personal toolbox: ${join(paths.files, 'tools')}. Linked projects: ${JSON.stringify(bot.projects)}. Follow the assigned task and report the result.`,
+          workerPrompt: `Bot coding workspace: ${bot.cwd}. Personal toolbox: ${join(paths.files, 'tools')}. Linked code projects: ${JSON.stringify(bot.projects)}. Follow the assigned task and report the result.`,
           workerPlugins: await preparePlugins() }, controller.signal,
           progress, { ...settings, defaultThinkingLevel: worker.thinkingLevel })
         if (reply.usage && worker.model) onUsage({ provider: worker.model.provider, model: worker.model.id, usage: reply.usage })

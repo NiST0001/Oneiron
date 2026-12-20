@@ -7,7 +7,7 @@ export function responsibilities(role: Stage, mind: Mind, requestMemory: boolean
     (mind.mood ? '结合情绪和状态调整回复风格。' : '')
   if (role === 'decision') return '根据理解结果决策和规划任务，说明行动与回复要点。' + style +
     (mind.mood ? '按本轮经历决定是否更新情绪和状态。' : '')
-  return '依据决策执行，所有工作任务通过工作代理进行。' + style +
+  return '依据决策执行。可直接调用已授权的工具，也可按任务复杂度、上下文占用和并行需求委派工作代理。' + style +
     (requestMemory ? '有长期价值的事实、纠正或遗忘要求可交给记忆代理。' : '')
 }
 
