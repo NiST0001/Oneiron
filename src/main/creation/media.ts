@@ -21,6 +21,11 @@ const extensions: Record<MediaKind, string[]> = {
   audio: ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'wma', 'ac3']
 }
 
+export function mediaExtension(name: string) {
+  const ext = extname(name).slice(1).toLowerCase()
+  return (Object.keys(extensions) as MediaKind[]).find(key => extensions[key].includes(ext))
+}
+
 type Media = Partial<Asset> & { kind: MediaKind }
 interface Stream extends ColorStream {
   codec_type: string; disposition?: { attached_pic: number }; duration?: string; sample_rate?: string
@@ -226,7 +231,7 @@ export async function describeMedia(root: string, relativePath: string): Promise
   const ext = extname(source).slice(1).toLowerCase()
   const info = await probe(source)
   if (!info) {
-    const kind = (Object.keys(extensions) as MediaKind[]).find(key => extensions[key].includes(ext))
+    const kind = mediaExtension(source)
     if (!kind) throw new Error(`缺少 ffprobe，无法识别素材：${basename(source)}`)
     return { kind }
   }

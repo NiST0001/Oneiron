@@ -81,7 +81,7 @@ export function assetLayout(project: CreationProject) {
     add('type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id))
     for (const variant of [undefined, ...entity.variants]) {
       const id = entityFolder(entity.id, variant?.id)
-      add(group, id, variant?.name ?? '基础设定', '')
+      add(group, id, variant?.name ?? entity.baseName ?? '基础设定', '')
       folders.set(id, directories.get(id)!.slice('assets/'.length))
     }
   }

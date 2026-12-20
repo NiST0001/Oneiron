@@ -117,8 +117,7 @@ impl CreationPanel {
         let p = self.palette;
         let project = &self.data["project"];
         let assets = rows(&project["assets"]);
-        let mut history: Vec<_> = self.page_assets().filter_map(|(i, a)| (a["kind"] == "image").then_some(i)).collect();
-        history.sort_by_key(|&i| std::cmp::Reverse(assets[i]["updatedAt"].as_u64()));
+        let history: Vec<_> = self.gallery_images().map(|(i, _)| i).collect();
         let stage = pane(p, cx);
         let header = style::actions().flex_none().justify_between().child(self.image_title(layout::Pane::Preview, window, cx));
         let pinned = history.iter().copied().find(|&i| assets[i]["id"] == self.form["compareImage"]);

@@ -154,6 +154,18 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         }).unwrap();
 
         draw(cx);
+        win.update(cx, |_, window, cx| panel.update(cx, |p, cx| {
+            p.form["image"] = json!({"assetIds":["sky","sea"],"prompt":"@【天空#sky】"});
+            let focus = cx.focus_handle();
+            p.open_asset_menu(None, &focus, Point::default(), false, window, cx);
+            let menu = p.asset_menu.as_mut().unwrap();
+            menu.reference = true;
+            menu.target = Some("sky".into());
+            p.asset_command(Command::RemoveReference, window, cx);
+            assert_eq!(p.form["image"], json!({"assetIds":["sea"],"prompt":"@【天空#sky】"}));
+            assert_eq!(p.selected_assets(), ["sky","sea"]);
+            assert!(requests.borrow().is_empty());
+        })).unwrap();
         let sky = card(0);
         let sea = card(1);
         let audio = card(2);

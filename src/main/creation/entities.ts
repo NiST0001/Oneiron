@@ -59,6 +59,10 @@ function entityType(project: CreationProject, id: string): EntityType {
   return type
 }
 
+export function withCustomFields(type: EntityType, entity: CreationEntity): EntityType {
+  return entity.customFields?.length ? { ...type, fields: [...type.fields, ...entity.customFields] } : type
+}
+
 function assetsById(project: CreationProject) {
   return new Map(project.assets.map(asset => [asset.id, asset]))
 }
@@ -118,6 +122,20 @@ function save<T extends { id: string }>(items: T[], item: T): void {
 }
 
 export function applyEntityEdit(project: CreationProject, op: string, args: Record<string, unknown>): void {
+  if (op === 'entities.link') {
+    const entity = project.entities.find(e => e.id === args.id)
+    if (!entity) throw new Error('找不到实体')
+    const folder = String(args.folderId)
+    const links = new Set(entity.links)
+    if (args.enabled) {
+      if (!assetFolders(project).has(folder)) throw new Error('请选择当前工程的目录')
+      links.add(folder)
+    } else links.delete(folder)
+    if (links.size) entity.links = [...links]
+    else delete entity.links
+    entity.updatedAt = Date.now()
+    return
+  }
   if (op === 'entities.remove') {
     const index = project.entities.findIndex(entity => entity.id === args.id)
     if (index < 0) throw new Error('找不到要删除的实体')
@@ -130,15 +148,19 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     const type = template(args.type as EntityType)
     for (const entity of project.entities) {
       if (entity.typeId !== type.id) continue
-      readLook(entity, type, assets)
-      for (const variant of entity.variants) readLook(variant, type, assets)
+      const combined = template(withCustomFields(type, entity))
+      readLook(entity, combined, assets)
+      for (const variant of entity.variants) readLook(variant, combined, assets)
     }
     save(project.types, type)
     return
   }
   if (op !== 'entities.save') throw new Error(`未知实体操作：${op}`)
   const source = args.entity as CreationEntity
-  const type = entityType(project, source.typeId)
+  const previous = project.entities.find(item => item.id === source.id)
+  const shared = entityType(project, source.typeId)
+  const customFields = source.customFields ?? previous?.customFields ?? []
+  const type = customFields.length ? template({ ...shared, fields: [...shared.fields, ...customFields] }) : shared
   const ids = new Set<string>()
   const variants = (source.variants ?? []).map(variant => {
     const key = identity(variant)
@@ -150,7 +172,9 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     ...identity(source), typeId: type.id, description: '', values: {}, assetIds: [],
     ...readLook(source, type, assets), variants, updatedAt: Date.now()
   }
-  const previous = project.entities.find(item => item.id === entity.id)
+  if (customFields.length) entity.customFields = type.fields.slice(shared.fields.length)
+  const baseName = source.baseName === undefined ? previous?.baseName : source.baseName.trim()
+  if (baseName && baseName !== '基础设定') entity.baseName = baseName
   const links = new Set(source.links ?? previous?.links)
   if (links.size) {
     const folders = assetFolders(project)
@@ -166,7 +190,7 @@ function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<strin
   if (!entity) throw new Error(`找不到实体：${ref.entityId}`)
   const variant = entity.variants.find(variant => variant.id === ref.variantId)
   if (ref.variantId !== undefined && !variant) throw new Error(`「${entity.name}」没有该变体：${ref.variantId}`)
-  const type = entityType(project, entity.typeId)
+  const type = withCustomFields(entityType(project, entity.typeId), entity)
   const merged = { ...entity, ...variant, values: { ...entity.values, ...variant?.values } }
   // The main reference belongs to its media selection. A variant can replace the entire selection.
   if (variant?.assetIds && !variant.coverId && merged.coverId && !variant.assetIds.includes(merged.coverId)) {

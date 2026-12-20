@@ -4,7 +4,7 @@ import { copyFile, link, mkdir, readdir, realpath, rmdir, stat, unlink } from 'n
 import { basename, dirname, extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Asset, Clip, CreationEntity, CreationProject, Director, EntityLook, EntityRef, EntityType, GenerationJob, OpenProject, Sequence, Track } from '../../shared/creation'
-import { assetMentions, entityTokens, mentions } from './entities'
+import { assetMentions, entityTokens, mentions, withCustomFields } from './entities'
 import { assetDestination, assetDirectories, assetLayout, entityFolder, createAssetFolder, folderBranch, forgetFolders, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
 import { sources, subject } from './lanes'
 import { trackMarks } from './timeline'
@@ -214,7 +214,79 @@ export async function importAssets(open: OpenProject, paths: string[], folderId?
   const folder = folderId === undefined ? undefined : assetDestination(open.project, folderId)
   const added = await stageMedia(open, paths, undefined, folder, progress, entityKind)
   open.project.assets.push(...added)
+  if (folderId?.startsWith('entity:')) appendEntityCopies(open.project, folderId, added)
   return added
+}
+
+// Adopt external files in place. Only real files directly in a look directory
+// qualify; library links and child folders are independent of reference selection.
+export async function readEntityCopies({ project, entry }: OpenProject) {
+  const { mediaExtension, describeMedia } = await import('./media')
+  const { directories, folders } = assetLayout(project)
+  const known = new Set([...project.assets.map(a => a.path), ...(project.retiredEntityPaths ?? []),
+    ...project.jobs.flatMap(j => j.references?.map(a => a.path) ?? [])])
+  const legacy = new Map<string, Asset[]>()
+  if (!project.entityMediaRead) {
+    for (const asset of project.assets) {
+      const id = primary(asset)
+      if (!id.startsWith('entity:')) continue
+      const list = legacy.get(id) ?? []
+      list.push(asset)
+      legacy.set(id, list)
+    }
+  }
+  let changed = !project.entityMediaRead && project.entities.length > 0
+  const errors: string[] = []
+  for (const entity of project.entities) {
+    for (const look of [entity, ...entity.variants]) {
+      const id = entityFolder(entity.id, look === entity ? '' : look.id)
+      const directory = directories.get(id)!
+      const added: Asset[] = []
+      if (legacy.has(id)) {
+        const used = new Set<string>()
+        const type = project.types.find(t => t.id === entity.typeId)
+        lookMedia(project, structuredClone(look), type && withCustomFields(type, entity), key => {
+          used.add(key)
+          return key
+        })
+        added.push(...legacy.get(id)!.filter(a => !used.has(a.id)))
+      }
+      try {
+        const root = await assetRoot(entry, [directory], true)
+        for (const file of await readdir(join(root, directory), { withFileTypes: true })) {
+          const path = directory + '/' + file.name
+          if (!file.isFile() || known.has(path) || !mediaExtension(file.name)) continue
+          try {
+            const asset: Asset = { ...await describeMedia(root, path), id: randomUUID(), previewKey: randomUUID(),
+              name: file.name, path, tags: [], folderId: id, folder: folders.get(id)!, updatedAt: Date.now() }
+            project.assets.push(asset)
+            added.push(asset)
+          } catch (error) { errors.push(path + '：' + String(error)) }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.push(directory + '：' + String(error))
+      }
+      if (added.length) {
+        appendEntityCopies(project, id, added)
+        changed = true
+      }
+    }
+  }
+  project.entityMediaRead = true
+  return { changed, errors }
+}
+
+function appendEntityCopies(project: CreationProject, folder: string, added: Asset[]) {
+  if (!added.length) return
+  for (const entity of project.entities) {
+    for (const look of [entity, ...entity.variants]) {
+      if (folder !== entityFolder(entity.id, look === entity ? '' : look.id)) continue
+      // Match the editor's first explicit addition to a previously inherited list.
+      look.assetIds = [...new Set([...(look.assetIds ?? entity.assetIds), ...added.map(a => a.id)])]
+      entity.updatedAt = Date.now()
+      return
+    }
+  }
 }
 
 export function original({ thumbnail, waveform, waveforms, ...asset }: Asset): Asset { return asset }
@@ -236,7 +308,8 @@ function inlineMedia(project: CreationProject, ref: (id: string) => string) {
 }
 
 function entityMedia(project: CreationProject, entity: CreationEntity, type: EntityType | undefined, ref: (id: string) => string) {
-  for (const look of [entity, ...entity.variants]) lookMedia(project, look, type, ref)
+  const combined = type && withCustomFields(type, entity)
+  for (const look of [entity, ...entity.variants]) lookMedia(project, look, combined, ref)
 }
 
 function lookMedia(project: CreationProject, look: Partial<EntityLook>, type: EntityType | undefined, ref: (id: string) => string) {
@@ -264,7 +337,8 @@ export async function ownEntityMedia(open: OpenProject, entities: CreationEntity
       const id = entityFolder(entity.id, variant?.id)
       const destination = { id, path: folders.get(id)! }
       const pending = new Map<Asset, string>()
-      lookMedia(project, variant ?? entity, types.get(entity.typeId), key => {
+      const type = types.get(entity.typeId)
+      lookMedia(project, variant ?? entity, type && withCustomFields(type, entity), key => {
         const source = assets.get(key)
         if (!source || primary(source) === id) return key
         if (fresh.delete(key)) {

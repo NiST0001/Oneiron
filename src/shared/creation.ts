@@ -17,7 +17,7 @@ export interface EntityLook {
 }
 export interface Variant extends Partial<EntityLook> { id: string; name: string }
 export interface CreationEntity extends EntityLook {
-  id: string; name: string; typeId: string; variants: Variant[]; updatedAt: number; links?: string[]
+  id: string; name: string; baseName?: string; customFields?: EntityField[]; typeId: string; variants: Variant[]; updatedAt: number; links?: string[]
 }
 export interface EntityRef { entityId: string; variantId?: string }
 export type VisualProvider = 'jimeng-novel' | 'kling' | 'evolink' | 'vidu' | 'fal' | 'runway' | 'replicate'
@@ -119,6 +119,8 @@ export interface CreationProject {
   libraryFolders?: string[]
   folderFavorites?: string[]
   entityFolders?: true
+  entityMediaRead?: true
+  retiredEntityPaths?: string[]
   folderLocations?: { id: string; parent: string; name: string }[]
   folderLinks?: { id: string; parent: string }[]
   libraryTags?: string[]

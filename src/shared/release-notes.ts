@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.23',
+    changes: [
+      '实体的基础设定和变体支持改名，保存时同步更新目录。复制或导入到设定目录的图片、音频和视频会加入参考素材。',
+      '图片画廊按素材编号倒序排列，手选参考图可右键移除，保留提示词引用和目录链接。'
+    ]
+  },
+  {
     version: '0.2.22',
     changes: [
       '同一工程内拖放素材默认移动当前目录项，按住 Shift 松手创建链接，按住 Ctrl 松手复制独立原件。移动链接时原件留在原处。',

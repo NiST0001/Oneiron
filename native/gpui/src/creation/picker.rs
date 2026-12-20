@@ -32,7 +32,7 @@ impl CreationPanel {
         cx: &mut Context<Self>) -> style::Projected<Button> {
         let field = |key: &'static str| Some((key, self.fields[key].entity_id()));
         let (id, title, mode, editor) = match &choice {
-            Choose::EntityMedia(name, _) => (format!("entity-file-{name}"), crate::i18n::tr("从文件选择"), Mode::File, None),
+            Choose::EntityMedia(name, kind) => (format!("entity-file-{kind}-{name}"), crate::i18n::tr("从文件选择"), Mode::File, None),
             Choose::Import => ("import-assets".to_owned(), crate::i18n::tr("导入素材"), Mode::Files, None),
             Choose::File(key) => (format!("choose-{key}"), crate::i18n::tr("选择文件…"), Mode::File, field(key)),
             Choose::Directory(key) => (format!("choose-{key}"), crate::i18n::tr("选择目录…"), Mode::Directory, field(key)),

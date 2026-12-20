@@ -65,7 +65,8 @@ function projectItems({ project }: OpenProject): Recent[] {
     for (const look of [entity, ...entity.variants]) {
       cover = preview(look.coverId) || preview(look.assetIds?.find(preview))
       if (cover) break
-      for (const field of fields.get(entity.typeId) ?? []) {
+      for (const field of [...(fields.get(entity.typeId) ?? []), ...(entity.customFields ?? [])]) {
+        if (field.kind !== 'image') continue
         const value = look.values?.[field.name]
         if (typeof value === 'string') cover = preview(value)
         if (cover) break

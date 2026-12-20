@@ -1,16 +1,18 @@
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createCreationDomain } from '../../../../src/host/native/business/creation'
 import { createCreationPeople } from '../../../../src/host/native/business/creation-people'
 import { createNativeBusinessService } from '../../../../src/host/native/business/registry'
+import { resolveGenerationInput } from '../../../../src/main/creation/entities'
 import { providerModels, runVisual } from '../../../../src/main/creation/providers'
 import { PACKAGE_EXT, type CreationActor, type CreationCommand, type CreationProject, type GenerationJob, type OpenProject } from '../../../../src/shared/creation'
 import { makeStaticPng } from '../../../fixtures/static-png'
 import { deferred } from '../../support/deferred'
 
-vi.mock('../../../../src/main/creation/media', () => ({ describeMedia: async () => ({ kind: 'image', width: 1, height: 1 }) }))
+vi.mock('../../../../src/main/creation/media', async original => ({
+  ...await original<typeof import('../../../../src/main/creation/media')>(), describeMedia: async () => ({ kind: 'image', width: 1, height: 1 }) }))
 vi.mock('../../../../src/main/creation/providers', async original => ({
   ...await original<typeof import('../../../../src/main/creation/providers')>(), runVisual: vi.fn(), providerModels: vi.fn()
 }))
@@ -328,6 +330,62 @@ it('实体编辑从文件导入的原件在保存后直接归位，素材库选�
   expect(await readFile(source)).toEqual(makeStaticPng())
 })
 
+it('复制到实体设定立即加入参考，目录链接保留为入口', async () => {
+  const { a, send, root } = await fixture()
+  const source = join(root, '手选.png')
+  await writeFile(source, makeStaticPng())
+  const saved = await send<OpenProject>('entities.save', { ...target(a), entity: {
+    id: 'hero', typeId: 'character', name: '夏', variants: [{ id: 'rain', name: '雨' }]
+  } })
+  const imported = await send<OpenProject>('assets.import', { ...target(saved.project), paths: [source] })
+  const ids = [imported.project.assets[0].id]
+  const linked = await send<OpenProject>('assets.update', { ...target(imported.project), ids, link: 'entity:hero/' })
+  expect(linked.project.entities[0].assetIds).toEqual([])
+  const copied = await send<OpenProject>('assets.copy', { ...target(linked.project), ids, folderId: 'entity:hero/' })
+  const base = copied.project.assets[1]
+  expect(copied.project.entities[0].assetIds).toEqual([base.id])
+  const variant = await send<OpenProject>('assets.copy', { ...target(copied.project), ids, folderId: 'entity:hero/rain' })
+  expect(variant.project.entities[0].variants[0].assetIds).toEqual([base.id, variant.project.assets[2].id])
+  expect(variant.project.entities[0].assetIds).toEqual([base.id])
+  const undone = await send<OpenProject>('undo', target(variant.project))
+  const refreshed = await send<OpenProject>('open', { projectId: a.id, entityMedia: true })
+  expect(refreshed.project.revision).toBe(undone.project.revision)
+  expect(refreshed.project.entities[0].variants[0].assetIds).toBeUndefined()
+  const redone = await send<OpenProject>('redo', target(refreshed.project))
+  expect(redone.project.assets.map(a => a.id)).toEqual(variant.project.assets.map(a => a.id))
+  const link = { id: 'hero', folderId: 'image' }
+  const visible = await send<OpenProject>('entities.link', { ...target(redone.project), ...link, enabled: true })
+  expect(visible.project.entities[0].links).toEqual(['image'])
+  const hidden = await send<OpenProject>('entities.link', { ...target(visible.project), ...link, enabled: false })
+  expect(hidden.project.entities[0].links).toBeUndefined()
+  expect(hidden.project.assets).toEqual(redone.project.assets)
+})
+
+it('实体页原地登记磁盘媒体，跳过链接，移除参考后刷新保持', async () => {
+  const { a, send } = await fixture()
+  const { entry, project } = await send<OpenProject>('entities.save', { ...target(a), entity: {
+    id: 'prop', typeId: 'prop', name: '伞', variants: [{ id: 'blue', name: '蓝' }]
+  } })
+  const dir = join(dirname(entry.file), 'assets/实体/道具/伞/蓝')
+  await writeFile(join(dir, '伞.png'), makeStaticPng())
+  await symlink('伞.png', join(dir, '链接.png'))
+  await writeFile(join(dir, '说明.txt'), 'test')
+  const args = { projectId: project.id, entityMedia: true }
+  expect((await send<OpenProject>('open', { projectId: project.id })).project.assets).toEqual([])
+  const opened = (await send<OpenProject>('open', args)).project
+  expect(opened.assets).toHaveLength(1)
+  const [asset] = opened.assets
+  expect(asset.path).toBe('assets/实体/道具/伞/蓝/伞.png')
+  expect(opened.entities[0].assetIds).toEqual([])
+  expect(opened.entities[0].variants[0].assetIds).toEqual([asset.id])
+  expect(resolveGenerationInput(opened, { kind: 'image', provider: 'jimeng-novel', prompt: '伞',
+    assetIds: [], entities: [{ entityId: 'prop', variantId: 'blue' }] }).assetIds).toEqual([asset.id])
+  expect((await send<OpenProject>('open', args)).project.revision).toBe(opened.revision)
+  opened.entities[0].variants[0].assetIds = []
+  await send('entities.save', { ...target(opened), entity: opened.entities[0] })
+  expect((await send<OpenProject>('open', args)).project.entities[0].variants[0].assetIds).toEqual([])
+})
+
 it('实体媒体按设定独立复制，封面、属性、标记和参考复用，改名保留副本 ID', async () => {
   const { root, a, send } = await fixture()
   const source = join(root, '原图.png')
@@ -359,6 +417,14 @@ it('实体媒体按设定独立复制，封面、属性、标记和参考复用�
   const renamed = await send<OpenProject>('entities.save', { ...target(removed.project), entity: { ...saved.entities[0], name: '暖' } })
   expect(renamed.project.assets.map(a => a.id)).toEqual(saved.assets.map(a => a.id))
   expect(await readFile(join(dirname(entry.file), 'assets/实体/角色/暖/雨/原图.png'))).toEqual(makeStaticPng())
+  const hero = renamed.project.entities[0]
+  const changed = await send<OpenProject>('entities.save', { ...target(renamed.project), entity: {
+    ...hero, baseName: '常服', variants: [{ ...hero.variants[0], name: '雨衣' }, hero.variants[1]]
+  } })
+  expect(changed.project.entities[0]).toMatchObject({ name: '暖', baseName: '常服', coverId: base.id })
+  expect(changed.project.assets[1].path).toBe('assets/实体/角色/暖/常服/原图.png')
+  expect(changed.project.assets[2].path).toBe('assets/实体/角色/暖/雨衣/原图.png')
+  for (const file of changed.project.assets.slice(1)) expect(await readFile(join(dirname(entry.file), file.path))).toEqual(makeStaticPng())
 })
 
 it('实体按类型和设定创建目录，同名分开，改名和撤销沿实体 ID 接续', async () => {
@@ -890,7 +956,8 @@ it('发送实体需要两端授权，复制变体原件并更新跨工程首页�
   const imported = await open(a.id)
   const [image] = imported.assets
   await send('entities.save', { ...target(imported), entity: {
-    typeId: 'character', name: '阿岚', variants: [{ name: '冬装', coverId: image.id, assetIds: [image.id] }]
+    typeId: 'character', name: '阿岚', customFields: [{ name: '冬装设定', kind: 'image' }],
+    variants: [{ name: '冬装', coverId: image.id, assetIds: [image.id], values: { 冬装设定: image.id } }]
   } }, 'session')
   const source = await open(a.id)
   const transfer = { ...target(source), targetId: b.id, entityIds: [source.entities[0].id] }
@@ -906,7 +973,9 @@ it('发送实体需要两端授权，复制变体原件并更新跨工程首页�
   expect(copy.assets[0].thumbnail).not.toBe(image.thumbnail)
   expect(await readFile(copy.assets[0].thumbnail!)).toEqual(bytes)
   expect(copy.entities[0].id).not.toBe(source.entities[0].id)
-  expect(copy.entities[0].variants).toMatchObject([{ name: '冬装', coverId: copy.assets[0].id, assetIds: [copy.assets[0].id] }])
+  expect(copy.entities[0].customFields).toEqual([{ name: '冬装设定', kind: 'image' }])
+  expect(copy.entities[0].variants).toMatchObject([{ name: '冬装', coverId: copy.assets[0].id,
+    assetIds: [copy.assets[0].id], values: { 冬装设定: copy.assets[0].id } }])
   expect(await send('home')).toMatchObject({ recent: expect.arrayContaining([source, copy].map(project => expect.objectContaining({
     projectId: project.id, id: project.entities[0].id, kind: 'entity', thumbnail: project.assets.find(a => a.id === project.entities[0].variants[0].coverId)!.thumbnail
   }))) })

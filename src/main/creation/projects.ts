@@ -218,7 +218,7 @@ export class CreationProjects {
     }
     const file = join(root, source ? basename(source.entry.file) : `project${PROJECT_EXT}`)
     const project: CreationProject = {
-      ...(source?.project ?? { assets: [], types: builtinTypes(), entityFolders: true, entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
+      ...(source?.project ?? { assets: [], types: builtinTypes(), entityFolders: true, entityMediaRead: true, entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
       version: 1, id: randomUUID(), name, revision: 1, updatedAt: Date.now()
     }
     await createDirectories(root, assetDirectories(project).values())
@@ -383,6 +383,16 @@ export class CreationProjects {
       const deleted = new Set(current.project.deletedAssets.map(a => a.id))
       project.assets = project.assets.filter(a => !deleted.has(a.id) || current.project.assets.some(live => live.id === a.id))
     }
+    // Undo leaves copied originals on disk for redo. They are not new external drops.
+    const live = new Set(project.assets.map(a => a.path))
+    const liveIds = new Set(project.assets.map(a => a.id))
+    const retired = new Set(current.project.retiredEntityPaths)
+    for (const a of current.project.assets) {
+      if (a.folderId?.startsWith('entity:') && !live.has(a.path) && !liveIds.has(a.id)) retired.add(a.path)
+    }
+    for (const path of live) retired.delete(path)
+    if (retired.size) project.retiredEntityPaths = [...retired]
+    else delete project.retiredEntityPaths
     const moves = step.moves?.reverse().filter(m => current.project.assets.some(a => a.id === m.id))
       .map(({ id, from, to }) => ({ id, from: to, to: from }))
     return this.commit(current, project, {

@@ -158,6 +158,12 @@ pub(super) fn requested(job: &Value) -> String {
 }
 
 impl CreationPanel {
+    // Card numbers are project asset indices. Metadata edits change updatedAt,
+    // while batch imports can share a timestamp.
+    fn gallery_images(&self) -> impl Iterator<Item = (usize, &Value)> {
+        self.page_assets().rev().filter(|(_, asset)| asset["kind"] == "image")
+    }
+
     pub(super) fn jobs_visible(&self) -> bool {
         self.form["jobsOpen"] == true || self.page == CreationPage::Images
             && focused_job(&self.data["project"], &self.selected).is_some()
@@ -169,7 +175,7 @@ impl CreationPanel {
         if matches!(self.page, CreationPage::Video | CreationPage::Nodes) {
             if open { self.video.stop(); self.board.cancel(); }
         } else if let Some(job) = focused_job(&self.data["project"], &self.selected) {
-            let result = self.page_assets().find(|(_, a)| a["kind"] == "image" && is_job_result(job, a))
+            let result = self.gallery_images().find(|(_, a)| is_job_result(job, a))
                 .map(|(_, a)| label(&a["id"]).to_owned());
             self.selected = result.unwrap_or_default();
         }
@@ -1040,6 +1046,29 @@ mod tests {
         j["input"]["kind"] = json!("video");
         assert_eq!(job_page(&j), CreationPage::Nodes);
         assert_eq!(job_page(&json!({"input":{"kind":"audio"}})), CreationPage::Video);
+    }
+
+    #[test]
+    fn gallery_keeps_descending_numbers_after_edits_and_batch_imports() {
+        let mut panel = CreationPanel::new(Default::default());
+        panel.page = CreationPage::Images;
+        let mut assets = vec![Value::Null; 59];
+        assets[45] = json!({"id":"edited","kind":"image","folderId":"image","updatedAt":99});
+        assets[46] = json!({"id":"hidden","kind":"image","folderId":"folder:other","updatedAt":100});
+        assets[56] = json!({"id":"linked","kind":"image","links":["image","output:image"],"updatedAt":5});
+        assets[57] = json!({"id":"new","kind":"image","folderId":"output:image","updatedAt":5});
+        assets[58] = json!({"id":"audio","kind":"audio","folderId":"image"});
+        panel.data["project"] = json!({"assets":assets,"jobs":[{"id":"batch","status":"done",
+            "input":{"kind":"image"},"outputIds":["linked","new"]}]});
+        let history: Vec<_> = panel.gallery_images().map(|(i, _)| i).collect();
+        assert_eq!(history, [57, 56, 45]);
+        let project = &panel.data["project"];
+        assert_eq!(image_index(project, &history, ""), Some(57));
+        assert_eq!(image_index(project, &history, "edited"), Some(45));
+        assert_eq!(image_index(project, &history, "batch"), Some(57));
+        panel.selected = "batch".into();
+        panel.show_jobs(false);
+        assert_eq!(panel.selected, "new");
     }
 
     #[test]

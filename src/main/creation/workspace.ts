@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { CREATION_BATCH_OPERATIONS } from '../../shared/capabilities'
 import type { CreationActor, CreationCommand, CreationGrant, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
+import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, readEntityCopies, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
 import { trackSelection } from './assets-track'
 import { assetLayout, createAssetFolder, defaultCanvas, defaultFavorites, editFolder, videoFolder } from './folders'
 import { applyEntityEdit } from './entities'
@@ -96,6 +96,13 @@ export class CreationWorkspace {
           notice = '实体素材尚未整理，重新打开工程时重试：' + String(error)
         }
       }
+      if (!actor && op === 'open' && args.entityMedia === true && open.project.entityFolders) {
+        const draft = { entry: open.entry, project: structuredClone(open.project) }
+        const { changed, errors } = await readEntityCopies(draft)
+        guard()
+        if (changed) open = await projects.checkpoint(draft)
+        if (errors.length) notice = errors.join('\n')
+      }
       const { id } = open.entry
       const history = projects.history(id)
       const project = { ...open.project, sequences: open.project.sequences.map(lanes) }
@@ -159,6 +166,9 @@ export class CreationWorkspace {
         createdFolder = createAssetFolder(project, String(args.name ?? ''), args.parent as string | undefined)
       }, guard)
       return { ...await present(result), createdFolder }
+    }
+    if (op === 'entities.link' && !actor) {
+      return present(await projects.edit(id, revision, origin, project => applyEntityEdit(project, op, args), guard))
     }
     if (op === 'folders.edit' && !actor) {
       return present(await projects.edit(id, revision, origin, project => editFolder(project, args), guard))

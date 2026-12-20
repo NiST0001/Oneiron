@@ -1,5 +1,7 @@
 use super::*;
 use gpui_base::input::InputEvent;
+use oneiron_native_dev::scroll::SmoothViewport;
+use crate::controls::primary_activation;
 use oneiron_native_dev::{draft_persistence::new_local_id, row_band::RowBand};
 
 const FIELD_KINDS: [(&str, &str); 8] = [
@@ -13,6 +15,13 @@ fn kind_name(kind: &str) -> &str {
 
 fn entity_type<'a>(project: &'a Value, id: &Value) -> Option<&'a Value> {
     rows(&project["types"]).iter().find(|t| &t["id"] == id)
+}
+
+fn legacy_media(base: &Value, look: &Value, kind: &str) -> Option<String> {
+    if base["typeId"] != "character" { return None; }
+    let name = match kind { "image" => "三视图", "audio" => "声音样本", _ => return None };
+    look["values"].get(name).unwrap_or(&base["values"][name]).as_str()
+        .filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
 fn matches_look(look: &Value, query: &str) -> bool {
@@ -31,7 +40,7 @@ pub(super) fn featured_image<'a>(assets: &'a Value, base: &Value, look: &Value) 
     let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
     std::iter::once(cover).chain(refs).find_map(|id| {
         studio::find(assets, id.as_str()?).filter(|a| a["kind"] == "image")
-    })
+    }).or_else(|| studio::find(assets, &legacy_media(base, look, "image")?))
 }
 
 fn current_look(form: &mut Value) -> &mut Value {
@@ -86,6 +95,32 @@ impl CreationPanel {
         } else { crate::tr_format!("素材缺失 · {cover}", "Missing asset · {cover}") };
         let link = links::look_link(&self.data["project"], entity, variant);
         div().child(self.linked(row.id(format!("summary-{title}")).child(info.child(creation_hint(&crate::tr_format!("主参考图：{image}", "Primary reference: {image}"), self.palette))), link, cx))
+    }
+
+    // A refresh may discover files while the native name/description editors
+    // are active. Merge only additions, keeping the user's unsaved removals.
+    pub(super) fn merge_entity_copies(&mut self, project: &Value) {
+        let draft = &mut self.form["entity"];
+        let Some(id) = draft["id"].as_str() else { return };
+        let Some(old) = studio::find(&self.data["project"]["entities"], id) else { return };
+        let Some(new) = studio::find(&project["entities"], id) else { return };
+        let merge = |look: &mut Value, before: &Value, after: &Value| {
+            let added = rows(&after["assetIds"]).iter().filter(|id| !rows(&before["assetIds"]).contains(id));
+            if !look["assetIds"].is_array() {
+                if after["assetIds"].is_array() { look["assetIds"] = after["assetIds"].clone(); }
+            } else {
+                for id in added { if !rows(&look["assetIds"]).contains(id) { images::toggle(&mut look["assetIds"], id); } }
+            }
+        };
+        merge(draft, old, new);
+        if let Some(variants) = draft["variants"].as_array_mut() {
+            for variant in variants {
+                let key = studio::id(variant);
+                if let (Some(a), Some(b)) = (studio::find(&old["variants"], key), studio::find(&new["variants"], key)) {
+                    merge(variant, a, b);
+                }
+            }
+        }
     }
 
     pub(super) fn entities_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -144,7 +179,51 @@ impl CreationPanel {
             let empty = if keyword.is_empty() { crate::i18n::tr("此分类暂无实体。") } else { crate::i18n::tr("没有匹配的实体。") };
             return page.child(creation_hint(empty, self.palette));
         }
-        page.child(self.entity_grid(matches, None, cx))
+        page.child(self.entity_grid(matches, None, cx)).children(self.entity_link_menu(window, cx))
+    }
+
+    fn entity_link_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let menu = &self.form["entityMenu"];
+        let id = menu["id"].as_str()?;
+        let entity = studio::find(&self.data["project"]["entities"], id)?;
+        let at = gpui::point(px(menu["x"].as_f64()? as f32), px(menu["y"].as_f64()? as f32));
+        let focus = window.use_keyed_state("entity-menu-focus", cx, |window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            focus
+        }).read(cx).clone();
+        let links = rows(&entity["links"]);
+        let viewport = window.viewport_size();
+        let mut list = div().id("entity-link-options").flex().flex_col().gap_1()
+            .max_h((viewport.height - px(32.)).max(px(36.))).smooth_y(window, cx, None)
+            .child(studio::caption(&crate::tr_format!("链接到目录 · {}", "Link to folder · {}", links.len()), self.palette).px_3());
+        for (folder, name) in assets::folder_titles(&self.data) {
+            if folder != "image" && !folder.starts_with("video:") && !folder.starts_with("canvas:") { continue; }
+            let linked = links.iter().any(|v| v == folder);
+            let title = if linked { format!("✓ {name}") } else { name };
+            let entity = id.to_owned();
+            let target = folder.to_owned();
+            list = list.child(self.menu_item(format!("entity-link-{folder}"), title, window, cx)
+                .on_click(cx.listener(move |this, event, _, cx| {
+                    if !primary_activation(event) || !this.ready() || this.form["entityMenu"]["id"] != entity { return; }
+                    this.send("entities.link", json!({"id":entity,"folderId":target,"enabled":!linked}), cx);
+                    cx.stop_propagation();
+                })));
+        }
+        let body = style::context_menu("entity-menu", &focus, self.palette, window, cx)
+            .w((viewport.width - px(16.)).clamp(px(1.), px(340.))).child(list)
+            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                this.form["entityMenu"] = Value::Null;
+                cx.notify();
+            }))
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    this.form["entityMenu"] = Value::Null;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }));
+        Some(motion::popup(body, at, self.palette, window, cx))
     }
 
     fn browse_entity(&mut self, id: &str) {
@@ -208,10 +287,19 @@ impl CreationPanel {
                         .p(px(10.)).text_left().child(cover)
                         .child(div().w_full().truncate().text_size(type_px(18.)).text_color(rgb(p.colors().text)).child(title))
                         .when(!compact, |card| card.child(div().w_full().truncate().text_size(type_px(15.)).text_color(rgb(p.colors().muted)).child(detail)));
-                    let card = if field.is_some() { view.asset_source(card, item, cx) } else { card };
+                    let card = if field.is_some() { view.asset_source(card, item, cx) } else {
+                        let target = id.clone();
+                        card.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                            if !this.ready() || this.settings_composing(window, cx) { return; }
+                            this.form["entityMenu"] = json!({"id":target,"x":event.position.x.as_f32(),"y":event.position.y.as_f32()});
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                    };
                     let card = style::selection_feedback(card, key, view.wire.scope().epoch, enabled, 15., p, window, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.ready() { return; }
+                        .on_click(cx.listener(move |this, event, _, cx| {
+                            if !this.ready() || !primary_activation(event) { return; }
                             match field.as_deref() {
                                 None => this.browse_entity(label(&id)),
                                 Some("") => edit_reference(&mut this.form, &id, true),
@@ -320,7 +408,10 @@ impl CreationPanel {
             }
             return page.child(style::settings_header(crate::i18n::tr("选择实体类型"), "", p).child(back)).child(choices);
         };
-        let fields = rows(&ty["fields"]).to_vec();
+        let mut fields = rows(&ty["fields"]).to_vec();
+        if ty["id"] == "character" {
+            fields.retain(|f| !matches!((label(&f["name"]), label(&f["kind"])), ("三视图", "image") | ("声音样本", "audio")));
+        }
         let title = format!("{}{}", if entity["id"].is_string() { crate::i18n::tr("编辑") } else { crate::i18n::tr("新建") }, label(&ty["name"]));
         let save = self.action("entity-save", crate::i18n::tr("保存实体"), window, cx, |this, cx| {
             match this.entity_payload(cx) {
@@ -331,7 +422,10 @@ impl CreationPanel {
         let header = style::settings_header(&title, "", p)
             .child(style::actions().child(back).child(studio::primary(save, p)));
         let variant = self.form["variant"].as_u64().map(|v| v as usize);
-        let base = self.action("entity-base", crate::i18n::tr("基础设定"), window, cx, |this, _| this.switch_look(Value::Null));
+        let initial = entity["baseName"].as_str().unwrap_or_default();
+        let base_name = if self.fields.contains_key("entity-base-name") { self.value("entity-base-name", cx) } else { initial.to_owned() };
+        let title = if base_name.trim().is_empty() { crate::i18n::tr("基础设定") } else { base_name.trim() };
+        let base = self.action("entity-base", title, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
         let mut tabs = style::actions().child(studio::active(base, variant.is_none(), p, window, cx));
         for (i, v) in rows(&entity["variants"]).iter().enumerate() {
             let id = label(&v["id"]);
@@ -380,39 +474,39 @@ impl CreationPanel {
         });
         let details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
             .child(self.entity_live_input(&format!("{key}:name"), name_title, label(&look["name"]), false, window, cx))
+            .when(variant.is_none(), |d| d.child(self.entity_live_input("entity-base-name",
+                crate::i18n::tr("基础设定名称"), if initial.is_empty() { crate::i18n::tr("基础设定") } else { initial }, false, window, cx)))
             .child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx))
             .when(variant.is_some(), |d| d.child(creation_hint(crate::i18n::tr("留空的变体字段沿用基础设定。"), self.palette)));
         let summary = div().w_full().flex().flex_wrap().gap_4()
             .child(style::settings_surface(p, cx).p_3().justify_center().flex_basis(px(320.)).flex_grow(2.).child(preview))
             .child(details);
-        let links = rows(&entity["links"]);
-        let mut destinations = style::actions();
-        for (id, name) in assets::folder_titles(&self.data) {
-            if id.starts_with("folder:") || id.starts_with("output:") || id.starts_with("entity:") { continue; }
-            let target = json!(id);
-            let active = links.contains(&target);
-            let title = if active { format!("✓ {name}") } else { name };
-            let button = self.action(format!("entity-link-{id}"), &title, window, cx, move |this, _| {
-                images::toggle(&mut this.form["entity"]["links"], &target);
-            }).max_w_full().truncate();
-            destinations = destinations.child(studio::active(button, active, p, window, cx));
-        }
-        let link_title = crate::tr_format!("链接到目录 · {}", "Link to folder · {}", links.len());
         let mut page = page.child(header)
-            .child(self.section("entity-links", &link_title, true, destinations, window, cx))
             .child(tabs).child(summary)
-            .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "", window, cx)));
-        if !fields.is_empty() {
+            .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "image", window, cx)))
+            .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "audio", window, cx)))
+            .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "video", window, cx)));
+        {
+            let shared = fields.len();
+            fields.extend_from_slice(rows(&entity["customFields"]));
             let mut traits = div().w_full().flex().flex_wrap().gap_4();
-            for field in &fields {
+            for (i, field) in fields.iter().enumerate() {
                 let wide = matches!(label(&field["kind"]), "longText" | "image" | "audio" | "video");
-                traits = traits.child(self.entity_property(look, field, window, cx).min_w_0()
+                let mut property = self.entity_property(look, field, window, cx);
+                if i >= shared {
+                    let name = label(&field["name"]).to_owned();
+                    property = div().flex().flex_col().gap_1().child(property)
+                        .child(self.action(("remove-local-field", i), crate::i18n::tr("移除字段"), window, cx,
+                            move |this, _| this.remove_local_field(&name)));
+                }
+                traits = traits.child(property.min_w_0()
                     .when(wide, |d| d.w_full())
                     .when(!wide, |d| d.flex_basis(px(270.)).flex_grow(1.)));
             }
             let title = crate::tr_format!("自定义属性 · {}", "Custom attributes · {}", fields.len());
+            let body = div().flex().flex_col().gap_3().child(traits).child(self.local_field_editor(window, cx));
             page = page.child(style::settings_surface(p, cx)
-                .child(self.section("entity-fields", &title, true, traits, window, cx)));
+                .child(self.section("entity-fields", &title, true, body, window, cx)));
         }
         if let Some(id) = entity["id"].as_str() {
             let manage = div().flex().flex_col().gap_2().child(self.transfer_row(json!({"entityIds":[id]}), window, cx))
@@ -443,6 +537,66 @@ impl CreationPanel {
         self.audition.stop();
         self.form["variant"] = variant;
         self.form["media"] = Value::Null;
+    }
+
+    fn remove_local_field(&mut self, name: &str) {
+        let entity = &mut self.form["entity"];
+        if let Some(fields) = entity["customFields"].as_array_mut() { fields.retain(|f| f["name"] != name); }
+        let mut remove = |look: &mut Value| {
+            remove_key(&mut look["values"], name);
+            let key = format!("{}:value:{name}", studio::id(look));
+            self.fields.remove(&key);
+            self.bodies.remove(&key);
+        };
+        remove(entity);
+        if let Some(variants) = entity["variants"].as_array_mut() {
+            for variant in variants { remove(variant); }
+        }
+        self.form["media"] = Value::Null;
+    }
+
+    fn local_field_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(kind) = self.form["newField"].as_str().map(str::to_owned) else {
+            return style::actions().child(self.action("entity-add-field", crate::i18n::tr("添加自定义属性"), window, cx, |this, _| {
+                this.form["newField"] = json!("text");
+                this.fields.remove("local-field-name");
+                this.bodies.remove("local-field-options");
+            }));
+        };
+        let mut kinds = style::actions();
+        for (key, title) in FIELD_KINDS {
+            kinds = kinds.child(self.action(format!("local-field-{key}"), crate::i18n::tr(title), window, cx,
+                move |this, _| this.form["newField"] = json!(key)).selected(kind == key));
+        }
+        let mut body = div().w_full().flex().flex_col().gap_2().child(kinds)
+            .child(self.field("local-field-name", crate::i18n::tr("字段名"), "", window, cx));
+        if kind == "choice" {
+            body = body.child(self.body_field("local-field-options", crate::i18n::tr("枚举选项（每行一项）"), "", window, cx));
+        }
+        body.child(style::actions().child(self.action("local-field-create", crate::i18n::tr("添加字段"), window, cx, |this, cx| {
+            let name = this.value("local-field-name", cx).trim().to_owned();
+            let entity = &this.form["entity"];
+            let shared = entity_type(&this.data["project"], &entity["typeId"]).map_or(&[][..], |ty| rows(&ty["fields"]));
+            if name.is_empty() || shared.iter().chain(rows(&entity["customFields"])).any(|f| f["name"] == name) {
+                this.error = Some(crate::i18n::tr(if name.is_empty() { "请填写名称" } else { "字段重名" }).into());
+                return;
+            }
+            let mut field = json!({"name":name,"kind":this.form["newField"]});
+            if field["kind"] == "choice" {
+                let options = this.value("local-field-options", cx);
+                field["options"] = json!(options.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>());
+                if rows(&field["options"]).is_empty() {
+                    this.error = Some(crate::i18n::tr("枚举选项（每行一项）").into());
+                    return;
+                }
+            }
+            let mut fields = rows(&entity["customFields"]).to_vec();
+            fields.push(field);
+            this.form["entity"]["customFields"] = json!(fields);
+            this.form["newField"] = Value::Null;
+            this.error = None;
+        })).child(self.action("local-field-cancel", crate::i18n::tr("取消"), window, cx,
+            |this, _| this.form["newField"] = Value::Null)))
     }
 
     fn entity_property(&mut self, look: &Value, field: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -481,12 +635,11 @@ impl CreationPanel {
 
     // A media property picks one asset of its declared kind. Reference media are ordered and multi-select.
     fn entity_media(&mut self, look: &Value, name: &str, kind: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let multi = kind.is_empty();
-        let open = self.form["media"] == name;
-        let count = rows(look.get("assetIds").unwrap_or(&self.form["entity"]["assetIds"])).len();
-        let title = if multi { crate::tr_format!("参考素材 · {count}", "References · {count}") } else { format!("{name} · {}", kind_name(kind)) };
-        let target = name.to_owned();
-        let library = self.action(format!("media-select-{name}"), if open { crate::i18n::tr("收起素材库") } else { crate::i18n::tr("从素材库选择") },
+        let multi = name.is_empty();
+        let slot = if multi { format!("ref:{kind}") } else { format!("field:{name}") };
+        let open = self.form["media"] == slot;
+        let target = slot.clone();
+        let library = self.action(format!("media-select-{slot}"), if open { crate::i18n::tr("收起素材库") } else { crate::i18n::tr("从素材库选择") },
             window, cx, move |this, _| {
                 this.audition.stop();
                 this.form["media"] = if open { Value::Null } else { json!(target) };
@@ -495,9 +648,19 @@ impl CreationPanel {
         let sources = style::actions()
             .child(studio::active(library, open, self.palette, window, cx))
             .child(self.path_button(Choose::EntityMedia(name.into(), kind.into()), window, cx));
+        let base = &self.form["entity"];
+        let legacy = legacy_media(base, look, kind);
+        let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
+        let cover = look.get("coverId").unwrap_or(&base["coverId"]);
+        let selected = |id: &Value| refs.contains(id) || cover == id || legacy.as_deref() == id.as_str();
+        let title = if multi {
+            let count = rows(&self.data["project"]["assets"]).iter().filter(|a| a["kind"] == kind && selected(&a["id"])).count();
+            let label = if kind == "audio" { crate::i18n::tr("声音") } else { kind_name(kind) };
+            format!("{label} · {count}")
+        } else { format!("{name} · {}", kind_name(kind)) };
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_3()
             .child(style::actions().justify_between().child(studio::heading(&title)).child(sources));
-        if multi && self.form["variant"].is_number() && (look.get("assetIds").is_some() || look.get("coverId").is_some()) {
+        if multi && kind == "image" && self.form["variant"].is_number() && (look.get("assetIds").is_some() || look.get("coverId").is_some()) {
             body = body.child(style::actions().child(self.action("entity-inherit-media", crate::i18n::tr("恢复基础参考素材"), window, cx, |this, _| {
                 let look = current_look(&mut this.form);
                 remove_key(look, "assetIds");
@@ -514,9 +677,9 @@ impl CreationPanel {
         let cover = look.get("coverId").unwrap_or(&base["coverId"]);
         let mut choices = Vec::new();
         for (i, asset) in rows(&self.data["project"]["assets"]).iter().enumerate() {
-            if !multi && asset["kind"] != kind { continue; }
+            if asset["kind"] != kind { continue; }
             let id = &asset["id"];
-            let selected = if multi { refs.contains(id) || cover == id } else { &look["values"][name] == id };
+            let selected = if multi { refs.contains(id) || cover == id || legacy.as_deref() == id.as_str() } else { &look["values"][name] == id };
             let asset_name = assets::file_name(asset);
             if !selected {
                 if open && asset_name.to_lowercase().contains(&query) { choices.push(i); }
@@ -535,7 +698,7 @@ impl CreationPanel {
                     .child(self.linked(div().id(format!("entity-name-{name}-{id}")).truncate().underline().child(asset_name.to_owned()), links::asset_link(asset), cx))
                     .child(studio::caption(&meta, self.palette)));
             if asset["kind"] == "audio" {
-                row = row.child(self.audition_button(asset, name, window, cx));
+                row = row.child(self.audition_button(asset, &slot, window, cx));
             }
             if multi && asset["kind"] == "image" {
                 let primary = cover == id;
@@ -550,10 +713,14 @@ impl CreationPanel {
                     });
                 row = row.child(studio::active(set_cover, primary, self.palette, window, cx));
             }
+            let legacy_field = (multi && legacy.as_deref() == id.as_str()).then_some(if kind == "image" { "三视图" } else { "声音样本" });
             let (property, id) = (name.to_owned(), id.clone());
             body = body.child(row.child(self.action(format!("media-{name}-{id}"), crate::i18n::tr("移除"), window, cx, move |this, _| {
                 if id.as_str() == this.audition.id.as_deref() { this.audition.stop(); }
-                if multi { edit_reference(&mut this.form, &id, false); }
+                if multi {
+                    if let Some(key) = legacy_field { current_look(&mut this.form)["values"][key] = json!(""); }
+                    edit_reference(&mut this.form, &id, false);
+                }
                 else { remove_key(&mut current_look(&mut this.form)["values"], &property); }
             })));
         }
@@ -561,7 +728,11 @@ impl CreationPanel {
         let media_kind = kind.to_owned();
         let body = self.asset_receiver(body, cx, move |this, ids, _, _, cx| {
             if multi {
-                for key in ids { edit_reference(&mut this.form, &json!(key), true); }
+                for key in ids {
+                    if studio::find(&this.data["project"]["assets"], key).is_some_and(|a| a["kind"] == media_kind) {
+                        edit_reference(&mut this.form, &json!(key), true);
+                    }
+                }
             } else if let [key] = ids && studio::find(&this.data["project"]["assets"], key).is_some_and(|a| a["kind"] == media_kind) {
                 current_look(&mut this.form)["values"][&field] = json!(key);
             }
@@ -587,14 +758,17 @@ impl CreationPanel {
     fn entity_payload(&self, cx: &App) -> Result<Value, String> {
         let mut entity = self.form["entity"].clone();
         let fields = entity_type(&self.data["project"], &entity["typeId"]).map_or(&[][..], |ty| rows(&ty["fields"]));
+        let fields: Vec<_> = fields.iter().chain(rows(&entity["customFields"])).cloned().collect();
         // Switches keep native editors alive by look ID; untouched partial variants stay sparse.
         let read = |look: &mut Value, base: bool| -> Result<(), String> {
             let Some(id) = self.read_look_text(look, base, cx) else { return Ok(()); };
-            for field in fields {
+            for field in &fields {
                 let name = label(&field["name"]);
                 let kind = label(&field["kind"]);
                 if matches!(kind, "choice" | "image" | "video" | "audio") { continue; }
-                let input = self.value(&format!("{id}:value:{name}"), cx);
+                let key = format!("{id}:value:{name}");
+                if !self.fields.contains_key(&key) && !self.bodies.contains_key(&key) { continue; }
+                let input = self.value(&key, cx);
                 if look["values"][name] == input { continue; }
                 if input.trim().is_empty() { remove_key(&mut look["values"], name); }
                 else if kind == "number" {
@@ -607,6 +781,11 @@ impl CreationPanel {
             Ok(())
         };
         read(&mut entity, true)?;
+        if self.fields.contains_key("entity-base-name") {
+            let name = self.value("entity-base-name", cx);
+            let name = name.trim();
+            entity["baseName"] = json!(if entity["baseName"].is_null() && name == crate::i18n::tr("基础设定") { "" } else { name });
+        }
         for variant in entity["variants"].as_array_mut().unwrap() { read(variant, false)?; }
         Ok(entity)
     }
@@ -615,6 +794,24 @@ impl CreationPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_character_media_and_local_fields_keep_distinct_owners() {
+        let mut panel = CreationPanel::new(Default::default());
+        panel.form = json!({"entity":{"id":"hero","typeId":"character","assetIds":[],
+            "customFields":[{"name":"阵营","kind":"text"}],
+            "values":{"三视图":"a","声音样本":"b","阵营":"北"},"variants":[{"id":"night","values":{"阵营":"南","声音样本":"c"}}]}});
+        let base = &panel.form["entity"];
+        let night = &base["variants"][0];
+        assert_eq!(legacy_media(base, night, "audio").as_deref(), Some("c"));
+        assert_eq!(legacy_media(base, night, "image").as_deref(), Some("a"));
+        assert!(legacy_media(base, night, "video").is_none());
+        panel.remove_local_field("阵营");
+        let base = &panel.form["entity"];
+        assert_eq!(base["customFields"], json!([]));
+        assert_eq!(base["values"], json!({"三视图":"a","声音样本":"b"}));
+        assert_eq!(base["variants"][0]["values"], json!({"声音样本":"c"}));
+    }
 
     #[test]
     fn preview_prefers_the_cover_then_the_first_image_in_reference_order() {

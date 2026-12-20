@@ -26,7 +26,7 @@ pub(in crate::creation) struct Menu {
 }
 
 #[derive(Clone, Copy)]
-enum Command { Favorite, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -191,6 +191,11 @@ impl CreationPanel {
                     cx.reveal_path(&path);
                 }
             }
+            (Command::RemoveReference, Some(id)) if menu.reference => {
+                if let Some(ids) = self.form["image"]["assetIds"].as_array_mut() {
+                    ids.retain(|value| value != id);
+                }
+            }
             (Command::Unlink, Some(id)) => {
                 let (ids, paths) = self.selected_links(menu.reference.then_some(id));
                 if paths.len() == 1 && (menu.reference || self.asset_folder().is_some()) {
@@ -285,6 +290,8 @@ impl CreationPanel {
         if menu.reference && let Some(asset) = asset {
             return body.child(list.child(studio::caption(file_name(asset), p).truncate().px_3())
                 .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen))
+                .when(rows(&self.form["image"]["assetIds"]).contains(&asset["id"]), |list|
+                    list.child(item("remove-reference", crate::i18n::tr("移除参考"), Command::RemoveReference)))
                 .when(!rows(&asset["links"]).is_empty(), |list|
                     list.child(item("unlink", crate::i18n::tr("删除链接"), Command::Unlink))));
         }

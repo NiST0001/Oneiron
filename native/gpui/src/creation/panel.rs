@@ -164,7 +164,7 @@ impl CreationPanel {
             self.switch_page(page, "", None);
         }
         if page == CreationPage::Images { self.form["catalogRead"] = Value::Null; }
-        if refresh { self.refresh(cx); }
+        if refresh || page == CreationPage::Entities && self.has_project() && !self.editing_entity() { self.refresh(cx); }
         cx.notify();
     }
     pub(crate) fn has_project(&self) -> bool { self.data["project"]["id"].is_string() }
@@ -192,7 +192,7 @@ impl CreationPanel {
         } else if self.page == CreationPage::Permissions {
             self.send("people", json!({}), cx);
         } else {
-            self.send("open", json!({"projectId":self.data["project"]["id"]}), cx);
+            self.send("open", json!({"projectId":self.data["project"]["id"],"entityMedia":self.page == CreationPage::Entities}), cx);
         }
     }
     #[cfg(feature = "creation")]
@@ -201,7 +201,7 @@ impl CreationPanel {
             self.page
         } else { page };
         self.opening = Some((page, object.to_owned()));
-        self.send("open", json!({"projectId":id}), cx);
+        self.send("open", json!({"projectId":id,"entityMedia":page == CreationPage::Entities}), cx);
     }
     // Only a current, successful response may update another visible editor.
     pub(crate) fn receive(&mut self, response: &Response, cx: &mut Context<Self>) -> bool {
@@ -251,7 +251,10 @@ impl CreationPanel {
         } else {
             #[cfg(feature = "creation")]
             {
-                if let Some(project) = payload.get("project") { self.sync_jobs(project, cx); }
+                if let Some(project) = payload.get("project") {
+                    if op == "open" && opening.is_none() { self.merge_entity_copies(project); }
+                    self.sync_jobs(project, cx);
+                }
                 self.properties_saved(&payload["project"], cx);
                 self.accept_nodes(op, &payload["project"]);
                 if op == "assets.import" && self.page == CreationPage::Entities { self.accept_entity_import(&payload["project"]); }

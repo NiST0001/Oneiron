@@ -18,7 +18,7 @@ fn look_uses(entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<
     if cover { uses.push(crate::i18n::tr("封面").into()); }
     if listed { uses.push(crate::i18n::tr("参考素材").into()); }
     if mentions::referenced(label(look.get("description").unwrap_or(&entity["description"])), id) { uses.push(crate::i18n::tr("描述").into()); }
-    for field in fields {
+    for field in fields.iter().chain(rows(&entity["customFields"])) {
         let name = label(&field["name"]);
         if field["kind"] == "longText" && mentions::referenced(label(look["values"].get(name).unwrap_or(&entity["values"][name])), id) { uses.push(name.to_owned()); }
         if !matches!(label(&field["kind"]), "image" | "video" | "audio") { continue; }
