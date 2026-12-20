@@ -21,6 +21,20 @@ const actor = {
 const coat = { entityId: 'actor', variantId: 'coat' }
 const image: GenerationInput = { kind: 'image', provider: 'jimeng-novel', prompt: '让@小林·冬装穿过雪地，跟拍@小林·冬装。', assetIds: [] }
 
+it('当前实体的自定义字段独立保存，变体继承或覆盖并随生成展开', () => {
+  const p = project()
+  const customFields = [{ name: '阵营', kind: 'text' }, { name: '级别', kind: 'number' }]
+  applyEntityEdit(p, 'entities.save', { entity: { ...actor, customFields, values: { 阵营: '北境', 级别: 1 },
+    variants: [{ ...actor.variants[0], values: { 级别: 2 } }] } })
+  expect(resolveEntity(p, coat).values).toEqual({ 阵营: '北境', 级别: 2 })
+  const result = resolveGenerationInput(p, image)
+  expect(result.prompt).toContain('阵营：北境')
+  expect(result.prompt).toContain('级别：2')
+  expect(p.types).toEqual(builtinTypes())
+  expect(() => applyEntityEdit(p, 'entities.save', { entity: { ...actor, id: 'other', values: { 阵营: '南' } } })).toThrow('没有字段')
+  expect(() => applyEntityEdit(p, 'entities.save', { entity: { ...actor, customFields: [{ name: '年龄', kind: 'text' }] } })).toThrow('字段重名')
+})
+
 it('keeps directory links on rename and binds picker tokens to the chosen look despite a namesake', () => {
   const p = project()
   const links = ['image', 'canvas:default']
