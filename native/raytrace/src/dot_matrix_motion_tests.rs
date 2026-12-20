@@ -1,6 +1,6 @@
 //! Opt-in wallpaper regressions using only test-owned GPU resources.
 use crate::dot_matrix::DotMatrix;
-use pion_ui::color::{linear_to_srgb, srgb_to_linear};
+use oneiron_ui::color::{linear_to_srgb, srgb_to_linear};
 use std::{fs::{self, File}, io::Write, ops::Range, path::{Path, PathBuf}, sync::mpsc};
 
 const WIDTH: u32 = 1600;
@@ -491,7 +491,7 @@ fn capture_dir(env: &str) -> Option<PathBuf> {
 #[ignore = "offscreen Vulkan readback; run explicitly"]
 fn wallpaper_gallery_matches_the_five_live_shaders() {
     use crate::{dot_matrix::WallpaperGallery, landscape::Landscape};
-    let dir = capture_dir("PION_GALLERY_TEST_DIR");
+    let dir = capture_dir("ONEIRON_GALLERY_TEST_DIR");
     let (device, queue) = vulkan_device();
     let gpu = device.clone();
     let read = WallpaperGallery::prepare(&device, 42).submit(&queue, move |index| {
@@ -555,7 +555,7 @@ fn landscape_fades_inside_the_plate_without_stretching_the_margins() {
 #[ignore = "offscreen Vulkan readback; run explicitly"]
 fn four_landscapes_animate_and_loop() {
     use crate::landscape::Landscape;
-    let dir = capture_dir("PION_LANDSCAPE_TEST_DIR");
+    let dir = capture_dir("ONEIRON_LANDSCAPE_TEST_DIR");
     let (device, queue) = vulkan_device();
     let size = (1100, 620);
     let draw = offscreen_draw(&device, &queue, size);
@@ -655,8 +655,8 @@ fn four_landscapes_animate_and_loop() {
 #[test]
 #[ignore = "offscreen Vulkan readback; run explicitly"]
 fn dawn_procedural_moves_light_and_preserves_composition() {
-    let motion_dir = capture_dir("PION_DAWN_TEST_MOTION_DIR");
-    let cloud_dir = capture_dir("PION_DAWN_TEST_CLOUD_DIR");
+    let motion_dir = capture_dir("ONEIRON_DAWN_TEST_MOTION_DIR");
+    let cloud_dir = capture_dir("ONEIRON_DAWN_TEST_CLOUD_DIR");
     let (device, queue) = vulkan_device();
     let mut dots = DotMatrix::new_dawn_procedural(&device, 619);
     let landscape = (WIDTH, HEIGHT);
@@ -758,7 +758,7 @@ fn dawn_procedural_moves_light_and_preserves_composition() {
         .filter(|(a, b)| (a - b).abs() > 0.0125).count();
     assert!(changed > 256, "seed barely changed the sky ribbon: {changed} pixels");
     assert_seeded_mist(&initial, &reseeded, pitch, [origin_x, origin_y]);
-    for (env, frame) in [("PION_DAWN_TEST_PPM", &initial), ("PION_DAWN_TEST_VARIANT_PPM", &reseeded)] {
+    for (env, frame) in [("ONEIRON_DAWN_TEST_PPM", &initial), ("ONEIRON_DAWN_TEST_VARIANT_PPM", &reseeded)] {
         if let Some(path) = std::env::var_os(env) {
             write_preview(Path::new(&path), frame, landscape, None);
         }
@@ -786,7 +786,7 @@ fn dawn_procedural_moves_light_and_preserves_composition() {
             }
         }
     }
-    if let Some(path) = std::env::var_os("PION_DAWN_TEST_ULTRAWIDE_PPM") {
+    if let Some(path) = std::env::var_os("ONEIRON_DAWN_TEST_ULTRAWIDE_PPM") {
         let ultrawide = (3440, 1440);
         let frame = offscreen_draw(&device, &queue, ultrawide)(&dots, 0.0);
         assert_dawn_frame(&frame, ultrawide);

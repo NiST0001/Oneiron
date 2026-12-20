@@ -328,14 +328,14 @@ fn retired_slash_admission() {
         "target":target, "args":{"rawSlash":stale}, "intentRevision":1})).is_err());
 }
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a stdio-only peer"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a stdio-only peer"]
 fn global_domains_and_system_link_cross_real_owner_wire() {
     use crate::{agent_client::ReadOnlyPaths, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
     use std::{fs, path::PathBuf, thread, time::{Duration, Instant, SystemTime}};
 
     // The peer echoes decoded frames. It has no plugin/terminal/notification/opener ports.
-    let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
-    let root = std::env::temp_dir().join(format!("pion-wire-{}-{}", std::process::id(),
+    let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
+    let root = std::env::temp_dir().join(format!("oneiron-wire-{}-{}", std::process::id(),
         SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&root).unwrap();
     let entry = root.join("peer.cjs");

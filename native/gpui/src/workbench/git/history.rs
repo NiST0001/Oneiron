@@ -62,7 +62,7 @@ pub(super) enum RefKind {
 impl RefKind {
     pub const ALL: [Self; 3] = [Self::Branch, Self::Remote, Self::Tag];
     pub fn label(self) -> &'static str {
-        match self { Self::Branch => "本地分支", Self::Remote => "远程跟踪分支", Self::Tag => "标签" }
+        match self { Self::Branch => crate::i18n::tr("本地分支"), Self::Remote => crate::i18n::tr("远程跟踪分支"), Self::Tag => crate::i18n::tr("标签") }
     }
     fn prefix(self) -> &'static str {
         match self { Self::Branch => "refs/heads/", Self::Remote => "refs/remotes/", Self::Tag => "refs/tags/" }

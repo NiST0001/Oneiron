@@ -7,7 +7,7 @@
 - [TypeBox 1.3.7 上游 README](https://github.com/sinclairzx81/typebox/blob/1.3.7/readme.md#overview)称其构建内存 JSON Schema，支持推导 TypeScript 静态类型；[Type 章节](https://github.com/sinclairzx81/typebox/blob/1.3.7/readme.md#type)同时区分标准 JSON Schema 与 JavaScript 扩展类型。[Schema 章节](https://github.com/sinclairzx81/typebox/blob/1.3.7/readme.md#schema)称编译器支持 Draft 3 至 2020-12，提供 `Compile`、`Check` 等接口。这是上游声明；特定输出、关键字和另一实现的一致性仍须验证。
 - 项目 [`package.json`](../../../package.json) 和 [`package-lock.json`](../../../package-lock.json)固定直接依赖 `typebox` **1.3.7**；[npm 官方版本元数据](https://registry.npmjs.org/typebox/1.3.7)的 tarball 和 SHA-512 integrity 与锁文件一致。此处比对元数据，尚未下载归档并独立核对内容、签名或 tag 与归档的逐文件对应关系。
 - 同一锁文件中 `@earendil-works/pi-coding-agent`、`pi-agent-core`、`pi-ai` 为 **1.4.0**，各自依赖 TypeBox **1.3.27**；因此桌面协议源使用的顶层 1.3.7 与 SDK 的嵌套副本分开固定，禁止为协议试验改动 SDK 依赖或假设两者同一实例。具体解析路径和打包去重效果在 P1 构件中核验。Node 随包精确版本仍是[独立候选](gpui-p0-node-design.md)，与 TypeBox 版本各自管理。
-- 当前 [`pion-api.ts`](../../../src/shared/pion-api.ts)是 TS API 声明，[`ipc.ts`](../../../src/shared/ipc.ts)列 Electron 频道，[preload](../../../src/preload/index.ts)转发，[`owner.ts`](../../../src/main/ipc/owner.ts)核真实主窗口与活主帧；领域注册、执行层和异步复核各有职责。它们提供迁移来源，尚未形成可执行的 GPUI 版本化跨语言 schema。当前 [`WireEventInput`](../../../src/shared/types.ts)允许未知事件类型及字段，且 `WireEntry.parentId` 可为 null。
+- 当前 `src/shared/pion-api.ts`是 TS API 声明，[`ipc.ts`](../../../src/shared/ipc.ts)列 Electron 频道，`src/preload/index.ts`转发，`src/main/ipc/owner.ts`核真实主窗口与活主帧；领域注册、执行层和异步复核各有职责。它们提供迁移来源，尚未形成可执行的 GPUI 版本化跨语言 schema。当前 [`WireEventInput`](../../../src/shared/types.ts)允许未知事件类型及字段，且 `WireEntry.parentId` 可为 null。
 
 ## 2. 首选与边界
 

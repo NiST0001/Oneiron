@@ -49,10 +49,10 @@ impl CreationPanel {
         let title_width = (left + width).min(lane.clip.right().as_f32()) - title_left;
         let name = clip_name(block, asset, row);
         let paired = audio(row) && self.generated_sound(block);
-        let link = if paired { "AI 原声 · " } else if block["link"].is_string() { "联 · " }
+        let link = if paired { crate::i18n::tr("AI 原声 · ") } else if block["link"].is_string() { crate::i18n::tr("联 · ") }
             else if ai(block) && asset.is_some() { "AI · " } else { "" };
-        let timing = if ai(block) { format!("{} 秒", ai_seconds(duration(block), lane.rate, true)) }
-            else { format!("{:.3} s · {} 帧", duration(block) as f64 / lane.rate, duration(block)) };
+        let timing = if ai(block) { crate::tr_format!("{} 秒", "{} s", ai_seconds(duration(block), lane.rate, true)) }
+            else { crate::tr_format!("{:.3} s · {} 帧", "{:.3} s · {} frames", duration(block) as f64 / lane.rate, duration(block)) };
         let two_lines = height >= 40. && !ai(track) && wave.is_none();
         let mut title = format!("{link}{name}");
         if !two_lines { title.push_str(&format!(" · {timing}")); }
@@ -157,10 +157,10 @@ impl CreationPanel {
         let color = if active { ink.accent } else if audio(track) { ink.warm } else { ink.text };
         let code = format!("{}{number}", if audio(track) { "A" } else { "V" });
         let name = track["name"].as_str().unwrap_or_else(|| track_name(kind(track)));
-        let mut detail = [("locked", "锁定"), ("hidden", "隐藏"), ("muted", "静音"), ("solo", "独奏")]
+        let mut detail = [("locked", crate::i18n::tr("锁定")), ("hidden", crate::i18n::tr("隐藏")), ("muted", crate::i18n::tr("静音")), ("solo", crate::i18n::tr("独奏"))]
             .into_iter().filter_map(|(flag, title)| (track[flag] == true).then_some(title)).collect::<Vec<_>>().join(" · ");
         if detail.is_empty() {
-            detail = format!("{} 段", blocks(track).count());
+            detail = crate::tr_format!("{} 段", "{} segments", blocks(track).count());
         }
         let title: gpui::SharedString = format!("{code} · {name} · {detail}").into();
         let contrast = self.palette == NativePalette::Contrast;
@@ -204,9 +204,9 @@ impl CreationPanel {
                 self.video_block(track, c, view, window, cx)));
         }
         if let Some((at, action)) = landing {
-            let title = match action { Placement::Clip => "插入片段", Placement::Frame => "放入本镜头", Placement::CutFrame => "切镜放图" };
+            let title = match action { Placement::Clip => crate::i18n::tr("插入片段"), Placement::Frame => crate::i18n::tr("放入本镜头"), Placement::CutFrame => crate::i18n::tr("切镜放图") };
             lane = lane.child(div().absolute().left(px(x_at(at, view.scale))).h_full().px_1()
-                .border_l_2().border_color(rgb(colors.accent)).text_size(type_px(14.)).child(format!("{title} · 第 {at} 帧")));
+                .border_l_2().border_color(rgb(colors.accent)).text_size(type_px(14.)).child(crate::tr_format!("{title} · 第 {at} 帧", "{title} · Frame {at}")));
         }
         lane
     }
@@ -277,7 +277,7 @@ impl CreationPanel {
                             .child(div().absolute().w_full().h(px(2.)).bg(color).when(*at != i, |d| d.bottom_0()))
                             .child(div().absolute().left(left).w(px(x_at(duration(track), scale))).h_full().bg(color.opacity(0.22)))
                             .child(div().ml(left.max(clip.left()).min(clip.right() - px(170.))).px_1().text_size(type_px(15.))
-                                .child(format!("＋ {}轨 · 第 {} 帧", track_name(kind(track)), start(track)))));
+                                .child(crate::tr_format!("＋ {}轨 · 第 {} 帧", "＋ {} track · Frame {}", track_name(kind(track)), start(track)))));
                     }
                     body.into_any_element()
                 }).collect()
@@ -307,7 +307,7 @@ impl CreationPanel {
             .child(gutter().justify_center().truncate().text_size(type_px(14.)).child(rate_label))
             .child(div().flex_1().min_w_0().overflow_hidden().child(ruler));
         let surface = div().id("video-timeline-surface").relative().size_full().flex().flex_col().pt(px(RULER))
-            .role(gpui::Role::Group).aria_label(shortcuts::FINE_HINT)
+            .role(gpui::Role::Group).aria_label(crate::i18n::tr(shortcuts::FINE_HINT))
             .track_focus(&focus)
             .capture_any_mouse_down(move |e, window, cx| {
                 if e.button == MouseButton::Left { window.focus(&focus, cx); }

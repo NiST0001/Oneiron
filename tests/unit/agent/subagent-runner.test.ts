@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { runToolCall } from '@earendil-works/pi-agent-core'
 import { Type } from 'typebox'
-import { SessionManager, SettingsManager, type AgentSession, type AgentSessionEvent, type ModelRuntime, type SessionEntry, type ExtensionToolContext } from '@earendil-works/pi-coding-agent'
+import { SessionManager, SettingsManager, type AgentSession, type AgentSessionEvent, type ModelRuntime, type SessionEntry, type ExtensionToolContext, type ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { createSubagentControl, createSubagentRunner } from '../../../src/main/agent/subagents'
 import { DEFAULT_SUBAGENT_SETTINGS } from '../../../src/shared/subagents'
 import type { SubagentSessionObserver } from '../../../src/main/agent/subagent-session-observer'
@@ -408,7 +408,7 @@ it('executes the same validated input the live gate mutates and preserves SDK to
   const admitted = h.before.mock.calls[0][0].args
   expect(h.execute.mock.calls[0][1]).toBe(admitted)
   expect(admitted).toMatchObject({ path: 'approved.ts', content: 'approved content' })
-  expect(Object.getOwnPropertyDescriptor(admitted, Symbol.for('pion.subagent.abort'))?.enumerable).toBe(false)
+  expect(Object.getOwnPropertyDescriptor(admitted, Symbol.for('oneiron.subagent.abort'))?.enumerable).toBe(false)
   expect(h.args.path).toBe('a.ts')
   expect(h.before).toHaveBeenCalledOnce()
   expect(h.after).toHaveBeenCalledOnce()
@@ -496,7 +496,7 @@ it.each(['unknown', 'unavailable', 'missing-snapshot', 'missing-getModel', 'api-
     const h = setup(false, 'off', fixture.runtime)
     const selection = { provider: reason === 'api-confusion' ? 'shared-api' : 'provider-a',
       id: reason === 'unknown' ? 'unknown' : reason === 'display-confusion' ? 'Same display' : 'same-id' }
-    await expect(h.run({ name: 'worker', task: 'inspect', model: selection }, new AbortController().signal, () => {})).rejects.toThrow(reason === 'display-confusion' ? 'provider/id 无效' : '未启动')
+    await expect(h.run({ name: 'worker', task: 'inspect', model: selection }, new AbortController().signal, () => {})).rejects.toThrow(reason === 'display-confusion' ? '指定的子代理模型不存在' : '未启动')
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.loader).not.toHaveBeenCalled()
     expect(fixture.getAuth).not.toHaveBeenCalled()
@@ -538,6 +538,10 @@ it('an unknown catalog model fails only its child while a legal sibling still ru
   const fixture = modelRuntimeFixture()
   const h = setup(false, 'off', fixture.runtime)
   const control = createSubagentControl(h.run, () => ({ ...DEFAULT_SUBAGENT_SETTINGS }))
+  const registerCommand = vi.fn()
+  control.extension({ on: vi.fn(), registerCommand, appendEntry: vi.fn(), getActiveTools: () => h.active,
+    setActiveTools: (names: string[]) => h.active.splice(0, h.active.length, ...names) } as unknown as ExtensionAPI)
+  await registerCommand.mock.calls.find(([name]) => name === 'oneiron-subagents')![1].handler('on')
   const result = await control.tool.execute('mixed-models', { tasks: [
     { name: 'unknown', task: 'inspect', model: { provider: 'provider-a', id: 'missing' } },
     { name: 'known', task: 'inspect', model: { provider: 'provider-b', id: 'same-id' } }

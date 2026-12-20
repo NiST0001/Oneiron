@@ -1,14 +1,14 @@
 //! Fixed status slots with local glass above the Composer replay.
 use gpui::{Div, ElementId, FontWeight, Toggled, div, prelude::*, px, relative, rgb};
 use gpui_base::Button;
-use pion_raytrace_lab::ui_material::{UiLight, UiLightShape};
-use pion_native_dev::conversation_state::ConversationMode;
-use pion_ui::animation::{ScalarTransition, SelectionFade};
+use oneiron_raytrace_lab::ui_material::{UiLight, UiLightShape};
+use oneiron_native_dev::conversation_state::ConversationMode;
+use oneiron_ui::animation::{ScalarTransition, SelectionFade};
 
 use crate::backend_chat::SwitchPreview;
 use crate::controls::{ControlIcon, StatusHint, control_icon, content_glass::floating};
 use crate::p4_models::panel_style::{Projected, projected_icon};
-use pion_native_dev::theme::NativePalette;
+use oneiron_native_dev::theme::NativePalette;
 use super::{SessionControl, SessionControls, StatusAction, ink};
 
 const FOREGROUND: u32 = 0xf1e9df;
@@ -250,8 +250,8 @@ pub(super) fn row(
             let hover = hover.clone();
             let level = if enabled { feedback.levels[control.index()] } else { 0. };
             let (title, label) = match controls.bot_name.as_deref() {
-                Some(name) => (name, format!("智能体配置 · {name}")),
-                None => (project_name(&controls.project), format!("选择项目 · {}", controls.project)),
+                Some(name) => (name, crate::tr_format!("智能体配置 · {name}", "Agent settings · {name}")),
+                None => (project_name(&controls.project), crate::tr_format!("选择项目 · {}", "Choose project · {}", controls.project)),
             };
             let label: gpui::SharedString = label.into();
             button_slot(button(("composer-project", generation).into(), action, enabled), COMPACT_CONTROL_WIDTH, PROJECT_WIDTH)
@@ -268,6 +268,7 @@ pub(super) fn row(
         .child(slot(div(), MODE_GROUP_WIDTH, MODE_GROUP_WIDTH).flex().items_center().rounded_full().gap(px(VALUE_GAP)).p(px(3.))
             .when(forced, |group| group.p(px(2.)).border_1().border_color(ink(forced, FOREGROUND).opacity(0.8)))
             .children(MODES.map(|(control, mode, id, label)| {
+                let label = crate::i18n::tr(label);
                 let enabled = enabled && controls.allows(control);
                 let selected = controls.lit(control) == Some(true);
                 let level = if enabled { feedback.levels[control.index()] } else { 0. };
@@ -284,7 +285,7 @@ pub(super) fn row(
                     .when(selected || (immediate && level > 0.), |b| b.font_weight(FontWeight::SEMIBOLD))
                     .when(enabled, |b| b.on_hover(move |over, window, cx| hover(action, *over, window, cx)))
                     .aria_selected(selected)
-                    .accessibility_label(if selected && controls.mode == Some(mode) { format!("{label}模式（当前）") } else { format!("{label}模式") })
+                    .accessibility_label(if selected && controls.mode == Some(mode) { crate::tr_format!("{label}模式（当前）", "{label} mode (current)") } else { crate::tr_format!("{label}模式", "{label} mode") })
                     .map(|b| face(b, 13., level, true, forced, immediate))
                     .child(div().w_full().min_w_0().truncate().text_center().child(label))
             })))
@@ -300,11 +301,11 @@ pub(super) fn row(
             let glow = if show_lamp { feedback.brightness(control, selected, immediate) } else { 0. };
             let label = match controls.yolo {
                 _ if matches!(controls.switch_preview, Some(SwitchPreview::Yolo(_))) => "YOLO",
-                Some(true) => "YOLO 已开启", Some(false) => "YOLO 已关闭", None => "YOLO",
+                Some(true) => crate::i18n::tr("YOLO 已开启"), Some(false) => crate::i18n::tr("YOLO 已关闭"), None => "YOLO",
             };
             let hint = match (selected, enabled) {
-                (true, true) => "YOLO 已开启 · 点击关闭",
-                (false, true) => "YOLO 已关闭 · 点击开启",
+                (true, true) => crate::i18n::tr("YOLO 已开启 · 点击关闭"),
+                (false, true) => crate::i18n::tr("YOLO 已关闭 · 点击开启"),
                 _ => label,
             };
             button_slot(button(("composer-yolo", generation).into(), action, enabled), YOLO_WIDTH, YOLO_WIDTH)
@@ -328,22 +329,22 @@ pub(super) fn row(
             let generation = generations[control.index()];
             let action = StatusAction::Session(control, generation);
             let level = if enabled { feedback.levels[control.index()] } else { 0. };
-            let color = ink(forced, 0xbdbdbd).blend(ink(forced, pion_native_dev::theme::SIGNAL_ORANGE).opacity(glow))
+            let color = ink(forced, 0xbdbdbd).blend(ink(forced, oneiron_native_dev::theme::SIGNAL_ORANGE).opacity(glow))
                 .blend(rgb(0xffffff).opacity(level * (1. - 0.6 * glow)));
             let hint = match (controls.subagents, enabled) {
-                (Some(on), _) if on != selected => "子代理",
-                (Some(true), true) => "关闭子代理并中止当前子任务，主对话继续",
-                (Some(false), true) => "开启子代理 · 共享项目与权限，可能产生额外用量",
-                (Some(true), _) => "子代理已开启",
-                (Some(false), _) => "子代理已关闭 · 构建模式下可开启",
-                _ => "子代理 · 当前会话未就绪",
+                (Some(on), _) if on != selected => crate::i18n::tr("子代理"),
+                (Some(true), true) => crate::i18n::tr("关闭子代理并中止当前子任务，主对话继续"),
+                (Some(false), true) => crate::i18n::tr("开启子代理 · 共享项目与权限，可能产生额外用量"),
+                (Some(true), _) => crate::i18n::tr("子代理已开启"),
+                (Some(false), _) => crate::i18n::tr("子代理已关闭 · 构建模式下可开启"),
+                _ => crate::i18n::tr("子代理 · 当前会话未就绪"),
             };
             let hover = hover.clone();
             button_slot(button(("composer-subagents", generation).into(), action, enabled), YOLO_WIDTH, YOLO_WIDTH)
                 .h(px(24.)).rounded_full().flex().items_center().justify_center()
                 .when(enabled, |b| b.on_hover(move |over, window, cx| hover(action, *over, window, cx)))
                 .when(controls.subagents.is_some(), |b| b.aria_toggled(if selected { Toggled::True } else { Toggled::False }))
-                .accessibility_label(format!("子代理 · {hint}"))
+                .accessibility_label(crate::tr_format!("子代理 · {hint}", "Subagents · {hint}"))
                 .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.into(), forced)).into())
                 .map(|b| face(b, 12., level, false, forced, immediate))
                 .child(subagent_icon(glow, color.opacity(if forced || controls.subagents.is_some() { 1. } else { 0.55 })))
@@ -352,7 +353,7 @@ pub(super) fn row(
             let enabled = enabled && controls.allows(control);
             let value = controls.value(control);
             let value = if control == SessionControl::Model { value } else { display(value) };
-            let label: gpui::SharedString = format!("{name}：{value}").into();
+            let label: gpui::SharedString = format!("{}：{value}", crate::i18n::tr(name)).into();
             let compact = if control == SessionControl::Model { short_model(value) } else { value };
             let level = if enabled { feedback.levels[control.index()] } else { 0. };
             let generation = generations[control.index()];

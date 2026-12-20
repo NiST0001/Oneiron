@@ -1,3 +1,4 @@
+import { userDisplayParts } from '../../../shared/user-image-hints'
 import { objectRecord as record } from './object-record'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import { NATIVE_ATTACHMENT_PREVIEW_MIME_TYPES } from '../../../shared/desktop-protocol/native-attachment-preview'
@@ -42,7 +43,7 @@ export function historyUserDraft(entry: SessionEntry): NativeDraftSnapshot | und
   const attachments: NativeDraftSnapshot['attachments'] = []
   let text = ''
   if (typeof content === 'string') text = content
-  else for (const part of content) {
+  else for (const part of userDisplayParts(content)) {
     if (!record(part) || historyRedacted(part)) continue
     if (part.type === 'text' && typeof part.text === 'string') text += part.text
     const image = userImage(part)
@@ -74,7 +75,7 @@ async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: H
 export async function historyImageField(entry: SessionEntry, slot: WireEntry, timing: TurnTiming | null | undefined,
   link: HistoryToolLink | undefined, edited: ReadonlySet<string>, check: () => void, jpeg?: HistoryJpegEncoder,
   assistantPrivacy?: HistoryAssistantImagePrivacy, checkpoint?: HistoryCheckpoint, deferToolPixels = false): Promise<string | undefined> {
-  if (entry.type !== 'message' || slot.type === '_pion_omitted' || edited.has(entry.id)) return
+  if (entry.type !== 'message' || slot.type === '_oneiron_omitted' || edited.has(entry.id)) return
   if (slot.message?.role === 'toolResult') {
     if (!link || !Object.is(entry.message, link.result) || edited.has(link.assistantEntryId)) return
     const tool = historyToolImageCandidates(link, assistantPrivacy)
@@ -101,5 +102,5 @@ export async function historyImageField(entry: SessionEntry, slot: WireEntry, ti
   // Image-only messages retain their real SDK position, identity and clock.
   return `,"message":${JSON.stringify({ role: 'user', content: [],
     ...(typeof original.timestamp === 'number' ? { timestamp: original.timestamp } : {}),
-    ...(timing === undefined ? {} : { _pionTurnTiming: timing }), [NATIVE_USER_IMAGES]: receipt })}`
+    ...(timing === undefined ? {} : { _oneironTurnTiming: timing }), [NATIVE_USER_IMAGES]: receipt })}`
 }

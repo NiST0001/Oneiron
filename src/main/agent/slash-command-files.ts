@@ -116,7 +116,7 @@ export async function publishSessionCommandExport(
   try {
     assertOwned()
     const parent = dirname(destination)
-    scratchDir = await mkdtemp(join(parent, '.pion-session-export-'))
+    scratchDir = await mkdtemp(join(parent, '.oneiron-session-export-'))
     assertOwned()
     const scratchPath = join(scratchDir, basename(destination).toLowerCase().endsWith('.jsonl') ? 'session.jsonl' : 'session.html')
     await produce(scratchPath)

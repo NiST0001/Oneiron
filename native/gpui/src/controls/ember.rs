@@ -1,6 +1,6 @@
 //! Shared foreground glow and measured finite lights.
 use gpui::{Bounds, BoxShadow, Pixels, Point, Rgba, Window, fill, point, px, rgb, size};
-use pion_ui::effects::motion::{Cycle, Pulse};
+use oneiron_ui::effects::motion::{Cycle, Pulse};
 
 pub(crate) const RUNNING_INK: u32 = 0xff8725;
 pub(crate) const RUNNING_LIGHT: [f32; 3] = [1., 0.23, 0.025];

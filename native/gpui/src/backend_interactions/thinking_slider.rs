@@ -67,7 +67,7 @@ pub(super) struct ThinkingSlider {
     gesture: Rc<LocalGesture>,
     visible: Rc<Cell<bool>>,
     hover: Hover,
-    glide: Option<pion_ui::animation::ScalarTransition>,
+    glide: Option<oneiron_ui::animation::ScalarTransition>,
     focused: bool,
     // Only bridges input to the next host publication. BackendModels owns the
     // desired value and all pending writes once the original action is adopted.
@@ -252,7 +252,7 @@ impl ThinkingSlider {
         let origin = self.origin();
         // SliderIndicator supplies the element ID and updates SliderState's bounds.
         let indicator = SliderIndicator::new(&self.state).role(Role::Slider)
-            .aria_label(self.readout().map_or_else(|| "思考强度".to_owned(), |value| format!("思考强度 · {value}")))
+            .aria_label(self.readout().map_or_else(|| crate::i18n::tr("思考强度").to_owned(), |value| crate::tr_format!("思考强度 · {value}", "Reasoning · {value}")))
             .when_some(self.display_position(), |indicator, pos| indicator.aria_numeric_value(pos as f64))
             .aria_min_numeric_value(state.min_value() as f64)
             .aria_max_numeric_value(state.max_value() as f64)
@@ -343,10 +343,10 @@ impl ThinkingSlider {
 #[derive(Clone, Copy)]
 struct Ruler(usize);
 
-fn glide(pose: &mut Option<pion_ui::animation::ScalarTransition>, target: Option<f32>, now: f64, immediate: bool) -> (Option<f32>, bool) {
+fn glide(pose: &mut Option<oneiron_ui::animation::ScalarTransition>, target: Option<f32>, now: f64, immediate: bool) -> (Option<f32>, bool) {
     let Some(target) = target else { *pose = None; return (None, false); };
     if immediate { *pose = None; return (Some(target), false); }
-    let motion = pose.get_or_insert_with(|| pion_ui::animation::ScalarTransition::new(target));
+    let motion = pose.get_or_insert_with(|| oneiron_ui::animation::ScalarTransition::new(target));
     motion.retarget(now, target, 0.175);
     (Some(motion.sample(now)), motion.active(now))
 }
@@ -413,7 +413,7 @@ fn slider_paint<E: ParentElement + IntoElement>(face: E, scale: &ThinkingScale, 
     let muted = picker_muted(palette);
     let mark = rgb(palette.slider_colors().readout);
     let selected = if palette == NativePalette::Contrast { mark }
-        else { rgb(pion_raytrace_lab::ui_material::UI_GOLD_SRGB) };
+        else { rgb(oneiron_raytrace_lab::ui_material::UI_GOLD_SRGB) };
     let readout = |label: &'static str, index: Option<usize>, color| {
         index.and_then(|i| scale.levels.get(i)).map(|(_, name)| {
             div().min_w_0().flex().items_center().gap(px(6.))
@@ -424,7 +424,7 @@ fn slider_paint<E: ParentElement + IntoElement>(face: E, scale: &ThinkingScale, 
     };
     let element = face.child(div().w_full().min_w_0().h(px(READOUT_HEIGHT)).line_height(px(READOUT_HEIGHT))
         .flex().items_center().justify_between().gap_2().overflow_hidden()
-        .children(readout("当前", scale.current, mark)))
+        .children(readout(crate::i18n::tr("当前"), scale.current, mark)))
         .child(div().w_full().flex().justify_center().child(track))
         .child(div().w_full().flex().text_size(px(21.)).line_height(px(LABEL_HEIGHT)).text_color(muted)
             .children(scale.levels.iter().enumerate().map(|(i, (_, name))| div().flex_1().min_w_0().text_center().truncate()

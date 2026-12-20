@@ -1,5 +1,5 @@
 //! The active editor owns the list. Preview opens a dialog; removal edits the current draft.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::{controls::StatusHint, media_dialog::MediaDialogAction as Action, p4_models::panel_style, theme::NativePalette};
 use gpui::{ClickEvent, MouseDownEvent};
@@ -43,7 +43,7 @@ fn remove_mark(gain: f32, ink: gpui::Rgba) -> impl IntoElement {
 fn remove_strokes_share_the_lifted_face_and_retire_with_lighting() {
     use crate::controls::content_glass;
     use gpui::{AnyWindowHandle, Render, WindowOptions};
-    use pion_raytrace_lab::ui_material::UiLightShape;
+    use oneiron_raytrace_lab::ui_material::UiLightShape;
     struct Chip(content_glass::Frame);
     impl Render for Chip {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -110,7 +110,7 @@ fn draft_targets<'a>(text: &str, media: &'a DraftMedia) -> Vec<(std::ops::Range<
         };
         end = i + 1 + len;
         let mut targets = media.attachments.iter().enumerate()
-            .filter(|(n, _)| quoted && name == format!("图像 {}", n + 1)).map(|(_, a)| a)
+            .filter(|(n, _)| quoted && (name == format!("图像 {}", n + 1) || name == format!("Image {}", n + 1))).map(|(_, a)| a)
             .chain(media.references.iter().filter(|a| if quoted { a.name == name }
                 else { a.name.split_whitespace().collect::<Vec<_>>().join("_") == name }));
         if let Some(item) = targets.next() && targets.next().is_none() { hits.push((i..end, item)); }
@@ -199,7 +199,7 @@ impl MainView {
         let mut strip = div().id("composer-files").w_full().min_w_0().h(px(HEIGHT)).flex_none()
             .flex().items_center().gap(px(10.)).px(px(22.)).smooth_x(window, cx, None);
         for (i, item) in media.attachments.iter().chain(&media.references).enumerate() {
-            let label = if i < media.attachments.len() { format!("图像 {} · {}", i + 1, item.name) } else { item.name.clone() };
+            let label = if i < media.attachments.len() { crate::tr_format!("图像 {} · {}", "Image {} · {}", i + 1, item.name) } else { item.name.clone() };
             let image = self.thumbnails.get(&item.id).and_then(|image| image.clone());
             let chip_key = ElementId::NamedInteger(format!("draft-chip-{}", item.id).into(), epoch);
             let chip = div().id(chip_key.clone()).relative().h(px(52.)).flex_none().flex().items_center().rounded(px(13.)).px_1();
@@ -207,8 +207,8 @@ impl MainView {
             let mut chip = chip.when(!forced, |d| d.child(crate::controls::content_glass::floating(13., lift, true)))
                 .when(forced, |d| d.border_1().border_color(rgb(0xffffff)));
             for (kind, hint, action) in [
-                ("preview", "单击预览，双击引用", Action::Preview(item.id.clone())),
-                ("remove", "移除", Action::Remove(item.id.clone())),
+                ("preview", crate::i18n::tr("单击预览，双击引用"), Action::Preview(item.id.clone())),
+                ("remove", crate::i18n::tr("移除"), Action::Remove(item.id.clone())),
             ] {
                 let key = ElementId::NamedInteger(format!("draft-{kind}-{}", item.id).into(), epoch);
                 let tip: gpui::SharedString = format!("{hint} · {label}").into();

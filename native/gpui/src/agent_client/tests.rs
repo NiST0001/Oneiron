@@ -106,11 +106,11 @@ fn history_wake_coalesces_concurrent_wire_and_workers() {
     assert!(!hints.try_recv());
 }
 #[test]
-#[ignore = "requires explicit isolated PION_READONLY_TEST_NODE/ENTRY/ROOT; no GUI or SDK client"]
+#[ignore = "requires explicit isolated ONEIRON_READONLY_TEST_NODE/ENTRY/ROOT; no GUI or SDK client"]
 fn real_read_only_child_closes_all_stdio_and_releases_its_profile() {
-    let node=PathBuf::from(std::env::var_os("PION_READONLY_TEST_NODE").expect("explicit node"));
-    let entry=PathBuf::from(std::env::var_os("PION_READONLY_TEST_ENTRY").expect("explicit sidecar bundle"));
-    let root=PathBuf::from(std::env::var_os("PION_READONLY_TEST_ROOT").expect("fresh test root"));
+    let node=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_NODE").expect("explicit node"));
+    let entry=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_ENTRY").expect("explicit sidecar bundle"));
+    let root=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_ROOT").expect("fresh test root"));
     assert!(root.is_absolute()); fs::create_dir(&root).unwrap();
     let sdk=root.join("sdk");fs::create_dir(&sdk).unwrap();
     let sentinel="auth must remain unopened by an SDK client";
@@ -132,7 +132,7 @@ fn real_read_only_child_closes_all_stdio_and_releases_its_profile() {
     // Failed/unknown close deliberately retains the test root and marker for diagnosis.
     assert!(closed.is_ok(),"{closed:?}"); result.unwrap();
     assert_eq!(fs::read_to_string(sdk.join("auth.json")).unwrap(),sentinel);
-    assert!(!paths.user_data.join(".pion-profile-writer.lock").exists());
+    assert!(!paths.user_data.join(".oneiron-profile-writer.lock").exists());
     fs::remove_dir_all(root).unwrap();
 }
 #[test]

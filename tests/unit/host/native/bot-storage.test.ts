@@ -9,7 +9,7 @@ import { BotCollection } from '../../../../src/main/bots/collection'
 import { hindsightLaunch } from '../../../../src/main/memory/hindsight-launch'
 import { assets, botRuntimeAssets, postgresEnvironment, postgresStartArgs } from '../../../../src/main/postgres/assets'
 import { ProviderVisibilityStore } from '../../../../src/main/provider-visibility'
-import type { Bot, BotDraft } from '../../../../src/shared/bots'
+import { toolMind, type Bot, type BotDraft } from '../../../../src/shared/bots'
 
 it('uses Windows Bot executables and keeps PostgreSQL search paths out of Hindsight', () => {
   const layout = botRuntimeAssets('D:\\智能体 运行包', 'win32')
@@ -27,7 +27,7 @@ it('uses Windows Bot executables and keeps PostgreSQL search paths out of Hindsi
   const bundle = `${stage}\\hindsight-facts-v1-dev4`
   expect(hindsightLaunch('D:\\Data', layout)).toMatchObject({
     python: `${bundle}\\python\\python.exe`,
-    args: ['-I', '-S', '-B', '-X', 'utf8', `${bundle}\\desktop\\pion-hindsight.py`],
+    args: ['-I', '-S', '-B', '-X', 'utf8', `${bundle}\\desktop\\oneiron-hindsight.py`],
     env: { PATH: `${bundle}\\python`, USERPROFILE: 'D:\\Data\\home', TMP: 'D:\\Data\\tmp', TEMP: 'D:\\Data\\tmp' }
   })
 })
@@ -43,7 +43,7 @@ it.each(['linux', 'darwin'] as const)('uses the %s loader for Bot libraries and 
   const launch = hindsightLaunch('/data', layout)
   expect(launch.python).toBe(`${stage}/hindsight-facts-v1-dev4/python/bin/python3`)
   const service = platform === 'darwin' ? 'desktop' : 'service'
-  expect(launch.args).toEqual(['-I', '-S', '-B', `${stage}/hindsight-facts-v1-dev4/${service}/pion-hindsight.py`])
+  expect(launch.args).toEqual(['-I', '-S', '-B', `${stage}/hindsight-facts-v1-dev4/${service}/oneiron-hindsight.py`])
   const args = postgresStartArgs('/data', '/log', 50000, layout)
   expect(args.at(-2)).toContain('-h 127.0.0.1 -c unix_socket_directories=')
   if (platform === 'darwin') expect(args).toContain(`${stage}/postgres/bin/postgres`)
@@ -66,7 +66,7 @@ it('lists local homes and only the external Bot registered in this profile witho
 })
 
 // Full local service transport, disposable PostgreSQL, synthetic OpenAI-compatible replies.
-it.runIf(process.env.PION_BOT_RUNTIME_ROOT && existsSync(assets.entry))('relays ordinary recall through the original Hindsight client', async () => {
+it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT && existsSync(assets.entry))('relays ordinary recall through the original Hindsight client', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-ordinary-'))
   const bots = new BotCollection(root, root)
   const visibility = new ProviderVisibilityStore(join(root, 'providers.json'))
@@ -78,7 +78,7 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT && existsSync(assets.entry))('relays 
   })
   try {
     await writeFile(join(root, 'models.json'), JSON.stringify({ providers: { custom: {
-      baseUrl: 'http://127.0.0.1:11434/v1', api: 'openai-completions', apiKey: 'pion-local',
+      baseUrl: 'http://127.0.0.1:11434/v1', api: 'openai-completions', apiKey: 'oneiron-local',
       models: [{ id: 'test-encoder', name: 'Encoder' }]
     } } }))
     const domain = createBotsDomain(bots, visibility, async () => [], async () => [], async () => [])
@@ -102,7 +102,7 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT && existsSync(assets.entry))('relays 
 }, 60000)
 
 // Opt in with a prepared local runtime. No provider or LM Studio calls.
-it.runIf(process.env.PION_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as const)('creates a %s Bot in a chosen parent and resumes its session after restart', async mode => {
+it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as const)('creates a %s Bot in a chosen parent and resumes its session after restart', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-bot-home-'))
   const directory = join(root, '自选 目录')
   const visibility = new ProviderVisibilityStore(join(root, 'providers.json'))
@@ -110,11 +110,15 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as cons
   let bots = open()
   try {
     await mkdir(join(directory, '旅伴'), { recursive: true })
-    const domain = createBotsDomain(bots, visibility, async () => [], async () => [], async () => [])
+    const refreshed: string[] = []
+    const domain = createBotsDomain(bots, visibility, async () => [], async () => [], async () => [], {
+      list: async () => [], changed: path => refreshed.push(path)
+    })
     const context = { target: null, ownerId: 1, intentRevision: 1, assertCurrent() {} }
     const { draft, defaultDirectory } = await domain.execute('list', {}, context) as { draft: BotDraft; defaultDirectory: string }
     expect(defaultDirectory).toBe(bots.root)
     draft.settings.mode = mode
+    if (mode === 'cognition') draft.settings.mind = { ...toolMind, mood: true, people: true, network: true }
     expect(draft.settings).toMatchObject({ contextTurns: 32, contextTokens: 128000 })
     draft.settings.contextTurns = 7
     draft.settings.contextTokens = 25000
@@ -140,7 +144,12 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as cons
       await writeFile(join(home, 'runtime/emotion-state.json'), JSON.stringify({ emotion: null, state: '专注' }))
       expect(await status()).toMatchObject({ emotion: { emotion: '平静', state: '专注' } })
       await writeFile(join(home, 'runtime/emotion-state.json'), JSON.stringify({ emotion: '好奇', state: '专注' }))
-      await writeFile(join(home, 'runtime/work-sessions.json'), JSON.stringify({ w: { model: first.model, path: 'private' } }))
+      await channel({ action: 'profile' })
+      await channel({ action: 'people', source: { turn: 'u1' }, update: { people: [{ id: 'friend', name: '未央' }] } })
+      const directory = await domain.execute('status', { botId, page: { person: 'p1' } }, context)
+      expect(directory).toMatchObject({ directory: { events: [{ source: { turn: 'u1' } }] } })
+      await channel({ action: 'worker.save', session: 'w', worker: { model: first.model, thinkingLevel: null, path: 'private' } })
+      expect(await channel({ action: 'workers' })).toMatchObject({ w: { path: 'private' } })
       await channel({ action: 'activity', run: { ...run, role: 'worker', session: 'w', status: 'completed', tokens: 31 } })
       const snapshot = await status()
       expect(snapshot).toMatchObject({ workers: [{ session: 'w', run: { tokens: 31 } }], emotion: { emotion: '好奇' } })
@@ -154,13 +163,24 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as cons
       first.settings.autoMemory = false
     }
     first.settings.mainThinkingLevel = 'off'
-    await (await bots.get(botId)).save(first)
+    first.settings.disabledCapabilities = ['tool:codemode', 'mcp:fixture', 'skill:fixture']
+    await domain.execute('save', { botId, draft: first }, context)
+    expect(refreshed).toEqual([first.sessionPath])
     await bots.shutdown()
     bots = open()
     expect(await bots.list()).toMatchObject([{ botId, name: '旅伴', mode }])
-    expect(await bots.open(botId)).toMatchObject({ cwd, sessionId: first.sessionId, sessionPath: first.sessionPath, settings: { mainThinkingLevel: 'off', contextTurns: 7, contextTokens: 25000 } })
+    expect(await bots.open(botId)).toMatchObject({ cwd, sessionId: first.sessionId, sessionPath: first.sessionPath, settings: { disabledCapabilities: first.settings.disabledCapabilities, mainThinkingLevel: 'off', contextTurns: 7, contextTokens: 25000 } })
     expect((await bots.open(botId)).settings.autoMemory).toBe(mode === 'cognition' ? false : undefined)
     expect(bots.sessionDirectory(cwd)).toBe(join(home, 'sessions'))
+    if (mode === 'cognition') {
+      const reopened = bots.channel(first.sessionPath!)!
+      await reopened({ action: 'profile' })
+      expect(await reopened({ action: 'workers' })).toMatchObject({ w: { path: 'private' } })
+      expect(await reopened({ action: 'cognition', query: '未央' })).toMatchObject({
+        contacts: { people: expect.arrayContaining([expect.objectContaining({ name: '未央' })]) }
+      })
+      for (const file of ['mind.json', 'people.json', 'work-sessions.json']) expect(existsSync(join(home, 'runtime', file))).toBe(false)
+    }
   } finally {
     await bots.shutdown()
     await visibility.shutdown()

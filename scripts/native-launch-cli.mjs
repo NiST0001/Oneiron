@@ -27,7 +27,7 @@ export function parseNativeLaunchArgs(args) {
 
 export async function nativeLaunchCli(args, dependencies) {
   const { action, options } = parseNativeLaunchArgs(args)
-  if (action === 'pending') return { action, status: 'pending', release: 'blocked', next: 'Explicit --plan or --launch with independent absolute roots required' }
+  if (action === 'pending') return { action, status: 'pending', next: 'Explicit --plan or --launch with independent absolute roots required' }
   const plan = prepareNativeLaunch(options)
   if (action === 'plan') return plan
   const running = await launchNativeCandidate(plan, dependencies)

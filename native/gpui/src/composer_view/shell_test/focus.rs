@@ -100,7 +100,7 @@ fn oneiron_status_drawer_and_editor_share_one_measured_glass() {
         }, |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, slab.clone(), attachment.clone(), Picker::default(), false, chat.clone()));
             view.update(cx, |view, cx| {
-                view.set_chat_context(false, "10:/demo/pion/demo/sessions/glass", CHAT_TAB, window, cx);
+                view.set_chat_context(false, "10:/demo/oneiron/demo/sessions/glass", CHAT_TAB, window, cx);
                 view.set_oneiron(true, true, window, cx);
             });
             main = Some(view.clone());

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createProvider } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime, runRpcMode } from '@earendil-works/pi-coding-agent'
-import { createPionRuntime } from '../../src/main/agent/runtime-host'
+import { createOneironRuntime } from '../../src/main/agent/runtime-host'
 import { runRuntimeLifecycle } from '../../src/main/agent/runtime-lifecycle'
 import { createP3AgentProvider, P3_G3_REFERENCE } from './p3-agent-provider'
 
@@ -19,7 +19,7 @@ async function createFixtureRuntime() {
   }
   const root = await realpath(process.cwd())
   const configuredDir = process.env.PI_CODING_AGENT_DIR
-  if (!configuredDir || !isAbsolute(configuredDir) || process.env.PION_POLICY_OWNER_REQUIRED !== '1') {
+  if (!configuredDir || !isAbsolute(configuredDir) || process.env.ONEIRON_POLICY_OWNER_REQUIRED !== '1') {
     throw new Error('Fixture requires an explicit temporary SDK root and policy owner')
   }
   const agentDir = await realpath(configuredDir)
@@ -29,9 +29,9 @@ async function createFixtureRuntime() {
     || await realpath(join(root, 'fixture.txt')) !== join(root, 'fixture.txt')) {
     throw new Error('Fixture requires canonical /work/tmp sibling project/sdk/profile paths')
   }
-  const g3 = process.env.PION_P3_G3_FIXTURE === '1'
-  if (process.env.PION_P3_G3_FIXTURE !== undefined && !g3) throw new Error('Invalid G3 fixture flag')
-  if (g3 && (dirname(root) !== '/work/tmp/fresh' || process.env.PION_P3_PROBE_ROOT !== '/work/tmp/fresh'
+  const g3 = process.env.ONEIRON_P3_G3_FIXTURE === '1'
+  if (process.env.ONEIRON_P3_G3_FIXTURE !== undefined && !g3) throw new Error('Invalid G3 fixture flag')
+  if (g3 && (dirname(root) !== '/work/tmp/fresh' || process.env.ONEIRON_P3_PROBE_ROOT !== '/work/tmp/fresh'
     || root !== '/work/tmp/fresh/project' || agentDir !== '/work/tmp/fresh/sdk'
     || await realpath('/work/tmp/fresh') !== '/work/tmp/fresh')) {
     throw new Error('G3 requires exact canonical private /work/tmp/fresh root')
@@ -41,15 +41,15 @@ async function createFixtureRuntime() {
     throw new Error('G3 requires empty isolated auth and exact synthetic reference')
   }
   const settings = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
-  if (settings.defaultProvider !== 'pion-p1-fixture' || settings.defaultModel !== 'pion-p1-fixture'
+  if (settings.defaultProvider !== 'oneiron-p1-fixture' || settings.defaultModel !== 'oneiron-p1-fixture'
     || settings.cacheWarming !== 'off'
     || JSON.stringify(settings.defaultTools) !== JSON.stringify(['read', 'write', 'oneiron_ask_user'])
-    || JSON.stringify(settings.enabledModels) !== JSON.stringify(['pion-p1-fixture/pion-p1-fixture'])) {
+    || JSON.stringify(settings.enabledModels) !== JSON.stringify(['oneiron-p1-fixture/oneiron-p1-fixture'])) {
     throw new Error('Fixture requires exact isolated faux model/tool settings')
   }
   // Root checks above remain mandatory for this metadata-only test observation.
   if (g3) await appendFile(join(dirname(root), 'runtime-starts.jsonl'), JSON.stringify({ pid: process.pid, root, agentDir }) + '\n', { mode: 0o600 })
-  const core = createP3AgentProvider(g3 || process.env.PION_P3_ATTACHMENTS_FIXTURE === '1' ? async (message, images) => {
+  const core = createP3AgentProvider(g3 || process.env.ONEIRON_P3_ATTACHMENTS_FIXTURE === '1' ? async (message, images) => {
     await appendFile(join(dirname(root), 'provider-input.jsonl'), JSON.stringify({ ...(g3 ? { pid: process.pid } : {}), message, images: images.map(image => ({
       mimeType: image.mimeType, bytes: Buffer.from(image.data, 'base64').length,
       sha256: createHash('sha256').update(Buffer.from(image.data, 'base64')).digest('hex')
@@ -61,14 +61,14 @@ async function createFixtureRuntime() {
     id: core.provider, auth: { apiKey: { name: 'fixture', resolve: async () => ({ auth: {} }) } },
     models: core.models, api: { stream: core.stream, streamSimple: core.streamSimple }
   }))
-  return createPionRuntime(process.argv.slice(2), root, { modelRuntime: models })
+  return createOneironRuntime(process.argv.slice(2), root, { modelRuntime: models })
 }
 
 void runRuntimeLifecycle(createFixtureRuntime, async (runtime) => {
-  for (const diagnostic of runtime.diagnostics) console.error(`[pion fixture] ${diagnostic.message}`)
+  for (const diagnostic of runtime.diagnostics) console.error(`[oneiron fixture] ${diagnostic.message}`)
   await runRpcMode(runtime)
 }).then((result) => {
-  if (result.runFailed) console.error('[pion fixture] Startup failed:', result.error)
-  if (result.cleanupFailed) console.error('[pion fixture] Runtime cleanup failed.')
+  if (result.runFailed) console.error('[oneiron fixture] Startup failed:', result.error)
+  if (result.cleanupFailed) console.error('[oneiron fixture] Runtime cleanup failed.')
   if (result.runFailed || result.cleanupFailed) process.exit(1)
 })

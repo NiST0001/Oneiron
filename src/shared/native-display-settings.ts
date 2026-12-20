@@ -53,7 +53,7 @@ const fail = (): never => { throw new Error('Invalid native display metadata') }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(s => typeof s === 'string' && s.length > 0 && !/[\u0000-\u001f]/.test(s))
 const plainJson = (raw: string): unknown => JSON.parse(raw)
-const readingPrefix = 'pion:conversation-reading-v1:'
+const readingPrefix = 'oneiron:conversation-reading-v1:'
 
 /** Pure preflight. Original keys, values, origin, extension fields remain in sourceSnapshot.
  * Legacy reading offsets use historyAnchor (38% of the unobscured viewport, capped at
@@ -73,7 +73,7 @@ export function projectRendererDisplay(snapshot: RendererMigrationSnapshot): { d
       || !Number.isSafeInteger(entry.version) || !['layout', 'visibility', 'reading', 'favorites', 'sort', 'display'].includes(entry.kind)) return fail()
     seen.add(entry.key)
     if (entry.kind === 'layout') {
-      if (![1, 2, 3].includes(entry.version) || entry.key !== `pion:dock-layout-v${entry.version}`) return fail()
+      if (![1, 2, 3].includes(entry.version) || entry.key !== `oneiron:dock-layout-v${entry.version}`) return fail()
       const parsed = plainJson(entry.value)
       if (!object(parsed) || (parsed.version ?? 1) !== entry.version) return fail()
       const layout = normalizeDockLayout(parsed) // Validate every old tree, including lower-priority entries.
@@ -102,7 +102,7 @@ export function projectRendererDisplay(snapshot: RendererMigrationSnapshot): { d
       continue
     }
     if (entry.kind === 'visibility') {
-      if (entry.key !== 'pion:dock-visibility-v1') return fail()
+      if (entry.key !== 'oneiron:dock-visibility-v1') return fail()
       const value = plainJson(entry.value)
       if (!object(value)) return fail()
       for (const panel of DOCK_PANELS) if (Object.hasOwn(value, panel)) {
@@ -112,7 +112,7 @@ export function projectRendererDisplay(snapshot: RendererMigrationSnapshot): { d
       continue
     }
     if (entry.kind === 'favorites') {
-      if (entry.key !== 'pion:session-favorites-v1') return fail()
+      if (entry.key !== 'oneiron:session-favorites-v1') return fail()
       const value = plainJson(entry.value)
       if (!strings(value)) return fail()
       display.favorites = value
@@ -120,29 +120,29 @@ export function projectRendererDisplay(snapshot: RendererMigrationSnapshot): { d
     }
     if (entry.kind === 'sort') {
       const order = plainJson(entry.value)
-      if (entry.key === 'pion:session-order-v2') {
+      if (entry.key === 'oneiron:session-order-v2') {
         if (!object(order) || !Object.values(order).every(strings)) return fail()
         display.sort.push({ key: entry.key, order: order as Record<string, string[]> })
-      } else if (entry.key.startsWith('pion:sidebar-order:') && strings(order)) display.sort.push({ key: entry.key, order })
+      } else if (entry.key.startsWith('oneiron:sidebar-order:') && strings(order)) display.sort.push({ key: entry.key, order })
       else return fail()
       continue
     }
     switch (entry.key) {
-      case 'pion:theme': if (!isThemeId(entry.value)) return fail(); display.themeId = entry.value; break
-      case 'pion:metrics:show-duration': case 'pion:metrics:show-cost':
+      case 'oneiron:theme': if (!isThemeId(entry.value)) return fail(); display.themeId = entry.value; break
+      case 'oneiron:metrics:show-duration': case 'oneiron:metrics:show-cost':
         if (!['true', 'false'].includes(entry.value)) return fail()
         display.preferences[entry.key.endsWith('duration') ? 'showDuration' : 'showCost'] = entry.value === 'true'; break
-      case 'pion:history-nav-gap': {
+      case 'oneiron:history-nav-gap': {
         const value = Number(entry.value)
         if (!entry.value.trim() || !Number.isFinite(value) || value < 1 || value > 16) return fail()
         display.preferences.historyNavGap = value; break
       }
-      case 'pion:history-nav-max-visible': {
+      case 'oneiron:history-nav-max-visible': {
         const value = Number(entry.value)
         if (!entry.value.trim() || !Number.isInteger(value) || value < 8 || value > 120) return fail()
         display.preferences.historyNavMaxVisible = value; break
       }
-      case 'pion:session-preview-density':
+      case 'oneiron:session-preview-density':
         if (!['compact', 'comfortable', 'detailed'].includes(entry.value)) return fail()
         display.preferences.sessionPreviewDensity = entry.value as NativeDisplayPreferences['sessionPreviewDensity']; break
       default: unsupported('legacy-preference')

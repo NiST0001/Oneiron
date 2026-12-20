@@ -35,10 +35,10 @@ fn model_cards(snapshot: &Snapshot) -> Rc<[ModelCard]> {
                 name: model.name.clone(),
                 identity: format!("{}/{} · {}", model.provider, model.id, model.api),
                 details: vec![
-                    format!("上下文 {} · 输出 {}{}", model.context_window, model.max_tokens,
-                        if model.reasoning { " · 推理" } else { "" }),
-                    format!("输入 ${}/M · 输出 ${}/M", model.cost.input, model.cost.output),
-                    format!("缓存读 ${}/M · 写 ${}/M", model.cost.cache_read, model.cost.cache_write),
+                    crate::tr_format!("上下文 {} · 输出 {}{}", "Context {} · Output {}{}", model.context_window, model.max_tokens,
+                        if model.reasoning { crate::i18n::tr(" · 推理") } else { "" }),
+                    crate::tr_format!("输入 ${}/M · 输出 ${}/M", "Input ${}/M · Output ${}/M", model.cost.input, model.cost.output),
+                    crate::tr_format!("缓存读 ${}/M · 写 ${}/M", "Cache read ${}/M · Write ${}/M", model.cost.cache_read, model.cost.cache_write),
                 ],
                 selected: selected(&model.provider, &model.id, &model.api),
                 args: runtime.map(&args),
@@ -52,7 +52,7 @@ fn model_cards(snapshot: &Snapshot) -> Rc<[ModelCard]> {
             key: ElementId::from(("p4-runtime-card", index)),
             name: model.name.as_deref().unwrap_or(&model.id).to_owned(),
             identity: format!("{}/{} · {}", model.provider, model.id, model.transport),
-            details: if model.reasoning { vec!["支持推理".into()] } else { Vec::new() },
+            details: if model.reasoning { vec![crate::i18n::tr("支持推理").into()] } else { Vec::new() },
             selected: selected(&model.provider, &model.id, &model.transport),
             args: Some(args(model)),
         });
@@ -69,9 +69,9 @@ impl ModelsPanel {
         let indices: Vec<_> = rows.iter().enumerate()
             .filter_map(|(i, row)| row.search.contains(query).then_some(i)).collect();
         let mut body = div().w_full().flex_none().flex().flex_col().gap_3()
-            .child(div().text_size(px(18.)).child(format!("模型 · {} 项", indices.len())));
+            .child(div().text_size(px(18.)).child(crate::tr_format!("模型 · {} 项", "Models · {}", indices.len())));
         if snapshot.catalog.is_none() {
-            body = body.child(panel_style::settings_hint("本地模型目录读取失败，请刷新重试。", p));
+            body = body.child(panel_style::settings_hint(crate::i18n::tr("本地模型目录读取失败，请刷新重试。"), p));
         }
         let owner = cx.weak_entity();
         let enabled = editable && snapshot.availability == "available" && snapshot.backend_id.is_some();
@@ -82,8 +82,8 @@ impl ModelsPanel {
                     let row = &rows[index];
                     let selected = view.state.pending_args("setModel").map_or(row.selected, |args| row.args.as_ref() == Some(args));
                     let gain = panel_style::selection_gain(row.key.clone(), selected, p, window, cx);
-                    let status = if selected && !row.selected { "已选模型" } else if row.selected { "当前模型" }
-                        else if row.args.is_some() { "选择模型" } else { "目录模型" };
+                    let status = if selected && !row.selected { crate::i18n::tr("已选模型") } else if row.selected { crate::i18n::tr("当前模型") }
+                        else if row.args.is_some() { crate::i18n::tr("选择模型") } else { crate::i18n::tr("目录模型") };
                     let label = format!("{}，{}，{}，{status}", row.name, row.identity, row.details.join("，"));
                     let ink = rgb(p.selection_ink()).opacity(gain);
                     let enabled = enabled && row.args.is_some() && !row.selected;

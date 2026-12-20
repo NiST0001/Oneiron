@@ -146,7 +146,7 @@ export function nativeCreationArguments(argv) {
 }
 
 // The dev launcher forwards its resolved choice through the isolated Vite worker environment.
-export const nativeDevCreation = () => process.env.PION_NATIVE_DEV_CREATION !== '0'
+export const nativeDevCreation = () => process.env.ONEIRON_NATIVE_DEV_CREATION !== '0'
 
 /** Build the worktree's Node graph without importing or starting the built entries. */
 export async function buildNativeNode(root, stage, { production = false, creation = production || nativeDevCreation(), checkStageOwner } = {}) {
@@ -162,8 +162,8 @@ export async function buildNativeNode(root, stage, { production = false, creatio
   const result = await build({
     root, mode: 'production', configFile: false, envFile: false, publicDir: false,
     define: {
-      __PION_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version),
-      __PION_CREATION__: JSON.stringify(creation)
+      __ONEIRON_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version),
+      __ONEIRON_CREATION__: JSON.stringify(creation)
     },
     cacheDir: join(stage, '.vite-cache'), ssr: { target: 'node' },
     // Dev output is a function of the named worktree inputs, never Vite env/config discovery.
@@ -230,9 +230,9 @@ export function nativeNodeOutputs(buildDir) {
 }
 
 /** The desktop profile follows the host; the SDK owns its separate agent directory. */
-export function nativePionDirectories(getAgentDir, { platform = process.platform, env = process.env, home = homedir() } = {}) {
+export function nativeOneironDirectories(getAgentDir, { platform = process.platform, env = process.env, home = homedir() } = {}) {
   const path = platform === 'win32' ? win32 : posix
-  const override = env.PION_USER_DATA_DIR?.trim()
+  const override = env.ONEIRON_USER_DATA_DIR?.trim()
   let config
   if (platform === 'win32') config = path.isAbsolute(env.APPDATA ?? '') ? env.APPDATA : path.join(home, 'AppData', 'Roaming')
   else if (platform === 'darwin') config = path.join(home, 'Library', 'Application Support')
@@ -306,7 +306,7 @@ export function nativeWorkspaceArguments(args, config = {}, defaultWorkspace) {
   if (interactive && config.externalOpener !== undefined) {
     const opener = config.externalOpener
     if (typeof opener !== 'string' || !isAbsolute(opener) || opener.includes('\0')) {
-      throw new Error('PION_NATIVE_EXTERNAL_OPENER must be an absolute path')
+      throw new Error('ONEIRON_NATIVE_EXTERNAL_OPENER must be an absolute path')
     }
     system.push('--external-opener', opener)
   }
@@ -324,24 +324,24 @@ export function nativeWorkspaceArguments(args, config = {}, defaultWorkspace) {
 export function nativeWindowConfig(runtimeConfig, uiPreferences) {
   return { ...runtimeConfig,
     // Optional overrides only: the interactive service owns ordinary PTY and PATH notification defaults.
-    nodePtyRoot: process.env.PION_NATIVE_NODE_PTY_ROOT ?? runtimeConfig.nodePtyRoot,
-    externalOpener: process.env.PION_NATIVE_EXTERNAL_OPENER,
-    notificationExecutable: process.env.PION_NATIVE_NOTIFICATION_EXECUTABLE ?? runtimeConfig.notificationExecutable,
+    nodePtyRoot: process.env.ONEIRON_NATIVE_NODE_PTY_ROOT ?? runtimeConfig.nodePtyRoot,
+    externalOpener: process.env.ONEIRON_NATIVE_EXTERNAL_OPENER,
+    notificationExecutable: process.env.ONEIRON_NATIVE_NOTIFICATION_EXECUTABLE ?? runtimeConfig.notificationExecutable,
     uiPreferences: runtimeConfig.uiPreferences ?? uiPreferences
   }
 }
 
 // The development checkout may keep the prepared bundle in the original Bot worktree.
 export function nativeBotRuntimeRoot(root, env = process.env) {
-  if (env.PION_BOT_RUNTIME_ROOT) return resolve(env.PION_BOT_RUNTIME_ROOT)
-  return [root, join(root, '.pion-worktrees/Pion-feature-bot')].find(base =>
+  if (env.ONEIRON_BOT_RUNTIME_ROOT) return resolve(env.ONEIRON_BOT_RUNTIME_ROOT)
+  return [root, join(root, '.oneiron-worktrees/Oneiron-feature-bot')].find(base =>
     existsSync(join(base, `runtime-assets/stage2/postgres/bin/initdb${executableSuffix}`)))
 }
 
 // Called only by the default launchers, before either GPUI or its sidecar opens the profile.
 function migrateProfile(profile) {
   const source = join(profile, '..', 'pion')
-  const request = join(profile, '.migrate-pion.json')
+  const request = join(profile, '.migrate-legacy-profile.json')
   if (!existsSync(request)) return existsSync(source) ? 'ready' : 'missing'
 
   // Consume the explicit request once. Keep the current profile in place during the copy.
@@ -352,7 +352,7 @@ function migrateProfile(profile) {
     if (!statSync(source, { throwIfNoEntry: false })?.isDirectory()) return 'missing'
     stage = mkdtempSync(profile + '.import-')
     cpSync(source, stage, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true,
-      filter: path => path !== join(source, '.migrate-pion.json') })
+      filter: path => path !== join(source, '.migrate-legacy-profile.json') })
     const backup = profile + '.backup-' + stage.slice(-6)
     renameSync(profile, backup)
     try { renameSync(stage, profile) } catch (error) {
@@ -377,8 +377,11 @@ function copyEnvironment(source, managed) {
 }
 
 const toolVariables = {
-  'jimeng-novel': 'PION_CREATION_JIMENG', ffmpeg: 'PION_CREATION_FFMPEG', ffprobe: 'PION_CREATION_FFPROBE',
-  ffplay: 'PION_CREATION_FFPLAY', git: 'PION_GIT_EXECUTABLE', python: 'PYTHON'
+  'jimeng-novel': 'ONEIRON_CREATION_JIMENG', kling: 'ONEIRON_CREATION_KLING', 'vidu-cli': 'ONEIRON_CREATION_VIDU',
+  mmx: 'ONEIRON_CREATION_MMX', bl: 'ONEIRON_CREATION_BL', pixverse: 'ONEIRON_CREATION_PIXVERSE', genmedia: 'ONEIRON_CREATION_GENMEDIA',
+  replicate: 'ONEIRON_CREATION_REPLICATE', evolink: 'ONEIRON_CREATION_EVOLINK', comfy: 'ONEIRON_CREATION_COMFY', elevenlabs: 'ONEIRON_CREATION_ELEVENLABS',
+  ffmpeg: 'ONEIRON_CREATION_FFMPEG', ffprobe: 'ONEIRON_CREATION_FFPROBE',
+  ffplay: 'ONEIRON_CREATION_FFPLAY', git: 'ONEIRON_GIT_EXECUTABLE', python: 'PYTHON'
 }
 
 // Apply a profile only to its interactive child, including the Rust playback helpers.
@@ -394,16 +397,16 @@ export function applyExternalTools(env, profile, platform = process.platform) {
   }
   let saved
   if (profile) {
-    try { saved = JSON.parse(readFileSync(path.join(profile, 'pion-external-tools.json'), 'utf8')) }
+    try { saved = JSON.parse(readFileSync(path.join(profile, 'oneiron-external-tools.json'), 'utf8')) }
     catch (error) { if (error.code !== 'ENOENT') console.warn('外部工具配置读取失败，保留原文件。') }
   }
   for (const [tool, key] of Object.entries(toolVariables)) {
     const file = saved?.[tool]
     if (typeof file !== 'string' || !path.isAbsolute(file) || file.includes('\0')) continue
-    env[`PION_DEFAULT_${key}`] = env[key] ?? ''
+    env[`ONEIRON_DEFAULT_${key}`] = env[key] ?? ''
     env[key] = file
     if (tool === 'python') {
-      env.PION_DEFAULT_TOOL_PATH = dirs.join(path.delimiter)
+      env.ONEIRON_DEFAULT_TOOL_PATH = dirs.join(path.delimiter)
       dirs.unshift(path.dirname(file))
     }
   }
@@ -412,15 +415,15 @@ export function applyExternalTools(env, profile, platform = process.platform) {
 
 export function nativeWindowEnvironment(launch, directories) {
   if (launch.mode === 'interactive') {
-    const env = copyEnvironment(process.env, ['PION_NATIVE_PROFILE_MIGRATION', 'PION_USER_DATA_DIR', 'PION_BOT_RUNTIME_ROOT'])
-    delete env.PION_NATIVE_PROFILE_MIGRATION
-    if (directories && !env.PION_USER_DATA_DIR?.trim()) {
-      env.PION_NATIVE_PROFILE_MIGRATION = migrateProfile(directories.userData)
+    const env = copyEnvironment(process.env, ['ONEIRON_NATIVE_PROFILE_MIGRATION', 'ONEIRON_USER_DATA_DIR', 'ONEIRON_BOT_RUNTIME_ROOT'])
+    delete env.ONEIRON_NATIVE_PROFILE_MIGRATION
+    if (directories && !env.ONEIRON_USER_DATA_DIR?.trim()) {
+      env.ONEIRON_NATIVE_PROFILE_MIGRATION = migrateProfile(directories.userData)
     }
     const index = launch.argv?.indexOf('--read-only-user-data') ?? -1
     applyExternalTools(env, directories?.userData ?? (index >= 0 ? launch.argv[index + 1] : undefined))
     const root = nativeBotRuntimeRoot(resolve(import.meta.dirname, '..'), env)
-    if (root) env.PION_BOT_RUNTIME_ROOT = root
+    if (root) env.ONEIRON_BOT_RUNTIME_ROOT = root
     return env
   }
   const hostKeys = windows ? ['SystemRoot', 'windir', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']
@@ -428,8 +431,8 @@ export function nativeWindowEnvironment(launch, directories) {
       : ['WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_DATA_DIRS', 'XDG_CONFIG_DIRS', 'FONTCONFIG_PATH', 'FONTCONFIG_FILE', 'DRI_PRIME', 'LIBGL_DRIVERS_PATH']
   const allowed = ['HOME', 'PATH', 'LANG', 'LC_ALL', ...hostKeys,
     ...(process.platform === 'darwin' ? [] : ['VK_ICD_FILENAMES', 'VK_DRIVER_FILES']),
-    'PION_NATIVE_REDUCED_MOTION', 'PION_NATIVE_FORCED_COLORS', 'PION_FRAME_PROFILE',
-    ...(!launch.probe ? ['PION_NATIVE_UI_LIGHTS', 'PION_NATIVE_GLASS_REFLECTIONS'] : [])]
+    'ONEIRON_NATIVE_REDUCED_MOTION', 'ONEIRON_NATIVE_FORCED_COLORS', 'ONEIRON_FRAME_PROFILE',
+    ...(!launch.probe ? ['ONEIRON_NATIVE_UI_LIGHTS', 'ONEIRON_NATIVE_GLASS_REFLECTIONS'] : [])]
   // Read from process.env directly so Windows also finds Path, SYSTEMROOT, etc.
   return Object.fromEntries(allowed.filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]))
 }
@@ -437,7 +440,7 @@ export function nativeWindowEnvironment(launch, directories) {
 /** Keep Vite/esbuild isolated from the interactive profile and credentials. */
 export function nativeNodeBuildEnvironment(stage, creation, esbuild) {
   const env = { HOME: stage, TMPDIR: stage, NODE_ENV: 'production', npm_config_offline: 'true',
-    PION_NATIVE_DEV_CREATION: creation ? '1' : '0' }
+    ONEIRON_NATIVE_DEV_CREATION: creation ? '1' : '0' }
   if (windows) {
     const system = process.env.SystemRoot ?? process.env.windir
     Object.assign(env, { SystemRoot: system, windir: system, PATH: join(system, 'System32'),

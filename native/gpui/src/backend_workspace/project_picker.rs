@@ -1,7 +1,7 @@
 //! Project metadata has its own lane; cwd adoption parks the editor and shares
 //! the workbench's reserved selection and exact-target commit/recovery path.
 use super::{App, Entity, MainView, Method, OwnerEvent, Selection, Value, Window, Workspace};
-use pion_native_dev::{business_wire::{BusinessRequest, BusinessScope}, conversation_state::ConversationTarget, draft_persistence::new_local_id};
+use oneiron_native_dev::{business_wire::{BusinessRequest, BusinessScope}, conversation_state::ConversationTarget, draft_persistence::new_local_id};
 use serde_json::json;
 use crate::sidebar::{CreateIntent, CreateKind, ProjectTarget};
 use std::{collections::{BTreeMap, BTreeSet}, path::Path};
@@ -84,7 +84,7 @@ impl Workspace {
                 }
             }
         }
-        self.project_picker.notice = Some("项目操作未提交");
+        self.project_picker.notice = Some(crate::i18n::tr("项目操作未提交"));
         self.dirty = true;
         false
     }
@@ -116,7 +116,7 @@ impl Workspace {
     fn project_edit_ready(&mut self) -> bool {
         if self.workbench_destination_pending() || self.sidebar_open_needs_handoff() || self.chat.session_selection_pending()
             || self.sidebar_organizer.writing() {
-            self.project_picker.notice = Some("请等会话切换或侧栏修改完成后再试。");
+            self.project_picker.notice = Some(crate::i18n::tr("请等会话切换或侧栏修改完成后再试。"));
             return false;
         }
         true
@@ -134,7 +134,7 @@ impl Workspace {
                     .is_some_and(|editor| self.drafts.ready_to_move(source, &editor, self.consumed_drafts.contains(&source.route)))
             })
         }) {
-            self.project_picker.notice = Some("请先完成输入并确认相关草稿已保存，再试一次。");
+            self.project_picker.notice = Some(crate::i18n::tr("请先完成输入并确认相关草稿已保存，再试一次。"));
             return;
         }
         self.project_submit(Method::ProjectRename, json!({
@@ -149,13 +149,13 @@ impl Workspace {
             // A compensated organizer write restores the rows at a new revision.
             if matches!(reason, Some("data" | "partial")) { self.sidebar_organizer.reload(); }
             self.project_picker.notice = Some(match reason {
-                Some("exists") => "目标目录或会话已存在，请换一个名称。",
-                Some("target") => "项目或分支已变化，请刷新后重试。",
-                Some("git") => "Git 改名失败，请检查分支名、同名分支及工作树状态。",
-                Some("data") => "关联数据迁移失败，已撤回本次改名。",
-                Some("partial") => "改名只完成了一部分，请核对实际目录、Git 和会话数据。",
-                Some("busy") => "请检查项目信任和写入权限，结束相关任务或终端后重试。",
-                _ => "改名结果未确认，请刷新并核对目录。",
+                Some("exists") => crate::i18n::tr("目标目录或会话已存在，请换一个名称。"),
+                Some("target") => crate::i18n::tr("项目或分支已变化，请刷新后重试。"),
+                Some("git") => crate::i18n::tr("Git 改名失败，请检查分支名、同名分支及工作树状态。"),
+                Some("data") => crate::i18n::tr("关联数据迁移失败，已撤回本次改名。"),
+                Some("partial") => crate::i18n::tr("改名只完成了一部分，请核对实际目录、Git 和会话数据。"),
+                Some("busy") => crate::i18n::tr("请检查项目信任和写入权限，结束相关任务或终端后重试。"),
+                _ => crate::i18n::tr("改名结果未确认，请刷新并核对目录。"),
             });
             self.refresh_project_catalog();
             return;
@@ -209,7 +209,7 @@ impl Workspace {
             }
             Some(())
         })().is_some();
-        if !admitted { self.project_picker.notice = Some("项目切换未提交；请结束输入法组合或等待在途操作后重试。原草稿已保留。"); }
+        if !admitted { self.project_picker.notice = Some(crate::i18n::tr("项目切换未提交；请结束输入法组合或等待在途操作后重试。原草稿已保留。")); }
         if !admitted && create.is_some() { self.notice = self.project_picker.notice; }
         self.dirty = true;
     }
@@ -247,7 +247,7 @@ impl Workspace {
     pub(super) fn project_picker_event(&mut self, event: &OwnerEvent, content: &Entity<MainView>, window: &mut Window, cx: &mut App) {
         if matches!(event, OwnerEvent::Closed { epoch } if *epoch == self.chat.epoch()) {
             self.project_picker.flight = None;
-            self.project_picker.notice = Some("项目连接已关闭");
+            self.project_picker.notice = Some(crate::i18n::tr("项目连接已关闭"));
             self.dirty = true;
             return;
         }
@@ -261,7 +261,7 @@ impl Workspace {
         match self.project_picker.flight.take().unwrap().op {
             Operation::List(revision) => {
                 if let Some(rows) = value.and_then(|v| rows(v, revision)) { self.project_picker.rows = Some(rows); }
-                else { self.project_picker.notice = Some("项目列表读取失败；可手动刷新。"); }
+                else { self.project_picker.notice = Some(crate::i18n::tr("项目列表读取失败；可手动刷新。")); }
             }
             Operation::Destinations(request) => {
                 let Some(scope) = self.project_picker.migration().filter(|s| self.workbench_scope_matches(Some(s), true)) else { return; };
@@ -272,14 +272,14 @@ impl Workspace {
                 };
                 self.project_picker.rows = destinations.map(|rows| rows.into_iter().map(|(cwd, name)| ProjectRow { cwd, name }).collect());
                 if self.project_picker.rows.is_none() {
-                    self.project_picker.notice = Some("当前会话暂时无法迁移，请在会话就绪后刷新。");
+                    self.project_picker.notice = Some(crate::i18n::tr("当前会话暂时无法迁移，请在会话就绪后刷新。"));
                 }
             }
             Operation::Rename { cwd, next_cwd } => self.project_renamed(&cwd, &next_cwd, value, content, window, cx),
             Operation::ReviewDeletion => {
                 self.project_picker.deletion = value.and_then(DeleteReview::read);
                 if self.project_picker.deletion.is_none() {
-                    self.project_picker.notice = Some("无法读取删除清单，请核对项目路径、工作树和会话。");
+                    self.project_picker.notice = Some(crate::i18n::tr("无法读取删除清单，请核对项目路径、工作树和会话。"));
                 }
             }
             Operation::Delete => self.project_deleted(value, cx),
@@ -288,7 +288,7 @@ impl Workspace {
                 if value.is_some_and(|v| v["saved"] == true && v["cwd"].as_str() == Some(cwd.as_str())) {
                     self.refresh_project_catalog();
                     self.reload_project_registrations();
-                } else { self.project_picker.notice = Some("未确认项目列表更新；请先刷新核对。"); }
+                } else { self.project_picker.notice = Some(crate::i18n::tr("未确认项目列表更新；请先刷新核对。")); }
             }
             Operation::Select { source, next, retired, create } => {
                 let revision = next.revision;
@@ -300,7 +300,7 @@ impl Workspace {
                         self.chat.recover_workbench_selection(&source, revision);
                     }
                     self.update_panel(cx);
-                    self.project_picker.notice = Some("切换未获确认，已保留当前会话和草稿。");
+                    self.project_picker.notice = Some(crate::i18n::tr("切换未获确认，已保留当前会话和草稿。"));
                     if create.is_some() { self.notice = self.project_picker.notice; }
                 }
             }

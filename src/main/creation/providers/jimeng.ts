@@ -1,10 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import { readdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import type { CreationGuard, GenerationJob, OpenProject, VisualModelSpec } from '../../../shared/creation'
-import { CommandRunner } from '../../command-runner'
-import { localProgram } from '../programs'
-import { toolCommand } from '../../external-tools'
+import { downloadedFiles, localRunner as cliRunner, type Runner } from './cli'
 import { downloadDirectory, mapRequest, reportPercent, type Mapping, type Result, type VisualKind } from './mapping'
 
 const binary = 'jimeng-novel'
@@ -15,7 +11,6 @@ const mapping: Mapping = {
     references: { image: '--image', video: '--video', audio: '--audio' } }
 }
 
-type Runner = (args: string[]) => Promise<{ exitCode?: number; stdout: string }>
 interface Model {
   modelId: string; name: string; kind?: string; type?: string
   defaultResolution?: string; defaultEffort?: string; ratioOptional?: boolean
@@ -37,19 +32,7 @@ interface Receipt {
   }
 }
 
-async function localRunner(): Promise<Runner> {
-  const executable = await localProgram(binary)
-  if (!executable) throw new Error(`未找到 ${binary}，请在「设置 → 通用 → 外部工具」指定路径并重启`)
-  const command = await toolCommand(binary, executable, [])
-  const runner = new CommandRunner()
-  return async args => {
-    let stdout = ''
-    const result = await runner.run(randomUUID(), { executable: command.executable, args: [...command.args, ...args], cwd: process.cwd() }, chunk => {
-      if (chunk.stream === 'stdout') stdout += chunk.text
-    })
-    return { exitCode: result.exitCode, stdout }
-  }
-}
+const localRunner = () => cliRunner(binary)
 
 async function command(run: Runner, args: string[], guard?: CreationGuard) {
   guard?.()
@@ -177,9 +160,7 @@ export async function runJimeng(open: OpenProject, job: GenerationJob, action: '
     if (!completed) return { status, remote }
     remote.ready = 'true'
     if (!out) return { status, remote }
-    const files = (await readdir(out, { recursive: true, withFileTypes: true }))
-      .filter(f => f.isFile() && !f.name.endsWith('.json'))
-      .map(f => join(f.parentPath, f.name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    const files = await downloadedFiles(out)
     if (!files.length) return { status, remote, error: `未取回原件，请核对 ${out}` }
     return files.length === 1 ? { status, remote, file: files[0] } : { status, remote, files }
   } catch (error) { return { status, remote, error: (error as Error).message } }

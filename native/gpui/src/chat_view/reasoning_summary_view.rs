@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{App, ClickEvent, Div, Pixels, Point, SharedString, Window, div, prelude::*, px};
 use super::{BackendRow, FOREGROUND, MUTED, ink, status_disclosure::Disclosure};
-use pion_native_dev::chat_state::ThinkingSummary;
+use oneiron_native_dev::chat_state::ThinkingSummary;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
@@ -31,7 +31,7 @@ impl Summary {
         let lines = text.lines().map(|line| {
             (!line.is_empty()).then(|| SharedString::from(line.to_owned()))
         }).collect();
-        use pion_native_dev::chat_state::ThinkingSummarySource;
+        use oneiron_native_dev::chat_state::ThinkingSummarySource;
         let provider = match &summary.source {
             ThinkingSummarySource::OpenAiResponses => "OpenAI".to_owned(),
             ThinkingSummarySource::CodexResponses => "OpenAI Codex".to_owned(),
@@ -44,7 +44,7 @@ impl Summary {
 #[cfg(test)]
 mod summary_tests {
     use super::*;
-    use pion_native_dev::chat_state::ThinkingSummarySource;
+    use oneiron_native_dev::chat_state::ThinkingSummarySource;
 
     #[test]
     fn expanded_thinking_shares_the_drawer_foreground() {
@@ -158,10 +158,10 @@ pub(super) fn render(key: u64, summary: &Summary, controls: Controls) -> Div {
     let generation = controls.generation;
     let forced = controls.forced;
     let provider = summary.provider.clone();
-    let clipped = if summary.partial { "，已截断" } else { "" };
-    let action = if open { "收起" } else { "展开" };
+    let clipped = if summary.partial { crate::i18n::tr("，已截断") } else { "" };
+    let action = if open { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") };
     let button = controls.disclosure(format!("reasoning-summary-{key}"),
-        format!("{action} {provider} 提供的思考{clipped}"), open)
+        crate::tr_format!("{action} {provider} 提供的思考{clipped}", "{action} reasoning from {provider}{clipped}"), open)
         .when(!open, |button| button.h(px(HEADER_HEIGHT)).whitespace_nowrap().overflow_hidden())
         .when(controls.enabled, |button| button.cursor_pointer().capture_any_mouse_down(move |event, window, cx| {
             // Leave mouse focus with the editor, particularly during IME composition.
@@ -191,7 +191,7 @@ pub(super) fn render(key: u64, summary: &Summary, controls: Controls) -> Div {
                 window.refresh();
             });
         })
-        .child(if open { "▾" } else { "▸" }).child("思考");
+        .child(if open { "▾" } else { "▸" }).child(crate::i18n::tr("思考"));
 
     div().min_w_0().flex().flex_col().items_start().gap(px(5.)).text_size(px(17.)).line_height(px(25.))
         .text_color(ink(forced, FOREGROUND)).child(button)
@@ -202,5 +202,5 @@ pub(super) fn render(key: u64, summary: &Summary, controls: Controls) -> Div {
                 None => div().h(px(8.)),
             }))
             .when(summary.partial, |body| body.child(div().mt_1().text_color(ink(forced, MUTED))
-                .child("思考内容已截断，仅显示开头。"))))))
+                .child(crate::i18n::tr("思考内容已截断，仅显示开头。")))))))
 }

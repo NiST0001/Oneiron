@@ -209,7 +209,7 @@
 
 删除 31 个生产路径：ComputerUse 相关 23 个（S13 的 19 个，加维护脚本和 3 个 shared 文件），以及 `session-token-cache.ts`、`git/constants.ts` 和 raytrace 的 `cpu_timings.rs`、`interaction.rs`、`main.rs`、`panel_gpu.rs`、`shaders/panel.wgsl`、`window.rs`。完整路径见索引 gone。图形路径变化属同期工作；删除路径与实际策略去留分开。
 
-上游依据：[Linux NOTICE](../../../../native/gpui-linux/NOTICE)、[WGPU README](../../../../native/gpui-wgpu/README.md) 标记 gpui-pre 0.3.10、Zed `08cbb88a152c3751a43e853425a70e9f631a5918`。Linux 含 Wayland 和剪贴板修改，WGPU 含合成与重放接线。[Naga 说明](../../../../native/naga/PION.md) 将 SPIR-V 补丁定位至 buffer_layout、writer、block、mod，自导入提交 `84f25724` 的路径 diff 为空。离线未取得三份精确上游原包，未逐行划为 upstream-excluded。
+上游依据：[Linux NOTICE](../../../../native/gpui-linux/NOTICE)、[WGPU README](../../../../native/gpui-wgpu/README.md) 标记 gpui-pre 0.3.10、Zed `08cbb88a152c3751a43e853425a70e9f631a5918`。Linux 含 Wayland 和剪贴板修改，WGPU 含合成与重放接线。[Naga 说明](../../../../native/naga/ONEIRON.md) 将 SPIR-V 补丁定位至 buffer_layout、writer、block、mod，自导入提交 `84f25724` 的路径 diff 为空。离线未取得三份精确上游原包，未逐行划为 upstream-excluded。
 
 ## 后续复审入口
 

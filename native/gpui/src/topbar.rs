@@ -5,8 +5,8 @@ use gpui::{canvas, div, point, prelude::*, px, rgb, Bounds, ClickEvent, Context,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, PathBuilder, Pixels, Point, Render, Role, ScrollEvent, ScrollHandle, Size, Subscription, Window};
 use gpui_base::Button;
-use pion_raytrace_lab::{glass_surface::GlassSurface, ui_material::UiLight};
-use pion_ui::{animation::ScalarTransition, effects::motion::MotionClock};
+use oneiron_raytrace_lab::{glass_surface::GlassSurface, ui_material::UiLight};
+use oneiron_ui::{animation::ScalarTransition, effects::motion::MotionClock};
 
 mod model;
 mod oneiron;

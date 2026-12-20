@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::EventEmitter;
-use pion_native_dev::conversation_state::ConversationTarget;
+use oneiron_native_dev::conversation_state::ConversationTarget;
 
 use super::SidebarView;
 

@@ -4,9 +4,9 @@
 pub fn validate_svg(svg: &str) -> Result<(), String> {
     let document = roxmltree::Document::parse_with_options(svg,
         roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })
-        .map_err(|error| format!("解析 SVG XML：{error}"))?;
+        .map_err(|error| crate::tr_format!("解析 SVG XML：{error}", "Parse SVG XML: {error}"))?;
     if document.root_element().tag_name().name() != "svg" {
-        return Err("SVG 须以 <svg> 为根元素".into());
+        return Err(crate::i18n::tr("SVG 须以 <svg> 为根元素").into());
     }
     Ok(())
 }

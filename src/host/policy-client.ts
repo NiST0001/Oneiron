@@ -17,7 +17,7 @@ export function recordPermissionIntent(event: { toolCallId: string; toolName: st
 
 /** Single consumption binds the first-party classification to the actual validated execute arguments. */
 export function takePermissionIntent(id: string, name: string, input: unknown, cwd: string): Permission | undefined {
-  if (process.env.PION_POLICY_OWNER_REQUIRED !== '1') return undefined
+  if (process.env.ONEIRON_POLICY_OWNER_REQUIRED !== '1') return undefined
   if (!input || typeof input !== 'object') throw new Error('SDK tool admission unavailable')
   const entries = intents.get(input), intent = entries?.get(id)
   entries?.delete(id)

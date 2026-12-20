@@ -239,7 +239,7 @@ impl TopbarView {
         let mut width = pitch;
         let open = self.oneiron.creation.open;
         for (offset, &(page, title)) in children.iter().enumerate() {
-            width += child_width(title, compact, shown);
+            width += child_width(crate::i18n::tr(title), compact, shown);
             let slots = slots.clone();
             let button = self.oneiron_link(OneironNav::Creation(page), &mut branch, now, window, cx);
             links.push(button.when(open, |button| button.child(canvas(move |bounds, _, _| {
@@ -277,12 +277,12 @@ impl TopbarView {
     fn oneiron_link(&mut self, nav: OneironNav, branch: &mut Option<gpui::Canvas<()>>,
         now: f64, window: &Window, cx: &mut Context<Self>) -> Button {
         let (i, title, expanded) = match nav {
-            OneironNav::Home => (0, "首页", None),
-            OneironNav::Bot => (1, "智能体", Some(self.oneiron.memory_open)),
-            OneironNav::Settings => (3, "设置", None),
+            OneironNav::Home => (0, crate::i18n::tr("首页"), None),
+            OneironNav::Bot => (1, crate::i18n::tr("智能体"), Some(self.oneiron.memory_open)),
+            OneironNav::Settings => (3, crate::i18n::tr("设置"), None),
             OneironNav::Creation(page) => {
                 let index = creation_index(page);
-                (CREATION_START + index, CREATION_LINKS[index].1, (index == 0).then_some(self.oneiron.creation.open))
+                (CREATION_START + index, crate::i18n::tr(CREATION_LINKS[index].1), (index == 0).then_some(self.oneiron.creation.open))
             }
             OneironNav::Tab(_) => unreachable!(),
         };
@@ -361,10 +361,10 @@ impl TopbarView {
             .when(expanded.is_none() && !child, |b| b.child(title))
             .when_some(expanded, |b, open| b.aria_expanded(open)
                 .accessibility_label(if nav == OneironNav::Bot {
-                    if open { "智能体，右键收起记忆" } else { "智能体，右键展开记忆" }
-                } else if open { "创作，右键收起素材库、实体、图像、视频、节点" } else { "创作，右键展开素材库、实体、图像、视频、节点" })
+                    if open { crate::i18n::tr("智能体，右键收起记忆") } else { crate::i18n::tr("智能体，右键展开记忆") }
+                } else if open { crate::i18n::tr("创作，右键收起素材库、实体、图像、视频、节点") } else { crate::i18n::tr("创作，右键展开素材库、实体、图像、视频、节点") })
                 .child(div().relative().child(title).children(branch.take())))
-            .when_some(child_label, |b, label| b.accessibility_label(format!("创作，{title}")).child(label))
+            .when_some(child_label, |b, label| b.accessibility_label(crate::tr_format!("创作，{title}", "Studio, {title}")).child(label))
             .child(indicator)
     }
 }
@@ -413,7 +413,8 @@ impl TopbarView {
 pub(super) const MEMORY_INSET: f32 = 12.;
 
 pub(super) fn child_width(title: &str, compact: bool, amount: f32) -> f32 {
-    (title.chars().count() as f32 * child_font(compact) + 2. * MEMORY_INSET) * amount
+    let units = if title.is_ascii() { title.len() as f32 * 0.65 } else { title.chars().count() as f32 };
+    (units * child_font(compact) + 2. * MEMORY_INSET) * amount
 }
 
 fn child_font(compact: bool) -> f32 { if compact { 16. } else { 18. } }
@@ -600,7 +601,7 @@ fn indicator_crosses_real_nav_regions_without_losing_its_source() {
                     let target = layout.slots[0]; // Current Chat, inside the scroller.
                     assert_eq!(lamps.len(), 1);
                     let lamp = lamps[0];
-                    let pion_raytrace_lab::ui_material::UiLightShape::UpwardSegment { end, .. } = lamp.shape else { panic!("single underline"); };
+                    let oneiron_raytrace_lab::ui_material::UiLightShape::UpwardSegment { end, .. } = lamp.shape else { panic!("single underline"); };
                     assert!((lamp.center[0] - target.left().as_f32() - 17.5).abs() < 0.1);
                     assert!((end[0] - target.right().as_f32() + 17.5).abs() < 0.1);
                     assert_eq!(lamp.viewport, [window.viewport_size().width.as_f32(), window.viewport_size().height.as_f32()]);
@@ -658,7 +659,7 @@ fn indicator_uses_the_measured_stroke_and_clips_the_finite_source() {
     let lamp = indicator_light(4, bounds, clip, [200., 160.], 91., 1.).unwrap();
     assert_eq!(lamp.center, [21.5, 89.5]);
     assert_eq!(lamp.power, 6.60);
-    assert!(matches!(lamp.shape, pion_raytrace_lab::ui_material::UiLightShape::UpwardSegment {
+    assert!(matches!(lamp.shape, oneiron_raytrace_lab::ui_material::UiLightShape::UpwardSegment {
         end: [66.5, 89.5], stroke: 3., clip: Some([30., 0., 130., 91.]), ..
     }));
     assert!(indicator_light(4, bounds, clip, [200., 160.], 91., 0.).is_none());

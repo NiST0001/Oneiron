@@ -1,5 +1,6 @@
 //! Preserved native protocol, ownership and pure data models.
 //! The current development window renders only a background.
+pub mod i18n;
 pub mod activation;
 pub mod agent_wire;
 pub mod native_clipboard;
@@ -15,7 +16,6 @@ pub mod history_index;
 pub mod history_browser;
 pub mod live_projection;
 pub mod tool_activity;
-pub mod tool_images;
 pub mod conversation_time;
 pub mod theme;
 pub mod emoji;

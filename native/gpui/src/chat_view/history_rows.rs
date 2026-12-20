@@ -369,7 +369,7 @@ impl BackendHistoryRows {
             let (reason, advice) = detail.split_once('。').unwrap_or((detail, ""));
             let detail = div().min_w_0().flex().flex_col().gap(px(4.)).py(px(6.)).whitespace_normal()
                 .child(div().text_size(px(17.)).line_height(px(24.)).font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(ink(self.forced, 0xff946c)).child(format!("回复失败 · {reason}")))
+                    .text_color(ink(self.forced, 0xff946c)).child(crate::tr_format!("回复失败 · {reason}", "Reply failed · {reason}")))
                 .child(div().text_size(px(15.)).line_height(px(22.)).text_color(ink(self.forced, FOREGROUND)).child(advice));
             if !row.has_body() { detail.into_any_element() }
             else { div().min_w_0().flex().flex_col().gap(px(4.)).child(body).child(detail).into_any_element() }

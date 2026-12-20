@@ -191,8 +191,8 @@ describe('native P4 models explicit existing-service domain', () => {
   })
   it('uses the existing profile store on the exact runtime tuples without restricting subagents or changing current state', async () => {
     const h = harness()
-    const root = await mkdtemp(join(tmpdir(), 'pion-model-visibility-'))
-    const visibility = new ProviderVisibilityStore(join(root, 'pion-provider-visibility.json'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-model-visibility-'))
+    const visibility = new ProviderVisibilityStore(join(root, 'oneiron-provider-visibility.json'))
     try {
       const other = { ...h.identity, provider: 'provider-b', reasoning: true }
       h.metadata.models.push(other)

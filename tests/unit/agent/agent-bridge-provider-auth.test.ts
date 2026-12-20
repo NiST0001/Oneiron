@@ -31,7 +31,7 @@ const oauthProvider: ModelProviderInfo = {
 }
 
 async function nativeBridge(service: Partial<ProviderAuthService>) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-auth-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-auth-'))
   roots.push(root)
   const host = { nativeProviderAuth: true } as NonNullable<ConstructorParameters<typeof AgentBridge>[5]>
   const bridge = new AgentBridge(new RunStore(join(root, 'runs.json')), undefined,
@@ -47,7 +47,7 @@ afterEach(async () => {
 describe('AgentBridge provider authentication', () => {
   it.each(['prompt', 'steering', 'control', 'completion', 'checkpoint-create', 'checkpoint-refresh', 'queue', 'interaction', 'run'])
   ('keeps unrelated actual %s receipts while changing provider credentials', async (kind) => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-provider-idle-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-idle-'))
     roots.push(root)
     const service = { logout: vi.fn(), invalidate: vi.fn(), listProviders: vi.fn().mockResolvedValue([]) } as unknown as ProviderAuthService
     const bridge = new AgentBridge(new RunStore(join(root, 'runs.json')), undefined,
@@ -73,7 +73,7 @@ describe('AgentBridge provider authentication', () => {
   })
 
   it('reads the independent SDK directory without a backend and rejects wrong or replaced owners', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-subagent-models-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-subagent-models-'))
     roots.push(root)
     let resolve!: (models: { provider: string; id: string }[]) => void
     const pending = new Promise<{ provider: string; id: string }[]>((done) => { resolve = done })
@@ -96,7 +96,7 @@ describe('AgentBridge provider authentication', () => {
   })
 
   it('shares actual SDK initialization across both read entries and owner replacement, then refreshes settled metadata', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-subagent-model-slot-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-subagent-model-slot-'))
     roots.push(root)
     const runtime = { getAvailableSnapshot: () => [], getProviders: () => [], listCredentials: async () => [] } as unknown as ModelRuntime
     let resolve!: (runtime: ModelRuntime) => void
@@ -129,7 +129,7 @@ describe('AgentBridge provider authentication', () => {
   })
 
   it('retires pending outer directory reuse after a partially failed provider addition without clearing a new shared read', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-provider-partial-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-partial-'))
     roots.push(root)
     const store = new ProviderConfigStore(join(root, 'agent'))
     vi.spyOn(store, 'addProvider').mockRejectedValue(new Error('Pi 已保存凭据，但 models.json 写入失败'))
@@ -258,7 +258,7 @@ describe('AgentBridge provider authentication', () => {
   })
 
   it('keeps the lower authentication cancellation warning about credentials already saved', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-provider-cancelled-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-cancelled-'))
     roots.push(root)
     const warning = '登录已取消；凭据可能已保存，请刷新提供商状态确认'
     const service = { listProviders: vi.fn(async () => [provider]),
@@ -270,7 +270,7 @@ describe('AgentBridge provider authentication', () => {
   })
 
   it('routes Pi secret prompts through the existing extension UI queue', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-provider-auth-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-auth-'))
     roots.push(root)
     let submittedSecret = ''
     const service = {

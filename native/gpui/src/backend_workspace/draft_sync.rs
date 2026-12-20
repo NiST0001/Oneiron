@@ -8,7 +8,7 @@ impl Workspace {
             DraftEvent::Restore(update) => update,
             DraftEvent::DiscardLocal { cwd, route, result } => {
                 if result.is_err() {
-                    self.workbench_notice("草稿删除未确认，已保留侧栏项目。");
+                    self.workbench_notice(crate::i18n::tr("草稿删除未确认，已保留侧栏项目。"));
                     return;
                 }
                 let current = self.chat.selection().is_some_and(|s| s.route == route && s.target.cwd == cwd);
@@ -41,7 +41,7 @@ impl Workspace {
         let applied = self.drafts.adopt_editor(&update, current.as_ref(), |text, media| {
             content.update(cx, |view, cx| view.restore_backend_draft(route, &update.captured, text, media, window, cx))
         });
-        if applied.is_err() { self.notice = Some("草稿恢复暂停 · 原稿已保留"); }
+        if applied.is_err() { self.notice = Some(crate::i18n::tr("草稿恢复暂停 · 原稿已保留")); }
     }
 
     pub(super) fn settle_accepted_drafts(&mut self, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> bool {

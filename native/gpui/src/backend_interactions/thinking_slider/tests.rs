@@ -97,7 +97,7 @@ fn dust_advances_toward_the_displayed_star_and_stays_in_the_lit_span() {
 #[test]
 fn star_track_measures_live_lights_only_on_the_covered_side_and_retires_them() {
     use crate::controls::content_glass;
-    use pion_raytrace_lab::{glass_surface::GlassPose, ui_material::UiLightShape};
+    use oneiron_raytrace_lab::{glass_surface::GlassPose, ui_material::UiLightShape};
     struct Probe(content_glass::Frame, f64, f32);
     impl Render for Probe {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

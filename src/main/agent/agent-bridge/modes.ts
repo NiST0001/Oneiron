@@ -70,11 +70,11 @@ export async function setSubagentsMode(bridge: ModesPort, enabled: boolean, sess
       if (!capabilityEnabled(preferences, SUBAGENT_CAPABILITY_ID, 'subagent')) throw new Error('子代理已在全局能力设置中关闭')
     }
     if (enabled && bridge.desiredModes.get(backend.key) === 'plan') throw new Error('计划模式不启用编码子代理')
-    if (bridge.capabilitySettings ? !capabilityCommandFrom(commands, 'pion-subagents', '<inline:pion-subagents>')
-      : !commands.some((command) => command.name === 'pion-subagents')) throw new Error('当前运行时不支持已确认来源的内置子代理')
+    if (bridge.capabilitySettings ? !capabilityCommandFrom(commands, 'oneiron-subagents', '<inline:oneiron-subagents>')
+      : !commands.some((command) => command.name === 'oneiron-subagents')) throw new Error('当前运行时不支持已确认来源的内置子代理')
     await bridge.capabilityControl(backend, () => {
       current?.()
-      return client.prompt(enabled ? '/pion-subagents on' : '/pion-subagents off')
+      return client.prompt(enabled ? '/oneiron-subagents on' : '/oneiron-subagents off')
     })
     if (!bridge.backendStillOwned(backend) || backend.client !== client) return
     backend.subagentsEnabled = enabled

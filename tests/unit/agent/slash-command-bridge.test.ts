@@ -26,7 +26,7 @@ type RpcHistory = Awaited<ReturnType<RpcClient['getEntries']>>
 const owner = 41
 const cwd = resolve('/project/worktree')
 const sessionPath = resolve('/sessions/current.jsonl')
-const scratch = resolve(cwd, '.pion-session-export-private/session.html')
+const scratch = resolve(cwd, '.oneiron-session-export-private/session.html')
 
 function deferred<T>() {
   let resolve!: (value: T) => void

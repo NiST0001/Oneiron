@@ -1,6 +1,6 @@
 //! Route-owned disclosure pose. Only the host's admitted presentation time
 //! advances it; the same sample sizes the glass, clips the detail and turns the arrow.
-pub(super) use pion_ui::animation::Disclosure;
+pub(super) use oneiron_ui::animation::Disclosure;
 
 /// Measure once at full width; animate the visible height and the ink together.
 pub(super) fn detail(id: impl Into<gpui::ElementId>, amount: f32, body: gpui::Div) -> gpui_base::MotionReveal {

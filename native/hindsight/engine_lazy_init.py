@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Pion's recorded lazy-export patch for the pinned Hindsight engine/__init__.py.
+"""Oneiron's recorded lazy-export patch for the pinned Hindsight engine/__init__.py.
 
 Upstream: vectorize-io/hindsight v1.0.0, 39c65ffe2f140d0c84cee58566cad8900c5b9908.
 The original engine package eagerly imports MemoryEngine/providers on ANY db.base
@@ -13,7 +13,7 @@ and private host bootstrap gates remain mandatory before importing any vendor mo
 """
 from importlib import import_module
 
-_PION_ENGINE_LAZY_V1 = True
+_ONEIRON_ENGINE_LAZY_V1 = True
 _EXPORTS = {}
 for _module, _names in (
     ("cross_encoder", ("CrossEncoderModel", "LocalSTCrossEncoder", "RemoteTEICrossEncoder")),

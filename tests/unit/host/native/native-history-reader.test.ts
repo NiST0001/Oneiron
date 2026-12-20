@@ -48,7 +48,7 @@ const entry = (id: string, parentId: string | null, role = 'user', content: unkn
   message: { role, content, timestamp: 1767225601000.5, usage: { cost: { total: 0.0123 } }, source: 'private' }
 })
 async function fixture(lines: unknown[] = [header, entry('u1', null)]) {
-  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'pion-native-history-')))
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'oneiron-native-history-')))
   roots.push(root)
   const bucket = sessionDiscoveryDirectory(header.cwd, root)
   await fs.mkdir(bucket, { recursive: true })
@@ -94,8 +94,8 @@ describe('NativeHistoryReader ordinary Node source', () => {
       { role: 'assistant', content: [{ type: 'toolCall', id: 'q1', name: 'oneiron_ask_user', arguments: { question, options: ['Linux', '未选择'] } }] },
       { role: 'toolResult', toolCallId: 'q1', toolName: 'oneiron_ask_user', isError: false,
         content: [{ type: 'text', text: JSON.stringify({ question, answer }) }], details: { status: 'answered', question, answer, extra: 'drop-me' } },
-      { role: 'assistant', content: [{ type: 'toolCall', id: 'q2', name: 'pion_ask_user', arguments: { question } }] },
-      { role: 'toolResult', toolCallId: 'q2', toolName: 'pion_ask_user', isError: false,
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'q2', name: 'oneiron_ask_user', arguments: { question } }] },
+      { role: 'toolResult', toolCallId: 'q2', toolName: 'oneiron_ask_user', isError: false,
         content: [{ type: 'text', text: JSON.stringify({ question, answer: 'macOS' }) }] }
     ]
     const branch = messages.map((message, i) => ({ type: 'message', id: 'id' + i, parentId: i ? 'id' + (i - 1) : null,
@@ -107,10 +107,10 @@ describe('NativeHistoryReader ordinary Node source', () => {
       () => {}, { assertSelected() {} }))
     const encoded = encodedHistoryPages.get(page)!.plain
     const rows = JSON.parse(encoded).page.entries
-    expect(rows[1].message.content[0]._pionToolInput.parameters).toBe(question)
-    expect(rows[2].message._pionToolOutput).toEqual({ version: 1, text: answer, omitted: false })
-    expect(rows[3].message.content[0]).toMatchObject({ name: 'pion_ask_user', _pionToolInput: { parameters: question } })
-    expect(rows[4].message._pionToolOutput.text).toBe('macOS')
+    expect(rows[1].message.content[0]._oneironToolInput.parameters).toBe(question)
+    expect(rows[2].message._oneironToolOutput).toEqual({ version: 1, text: answer, omitted: false })
+    expect(rows[3].message.content[0]).toMatchObject({ name: 'oneiron_ask_user', _oneironToolInput: { parameters: question } })
+    expect(rows[4].message._oneironToolOutput.text).toBe('macOS')
     expect(encoded).not.toMatch(/drop-me|未选择|details/)
   })
 
@@ -144,21 +144,21 @@ describe('NativeHistoryReader ordinary Node source', () => {
       expect(tools).not.toHaveBeenCalled()
       const window = await read(params)
       for (const rows of [first, window]) {
-        expect(rows[1].message.content[0]._pionToolInput).toEqual({
+        expect(rows[1].message.content[0]._oneironToolInput).toEqual({
           version: 1, path: 'file', parameters: '起始行 25 · 上限 10'
         })
         expect(JSON.stringify(rows)).not.toContain('drop-me')
       }
-      expect(window[2].message._pionToolOutput).toBeUndefined()
-      expect(window[2].message._pionToolSummary).toBe('输出已省略（1 段文本）')
-      expect(window[3].message._pionToolImages.items[0].thumbnail).toBeNull()
+      expect(window[2].message._oneironToolOutput).toBeUndefined()
+      expect(window[2].message._oneironToolSummary).toBe('输出已省略（1 段文本）')
+      expect(window[3].message._oneironToolImages.items[0].thumbnail).toBeNull()
       expect(JSON.stringify(window).length).toBeLessThan(2000)
       const detail = { ...params, sourceRevision: 'tools', limit: 1 }
       const text = await read({ ...detail, toolResult: 'id2' })
       expect(text).toHaveLength(1)
-      expect(text[0].message._pionToolOutput.text).toBe(output)
+      expect(text[0].message._oneironToolOutput.text).toBe(output)
       const pixels = await read({ ...detail, toolResult: 'id3' })
-      expect(pixels[0].message._pionToolImages.items[0].thumbnail.width).toBe(1)
+      expect(pixels[0].message._oneironToolImages.items[0].thumbnail.width).toBe(1)
       expect(tools).toHaveBeenCalledTimes(1)
     } finally { tools.mockRestore(); ancestry.mockRestore() }
   })
@@ -663,10 +663,10 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     const frame = { kind: 'response', id: 1, ok: true, value: page }
     const wire = nativeDisplayPayload(frame, 'session.history.page', false)
     expect(wire).toMatchObject({ value: { page: { entries: [expect.anything(), { id: 'a1', message: {
-      content: [], _pionThinkingSummary: { source: 'openai-codex-responses', text: 'Display summary', partial: false }
+      content: [], _oneironThinkingSummary: { source: 'openai-codex-responses', text: 'Display summary', partial: false }
     } }] } } })
     expect(JSON.stringify(wire)).not.toMatch(/ambiguous|ciphertext|thinkingSignature/)
-    expect(JSON.stringify(nativeDisplayPayload(frame))).not.toContain('_pionThinkingSummary')
+    expect(JSON.stringify(nativeDisplayPayload(frame))).not.toContain('_oneironThinkingSummary')
   })
 
   it('publishes only regenerated user thumbnails and ordered placeholders on the selected page response', async () => {
@@ -688,15 +688,15 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     const wire = projected()
     expect(wire).toMatchObject({ start: 0, end: 3, total: 3, leafId: 'u2' })
     expect(wire.entries.map((row: { id: string }) => row.id)).toEqual(['u1', 'a1', 'u2'])
-    expect(wire.entries[0].message._pionUserImages).toEqual({ version: 1, omitted: 0, items: [
+    expect(wire.entries[0].message._oneironUserImages).toEqual({ version: 1, omitted: 0, items: [
       { partIndex: 1, thumbnail: { mimeType: 'image/png', width: 1, height: 1, data: expect.any(String) } },
       { partIndex: 3, thumbnail: null }
     ] })
-    expect(wire.entries[2].message).toMatchObject({ role: 'user', content: [], _pionUserImages: { items: [{ partIndex: 0, thumbnail: null }] } })
+    expect(wire.entries[2].message).toMatchObject({ role: 'user', content: [], _oneironUserImages: { items: [{ partIndex: 0, thumbnail: null }] } })
     expect(JSON.stringify(wire)).not.toContain(png)
     expect(JSON.stringify(wire)).not.toContain('file:///private.png')
-    expect(JSON.stringify(nativeDisplayPayload(envelope))).not.toContain('_pionUserImages')
-    expect(nativeDisplayPayload({ kind: 'event', value: { role: 'user', _pionUserImages: image } })).toEqual({ kind: 'event', value: { role: 'user' } })
+    expect(JSON.stringify(nativeDisplayPayload(envelope))).not.toContain('_oneironUserImages')
+    expect(nativeDisplayPayload({ kind: 'event', value: { role: 'user', _oneironUserImages: image } })).toEqual({ kind: 'event', value: { role: 'user' } })
     selected = false
     expect(projected()).toEqual(page.page)
   })
@@ -710,21 +710,21 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
       const value = requireHistoryPage(await f.reader.page(f.params, () => {}, { assertSelected: () => {} }))
       return JSON.parse(JSON.stringify(nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value }, 'session.history.page'))).value.page
     }
-    expect(await request()).toMatchObject({ end: 1, entries: [{ message: { _pionUserImages: {
+    expect(await request()).toMatchObject({ end: 1, entries: [{ message: { _oneironUserImages: {
       version: 1, omitted: 0, items: Array.from({ length: 40 }, (_, partIndex) => ({ partIndex, thumbnail: null }))
     } } }] })
     const metadata = { type: 'custom', customType: 'local-metadata', id: 'metadata', parentId: null, timestamp: header.timestamp }
     await fs.writeFile(f.path, [header, metadata, user].map(row => JSON.stringify(row)).join('\n'))
     const ret = await request()
     expect(ret).toMatchObject({ start: 0, end: 1, total: 1, leafId: 'user' })
-    expect(ret.entries[0].message._pionUserImages).toEqual({ version: 1, omitted: 0,
+    expect(ret.entries[0].message._oneironUserImages).toEqual({ version: 1, omitted: 0,
       items: Array.from({ length: 40 }, (_, partIndex) => ({ partIndex, thumbnail: null })) })
   })
 
   it('returns scoped persisted live evidence across physical windows and rejects conflicting claims', async () => {
     const f = await fixture()
     const receipt = (id: string, parentId: string, entryId: string, inputId: string, cwd = f.target.cwd) => ({
-      type: 'custom', customType: 'pion-message-identity', id, parentId, timestamp: header.timestamp,
+      type: 'custom', customType: 'oneiron-message-identity', id, parentId, timestamp: header.timestamp,
       data: { version: 1, runtimeId: 'runtime', inputId, entryId, role: 'user', cwd,
         sessionId: f.target.sessionId, sessionPath: f.target.sessionPath }
     })
@@ -756,7 +756,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     expect(page.page.entries[1]).toMatchObject({ id: 'result-sdk', message: { role: 'toolResult',
       toolCallId: 'call-sdk', isError: true, content: [] } })
     const wire = nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value: page })
-    expect(JSON.stringify(wire)).not.toMatch(/arguments|original failure|raw-param|private-bytes|usage|source"|_pionToolSummary/)
+    expect(JSON.stringify(wire)).not.toMatch(/arguments|original failure|raw-param|private-bytes|usage|source"|_oneironToolSummary/)
   })
 
   it('suppresses unresolved disk result bodies before budgeting, using duplicates outside the page', async () => {
@@ -787,7 +787,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
         // The fixture's private source marker also excludes the linked result summary.
         content: []
       })))
-      expect(JSON.stringify(page)).not.toMatch(/retained read output|raw-result|raw-details|raw-argument|_pionFileChange/)
+      expect(JSON.stringify(page)).not.toMatch(/retained read output|raw-result|raw-details|raw-argument|_oneironFileChange/)
     }
   })
 
@@ -809,9 +809,9 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
       { version: 1, userEntryId: 'u1', path: 'README', kind: 'write', additions: 2, deletions: 0, diff: '+1 中文\n+2 ', omittedLines: 0 }
     ])
     // File-change receipts remain independent of the fixture's private output marker.
-    expect(wire.value.page.entries.map(row => row.message?._pionToolSummary)).toEqual([undefined, undefined])
+    expect(wire.value.page.entries.map(row => row.message?._oneironToolSummary)).toEqual([undefined, undefined])
     expect(JSON.stringify(wire)).not.toMatch(/private|fake|arguments|details|unused/)
-    expect(JSON.stringify(value)).not.toMatch(/private|fake|arguments|details|unused|_pionFileChange/)
+    expect(JSON.stringify(value)).not.toMatch(/private|fake|arguments|details|unused|_oneironFileChange/)
     expect(JSON.stringify(nativeDisplayPayload({ kind: 'event', value }))).not.toContain(NATIVE_FILE_CHANGE)
   })
 
@@ -842,13 +842,13 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
       ...rows, result('orphan', rows.at(-1)!.id, 'off-branch'), entry('u2', 'orphan'), result('late', 'u2', 'another-turn')])
     const value = requireHistoryPage(await f.reader.page(f.params, () => {}))
     const wire = JSON.stringify(nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value }))
-    expect(wire).not.toMatch(/_pionFileChange|private-value|arguments|details|discarded/)
+    expect(wire).not.toMatch(/_oneironFileChange|private-value|arguments|details|discarded/)
   })
 
   it('projects full selected-branch tasks independently of history windows without replay', async () => {
     const snapshot = (id: string, parentId: string | null, tasks: unknown[]) => ({
-      type: 'custom', customType: 'pion-task-state', id, parentId, timestamp: header.timestamp,
-      data: { native: 'pion', tasks }
+      type: 'custom', customType: 'oneiron-task-state', id, parentId, timestamp: header.timestamp,
+      data: { native: 'oneiron', tasks }
     })
     const f = await fixture([header,
       snapshot('task', null, [{ id: 1, subject: 'selected', status: 'pending' }]),
@@ -904,7 +904,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     const startedAt = 1767225601000.5
     const timing = { startedAt, finishedAt: startedAt + 1200, durationMs: 1200, outcome: 'completed' }
     const receipt = (id: string, parentId: string, data: unknown) => ({
-      type: 'custom', id, parentId, timestamp: header.timestamp, customType: 'pion-turn-timing', data
+      type: 'custom', id, parentId, timestamp: header.timestamp, customType: 'oneiron-turn-timing', data
     })
     const record = { version: 1, userEntryId: 'u1', inputId: 'runtime:1', ...timing }
     const f = await fixture([header, entry('u1', null),
@@ -912,34 +912,34 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
       entry('a1', 'u1', 'assistant'), receipt('receipt', 'a1', record)])
     const bytes = await fs.readFile(f.path)
     const response = requireHistoryPage(await f.reader.page({ ...f.params, before: 1, limit: 1 }, () => {}))
-    expect(response.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _pionTurnTiming: timing })
-    expect(JSON.stringify(response)).not.toMatch(/runtime:1|pion-turn-timing|abandoned/)
+    expect(response.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _oneironTurnTiming: timing })
+    expect(JSON.stringify(response)).not.toMatch(/runtime:1|oneiron-turn-timing|abandoned/)
     expect(await fs.readFile(f.path)).toEqual(bytes)
     for (const data of [{ ...record, version: 2 }, { ...record, userEntryId: 'missing' }]) {
       // Unknown claims neither add a timing nor invalidate a real one by reusing its input ID.
       const unknown = await fixture([header, entry('u1', null), entry('u2', 'u1'),
         receipt('r1', 'u2', record), receipt('r2', 'r1', data)])
       const page = requireHistoryPage(await unknown.reader.page({ ...unknown.params, before: 2 }, () => {}))
-      expect(page.page.entries[0]!.message?._pionTurnTiming).toEqual(timing)
-      expect(page.page.entries[1]!.message).not.toHaveProperty('_pionTurnTiming')
+      expect(page.page.entries[0]!.message?._oneironTurnTiming).toEqual(timing)
+      expect(page.page.entries[1]!.message).not.toHaveProperty('_oneironTurnTiming')
     }
     for (const data of [{ ...record, startedAt: startedAt + 1, durationMs: 1199 }, { ...record, durationMs: -1 }]) {
       const invalid = await fixture([header, entry('u1', null), receipt('receipt', 'u1', data)])
       const page = requireHistoryPage(await invalid.reader.page({ ...invalid.params, before: 1 }, () => {}))
-      expect(page.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _pionTurnTiming: null })
+      expect(page.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _oneironTurnTiming: null })
     }
     const conflict = await fixture([header, entry('u1', null), receipt('r1', 'u1', record),
       receipt('r2', 'r1', { ...record, outcome: 'failed' })])
     const page = requireHistoryPage(await conflict.reader.page({ ...conflict.params, before: 1 }, () => {}))
-    expect(page.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _pionTurnTiming: null })
-    expect(JSON.stringify(page)).toContain('"_pionTurnTiming":null')
+    expect(page.page.entries[0]!.message).toMatchObject({ timestamp: startedAt, _oneironTurnTiming: null })
+    expect(JSON.stringify(page)).toContain('"_oneironTurnTiming":null')
 
     const reused = await fixture([header, entry('u1', null), receipt('r1', 'u1', record),
       entry('u2', 'r1'), entry('u3', 'u2'), receipt('r2', 'u3', { ...record, userEntryId: 'u2' })])
     const reusedPage = requireHistoryPage(await reused.reader.page({ ...reused.params, before: 4 }, () => {}))
-    expect(reusedPage.page.entries[0]!.message?._pionTurnTiming).toBeNull()
-    expect(reusedPage.page.entries[2]!.message?._pionTurnTiming).toBeNull()
-    expect(reusedPage.page.entries[3]!.message).not.toHaveProperty('_pionTurnTiming')
+    expect(reusedPage.page.entries[0]!.message?._oneironTurnTiming).toBeNull()
+    expect(reusedPage.page.entries[2]!.message?._oneironTurnTiming).toBeNull()
+    expect(reusedPage.page.entries[3]!.message).not.toHaveProperty('_oneironTurnTiming')
   })
 
   it.each([
@@ -1189,7 +1189,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
   it('invalidates a stale revision after metadata append while allowing a fresh read on the same owner', async () => {
     const f = await fixture()
     const first = requireHistoryPage(await f.reader.page(f.params, () => {}))
-    await fs.appendFile(f.path, `\n${JSON.stringify({ type: 'custom', customType: 'pion:runtime',
+    await fs.appendFile(f.path, `\n${JSON.stringify({ type: 'custom', customType: 'oneiron:runtime',
       id: 'metadata', parentId: 'u1', timestamp: header.timestamp, data: {} })}`)
     await expect(f.reader.index({ target: f.target, sourceRevision: first.sourceRevision }, () => {}))
       .resolves.toEqual({ target: f.target, sourceInvalidated: true })

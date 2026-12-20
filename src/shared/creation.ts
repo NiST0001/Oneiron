@@ -20,7 +20,9 @@ export interface CreationEntity extends EntityLook {
   id: string; name: string; typeId: string; variants: Variant[]; updatedAt: number; links?: string[]
 }
 export interface EntityRef { entityId: string; variantId?: string }
-export type VisualProvider = 'jimeng-novel' | 'evolink'
+export type VisualProvider = 'jimeng-novel' | 'kling' | 'evolink' | 'vidu' | 'fal' | 'runway' | 'replicate'
+  | 'minimax' | 'wan' | 'pixverse' | 'comfyui'
+  | 'minimax-cli' | 'wan-cli' | 'pixverse-cli' | 'fal-cli' | 'replicate-cli' | 'evolink-cli' | 'comfyui-cli'
 // Catalog values are request options, scoped to one provider/model and output mode.
 export interface VisualModelSpec {
   provider?: VisualProvider; model: string; mode: string; name?: string; family?: string
@@ -33,7 +35,7 @@ export interface VisualModelSpec {
 }
 export interface GenerationInput {
   // 'dreamina' identifies historical canvas jobs only.
-  kind: MediaKind; provider: 'codex' | VisualProvider | 'local' | 'dreamina'; prompt: string; model?: string; size?: string; quality?: string
+  kind: MediaKind; provider: VisualProvider | 'local' | 'dreamina' | 'elevenlabs' | 'elevenlabs-cli'; prompt: string; model?: string; size?: string; quality?: string
   effort?: string; seed?: number; generateAudio?: boolean; options?: Record<string, string>
   assetIds: string[]; entities?: EntityRef[]; duration?: number; ratio?: string; resolution?: string; voice?: string
   sequenceId?: string; trackId?: string; mode?: 'references' | 'animatic' | 'music' | 'tts' | 'sfx'; cueSheet?: string
@@ -53,7 +55,6 @@ export interface CreationNode extends CanvasItem {
 }
 export interface GenerationJob {
   clipName?: string
-  pendingPng?: string
   nodeId?: string; canvasId?: string
   id: string; createdAt: number; input: GenerationInput; status: 'draft' | 'quoted' | 'submitted' | 'done' | 'failed' | 'unknown'
   draft?: Pick<GenerationInput, 'prompt' | 'assetIds'>
@@ -126,7 +127,8 @@ export interface ProjectEntry { id: string; name: string; file: string; openedAt
 export interface OpenProject { entry: ProjectEntry; project: CreationProject }
 export interface CreationSettings { installed: boolean; enabled: boolean; recentLimit: number }
 export interface CreationActor { kind: 'session' | 'bot'; id: string; name: string }
+export interface CreationGrant extends CreationActor { directGeneration?: boolean }
 export interface CreationCommand { op: string; args: Record<string, unknown> }
 export type CreationGuard = () => void
-export const creationInstalled = typeof __PION_CREATION__ === 'undefined' || __PION_CREATION__
-declare const __PION_CREATION__: boolean
+export const creationInstalled = typeof __ONEIRON_CREATION__ === 'undefined' || __ONEIRON_CREATION__
+declare const __ONEIRON_CREATION__: boolean

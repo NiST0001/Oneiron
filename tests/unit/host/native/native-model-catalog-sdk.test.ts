@@ -6,7 +6,7 @@ import { createNativeModelCatalog, resolveNativeCatalogSdkPaths } from '../../..
 import { checkSdkCatalog } from '../../../../src/host/native/business/sdk-catalog-pins.mjs'
 
 it('reads the installed SDK catalog with an isolated metadata-only override', async () => {
-  const agentDir = await mkdtemp(join(tmpdir(), 'pion-catalog-sdk-'))
+  const agentDir = await mkdtemp(join(tmpdir(), 'oneiron-catalog-sdk-'))
   try {
     const fixedPaths = await resolveNativeCatalogSdkPaths(import.meta.url)
     const catalog = createNativeModelCatalog({ agentDir, fixedPaths })

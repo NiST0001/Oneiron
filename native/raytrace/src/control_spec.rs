@@ -1,6 +1,6 @@
 //! Numeric ranges for graphics sliders and their authored values.
 use crate::panel::Control;
-use pion_ui::ValueRange;
+use oneiron_ui::ValueRange;
 
 pub(crate) const GLASS_DISPERSION: ValueRange = ValueRange { min: 0.0, max: 1.0, step: 0.01 };
 

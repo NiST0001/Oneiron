@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui::{App, Div, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_base::Button;
-use pion_native_dev::turn_file_changes::{ChangedFile, FileChangeKind, TurnFileChanges};
+use oneiron_native_dev::turn_file_changes::{ChangedFile, FileChangeKind, TurnFileChanges};
 use super::{ChatGlassFrame, FOREGROUND, MUTED, ink, status_disclosure::Disclosure};
 use crate::{composer_view::MainView, controls::primary_activation};
 
@@ -123,22 +123,22 @@ pub(super) fn render(state: &Rc<RefCell<State>>, frame: &ChatGlassFrame, control
         (a.zip(file.additions).and_then(|(a, b)| a.checked_add(b)),
          d.zip(file.deletions).and_then(|(a, b)| a.checked_add(b))));
     let open = view.preview.open;
-    let review = if open { "收起记录" } else { "查看记录" };
+    let review = if open { crate::i18n::tr("收起记录") } else { crate::i18n::tr("查看记录") };
     let id = |suffix| SharedString::from(format!("turn-files-{key}-{suffix}"));
     let mut card = div().relative().w_full().min_w_0().max_w(px(600.)).rounded(px(12.))
         .flex().flex_col().gap_1().px_2().py_2().text_size(px(13.)).text_color(ink(forced, FOREGROUND))
         .when(forced, |d| d.bg(rgb(0x000000)).border_1().border_color(rgb(0xffffff)))
         .when(!forced, |d| d.child(frame.surface(card_corner)))
         .child(div().flex().flex_wrap().items_center().gap_2()
-            .child(format!("本轮记录 {} 个文件", model.files.len())).child(stats(adds, dels, forced))
+            .child(crate::tr_format!("本轮记录 {} 个文件", "{} files this turn", model.files.len())).child(stats(adds, dels, forced))
             .child(controls.button(id("review"), review, open, state, Action::Preview(if open { view.selected.unwrap_or(0) } else { 0 }))
                 .child(review)))
-        .child(div().text_color(ink(forced, MUTED)).child("本轮成功的 edit/write 工具记录，非 Git 净变化。"));
+        .child(div().text_color(ink(forced, MUTED)).child(crate::i18n::tr("本轮成功的 edit/write 工具记录，非 Git 净变化。")));
     let limit = if view.expanded { model.files.len() } else { INITIAL_FILES };
     for (index, file) in model.files.iter().take(limit).enumerate() {
         let selected = view.selected == Some(index);
         let path = display_path(&file.path, &scope.cwd);
-        let label = format!("{}：{}，+{}，−{}", if selected && open { "收起记录" } else { "查看记录" },
+        let label = format!("{}：{}，+{}，−{}", if selected && open { crate::i18n::tr("收起记录") } else { crate::i18n::tr("查看记录") },
             path, stat(file.additions), stat(file.deletions));
         card = card.child(controls.button(format!("turn-files-{key}-file-{index}").into(), label,
             selected && open, state, Action::Preview(index)).w_full().min_w_0().justify_between().gap_2()
@@ -150,8 +150,8 @@ pub(super) fn render(state: &Rc<RefCell<State>>, frame: &ChatGlassFrame, control
         }
     }
     if model.files.len() > INITIAL_FILES {
-        let label = if view.expanded { "收起文件 ▴".to_owned() }
-            else { format!("再显示 {} 个文件 ▾", model.files.len() - INITIAL_FILES) };
+        let label = if view.expanded { crate::i18n::tr("收起文件 ▴").to_owned() }
+            else { crate::tr_format!("再显示 {} 个文件 ▾", "Show {} more files ▾", model.files.len() - INITIAL_FILES) };
         card = card.child(controls.button(id("more"), label.clone(), view.expanded, state, Action::Files).child(label));
     }
     div().w_full().mt_2().child(card)
@@ -199,10 +199,10 @@ fn preview_lines(file: &ChangedFile) -> Vec<(SharedString, u32)> {
         rows.push((displayed.into(), color));
     }
     if omitted || lines.peek().is_some() {
-        rows.push(("仅显示部分记录".into(), MUTED));
+        rows.push((crate::i18n::tr("仅显示部分记录").into(), MUTED));
     }
     if rows.is_empty() {
-        rows.push(("该工具记录没有可显示的文本差异".into(), MUTED));
+        rows.push((crate::i18n::tr("该工具记录没有可显示的文本差异").into(), MUTED));
     }
     rows
 }
@@ -218,7 +218,7 @@ fn preview(lines: &[(SharedString, u32)], height: f32, forced: bool) -> crate::p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::turn_file_changes::CapturedFileChange;
+    use oneiron_native_dev::turn_file_changes::CapturedFileChange;
 
     #[test]
     fn switches_and_reversals_use_visible_height_including_the_omission_row() {

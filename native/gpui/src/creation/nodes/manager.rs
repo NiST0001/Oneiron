@@ -10,15 +10,15 @@ impl CanvasEdit {
 
     fn title(&self) -> &'static str {
         match self {
-            Self::New => "新建画布", Self::Manage(_) => "管理画布",
-            Self::Copy(_) => "复制画布", Self::Remove(_) => "删除画布",
+            Self::New => crate::i18n::tr("新建画布"), Self::Manage(_) => crate::i18n::tr("管理画布"),
+            Self::Copy(_) => crate::i18n::tr("复制画布"), Self::Remove(_) => crate::i18n::tr("删除画布"),
         }
     }
 
     fn name(&self, project: &Value) -> String {
         let canvases = &project["nodeCanvases"];
         let key = match self {
-            Self::New => return format!("画布 {}", rows(canvases).len() + 1),
+            Self::New => return crate::tr_format!("画布 {}", "Canvas {}", rows(canvases).len() + 1),
             Self::Copy(key) | Self::Manage(key) | Self::Remove(key) => key,
         };
         let name = find(canvases, key).map_or("", |item| label(&item["name"]));
@@ -31,7 +31,7 @@ impl CreationPanel {
         self.fields.remove(CanvasEdit::FIELD);
         if matches!(edit, CanvasEdit::Remove(_)) { return; }
         let name = edit.name(&self.data["project"]);
-        self.search_input(CanvasEdit::FIELD, "输入画布名称", window, cx).update(cx, |s, cx| {
+        self.search_input(CanvasEdit::FIELD, crate::i18n::tr("输入画布名称"), window, cx).update(cx, |s, cx| {
             let len = name.len();
             s.set_value(name, window, cx);
             s.set_selected_range(0..len, cx);
@@ -72,7 +72,7 @@ impl CreationPanel {
         let width = (size.width - px(32.)).clamp(px(1.), px(486.));
         let (shell, option) = studio::floating("canvas-management", p, window, cx);
         let video = self.page == CreationPage::Video;
-        let title = if video { "删除视频项目" } else { edit.title() };
+        let title = if video { crate::i18n::tr("删除视频项目") } else { edit.title() };
         let mut body = shell.w(width).role(gpui::Role::Dialog).aria_label(title)
             .child(studio::heading(title))
             .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -80,32 +80,32 @@ impl CreationPanel {
                 window.prevent_default();
                 cx.stop_propagation();
             }));
-        let mut actions = style::actions().gap_2().justify_end().child(self.project_button("canvas-back", "返回", &option,
+        let mut actions = style::actions().gap_2().justify_end().child(self.project_button("canvas-back", crate::i18n::tr("返回"), &option,
             window, cx, |this, window, cx| this.edit_canvas(None, window, cx)));
         if let CanvasEdit::Remove(key) = &edit {
             let focus = window.use_keyed_state("remove-canvas", cx, |_, cx| cx.focus_handle()).read(cx).clone();
             if !focus.contains_focused(window, cx) { window.focus(&focus, cx); }
             let question = if video {
                 let name = label(&find(&self.data["project"]["sequences"], key).unwrap_or(&Value::Null)["name"]);
-                format!("删除视频「{name}」及其时间线、分镜和剪辑？")
+                crate::tr_format!("删除视频「{name}」及其时间线、分镜和剪辑？", "Delete “{name}” and its timeline, storyboard and edits?")
             } else {
-                format!("删除「{}」及其中的节点、连线和文件夹？", edit.name(&self.data["project"]))
+                crate::tr_format!("删除「{}」及其中的节点、连线和文件夹？", "Delete “{}” and its nodes, links and folders?", edit.name(&self.data["project"]))
             };
             body = body.track_focus(&focus).child(div().w_full().whitespace_normal().child(question))
-                .child(studio::caption("素材和生成任务会保留。删除后可在工程中撤销。", p));
+                .child(studio::caption(crate::i18n::tr("素材和生成任务会保留。删除后可在工程中撤销。"), p));
         } else {
             body = body.child(crate::glass_window::session_dialog::name_field(&self.fields[CanvasEdit::FIELD], p).text_size(type_px(18.)));
         }
         if let CanvasEdit::Manage(key) = &edit {
-            for (action, title, next) in [("canvas-copy", "复制…", CanvasEdit::Copy(key.clone())),
-                ("canvas-remove", "删除…", CanvasEdit::Remove(key.clone()))] {
+            for (action, title, next) in [("canvas-copy", crate::i18n::tr("复制…"), CanvasEdit::Copy(key.clone())),
+                ("canvas-remove", crate::i18n::tr("删除…"), CanvasEdit::Remove(key.clone()))] {
                 actions = actions.child(self.project_button(action, title, &option, window, cx,
                     move |this, window, cx| this.edit_canvas(Some(next.clone()), window, cx)));
             }
         }
         let confirm = match edit {
-            CanvasEdit::New => "创建", CanvasEdit::Manage(_) => "保存名称",
-            CanvasEdit::Copy(_) => "创建副本", CanvasEdit::Remove(_) => "确认删除",
+            CanvasEdit::New => crate::i18n::tr("创建"), CanvasEdit::Manage(_) => crate::i18n::tr("保存名称"),
+            CanvasEdit::Copy(_) => crate::i18n::tr("创建副本"), CanvasEdit::Remove(_) => crate::i18n::tr("确认删除"),
         };
         let submit = edit.clone();
         let confirm = self.project_button("canvas-confirm", confirm, &option, window, cx,

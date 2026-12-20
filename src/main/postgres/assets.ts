@@ -13,11 +13,11 @@ export function botRuntimeAssets(root: string, platform = process.platform) {
     root, platform, paths, bin, lib: paths.join(stage, 'postgres', 'lib'),
     initdb: program('initdb'), pg_ctl: program('pg_ctl'), postgres: program('postgres'),
     python: paths.join(bundle, windows ? 'python/python.exe' : 'python/bin/python3'),
-    entry: paths.join(bundle, service, 'pion-hindsight.py')
+    entry: paths.join(bundle, service, 'oneiron-hindsight.py')
   }
 }
 
-export const assets = botRuntimeAssets(resolve(process.env.PION_BOT_RUNTIME_ROOT ?? process.cwd()))
+export const assets = botRuntimeAssets(resolve(process.env.ONEIRON_BOT_RUNTIME_ROOT ?? process.cwd()))
 
 export function postgresStartArgs(data: string, log: string, port: number, layout = assets) {
   const sockets = layout.platform === 'win32' ? '' : ' -c unix_socket_directories='

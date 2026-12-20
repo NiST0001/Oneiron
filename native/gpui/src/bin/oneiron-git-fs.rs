@@ -114,7 +114,7 @@ fn transaction(request: &Value, input: &mut impl BufRead, output: &mut impl Writ
         return fs::unlink(&dir, name, &leaf);
     }
     let temp = component(field("temporary")?)?;
-    ensure!(temp.starts_with(".pion-merge-") && temp != name, "invalid Git temporary name");
+    ensure!(temp.starts_with(".oneiron-merge-") && temp != name, "invalid Git temporary name");
     let bytes = field("content")?.as_bytes();
     let mut file = fs::create(&dir, temp, leaf.mode)?;
     let mut staged = None;

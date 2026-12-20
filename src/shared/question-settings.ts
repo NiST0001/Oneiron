@@ -1,6 +1,6 @@
 export interface QuestionSettings { timeoutMinutes: number | null }
 export const DEFAULT_QUESTION_SETTINGS: Readonly<QuestionSettings> = Object.freeze({ timeoutMinutes: 10 })
-export const QUESTION_WAIT_WIDGET_KEY = 'pion:question-wait:v1'
+export const QUESTION_WAIT_WIDGET_KEY = 'oneiron:question-wait:v1'
 /** Node/SDK setTimeout accepts a signed 32-bit millisecond delay. */
 export const QUESTION_TIMEOUT_MAX_MS = 0x7fffffff
 

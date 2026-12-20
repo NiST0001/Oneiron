@@ -89,7 +89,7 @@ describe('native draft owner-bound composition', () => {
   })
   it('needs discard provenance and leaves zero-CAS absence and latest CAS to the real Store', async () => {
     const f = fixture()
-    const root = await mkdtemp(join(tmpdir(), 'pion-draft-service-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-draft-service-'))
     const store = new NativeDraftStore(root)
     vi.mocked(f.store.discardLocal).mockImplementation((params, guard) => store.discardLocal(params, guard))
     vi.mocked(f.store.list).mockImplementation(guard => store.list(guard))

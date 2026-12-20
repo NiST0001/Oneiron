@@ -8,7 +8,7 @@ import { parseProfileRequest } from '../../../../src/shared/desktop-protocol/pro
 
 vi.mock('electron', () => { throw new Error('profile service must not load Electron') })
 const roots: string[] = []
-async function root() { const path = await mkdtemp(join(tmpdir(), 'pion-profile-service-')); roots.push(path); return path }
+async function root() { const path = await mkdtemp(join(tmpdir(), 'oneiron-profile-service-')); roots.push(path); return path }
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
 const request = (id: number, method: string, params: unknown = null) => parseProfileRequest(JSON.stringify({ kind: 'request', id, method, params }))
 
@@ -23,7 +23,7 @@ it('uses SDK-free stores and opens independent connections without creating the 
     await expect(service.request(request(2, 'theme.set', 'division-dark'))).resolves.toBe('division-dark')
     await expect(service.request(request(3, 'theme.get'))).resolves.toBe('division-dark')
     await expect(service.request(request(4, 'questions.set', { timeoutMinutes: null }))).resolves.toEqual({ timeoutMinutes: null })
-    expect(JSON.parse(await readFile(join(path, 'pion-questions.json'), 'utf8'))).toEqual({ timeoutMinutes: null })
+    expect(JSON.parse(await readFile(join(path, 'oneiron-questions.json'), 'utf8'))).toEqual({ timeoutMinutes: null })
   } finally { await Promise.all([service.shutdown(), next.shutdown()]) }
 })
 

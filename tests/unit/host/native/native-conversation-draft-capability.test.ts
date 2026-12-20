@@ -31,7 +31,7 @@ async function fixture() {
   const intent = { cwd, sessionId: null, sessionPath: null, selectionRevision: 1 }
   const actual = (n: number) => ({ ...intent, sessionId: `sdk-${n}`, sessionPath: join(cwd, `${n}.jsonl`) })
   const replacing = signal(), replace = signal(), invoked = signal(), accept = signal()
-  const plan = join(cwd, 'pion-plan-mode-extension.ts')
+  const plan = join(cwd, 'oneiron-plan-mode-extension.ts')
   const command = (name: string, path: string, description = '') => ({ name, description, source: 'extension',
     sourceInfo: { path, source: path.startsWith('<inline:') ? 'inline' : 'cli', scope: 'temporary', origin: 'top-level' } })
   let n = 0
@@ -91,7 +91,7 @@ it.each(['send', 'queue'] as const)('joins the real draft reload before first %s
   const h = await fixture()
   const id = `tool:${CREATION_TOOL_NAME}`
   await h.store.update(0, { type: 'toggle', id, enabled: false }, [{ id, kind: 'tool', name: CREATION_TOOL_NAME,
-    label: '创作', origin: 'pion', description: '', enabled: true, available: true }])
+    label: '创作', origin: 'oneiron', description: '', enabled: true, available: true }])
   await h.replacing.promise
   const sending = h.send(kind)
   h.bridge.notifyPluginResourcesChanged('creation')

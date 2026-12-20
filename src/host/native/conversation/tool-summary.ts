@@ -1,12 +1,12 @@
 import { objectRecord as record } from './object-record'
-import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, RENAMED_TOOLS } from '../../../shared/capabilities'
+import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES } from '../../../shared/capabilities'
 import type { NativeToolInput, NativeToolOutput, NativeToolSummary } from '../../../shared/desktop-protocol/native-tool-summary'
 import { historyRedacted } from './history-branch'
 import { sensitivePath, unsafeText } from './history-file-changes'
 
 const ordinary = new Set<string>([...PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, 'edit', 'write', 'bash', 'powershell'])
 export const ordinaryToolName = (v: unknown): v is string => typeof v === 'string' && ordinary.has(v)
-const questionTool = (name: string) => name === ONEIRON_TOOLS.askUser || RENAMED_TOOLS.get(name) === ONEIRON_TOOLS.askUser
+const questionTool = (name: string) => name === ONEIRON_TOOLS.askUser
 const displayToolName = (name: unknown): name is string => typeof name === 'string' && (ordinary.has(name) || questionTool(name))
 const identity = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && !v.includes('\0')
 export const privateToolDisplay = (v: unknown): boolean => record(v) && (v.parentToolCallId != null
@@ -14,7 +14,7 @@ export const privateToolDisplay = (v: unknown): boolean => record(v) && (v.paren
     .some(key => Object.hasOwn(v, key)))
 
 const GREP_NO_MATCH = 'No matches found'
-const incompleteDisplay = (v: Record<string, unknown>) => Object.hasOwn(v, '_pionLiveTruncatedFields') || Object.hasOwn(v, '_pionDisplayTruncation')
+const incompleteDisplay = (v: Record<string, unknown>) => Object.hasOwn(v, '_oneironLiveTruncatedFields') || Object.hasOwn(v, '_oneironDisplayTruncation')
 
 // Read known scalars once at the source. In particular, never serialize a
 // write body, replacement text, shell environment or a whole argument object.
@@ -190,8 +190,8 @@ export function createLiveToolSummaries() {
     clear,
     observe(event: unknown, selection: Selection | null) {
       if (scope && scope.selection !== selection) clear()
-      if (!selection || !record(event) || !record(event._pionLive)) return
-      const { cwd, sessionPath, backendId, revision } = event._pionLive
+      if (!selection || !record(event) || !record(event._oneironLive)) return
+      const { cwd, sessionPath, backendId, revision } = event._oneironLive
       // No guess for old/unbound allocations or a foreign cwd/path.
       if (!selection.target.sessionPath || cwd !== selection.target.cwd || sessionPath !== selection.target.sessionPath
         || !identity(backendId) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) return

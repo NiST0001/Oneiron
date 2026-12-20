@@ -44,15 +44,15 @@ let file: string
 const project = '/repo/project'
 const initialRules = { read: 'deny', write: 'ask', shell: 'allow', network: 'ask', external: 'ask' }
 let initial: string
-const staging = (path: string) => basename(path).startsWith('.pion-tool-permissions.json.tmp-')
+const staging = (path: string) => basename(path).startsWith('.oneiron-tool-permissions.json.tmp-')
 
 beforeEach(async () => {
   hooks.read = async () => {}
   hooks.close = async () => {}
   hooks.rename = async () => {}
-  root = await mkdtemp(join(tmpdir(), 'pion-policy-transaction-'))
+  root = await mkdtemp(join(tmpdir(), 'oneiron-policy-transaction-'))
   roots.push(root)
-  file = join(root, 'pion-tool-permissions.json')
+  file = join(root, 'oneiron-tool-permissions.json')
   initial = JSON.stringify({ version: 1, projects: { '/repo': initialRules } })
   await writeFile(file, initial)
 })
@@ -210,6 +210,5 @@ describe('policy owner transactions', () => {
     expect(permissionExecutionCategories('read', {}, project, { sourceInfo: { source: 'builtin' } })).toEqual(['read'])
     expect(permissionExecutionCategories('read', {}, project, { sourceInfo: { source: 'extension' } })).toEqual(['read', 'write', 'shell', 'network', 'external'])
     expect(permissionExecutionCategories('codemode', {}, project)).toHaveLength(5)
-    expect(permissionExecutionCategories('oneiron_generate_image', { referenced_image_paths: ['a.png'] }, project)).toEqual(['network', 'write', 'read'])
   })
 })

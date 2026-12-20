@@ -35,8 +35,8 @@ describe('native original worktree helper scope (source regression)', () => {
     const { scope, request, runner } = harness()
     const createBranch = vi.fn(async (_cwd: string, _name: string, hooks?: NativeWorktreeHooks) => {
       await hooks!.beforeFirstWrite(); await hooks!.beforeEachWrite()
-      await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.pion-worktrees/new', sha])
-      return { cwd: '/fixture/project/.pion-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
+      await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', sha])
+      return { cwd: '/fixture/project/.oneiron-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
     })
     const result = await scope.run(request, { createBranch, deleteBranch: vi.fn() }, async () => {})
     expect(result.closeReceipt).toBe('fs-and-child-stdio-closed')
@@ -47,14 +47,14 @@ describe('native original worktree helper scope (source regression)', () => {
   })
   it('disables literal pathspecs only for the fixed check-ignore pathname', async () => {
     const { scope, request, runner } = harness()
-    const checkIgnore = ['check-ignore', '--quiet', '--no-index', '--', '.pion-worktrees/']
+    const checkIgnore = ['check-ignore', '--quiet', '--no-index', '--', '.oneiron-worktrees/']
     await scope.run(request, {
       createBranch: vi.fn(async () => {
         await runGit(request.args.root, checkIgnore)
         await expect(runGit(request.args.root, [...checkIgnore.slice(0, -1), 'other/'])).rejects.toThrow('argv')
-        await expect(runGit(request.args.root, ['check-ignore', '--quiet', '--', '.pion-worktrees/'])).rejects.toThrow('argv')
-        await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.pion-worktrees/new', sha])
-        return { cwd: '/fixture/project/.pion-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
+        await expect(runGit(request.args.root, ['check-ignore', '--quiet', '--', '.oneiron-worktrees/'])).rejects.toThrow('argv')
+        await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', sha])
+        return { cwd: '/fixture/project/.oneiron-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
       }), deleteBranch: vi.fn()
     }, async () => {})
     const config = ['--no-lazy-fetch', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null']
@@ -78,7 +78,7 @@ describe('native original worktree helper scope (source regression)', () => {
     const { scope, request, runner } = harness()
     const createBranch = vi.fn(async () => {
       await expect(runGit(request.args.root, ['fetch', 'origin'])).rejects.toThrow('argv')
-      await expect(runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.pion-worktrees/new', 'HEAD'])).rejects.toThrow('argv')
+      await expect(runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', 'HEAD'])).rejects.toThrow('argv')
       throw new Error('stopped before writes')
     })
     await expect(scope.run(request, { createBranch, deleteBranch: vi.fn() }, async () => {})).rejects.toThrow('stopped before writes')
@@ -161,7 +161,7 @@ describe('native original worktree helper scope (source regression)', () => {
       createBranch: vi.fn(async (cwd, name, hooks) => {
         hooks!.opened(fd)
         try { hooks!.unknownClose(fd, new Error('close failed')) } finally { reached() }
-        return { cwd: `${cwd}/.pion-worktrees/${name}`, name, gitBranch: name, isMain: false }
+        return { cwd: `${cwd}/.oneiron-worktrees/${name}`, name, gitBranch: name, isMain: false }
       }), deleteBranch: vi.fn()
     }, async () => {})
     void operation.then(() => { finished = true }, () => { finished = true })

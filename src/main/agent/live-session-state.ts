@@ -1,12 +1,12 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { createHash, randomUUID } from 'node:crypto'
+import { userDisplayParts } from '../../shared/user-image-hints'
 import type { LiveSessionState, WireEventInput, WireMessage } from '../../shared/types'
 import { jsonStringEnd } from '../../shared/json-string'
 import { toolImageAt } from '../../shared/tool-images'
-import { generatedImageModelInfo, generatedImageSettingsInfo } from '../../shared/image-generation'
 import { plannedSubagentBatch, projectSubagentBatchResult, type SubagentBatch } from '../../shared/subagent-batches'
-import { PION_TURN_TIMING_TYPE, turnTimingFromEntry, type TurnTiming } from '../../shared/conversation-timing'
-import { PION_MESSAGE_IDENTITY_TYPE, parseMessageIdentity, type MessageIdentity } from '../../shared/message-identities'
+import { ONEIRON_TURN_TIMING_TYPE, turnTimingFromEntry, type TurnTiming } from '../../shared/conversation-timing'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE, parseMessageIdentity, type MessageIdentity } from '../../shared/message-identities'
 import { NATIVE_USER_APPEND_ENTRY } from '../../host/native/conversation/history-live-evidence'
 
 /** Captured by the owning bridge, never inferred from the custom receipt. */
@@ -60,7 +60,7 @@ const encodedBytes = (value: unknown): number => Buffer.byteLength(JSON.stringif
 const partBytes = {
   text: encodedBytes({ type: 'text', text: '' }) - 2,
   thinking: encodedBytes({ type: 'thinking', thinking: '' }) - 2,
-  omitted: encodedBytes({ type: '_pion_omitted' })
+  omitted: encodedBytes({ type: '_oneiron_omitted' })
 }
 const timingInputId = (value: unknown): string | undefined => typeof value === 'string'
   && value.trim().length > 0 && !value.includes('\0') ? value : undefined
@@ -120,12 +120,12 @@ export class LiveSessionProjection {
 
   private nativeIdentity(row: Row): Record<string, string> {
     if (row.nativeUserInputId && row.receiptEntryId) {
-      return { _pionEntryInputId: row.nativeUserInputId, _pionNativeEntryId: row.receiptEntryId }
+      return { _oneironEntryInputId: row.nativeUserInputId, _oneironNativeEntryId: row.receiptEntryId }
     }
     const input = row.entryInputIds?.size === 1 ? row.entryInputIds.values().next().value : undefined
     const sdk = row.receiptEntryId ?? (row.timing && !row.timingRejected ? row.entryId : undefined)
     return { ...(input && !row.identityRejected && this.sourceOwners.get(input) === row.liveMessageId
-      ? { _pionEntryInputId: input } : {}), ...(sdk ? { _pionNativeEntryId: sdk } : {}) }
+      ? { _oneironEntryInputId: input } : {}), ...(sdk ? { _oneironNativeEntryId: sdk } : {}) }
   }
 
   /** Clone only the forwarded event; backend accounting consumes the untouched SDK event. */
@@ -137,26 +137,26 @@ export class LiveSessionProjection {
     if (!row?.liveMessageId) {
       if (!Object.hasOwn(event, NATIVE_USER_APPEND_ENTRY)) return input
       const message = { ...object(event.message) }
-      delete message._pionNativeEntryId
+      delete message._oneironNativeEntryId
       const display = { ...event, message } as Record<PropertyKey, unknown>
       delete display[NATIVE_USER_APPEND_ENTRY]
       return display as T
     }
     const annotate = (message: unknown) => {
       const raw = { ...object(message) }
-      delete raw._pionNativeEntryId
-      delete raw._pionEntryInputId
-      return { ...raw, ...this.nativeIdentity(row), _pionLiveMessageId: row.liveMessageId,
-      ...(row.entryId ? { _pionLiveEntryId: row.entryId } : {}),
-      ...(row.timingRejected ? { _pionTurnTiming: null } : row.timing ? { _pionTurnTiming: row.timing } : {}) }
+      delete raw._oneironNativeEntryId
+      delete raw._oneironEntryInputId
+      return { ...raw, ...this.nativeIdentity(row), _oneironLiveMessageId: row.liveMessageId,
+      ...(row.entryId ? { _oneironLiveEntryId: row.entryId } : {}),
+      ...(row.timingRejected ? { _oneironTurnTiming: null } : row.timing ? { _oneironTurnTiming: row.timing } : {}) }
     }
     if (event.type === 'entry_appended') {
       const entry = object(event.entry)
-      if (entry.type === 'custom' && entry.customType === PION_TURN_TIMING_TYPE) {
-        if (row.timingRejected) return { ...event, entry: { ...entry, _pionLiveMessageId: row.liveMessageId,
-          _pionTurnTimingRejected: true } } as T
+      if (entry.type === 'custom' && entry.customType === ONEIRON_TURN_TIMING_TYPE) {
+        if (row.timingRejected) return { ...event, entry: { ...entry, _oneironLiveMessageId: row.liveMessageId,
+          _oneironTurnTimingRejected: true } } as T
         if (!row.timing) return input
-        return { ...event, entry: { ...entry, _pionLiveMessageId: row.liveMessageId } } as T
+        return { ...event, entry: { ...entry, _oneironLiveMessageId: row.liveMessageId } } as T
       }
       if (entry.type !== 'message') return input
       return { ...event, entry: { ...entry, message: annotate(entry.message) } } as T
@@ -172,7 +172,7 @@ export class LiveSessionProjection {
       delete display[NATIVE_USER_APPEND_ENTRY]
       return display as T
     }
-    return { ...event, _pionLiveMessageId: row.liveMessageId } as T
+    return { ...event, _oneironLiveMessageId: row.liveMessageId } as T
   }
 
   private bind(event: Record<string, unknown>, message: Record<string, unknown>, row: Row): void {
@@ -182,7 +182,7 @@ export class LiveSessionProjection {
   }
 
   private knownRow(message: Record<string, unknown>): Row | undefined {
-    const id = this.messageRows.get(message) ?? (typeof message._pionLiveMessageId === 'string' ? message._pionLiveMessageId : undefined)
+    const id = this.messageRows.get(message) ?? (typeof message._oneironLiveMessageId === 'string' ? message._oneironLiveMessageId : undefined)
     return id ? this.rows.find((row) => row.liveMessageId === id && row.role === message.role) : undefined
   }
 
@@ -218,7 +218,7 @@ export class LiveSessionProjection {
             ...(event.type === 'message_end' && row.assistantError !== undefined
               ? { [LIVE_ASSISTANT_ERROR]: row.assistantError } : {}),
             ...(start && row.streaming && row.truncatedFields?.size
-              ? { _pionLiveTruncatedFields: [...row.truncatedFields] } : {}) }
+              ? { _oneironLiveTruncatedFields: [...row.truncatedFields] } : {}) }
         } as WireEventInput : event
       events.push(native(row.events[0], true))
       if (row.streaming) {
@@ -252,7 +252,7 @@ export class LiveSessionProjection {
     }
     // Even ignored root lifecycle events advance: an awaited state must not rewind newer events.
     this.revision++
-    if (nativeDisplay && event._pionSdkUserAppendSource === true
+    if (nativeDisplay && event._oneironSdkUserAppendSource === true
       && (event.type === 'message_start' || event.type === 'message_end') && object(event.message).role === 'user') return
     if (event.type === 'agent_start' || event.type === 'agent_settled') this.activity = undefined
     if (event.type === 'agent_settled') {
@@ -320,11 +320,11 @@ export class LiveSessionProjection {
     if (event.type === 'message_end') {
       const message = object(event.message)
       if (message.role === 'assistant' || message.role === 'user') {
-        const source = message.role === 'user' ? timingInputId(message._pionTurnInputId) : undefined
+        const source = message.role === 'user' ? timingInputId(message._oneironTurnInputId) : undefined
         const matches = source ? this.rows.filter((row) => row.role === 'user' && row.timingInputId === source && !row.timingRejected) : []
-        const row = message.role === 'user' && message._pionTurnInputId !== undefined
+        const row = message.role === 'user' && message._oneironTurnInputId !== undefined
           ? matches.length === 1 ? matches[0] : undefined
-          : this.knownRow(message) ?? (message._pionEntryInputId !== undefined
+          : this.knownRow(message) ?? (message._oneironEntryInputId !== undefined
             ? this.identityLifecycleRow(message) : message.role === 'assistant' ? this.assistant : this.user)
         if (!row || row.role !== message.role || row.ended || !this.rows.includes(row)) return
         this.bind(event, message, row)
@@ -355,10 +355,10 @@ export class LiveSessionProjection {
             row.events[0] = { ...start, message: { ...object(start.message), timestamp: row.timestamp } } as WireEventInput
           }
         }
-        safe._pionLiveMessageId = row.liveMessageId
-        if (row.entryId) safe._pionLiveEntryId = row.entryId
-        if (row.timingRejected) safe._pionTurnTiming = null
-        else if (row.timing) safe._pionTurnTiming = row.timing
+        safe._oneironLiveMessageId = row.liveMessageId
+        if (row.entryId) safe._oneironLiveEntryId = row.entryId
+        if (row.timingRejected) safe._oneironTurnTiming = null
+        else if (row.timing) safe._oneironTurnTiming = row.timing
         // The final message (including empty text/thinking) replaces all provisional deltas.
         this.bytes -= row.bytes
         row.text = ''; row.thinking = ''; row.textBytes = 0; row.streaming = false
@@ -375,7 +375,7 @@ export class LiveSessionProjection {
             liveMessageId: `${this.backendId}:${++this.rowSequence}`,
             events: [{ type: 'message_end', message: safe }], text: '', thinking: '', textBytes: 0,
             bytes: ROW_OVERHEAD + encodedBytes(safe) }
-          safe._pionLiveMessageId = toolRow.liveMessageId
+          safe._oneironLiveMessageId = toolRow.liveMessageId
           this.bind(event, message, toolRow)
           this.captureIdentitySource(message, toolRow, identityScope)
           this.add(toolRow)
@@ -384,8 +384,8 @@ export class LiveSessionProjection {
         this.bind(event, message, row)
         this.captureIdentitySource(message, row, identityScope)
         const safe = this.toolMessage(message, row, true, nativeDisplay)
-        safe._pionLiveMessageId = row.liveMessageId
-        if (row.entryId) safe._pionLiveEntryId = row.entryId
+        safe._oneironLiveMessageId = row.liveMessageId
+        if (row.entryId) safe._oneironLiveEntryId = row.entryId
         row.batch = object(safe.details).subagentBatch as SubagentBatch | undefined
         this.replace(row, [row.events[0], { type: 'message_end', message: safe }, ...row.events.filter((e) => e.type === 'entry_appended')])
         row.finalResult = true
@@ -417,7 +417,7 @@ export class LiveSessionProjection {
     if (event.type === 'entry_appended') {
       const entry = object(event.entry); const message = object(entry.message)
       if (entry.type === 'custom') {
-        if (entry.customType === PION_MESSAGE_IDENTITY_TYPE) {
+        if (entry.customType === ONEIRON_MESSAGE_IDENTITY_TYPE) {
           this.recordIdentity(parseMessageIdentity(entry.data), identityScope)
           return
         }
@@ -443,11 +443,11 @@ export class LiveSessionProjection {
         row.timing = timing
         this.entryOwners.set(record.userEntryId, row.liveMessageId!)
         this.replace(row, row.events.map((item) => item.type === 'message_start' || item.type === 'message_end'
-          ? { ...item, message: { ...object(item.message), _pionLiveEntryId: row.entryId, _pionTurnTiming: timing } } as WireEventInput : item))
+          ? { ...item, message: { ...object(item.message), _oneironLiveEntryId: row.entryId, _oneironTurnTiming: timing } } as WireEventInput : item))
         return
       }
       if (entry.type !== 'message' || typeof entry.id !== 'string' || !entry.id) return
-      const explicitSource = message._pionEntryInputId !== undefined
+      const explicitSource = message._oneironEntryInputId !== undefined
       const row = this.appendedRow(message)
       if (!row || row.nativeUserInputId || row.identityRejected || row.role !== (message.role === 'toolResult' ? 'tool' : message.role)
         || ((explicitSource || row.entryInputIds?.size) && row.receiptEntryId !== entry.id)
@@ -459,20 +459,20 @@ export class LiveSessionProjection {
       this.entryOwners.set(entry.id, row.liveMessageId ?? row.id!)
       const timestamp = safeTimestamp(message.timestamp) ?? row.timestamp
       const identity = { role: String(message.role), ...(timestamp !== undefined ? { timestamp } : {}),
-        ...(row.liveMessageId ? { _pionLiveMessageId: row.liveMessageId, _pionLiveEntryId: row.entryId } : {}),
+        ...(row.liveMessageId ? { _oneironLiveMessageId: row.liveMessageId, _oneironLiveEntryId: row.entryId } : {}),
         ...(row.role === 'tool' ? { toolCallId: row.id } : {}) } as WireMessage
       const attached = { type: 'entry_appended', entry: { type: 'message', id: entry.id,
         ...(entry.parentId === null || typeof entry.parentId === 'string' ? { parentId: entry.parentId } : {}),
         ...(typeof entry.timestamp === 'string' ? { timestamp: entry.timestamp } : {}), message: identity } } as WireEventInput
       const events = row.events.map((e) => e.type === 'message_start' || e.type === 'message_end'
-        ? { ...e, message: { ...object(e.message), _pionLiveEntryId: row.entryId } } as WireEventInput : e)
+        ? { ...e, message: { ...object(e.message), _oneironLiveEntryId: row.entryId } } as WireEventInput : e)
       this.replace(row, [...events, attached])
     }
   }
 
   private appendedRow(message: Record<string, unknown>): Row | undefined {
-    if (message._pionEntryInputId !== undefined) {
-      const token = timingInputId(message._pionEntryInputId)
+    if (message._oneironEntryInputId !== undefined) {
+      const token = timingInputId(message._oneironEntryInputId)
       const owner = token && this.sourceOwners.get(token)
       return owner ? this.rows.find(row => row.liveMessageId === owner) : undefined
     }
@@ -491,7 +491,7 @@ export class LiveSessionProjection {
   private recordNativeUserAppend(event: Record<string, unknown>, entry: unknown): void {
     const message = object(event.message)
     const entryId = timingInputId(entry)
-    const inputId = timingInputId(message._pionEntryInputId)
+    const inputId = timingInputId(message._oneironEntryInputId)
     if (message.role !== 'user' || !entryId || !inputId
       || this.sourceOwners.has(inputId) || this.entryOwners.has(entryId)) return
     this.revision++
@@ -514,16 +514,16 @@ export class LiveSessionProjection {
       ? { role: 'assistant', timestamp, content: [] } as WireMessage
       : this.message(message, append ? LIVE_MAX_BYTES - STREAM_RESERVE : VALUE_BYTES)
     if (timestamp !== undefined) safe.timestamp = timestamp
-    safe._pionLiveMessageId = liveMessageId
-    const source = message.role === 'user' ? timingInputId(message._pionTurnInputId) : undefined
+    safe._oneironLiveMessageId = liveMessageId
+    const source = message.role === 'user' ? timingInputId(message._oneironTurnInputId) : undefined
     const collisions = source ? this.rows.filter((row) => row.timingInputId === source) : []
     const retired = source !== undefined && this.retiredTimingInputs.has(source)
     for (const collision of collisions) this.rejectTiming(collision)
-    if (retired || collisions.length > 0) safe._pionTurnTiming = null
+    if (retired || collisions.length > 0) safe._oneironTurnTiming = null
     const events: WireEventInput[] = [{ type: 'message_start', message: safe }]
     const row: Row = { role: String(message.role), liveMessageId, timestamp,
       ...(append ? { nativeUserInputId: append.inputId, entryId: append.entryId, receiptEntryId: append.entryId, ended: true }
-        : { fingerprint: message._pionEntryInputId === undefined ? contentFingerprint(message) : undefined }),
+        : { fingerprint: message._oneironEntryInputId === undefined ? contentFingerprint(message) : undefined }),
       ...(source ? { timingInputId: source, timingStartedAt: typeof message.timestamp === 'number' ? message.timestamp : undefined,
         timingRejected: retired || collisions.length > 0 } : {}),
       events, text: '', thinking: '', textBytes: 0, bytes: ROW_OVERHEAD + encodedBytes(events), streaming: message.role === 'assistant' }
@@ -535,7 +535,7 @@ export class LiveSessionProjection {
   }
 
   private identityLifecycleRow(message: Record<string, unknown>): Row | undefined {
-    const token = timingInputId(message._pionEntryInputId)
+    const token = timingInputId(message._oneironEntryInputId)
     const owner = token ? this.sourceOwners.get(token) : undefined
     const candidates = this.rows.filter((row) => row.role === message.role && !row.ended)
     // A second SDK object may introduce a second token. Only an unambiguous open
@@ -550,9 +550,9 @@ export class LiveSessionProjection {
   }
 
   private captureIdentitySource(message: Record<string, unknown>, row: Row, scope?: LiveMessageIdentityScope): void {
-    const token = timingInputId(message._pionEntryInputId)
+    const token = timingInputId(message._oneironEntryInputId)
     if (!token) {
-      if (message._pionEntryInputId !== undefined) this.rejectIdentity(row)
+      if (message._oneironEntryInputId !== undefined) this.rejectIdentity(row)
       return
     }
     const owner = this.sourceOwners.get(token)
@@ -596,7 +596,7 @@ export class LiveSessionProjection {
     // A receipt updates display metadata only. Never replay a message, synthesize
     // entry_appended, or retain custom data in the public message/accounting stream.
     this.replace(row, row.events.map((event) => event.type === 'message_start' || event.type === 'message_end'
-      ? { ...event, message: { ...object(event.message), _pionLiveEntryId: receipt.entryId } } as WireEventInput : event))
+      ? { ...event, message: { ...object(event.message), _oneironLiveEntryId: receipt.entryId } } as WireEventInput : event))
   }
 
   private rejectIdentity(row: Row): void {
@@ -608,7 +608,7 @@ export class LiveSessionProjection {
       .map((event) => {
         if ((event.type !== 'message_start' && event.type !== 'message_end') || row.entryId) return event
         const message = { ...object(event.message) }
-        delete message._pionLiveEntryId
+        delete message._oneironLiveEntryId
         return { ...event, message } as WireEventInput
       }))
   }
@@ -617,7 +617,7 @@ export class LiveSessionProjection {
     row.timingRejected = true
     row.timing = undefined
     this.replace(row, row.events.map((event) => event.type === 'message_start' || event.type === 'message_end'
-      ? { ...event, message: { ...object(event.message), _pionTurnTiming: null } } as WireEventInput : event))
+      ? { ...event, message: { ...object(event.message), _oneironTurnTiming: null } } as WireEventInput : event))
   }
 
   private add(row: Row): void { this.rows.push(row); this.bytes += row.bytes; this.trim(row) }
@@ -733,8 +733,9 @@ export class LiveSessionProjection {
       // Ordinary wrappers fit in the existing message reserve.
       let reserve = MESSAGE_OVERHEAD - ROW_OVERHEAD
       const showImages = images && toolName !== ONEIRON_TOOLS.subagents
-      for (let index = 0; index < raw.content.length; index++) {
-        const p = object(raw.content[index])
+      const parts = raw.role === 'user' ? userDisplayParts(raw.content) : raw.content
+      for (let index = 0; index < parts.length; index++) {
+        const p = object(parts[index])
         const wrapper = p.type === 'text' ? partBytes.text + (p.text ? 0 : 2)
           : p.type === 'thinking' ? partBytes.thinking + (p.thinking ? 0 : 2)
           : showImages ? partBytes.omitted : 0
@@ -768,7 +769,7 @@ export class LiveSessionProjection {
           } else {
             if (image) this.truncated = true
             // No raw rejected payload; retain only its slot, not its type/data.
-            result.content.push({ type: '_pion_omitted' })
+            result.content.push({ type: '_oneiron_omitted' })
           }
         }
         // User originals are deliberately not retained; renderer preserves cached attachments.
@@ -778,32 +779,11 @@ export class LiveSessionProjection {
     if (typeof raw.stopReason === 'string') result.stopReason = raw.stopReason
     if (typeof raw.toolName === 'string') result.toolName = raw.toolName
     if (images && toolName !== ONEIRON_TOOLS.subagents) {
-      const generated = object(object(raw.details).imageGeneration)
-      const model = generatedImageModelInfo(generated)
-      const settings = generatedImageSettingsInfo(generated)
-      const metadata: Record<string, unknown> = {}
-      if (model) {
-        metadata.provider = 'openai-codex'; metadata.version = generated.version
-        // v1.model is only the request alias, just like v2.requestedModel.
-        metadata[generated.version === 1 ? 'model' : 'requestedModel'] = model.requestedModel
-        metadata.resolvedModel = null
-      }
-      if (settings) {
-        for (const key of ['operation', 'requestedSize', 'requestedQuality', 'referenceCount'] as const) {
-          if (settings[key] !== undefined) metadata[key] = settings[key]
-        }
-        if (settings.savedWidth !== undefined) metadata.width = settings.savedWidth
-        if (settings.savedHeight !== undefined) metadata.height = settings.savedHeight
-        if (settings.savedByteLength !== undefined) metadata.byteLength = settings.savedByteLength
-      }
-      // Existing tool-result output path only; never references or input metadata.
-      if (typeof generated.path === 'string') metadata.path = generated.path
       const details: Record<string, unknown> = {}
       if (typeof object(raw.details).diff === 'string') details.diff = text(object(raw.details).diff, 'diff')
-      if (Object.keys(metadata).length) details.imageGeneration = metadata
       if (Object.keys(details).length) result.details = details
     }
-    if (fields.size) result._pionLiveTruncatedFields = [...fields]
+    if (fields.size) result._oneironLiveTruncatedFields = [...fields]
     return result
   }
 

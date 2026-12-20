@@ -17,7 +17,7 @@ impl AuthEditor {
         // The provider's `secret` flag does not control local presentation.
         // Keep visible OTPs and secrets on the same password-masked path.
         let input = cx.new(|cx| InputState::new(window, cx).masked(true)
-            .placeholder("认证回复（输入内容始终遮罩）"));
+            .placeholder(crate::i18n::placeholder("认证回复（输入内容始终遮罩）", window, cx)));
         Self { challenge, input, window: window.window_handle() }
     }
 

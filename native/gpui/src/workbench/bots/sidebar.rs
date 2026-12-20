@@ -4,8 +4,8 @@ use crate::controls::{RowBand, StatusHint};
 use gpui::{App, FontWeight, rgb};
 
 pub(super) fn mode_label(bot: &Value) -> String {
-    let mode = match label(&bot["mode"]) { "cognition" => "心智", "direct" => "普通", _ => "" };
-    if bot["status"] == "archived" { format!("{mode} · 已归档") } else { mode.into() }
+    let mode = match label(&bot["mode"]) { "cognition" => crate::i18n::tr("心智"), "direct" => crate::i18n::tr("普通"), _ => "" };
+    if bot["status"] == "archived" { crate::tr_format!("{mode} · 已归档", "{mode} · Archived") } else { mode.into() }
 }
 
 pub(crate) fn bot_card(id: ElementId, name: &str, mode: &str, selected: bool, enabled: bool, epoch: u64,
@@ -32,10 +32,10 @@ impl BotPanel {
         let compact = width < 224.;
         let query = search.read(cx).value().trim().to_lowercase();
         let mut header = style::actions().justify_between()
-            .child(div().text_size(px(18.)).child("智能体"))
-            .child(self.action("bots-refresh", "刷新", window, cx, |p,cx| p.send("list", json!({}), cx)).px_2());
+            .child(div().text_size(px(18.)).child(crate::i18n::tr("智能体")))
+            .child(self.action("bots-refresh", crate::i18n::tr("刷新"), window, cx, |p,cx| p.send("list", json!({}), cx)).px_2());
         if self.template.is_object() {
-            header = header.child(self.action("bots-create", if compact { "新建" } else { "＋ 新建智能体" }, window, cx,
+            header = header.child(self.action("bots-create", if compact { crate::i18n::tr("新建") } else { crate::i18n::tr("＋ 新建智能体") }, window, cx,
                 |p,cx| p.edit_profile(p.template.clone(), cx)).px_2());
         }
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_2().text_color(rgb(p.colors().text))
@@ -54,7 +54,7 @@ impl BotPanel {
             found = true;
             if archived {
                 body = body.child(div().pt_3().text_size(px(16.)).text_color(rgb(p.colors().muted))
-                    .child(format!("已归档 · {}", indices.len())));
+                    .child(crate::tr_format!("已归档 · {}", "Archived · {}", indices.len())));
             }
             let owner = cx.weak_entity();
             let bots = self.bots.clone();
@@ -68,7 +68,7 @@ impl BotPanel {
             }));
         }
         if !found && self.template.is_object() {
-            body = body.child(style::settings_hint(if query.is_empty() { "暂无智能体" } else { "没有匹配的智能体" }, p));
+            body = body.child(style::settings_hint(if query.is_empty() { crate::i18n::tr("暂无智能体") } else { crate::i18n::tr("没有匹配的智能体") }, p));
         }
         body
     }
@@ -96,7 +96,7 @@ impl BotPanel {
                 cx.notify();
             }));
         let target = id.to_owned();
-        let title = if archived { "恢复" } else { "配置" };
+        let title = if archived { crate::i18n::tr("恢复") } else { crate::i18n::tr("配置") };
         let manage = self.action(format!("bot-manage-{id}"), title, window, cx, move |panel,cx| {
             if archived { panel.send("archive", json!({"botId":target,"archived":false}), cx); }
             else { panel.configure(&target, cx); }

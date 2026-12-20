@@ -10,7 +10,7 @@ use std::{
     rc::Rc,
 };
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::AgentMode,
     business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
     read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner},
@@ -716,7 +716,7 @@ impl BackendModels {
     fn ready(&self) -> Result<(), &'static str> {
         let owner = self.owner.borrow();
         if self.epoch == 0 || owner.mode() != AgentMode::Interactive || owner.state() != OwnerState::Ready {
-            return Err("模型选择需要已连接的交互式会话。");
+            return Err(crate::i18n::tr("模型选择需要已连接的交互式会话。"));
         }
         Ok(())
     }

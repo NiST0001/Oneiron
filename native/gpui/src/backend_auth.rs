@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod, AgentMode, Incoming, Response},
     draft_persistence::uuid_v4,
     p4_auth::{DeviceCodeReveal, Snapshot, Transport},
@@ -14,7 +14,7 @@ use pion_native_dev::{
 };
 use serde_json::{Value, json};
 
-const AUTH_EVENT: &str = "pion:model-provider-auth-state";
+const AUTH_EVENT: &str = "oneiron:model-provider-auth-state";
 const PAGE: usize = 4;
 const STALE: &str = "认证控件已失效。";
 const OFFLINE: &str = "交互后端尚未就绪。";
@@ -229,40 +229,40 @@ impl BackendAuth {
         let mut text = String::new();
         let mut actions = Vec::new();
         let mut add = |action, label: String| actions.push((self.token, action, label));
-        add(AuthAction::Close, "关闭".into());
-        if !self.notice.is_empty() { text.push_str(&format!("\n{}", self.notice)); }
+        add(AuthAction::Close, crate::i18n::tr("关闭").into());
+        if !self.notice.is_empty() { text.push_str(&format!("\n{}", crate::i18n::tr(self.notice))); }
         let opener_busy = self.busy(Request::OpenLink);
         let action_busy = self.busy(Request::Reply) || self.busy(Request::Cancel);
-        if self.can_read() { add(AuthAction::Refresh, "刷新认证状态".into()); }
+        if self.can_read() { add(AuthAction::Refresh, crate::i18n::tr("刷新认证状态").into()); }
         // A push describes host work, not settlement of the mutation RPC.
         if self.busy(Request::Prepare) { return Some((text, actions)); }
         if let Some(s) = &self.snapshot {
             if s.availability != "available" {
-                text.push_str("\n当前后端未开放认证。");
+                text.push_str(crate::i18n::tr("\n当前后端未开放认证。"));
             } else if s.actual_pending || opener_busy {
                 let login = matches!(s.auth_type.as_deref(), Some("oauth" | "api_key")) && self.operation().is_some();
                 let waiting = login && s.actual_pending && s.phase == "waiting";
                 if login && s.actual_pending && !self.busy(Request::Cancel)
                     && (waiting || (opener_busy && matches!(s.phase.as_str(), "completed" | "failed"))) {
-                    add(AuthAction::Cancel, "取消当前认证操作".into());
+                    add(AuthAction::Cancel, crate::i18n::tr("取消当前认证操作").into());
                 }
                 if waiting {
                     if self.device_identity().is_some() {
-                        text.push_str("\n请在打开的认证页面输入设备代码。");
+                        text.push_str(crate::i18n::tr("\n请在打开的认证页面输入设备代码。"));
                         if self.revealed_device_code.is_some() {
-                            add(AuthAction::HideDeviceCode, "隐藏设备代码".into());
+                            add(AuthAction::HideDeviceCode, crate::i18n::tr("隐藏设备代码").into());
                         } else {
-                            add(AuthAction::RevealDeviceCode, "显示设备代码".into());
+                            add(AuthAction::RevealDeviceCode, crate::i18n::tr("显示设备代码").into());
                         }
                     }
                     if s.open_url_availability != "available" {
-                        for link in &s.links { text.push_str(&format!("\n认证地址（手动复制）：{}", link.label)); }
+                        for link in &s.links { text.push_str(&crate::tr_format!("\n认证地址（手动复制）：{}", "\nSign-in URL (copy manually): {}", link.label)); }
                     }
                     if !opener_busy && !action_busy
                         && self.notice != UNKNOWN && s.auth_type.as_deref() == Some("oauth")
                         && s.open_url_availability == "available" {
                         for (i, link) in s.links.iter().enumerate() {
-                            if uuid_v4(&link.id) { add(AuthAction::OpenLink(i), format!("打开认证页面 {}", i + 1)); }
+                            if uuid_v4(&link.id) { add(AuthAction::OpenLink(i), crate::tr_format!("打开认证页面 {}", "Open sign-in page {}", i + 1)); }
                         }
                     }
                     if let Some(challenge) = &s.challenge {
@@ -270,11 +270,11 @@ impl BackendAuth {
                             && self.notice != UNKNOWN && uuid_v4(&challenge.request_id)
                             && self.operation().is_some_and(|op| !self.was_submitted(op, &challenge.request_id)) {
                             if let Some(options) = &challenge.options {
-                                text.push_str("\n请选择认证选项。");
+                                text.push_str(crate::i18n::tr("\n请选择认证选项。"));
                                 let start = self.option_page;
                                 for (i, value) in options.iter().enumerate().skip(start).take(PAGE) {
                                     if !value.is_empty() {
-                                        add(AuthAction::ReplyOption(i), format!("提交：{value}"));
+                                        add(AuthAction::ReplyOption(i), crate::tr_format!("提交：{value}", "Commit: {value}"));
                                     }
                                 }
                                 page_controls(start, options.len(), &mut add);
@@ -284,17 +284,17 @@ impl BackendAuth {
                 }
             } else {
                 text.push_str(match s.phase.as_str() {
-                    "completed" => "\n认证操作已完成。",
-                    "failed" => "\n认证操作失败。",
-                    "cancelled" => "\n凭据状态请手动刷新确认。",
+                    "completed" => crate::i18n::tr("\n认证操作已完成。"),
+                    "failed" => crate::i18n::tr("\n认证操作失败。"),
+                    "cancelled" => crate::i18n::tr("\n凭据状态请手动刷新确认。"),
                     _ => "",
                 });
                 if !self.wire.busy("login") {
                     if s.providers_availability == "available" {
                         let total = s.providers.len();
                         let start = self.provider_page;
-                        text.push_str(&format!("\n提供商 {}–{} / {total}", if total == 0 { 0 } else { start + 1 }, (start + PAGE).min(total)));
-                        if s.open_url_availability != "available" { text.push_str("\n认证地址将显示供手动复制。"); }
+                        text.push_str(&crate::tr_format!("\n提供商 {}–{} / {total}", "\nProviders {}–{} / {total}", if total == 0 { 0 } else { start + 1 }, (start + PAGE).min(total)));
+                        if s.open_url_availability != "available" { text.push_str(crate::i18n::tr("\n认证地址将显示供手动复制。")); }
                         // Login/logout share one provider heading. The typed action carries the method.
                         for (i, provider) in s.providers.iter().enumerate().skip(start).take(PAGE) {
                             if provider.oauth_interactive {
@@ -307,7 +307,7 @@ impl BackendAuth {
                         }
                         page_controls(start, total, &mut add);
                     } else {
-                        add(AuthAction::Prepare, "准备认证目录…".into());
+                        add(AuthAction::Prepare, crate::i18n::tr("准备认证目录…").into());
                     }
                 }
             }
@@ -595,8 +595,8 @@ impl BackendAuth {
 }
 
 fn page_controls(start: usize, total: usize, add: &mut impl FnMut(AuthAction, String)) {
-    if start > 0 { add(AuthAction::PreviousPage, "上一页".into()); }
-    if start + PAGE < total { add(AuthAction::NextPage, "下一页".into()); }
+    if start > 0 { add(AuthAction::PreviousPage, crate::i18n::tr("上一页").into()); }
+    if start + PAGE < total { add(AuthAction::NextPage, crate::i18n::tr("下一页").into()); }
 }
 
 #[cfg(test)]

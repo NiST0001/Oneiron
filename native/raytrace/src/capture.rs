@@ -44,7 +44,7 @@ mod tests {
         assert!(layout(u32::MAX, 1).is_err());
     }
     #[test] fn render_sequence_header_and_no_overwrite() {
-        let path = std::env::temp_dir().join(format!("pion-capture-test-{}-{:?}.ppm", std::process::id(), std::thread::current().id()));
+        let path = std::env::temp_dir().join(format!("oneiron-capture-test-{}-{:?}.ppm", std::process::id(), std::thread::current().id()));
         write_ppm(&path, 1, 1, &[1,2,3], wgpu::TextureFormat::Rgba8Unorm, 4294967297).unwrap();
         assert!(write_ppm(&path, 1, 1, &[0,0,0], wgpu::TextureFormat::Rgba8Unorm, 4294967298).is_err());
         let bytes = std::fs::read(&path).unwrap();

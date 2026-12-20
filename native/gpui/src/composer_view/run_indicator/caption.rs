@@ -2,7 +2,7 @@
 use super::{Cycle, RunPhase, bump};
 use crate::{chat_view::MESSAGE_TEXT_SIZE, theme::SIGNAL_ORANGE};
 use gpui::{Div, FontWeight, HighlightStyle, SharedString, StyledText, div, prelude::*, px, rgb};
-use pion_ui::effects::motion::Pulse;
+use oneiron_ui::effects::motion::Pulse;
 
 #[derive(Default)]
 pub(super) struct Captions {
@@ -40,24 +40,24 @@ fn phrase(phase: &RunPhase, variant: usize) -> SharedString {
         Question => &["等你回答呀", "有个问题想问你", "正在等你的答复"],
         Tool { name, count } => {
             let name = name.trim();
-            if name.is_empty() { return "正在使用工具".into(); }
+            if name.is_empty() { return crate::i18n::tr("正在使用工具").into(); }
             if *count > 1 {
                 return match variant % 2 {
-                    0 => format!("{name} 等 {count} 项调用中"),
-                    _ => format!("并行调用 {count} 项 · {name}"),
+                    0 => crate::tr_format!("{name} 等 {count} 项调用中", "{count} calls including {name}"),
+                    _ => crate::tr_format!("并行调用 {count} 项 · {name}", "{count} parallel calls · {name}"),
                 }.into();
             }
             let action = crate::chat_view::tool_group_view::operation(name);
             return match variant % 4 {
-                0 => format!("正在用 {name} 工具"),
-                1 if action != name => format!("{name} · {action}中"),
-                1 => format!("正在调用 {name}"),
-                2 => format!("{name} 工具开工啦"),
-                _ => format!("使用 {name} 工具中"),
+                0 => crate::tr_format!("正在用 {name} 工具", "Using {name}"),
+                1 if action != name => crate::tr_format!("{name} · {action}中", "{name} · {action}"),
+                1 => crate::tr_format!("正在调用 {name}", "Calling {name}"),
+                2 => crate::tr_format!("{name} 工具开工啦", "Running {name}"),
+                _ => crate::tr_format!("使用 {name} 工具中", "Using {name}"),
             }.into();
         }
     };
-    options[variant % options.len()].into()
+    crate::i18n::tr(options[variant % options.len()]).into()
 }
 
 pub(crate) fn render(text: SharedString, height: f32, seconds: f64, gain: f32, immediate: bool, forced: bool) -> Div {

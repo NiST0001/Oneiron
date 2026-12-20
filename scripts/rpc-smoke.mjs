@@ -9,7 +9,7 @@ console.log('pi version:', VERSION)
 console.log('cliPath:', cliPath)
 
 // 使用平台临时目录（Windows 上没有 /tmp）
-const cwd = mkdtempSync(join(tmpdir(), 'pion-rpc-smoke-'))
+const cwd = mkdtempSync(join(tmpdir(), 'oneiron-rpc-smoke-'))
 console.log('cwd:', cwd)
 try {
   const client = new RpcClient({ cliPath, cwd })

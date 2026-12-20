@@ -207,11 +207,6 @@ impl ChatView {
 
     pub(crate) fn suspend_activity(&mut self) {
         self.tool_anchor = None;
-        if let Some(backend) = &self.backend {
-            for group in backend.activities.iter().filter_map(|row| row.tool_group.as_deref()) {
-                group.hide_previews(&self.tool_groups);
-            }
-        }
         for state in self.tool_groups.borrow_mut().values_mut() { state.suspend(); }
         for (_, fold) in self.reasoning_summaries.borrow().values() { fold.borrow_mut().suspend(); }
     }

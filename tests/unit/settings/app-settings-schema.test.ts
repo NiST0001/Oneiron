@@ -5,11 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppSettings } from '../../../src/main/app-settings'
 
 const state = vi.hoisted(() => ({ root: '' }))
-beforeEach(async () => { state.root = await mkdtemp(join(tmpdir(), 'pion-app-settings-schema-')) })
+beforeEach(async () => { state.root = await mkdtemp(join(tmpdir(), 'oneiron-app-settings-schema-')) })
 afterEach(async () => { await rm(state.root, { recursive: true, force: true }) })
 
 it('preserves prototype-named JSON data as own fields and exact model identities', async () => {
-  const path = join(state.root, 'pion-settings.json')
+  const path = join(state.root, 'oneiron-settings.json')
   const source = JSON.parse('{"__proto__":{"windowEffectsEnabled":true},"constructor":{"kept":true},"sessionModels":{"__proto__":{"provider":"constructor","modelId":"__proto__"},"constructor":{"provider":"example","modelId":"constructor"}}}')
   await writeFile(path, JSON.stringify(source))
   const store = new AppSettings(path)
@@ -24,7 +24,7 @@ it('preserves prototype-named JSON data as own fields and exact model identities
 })
 
 it('still rejects invalid values under prototype-named session keys without overwriting them', async () => {
-  const path = join(state.root, 'pion-settings.json')
+  const path = join(state.root, 'oneiron-settings.json')
   const source = '{"sessionModels":{"constructor":{"provider":"constructor","modelId":false}}}'
   await writeFile(path, source)
   const store = new AppSettings(path)

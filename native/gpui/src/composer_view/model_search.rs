@@ -33,13 +33,13 @@ impl ComposerView {
         // mounting, only a real mark in the original editor delays the swap.
         if self.model_search.is_some() || self.editor.has_preedit(window, cx) { return; }
         let label = match opening.kind {
-            ModelSearchKind::Model => "搜索模型（提供商、ID 或名称）",
-            ModelSearchKind::Thinking => "拖动滑条，或用方向键调整思考等级",
+            ModelSearchKind::Model => crate::i18n::tr("搜索模型（提供商、ID 或名称）"),
+            ModelSearchKind::Thinking => crate::i18n::tr("拖动滑条，或用方向键调整思考等级"),
         };
         let forced = self.forced_colors;
         let query = panel.read(cx).model_query(opening).to_owned();
         let input = cx.new(|cx| {
-            let mut input = pion_native_dev::scroll::textarea(window, cx).placeholder(label).auto_grow(1, 1).submit_on_enter(true);
+            let mut input = oneiron_native_dev::scroll::textarea(window, cx).placeholder(label).auto_grow(1, 1).submit_on_enter(true);
             input.set_readonly(opening.kind == ModelSearchKind::Thinking, cx);
             if !query.is_empty() { input.set_value(query, window, cx); }
             input.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput)).with_label(Some(label.into())));
@@ -165,13 +165,13 @@ impl ComposerView {
             .flex().items_center().gap_3().px(if self.oneiron { px(24.) } else { composer_px(24.) })
             .py(if self.oneiron { px(9.) } else { composer_px(COMPOSER_ROW_PADDING) })
             .key_context(match search.opening.kind {
-                ModelSearchKind::Model => "PionModelDrawer PionModelGrid",
+                ModelSearchKind::Model => "OneironModelDrawer OneironModelGrid",
                 ModelSearchKind::Thinking => MODEL_KEYS,
             })
             .text_color(rgb(if self.forced_colors { 0xffffff } else { 0xe1d7cb }))
             .child(div().flex_none().text_size(px(13.)).child(match search.opening.kind {
-                ModelSearchKind::Model => "搜索",
-                ModelSearchKind::Thinking => "思考强度",
+                ModelSearchKind::Model => crate::i18n::tr("搜索"),
+                ModelSearchKind::Thinking => crate::i18n::tr("思考强度"),
             }))
             .child(div().relative().min_w_0().flex_1().text_size(px(if self.oneiron { 21. } else { 24. }))
                 .child(self.editor.scroll.editor_wheel_boundary())

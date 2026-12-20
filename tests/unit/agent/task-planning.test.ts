@@ -214,8 +214,8 @@ describe('Oneiron native task plan continuity', () => {
     expect((await restored.inspect()).tasks[0].subject).toBe('Legacy ancestor')
     await restored.tool.execute('clear', { action: 'clear' })
     const branch = restored.branch()
-    branch.push({ type: 'custom', customType: 'pion-task-state', data: {
-      action: 'update', native: 'pion', nextId: 2,
+    branch.push({ type: 'custom', customType: 'oneiron-task-state', data: {
+      action: 'update', native: 'oneiron', nextId: 2,
       tasks: [{ id: 1, subject: 'Invalid', status: 'unknown' as Task['status'], blockedBy: [] }]
     } })
     restored.selectBranch(branch)
@@ -286,7 +286,7 @@ describe('Oneiron native task plan continuity', () => {
     expect(newGoal.details.tasks).toEqual([expect.objectContaining({ id: 1, subject: 'New goal' })])
     expect(h.appendEntry).toHaveBeenCalledTimes(2)
     expect(h.branch().slice(saved.length)).toEqual([{
-      type: 'custom', customType: 'pion-task-state', data: newGoal.details
+      type: 'custom', customType: 'oneiron-task-state', data: newGoal.details
     }])
     const next = await h.call({ action: 'create', subject: 'Dependent work', blockedBy: [1] })
     expect(next).toMatchObject({ planId: newGoal.details.planId, nextId: 3 })
@@ -390,9 +390,9 @@ describe('Oneiron native task plan continuity', () => {
     { planId: '11111111-1111-4111-8111-111111111111', completed: 'yes' },
     { planId: '11111111-1111-4111-8111-111111111111', planStart: 'yes' }
   ])('keeps valid restored tasks when optional identity metadata is invalid: %j', async (metadata) => {
-    const details = { action: 'update', native: 'pion', nextId: 2,
+    const details = { action: 'update', native: 'oneiron', nextId: 2,
       tasks: [{ id: 1, subject: 'Preserve unfinished work', status: 'pending', blockedBy: [] }], ...metadata }
-    const h = runtime([{ type: 'custom', customType: 'pion-task-state', data: details as Result['details'] }])
+    const h = runtime([{ type: 'custom', customType: 'oneiron-task-state', data: details as Result['details'] }])
     await h.event('session_start')
     const restored = await h.inspect()
     expect(restored.tasks).toHaveLength(1)
@@ -403,11 +403,11 @@ describe('Oneiron native task plan continuity', () => {
     expect(changed.completed).toBe(false)
   })
 
-  it('continues a saved pion_task plan with the same identity and only registers oneiron_task', async () => {
-    const details: Result['details'] = { action: 'update', native: 'pion', nextId: 4,
+  it('continues a saved plan with the registered task identity', async () => {
+    const details: Result['details'] = { action: 'update', native: 'oneiron', nextId: 4,
       tasks: [{ id: 3, subject: 'Check output', status: 'pending', blockedBy: [] }],
       planId: '11111111-1111-4111-8111-111111111111' }
-    const old: Entry = { type: 'message', message: { role: 'toolResult', toolName: 'pion_task', details } }
+    const old: Entry = { type: 'message', message: { role: 'toolResult', toolName: 'oneiron_task', details } }
     const h = runtime([old], ['read'])
     await h.event('session_start')
     expect(h.activeTools()).toEqual(['read', 'oneiron_task'])
@@ -420,7 +420,7 @@ describe('Oneiron native task plan continuity', () => {
   })
 
   it('does not adopt an extra native plan ID from an old todo result', async () => {
-    const details: Result['details'] = { action: 'list', native: 'pion', nextId: 2,
+    const details: Result['details'] = { action: 'list', native: 'oneiron', nextId: 2,
       tasks: [{ id: 1, subject: 'Legacy work', status: 'pending', blockedBy: [] }],
       planId: '11111111-1111-4111-8111-111111111111' }
     const h = runtime([{ type: 'message', message: { role: 'toolResult', toolName: 'todo', details } }])
@@ -431,13 +431,13 @@ describe('Oneiron native task plan continuity', () => {
 
   it('restores legacy snapshots without invented plan identity and preserves missing-status pending work', async () => {
     const legacy = {
-      action: 'list', native: 'pion', nextId: 3,
+      action: 'list', native: 'oneiron', nextId: 3,
       tasks: [
         { id: 1, subject: 'Finished', status: 'completed', blockedBy: [] },
         { id: 2, subject: 'Unknown legacy status', blockedBy: [1] }
       ]
     } as Result['details']
-    const h = runtime([{ type: 'custom', customType: 'pion-task-state', data: legacy }])
+    const h = runtime([{ type: 'custom', customType: 'oneiron-task-state', data: legacy }])
     await h.event('session_start')
     expect(await h.inspect()).toMatchObject({ completed: false, nextId: 3 })
     expect((await h.inspect()).planId).toBeUndefined()
@@ -554,7 +554,6 @@ describe('Oneiron native task plan continuity', () => {
     ]) expect(hints).not.toContain(obsolete)
     expect(h.tool.name).toBe('oneiron_task')
     expect(hints).toContain(h.tool.name)
-    expect(hints).not.toContain('pion_task')
     expect(hints).toContain('Use status and blockedBy')
     expect(hints).toContain('omit checkboxes')
     expect(hints).toContain('clear')

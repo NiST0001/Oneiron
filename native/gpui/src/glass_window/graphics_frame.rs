@@ -2,7 +2,7 @@
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 use gpui::{App, Window, px, size};
 use gpui_wgpu::{FramePhase, SenderGlow, TextOutline, TitleGlow, UnderlayFrame, UnderlayRegistration, register_frame_underlay, wgpu};
-use pion_raytrace_lab::{glass_surface::{ChatGlassSurface, GlassPose, GlassSurface},
+use oneiron_raytrace_lab::{glass_surface::{ChatGlassSurface, GlassPose, GlassSurface},
     renderer::Renderer, ui_material::{UiEmission, UiLight, UiMaterialSnapshot}};
 use raw_window_handle::HasWindowHandle;
 use crate::topbar::HeldTitle;
@@ -128,7 +128,7 @@ impl AcceptedUnderlay {
         if self.texture.as_ref().is_none_or(|texture| texture.size() != extent || texture.format() != format) {
             self.accepted = false;
             self.texture = Some(device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("pion-accepted-wallpaper-underlay"), size: extent, format,
+                label: Some("oneiron-accepted-wallpaper-underlay"), size: extent, format,
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
@@ -142,7 +142,7 @@ impl AcceptedUnderlay {
             self.accepted = true;
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pion-copy-accepted-underlay"),
+            label: Some("oneiron-copy-accepted-underlay"),
         });
         encoder.copy_texture_to_texture(texture.as_image_copy(), target.as_image_copy(), extent);
         queue.submit(Some(encoder.finish()));
@@ -435,7 +435,7 @@ fn native_text_outline(scale: f32, forced_colors: bool, held_title: Option<HeldT
         radius: scale,
         sender_glow,
         title_glow: held_title.map(|title| {
-            let rim = gpui::rgb(pion_raytrace_lab::ui_material::UI_BLUE_SRGB);
+            let rim = gpui::rgb(oneiron_raytrace_lab::ui_material::UI_BLUE_SRGB);
             TitleGlow { bounds: title.bounds.map(|edge| edge * scale), strength: title.strength,
                 color: [rim.r, rim.g, rim.b] }
         }),
@@ -455,7 +455,7 @@ fn sync_layout_list<T: Copy + PartialEq>(previous: &mut Option<Vec<T>>, items: i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_raytrace_lab::renderer::RenderOptions;
+    use oneiron_raytrace_lab::renderer::RenderOptions;
 
     #[test]
     fn host_and_renderer_share_the_complete_visible_glass_capacity() {
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn disabled_lights_clear_once_and_reenable_from_a_fresh_snapshot() {
-        use pion_raytrace_lab::ui_material::UiLightShape;
+        use oneiron_raytrace_lab::ui_material::UiLightShape;
         let light = UiLight { id: 1, center: [20., 20.], viewport: [100., 100.],
             color: [1.; 3], power: 1., shape: UiLightShape::Disc { radius: 2. } };
         let mut inputs = LayoutInputs::default();
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     #[ignore = "requires a headless Vulkan GPU"]
     fn wallpaper_status_reuses_accepted_underlay_on_fresh_targets() {
-        use pion_raytrace_lab::ui_material::UiLightShape;
+        use oneiron_raytrace_lab::ui_material::UiLightShape;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN, ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
@@ -605,7 +605,7 @@ mod tests {
         let glow = outline.title_glow.unwrap();
         assert_eq!(glow.bounds, [30., 45., 102., 93.]);
         assert_eq!(glow.strength, 0.7);
-        let blue = gpui::rgb(pion_raytrace_lab::ui_material::UI_BLUE_SRGB);
+        let blue = gpui::rgb(oneiron_raytrace_lab::ui_material::UI_BLUE_SRGB);
         assert_eq!(glow.color, [blue.r, blue.g, blue.b]);
         assert_eq!(outline.sender_glow, sender);
         assert_eq!(native_text_outline(1.5, true, held, sender), None);

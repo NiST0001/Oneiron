@@ -114,7 +114,7 @@ pub(super) fn back(
     )
     .disabled(!enabled)
     .tab_stop(enabled)
-    .accessibility_label("返回活动记录")
+    .accessibility_label(crate::i18n::tr("返回活动记录"))
     .self_start()
     .max_w(gpui::relative(1.))
     .py(px(2.))
@@ -126,7 +126,7 @@ pub(super) fn back(
             .min_w_0()
             .line_height(px(18.))
             .truncate()
-            .child("返回记录"),
+            .child(crate::i18n::tr("返回记录")),
     )
 }
 
@@ -171,18 +171,18 @@ pub(super) fn body(
                     .text_color(muted)
                     .child(source(record)),
             )
-            .child(div().child(format!("输入 / 目标：{}", record.input())))
-            .child(div().child(format!("结果：{}", record.result())));
+            .child(div().child(crate::tr_format!("输入 / 目标：{}", "Input / target: {}", record.input())))
+            .child(div().child(crate::tr_format!("结果：{}", "Result: {}", record.result())));
         return match record.timing() {
             Some(measured) => {
-                detail.child(div().text_color(muted).child(format!("耗时：{measured}")))
+                detail.child(div().text_color(muted).child(crate::tr_format!("耗时：{measured}", "Elapsed: {measured}")))
             }
             None => detail,
         };
     }
 
     if log.records().is_empty() {
-        return content.text_color(muted).child("暂无活动记录");
+        return content.text_color(muted).child(crate::i18n::tr("暂无活动记录"));
     }
 
     // GPUI's forward and reverse Tab traversal both change the focused handle.
@@ -214,7 +214,7 @@ pub(super) fn body(
                 .disabled(!interactive)
                 .tab_stop(interactive)
                 .track_focus(handle)
-                .accessibility_label(format!("查看详情：{name}，{source}"))
+                .accessibility_label(crate::tr_format!("查看详情：{name}，{source}", "View details: {name}, {source}"))
                 .w_full()
                 .min_w_0()
                 .h(px(ROW_HEIGHT))

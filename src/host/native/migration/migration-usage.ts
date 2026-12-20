@@ -27,7 +27,7 @@ export function migrationSeparate(a: string, b: string): void {
 export function createMigrationUsageCapture(options: MigrationUsageOptions) {
   const { captureSourceProfile: sourceProfile, captureSessionsRoot: sessionRoot } = options
   migrationSeparate(sourceProfile, sessionRoot)
-  const ledger = new UsageLedger({ ledgerPath: join(sourceProfile, 'pion-usage-ledger.json'), sessionRoot })
+  const ledger = new UsageLedger({ ledgerPath: join(sourceProfile, 'oneiron-usage-ledger.json'), sessionRoot })
   let pending: Promise<{ sourceProfile: string; captured: true }> | undefined
 
   async function captureUsage(root: string, assertCurrent?: () => Promise<void>) {

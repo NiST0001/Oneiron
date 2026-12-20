@@ -21,7 +21,7 @@ describe('catalog Git facts', () => {
 
   it('omits obsolete worktree paths after an external move, including a missing locked checkout', async () => {
     const output = registry.slice(0, -1) + 'prunable gitdir file points to non-existent location\0\0'
-      + 'worktree /old/.pion-worktrees/missing\0branch refs/heads/missing\0locked unavailable\0\0'
+      + 'worktree /old/.oneiron-worktrees/missing\0branch refs/heads/missing\0locked unavailable\0\0'
       + 'worktree /other\0branch refs/heads/current\0\0'
     const result = await readCatalogWorktrees('/project', () => {}, { output })
     expect(result?.worktrees.map(row => row.cwd)).toEqual(['/project', '/other'])
@@ -36,7 +36,7 @@ describe('catalog Git facts', () => {
   })
 
   it('reuses grouping facts in one catalog snapshot and reads again on refresh', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-grouping-facts-'))
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-grouping-facts-'))
     const store = new ProjectStore(directory)
     try {
       await writeFile(join(directory, 'projects.json'), JSON.stringify({ projects: [
@@ -63,7 +63,7 @@ describe('catalog Git facts', () => {
   })
 
   it('shares destination membership, skips unrelated Git probes and retires captures on mutation', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-destinations-'))
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-destinations-'))
     const projects = new ProjectStore(directory)
     try {
       await projects.touch('/first')
@@ -99,7 +99,7 @@ describe('catalog Git facts', () => {
   })
 
   it('keeps held old callbacks scoped to the old snapshot map', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-grouping-generations-'))
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-grouping-generations-'))
     const store = new ProjectStore(directory)
     try {
       await writeFile(join(directory, 'projects.json'), JSON.stringify({ projects: [

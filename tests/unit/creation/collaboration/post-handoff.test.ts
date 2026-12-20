@@ -28,7 +28,7 @@ async function fixture() {
     '-f', 'lavfi', '-i', 'color=0x808080:s=96x64', '-map', '0:v', '-c:v', 'ffv1', video, '-map', '1:v', '-frames:v', '1', image)
   // Reconstruct the owner on every operation, including undo and redo, to use only published history.
   async function run<T = OpenProject>(op: string, args: Record<string, unknown>, source?: CreationProject) {
-    const workspace = new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+    const workspace = new CreationWorkspace(join(root, 'profile'))
     return await workspace.run({ op, args: { projectId: source?.id, revision: source?.revision, sequenceId: format.id, ...args } }, () => {}) as T
   }
   const { project } = await run('create', { directory: root, name: '跟随' })

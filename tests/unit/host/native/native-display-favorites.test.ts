@@ -8,14 +8,14 @@ import { ProfileWriter } from '../../../../src/host/profile-writer'
 import { sessionDiscoveryDirectory } from '../../../../src/main/agent/session-discovery'
 
 it('restores only verified profile/cwd favorites after writer restart, and preserves a changed display file', async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'pion-favorite-test-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oneiron-favorite-test-'))
   const cwd = join(root, 'work'), other = join(root, 'other-work'), agentDir = join(root, 'sdk')
   const bucket = sessionDiscoveryDirectory(cwd, agentDir), sessionPath = join(bucket, 'example.jsonl')
   const profile = join(root, 'profile'), otherProfile = join(root, 'other-profile')
   const json = JSON.stringify
   const useProfile = async (dir: string, run: (store: NativeDisplaySettingsStore, own: () => Promise<void>, file: string) => Promise<void>) => {
     const writer = await ProfileWriter.acquire(dir)
-    const file = join(writer.userData, 'pion-native-display.json')
+    const file = join(writer.userData, 'oneiron-native-display.json')
     const store = new NativeDisplaySettingsStore(file)
     try { await run(store, () => writer.assertOwned(), file) } finally { await writer.release(() => store.shutdown()) }
   }
@@ -68,7 +68,7 @@ it('restores only verified profile/cwd favorites after writer restart, and prese
     await writeFile(otherPath, json({ type: 'session', id: 'second', cwd: other, timestamp: '2025-01-01T00:00:00.000Z' }) + '\n')
     await useProfile(otherProfile, async (store, own, file) => {
       const { display } = projectRendererDisplay({ version: 1, origin: 'fixture', entries: [
-        { kind: 'favorites', key: 'pion:session-favorites-v1', version: 1, value: json([sessionPath]) },
+        { kind: 'favorites', key: 'oneiron:session-favorites-v1', version: 1, value: json([sessionPath]) },
       ] })
       await writeFile(file, json(display))
       const all = async () => {

@@ -25,12 +25,12 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 async function repository(): Promise<string> {
-  const temporary = await mkdtemp(join(tmpdir(), 'pion-git-'))
+  const temporary = await mkdtemp(join(tmpdir(), 'oneiron-git-'))
   roots.push(temporary)
   const root = await realpath(temporary)
   git(root, 'init', '-q')
-  git(root, 'config', 'user.name', 'Pion Tests')
-  git(root, 'config', 'user.email', 'pion@example.invalid')
+  git(root, 'config', 'user.name', 'Oneiron Tests')
+  git(root, 'config', 'user.email', 'oneiron@example.invalid')
   // 固定行尾行为，避免 Windows 全局 core.autocrlf 把 LF 检出成 CRLF
   git(root, 'config', 'core.autocrlf', 'false')
   await writeFile(join(root, 'file.txt'), 'a\nb\nc\n')
@@ -41,7 +41,7 @@ async function repository(): Promise<string> {
 
 // Windows 创建符号链接需要开发者模式或管理员权限，先探测能力再决定是否跳过
 async function canCreateSymlinks(): Promise<boolean> {
-  const probe = await mkdtemp(join(tmpdir(), 'pion-symlink-probe-'))
+  const probe = await mkdtemp(join(tmpdir(), 'oneiron-symlink-probe-'))
   roots.push(probe)
   try {
     await symlink('target', join(probe, 'link'))
@@ -224,7 +224,7 @@ describe('GitService conflict stage safety', () => {
   afterEach(() => vi.restoreAllMocks())
 
   async function conflictFixture() {
-    const root = await mkdtemp(join(tmpdir(), 'pion-git-conflict-mock-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-git-conflict-mock-'))
     roots.push(root)
     const path = 'file.txt'
     const original = Buffer.from([0, 1, 2, 255])
@@ -369,7 +369,7 @@ describe('Git branch workflow', () => {
 
 describe('GitService workflow', () => {
   it.each(['staged', 'unstaged'] as const)('preserves exact %s diff arguments and UTF-8 buffer contents', async (scope) => {
-    const root = join(tmpdir(), 'pion-in-memory-diff')
+    const root = join(tmpdir(), 'oneiron-in-memory-diff')
     const path = 'folder/特殊 name.txt'
     const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-旧内容\n+新内容😀\n`
     const service = new GitService()

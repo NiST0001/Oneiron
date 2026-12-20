@@ -3,9 +3,9 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, hash::{DefaultHasher, Has
 
 use gpui::{App, FocusHandle, IntoElement, RenderOnce, SharedString, Window, canvas, div, prelude::*, px, rgb};
 use gpui_base::Button;
-use pion_native_dev::history_index::HistoryIndex;
-use pion_raytrace_lab::{glass_surface::ChatGlassSurface, ui_material::{UiLight, UiLightShape}};
-use pion_ui::{animation::ScalarTransition, scroll::SmoothScroll};
+use oneiron_native_dev::history_index::HistoryIndex;
+use oneiron_raytrace_lab::{glass_surface::ChatGlassSurface, ui_material::{UiLight, UiLightShape}};
+use oneiron_ui::{animation::ScalarTransition, scroll::SmoothScroll};
 
 use super::HistoryReadingGesture;
 use crate::{chat_view::{ChatGlassFrame, OverlayGlass, overlay_glass_layer}, controls::primary_activation};
@@ -59,7 +59,7 @@ impl TrackLayout {
         Self::fit_preferences(width, height, count, &Default::default())
     }
 
-    fn fit_preferences(width: f32, height: f32, count: usize, prefs: &pion_native_dev::p7_display::Preferences) -> Option<Self> {
+    fn fit_preferences(width: f32, height: f32, count: usize, prefs: &oneiron_native_dev::p7_display::Preferences) -> Option<Self> {
         let available = height - 2. * GAP;
         let wanted_gap = prefs.history_nav_gap.map(|gap| gap.clamp(1., 16.) as f32);
         let maximum = prefs.history_nav_max_visible.map_or(LIMIT, |n| n.clamp(8, 120) as usize);
@@ -315,7 +315,7 @@ pub(super) fn preview_overlay(state: Rc<RefCell<State>>) -> impl IntoElement {
             .when(preview.forced, |card| card.bg(rgb(0x000000)).border_1().border_color(rgb(0xffffff)))
             .when(!preview.forced, |card| card.child(overlay_glass_layer(&state.preview_glass, 6.)))
             .text_color(rgb(0xffffff)).p_3().text_size(px(16.)).line_height(px(24.))
-            .child(div().child(format!("第 {} / {} 条", preview.ordinal, preview.count)))
+            .child(div().child(crate::tr_format!("第 {} / {} 条", "{} of {}", preview.ordinal, preview.count)))
             .child(div().child(preview.snippet.clone())).into_any_element();
         let origin = pane.origin + gpui::point(px(PREVIEW_LEFT), px(preview.top));
         window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| {
@@ -332,7 +332,7 @@ pub(super) fn preview_overlay(state: Rc<RefCell<State>>) -> impl IntoElement {
 
 #[derive(Default)]
 pub(super) struct State {
-    preferences: pion_native_dev::p7_display::Preferences,
+    preferences: oneiron_native_dev::p7_display::Preferences,
     owner: Option<u64>,
     size: (f32, f32),
     start: Option<usize>,
@@ -390,7 +390,7 @@ impl State {
         *self = Self { preferences: self.preferences.clone(), preview_glass: self.preview_glass.clone(), preview_allowed: self.preview_allowed.clone(), ..Self::default() };
     }
 
-    pub(super) fn set_preferences(&mut self, preferences: &pion_native_dev::p7_display::Preferences) -> bool {
+    pub(super) fn set_preferences(&mut self, preferences: &oneiron_native_dev::p7_display::Preferences) -> bool {
         if self.preferences == *preferences { return false; }
         self.preferences = preferences.clone();
         self.scroll.cancel();
@@ -556,7 +556,7 @@ impl Rail {
             let sink = projection.jump.clone();
             let guard = gesture.clone();
             let (selection, ticket) = (projection.selection, projection.ticket);
-            let label = format!("跳到第 {} 条历史消息{}：{}", mark.ordinal, if active { "（当前）" } else { "" }, mark.snippet);
+            let label = crate::tr_format!("跳到第 {} 条历史消息{}：{}", "Jump to message {}{}: {}", mark.ordinal, if active { crate::i18n::tr("（当前）") } else { "" }, mark.snippet);
             items = items.child(div().id(SharedString::from(format!("history-hover-{selection}-{}", mark.entry_id)))
                 .relative().flex_none().h(px(PITCH))
                 .when(group_separator(start + slot, marks.len()), |row| row.child(

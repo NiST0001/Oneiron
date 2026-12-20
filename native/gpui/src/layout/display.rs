@@ -121,15 +121,15 @@ impl Metadata {
     pub fn summary(&self, adopted: bool) -> String {
         let mut retained: Vec<_> = self.unsupported.iter()
             .filter(|item| !adopted || item.as_str() != "layout-metadata-only").cloned().collect();
-        if !adopted && self.layout.is_some() { retained.push("layout：多分栏树、顺序、比例（完整保源）".into()); }
+        if !adopted && self.layout.is_some() { retained.push(crate::i18n::tr("layout：多分栏树、顺序、比例（完整保源）").into()); }
         if self.theme_id.is_some() && self.palette().is_none() { retained.push("themeId".into()); }
-        if !adopted && self.preferences != Preferences::default() { retained.push("preferences：时间/费用/导航/预览密度/新会话位置".into()); }
+        if !adopted && self.preferences != Preferences::default() { retained.push(crate::i18n::tr("preferences：时间/费用/导航/预览密度/新会话位置").into()); }
         if !adopted && (self.visibility.review.is_some() || self.visibility.git_commit_tree.is_some()) {
-            retained.push("review/gitCommitTree：独立几何与可见性保源".into());
+            retained.push(crate::i18n::tr("review/gitCommitTree：独立几何与可见性保源").into());
         }
-        format!("显示迁移：{} · 已保留收藏 {} / 排序 {} / 阅读 {} · 未采用：{} · 阅读恢复目视待 G7",
-            if !self.ready { "无显示快照，保持现场" } else if adopted { "已采用可表示字段" } else { "现场新意图优先，快照保留" },
-            self.favorites, self.sort, self.reading, if retained.is_empty() { "无".into() } else { retained.join("；") })
+        crate::tr_format!("显示迁移：{} · 已保留收藏 {} / 排序 {} / 阅读 {} · 未采用：{} · 阅读恢复目视待 G7", "Display migration: {} · Favorites {} / Order {} / Reading {} · Skipped: {} · Reading verification pending G7",
+            if !self.ready { crate::i18n::tr("无显示快照，保持现场") } else if adopted { crate::i18n::tr("已采用可表示字段") } else { crate::i18n::tr("现场新意图优先，快照保留") },
+            self.favorites, self.sort, self.reading, if retained.is_empty() { crate::i18n::tr("无").into() } else { retained.join("；") })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +153,7 @@ impl DisplayRead {
     pub fn reject(&mut self, ticket: u64) -> bool {
         if !self.pending.is_some_and(|r| r.ticket == ticket) { return false; }
         self.pending = None; self.failed = true;
-        self.summary = Some("显示设置读取失败 · 原文件与现场保留 · 请显式重新读取显示设置".into()); true
+        self.summary = Some(crate::i18n::tr("显示设置读取失败 · 原文件与现场保留 · 请显式重新读取显示设置").into()); true
     }
 }
 /// Outer host captures its own manual UI generation at Requested, independently of child selection.

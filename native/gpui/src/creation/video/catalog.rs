@@ -1,5 +1,5 @@
 //! Shared video and node canvas browser. Only visible video cards request timeline posters.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::controls::{RowBand, StatusHint, primary_activation};
 use gpui::{AnyElement, EntityId, FocusHandle, Focusable, FontWeight, KeyDownEvent, point};
@@ -39,15 +39,15 @@ impl VideoState {
 fn poster_source(seq: &Value) -> Result<Option<&str>, &'static str> {
     if let Some(cover) = seq["coverId"].as_str().filter(|s| !s.is_empty()) { return Ok(Some(cover)); }
     if !rows(&seq["compositions"]).is_empty() { return Ok(None); }
-    let mut empty = "空时间线";
+    let mut empty = crate::i18n::tr("空时间线");
     let mut first = None;
     for lane in rows(&seq["tracks"]) {
         if audio(lane) {
-            if empty == "空时间线" && blocks(lane).next().is_some() { empty = "仅音频"; }
+            if empty == crate::i18n::tr("空时间线") && blocks(lane).next().is_some() { empty = crate::i18n::tr("仅音频"); }
             continue;
         }
         for block in blocks(lane) {
-            empty = "暂无画面";
+            empty = crate::i18n::tr("暂无画面");
             if lane["hidden"] == true || block["hidden"] == true { continue; }
             let source = if !ai(block) { block["assetId"].as_str() }
                 else if block["preview"] != true && block["selectedId"].is_string() { block["selectedId"].as_str() }
@@ -109,8 +109,8 @@ impl CreationPanel {
         self.fields.remove(SEARCH);
         let hint = if self.page == CreationPage::Nodes {
             self.board.cancel();
-            "搜索画布名称或 ID"
-        } else { "搜索视频名称或 ID" };
+            crate::i18n::tr("搜索画布名称或 ID")
+        } else { crate::i18n::tr("搜索视频名称或 ID") };
         let search = self.search_input(SEARCH, hint, window, cx);
         self.video.catalog = Some(Catalog { trigger, editor: search.entity_id(), query: String::new(), edit: None,
             matches: Rc::default(), active: 0, columns: 0, row_height: 0., scroll: ScrollHandle::new(), posters: BTreeMap::new() });
@@ -174,12 +174,12 @@ impl CreationPanel {
 
     pub(in crate::creation) fn catalog_selector(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let canvas = self.page == CreationPage::Nodes;
-        let (kind, key) = if canvas { ("画布", "node-canvases") } else { ("视频", "video-sequences") };
+        let (kind, key) = if canvas { (crate::i18n::tr("画布"), "node-canvases") } else { (crate::i18n::tr("视频"), "video-sequences") };
         let focus = window.use_keyed_state((ElementId::from(key), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let trigger = focus.clone();
         let button = style::action_on(None, key, format!("{name}  ▾"), self.ready(), self.wire.scope().epoch,
             self.palette, window, cx).0.track_focus(&focus).h(px(34.)).px(px(12.)).min_w_0().max_w_full().truncate()
-            .text_size(type_px(17.)).font_weight(FontWeight::SEMIBOLD).accessibility_label(format!("选择{kind}，当前为{name}"))
+            .text_size(type_px(17.)).font_weight(FontWeight::SEMIBOLD).accessibility_label(crate::tr_format!("选择{kind}，当前为{name}", "Choose {kind}, current: {name}"))
             .selected(self.video.catalog.is_some()).on_click(cx.listener(move |this, event, window, cx| {
                 if this.ready() && primary_activation(event) && !this.settings_composing(window, cx) {
                     this.open_catalog(trigger.clone(), window, cx);
@@ -189,8 +189,8 @@ impl CreationPanel {
         let selector = div().min_w_0().max_w_full().max_w(px(220.)).child(style::Projected(button))
             .children(self.catalog_panel(window, cx));
         if !canvas { return selector; }
-        let new = style::action_on(None, "new-canvas", "＋ 画布", self.ready(), self.wire.scope().epoch, self.palette, window, cx)
-            .h(px(34.)).px_2().text_size(type_px(16.)).accessibility_label("新建画布")
+        let new = style::action_on(None, "new-canvas", crate::i18n::tr("＋ 画布"), self.ready(), self.wire.scope().epoch, self.palette, window, cx)
+            .h(px(34.)).px_2().text_size(type_px(16.)).accessibility_label(crate::i18n::tr("新建画布"))
             .on_click(cx.listener(move |this, event, window, cx| {
                 if this.ready() && primary_activation(event) && !this.settings_composing(window, cx) {
                     this.open_catalog(focus.clone(), window, cx);
@@ -208,8 +208,8 @@ impl CreationPanel {
         }
         let canvas = self.page == CreationPage::Nodes;
         let (kind, entries, current) = if canvas {
-            ("画布", rows(&self.data["project"]["nodeCanvases"]), &self.board.canvas)
-        } else { ("视频", rows(&self.data["project"]["sequences"]), &self.video.sequence) };
+            (crate::i18n::tr("画布"), rows(&self.data["project"]["nodeCanvases"]), &self.board.canvas)
+        } else { (crate::i18n::tr("视频"), rows(&self.data["project"]["sequences"]), &self.video.sequence) };
         let catalog = self.video.catalog.as_mut()?;
         let search = &self.fields[SEARCH];
         let viewport = window.viewport_size();
@@ -220,19 +220,19 @@ impl CreationPanel {
         let matches = catalog.matches.clone();
         let count = matches.len();
         let total = entries.len();
-        let title = if catalog.query.is_empty() { format!("选择{kind}  ·  {total}") } else { format!("选择{kind}  ·  {count} / {total}") };
+        let title = if catalog.query.is_empty() { crate::tr_format!("选择{kind}  ·  {total}", "Choose {kind} · {total}") } else { crate::tr_format!("选择{kind}  ·  {count} / {total}", "Choose {kind} · {count} / {total}") };
         let active = catalog.active;
         let scroll = catalog.scroll.clone();
         let p = self.palette;
         let (panel, option) = studio::floating("video-catalog", p, window, cx);
         let key = ElementId::from("video-catalog-close");
         let close = Button::new(key.clone()).w(px(32.)).h(px(32.)).flex().items_center().justify_center().rounded_full()
-            .cursor_pointer().accessibility_label(format!("关闭{kind}选择")).focus_visible(|s| s.underline());
+            .cursor_pointer().accessibility_label(crate::tr_format!("关闭{kind}选择", "Close {kind} picker")).focus_visible(|s| s.underline());
         let (close, lift) = style::feedback(close, key, self.wire.scope().epoch, true, p, window, cx);
         let close = style::Projected(close.relative().children(option.as_ref().map(|layer| layer(16., lift))))
             .text_color(style::hover_ink(p, p.colors().text, lift)).text_size(px(22.)).child("×").on_click(cx.listener(move |this, _, window, cx| this.close_catalog(editor, true, window, cx)));
         let toolbar = div().w_full().flex().gap_2().items_center().child(studio::heading(&title).flex_1().truncate())
-            .when(canvas, |d| d.child(self.project_button("catalog-new-canvas", "新建画布", &option, window, cx,
+            .when(canvas, |d| d.child(self.project_button("catalog-new-canvas", crate::i18n::tr("新建画布"), &option, window, cx,
                 |this, window, cx| this.edit_canvas(Some(CanvasEdit::New), window, cx)).h(px(32.)).px_2().text_size(type_px(15.))))
             .child(close);
         let mut body = panel.w(px(width)).child(toolbar)
@@ -245,7 +245,7 @@ impl CreationPanel {
             .capture_key_down(cx.listener(Self::catalog_key));
         let grid = div().id("video-catalog-list").w_full().h(px(height)).flex().flex_col().smooth_y(window, cx, Some(&scroll));
         if count == 0 {
-            body = body.child(grid.items_center().justify_center().child(studio::caption(&format!("没有匹配的{kind}"), p)));
+            body = body.child(grid.items_center().justify_center().child(studio::caption(&crate::tr_format!("没有匹配的{kind}", "No matching {kind}"), p)));
         } else {
             let owner = cx.weak_entity();
             let band = RowBand::new(count.div_ceil(columns), row_height, GAP, move |range, grid, window, cx| {
@@ -290,7 +290,7 @@ impl CreationPanel {
         let path = poster.map_or_else(fallback, String::as_str);
         let preview = studio::media_well().flex_1().min_h_0();
         let preview = if path.is_empty() {
-            let hint = source.err().or_else(|| poster.map(|_| "暂无画面"));
+            let hint = source.err().or_else(|| poster.map(|_| crate::i18n::tr("暂无画面")));
             preview.gap_2().child(studio::pixel_mark(true, p, 5)).children(hint.map(|text| studio::caption(text, p)))
         } else {
             use gpui::{ObjectFit, StyledImage, img};
@@ -337,8 +337,8 @@ impl CreationPanel {
                 }
             })).with_images().into_any_element();
         let key = id(item).to_owned();
-        let (action, hint, edit) = if canvas { ("管理", "管理画布", CanvasEdit::Manage(key.clone())) }
-            else { ("删除…", "删除视频项目", CanvasEdit::Remove(key.clone())) };
+        let (action, hint, edit) = if canvas { (crate::i18n::tr("管理"), crate::i18n::tr("管理画布"), CanvasEdit::Manage(key.clone())) }
+            else { (crate::i18n::tr("删除…"), crate::i18n::tr("删除视频项目"), CanvasEdit::Remove(key.clone())) };
         let manage = self.project_button(format!("{prefix}-manage-{key}"), action, option, window, cx,
             move |this, window, cx| this.edit_canvas(Some(edit.clone()), window, cx))
             .px_2().h(px(30.)).text_size(type_px(15.)).accessibility_label(format!("{hint} {name}"));

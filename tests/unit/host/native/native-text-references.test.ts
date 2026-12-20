@@ -8,7 +8,7 @@ import { makeStaticPng } from '../../../fixtures/static-png'
 import { parseNativeTextReferenceParams } from '../../../../src/shared/desktop-protocol/native-text-references'
 import type { ImageInputFileStat, ImageInputFileSystem } from '../../../../src/main/agent/image-inputs'
 
-const cwd = resolve('/pion-text-project')
+const cwd = resolve('/oneiron-text-project')
 const target = { cwd, sessionPath: null, sessionId: null, selectionRevision: 1 }
 const raw = (value: unknown): string => JSON.stringify(value)
 const guard = (): void => undefined

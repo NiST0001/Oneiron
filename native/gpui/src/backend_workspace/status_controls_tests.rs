@@ -7,7 +7,7 @@ use crate::{
     media_dialog::MediaDialog,
 };
 use gpui::{AnyWindowHandle, AppContext, WindowOptions};
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_client::ReadOnlyPaths,
     agent_wire::AgentMethod,
     read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner},
@@ -104,8 +104,8 @@ fn action(workspace: &mut Workspace, view: &Entity<MainView>, action: ModelActio
 fn with_status_peer(peer: &str, exercise: impl FnOnce(&mut Workspace, &Entity<MainView>, &Entity<InteractionPanel>,
     &mut Window, &mut App) + 'static,
 ) {
-    let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
-    let root = std::env::temp_dir().join(format!("pion-status-picker-{}-{}", std::process::id(),
+    let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
+    let root = std::env::temp_dir().join(format!("oneiron-status-picker-{}-{}", std::process::id(),
         SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&root).unwrap();
     let entry = root.join("peer.cjs");
@@ -145,7 +145,7 @@ fn with_status_peer(peer: &str, exercise: impl FnOnce(&mut Workspace, &Entity<Ma
 }
 
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
 fn sidebar_close_drains_folder_reversals_against_the_latest_receipt() {
     use crate::sidebar::organizer::SidebarPatch;
     let (framing, rest) = STATUS_PEER.split_once("const models =").unwrap();
@@ -182,7 +182,7 @@ for (;;) {"#, pump].concat();
 }
 
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
 fn sidebar_archive_keeps_the_active_draft_and_skips_organizer_navigation() {
     use crate::sidebar::organizer::{SessionMenuIntent, SessionMenuOperation};
     let (setup, rest) = STATUS_PEER.split_once("    case 'business.request':").unwrap();
@@ -566,7 +566,7 @@ for (;;) {"#, shutdown].concat();
 #[ignore = "isolated Node stdio peer; no real SDK"]
 fn cross_project_draft_start_upgrades_an_open_picker_before_the_first_send() {
     use crate::sidebar::CreateKind;
-    use pion_native_dev::conversation_state::ConversationTarget;
+    use oneiron_native_dev::conversation_state::ConversationTarget;
     let peer = STATUS_PEER.replace("['snapshot', 'setModel', 'snapshot', 'snapshot']", "['snapshot', 'setModel']")
         .replace("assert.equal(envelope.domain, 'models');", r#"
           assert.equal(envelope.domain, 'models');
@@ -674,7 +674,7 @@ fn home_prepares_empty_project_once_and_adopts_start_controls() {
 }
 
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
 fn workspace_status_pages_share_pending_reads_and_keep_writes_single() {
     with_status_peer(STATUS_PEER, |workspace, view, panel, window, cx| {
         workspace.chat.select_draft(A).unwrap();
@@ -919,9 +919,9 @@ function request(frame) {
       if (operation === 'setThinking') {
         assert.deepEqual(args, { backendId, level: 'high' });
         thinking = 'high';
-        write({ kind: 'event', sequence: 1, channel: 'pion:agent-event', value: {
+        write({ kind: 'event', sequence: 1, channel: 'oneiron:agent-event', value: {
           type: 'entry_appended', entry: { type: 'thinking_level_change' },
-          _pionLive: { ...info(true).liveState, revision: states + 1 }
+          _oneironLive: { ...info(true).liveState, revision: states + 1 }
         } });
       } else if (operation === 'setModel') {
         assert.deepEqual(args, { backendId, provider: 'p', id: recovered ? 'three' : 'one', transport: 'api' });
@@ -975,7 +975,7 @@ for (;;) {
 "#;
 
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
 fn workspace_model_picker_is_passive_and_setters_ignore_unrelated_work() {
     use super::super::CommandView;
     use crate::backend_commands::CommandSubmission;

@@ -260,7 +260,7 @@ pub(super) fn interactions(
     cx.subscribe_in(content, window, move |this: &mut RootView, owner, event: &crate::composer_view::BackendComposerEvent, window, cx| {
         if owner != &this.content || !this.backend_input_allowed(window, cx) { return; }
         if let crate::composer_view::BackendComposerEvent::Command { route, draft } = event
-            && pion_native_dev::conversation_state::desktop_command_name(&draft.text) == Some("clone")
+            && oneiron_native_dev::conversation_state::desktop_command_name(&draft.text) == Some("clone")
         {
             if this.clone_drawer_allowed(window, cx)
                 && !this.sidebar.update(cx, |view, cx| view.project_composing(window, cx, true))
@@ -283,10 +283,10 @@ pub(super) fn interactions(
             return;
         }
         if let crate::composer_view::BackendComposerEvent::Command { draft, .. } = event
-            && pion_native_dev::conversation_state::desktop_command_name(&draft.text) == Some("resume")
+            && oneiron_native_dev::conversation_state::desktop_command_name(&draft.text) == Some("resume")
             && !this.resume_drawer_allowed(window, cx) { return; }
         if matches!(event, crate::composer_view::BackendComposerEvent::Command { draft, .. }
-            if matches!(pion_native_dev::conversation_state::desktop_command_name(&draft.text), Some("plan" | "yolo")))
+            if matches!(oneiron_native_dev::conversation_state::desktop_command_name(&draft.text), Some("plan" | "yolo")))
             && !this.inline_references_allowed(window, cx) { return; }
         let Some(backend) = &mut this.backend else { return; };
         let close = backend.composer(event, &this.content, &this.sidebar, window, cx);

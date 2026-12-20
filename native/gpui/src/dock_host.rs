@@ -1,7 +1,7 @@
 //! Window-local admission and displayed pose for tab docking. All coordinates are logical.
 use std::{cell::RefCell, rc::Rc};
 use gpui::{Bounds, Pixels, Point};
-use pion_native_dev::{p7_dock::Dock, p7_display::Metadata};
+use oneiron_native_dev::{p7_dock::Dock, p7_display::Metadata};
 use serde_json::{Value, json};
 use crate::{topbar::TabId, workspace_dock::{Axis, CLOSE_ALONG, CLOSE_CROSS, Divider, DockLayout, Edge, Rect}};
 
@@ -382,7 +382,7 @@ pub(crate) struct LayoutPort {
     refresh: bool,
     flight: Option<(u64, Method, Option<Value>)>,
 }
-use pion_native_dev::{agent_wire::{AgentMethod as Method, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
+use oneiron_native_dev::{agent_wire::{AgentMethod as Method, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 impl LayoutPort {
     pub fn bind(&mut self, dock: DockHandle) { self.dock = Some(dock); }
     pub fn pump(&mut self, owner: &mut ReadOnlyOwner, tickets: &std::cell::Cell<u64>) {

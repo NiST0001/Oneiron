@@ -3,8 +3,6 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentHostServices, AgentHostWindow } from '../../../host/agent-host'
 import type { AgentRuntimeFactory } from '../../../host/agent-runtime'
-import { GeneratedImageHandoff } from './generated-image-handoff'
-import type { GeneratedImageScope } from '../generated-image-bridge-receipt'
 import type { NativeConversationTarget, NativeExistingConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
 import type { NativeRuntimeDiagnostics } from '../../../shared/desktop-protocol/native-command-diagnostics'
 import { attachPolicyOwnerPipe } from '../../../host/policy-pipe'
@@ -148,10 +146,6 @@ export class BridgeRuntime {
   providerMutationInFlight = false
   providerAuthOperation: ProviderAuthOperation | null = null
   nativeAuthObserver?: () => void
-  generatedImageRuntimeGenerations?: WeakMap<BackendRecord, object>
-  readonly generatedImageBranchReads = new WeakMap<BackendRecord, Set<Promise<unknown>>>()
-  nativeGeneratedImageObserver?: (receipt: object, target: GeneratedImageScope) => Promise<void>
-  readonly generatedImages = new GeneratedImageHandoff()
   nativeProviderCatalogue: ModelProviderInfo[] | null = null
   newSessionInFlight: Promise<void> | null = null
   sessionSelectionGeneration = 0
@@ -294,19 +288,7 @@ export class BridgeRuntime {
     this.questionSettings = store
   }
 
-  /** Private Node composition DI; install before starting any native backend.
-   * Observer must await Store.retain and project metadata only. No renderer port. */
-  configureNativeGeneratedImageObserver(observer: (receipt: object, target: GeneratedImageScope) => Promise<void>): void {
-    if (this.host?.nativeScopedEvents !== true || this.hostServicesClosing || this.nativeGeneratedImageObserver) throw new Error('Native generated image observer unavailable')
-    this.nativeGeneratedImageObserver = observer
-  }
-
-  /** Trusted composition only: authority comes from the captured pipe and owner.
-   * #102 FD3 handoff: the pipe supplies its admitted transfer ID as the byte
-   * consumer's second argument, then dispatches the validated post-append
-   * proof through generatedImageBind on the same connection. */
   attachOwnedPolicyPipe(stream: Duplex, options: Omit<Parameters<typeof attachPolicyOwnerPipe>[1], 'store' | 'questions'>): ReturnType<typeof attachPolicyOwnerPipe> {
-    const imagePorts = { generatedImageConsumer: options.generatedImageConsumer, generatedImageBind: options.generatedImageBind }
     return attachPolicyOwnerPipe(stream, {
       cwd: options.cwd, store: this.toolPermissionStore,
       assertCurrent: () => {
@@ -318,7 +300,6 @@ export class BridgeRuntime {
         return this.questionSettings.get()
       },
       authorize: options.authorize, bot: options.bot, creation: options.creation,
-      ...(this.host?.nativeScopedEvents === true && this.nativeGeneratedImageObserver ? imagePorts : {}),
       onRetire: options.onRetire
     })
   }
@@ -555,8 +536,6 @@ export class BridgeRuntime {
   prepareToolReceipt(backend: BackendRecord, toolCallId: string): boolean { return receipts.prepareToolReceipt(this, backend, toolCallId) }
   retireToolReceiptScope(backend: BackendRecord): void { return receipts.retireToolReceiptScope(this, backend) }
   consumePrivateWidget(backend: BackendRecord, event: unknown): boolean { return receipts.consumePrivateWidget(this, backend, event) }
-  captureGeneratedImageBranch(...args: BridgeArgs<typeof receipts.captureGeneratedImageBranch>) { return receipts.captureGeneratedImageBranch(this, ...args) }
-  captureNativeGeneratedImageClaim(...args: BridgeArgs<typeof receipts.captureNativeGeneratedImageClaim>) { return receipts.captureNativeGeneratedImageClaim(this, ...args) }
 
   // dispatch
   dispatchLifecycle(backend: BackendRecord): { generation: number; token?: symbol } { return dispatch.dispatchLifecycle(this, backend) }
@@ -584,7 +563,7 @@ export class BridgeRuntime {
 
   // capabilities
   configureCapabilitySettings(store: CapabilitySettingsStore): void { return capabilities.configureCapabilitySettings(this, store) }
-  notifyPluginResourcesChanged(_source?: 'creation'): void { return capabilities.notifyPluginResourcesChanged(this, _source) }
+  notifyPluginResourcesChanged(source?: 'creation' | { sessionPath: string }): void { return capabilities.notifyPluginResourcesChanged(this, source) }
   readCapabilityCommands(...args: BridgeArgs<typeof capabilities.readCapabilityCommands>): ReturnType<typeof capabilities.readCapabilityCommands> { return capabilities.readCapabilityCommands(this, ...args) }
   getCapabilitySettings(...args: BridgeArgs<typeof capabilities.getCapabilitySettings>) { return capabilities.getCapabilitySettings(this, ...args) }
   updateCapabilitySettings(...args: BridgeArgs<typeof capabilities.updateCapabilitySettings>) { return capabilities.updateCapabilitySettings(this, ...args) }

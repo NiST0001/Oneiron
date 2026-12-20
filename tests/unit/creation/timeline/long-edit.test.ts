@@ -96,10 +96,10 @@ async function bytes(dir: string) {
   return total
 }
 
-it.runIf(process.env.PION_CREATION_LONG_EDIT === '1')('三分钟四轨：原件与离线代理定位、剪点和同步，移源重连后导出', { timeout: 120_000 }, async () => {
+it.runIf(process.env.ONEIRON_CREATION_LONG_EDIT === '1')('三分钟四轨：原件与离线代理定位、剪点和同步，移源重连后导出', { timeout: 120_000 }, async () => {
   const root = await mediaRoot('oneiron-long-edit-')
   const rssStart = process.memoryUsage.rss()
-  const workspace = new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+  const workspace = new CreationWorkspace(join(root, 'profile'))
   const sequenceId = 'long'
   let target: { projectId: string; revision: number } | undefined
   const run = (op: string, args: Record<string, unknown> = {}) => workspace.run({ op, args: { ...target, ...args } }, () => {})

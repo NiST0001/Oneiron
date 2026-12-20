@@ -7,7 +7,7 @@ import { LIVE_MAX_BYTES, LiveSessionProjection } from '../../../../src/main/agen
 const assistant = (total: unknown) => ({ role: 'assistant', content: [], usage: { cost: { total, input: 'private' }, private: 'secret' } })
 const scope = { backendId: 'backend', revision: 1, cwd: '/work', sessionPath: '/sdk/session.jsonl' }
 const frame = (message: unknown, type = 'message_end', parentToolCallId?: string) => ({ kind: 'event', sequence: 1,
-  channel: IPC_EVENTS.AgentEvent, value: { type, message, _pionLive: scope, parentToolCallId } })
+  channel: IPC_EVENTS.AgentEvent, value: { type, message, _oneironLive: scope, parentToolCallId } })
 
 describe('native assistant cost display', () => {
   it('projects only finite nonnegative SDK totals, including actual zero', () => {
@@ -18,12 +18,12 @@ describe('native assistant cost display', () => {
   })
 
   it('keeps only owned root final usage on event and state lanes', () => {
-    const message = { ...assistant(0), _pionLiveMessageId: 'backend:assistant:1' }
+    const message = { ...assistant(0), _oneironLiveMessageId: 'backend:assistant:1' }
     const wire = nativeDisplayPayload(frame(message)) as any
     expect(wire.value.message.usage).toEqual({ cost: { total: 0 } })
     expect(JSON.stringify(wire)).not.toMatch(/secret|private/)
     for (const value of [frame(message, 'message_start'), frame(message, 'message_end', 'child'),
-      frame({ ...message, _pionLiveMessageId: 'foreign:assistant:1' })]) {
+      frame({ ...message, _oneironLiveMessageId: 'foreign:assistant:1' })]) {
       expect((nativeDisplayPayload(value) as any).value.message.usage).toBeUndefined()
     }
     const state = nativeDisplayPayload({ kind: 'response', ok: true, id: 1, value: {

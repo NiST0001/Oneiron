@@ -6,32 +6,30 @@ import { defineTool, SessionManager, type ModelRuntime } from '@earendil-works/p
 import { contentText, getSupportedThinkingLevels, type Usage } from '@earendil-works/pi-ai'
 import { Type } from 'typebox'
 import { SUBAGENT_THINKING_LEVELS } from '../../shared/subagents'
-import type { Bot, BotRun, RoleProfile } from '../../shared/bots'
-import { writeAtomicJson } from '../atomic-json-file'
+import type { Bot, BotChannel, BotRun, WorkerRecord } from '../../shared/bots'
 import { readRuntimeSubagentSettings, type createSubagentRunner, type SubagentResult } from '../agent/subagents'
-import { readJson } from './repository'
 import { registerLocalModels } from './local-models'
 import { botThinkingLevel } from '../../shared/bots'
 import type { BotPaths } from './storage-layout'
 
-interface Worker extends RoleProfile { path?: string; ended?: boolean; runId?: string }
 interface Run { controller: AbortController; work: Promise<SubagentResult> }
 
-export function managedSessions(paths: BotPaths, profile: () => Bot, models: () => ModelRuntime,
+export function managedSessions(paths: BotPaths, call: BotChannel, profile: () => Bot, models: () => ModelRuntime,
   run: ReturnType<typeof createSubagentRunner>, preparePlugins: () => Promise<string>,
   start: (details: Omit<BotRun, 'started' | 'status'>) => ReturnType<typeof import('./runtime').trackRun>) {
-  const file = join(paths.runtime, 'work-sessions.json')
   const active = new Map<string, Run>()
   const results: { session: string; status: string; text: string }[] = []
   const latest = new Map<string, SubagentResult>()
-  let saved: Record<string, Worker>
+  let saved: Record<string, WorkerRecord>
   let onUsage: (usage: { provider: string; model: string; usage: Usage }) => void
   let writing = Promise.resolve()
-  const save = () => writing = writing.catch(() => {}).then(() => writeAtomicJson(file, saved))
+  const save = (session: string) => writing = writing.catch(() => {}).then(async () => {
+    await call({ action: 'worker.save', session, worker: saved[session]! })
+  })
   const result = (value: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], details: {} })
   async function beginTurn() {
     results.length = 0
-    saved ??= await readJson(file, {})
+    saved ??= await call({ action: 'workers' }) as Record<string, WorkerRecord>
   }
   const tool = defineTool({
     name: ONEIRON_TOOLS.sessions, label: '工作代理',
@@ -55,7 +53,7 @@ export function managedSessions(paths: BotPaths, profile: () => Bot, models: () 
       if (action === 'create') {
         saved[id] = { model: (config.mode === 'auto' ? input.model : config.model) ?? bot.model,
           thinkingLevel: config.mode === 'auto' ? input.thinkingLevel ?? null : botThinkingLevel(bot.settings, 'worker') }
-        await save()
+        await save(id)
         if (!message) return result({ session: id, status: 'idle' })
       }
       const worker = saved[id]
@@ -64,7 +62,7 @@ export function managedSessions(paths: BotPaths, profile: () => Bot, models: () 
       if (action === 'stop' || action === 'end') {
         pending?.controller.abort()
         await pending?.work
-        if (action === 'end') { worker.ended = true; await save() }
+        if (action === 'end') { worker.ended = true; await save(id) }
         return result({ session: id, status: action === 'end' ? 'closed' : 'idle' })
       }
       if (action === 'result') {
@@ -99,7 +97,7 @@ export function managedSessions(paths: BotPaths, profile: () => Bot, models: () 
           progress, { ...settings, defaultThinkingLevel: worker.thinkingLevel })
         if (reply.usage && worker.model) onUsage({ provider: worker.model.provider, model: worker.model.id, usage: reply.usage })
         if (manager.getBranch().some(entry => entry.type === 'message')) worker.path = manager.getSessionFile()
-        await save()
+        await save(id)
         return reply
       })().catch((error): SubagentResult => ({ name: id, status: 'failed', text: String(error) }))
       active.set(id, { controller, work })

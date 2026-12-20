@@ -70,7 +70,7 @@ export function stageDesktopRuntime({ runtime, postgres, hindsight }) {
   let overlay
   if (hindsight) {
     binary(join(hindsight, relative(dev4, staged(python))), node)
-    for (const file of ['service/pion_rpc.py', 'service/pion_runtime.py', 'service/pion_migrations.py',
+    for (const file of ['service/oneiron_rpc.py', 'service/oneiron_runtime.py', 'service/oneiron_migrations.py',
       'python-packages/hindsight_api/__init__.py', 'python-packages/hindsight_api/alembic/env.py']) {
       if (!statSync(join(hindsight, file)).isFile()) throw new Error(`缺少 ${file}`)
     }

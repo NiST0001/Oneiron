@@ -859,9 +859,9 @@ fn screen_actual_l4_corner_roll_receives_rough_light_beyond_the_mirror_horizon()
 }
 
 fn optional_ppm(f: &Frame) {
-    let Some(path) = std::env::var_os("PION_TEST_GLASS_PPM_DIR") else { return; };
+    let Some(path) = std::env::var_os("ONEIRON_TEST_GLASS_PPM_DIR") else { return; };
     let path = std::path::PathBuf::from(path);
-    assert!(path.is_absolute(), "PION_TEST_GLASS_PPM_DIR must be an explicit absolute NEW directory");
+    assert!(path.is_absolute(), "ONEIRON_TEST_GLASS_PPM_DIR must be an explicit absolute NEW directory");
     // create_dir and write_ppm(create_new) deliberately refuse existing targets.
     let mut directory = std::fs::DirBuilder::new();
     #[cfg(unix)] {
@@ -871,7 +871,7 @@ fn optional_ppm(f: &Frame) {
     directory.create(&path).expect("create private new glass capture directory");
     let after: Vec<_> = f.rgba.chunks_exact(4).flat_map(|p| p[..3].iter().copied()).collect();
     let reflection: Vec<_> = f.reflected.iter().flat_map(|p| p[..3].iter().map(|v|
-        (pion_ui::color::linear_to_srgb(v.clamp(0., 1.)) * 255.).round() as u8)).collect();
+        (oneiron_ui::color::linear_to_srgb(v.clamp(0., 1.)) * 255.).round() as u8)).collect();
     crate::capture::write_ppm(&path.join("after.ppm"), WIDTH, HEIGHT, &after, FORMAT, 1).unwrap();
     crate::capture::write_ppm(&path.join("reflection.ppm"), WIDTH, HEIGHT, &reflection, FORMAT, 1).unwrap();
 }

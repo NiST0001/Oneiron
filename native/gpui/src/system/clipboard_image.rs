@@ -14,42 +14,42 @@ impl Snapshot {
 }
 pub(crate) fn pixel_budget(width: u32, height: u32, frames: usize) -> Result<usize, String> {
     if frames != 1 || width == 0 || height == 0 {
-        return Err("仅支持正数尺寸的单帧静态 PNG。".into());
+        return Err(crate::i18n::tr("仅支持正数尺寸的单帧静态 PNG。").into());
     }
     (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4))
-        .filter(|n| *n <= isize::MAX as usize).ok_or_else(|| "RGBA 像素长度超出可分配范围。".into())
+        .filter(|n| *n <= isize::MAX as usize).ok_or_else(|| crate::i18n::tr("RGBA 像素长度超出可分配范围。").into())
 }
 fn png_container(bytes: &[u8]) -> Result<(), String> {
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("PNG 签名校验失败。".into());
+        return Err(crate::i18n::tr("PNG 签名校验失败。").into());
     }
     let mut offset = 8; let mut first = true; let mut data = false;
     while offset < bytes.len() {
-        let header = bytes.get(offset..offset + 8).ok_or("PNG chunk header 不完整。")?;
+        let header = bytes.get(offset..offset + 8).ok_or(crate::i18n::tr("PNG chunk header 不完整。"))?;
         let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
         let end = offset.checked_add(12).and_then(|n| n.checked_add(length)).filter(|n| *n <= bytes.len())
-            .ok_or("PNG chunk 长度无效。")?;
+            .ok_or(crate::i18n::tr("PNG chunk 长度无效。"))?;
         let kind = &header[4..8];
-        if first && (kind != b"IHDR" || length != 13) { return Err("PNG IHDR 无效。".into()); }
-        if !first && kind == b"IHDR" { return Err("PNG IHDR 重复。".into()); }
+        if first && (kind != b"IHDR" || length != 13) { return Err(crate::i18n::tr("PNG IHDR 无效。").into()); }
+        if !first && kind == b"IHDR" { return Err(crate::i18n::tr("PNG IHDR 重复。").into()); }
         first = false;
-        if kind == b"acTL" || kind == b"fcTL" || kind == b"fdAT" { return Err("动画 PNG unsupported。".into()); }
+        if kind == b"acTL" || kind == b"fcTL" || kind == b"fdAT" { return Err(crate::i18n::tr("动画 PNG unsupported。").into()); }
         let mut crc = !0u32;
         for byte in &bytes[offset + 4..end - 4] {
             crc ^= u32::from(*byte);
             for _ in 0..8 { crc = (crc >> 1) ^ (0xedb88320u32 & 0u32.wrapping_sub(crc & 1)); }
         }
-        if !crc != u32::from_be_bytes(bytes[end - 4..end].try_into().unwrap()) { return Err("PNG CRC 校验失败。".into()); }
+        if !crc != u32::from_be_bytes(bytes[end - 4..end].try_into().unwrap()) { return Err(crate::i18n::tr("PNG CRC 校验失败。").into()); }
         if kind == b"IDAT" { data = true; }
         if kind == b"IEND" {
-            return if length == 0 && data && end == bytes.len() { Ok(()) } else { Err("PNG 结束或尾部校验失败。".into()) };
+            return if length == 0 && data && end == bytes.len() { Ok(()) } else { Err(crate::i18n::tr("PNG 结束或尾部校验失败。").into()) };
         }
         offset = end;
     }
-    Err("PNG 缺少完整 IEND。".into())
+    Err(crate::i18n::tr("PNG 缺少完整 IEND。").into())
 }
 pub(crate) fn snapshot_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Arc<Snapshot>, String> {
-    if rgba.len() != pixel_budget(width, height, 1)? { return Err("RGBA 完整像素长度校验失败。".into()); }
+    if rgba.len() != pixel_budget(width, height, 1)? { return Err(crate::i18n::tr("RGBA 完整像素长度校验失败。").into()); }
     Ok(Arc::new(Snapshot { width, height, rgba }))
 }
 pub(crate) fn decode_png(bytes: &[u8]) -> Result<Arc<Snapshot>, String> {
@@ -58,12 +58,12 @@ pub(crate) fn decode_png(bytes: &[u8]) -> Result<Arc<Snapshot>, String> {
     let (width, height) = decoder.dimensions();
     let expected = pixel_budget(width, height, if decoder.is_apng().map_err(|e| e.to_string())? { 2 } else { 1 })?;
     let rgba = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?.into_rgba8().into_raw();
-    if rgba.len() != expected { return Err("PNG 完整像素长度校验失败。".into()); }
+    if rgba.len() != expected { return Err(crate::i18n::tr("PNG 完整像素长度校验失败。").into()); }
     snapshot_rgba(width, height, rgba)
 }
 pub(crate) fn encode_png(snapshot: &Snapshot) -> Result<Vec<u8>, String> {
     let expected = pixel_budget(snapshot.width, snapshot.height, 1)?;
-    if snapshot.rgba.len() != expected { return Err("RGBA 像素长度校验失败。".into()); }
+    if snapshot.rgba.len() != expected { return Err(crate::i18n::tr("RGBA 像素长度校验失败。").into()); }
     let mut output = Vec::new();
     // Fresh encoder writes only pixels: full dimensions, no resize or source metadata.
     PngEncoder::new(&mut output).write_image(&snapshot.rgba, snapshot.width, snapshot.height,
@@ -72,16 +72,16 @@ pub(crate) fn encode_png(snapshot: &Snapshot) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 pub(crate) fn output_path(path: &Path) -> Result<(), String> {
-    let value = path.to_str().ok_or("输出路径须为 UTF-8。")?;
+    let value = path.to_str().ok_or(crate::i18n::tr("输出路径须为 UTF-8。"))?;
     if !path.is_absolute() || value.chars().any(|c| c.is_control()
         || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
         || path.components().any(|c| !matches!(c, Component::Prefix(_) | Component::RootDir | Component::Normal(_)))
         || path.file_name().is_none() || path.extension().and_then(|s| s.to_str())
             .is_none_or(|s| !s.eq_ignore_ascii_case("png")) {
-        return Err("请选择绝对 UTF-8 新 PNG 路径；控制字符与路径跳转拒绝。".into());
+        return Err(crate::i18n::tr("请选择绝对 UTF-8 新 PNG 路径；控制字符与路径跳转拒绝。").into());
     }
     // components() normalizes embedded '.', so explicitly reject those too.
-    if value.split(std::path::is_separator).any(|p| p == "." || p == "..") { return Err("输出路径含跳转。".into()); }
+    if value.split(std::path::is_separator).any(|p| p == "." || p == "..") { return Err(crate::i18n::tr("输出路径含跳转。").into()); }
     Ok(())
 }
 // Compare real FD/path snapshots; a reused pathname never supplies identity.
@@ -103,7 +103,7 @@ pub(crate) enum SaveOutcome { Saved(PathBuf), Failed(String), CloseUnknown }
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn save_new(_image: Arc<Snapshot>, _path: PathBuf) -> SaveOutcome {
-    SaveOutcome::Failed("unsupported：当前平台缺少已确认的 FD close 证明；Linux Wayland 保存端口待实机验收。".into())
+    SaveOutcome::Failed(crate::i18n::tr("unsupported：当前平台缺少已确认的 FD close 证明；Linux Wayland 保存端口待实机验收。").into())
 }
 
 #[cfg(target_os = "linux")]
@@ -128,11 +128,11 @@ pub(crate) fn save_new(image: Arc<Snapshot>, path: PathBuf) -> SaveOutcome {
     let result = (|| -> Result<(), String> {
         output_path(&path)?;
         let png = encode_png(&image)?; // Complete encoding before any file creation.
-        let parent = path.parent().ok_or("输出路径缺少亲代。")?;
+        let parent = path.parent().ok_or(crate::i18n::tr("输出路径缺少亲代。"))?;
         let canonical = parent.canonicalize().map_err(|e| e.to_string())?;
-        if canonical != parent { return Err("输出亲代须为 canonical 路径，符号链接拒绝。".into()); }
+        if canonical != parent { return Err(crate::i18n::tr("输出亲代须为 canonical 路径，符号链接拒绝。").into()); }
         let before = std::fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
-        if !before.is_dir() || before.file_type().is_symlink() { return Err("输出亲代须为真实目录。".into()); }
+        if !before.is_dir() || before.file_type().is_symlink() { return Err(crate::i18n::tr("输出亲代须为真实目录。").into()); }
         directory = Some(OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW
             | libc::O_NONBLOCK | libc::O_CLOEXEC).open(parent).map_err(|e| e.to_string())?);
         let dir = directory.as_ref().unwrap();
@@ -140,7 +140,7 @@ pub(crate) fn save_new(image: Arc<Snapshot>, path: PathBuf) -> SaveOutcome {
         let check_parent = || -> Result<(), String> {
             if parent.canonicalize().map_err(|e| e.to_string())? != canonical
                 || !inode(&before, &dir_meta) || !inode(&dir_meta, &std::fs::symlink_metadata(parent).map_err(|e| e.to_string())?) {
-                return Err("输出目录身份已变化；保留已有文件。".into());
+                return Err(crate::i18n::tr("输出目录身份已变化；保留已有文件。").into());
             }
             Ok(())
         };
@@ -148,26 +148,26 @@ pub(crate) fn save_new(image: Arc<Snapshot>, path: PathBuf) -> SaveOutcome {
         let name = CString::new(path.file_name().unwrap().as_encoded_bytes()).map_err(|e| e.to_string())?;
         let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_RDWR | libc::O_CREAT
             | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC, 0o600) };
-        if fd < 0 { return Err(format!("新文件创建失败（无覆盖）：{}", io::Error::last_os_error())); }
+        if fd < 0 { return Err(crate::tr_format!("新文件创建失败（无覆盖）：{}", "Cannot create new file (no overwrite): {}", io::Error::last_os_error())); }
         output = Some(unsafe { File::from_raw_fd(fd) });
         let file = output.as_mut().unwrap();
         let initial = file.metadata().map_err(|e| e.to_string())?;
         if !initial.is_file() || initial.nlink() != 1 || initial.len() != 0 || initial.mode() & 0o777 != 0o600 {
-            return Err("新文件 inode/权限校验失败；保留原路径。".into());
+            return Err(crate::i18n::tr("新文件 inode/权限校验失败；保留原路径。").into());
         }
         file.write_all(&png).and_then(|_| file.flush()).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
         let committed = file.metadata().map_err(|e| e.to_string())?;
         if !inode(&initial, &committed) || committed.nlink() != 1 || committed.len() != png.len() as u64 {
-            return Err("输出 inode/长度已变化；保留原路径。".into());
+            return Err(crate::i18n::tr("输出 inode/长度已变化；保留原路径。").into());
         }
         file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         let mut verify = vec![0; png.len()]; file.read_exact(&mut verify).map_err(|e| e.to_string())?;
-        if verify != png { return Err("输出完整字节校验失败；保留原路径。".into()); }
+        if verify != png { return Err(crate::i18n::tr("输出完整字节校验失败；保留原路径。").into()); }
         check_parent()?;
         let named = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
         if named.file_type().is_symlink() || !stamp(&committed, &named)
             || !stamp(&committed, &file.metadata().map_err(|e| e.to_string())?) {
-            return Err("输出路径/内容 stamp 已变化；保留已有文件。".into());
+            return Err(crate::i18n::tr("输出路径/内容 stamp 已变化；保留已有文件。").into());
         }
         dir.sync_all().map_err(|e| e.to_string())?;
         Ok(())
@@ -182,6 +182,7 @@ pub(crate) fn save_new(image: Arc<Snapshot>, path: PathBuf) -> SaveOutcome {
         });
         return SaveOutcome::CloseUnknown;
     }
-    match result { Ok(()) => SaveOutcome::Saved(path), Err(error) => SaveOutcome::Failed(format!(
-        "{error}；草稿保留。已创建的半文件如存在将保留，请自行检查；无自动重试、改路径或清理。")) }
+    match result { Ok(()) => SaveOutcome::Saved(path), Err(error) => SaveOutcome::Failed(crate::tr_format!(
+        "{error}；草稿保留。已创建的半文件如存在将保留，请自行检查；无自动重试、改路径或清理。",
+        "{error}; draft retained. Check for partial files. No automatic retry, path change or cleanup.")) }
 }

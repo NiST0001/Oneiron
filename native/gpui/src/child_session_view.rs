@@ -80,15 +80,15 @@ pub(super) fn read_only_body(
         .gap_2();
     // Keep tool text, URLs and image markup inert. No rich content or action ports.
     if p.rows.is_empty() {
-        rows = rows.child("该子任务尚无保留正文");
+        rows = rows.child(crate::i18n::tr("该子任务尚无保留正文"));
     }
     for row in &p.rows {
         let label = match row.kind.as_str() {
-            "thinking" => "思考",
-            "tool" => "工具记录",
-            _ => "回复",
+            "thinking" => crate::i18n::tr("思考"),
+            "tool" => crate::i18n::tr("工具记录"),
+            _ => crate::i18n::tr("回复"),
         };
-        let heading = [Some(label), row.tool_name.as_deref().map(crate::history_projection::display_tool_name), row.state.as_deref()]
+        let heading = [Some(label), row.tool_name.as_deref(), row.state.as_deref()]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
@@ -104,7 +104,7 @@ pub(super) fn read_only_body(
         );
     }
     if p.truncated {
-        rows = rows.child(div().text_color(rgb(colors.warm)).child("保留正文已裁剪"));
+        rows = rows.child(div().text_color(rgb(colors.warm)).child(crate::i18n::tr("保留正文已裁剪")));
     }
     panel_style::raised(div().flex_1().min_h_0().min_w_0().flex().flex_col(), palette, colors.background, 8., cx)
         .text_color(rgb(colors.text))
@@ -115,7 +115,7 @@ pub(super) fn read_only_body(
                 .p_3()
                 .text_size(px(14.))
                 .truncate()
-                .child(format!("{} · 临时只读", p.name)),
+                .child(crate::tr_format!("{} · 临时只读", "{} · Temporary read-only", p.name)),
         )
         .child(rows)
 }

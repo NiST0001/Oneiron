@@ -12,7 +12,7 @@ const MCP = `mcp:${'a'.repeat(64)}`
 const SKILL = `skill:${'b'.repeat(64)}`
 const EXTENSION = `extension:${'c'.repeat(64)}`
 function item(id: string, kind: CapabilityKind): CapabilityItem {
-  return { id, kind, name: id, label: id, description: '', origin: kind === 'tool' ? 'pi' : 'pion', enabled: true, available: true }
+  return { id, kind, name: id, label: id, description: '', origin: kind === 'tool' ? 'pi' : 'oneiron', enabled: true, available: true }
 }
 const ITEMS: readonly CapabilityItem[] = [
   ...PI_CORE_TOOL_NAMES.map((name) => item(`tool:${name}`, 'tool')),
@@ -31,23 +31,23 @@ afterEach(async () => {
 })
 
 async function fixture(): Promise<{ root: string; path: string; store: CapabilitySettingsStore }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-capability-settings-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-capability-settings-'))
   roots.push(root)
-  const path = join(root, 'pion-capabilities.json')
+  const path = join(root, 'oneiron-capabilities.json')
   return { root, path, store: new CapabilitySettingsStore(path) }
 }
 
-it('reads old first-party switches without writing and saves only their current IDs on edit', async () => {
+it('reads first-party switches without writing and updates only the selected ID', async () => {
   const { path, store } = await fixture()
   const saved = JSON.stringify({ ...DEFAULT_CAPABILITY_PREFERENCES, revision: 5, overrides: {
-    'tool:pion_task': false, 'tool:pion_subagents': false, 'tool:pion_generate_image': false,
-    'tool:oneiron_ask_user': false, 'tool:pion_ask_user': true, 'tool:pion_other': true
+    'tool:oneiron_task': false, 'tool:oneiron_subagents': false,
+    'tool:oneiron_ask_user': false, 'tool:oneiron_other': true
   } })
   await writeFile(path, saved)
   const prefs = await store.get()
   expect(prefs.overrides).toEqual({
-    'tool:oneiron_task': false, 'tool:oneiron_subagents': false, 'tool:oneiron_generate_image': false,
-    'tool:oneiron_ask_user': false, 'tool:pion_other': true
+    'tool:oneiron_task': false, 'tool:oneiron_subagents': false,
+    'tool:oneiron_ask_user': false, 'tool:oneiron_other': true
   })
   expect(await readFile(path, 'utf8')).toBe(saved)
   await store.update(5, { type: 'toggle', id: 'tool:oneiron_task', enabled: true }, ITEMS)
@@ -213,7 +213,7 @@ it('never defaults over a corrupt, non-file or unreadable configuration', async 
   await expect(store.update(0, { type: 'preset', preset: 'standard' }, ITEMS)).rejects.toThrow()
   expect(store.getSnapshot()).toBeUndefined()
   expect(await readFile(join(path, 'marker'), 'utf8')).toBe(secret)
-  expect(await readdir(root)).toEqual(['pion-capabilities.json'])
+  expect(await readdir(root)).toEqual(['oneiron-capabilities.json'])
   await rm(path, { recursive: true })
   await writeFile(path, JSON.stringify(DEFAULT_CAPABILITY_PREFERENCES).padEnd(256 * 1024, ' '))
   expect(await readCapabilityPreferences(path)).toEqual(DEFAULT_CAPABILITY_PREFERENCES)
@@ -247,7 +247,7 @@ it('preserves an unreadable configuration when opening it fails with EACCES', as
   expect(store.getSnapshot()).toBeUndefined()
   expect(listener).not.toHaveBeenCalled()
   expect(await readFile(path, 'utf8')).toBe(content)
-  expect(await readdir(root)).toEqual(['pion-capabilities.json'])
+  expect(await readdir(root)).toEqual(['oneiron-capabilities.json'])
 })
 
 it('keeps the committed revision on write failure, cleans its private temp and allows a later retry', async () => {
@@ -263,7 +263,7 @@ it('keeps the committed revision on write failure, cleans its private temp and a
   await expect(store.update(1, { type: 'preset', preset: 'minimal' }, ITEMS)).rejects.toThrow('保存失败')
   expect(store.getSnapshot()).toEqual(before)
   expect(listener).not.toHaveBeenCalled()
-  expect((await readdir(root)).sort()).toEqual(['backup', 'pion-capabilities.json', 'unrelated.tmp'])
+  expect((await readdir(root)).sort()).toEqual(['backup', 'oneiron-capabilities.json', 'unrelated.tmp'])
   expect(await readFile(backup, 'utf8')).toBe(original)
   await rm(path, { recursive: true })
   await rename(backup, path)

@@ -28,7 +28,7 @@ export class ProfileWriter {
     const original = resolve(userData)
     await mkdir(original, { recursive: true, mode: 0o700 })
     const root = await realpath(original)
-    const path = join(root, '.pion-profile-writer.lock')
+    const path = join(root, '.oneiron-profile-writer.lock')
     // Existing/unknown markers, including links, are never read, stolen or removed.
     const handle = await open(path, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
     let stamp: Stamp | undefined

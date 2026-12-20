@@ -19,7 +19,7 @@ afterEach(async () => {
 
 
 it('uses the injected path lazily and propagates path errors without a fallback', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-theme-path-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-theme-path-'))
   roots.push(root)
   const path = join(root, 'nested', 'theme.json')
   const pathError = new Error('path unavailable')
@@ -43,9 +43,9 @@ it('uses the injected path lazily and propagates path errors without a fallback'
 })
 
 it('restores the last theme in a new store and rejects invalid values without overwriting', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-theme-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-theme-'))
   roots.push(root)
-  const path = join(root, 'pion-theme.json')
+  const path = join(root, 'oneiron-theme.json')
   const store = new ThemeSettingsStore(() => path)
   expect(await store.get()).toBeNull()
   await Promise.all([store.set('plain-dark'), store.set('plain-light')])
@@ -63,9 +63,9 @@ it('restores the last theme in a new store and rejects invalid values without ov
 })
 
 it('persists division-dark across store instances without allowing unknown IDs to replace it', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-theme-division-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-theme-division-'))
   roots.push(root)
-  const path = join(root, 'pion-theme.json')
+  const path = join(root, 'oneiron-theme.json')
   const store = new ThemeSettingsStore(() => path)
   await store.set('terracotta-dark')
   await expect(store.set('division-dark')).resolves.toBe('division-dark')
@@ -77,9 +77,9 @@ it('persists division-dark across store instances without allowing unknown IDs t
 })
 
 it('rechecks the owner before publication and drains accepted reads and saves on shutdown', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-theme-owner-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-theme-owner-'))
   roots.push(root)
-  const path = join(root, 'pion-theme.json')
+  const path = join(root, 'oneiron-theme.json')
   const store = new ThemeSettingsStore(() => path)
   await store.set('plain-dark')
   let checks = 0
@@ -117,9 +117,9 @@ it('keeps an actual pending read in the shutdown drain', async () => {
 })
 
 it('permits an explicit save after a settled staging close failure', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-theme-close-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-theme-close-'))
   roots.push(root)
-  const path = join(root, 'pion-theme.json')
+  const path = join(root, 'oneiron-theme.json')
   const store = new ThemeSettingsStore(() => path)
   await store.set('plain-dark')
   const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')

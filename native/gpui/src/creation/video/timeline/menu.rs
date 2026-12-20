@@ -1,5 +1,5 @@
 //! The secondary button picks a lane and a frame without starting the current pointer tool.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::controls::primary_activation;
 use gpui::{AnyElement, FocusHandle};
@@ -76,15 +76,15 @@ impl CreationPanel {
         let body = if let Some(block) = self.picked_block(lane) {
             let body = self.effect_menu(body, block, audio(lane), window, cx);
             if ai(block) {
-                let body = body.when(!audio(block), |d| d.child(self.lane_item("shot".into(), "切镜".into(), window, cx,
+                let body = body.when(!audio(block), |d| d.child(self.lane_item("shot".into(), crate::i18n::tr("切镜").into(), window, cx,
                     |this, cx| this.cut_at_cursor(None, true, cx))));
-                let title = if audio(block) { "转换为音频片段" } else { "转换为视频片段" };
+                let title = if audio(block) { crate::i18n::tr("转换为音频片段") } else { crate::i18n::tr("转换为视频片段") };
                 let convert = self.lane_item("convert".into(), title.into(), window, cx,
                     |this, cx| this.timeline_command("version.convert", json!({}), cx));
                 body.child(if block["selectedId"].is_string() { convert } else {
                     let forced = self.palette == NativePalette::Contrast;
                     style::Projected(convert.0.disabled(true).tooltip(move |_, cx|
-                        cx.new(|_| crate::controls::StatusHint("请先选择生成结果".into(), forced)).into()))
+                        cx.new(|_| crate::controls::StatusHint(crate::i18n::tr("请先选择生成结果").into(), forced)).into()))
                 })
             } else { body }
         } else {
@@ -96,7 +96,7 @@ impl CreationPanel {
     fn effect_menu(&self, mut body: gpui::Stateful<Div>, block: &Value, sound: bool,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         use inspector::EffectAction::*;
-        let title = if sound { "添加效果 · 声音" } else { "添加效果 · 画面" };
+        let title = if sound { crate::i18n::tr("添加效果 · 声音") } else { crate::i18n::tr("添加效果 · 画面") };
         body = body.child(studio::caption(title, self.palette).px_3().py_1());
         let mut item = |name: &str, title: &str, action| self.lane_item(name.to_owned(), title.to_owned(), window, cx,
             move |this, cx| {
@@ -108,22 +108,23 @@ impl CreationPanel {
             let active = if state["source"]["denoise"] == block["denoise"] {
                 state["denoise"].as_bool().unwrap_or_default()
             } else { block["denoise"] == true };
-            body.child(item("denoise", if active { "✓ 降噪" } else { "＋ 降噪" }, Denoise))
-                .child(item("mix", "调整声像与高低音", Edit))
+            body.child(item("denoise", if active { crate::i18n::tr("✓ 降噪") } else { crate::i18n::tr("＋ 降噪") }, Denoise))
+                .child(item("mix", crate::i18n::tr("调整声像与高低音"), Edit))
         } else {
             for &(name, title, value) in inspector::EFFECTS {
                 body = body.child(item(name, &format!("＋ {title}"), Add(name, value)));
             }
-            body.child(item("effects", "编辑效果链", Edit))
+            body.child(item("effects", crate::i18n::tr("编辑效果链"), Edit))
         }
     }
 
     fn insert_menu(&self, mut body: gpui::Stateful<Div>, sound: bool,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let title = format!("添加片段 · 第 {} 帧", self.video.cursor);
+        let title = crate::tr_format!("添加片段 · 第 {} 帧", "Add clip · Frame {}", self.video.cursor);
         body = body.child(studio::caption(&title, self.palette).px_3().py_1());
-        let modes = if sound { inspector::AUDIO_MODES } else { &[("aiVideo", "视频分镜")][..] };
+        let modes = if sound { inspector::AUDIO_MODES } else { &[("aiVideo", crate::i18n::tr("视频分镜"))][..] };
         for &(mode, title) in modes {
+            let title = crate::i18n::tr(title);
             body = body.child(self.lane_item(mode.into(), format!("＋ {title}"), window, cx,
                 move |this, cx| this.add_generation(mode, cx)));
         }
@@ -147,7 +148,7 @@ impl CreationPanel {
                     }).collect()
                 }).unwrap_or_default()
             });
-            body = body.child(studio::caption("从本视频素材添加", self.palette).px_3().py_1())
+            body = body.child(studio::caption(crate::i18n::tr("从本视频素材添加"), self.palette).px_3().py_1())
                 .child(div().id("video-menu-assets").w_full().h(height).flex().flex_col().smooth_y(window, cx, None).child(entries));
         }
         body

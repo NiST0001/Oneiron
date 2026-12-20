@@ -24,7 +24,7 @@ fn history_wake_keeps_timer_priority_and_falls_back_on_disconnect() {
         let wait = wait_for_owner_pump(timer, wake);
         pin!(wait).poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
     }
-    let mut owner = pion_native_dev::read_only_owner::ReadOnlyOwner::new_interactive(1);
+    let mut owner = oneiron_native_dev::read_only_owner::ReadOnlyOwner::new_interactive(1);
     let mut wake = Some(owner.attach_history_wake().unwrap());
     let worker = owner.history_wake_notifier().unwrap();
     for _ in 0..1000 {
@@ -109,7 +109,7 @@ fn chat_binding_keeps_the_source_draft_until_the_backend_adopts_a_route() {
 #[test]
 fn bot_directory_and_profile_retire_the_chat_frame_before_another_prepaint() {
     use crate::{agent_wire::{AgentMethod, Response}, bots::BotPanel, chat_view::{BackendHistory, BackendRow, history_rail}};
-    use pion_native_dev::history_index::{HistoryIndex, Landmark};
+    use oneiron_native_dev::history_index::{HistoryIndex, Landmark};
     use serde_json::{Value, json};
 
     gpui_platform::headless().run(|cx| {
@@ -230,7 +230,7 @@ fn workspace_tab_keys_outrank_root_and_preserve_textarea_in_the_real_keymap() {
             assert!(!pending);
             bindings.into_iter().map(|binding| binding.action().name()).collect::<Vec<_>>()
         };
-        let textarea = ["Root", "PionGlassWorkspace PionGlassTabKeys", "Input"];
+        let textarea = ["Root", "OneironGlassWorkspace OneironGlassTabKeys", "Input"];
         let baseline = resolve("tab", &textarea);
         assert!(baseline[0].ends_with("IndentInline"));
         let foreign_input = ["Root", WORKSPACE_KEYS, "Input"];
@@ -249,16 +249,16 @@ fn workspace_tab_keys_outrank_root_and_preserve_textarea_in_the_real_keymap() {
         ]);
         init_workspace_keys(cx);
         assert!(resolve("ctrl-tab", &textarea).is_empty());
-        let project_search = ["Root", WORKSPACE_KEYS, "PionProjectSearch", "Input"];
+        let project_search = ["Root", WORKSPACE_KEYS, "OneironProjectSearch", "Input"];
         assert!(resolve("ctrl-tab", &project_search).is_empty());
         assert_eq!(resolve("tab", &project_search), resolve("tab", &foreign_input));
         assert!(!resolve("ctrl-tab", &foreign_input).is_empty());
         assert!(!resolve("ctrl-tab", &outer_input).is_empty());
         assert!(resolve("ctrl-tab", &[]).is_empty());
         assert_eq!(other_ctrl_keys.map(|key| resolve(key, &textarea)), other_baseline);
-        let scene = ["Root", "PionGlassWorkspace PionGlassTabKeys"];
-        let terminal = ["Root", "PionGlassWorkspace PionGlassTabKeys", "PionTerminal"];
-        let terminal_without_shell_focus = ["Root", WORKSPACE_KEYS, "PionTerminal"];
+        let scene = ["Root", "OneironGlassWorkspace OneironGlassTabKeys"];
+        let terminal = ["Root", "OneironGlassWorkspace OneironGlassTabKeys", "OneironTerminal"];
+        let terminal_without_shell_focus = ["Root", WORKSPACE_KEYS, "OneironTerminal"];
         assert!(resolve("ctrl-c", &terminal_without_shell_focus).is_empty());
         assert!(!resolve("ctrl-c", &textarea).is_empty());
         assert_eq!(resolve("tab", &textarea)[0], baseline[0]);
@@ -276,7 +276,7 @@ fn workspace_tab_keys_outrank_root_and_preserve_textarea_in_the_real_keymap() {
         }
         assert_eq!(resolve("tab", &["Root", "Input"])[0], baseline[0]);
         assert!(!resolve("shift-enter", &textarea).is_empty());
-        let slash = ["Root", "PionGlassWorkspace PionGlassTabKeys", "PionSlashActive", "Input"];
+        let slash = ["Root", "OneironGlassWorkspace OneironGlassTabKeys", "OneironSlashActive", "Input"];
         assert!(resolve("tab", &slash).is_empty(), "completion gets raw Tab before navigation");
         for key in ["up", "down", "enter", "escape"] {
             assert!(!resolve(key, &textarea).is_empty());

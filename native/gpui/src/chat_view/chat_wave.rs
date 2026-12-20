@@ -7,8 +7,8 @@ use gpui::{
     BorderStyle, Bounds, ContentMask, IntoElement, PathBuilder, Pixels, Rgba, Window, canvas,
     fill, point, prelude::*, px, quad, rgb, rgba, size,
 };
-use pion_raytrace_lab::ui_material::{UI_BLUE, UI_BLUE_SRGB, UI_GOLD, UI_GOLD_SRGB, UiLight};
-use pion_ui::color::linear_to_srgb;
+use oneiron_raytrace_lab::ui_material::{UI_BLUE, UI_BLUE_SRGB, UI_GOLD, UI_GOLD_SRGB, UiLight};
+use oneiron_ui::color::linear_to_srgb;
 
 use super::{ChatFrameState, edges};
 

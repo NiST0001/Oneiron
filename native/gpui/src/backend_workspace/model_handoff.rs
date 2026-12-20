@@ -1,6 +1,6 @@
 //! Keep the model picker bound to the same backend across first-send allocation.
 use super::{DraftReceipt, OwnerEvent, Selection, SendAck, SendOutcome, Workspace};
-use pion_native_dev::conversation_state::SendReceipt;
+use oneiron_native_dev::conversation_state::SendReceipt;
 
 pub(super) enum DraftAuthorityRenewal {
     Waiting { bound: Selection, backend: Option<String> },

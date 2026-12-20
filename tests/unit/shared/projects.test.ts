@@ -50,12 +50,12 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  temporary = mkdtempSync(join(tmpdir(), 'pion-projects-'))
+  temporary = mkdtempSync(join(tmpdir(), 'oneiron-projects-'))
   mocks.userData = join(temporary, 'user-data')
   root = join(temporary, 'main-repository')
-  // External worktree, unrelated to Pion's directory naming convention.
+  // External worktree, unrelated to Oneiron's directory naming convention.
   branch = join(temporary, 'elsewhere', 'feature')
-  ordinary = join(temporary, '.pion-worktrees', 'ordinary')
+  ordinary = join(temporary, '.oneiron-worktrees', 'ordinary')
   for (const path of [mocks.userData, root, branch, ordinary]) mkdirSync(path, { recursive: true })
   registered = new Set([root, branch])
   mocks.publish.mockReset().mockImplementation((file, value) => publishJson(file, value))

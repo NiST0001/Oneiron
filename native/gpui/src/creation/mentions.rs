@@ -3,7 +3,7 @@ use super::*;
 use crate::controls::{RowBand, primary_activation};
 use gpui::{AnyElement, Focusable, Keystroke, point};
 use gpui_base::input::InputEvent;
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use studio::{id, kind};
 
 const HEIGHT: f32 = 196.;
@@ -113,13 +113,13 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
             let key = entity_key(entity, rows(&project["entities"]));
             let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
             if folder.is_some() && !local { continue; }
-            let ty = studio::find(&project["types"], label(&entity["typeId"])).map_or("实体", |t| label(&t["name"]));
+            let ty = studio::find(&project["types"], label(&entity["typeId"])).map_or(crate::i18n::tr("实体"), |t| label(&t["name"]));
             for (index, look) in std::iter::once(entity).chain(rows(&entity["variants"])).enumerate() {
                 let title = if index == 0 { name.to_owned() } else { format!("{name}·{}", label(&look["name"])) };
                 if !matches(&title) { continue; }
                 let cover = entities::featured_image(&project["assets"], entity, look)
                     .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
-                let detail = format!("{}{}{}", if local { "↗ 当前目录 · " } else { "" }, ty, if index > 0 { " · 变体" } else { "" });
+                let detail = format!("{}{}{}", if local { crate::i18n::tr("↗ 当前目录 · ") } else { "" }, ty, if index > 0 { crate::i18n::tr(" · 变体") } else { "" });
                 let list = if local { &mut linked } else { &mut items };
                 let suffix = if index == 0 { String::new() } else { format!("/{}", entity_key(look, rows(&entity["variants"]))) };
                 let caption = title.replace(['〔', '〕', '\n', '\r', '@'], " ");
@@ -284,11 +284,11 @@ impl CreationPanel {
         let p = self.palette;
         let (shell, layer) = studio::floating("creation-mentions", p, window, cx);
         let heading = if m.cast {
-            "引用实体或素材"
-        } else { "引用素材" };
+            crate::i18n::tr("引用实体或素材")
+        } else { crate::i18n::tr("引用素材") };
         let title = format!("{heading}  ·  {count}    @{}", m.query);
         let mut grid = div().id("mention-grid").w_full().h(px(height)).flex().flex_col().smooth_y(window, cx, Some(&m.scroll));
-        if items.is_empty() { grid = grid.child(studio::caption("没有匹配项", p)); }
+        if items.is_empty() { grid = grid.child(studio::caption(crate::i18n::tr("没有匹配项"), p)); }
         else {
             let owner = cx.weak_entity();
             let layer = layer.clone();
@@ -329,12 +329,12 @@ impl CreationPanel {
         }
         let folders: Vec<_> = assets::folder_titles(&self.data).collect();
         let name = folders.iter().find(|(id, _)| Some(*id) == folder.as_deref())
-            .map(|(_, title)| title.replacen('/', " › ", 1)).unwrap_or_else(|| "切换目录".into());
+            .map(|(_, title)| title.replacen('/', " › ", 1)).unwrap_or_else(|| crate::i18n::tr("切换目录").into());
         let path_button = |key: ElementId, title: String, window: &mut Window, cx: &mut App| {
             let button = self.floating_action(key, title, true, &layer, window, cx);
             style::Projected(button.0.focusable(false)).min_w_0().max_w_full().truncate()
         };
-        let root = path_button("mention-root".into(), "全局素材库".into(), window, cx)
+        let root = path_button("mention-root".into(), crate::i18n::tr("全局素材库").into(), window, cx)
             .flex_none().selected(folder.is_none())
             .on_click(cx.listener(|this, _, _, cx| this.visit_mention_folder(None, cx)));
         let current = path_button("mention-folder".into(), format!("{name} {}", if paths_open { "▴" } else { "▾" }),

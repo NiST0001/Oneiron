@@ -4,10 +4,6 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  IMAGE_GENERATION_TOOL_NAME, resolveCodexImageRequestQuality, resolveCodexImageRequestSize,
-  validateImageReferencePaths
-} from '../../../src/shared/image-generation'
 import type { ToolPermissionRules } from '../../../src/shared/types'
 
 vi.mock('node:fs/promises', async (original) => {
@@ -29,11 +25,11 @@ afterEach(async () => {
 })
 
 async function storeWith(rules: Record<string, unknown>): Promise<InstanceType<typeof ToolPermissionStore>> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-perm-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-perm-'))
   roots.push(root)
   testUserData.dir = root
   const store = new ToolPermissionStore(() => testUserData.dir)
-  await writeFile(join(root, 'pion-tool-permissions.json'), JSON.stringify({ version: 1, projects: rules }), 'utf8')
+  await writeFile(join(root, 'oneiron-tool-permissions.json'), JSON.stringify({ version: 1, projects: rules }), 'utf8')
   return store
 }
 
@@ -74,7 +70,7 @@ describe('tool permission policy resolution', () => {
   it('reports the shared worktree owner as inherited even after a shared update', async () => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'app')
-    const worktree = join(project, '.pion-worktrees', 'feature')
+    const worktree = join(project, '.oneiron-worktrees', 'feature')
     await Promise.all([mkdir(join(project, '.git'), { recursive: true }), mkdir(worktree, { recursive: true })])
     const guard = () => {}
     const before = await store.readPolicySource(worktree, guard)
@@ -86,7 +82,7 @@ describe('tool permission policy resolution', () => {
   it('legacy external worktree sessions still inherit the base project policy', async () => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'app')
-    const worktree = join(testUserData.dir, '.pion-worktrees', 'app', 'feature-x')
+    const worktree = join(testUserData.dir, '.oneiron-worktrees', 'app', 'feature-x')
     await Promise.all([join(project, '.git'), worktree].map((path) => mkdir(path, { recursive: true })))
     await store.setPolicy(project, { read: 'allow', write: 'allow', shell: 'allow', network: 'deny', external: 'ask' })
     const policy = await store.getPolicy(worktree)
@@ -96,7 +92,7 @@ describe('tool permission policy resolution', () => {
   it('resolves real legacy flat metadata without splitting hyphenated project/branch names or using a same-stem allow', async () => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'my-project-name')
-    const worktree = join(testUserData.dir, '.pion-worktrees', 'my-project-name-feature-with-many-hyphens')
+    const worktree = join(testUserData.dir, '.oneiron-worktrees', 'my-project-name-feature-with-many-hyphens')
     const collision = join(testUserData.dir, basename(worktree))
     const { entry, files } = legacyWorktreeMetadata(project, worktree)
     await Promise.all([entry, join(worktree, 'src'), collision].map((path) => mkdir(path, { recursive: true })))
@@ -120,12 +116,12 @@ describe('tool permission policy resolution', () => {
   it('keeps an in-project worktree on its base denies despite child and stale branch allows', async () => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'app')
-    const worktree = join(project, '.pion-worktrees', 'feature-x')
+    const worktree = join(project, '.oneiron-worktrees', 'feature-x')
     const collision = join(project, 'feature-x')
     await Promise.all([join(project, '.git'), worktree, collision].map((path) => mkdir(path, { recursive: true })))
     const allowed: ToolPermissionRules = { read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow' }
     const denied: ToolPermissionRules = { ...allowed, read: 'deny', write: 'deny', network: 'deny' }
-    const workflow = join(project, '.pion-workflow-worktrees', 'reviewer')
+    const workflow = join(project, '.oneiron-workflow-worktrees', 'reviewer')
     await writeFile(store.filePath, JSON.stringify({ version: 1, projects: {
       [project]: denied, [collision]: allowed, [worktree]: allowed, [workflow]: allowed
     } }))
@@ -217,8 +213,8 @@ describe('tool permission policy resolution', () => {
   it.each(['nested', 'flat'] as const)('saves/grants/resets the %s worktree policy owner and preserves workflow roles', async (layout) => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'app')
-    const worktree = layout === 'nested' ? join(project, '.pion-worktrees', 'feature') : join(testUserData.dir, '.pion-worktrees', 'app-feature')
-    const workflow = join(project, '.pion-workflow-worktrees', 'run-id', 'reviewer')
+    const worktree = layout === 'nested' ? join(project, '.oneiron-worktrees', 'feature') : join(testUserData.dir, '.oneiron-worktrees', 'app-feature')
+    const workflow = join(project, '.oneiron-workflow-worktrees', 'run-id', 'reviewer')
     const { entry, files } = legacyWorktreeMetadata(project, worktree)
     await Promise.all([entry, worktree, workflow].map((path) => mkdir(path, { recursive: true })))
     await Promise.all(Object.entries(files).map(([path, text]) => writeFile(path, text)))
@@ -251,7 +247,7 @@ describe('tool permission policy resolution', () => {
     await expect(store.setPolicy(PROJECT, null)).rejects.toThrow('工具权限配置')
     await expect(store.allowProjectCategories(PROJECT, ['network'])).rejects.toThrow('工具权限配置')
     expect(await readFile(store.filePath, 'utf8')).toBe(source)
-    expect(await readdir(testUserData.dir)).toEqual(['pion-tool-permissions.json'])
+    expect(await readdir(testUserData.dir)).toEqual(['oneiron-tool-permissions.json'])
   })
 
   it('preserves non-ENOENT read failures and corruption discovered after loading', async () => {
@@ -302,7 +298,7 @@ describe('tool permission policy resolution', () => {
     const store = await storeWith({})
     const project = join(testUserData.dir, 'real-project')
     const alias = join(testUserData.dir, 'project-link')
-    const worktree = join(project, '.pion-worktrees', 'feature')
+    const worktree = join(project, '.oneiron-worktrees', 'feature')
     await Promise.all([join(project, '.git'), worktree].map((path) => mkdir(path, { recursive: true })))
     await symlink(project, alias, 'junction')
     const denied: ToolPermissionRules = { read: 'allow', write: 'deny', shell: 'allow', network: 'ask', external: 'ask' }
@@ -346,8 +342,8 @@ type PermissionMetadata = {
 
 const PROJECT = resolve(sep, 'repo', 'app')
 const SESSION = resolve(sep, 'sessions', 'image.jsonl')
-const CONFIG = resolve(sep, 'pion-user-data', 'pion-tool-permissions.json')
-const SUBAGENT_ABORT = Symbol.for('pion.subagent.abort')
+const CONFIG = resolve(sep, 'oneiron-user-data', 'oneiron-tool-permissions.json')
+const SUBAGENT_ABORT = Symbol.for('oneiron.subagent.abort')
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -370,7 +366,7 @@ function extensionRuntime(
   })
   const realpath = vi.fn((path: string) => canonicalPaths[path] ?? path)
   const accessSync = vi.fn((_path: string, _mode: number) => undefined)
-  const home = platform === 'win32' ? 'C:\\Users\\pion' : resolve(sep, 'home', 'pion')
+  const home = platform === 'win32' ? 'C:\\Users\\oneiron' : resolve(sep, 'home', 'oneiron')
   const stat = (path: string) => {
     const text = metadata[path]
     if (text === undefined && !gitRoots.some((root) => path === root || path === join(root, '.git'))
@@ -402,7 +398,7 @@ function extensionRuntime(
   }
   const api = new Function('require', 'process', `${source}; return {
     install, classify, projectRootOf, readPolicy, DEFAULTS, CHECKPOINT_READ_ONLY, ONEIRON_INTERNAL_TOOLS,
-    validateImageReferencePaths, imageSizeLabel, imageQualityLabel, toolPath
+    toolPath
   };`)(
     (id: string) => {
       if (id === 'node:fs') return {
@@ -417,16 +413,13 @@ function extensionRuntime(
       if (id === 'node:url') return { fileURLToPath }
       throw new Error(`unexpected require: ${id}`)
     },
-    { env: { PION_TOOL_PERMISSION_CONFIG: CONFIG }, platform }
+    { env: { ONEIRON_TOOL_PERMISSION_CONFIG: CONFIG }, platform }
   ) as {
     install(api: typeof pi): void
     classify(event: GateEvent, ctx: GateContext): Omit<PermissionMetadata, 'cwd' | 'sessionPath' | 'subagent' | 'canRemember'>
     projectRootOf(cwd: string): string
     readPolicy(cwd: string): ToolPermissionRules
     toolPath(input: { path: string }, cwd: string, toolName: string): string | undefined
-    validateImageReferencePaths(value: unknown): string[]
-    imageSizeLabel(value: unknown): string
-    imageQualityLabel(value: unknown): string
     DEFAULTS: ToolPermissionRules
     CHECKPOINT_READ_ONLY: Set<string>
     ONEIRON_INTERNAL_TOOLS: Set<string>
@@ -493,18 +486,11 @@ describe('SDK path permission semantics (mock)', () => {
     expect(h.api.toolPath({ path: '@src/a\u00a0b.ts' }, PROJECT, toolName)).toBe(join(PROJECT, 'src', 'a b.ts'))
   })
 
-  it('keeps image destinations literal while ordinary tools use SDK aliases', () => {
-    const { api } = extensionRuntime({})
-    for (const path of ['@image.png', '~/image.png', pathToFileURL(join(sep, 'outside', 'image.png')).href, 'art/a\u00a0b.png']) {
-      expect(api.toolPath({ path }, PROJECT, IMAGE_GENERATION_TOOL_NAME)).toBe(resolve(PROJECT, path))
-    }
-  })
-
-  it.each(['/c/Users/pion/.ssh/id_rsa', '/mnt/c/Users/pion/.ssh/id_rsa', '@/cygdrive/c/Users/pion/.ssh/id_rsa', '~\\.ssh\\id_rsa'])(
+  it.each(['/c/Users/oneiron/.ssh/id_rsa', '/mnt/c/Users/oneiron/.ssh/id_rsa', '@/cygdrive/c/Users/oneiron/.ssh/id_rsa', '~\\.ssh\\id_rsa'])(
     'uses native Windows path semantics for %s', (path) => {
       const h = extensionRuntime({}, {}, [], {}, 'win32')
       h.ctx.cwd = 'C:\\repo\\app'
-      expect(h.api.toolPath({ path }, h.ctx.cwd, 'read')).toBe('C:\\Users\\pion\\.ssh\\id_rsa')
+      expect(h.api.toolPath({ path }, h.ctx.cwd, 'read')).toBe('C:\\Users\\oneiron\\.ssh\\id_rsa')
       expect(h.api.classify({ toolName: 'read', toolCallId: 'windows-path', input: { path } }, h.ctx).risks)
         .toEqual(['outside-workspace', 'sensitive-path'])
     }
@@ -514,7 +500,7 @@ describe('SDK path permission semantics (mock)', () => {
     const supplied = "captures/Café d'écran.png"
     const resolved = resolve(PROJECT, supplied)
     const fallback = resolved.normalize('NFD').replace(/'/g, '\u2019')
-    const target = join(sep, 'home', 'pion', '.ssh', 'key.png')
+    const target = join(sep, 'home', 'oneiron', '.ssh', 'key.png')
     const h = extensionRuntime({}, { [fallback]: target })
     h.accessSync.mockImplementation((path) => {
       if (path !== fallback) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
@@ -540,15 +526,15 @@ describe('external SDK tools retain execution permissions (mock)', () => {
   })
 })
 
-function imageRuntime(updates: Partial<ToolPermissionRules> = {}, canonicalPaths: Record<string, string> = {}) {
+function writeRuntime(updates: Partial<ToolPermissionRules> = {}, canonicalPaths: Record<string, string> = {}) {
   // Denying unrelated categories makes an accidental external classification fail.
   const rules: ToolPermissionRules = {
     read: 'deny', write: 'allow', shell: 'deny', network: 'allow', external: 'deny', ...updates
   }
   const h = extensionRuntime({ [PROJECT]: rules }, canonicalPaths)
   const event: GateEvent = {
-    toolName: IMAGE_GENERATION_TOOL_NAME, toolCallId: 'image-call',
-    input: { prompt: 'A mock landscape', path: 'art/landscape.png' }
+    toolName: 'write', toolCallId: 'write-call',
+    input: { path: 'src/main.ts', content: '// mock write' }
   }
   const execute = vi.fn(async () => undefined)
   const run = async (call = event) => {
@@ -562,8 +548,7 @@ function imageRuntime(updates: Partial<ToolPermissionRules> = {}, canonicalPaths
   return { ...h, rules, event, execute, run, permissions }
 }
 
-function delegate(h: ReturnType<typeof imageRuntime>, signal: AbortSignal) {
-  // Children retain their existing coding-tool subset; do not give them the image tool.
+function delegate(h: ReturnType<typeof writeRuntime>, signal: AbortSignal) {
   h.event.toolName = 'write'
   h.event.toolCallId = 'subagent-write-call'
   h.event.input = { path: 'src/child.ts', content: '// mock child write' }
@@ -576,7 +561,7 @@ describe('extension gate source', () => {
     const h = extensionRuntime({
       [PROJECT]: { read: 'allow', write: 'allow', shell: 'allow', network: 'deny', external: 'ask' }
     }, {}, [PROJECT])
-    const worktree = join(sep, 'repo', '.pion-worktrees', 'app', 'feature-x')
+    const worktree = join(sep, 'repo', '.oneiron-worktrees', 'app', 'feature-x')
     expect(h.api.projectRootOf(worktree)).toBe(PROJECT)
     expect(h.api.readPolicy(worktree)).toMatchObject({ shell: 'allow', network: 'deny' })
     expect(h.api.DEFAULTS.shell).toBe('allow')
@@ -608,9 +593,9 @@ describe('extension gate source', () => {
 
   it('shares verified flat worktree ownership with the store and blocks the main deny before UI (metadata mock)', async () => {
     const project = resolve(sep, 'repo', 'my-project-name')
-    const worktree = resolve(sep, 'repo', '.pion-worktrees', 'my-project-name-feature-with-many-hyphens')
+    const worktree = resolve(sep, 'repo', '.oneiron-worktrees', 'my-project-name-feature-with-many-hyphens')
     const collision = join(dirname(project), basename(worktree))
-    const workflow = join(project, '.pion-workflow-worktrees', 'reviewer')
+    const workflow = join(project, '.oneiron-workflow-worktrees', 'reviewer')
     const allowed: ToolPermissionRules = { read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow' }
     const denied: ToolPermissionRules = { ...allowed, read: 'deny', write: 'deny', network: 'deny' }
     const h = extensionRuntime({ [project]: denied, [collision]: allowed, [worktree]: allowed, [workflow]: allowed }, {}, [project],
@@ -633,7 +618,7 @@ describe('extension gate source', () => {
   it.each(['back-reference', 'missing-back-reference', 'commondir', 'oversized', 'non-directory', 'external-common'] as const)(
     'does not invent a flat worktree owner from unconfirmed %s metadata (mock)', (kind) => {
       const project = resolve(sep, 'repo', 'my-project-name')
-      const worktree = resolve(sep, 'repo', '.pion-worktrees', 'my-project-name-feature-with-many-hyphens')
+      const worktree = resolve(sep, 'repo', '.oneiron-worktrees', 'my-project-name-feature-with-many-hyphens')
       const collision = join(dirname(project), basename(worktree))
       const common = kind === 'external-common' ? resolve(sep, 'repo', 'external-git-data') : join(project, '.git')
       const { entry, files } = legacyWorktreeMetadata(project, worktree, common)
@@ -655,8 +640,8 @@ describe('extension gate source', () => {
   it('uses the repository marker for in-project branches, not a same-named child or stale branch allow', async () => {
     const allowed: ToolPermissionRules = { read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow' }
     const denied: ToolPermissionRules = { ...allowed, read: 'deny' }
-    const worktree = join(PROJECT, '.pion-worktrees', 'feature-x')
-    const workflow = join(PROJECT, '.pion-workflow-worktrees', 'reviewer')
+    const worktree = join(PROJECT, '.oneiron-worktrees', 'feature-x')
+    const workflow = join(PROJECT, '.oneiron-workflow-worktrees', 'reviewer')
     const h = extensionRuntime({
       [PROJECT]: denied, [join(PROJECT, 'feature-x')]: allowed, [worktree]: allowed, [workflow]: allowed
     }, {}, [PROJECT])
@@ -673,7 +658,7 @@ describe('extension gate source', () => {
   it.each(['allow-once', 'allow-session', 'allow-project'])('rechecks an in-project base deny before accepting a stale %s', async (choice) => {
     const allowed: ToolPermissionRules = { read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow' }
     const rules: ToolPermissionRules = { ...allowed, read: 'ask' }
-    const worktree = join(PROJECT, '.pion-worktrees', 'feature-x')
+    const worktree = join(PROJECT, '.oneiron-worktrees', 'feature-x')
     const h = extensionRuntime({ [PROJECT]: rules, [join(PROJECT, 'feature-x')]: allowed, [worktree]: allowed }, {}, [PROJECT])
     h.ctx.cwd = worktree
     expect(h.api.readPolicy(worktree).read).toBe('ask')
@@ -812,376 +797,12 @@ describe('native and legacy orchestration permission boundary', () => {
   })
 })
 
-describe('image generation permission boundary', () => {
-  it('classifies the native image tool as network + write and emits only short side-effect metadata', async () => {
-    const h = imageRuntime({ network: 'ask' })
-    h.event.input = {
-      path: 'art/landscape.png', prompt: 'PRIVATE_PROMPT'.repeat(1000),
-      b64_json: 'PRIVATE_BASE64'.repeat(1000), credentials: { accessToken: 'PRIVATE_TOKEN' }
-    }
-    expect(await h.run()).toBeUndefined()
-    const metadata = h.permissions()[0]
-    expect(metadata).toMatchObject({
-      toolName: IMAGE_GENERATION_TOOL_NAME, category: 'network', policyCategories: ['network', 'write'],
-      cwd: PROJECT, sessionPath: SESSION, risks: [], canRemember: true, subagent: false
-    })
-    expect(metadata.detail).toContain(`目标路径：${resolve(PROJECT, 'art/landscape.png')}`)
-    const serialized = JSON.stringify(metadata)
-    expect(serialized.length).toBeLessThan(1500)
-    for (const secret of ['PRIVATE_PROMPT', 'PRIVATE_BASE64', 'PRIVATE_TOKEN']) {
-      expect(serialized).not.toContain(secret)
-    }
-    expect(metadata).not.toHaveProperty('input')
-    // Even malformed pathless calls must not fall back to serializing raw inputs.
-    expect(JSON.stringify(h.api.classify({ ...h.event, input: { prompt: 'PRIVATE_PROMPT' } }, h.ctx)))
-      .not.toContain('PRIVATE_PROMPT')
-  })
-
-  it.each(['write', 'network'] as const)('blocks when %s is denied, even if the other category is allowed', async (category) => {
-    const h = imageRuntime({ [category]: 'deny' })
-    expect(await h.run()).toMatchObject({ block: true, reason: 'Oneiron 项目权限策略已拒绝此工具调用' })
-    expect(h.execute).not.toHaveBeenCalled()
-    expect(h.permissions()).toEqual([])
-  })
-
-  it('keeps historical tool names out of the live first-party permission exemptions', () => {
-    const { api } = imageRuntime()
-    expect([...api.ONEIRON_INTERNAL_TOOLS].sort()).toEqual(['oneiron_ask_user', 'oneiron_subagents', 'oneiron_task'])
-    for (const name of ['pion_task', 'pion_ask_user', 'pion_subagents', 'pion_generate_image']) {
-      expect(api.CHECKPOINT_READ_ONLY.has(name)).toBe(false)
-      expect(api.ONEIRON_INTERNAL_TOOLS.has(name)).toBe(false)
-    }
-  })
-
-  it('allows only the network + write combination, without external approval or a read-only exemption', async () => {
-    const h = imageRuntime()
-    expect(h.api.CHECKPOINT_READ_ONLY.has(IMAGE_GENERATION_TOOL_NAME)).toBe(false)
-    expect(h.api.ONEIRON_INTERNAL_TOOLS.has(IMAGE_GENERATION_TOOL_NAME)).toBe(false)
-    expect(await h.run()).toBeUndefined()
-    expect(h.execute).toHaveBeenCalledTimes(1)
-    expect(h.select).toHaveBeenCalledExactlyOnceWith(RUN_CHECKPOINT_MARKER, ['ready'], {
-      signal: undefined
-    })
-  })
-
-  it('shows an image destination literally, without removing a leading @ from the filename', async () => {
-    const h = imageRuntime({ network: 'ask' })
-    h.event.input.path = '@.git/image.png'
-    await h.run()
-    expect(h.permissions()[0]).toMatchObject({ risks: [], canRemember: true })
-    expect(h.permissions()[0].detail).toContain(resolve(PROJECT, '@.git/image.png'))
-    // Existing built-in file-tool @ reference handling remains unchanged.
-    expect(h.api.classify({ ...h.event, toolName: 'write' }, h.ctx)).toMatchObject({
-      detail: resolve(PROJECT, '.git/image.png'), risks: ['sensitive-path']
-    })
-  })
-
-  it('matches only the exact native image tool name, not a similarly named external tool', async () => {
-    const h = imageRuntime()
-    const other = { ...h.event, toolName: `${IMAGE_GENERATION_TOOL_NAME}_extra` }
-    expect(h.api.classify(other, h.ctx).policyCategories).toEqual(['external'])
-    expect(await h.run(other)).toMatchObject({ block: true })
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it.each(['write', 'network'] as const)('requires approval when %s is ask', async (category) => {
-    const h = imageRuntime({ [category]: 'ask' })
-    expect(await h.run()).toBeUndefined()
-    expect(h.permissions()).toHaveLength(1)
-    expect(h.permissions()[0].policyCategories).toEqual(['network', 'write'])
-    expect(h.select.mock.calls[1][1]).toEqual(['allow-once', 'allow-session', 'allow-project', 'deny'])
-    expect(h.select.mock.calls[1][2]).toEqual({ signal: undefined })
-    expect(h.execute).toHaveBeenCalledTimes(1)
-  })
-
-  it.each(['write', 'network'] as const)('does not authorize %s ask without UI', async (category) => {
-    const h = imageRuntime({ [category]: 'ask' })
-    h.ctx.hasUI = false
-    expect(await h.run()).toMatchObject({ block: true, reason: '工具调用需要授权，但当前没有可用界面' })
-    expect(h.select).not.toHaveBeenCalled()
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['deny', 'deny'], ['cancel/timeout', undefined], ['unrecognized answer', 'ready']
-  ])('never treats %s as approval', async (_label, choice) => {
-    const h = imageRuntime({ write: 'ask', network: 'ask' })
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : choice)
-    expect(await h.run()).toMatchObject({ block: true, reason: '工具调用未获用户授权' })
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it('fails closed when the permission dialog rejects', async () => {
-    const h = imageRuntime({ network: 'ask' })
-    h.select.mockImplementation(async (title) => {
-      if (title === RUN_CHECKPOINT_MARKER) return 'ready'
-      throw new Error('UI timed out')
-    })
-    expect(await h.run()).toMatchObject({ block: true, reason: '工具调用未获用户授权' })
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it.each(['write', 'network'] as const)('keeps %s deny authoritative after session approval', async (category) => {
-    const h = imageRuntime({ network: 'ask' })
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'allow-session')
-    await h.run()
-    await h.run()
-    expect(h.permissions()).toHaveLength(1)
-    expect(h.execute).toHaveBeenCalledTimes(2)
-    h.rules[category] = 'deny'
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.execute).toHaveBeenCalledTimes(2)
-  })
-
-  it.each(['write', 'network'] as const)('rechecks %s deny after a pending positive dialog and does not remember approval', async (category) => {
-    const h = imageRuntime({ network: 'ask', write: 'ask' })
-    const opened = deferred<void>()
-    const response = deferred<string | undefined>()
-    h.select.mockImplementation((title) => {
-      if (title === RUN_CHECKPOINT_MARKER) return Promise.resolve('ready')
-      opened.resolve()
-      return response.promise
-    })
-    const pending = h.run()
-    await opened.promise
-    h.rules[category] = 'deny'
-    response.resolve('allow-session')
-    expect(await pending).toEqual({ block: true, reason: 'Oneiron 项目权限策略已拒绝此工具调用' })
-    expect(h.execute).not.toHaveBeenCalled()
-    h.rules[category] = 'ask'
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'deny')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.permissions()).toHaveLength(2)
-  })
-
-  it.each([
-    { path: '../outside/image.png', risk: 'outside-workspace' },
-    { path: '.git/image.png', risk: 'sensitive-path' }
-  ])('forces non-rememberable confirmation for $risk, even with both categories allowed', async ({ path, risk }) => {
-    const h = imageRuntime()
-    h.event.input.path = path
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'deny')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.permissions()[0]).toMatchObject({ risks: [risk], canRemember: false })
-    expect(h.select.mock.calls[1][1]).toEqual(['allow-once', 'deny'])
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it('blocks a risky destination without UI even when both categories are allowed', async () => {
-    const h = imageRuntime()
-    h.event.input.path = '../outside/image.png'
-    h.ctx.hasUI = false
-    expect(await h.run()).toMatchObject({ block: true, reason: '工具调用需要授权，但当前没有可用界面' })
-    expect(h.select).not.toHaveBeenCalled()
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it('does not accept an unavailable remember choice for a risky destination', async () => {
-    const h = imageRuntime()
-    h.event.input.path = '.git/image.png'
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'allow-project')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-})
-
-describe('image reference permission boundary', () => {
-  it.each([undefined, []].map((references) => ({ references })))('keeps text-only calls independent of read deny (%j)', async ({ references }) => {
-    const h = imageRuntime({ read: 'deny', network: 'ask' })
-    h.event.input.referenced_image_paths = references
-    expect(await h.run()).toBeUndefined()
-    expect(h.permissions()[0].policyCategories).toEqual(['network', 'write'])
-    expect(h.permissions()[0].detail).toContain('输入：文字（无参考图片）')
-    expect(h.permissions()[0].detail).toContain('请求尺寸：auto；请求质量：auto')
-    expect(h.permissions()[0].summary).toContain('生成图片')
-    expect(h.execute).toHaveBeenCalledTimes(1)
-  })
-
-  it('requires network + write + read for editing and retains the write checkpoint', async () => {
-    const h = imageRuntime({ read: 'allow' })
-    h.event.input.referenced_image_paths = ['art/source.png', 'art/original.jpeg']
-    expect(h.api.classify(h.event, h.ctx).policyCategories).toEqual(['network', 'write', 'read'])
-    const checkpoint = deferred<string | undefined>()
-    h.select.mockImplementationOnce(() => checkpoint.promise)
-    const pending = h.run()
-    expect(h.execute).not.toHaveBeenCalled()
-    expect(h.select.mock.calls[0][0]).toBe(RUN_CHECKPOINT_MARKER)
-    checkpoint.resolve('ready')
-    expect(await pending).toBeUndefined()
-    expect(h.permissions()).toEqual([])
-    expect(h.execute).toHaveBeenCalledTimes(1)
-    expect(h.readFileSync.mock.calls.every(([path]) => path === CONFIG)).toBe(true)
-  })
-
-  it.each(['network', 'write', 'read'] as const)('blocks reference editing when only %s is denied', async (category) => {
-    const h = imageRuntime({ read: 'allow', network: 'allow', write: 'allow', [category]: 'deny' })
-    h.event.input.referenced_image_paths = ['art/source.jpg']
-    expect(await h.run()).toEqual({ block: true, reason: 'Oneiron 项目权限策略已拒绝此工具调用' })
-    expect(h.execute).not.toHaveBeenCalled()
-    expect(h.permissions()).toEqual([])
-  })
-
-  it.each(['allow-once', 'allow-session', 'allow-project'])('asks for read alone and accepts explicit %s', async (choice) => {
-    const h = imageRuntime({ read: 'ask' })
-    h.event.input = {
-      path: 'art/edited.png', prompt: 'PRIVATE_PROMPT', referenced_image_paths: ['art/source.png', 'art/original.jpg'],
-      model: 'gpt-image-2.5-sunburst', size: '1024x1536', quality: 'high'
-    }
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : choice)
-    expect(await h.run()).toBeUndefined()
-    const metadata = h.permissions()[0]
-    expect(metadata).toMatchObject({ policyCategories: ['network', 'write', 'read'], risks: [], canRemember: true })
-    expect(metadata.detail).toContain('art/source.png')
-    expect(metadata.detail).toContain('art/original.jpg')
-    expect(metadata.detail).toContain('上传完整原图及文件元数据')
-    expect(metadata.detail).toContain('gpt-image-2.5-sunburst')
-    expect(metadata.detail).toContain('失败或取消也可能扣减')
-    expect(JSON.stringify(metadata)).not.toContain('PRIVATE_PROMPT')
-    expect(h.select.mock.calls[1][1]).toEqual(['allow-once', 'allow-session', 'allow-project', 'deny'])
-    expect(h.execute).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not reuse a text-only session grant for reference reads', async () => {
-    const h = imageRuntime({ network: 'ask', read: 'ask' })
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'allow-session')
-    expect(await h.run()).toBeUndefined()
-    h.event.input.referenced_image_paths = ['art/source.png']
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'deny')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.permissions()).toHaveLength(2)
-    expect(h.permissions()[1].policyCategories).toEqual(['network', 'write', 'read'])
-    expect(h.execute).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps read deny authoritative after a reference session grant without blocking text-only generation', async () => {
-    const h = imageRuntime({ read: 'ask' })
-    h.event.input.referenced_image_paths = ['art/source.png']
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'allow-session')
-    await h.run()
-    await h.run()
-    expect(h.permissions()).toHaveLength(1)
-    h.rules.read = 'deny'
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.execute).toHaveBeenCalledTimes(2)
-    delete h.event.input.referenced_image_paths
-    expect(await h.run()).toBeUndefined()
-    expect(h.execute).toHaveBeenCalledTimes(3)
-  })
-
-  it.each([
-    { second: '.ssh/source.jpg', risk: 'sensitive-path' },
-    { second: '../outside/source.png', risk: 'outside-workspace' }
-  ])('does not miss a $risk reference in the second slot', async ({ second, risk }) => {
-    const h = imageRuntime({ read: 'allow' })
-    h.event.input.referenced_image_paths = ['art/safe.png', second]
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'deny')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.permissions()[0]).toMatchObject({ policyCategories: ['network', 'write', 'read'], risks: [risk], canRemember: false })
-    expect(h.select.mock.calls[1][1]).toEqual(['allow-once', 'deny'])
-    expect(h.realpath).toHaveBeenCalledWith(resolve(PROJECT, second))
-    expect(h.execute).not.toHaveBeenCalled()
-  })
-
-  it('canonicalizes every reference and deduplicates combined output/read risks without reading image bytes', async () => {
-    const second = resolve(PROJECT, 'art/second.png')
-    const third = resolve(PROJECT, 'art/third.jpg')
-    const h = imageRuntime({ read: 'allow' }, {
-      [second]: resolve(sep, 'outside', '.ssh', 'source.png'),
-      [third]: resolve(sep, 'outside', '.git', 'source.jpg')
-    })
-    h.event.input.path = '.git/output.png'
-    h.event.input.referenced_image_paths = ['art/safe.png', 'art/second.png', 'art/third.jpg']
-    h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'allow-once')
-    expect(await h.run()).toBeUndefined()
-    expect(h.permissions()[0]).toMatchObject({ risks: ['sensitive-path', 'outside-workspace'], canRemember: false })
-    for (const path of ['art/safe.png', 'art/second.png', 'art/third.jpg']) {
-      expect(h.realpath).toHaveBeenCalledWith(resolve(PROJECT, path))
-    }
-    expect(h.readFileSync.mock.calls.every(([path]) => path === CONFIG)).toBe(true)
-    expect(h.readFileSync).toHaveBeenCalled()
-  })
-
-  it('treats leading @ as literal for input images as well as the output', async () => {
-    const h = imageRuntime({ read: 'ask' })
-    h.event.input.path = '@.git/output.png'
-    h.event.input.referenced_image_paths = ['@.git/source.png', '@art/original.jpg']
-    await h.run()
-    expect(h.permissions()[0]).toMatchObject({ risks: [], canRemember: true })
-    expect(h.permissions()[0].detail).toContain('@.git/source.png')
-    expect(h.realpath).toHaveBeenCalledWith(resolve(PROJECT, '@.git/source.png'))
-    expect(h.realpath).not.toHaveBeenCalledWith(resolve(PROJECT, '.git/source.png'))
-  })
-
-  it('retains worktree policy inheritance without promising a wider image-reader root', async () => {
-    const h = imageRuntime({ read: 'ask' })
-    const worktree = resolve(sep, 'repo', '.pion-worktrees', 'app', 'feature-x')
-    h.ctx.cwd = worktree
-    h.event.input.referenced_image_paths = ['art/source.png']
-    expect(await h.run()).toBeUndefined()
-    expect(h.permissions()[0].policyCategories).toEqual(['network', 'write', 'read'])
-    expect(h.permissions()[0].cwd).toBe(worktree)
-    expect(h.permissions()[0].detail).toContain('读取仍仅限当前项目实际目录')
-  })
-
-  it.each([
-    null, 'PRIVATE_BASE64', { payload: 'PRIVATE_BASE64' }, [null], [42],
-    ['PRIVATE_BASE64'], ['art/safe.png', '../PRIVATE_BASE64.png'],
-    ['a'.repeat(513) + '.png'], Array.from({ length: 6 }, () => 'art/source.png'),
-    Array.from({ length: 5 }, () => `${'a'.repeat(200)}/${'b'.repeat(130)}.png`)
-  ].map((references) => ({ references })))('fails closed on malformed reference parameters without echoing them (%j)', async ({ references }) => {
-    const h = imageRuntime({ network: 'ask', read: 'deny' })
-    h.event.input.referenced_image_paths = references
-    const metadata = h.api.classify(h.event, h.ctx)
-    expect(metadata.policyCategories).toEqual(['network', 'write', 'read'])
-    expect(metadata.detail).toContain('参考输入：参数无效，执行将拒绝')
-    expect(JSON.stringify(metadata)).not.toContain('PRIVATE_BASE64')
-    expect(await h.run()).toMatchObject({ block: true })
-    expect(h.execute).not.toHaveBeenCalled()
-    expect(h.permissions()).toEqual([])
-  })
-})
-
-// The generated gate is standalone JS: verify parity with pure shared admission
-// instead of accidentally relying on an application path in the CLI extension.
-describe('standalone image permission helpers', () => {
-  it.each([
-    undefined, [], ['art/source.png', './art/original.JPEG', '@art/source.jpg'],
-    ['.ssh/source.png'], ['../outside.png'], ['/absolute.png'], ['C:/absolute.jpg'], ['a\\b.png'],
-    ['nul.png'], ['art/con.jpg'], ['a./source.png'], ['a//source.png'], ['\ud800.png'],
-    [`${'é'.repeat(128)}.png`], ['https://example.org/a.png'], ['art/source.gif'], [null],
-    Array.from({ length: 6 }, () => 'source.png'),
-    Array.from({ length: 5 }, () => `${'a'.repeat(200)}/${'b'.repeat(130)}.png`)
-  ].map((value) => ({ value })))('matches shared reference-path validation for %j', ({ value }) => {
-    const { api } = extensionRuntime({})
-    let expected: string[]
-    try { expected = validateImageReferencePaths(value) } catch {
-      expect(() => api.validateImageReferencePaths(value)).toThrow()
-      return
-    }
-    expect(api.validateImageReferencePaths(value)).toEqual(expected)
-  })
-
-  it.each([undefined, 'auto', '16x16', '1024x1536', '4096x3840', '4096x4096', '4097x1024', '1000x1000', '1024X1024', '16x64', 'PRIVATE_SIZE', null])('matches shared size admission without echoing invalid values (%j)', (value) => {
-    const { api } = extensionRuntime({})
-    let expected: string
-    try { expected = resolveCodexImageRequestSize(value) } catch { expected = '参数无效，执行将拒绝' }
-    expect(api.imageSizeLabel(value)).toBe(expected)
-  })
-
-  it.each([undefined, 'auto', 'low', 'medium', 'high', 'HIGH', 'PRIVATE_QUALITY', null])('matches shared quality admission without echoing invalid values (%j)', (value) => {
-    const { api } = extensionRuntime({})
-    let expected: string
-    try { expected = resolveCodexImageRequestQuality(value) } catch { expected = '参数无效，执行将拒绝' }
-    expect(api.imageQualityLabel(value)).toBe(expected)
-  })
-})
-
 describe('tool permission cancellation', () => {
   it.each([
     { owner: 'main', stage: 'checkpoint' }, { owner: 'main', stage: 'permission' },
     { owner: 'subagent', stage: 'checkpoint' }, { owner: 'subagent', stage: 'permission' }
   ])('cancels $owner waiting for $stage without executing or accepting a late allow', async ({ owner, stage }) => {
-    const h = imageRuntime({ network: 'ask' })
+    const h = writeRuntime({ write: 'ask' })
     const main = new AbortController()
     const child = new AbortController()
     h.ctx.signal = main.signal
@@ -1205,7 +826,7 @@ describe('tool permission cancellation', () => {
   })
 
   it.each(['main', 'subagent'] as const)('checks %s abort again after a late positive UI response and does not remember it', async (owner) => {
-    const h = imageRuntime({ network: 'ask' })
+    const h = writeRuntime({ write: 'ask' })
     const main = new AbortController()
     const child = new AbortController()
     h.ctx.signal = main.signal
@@ -1227,7 +848,7 @@ describe('tool permission cancellation', () => {
     h.ctx.signal = new AbortController().signal
     h.event.input = owner === 'subagent'
       ? { path: 'src/next.ts', content: '// mock child write' }
-      : { prompt: 'Another mock landscape', path: 'art/next.png' }
+      : { path: 'src/next.ts', content: '// next write' }
     h.select.mockImplementation(async (title) => title === RUN_CHECKPOINT_MARKER ? 'ready' : 'deny')
     expect(await h.run()).toMatchObject({ block: true })
     expect(h.permissions()).toHaveLength(2)
@@ -1235,7 +856,7 @@ describe('tool permission cancellation', () => {
   })
 
   it.each(['main', 'subagent'] as const)('blocks an already aborted %s signal before checkpoint or permission UI', async (owner) => {
-    const h = imageRuntime()
+    const h = writeRuntime()
     const main = new AbortController()
     const child = new AbortController()
     h.ctx.signal = main.signal
@@ -1248,7 +869,7 @@ describe('tool permission cancellation', () => {
   })
 
   it('prefers the child symbol signal over an aborted parent context and preserves child metadata', async () => {
-    const h = imageRuntime({ network: 'ask' })
+    const h = writeRuntime({ write: 'ask' })
     const main = new AbortController()
     main.abort()
     h.ctx.signal = main.signal

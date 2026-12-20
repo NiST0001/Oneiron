@@ -40,7 +40,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('totals known execution time, excluding queue waits, other sessions and restart gaps', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-metrics-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-metrics-')); roots.push(root)
     const store = new RunStore(join(root, 'runs.json')); await store.load()
     try {
       const add = (id: string, run: Partial<RunOperation>) => store.create(billedRun({ id, sessionId: 's', ...run }))
@@ -63,7 +63,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('projects only dispatched usage for this session, and only live-backend context', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-metrics-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-metrics-')); roots.push(root)
     const store = new RunStore(join(root, 'runs.json')); await store.load()
     try {
       const usage = { ...EMPTY_TOKEN_USAGE, input: 17, total: 17 }
@@ -81,7 +81,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('accounts active and idle entries without changing compacted context, and persists deduplication', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const file = join(root, 'runs.json')
     const store = new RunStore(file); await store.load()
     store.create(billedRun({ state: 'running', liveUsage: { ...EMPTY_TOKEN_USAGE, input: 77 }, contextTokens: 77, contextPressure: 0.7, contextUsagePending: true }))
@@ -99,7 +99,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('uses entry time and backend/session/model identity, never a new queue or undispatched failure', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const store = new RunStore(join(root, 'runs.json')); await store.load()
     store.create(billedRun())
     store.create(billedRun({ id: 'new', dispatchedAt: 300 }))
@@ -120,7 +120,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it.each([null, {}, [null, {}, { key: 'broken', at: 'invalid' }]])('keeps valid runs when optional usage receipts are malformed (%j)', async (usageReceipts) => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const file = join(root, 'runs.json')
     await writeFile(file, JSON.stringify({ version: 1, runs: [billedRun()], usageReceipts, usageReplayFloor: 'invalid' }))
     const store = new RunStore(file); await store.load()
@@ -130,7 +130,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('keeps no-run usage outside the window and cannot adopt it on future dispatch', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const store = new RunStore(join(root, 'runs.json')); await store.load()
     expect(store.recordUsageEntry(source, event('external'))).toBeNull()
     expect(store.list()).toEqual([])
@@ -141,7 +141,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('retains exact receipts beyond 2048, including late and equal-time entries across restart', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const file = join(root, 'runs.json')
     const store = new RunStore(file); await store.load(); store.create(billedRun())
     for (let i = 0; i < 2049; i++) store.recordUsageEntry(source, event(`entry-${i}`, 200 + i))
@@ -155,7 +155,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('keeps the old replay floor for IDs already lost by a previous writer', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const file = join(root, 'runs.json')
     await writeFile(file, JSON.stringify({ version: 1, runs: [billedRun()], usageReplayFloor: 200 }))
     const store = new RunStore(file); await store.load()
@@ -166,7 +166,7 @@ describe('RunStore standalone SDK usage', () => {
   })
 
   it('drops a failed read’s queued prefix and receipt state before adopting a repaired ledger', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-usage-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-')); roots.push(root)
     const file = join(root, 'runs.json')
     const key = JSON.stringify([resolve(source.sessionPath), 'valid'])
     await writeFile(file, JSON.stringify({ version: 1, runs: [billedRun({ id: 'stale', state: 'queued' }), null],
@@ -184,7 +184,7 @@ describe('RunStore standalone SDK usage', () => {
 
 describe('RunStore', () => {
   it('signals native changes without snapshots and isolates stored, returned and observed runs', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-signals-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-signals-')); roots.push(root)
     const store = new RunStore(join(root, 'runs.json'))
     await store.load()
     const run = store.create(operation())
@@ -210,7 +210,7 @@ describe('RunStore', () => {
   })
 
   it('preserves malformed source bytes until an explicit load succeeds after repair', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-')); roots.push(root)
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-')); roots.push(root)
     const file = join(root, 'runs.json')
     const bytes = Buffer.from('{ damaged source\n')
     await writeFile(file, bytes)
@@ -235,7 +235,7 @@ describe('RunStore', () => {
     [null, {}, { cwd: resolve('/tmp/project'), pause: { paused: 'invalid', revision: -1 } }],
     { malformed: true }
   ])('ignores legacy queuePauses while preserving runs and original queue identities (%j)', async (queuePauses) => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const file = join(root, 'runs.json')
     const cwd = resolve('/tmp/project')
@@ -280,7 +280,7 @@ describe('RunStore', () => {
   })
 
   it('worktree deletion checks the full cwd ledger beyond the latest page', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const store = new RunStore(join(root, 'runs.json'))
     await store.load()
@@ -295,7 +295,7 @@ describe('RunStore', () => {
   })
 
   it('persists updates atomically and filters by project', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const file = join(root, 'runs.json')
     const store = new RunStore(file)
@@ -319,7 +319,7 @@ describe('RunStore', () => {
   })
 
   it('filters queue-only metrics before limiting without changing recovery queries', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const store = new RunStore(join(root, 'runs.json'))
     await store.load()
@@ -337,7 +337,7 @@ describe('RunStore', () => {
   it.each(['queued', 'dispatching', 'running', 'ending'] as const)(
     'detects an older %s run outside the latest 100 displayed session runs without mutating the ledger',
     async (state) => {
-      const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+      const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
       roots.push(root)
       const file = join(root, 'runs.json')
       const sessionPath = join(root, 'current.jsonl')
@@ -369,7 +369,7 @@ describe('RunStore', () => {
   )
 
   it('does not block terminal or missing sessions for unsettled runs belonging to another or no session', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const file = join(root, 'runs.json')
     const sessionPath = join(root, 'current.jsonl')
@@ -400,7 +400,7 @@ describe('RunStore', () => {
   })
 
   it('marks uncertain active runs interrupted without replaying queued prompts', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-runs-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-runs-'))
     roots.push(root)
     const file = join(root, 'runs.json')
     await writeFile(file, JSON.stringify({

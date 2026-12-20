@@ -1,6 +1,7 @@
 #[path = "bin/oneiron-git-fs.rs"]
 mod git_fs;
 mod sidecar;
+use oneiron_native_dev::{i18n, tr_format};
 mod background_image;
 mod dot_background;
 mod background_video;
@@ -43,7 +44,7 @@ mod p5_plugins;
 mod p4_sessions;
 #[path = "settings/panel_controls.rs"]
 mod workbench_controls;
-use pion_native_dev::{agent_wire, business_wire, p4_capabilities, p4_git, p4_models, p4_tasks, p4_usage, theme};
+use oneiron_native_dev::{agent_wire, business_wire, p4_capabilities, p4_git, p4_models, p4_tasks, p4_usage, theme};
 mod backend_favorites;
 mod topbar;
 mod workspace_dock;
@@ -52,15 +53,15 @@ mod dock_view;
 mod run_metrics;
 mod opening;
 mod glass_window;
-use pion_native_dev::{agent_client::ReadOnlyPaths, read_only_owner::ReadOnlyOwner};
-use pion_raytrace_lab::preferences::Preferences;
+use oneiron_native_dev::{agent_client::ReadOnlyPaths, read_only_owner::ReadOnlyOwner};
+use oneiron_raytrace_lab::preferences::Preferences;
 #[cfg(target_os = "linux")]
 use gpui_linux as desktop;
 #[cfg(target_os = "windows")]
 use gpui_windows as desktop;
 #[cfg(target_os = "macos")]
 use gpui_macos as desktop;
-use pion_raytrace_lab::renderer::RenderOptions;
+use oneiron_raytrace_lab::renderer::RenderOptions;
 use std::{cell::RefCell, rc::Rc};
 use std::path::PathBuf;
 
@@ -138,7 +139,7 @@ fn parse_arguments(mut args: impl Iterator<Item=String>) -> Result<DevArguments,
     if !probe && background_mode == BackgroundMode::Media && background_image.is_none() && background_video.is_none() {
         return Err("media mode requires an explicit background image or video".into());
     }
-    pion_native_dev::agent_client::validate_catalog_paths(catalog_coding_root.as_ref(),catalog_ai_root.as_ref()).map_err(str::to_owned)?;
+    oneiron_native_dev::agent_client::validate_catalog_paths(catalog_coding_root.as_ref(),catalog_ai_root.as_ref()).map_err(str::to_owned)?;
     if !interactive && (node_pty_root.is_some() || notification_executable.is_some() || external_opener.is_some()) {
         return Err("system helpers require explicit interactive mode".into());
     }
@@ -156,7 +157,7 @@ fn parse_arguments(mut args: impl Iterator<Item=String>) -> Result<DevArguments,
         paths.validate().map_err(str::to_owned)?;
         Some(paths)
     } else { None };
-    if cwd.as_deref().is_some_and(|cwd| pion_native_dev::native_paths::normalize_cwd(cwd).is_none()) {
+    if cwd.as_deref().is_some_and(|cwd| oneiron_native_dev::native_paths::normalize_cwd(cwd).is_none()) {
         return Err("explicit absolute read-only cwd required".into());
     }
     if interactive && (probe || read_only_paths.is_none()) { return Err("interactive mode requires complete explicit business paths".into()); }
@@ -179,8 +180,8 @@ fn wayland_preflight() -> Result<(), String> {
     Ok(())
 }
 
-const GLASS_REFLECTIONS_ENV: &str = "PION_NATIVE_GLASS_REFLECTIONS";
-const UI_LIGHTS_ENV: &str = "PION_NATIVE_UI_LIGHTS";
+const GLASS_REFLECTIONS_ENV: &str = "ONEIRON_NATIVE_GLASS_REFLECTIONS";
+const UI_LIGHTS_ENV: &str = "ONEIRON_NATIVE_UI_LIGHTS";
 
 fn launch_render_options(probe: bool, read: impl Fn(&str) -> Option<std::ffi::OsString>) -> RenderOptions {
     let mut options = RenderOptions::default();
@@ -378,7 +379,7 @@ fn main() {
         git_fs::main();
     }
     if args.iter().any(|arg| arg == "--jpeg-preview-worker") {
-        let success = args.len() == 1 && pion_native_dev::jpeg_preview_worker::run_stdio().is_ok();
+        let success = args.len() == 1 && oneiron_native_dev::jpeg_preview_worker::run_stdio().is_ok();
         std::process::exit(if success { 0 } else { 1 });
     }
     if let Err(error) = run() {

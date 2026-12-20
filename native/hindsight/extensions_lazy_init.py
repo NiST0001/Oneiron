@@ -6,7 +6,7 @@ loaded or authorized here. The private bootstrap still rejects user extensions.
 """
 from importlib import import_module
 
-_PION_EXTENSIONS_LAZY_V1 = True
+_ONEIRON_EXTENSIONS_LAZY_V1 = True
 _EXPORTS = {}
 for _module,_names in (
     ('hindsight_api.extensions.bank_tables','BankScopedTable'),

@@ -32,7 +32,7 @@ afterEach(async () => {
 })
 
 async function syntheticTempSDKSession() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pion-native-migration-publication-')))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oneiron-native-migration-publication-')))
   roots.push(root)
   const cwd = join(root, 'source-project'), destination = join(root, 'target-project')
   const bucket = join(root, 'isolated-sdk', 'sessions', 'source')
@@ -47,7 +47,7 @@ async function syntheticTempSDKSession() {
   const source = manager.getSessionFile()!, target = join(targetDir, basename(source))
   const original = readFileSync(source, 'utf8')
   const preference = { provider: 'fixture-provider', modelId: 'exact-fixture-model' }
-  const preferences = new AppSettings(join(root, 'profile', 'pion-settings.json'))
+  const preferences = new AppSettings(join(root, 'profile', 'oneiron-settings.json'))
   settings.push(preferences)
   await preferences.setSessionModel(source, preference)
   const captureSession = vi.fn(async (_path: string) => {})
@@ -177,7 +177,7 @@ describe('native session mutations on isolated SDK files', () => {
     expect(h.captureSession.mock.calls.map(([path]) => path)).toEqual([h.source, h.target])
     expect(h.preferences.getSessionModel(h.source)).toBeUndefined()
     expect(h.preferences.getSessionModel(h.target)).toEqual(h.preference)
-    const reloaded = new AppSettings(join(h.root, 'profile', 'pion-settings.json'))
+    const reloaded = new AppSettings(join(h.root, 'profile', 'oneiron-settings.json'))
     settings.push(reloaded)
     await reloaded.load()
     expect(reloaded.getSessionModel(h.source)).toBeUndefined()

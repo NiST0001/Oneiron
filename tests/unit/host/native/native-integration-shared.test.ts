@@ -27,7 +27,7 @@ import { parseNativeConversationParams } from '../../../../src/shared/desktop-pr
 import { parseNativeTextParams } from '../../../../src/shared/desktop-protocol/native-text-transport'
 import { parseNativeDraftParams } from '../../../../src/shared/desktop-protocol/native-drafts'
 import { parseNativeMcpStatus } from '../../../../src/shared/mcp'
-import { GENERATED_IMAGE_CHUNK_BYTES, parseNativeTaskRuntimeSnapshot } from '../../../../src/shared/desktop-protocol/policy-runtime'
+import { parseNativeTaskRuntimeSnapshot } from '../../../../src/shared/desktop-protocol/policy-runtime'
 
 const target = { cwd: '/project', sessionPath: null, sessionId: null, selectionRevision: 1 }
 const current = () => { if (io.retired) throw new Error('retired') }
@@ -70,8 +70,8 @@ describe('shared protocol uses actual frames and full logical values', () => {
     expect(store.list({ limit: 400 })).toHaveLength(300)
   })
   it('keeps the original permission input association after removing display clipping', () => {
-    const previous = process.env.PION_POLICY_OWNER_REQUIRED
-    process.env.PION_POLICY_OWNER_REQUIRED = '1'
+    const previous = process.env.ONEIRON_POLICY_OWNER_REQUIRED
+    process.env.ONEIRON_POLICY_OWNER_REQUIRED = '1'
     try {
       const input = { command: 'echo fixture' }
       const request = { toolName: 'codemode', category: 'shell', policyCategories: ['shell'], summary: 's'.repeat(1000), detail: 'd'.repeat(20_000), risks: [] } as const
@@ -81,8 +81,8 @@ describe('shared protocol uses actual frames and full logical values', () => {
       expect(permission).toMatchObject({ summary: request.summary, detail: request.detail, canRemember: false })
       expect(() => takePermissionIntent('call', 'codemode', input, '/fixture')).toThrow()
     } finally {
-      if (previous === undefined) delete process.env.PION_POLICY_OWNER_REQUIRED
-      else process.env.PION_POLICY_OWNER_REQUIRED = previous
+      if (previous === undefined) delete process.env.ONEIRON_POLICY_OWNER_REQUIRED
+      else process.env.ONEIRON_POLICY_OWNER_REQUIRED = previous
     }
   })
   it('accepts full text reconstructed by the owned upload transfer', () => {
@@ -98,7 +98,6 @@ describe('shared protocol uses actual frames and full logical values', () => {
     expect(parseNativeMcpStatus(text).servers).toHaveLength(300)
     const tasks = Array.from({ length: 3000 }, (_, id) => ({ id, title: `task-${id}`, status: 'pending' }))
     expect(parseNativeTaskRuntimeSnapshot({ runtimeId: 'r', revision: 1, cwd: '/p', sessionPath: '/p/s', sessionId: 's', leafId: null, tasks }).tasks).toHaveLength(3000)
-    expect(Buffer.byteLength(JSON.stringify({ kind: 'request', id: Number.MAX_SAFE_INTEGER, method: 'generatedImage.chunk', params: { transferId: Number.MAX_SAFE_INTEGER, sequence: Number.MAX_SAFE_INTEGER, data: Buffer.alloc(GENERATED_IMAGE_CHUNK_BYTES).toString('base64') } }))).toBeLessThanOrEqual(1024 * 1024)
   })
 })
 

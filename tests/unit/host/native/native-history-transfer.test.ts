@@ -18,7 +18,7 @@ import { NATIVE_FILE_CHANGE } from '../../../../src/shared/desktop-protocol/nati
 import { NATIVE_TOOL_OUTPUT, NATIVE_TOOL_SUMMARY } from '../../../../src/shared/desktop-protocol/native-tool-summary'
 import { NATIVE_TOOL_IMAGES } from '../../../../src/shared/desktop-protocol/native-tool-images'
 import { NATIVE_USER_IMAGES } from '../../../../src/shared/desktop-protocol/native-user-images'
-import { PION_MESSAGE_IDENTITY_TYPE } from '../../../../src/shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE } from '../../../../src/shared/message-identities'
 
 const target = { cwd: '/workspace', sessionPath: '/sdk-owned/v1.jsonl', sessionId: 'sdk-session', selectionRevision: 1 }
 const header = { type: 'session', version: 3, cwd: target.cwd, id: target.sessionId, timestamp: '2026-01-01T00:00:00.000Z' }
@@ -112,7 +112,7 @@ describe('fixed native history transfer over session.history.page', () => {
     const failed = row('failure', null, 'assistant', [])
     Object.assign(failed.message, { stopReason: 'error', errorMessage: 'private diagnostic '.repeat(500) + 'HTTP 429' })
     const page = display(await fixture([failed]).first())
-    expect(page.value.page.entries[0].message._pionAssistantError).toBe('rate-limit')
+    expect(page.value.page.entries[0].message._oneironAssistantError).toBe('rate-limit')
     expect(JSON.stringify(page)).not.toContain('private diagnostic')
   })
 
@@ -419,7 +419,7 @@ describe('fixed native history transfer over session.history.page', () => {
         }
         expect(entries.find(entry => entry.id === 'kept')?.message?.content).toEqual([{ type: 'text', text: userText }])
       }
-      expect(encodedHistoryPages.get(result)!.plain).not.toMatch(/"(?:summary|firstKeptEntryId|tokensBefore|fromId|_pionDisplayTruncation)":|model-only |private /)
+      expect(encodedHistoryPages.get(result)!.plain).not.toMatch(/"(?:summary|firstKeptEntryId|tokensBefore|fromId|_oneironDisplayTruncation)":|model-only |private /)
     }
     expect(JSON.stringify(nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value: index })))
       .not.toMatch(/"summary":|model-only /)
@@ -472,11 +472,11 @@ describe('fixed native history transfer over session.history.page', () => {
     const first = await f.first(null, null, target, undefined, true)
     const entries = display(first).value.page.entries
     expect(entries[0]!.message.content).toEqual([{ type: 'toolCall', id: 'read-id', name: 'read',
-      _pionToolInput: { version: 1, path: 'note.txt' } }])
+      _oneironToolInput: { version: 1, path: 'note.txt' } }])
     expect(entries[1]!.message).toMatchObject({ role: 'toolResult', toolCallId: 'read-id', toolName: 'read', isError: false, content: [],
       [NATIVE_TOOL_SUMMARY]: '输出已省略（1 段文本）', [NATIVE_TOOL_OUTPUT]: { version: 1, text: 'safe preview', omitted: false } })
     expect(entries.slice(2).every(entry => !entry.message)).toBe(true)
-    expect(JSON.stringify(entries)).not.toMatch(/private |userEntryId|arguments|_pionFileChange|_pionToolImages/)
+    expect(JSON.stringify(entries)).not.toMatch(/private |userEntryId|arguments|_oneironFileChange|_oneironToolImages/)
     expect(jpeg).not.toHaveBeenCalled()
     const wide = { ...assistant, message: { ...assistant.message, content: [...assistant.message.content as unknown[],
       ...Array.from({ length: 4 }, () => ({ type: 'text', text: '\u0001'.repeat(64 * 1024) }))] } }
@@ -542,11 +542,9 @@ describe('fixed native history transfer over session.history.page', () => {
     expect(last).toEqual({ type: 'text', text: `😀${'x'.repeat(70 * 1024)}` })
   })
 
-  it('defers generated-image placeholders and preserves full multipart text within its row', async () => {
-    const name = 'oneiron_generate_image'
+  it('omits image slots for text-only tools and preserves full multipart text within its row', async () => {
+    const name = 'fixture_tool'
     const generated = toolResult('tool', 'assistant', 'job', [{ type: 'text', text: 'private generated result' }])
-    Object.assign(generated.message, { toolName: name, details: { imageGeneration: { version: 2,
-      provider: 'openai-codex', requestedModel: 'gpt-image-2', resolvedModel: null } } })
     const f = fixture([row('big', null, 'user', Array.from({ length: 5 }, () => ({ type: 'text', text: 'x'.repeat(64 * 1024) }))),
       row('assistant', 'big', 'assistant', [{ ...toolCall('job'), name }]), generated, row('tail', 'tool')], { assertSelected: () => {} })
     f.snapshot.contextEntries = f.snapshot.branch
@@ -554,7 +552,7 @@ describe('fixed native history transfer over session.history.page', () => {
     expect(JSON.stringify(display(preview))).not.toContain(NATIVE_TOOL_IMAGES)
     const page = await f.next(preview, { limit: null })
     const rows = display(page).value.page.entries
-    expect(rows[2]!.message[NATIVE_TOOL_IMAGES]).toEqual({ version: 1, kind: 'generated-unavailable', assistantEntryId: 'assistant' })
+    expect(rows[2]!.message[NATIVE_TOOL_IMAGES]).toBeUndefined()
     expect(JSON.stringify(rows)).not.toContain('private generated result')
     expect((rows[0]!.message.content as unknown[])[4]).toEqual({ type: 'text', text: 'x'.repeat(64 * 1024) })
     expect(rows[3]!.message.content).toEqual([{ type: 'text', text: 'tail' }])
@@ -696,14 +694,14 @@ describe('fixed native history transfer over session.history.page', () => {
     const original = await f.first()
     delivered(original)
     const receipt = { type: 'custom', id: 'timing', parentId: 'a1', timestamp: header.timestamp,
-      customType: 'pion-turn-timing', data: { version: 1, userEntryId: 'u1', inputId: 'runtime:1',
+      customType: 'oneiron-turn-timing', data: { version: 1, userEntryId: 'u1', inputId: 'runtime:1',
         startedAt: 1767225601000, finishedAt: 1767225602000, durationMs: 1000, outcome: 'completed' } }
     f.snapshot.branch.push(receipt as NativeHistorySourceSnapshot['branch'][number])
     f.snapshot.entries.push(receipt as NativeHistorySourceSnapshot['entries'][number])
     f.snapshot.sourceRevision = 'timing-source-2'
     const changed = await f.first(original.sourceRevision)
     expect(changed.transfer!.prefix).toBe(0)
-    expect(changed.page.entries[0]!.message!._pionTurnTiming).toMatchObject({ durationMs: 1000 })
+    expect(changed.page.entries[0]!.message!._oneironTurnTiming).toMatchObject({ durationMs: 1000 })
   })
 
   it('distinguishes absent timing from an explicit rejected timing tombstone', async () => {
@@ -711,14 +709,14 @@ describe('fixed native history transfer over session.history.page', () => {
     const original = await f.first()
     delivered(original)
     const rejected = { type: 'custom', id: 'bad-timing', parentId: 'u2', timestamp: header.timestamp,
-      customType: 'pion-turn-timing', data: { version: 1, userEntryId: 'u1', inputId: 'runtime:1',
+      customType: 'oneiron-turn-timing', data: { version: 1, userEntryId: 'u1', inputId: 'runtime:1',
         startedAt: 1767225601000, finishedAt: 1767225600000, durationMs: -1000, outcome: 'completed' } }
     f.snapshot.branch.push(rejected as NativeHistorySourceSnapshot['branch'][number])
     f.snapshot.entries.push(rejected as NativeHistorySourceSnapshot['entries'][number])
     f.snapshot.sourceRevision = 'timing-rejected'
     const changed = await f.first(original.sourceRevision)
     expect(changed.transfer!.prefix).toBe(0)
-    expect(changed.page.entries[0]!.message!._pionTurnTiming).toBeNull()
+    expect(changed.page.entries[0]!.message!._oneironTurnTiming).toBeNull()
   })
 
   it('resolves tools across chunks and replaces the affected user turn when a result arrives', async () => {
@@ -1092,7 +1090,7 @@ describe('fixed native history transfer over session.history.page', () => {
 
   it('uses frozen scoped identities with empty probes and rejects both directions of ambiguity', async () => {
     const receipt = (id: string, parentId: string, entryId: string, input: string) => ({
-      type: 'custom' as const, id, parentId, timestamp: header.timestamp, customType: PION_MESSAGE_IDENTITY_TYPE,
+      type: 'custom' as const, id, parentId, timestamp: header.timestamp, customType: ONEIRON_MESSAGE_IDENTITY_TYPE,
       data: { version: 1, runtimeId: 'rt', inputId: `rt:message:${input}`, entryId, role: 'user',
         cwd: target.cwd, sessionPath: target.sessionPath, sessionId: target.sessionId }
     })

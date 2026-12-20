@@ -435,7 +435,7 @@ export class GitService {
       if (typeof content !== 'string') throw new Error('缺少冲突解决内容')
       if (nativeFilesystem) await nativeFilesystem.writeContent(snapshot.root, path, content)
       else {
-        const temp = `${target}.${randomUUID()}.pion-merge`
+        const temp = `${target}.${randomUUID()}.oneiron-merge`
         await mkdir(dirname(target), { recursive: true })
         await writeFile(temp, Buffer.from(content))
         await rename(temp, target)

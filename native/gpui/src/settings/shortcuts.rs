@@ -298,7 +298,7 @@ pub(crate) fn change(id: Option<&str>, value: Option<String>) -> Result<(), Stri
         if let Some(id) = id {
             let value = value.unwrap_or_else(|| id.into());
             if !local(id) && local(&value) {
-                return Err("请选择组合键或功能键，保留正常文字输入。".into());
+                return Err(crate::i18n::tr("请选择组合键或功能键，保留正常文字输入。").into());
             }
             if let Some((_, label)) =
                 GROUPS
@@ -310,7 +310,7 @@ pub(crate) fn change(id: Option<&str>, value: Option<String>) -> Result<(), Stri
                                 || (other == value && local(id) != local(other)))
                     })
             {
-                return Err(format!("该按键已分配给「{label}」，请选择其他按键。"));
+                return Err(crate::tr_format!("该按键已分配给「{label}」，请选择其他按键。", "Already assigned to “{label}”. Choose another shortcut."));
             }
             if id == value {
                 next.remove(id);

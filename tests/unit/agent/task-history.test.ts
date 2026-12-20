@@ -15,11 +15,11 @@ const task = (status: 'pending' | 'in_progress' | 'completed', title = 'Goal', i
 
 describe('task history normalization', () => {
   it('validates custom snapshots with the result validator, without interpreting unrelated entries as clear', () => {
-    const entry = { type: 'custom', customType: 'pion-task-state', data: {
-      native: 'pion', action: 'create', nextId: 2, tasks: [{ id: 1, subject: 'Native', status: 'pending' }]
+    const entry = { type: 'custom', customType: 'oneiron-task-state', data: {
+      native: 'oneiron', action: 'create', nextId: 2, tasks: [{ id: 1, subject: 'Native', status: 'pending' }]
     } }
     expect(taskSnapshotFromEntry(entry)).toEqual([{ id: 1, title: 'Native', status: 'pending' }])
-    expect(taskSnapshotFromEntry({ ...entry, data: { native: 'pion', tasks: [], nextId: 1 } })).toEqual([])
+    expect(taskSnapshotFromEntry({ ...entry, data: { native: 'oneiron', tasks: [], nextId: 1 } })).toEqual([])
     for (const invalid of [
       {}, { ...entry, customType: 'other' }, { ...entry, data: { native: 'other', tasks: [] } },
       { ...entry, data: { ...entry.data, nextId: 1 } },
@@ -30,7 +30,7 @@ describe('task history normalization', () => {
 
   it('accepts native and legacy task snapshots', () => {
     expect(isTaskToolName('oneiron_task')).toBe(true)
-    expect(isTaskToolName('pion_task')).toBe(true)
+    expect(isTaskToolName('oneiron_task')).toBe(true)
     expect(isTaskToolName('todo')).toBe(true)
     expect(normalizeSessionTasks([
       { id: 1, subject: 'Inspect project', status: 'in_progress', activeForm: 'inspecting project' },
@@ -92,13 +92,13 @@ describe('task lifecycle projection', () => {
   })
 
   it('validates optional identity metadata while preserving the renderer array contract', () => {
-    const details = { native: 'pion', planId: PLAN_A, planStart: true, completed: false,
+    const details = { native: 'oneiron', planId: PLAN_A, planStart: true, completed: false,
       nextId: 2, tasks: [{ id: 1, subject: 'Goal', status: 'pending' }] }
-    const entry = { type: 'custom', customType: 'pion-task-state', data: details }
+    const entry = { type: 'custom', customType: 'oneiron-task-state', data: details }
     const expected = { tasks: [task('pending')], planId: PLAN_A, planStart: true }
     expect(taskHistorySnapshotFromEntry(entry)).toEqual(expected)
     expect(taskHistorySnapshotFromResult('oneiron_task', { details })).toEqual(expected)
-    expect(taskHistorySnapshotFromResult('pion_task', { details })).toEqual(expected)
+    expect(taskHistorySnapshotFromResult('oneiron_task', { details })).toEqual(expected)
     expect(taskSnapshotFromEntry(entry)).toEqual([task('pending')])
     expect(taskHistorySnapshotFromResult('todo', { details })).toEqual({ tasks: [task('pending')] })
     expect(taskHistorySnapshotFromResult('oneiron_task', { details, isError: true })).toBeUndefined()
@@ -106,7 +106,7 @@ describe('task lifecycle projection', () => {
     for (const invalid of [{ planId: 'not-a-uuid' }, { planId: 'a'.repeat(100000) }, { planStart: 'true' }, { completed: 1 }]) {
       expect(taskHistorySnapshotFromEntry({ ...entry, data: { ...details, ...invalid } })).toEqual({ tasks: [task('pending')] })
     }
-    expect(taskHistorySnapshotFromEntry({ ...entry, data: { native: 'pion', tasks: [], completed: false } })).toEqual({ tasks: [] })
+    expect(taskHistorySnapshotFromEntry({ ...entry, data: { native: 'oneiron', tasks: [], completed: false } })).toEqual({ tasks: [] })
     expect(taskHistorySnapshotFromResult('oneiron_task', { details: { ...details, planStart: false } })).toEqual({ tasks: [task('pending')], planId: PLAN_A })
     expect(taskHistorySnapshotFromResult('oneiron_task', { details: { tasks: details.tasks } })).toEqual({ tasks: [task('pending')] })
   })
@@ -129,8 +129,8 @@ describe('task lifecycle projection', () => {
       { id: 2, subject: 'Deploy', status: 'blocked', blockedBy: [1] },
       { id: 3, subject: 'Optional', status: 'cancelled', reason: 'Out of scope' }
     ]
-    const snapshot = taskHistorySnapshotFromEntry({ type: 'custom', customType: 'pion-task-state',
-      data: { native: 'pion', action: 'create_many', tasks, planId: PLAN_A, nextId: 4 } })
+    const snapshot = taskHistorySnapshotFromEntry({ type: 'custom', customType: 'oneiron-task-state',
+      data: { native: 'oneiron', action: 'create_many', tasks, planId: PLAN_A, nextId: 4 } })
     expect(snapshot?.tasks).toEqual(tasks.map(({ subject, ...rest }) => ({ title: subject, ...rest })))
     expect(hasIncompleteTasks(tasks.slice(0, 1))).toBe(true)
     expect(hasIncompleteTasks(tasks.slice(1))).toBe(true)
@@ -207,10 +207,10 @@ describe('task lifecycle projection', () => {
   })
 
   it('projects only the supplied readonly branch and never invents an invisible goal anchor', () => {
-    const raw = Object.freeze({ native: 'pion', planId: PLAN_A, tasks: Object.freeze([
+    const raw = Object.freeze({ native: 'oneiron', planId: PLAN_A, tasks: Object.freeze([
       Object.freeze({ id: 1, subject: 'Invisible goal', status: 'pending' })
     ]) })
-    const snapshot = taskHistorySnapshotFromEntry(Object.freeze({ type: 'custom', customType: 'pion-task-state', data: raw }))!
+    const snapshot = taskHistorySnapshotFromEntry(Object.freeze({ type: 'custom', customType: 'oneiron-task-state', data: raw }))!
     const events = Object.freeze([
       { kind: 'snapshot' as const, ...snapshot },
       { kind: 'user' as const, key: 'u1', prompt: 'Question' },
@@ -224,8 +224,8 @@ describe('task lifecycle projection', () => {
   })
 
   it('leaves legacy snapshots without invented identities and deduplicates dual snapshot sources', () => {
-    const raw = { native: 'pion', tasks: [{ id: 1, subject: 'Goal', status: 'pending' }] }
-    const custom = taskHistorySnapshotFromEntry({ type: 'custom', customType: 'pion-task-state', data: raw })!
+    const raw = { native: 'oneiron', tasks: [{ id: 1, subject: 'Goal', status: 'pending' }] }
+    const custom = taskHistorySnapshotFromEntry({ type: 'custom', customType: 'oneiron-task-state', data: raw })!
     const tool = taskHistorySnapshotFromResult('todo', { details: raw })!
     expect(custom.planId).toBeUndefined()
     const runs = deriveSessionTaskRuns([

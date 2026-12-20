@@ -7,7 +7,7 @@ import { newBackendCapabilityState } from '../capability-state'
 import { DEFAULT_SUBAGENTS_ENABLED } from '../../../shared/subagents'
 import { RpcClient, VERSION } from '@earendil-works/pi-coding-agent'
 import type { SessionInfo, SessionMeta } from '../../../shared/types'
-import { pionRuntimePath } from '../../pi-runtime'
+import { oneironRuntimePath } from '../../pi-runtime'
 import { ensureNativeTaskExtension } from '../task-planning'
 import { ensureNativePlanModeExtension } from '../plan-mode'
 import { prepareProcessStart } from '../../process-exit'
@@ -105,7 +105,7 @@ export async function createBackend(
     }
   }
   assertStartOwnership()
-  const cliPath = bridge.runtimeFactory?.cliPath() ?? pionRuntimePath()
+  const cliPath = bridge.runtimeFactory?.cliPath() ?? oneironRuntimePath()
   const args = await bridge.backendArgs(cwd, sessionPath)
   // Read failure must reject BEFORE spawning, never silently use default switches.
   const capabilityStore = bridge.capabilitySettings
@@ -124,16 +124,16 @@ export async function createBackend(
     cliPath,
     cwd,
     args,
-    env: { PI_CODING_AGENT_DIR: bridge.sdkPaths().agentDir, PION_BOT_SESSION: bot ? '1' : '0',
-      PION_OWNED_PLAN_MODE_EXTENSION: args[args.indexOf('--extension') + 1],
-      PION_TOOL_PERMISSION_CONFIG: bridge.toolPermissionStore.filePath,
-      PION_SUBAGENT_SETTINGS_FILE: subagentSettingsFilePath(bridge.hostUserData()),
-      PION_SUBAGENT_VIEW_NONCE: subagentViewNonce,
-      PION_QUESTION_SETTINGS_FILE: questionSettingsFilePath(bridge.hostUserData()),
-      PION_QUESTION_UI_NONCE: questionUiNonce,
+    env: { PI_CODING_AGENT_DIR: bridge.sdkPaths().agentDir, ONEIRON_BOT_SESSION: bot ? '1' : '0',
+      ONEIRON_OWNED_PLAN_MODE_EXTENSION: args[args.indexOf('--extension') + 1],
+      ONEIRON_TOOL_PERMISSION_CONFIG: bridge.toolPermissionStore.filePath,
+      ONEIRON_SUBAGENT_SETTINGS_FILE: subagentSettingsFilePath(bridge.hostUserData()),
+      ONEIRON_SUBAGENT_VIEW_NONCE: subagentViewNonce,
+      ONEIRON_QUESTION_SETTINGS_FILE: questionSettingsFilePath(bridge.hostUserData()),
+      ONEIRON_QUESTION_UI_NONCE: questionUiNonce,
       [NATIVE_USER_APPEND_ENV]: bridge.host?.nativeScopedEvents === true ? '1' : '0',
-      ...(bridge.runtimeFactory ? { PION_POLICY_OWNER_REQUIRED: '1', PION_POLICY_CLIENT_ENTRY: join(dirname(cliPath), 'policy-client.mjs') } : {}),
-      ...(capabilityStore ? { PION_CAPABILITY_SETTINGS_FILE: capabilityStore.filePath } : {}) },
+      ...(bridge.runtimeFactory ? { ONEIRON_POLICY_OWNER_REQUIRED: '1', ONEIRON_POLICY_CLIENT_ENTRY: join(dirname(cliPath), 'policy-client.mjs') } : {}),
+      ...(capabilityStore ? { ONEIRON_CAPABILITY_SETTINGS_FILE: capabilityStore.filePath } : {}) },
     ...(bridge.runtimeFactory ? { onHostPipe: (stream: Duplex) =>
       bridge.attachBackendPipe(stream, backend, client, key, cwd, bots?.channel(sessionPath, stream), creation) } : {})
   }

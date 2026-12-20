@@ -10,12 +10,12 @@
 | [`gpui/`](gpui/README.md) | 唯一桌面前端、共享光追材质宿主和私有业务协议；日常启动需要 Node 业务 sidecar，显式诊断预览不接业务。 |
 | [`gpui-wgpu/`](gpui-wgpu/README.md) | 受维护的 GPUI wgpu 后端补丁，在同一 surface 的 GPUI 绘制链中合成光追材质。 |
 | [`gpui-linux/`](gpui-linux/README.md) | 随 `gpui` 锁定的 Linux 平台补丁；维护 Wayland 输入适配及原上游许可。 |
-| [`naga/`](naga/PION.md) | GPUI 和渲染库共用的锁定着色器编译器；维护 Vulkan 缓冲区与局部值的类型布局。 |
+| [`naga/`](naga/ONEIRON.md) | GPUI 和渲染库共用的锁定着色器编译器；维护 Vulkan 缓冲区与局部值的类型布局。 |
 | [`licenses/`](licenses/README.md) | 原生依赖及素材许可来源、通知和审查账本归档；发行仍须核对实际构件。 |
 
 依赖方向为 `gpui → raytrace → ui`；`gpui` 与 `gpui-wgpu` 也直接依赖 `ui`，共同使用纯数值的局部重放 atlas 布局与预算。实际声明见各目录 `Cargo.toml`。统一入口 [`scripts/dev-native.mjs`](../scripts/dev-native.mjs) 调用 `gpui` wrapper；原 Node 诊断、业务 owner 和关闭屏障保留，当前窗口绘制背景、玻璃输入框/附件/侧栏/顶栏与 F12；纯动效归 `ui::animation`，GPUI `controls/` 与 `system/` 分持控件适配和仅本地文件选择请求，局部 UI 发光沿 `raytrace::ui_material` 进入确定性有限灯反射；GPUI 提供现成输入/IME，光追沿同一设备和 surface 合成。详见[输入框接线](../docs/native/gpui-glass-composer.md)。
 
-ComputerUse 的 helper、Bridge、runtime 与维护入口已退出，无 `optionalCuaMCP` 替代；旧资料及许可保持原样，见[历史实施说明](../docs/computer-use-implementation.md)。模型／工具 deny、plan、ceiling、trust、第四权限 pipe 及真实未收口资源的原 owner 保留。媒体 Store／协议／草稿／Rust UI 余链退出旧项数、单份／组合与预览软件小门，G1 1 MiB 帧、helper BE-u32 和实际 codec 支持范围保持；512 仅为缩略图生成目标。A–F全部103个审查分组的源码删除／具体保留依据见[清理实账](../docs/native/audits/defensive-measures/cleanup-status.md)，103为组织口径。固定120秒确认、8calls/5分钟codemode host门退出；用户明确的并发／轮次／结果／期限照常执行。冷目录仅读实际SDK公开metadata，无认证/runtime启动或精确hash/version前置。
+ComputerUse 的 helper、Bridge、runtime 与维护入口已退出，无 `optionalCuaMCP` 替代；用户资料及许可保持原样，见[退役范围](../docs/feature-contracts.md#computeruse-退役)。模型／工具 deny、plan、ceiling、trust、第四权限 pipe 及真实未收口资源的原 owner 保留。媒体 Store／协议／草稿／Rust UI 余链退出旧项数、单份／组合与预览软件小门，G1 1 MiB 帧、helper BE-u32 和实际 codec 支持范围保持；512 仅为缩略图生成目标。A–F全部103个审查分组的源码删除／具体保留依据见[清理实账](../docs/native/audits/defensive-measures/cleanup-status.md)，103为组织口径。固定120秒确认、8calls/5分钟codemode host门退出；用户明确的并发／轮次／结果／期限照常执行。冷目录仅读实际SDK公开metadata，无认证/runtime启动或精确hash/version前置。
 
 当前外观与帧图像准入见[渲染说明](raytrace/README.md)；1 GiB 图像及 16 MiB atlas 软件拒门已移除，设备尺寸、checked 算术与 256 描述符固定 ABI 保留。可选resolve cache的32MiB及instances的256MiB软件门也已退出，主渲染／缓存沿实际分配和设备limits执行。历史 GPU 测量、预览与实际硬件证据按快照另记于[输入框接线](../docs/native/gpui-glass-composer.md)。
 

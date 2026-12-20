@@ -99,16 +99,16 @@ pub(super) fn association_entry(raw: &Value) -> Value {
                 if let Some(id) = tool_id(&source[key]) { message[key] = json!(id); }
             }
             if let Some(error) = source["isError"].as_bool() { message["isError"] = json!(error); }
-            if let Some(summary) = source["_pionToolSummary"].as_str() {
-                message["_pionToolSummary"] = json!(summary);
+            if let Some(summary) = source["_oneironToolSummary"].as_str() {
+                message["_oneironToolSummary"] = json!(summary);
             }
-            let output = &source["_pionToolOutput"];
+            let output = &source["_oneironToolOutput"];
             if output.as_object().is_some_and(|object| object.len() == 3)
                 && output["version"] == 1 && output["omitted"].is_boolean()
                 && output["text"].is_string() {
-                message["_pionToolOutput"] = output.clone();
+                message["_oneironToolOutput"] = output.clone();
             }
-            let change = &source["_pionFileChange"];
+            let change = &source["_oneironFileChange"];
             if change["diff"].is_string() && change["path"].is_string()
                 && tool_id(&change["userEntryId"]).is_some() {
                 let mut receipt = json!({});
@@ -117,7 +117,7 @@ pub(super) fn association_entry(raw: &Value) -> Value {
                         receipt[key] = value.clone();
                     }
                 }
-                message["_pionFileChange"] = receipt;
+                message["_oneironFileChange"] = receipt;
             }
         }
         _ => {}
@@ -512,7 +512,7 @@ mod tests {
             "stopReason":"toolUse","content":[{"type":"toolCall","id":"call","name":"read"}]}});
         let result = json!({"type":"message","id":"result","message":{"role":"toolResult",
             "toolCallId":"call","toolName":"read","isError":false,"content":[],
-            "_pionToolOutput":{"version":1,"text":output,"omitted":false}}});
+            "_oneironToolOutput":{"version":1,"text":output,"omitted":false}}});
         let first = browser.begin(HistoryAction::Latest, 10).unwrap();
         assert!(browser.receive(chunk(&first, "r1", 0, 0, 3, vec![user("u0"), call, result])));
         let receipt = &browser.history_tool_calls()[0];
@@ -613,7 +613,7 @@ mod tests {
         let raw = &browser.complete_cache.as_ref().unwrap().raw;
         assert!(raw[1].get("private").is_none());
         assert!(raw[1]["message"]["content"][0].get("arguments").is_none());
-        assert!(raw.iter().all(|entry| entry["message"].get("_pionUserImages").is_none()
-            && entry["message"].get("_pionToolImages").is_none()));
+        assert!(raw.iter().all(|entry| entry["message"].get("_oneironUserImages").is_none()
+            && entry["message"].get("_oneironToolImages").is_none()));
     }
 }

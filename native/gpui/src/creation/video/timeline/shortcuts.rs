@@ -73,24 +73,24 @@ fn shortcut(event: &KeyDownEvent, seq: &Value, ui: &VideoState) -> Option<Key> {
 impl CreationPanel {
     // Keep an explicit selection even if trimming moves the cut across the playhead.
     fn fine_target<'a>(&self, seq: &'a Value) -> Result<(&'a Value, &'a Value), String> {
-        let track = find(&seq["tracks"], &self.video.track).ok_or("请选择轨道")?;
+        let track = find(&seq["tracks"], &self.video.track).ok_or(crate::i18n::tr("请选择轨道"))?;
         editable(track)?;
-        if ai(track) || track["linkedTrackId"].is_string() { return Err("请单选素材片段精剪".into()); }
+        if ai(track) || track["linkedTrackId"].is_string() { return Err(crate::i18n::tr("请单选素材片段精剪").into()); }
         let ids = self.selected_clip_ids(seq);
-        let [key] = ids.as_slice() else { return Err("精剪请单选一个片段".into()); };
-        let clip = find(&track["clips"], key).ok_or("请在当前轨道单选片段精剪")?;
-        if self.generated_sound(clip) { return Err("请编辑对应画面或先解除原声关联".into()); }
+        let [key] = ids.as_slice() else { return Err(crate::i18n::tr("精剪请单选一个片段").into()); };
+        let clip = find(&track["clips"], key).ok_or(crate::i18n::tr("请在当前轨道单选片段精剪"))?;
+        if self.generated_sound(clip) { return Err(crate::i18n::tr("请编辑对应画面或先解除原声关联").into()); }
         Ok((track, clip))
     }
 
     fn fine_nudge(&self, seq: &Value, op: &str, delta: &str) -> Result<Value, String> {
         let (track, clip) = self.fine_target(seq)?;
-        if op == "clip.slip" && self.is_still(track, clip) { return Err("静态图片没有可滑动的源入点".into()); }
+        if op == "clip.slip" && self.is_still(track, clip) { return Err(crate::i18n::tr("静态图片没有可滑动的源入点").into()); }
         fine_command(id(track), id(clip), op, delta)
     }
 
     pub(in crate::creation::video) fn program_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let stroke = pion_native_dev::shortcuts::local_key(&event.keystroke);
+        let stroke = oneiron_native_dev::shortcuts::local_key(&event.keystroke);
         let key = stroke.key.as_str();
         if matches!(key, "space" | "i" | "o" | "left" | "right" | "home" | "end")
             || (key == "x" && stroke.modifiers.alt) {
@@ -100,7 +100,7 @@ impl CreationPanel {
 
     pub(super) fn timeline_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.transport_ready() { return; }
-        let event = &pion_native_dev::shortcuts::local_event(event);
+        let event = &oneiron_native_dev::shortcuts::local_event(event);
         let Some(key) = self.sequence().and_then(|seq| shortcut(event, seq, &self.video)) else { return };
         if !self.ready() && !matches!(key, Key::Play | Key::Seek(_)) { return; }
         if self.settings_composing(window, cx) { return; }

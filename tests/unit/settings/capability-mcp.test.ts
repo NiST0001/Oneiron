@@ -18,7 +18,7 @@ function load(projectTrusted = true, prefs = preferences(), directory = cwd) {
   return loadCapabilityMcpConfiguration({ cwd: directory, agentDir, projectTrusted, preferences: prefs })
 }
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'pion-capability-mcp-'))
+  root = await mkdtemp(join(tmpdir(), 'oneiron-capability-mcp-'))
   cwd = join(root, 'project')
   agentDir = join(root, 'agent')
   await mkdir(join(cwd, '.pi'), { recursive: true })

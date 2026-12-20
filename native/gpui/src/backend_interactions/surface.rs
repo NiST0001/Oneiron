@@ -98,7 +98,7 @@ impl InteractionPanel {
             let queue_key = key.clone();
             let mut auth_layout = auth_layout::Layout::default();
             let auth_submit = (external && input_active && self.auth_editor.is_some()).then(||
-                (WorkspaceAction::SubmitAuthText, SharedString::from("提交本次认证回复")));
+                (WorkspaceAction::SubmitAuthText, SharedString::from(crate::i18n::tr("提交本次认证回复"))));
             let workspace = workspace_buttons::WorkspaceButtons {
                 key, model_search, cursor, scope_generation, input_generation, auth_input_generation, other_command_generation,
             };
@@ -235,14 +235,14 @@ impl InteractionPanel {
             let editable = key.kind == InteractionKind::Questions && (card.custom || matches!(field(v, "method"), "input" | "editor"));
             if editable && card.input.is_none() {
                 let prefill = field(v, "prefill").to_string();
-                let placeholder = if card.custom { "输入自定义回答…" } else { field(v, "placeholder") }.to_string();
-                card.input = Some(cx.new(|cx| pion_native_dev::scroll::textarea(window, cx).default_value(prefill).placeholder(placeholder).auto_grow(2, 6).submit_on_enter(false)));
+                let placeholder = if card.custom { crate::i18n::tr("输入自定义回答…") } else { field(v, "placeholder") }.to_string();
+                card.input = Some(cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).default_value(prefill).placeholder(placeholder).auto_grow(2, 6).submit_on_enter(false)));
             }
             let (mut title, body) = match key.kind {
                 InteractionKind::Permissions => permission::copy(v),
                 InteractionKind::Questions => (field(v, "title").to_owned(), field(v, "message").to_owned()),
             };
-            if waiting > 0 { title.push_str(&format!(" · 另有 {waiting} 项")); }
+            if waiting > 0 { title.push_str(&crate::tr_format!(" · 另有 {waiting} 项", " · {waiting} more")); }
             let toggle = key.clone();
             let escape = key.clone();
             let mut view = div().id(format!("interaction-card-{}-{:?}-{}-{}-{scope_generation}-{input_generation}", key.epoch, key.kind, key.id, card.incarnation)).w_full().flex().flex_col().min_w_0().gap(px(6.)).p(px(16.)).text_size(px(18.)).line_height(px(26.))
@@ -271,7 +271,7 @@ impl InteractionPanel {
                         card.expanded = !card.expanded;
                         cx.notify();
                     })));
-            if unknown { view = view.child(div().text_color(rgb(c.warm)).child("提交结果未确认；此请求已禁止重复提交。")); }
+            if unknown { view = view.child(div().text_color(rgb(c.warm)).child(crate::i18n::tr("提交结果未确认；此请求已禁止重复提交。"))); }
             if let Some(error) = card.error.filter(|_| !unknown) { view = view.child(div().text_color(rgb(c.warm)).child(error)); }
             if !card.expanded { panel = panel.child(view); continue; }
             if !body.trim().is_empty() {
@@ -282,7 +282,7 @@ impl InteractionPanel {
                     .map(|time| time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
                     .unwrap_or_else(|| deadline.to_string());
                 view = view.child(div().px_3().text_size(px(15.)).line_height(px(22.)).text_color(rgb(c.muted))
-                    .child(format!("截止 {time}")));
+                    .child(crate::tr_format!("截止 {time}", "Due {time}")));
             }
             let mut actions = crate::p4_models::panel_style::actions().w_full();
             let slot = |button: Projected<Button>| div().min_w_0().flex_basis(px(112.)).flex_grow(1.).child(button);
@@ -291,7 +291,7 @@ impl InteractionPanel {
                 if !risks.is_empty() {
                     view = view.child(div().px_3().text_color(rgb(c.warm)).child(risks));
                 }
-                for (label, resolution) in [("拒绝", "deny"), ("允许一次", "allow-once")] {
+                for (label, resolution) in [(crate::i18n::tr("拒绝"), "deny"), (crate::i18n::tr("允许一次"), "allow-once")] {
                     let k = key.clone();
                     let button = buttons.button(&key, activation, resolution, 0, label, locked || !has_tickets).map(Projected)
                         .on_click(cx.listener(move |this, event, window, cx| {
@@ -304,7 +304,8 @@ impl InteractionPanel {
                 if field(v, "method") == "select" && !card.custom {
                     if let Some(options) = v["options"].as_array() { for (index, option) in options.iter().filter_map(Value::as_str).enumerate() {
                         let k = key.clone(); let choice = option.to_string();
-                        let label = format!("{} {}", if card.choice.as_deref() == Some(option) { "●" } else { "○" }, option);
+                        let display = if option == CUSTOM && custom_allowed(v) { crate::i18n::tr(CUSTOM) } else { option };
+                        let label = format!("{} {}", if card.choice.as_deref() == Some(option) { "●" } else { "○" }, display);
                         view = view.child(div().id(format!("interaction-option-{index}")).child(buttons.button(&key, activation, "choose-option", index, label, locked).map(Projected)
                             .on_click(cx.listener(move |this, event, window, cx| {
                                 if !crate::controls::primary_activation(event) || !this.accepts_input(activation, window)
@@ -328,7 +329,7 @@ impl InteractionPanel {
                 } }
                 if card.custom {
                     let k = key.clone();
-                    view = view.child(buttons.button(&key, activation, "return-options", 0, "返回选项（保留草稿）", locked).map(Projected)
+                    view = view.child(buttons.button(&key, activation, "return-options", 0, crate::i18n::tr("返回选项（保留草稿）"), locked).map(Projected)
                         .on_click(cx.listener(move |this, event, window, cx| {
                             if !crate::controls::primary_activation(event) || !this.accepts_input(activation, window)
                                 || !this.model.current(&k, activation) || this.model.locked(&k) { return; }
@@ -340,7 +341,7 @@ impl InteractionPanel {
                         })));
                 }
                 if field(v, "method") == "confirm" {
-                    for (label, confirmed) in [("确认", true), ("否", false)] { let k = key.clone();
+                    for (label, confirmed) in [(crate::i18n::tr("确认"), true), (crate::i18n::tr("否"), false)] { let k = key.clone();
                         let button = buttons.button(&key, activation, if confirmed { "confirm-yes" } else { "confirm-no" }, 0, label, locked || !has_tickets).map(Projected)
                             .on_click(cx.listener(move |this, event, w, cx| {
                                 if explicit_click(event) { this.dispatch(&k, activation, json!({"confirmed":confirmed}), w, cx); }
@@ -348,19 +349,19 @@ impl InteractionPanel {
                         actions = actions.child(slot(button));
                     }
                 } else { let k = key.clone();
-                    let button = buttons.button(&key, activation, "submit-answer", 0, "发送答案", locked || !has_tickets).map(Projected)
+                    let button = buttons.button(&key, activation, "submit-answer", 0, crate::i18n::tr("发送答案"), locked || !has_tickets).map(Projected)
                         .on_click(cx.listener(move |this, event, w, cx| {
                             if explicit_click(event) { this.submit(&k, activation, w, cx); }
                         }));
                     actions = actions.child(slot(button));
                 }
                 let k = key.clone();
-                let cancel = buttons.button(&key, activation, "cancel-answer", 0, "取消提问", locked || !has_tickets).map(Projected)
+                let cancel = buttons.button(&key, activation, "cancel-answer", 0, crate::i18n::tr("取消提问"), locked || !has_tickets).map(Projected)
                     .on_click(cx.listener(move |this, event, w, cx| {
                         if explicit_click(event) { this.dispatch(&k, activation, json!({"cancelled":true}), w, cx); }
                     }));
                 view = view.child(actions.child(slot(cancel)));
-                view = view.child(div().px_3().text_size(px(15.)).line_height(px(22.)).text_color(rgb(c.muted)).child("答案将进入模型上下文及会话历史。请勿提供密码或密钥；回答后仍沿工具权限检查。"));
+                view = view.child(div().px_3().text_size(px(15.)).line_height(px(22.)).text_color(rgb(c.muted)).child(crate::i18n::tr("答案将进入模型上下文及会话历史。请勿提供密码或密钥；回答后仍沿工具权限检查。")));
             }
             panel = panel.child(view);
         }

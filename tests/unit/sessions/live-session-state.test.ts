@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LIVE_MAX_BYTES, LIVE_MAX_ROWS, LiveSessionProjection } from '../../../src/main/agent/live-session-state'
 import type { WireEntry, WireEvent, WireEventInput, WireMessage } from '../../../src/shared/types'
-import { PION_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
 
 function messageOf(event: WireEventInput | undefined): WireMessage {
   if (event?.type !== 'message_start' && event?.type !== 'message_end') throw new Error('Expected a message lifecycle event')
@@ -58,7 +58,7 @@ describe('bounded backend live projection', () => {
     const snapshot = state.snapshot('/project', '/session')
     expect(snapshot.revision).toBe(5)
     expect(snapshot.events).toEqual([
-      { type: 'message_start', message: { role: 'assistant', timestamp: 1, content: [], _pionLiveMessageId: `${state.backendId}:1` } },
+      { type: 'message_start', message: { role: 'assistant', timestamp: 1, content: [], _oneironLiveMessageId: `${state.backendId}:1` } },
       { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'onetwo' } }
     ])
     delta(state, 'later')
@@ -96,7 +96,7 @@ describe('bounded backend live projection', () => {
 
   it('rejects original/oversized images while retaining validated static previews only', () => {
     const state = new LiveSessionProjection()
-    state.record({ type: 'tool_execution_start', toolCallId: 'image', toolName: 'oneiron_generate_image', args: {} })
+    state.record({ type: 'tool_execution_start', toolCallId: 'image', toolName: 'fixture_image', args: {} })
     state.record({ type: 'tool_execution_end', toolCallId: 'image', result: { content: [
       { type: 'image', mimeType: 'image/png', data: 'a'.repeat(200_000) },
       { type: 'image', mimeType: 'image/svg+xml', data: 'unsafe' },
@@ -155,7 +155,7 @@ describe('bounded backend live projection', () => {
     state.record({ type: 'message_start', message: { role: 'user', timestamp: 1, content: [
       { type: 'text', text: 'question' }, { type: 'image', data: 'original', mimeType: 'image/png' }
     ] } })
-    state.record({ type: 'tool_execution_start', toolCallId: 't', toolName: 'oneiron_generate_image', args: {
+    state.record({ type: 'tool_execution_start', toolCallId: 't', toolName: 'fixture_image', args: {
       path: 'images/output.png', apiKey: 'private', referenced_image_paths: ['images/source.png']
     } })
     start(state, 2); delta(state, 'first'); delta(state, ' later')
@@ -195,59 +195,19 @@ describe('bounded backend live projection', () => {
     expect(events).toHaveLength(6)
     for (const [index, toolCallId] of [prefix + 'a', prefix + 'b'].entries()) {
       expect(events[index * 3]).toMatchObject({ toolCallId, toolName })
-      expect(messageOf(events[index * 3 + 1])).toMatchObject({ toolCallId, toolName, _pionLiveEntryId: toolCallId })
+      expect(messageOf(events[index * 3 + 1])).toMatchObject({ toolCallId, toolName, _oneironLiveEntryId: toolCallId })
       expect(entryOf(events[index * 3 + 2])).toMatchObject({ id: toolCallId, parentId: prefix })
     }
-  })
-
-  it('preserves only safe final image metadata and validated previews, including the disk result name and identity', () => {
-    const state = new LiveSessionProjection()
-    const preview = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }
-    const imageGeneration = {
-      provider: 'openai-codex', version: 2, requestedModel: 'gpt-image-2.5-flare', resolvedModel: 'untrusted echo',
-      path: 'images/output.png', operation: 'edit', requestedSize: '2048x3072', requestedQuality: 'high',
-      referenceCount: 1, width: 1024, height: 1536, byteLength: 100_000,
-      referenced_image_paths: ['images/secret-input.png'], metadata: { exif: 'private' }
-    }
-    state.record({ type: 'tool_execution_start', toolCallId: 'image', toolName: 'oneiron_generate_image', args: {} })
-    state.record({ type: 'tool_execution_end', toolCallId: 'image', result: { content: [preview], details: { imageGeneration } } })
-    state.record({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'image', toolName: 'oneiron_generate_image',
-      timestamp: 12, content: [preview], details: { imageGeneration, arbitrary: 'not retained' } } })
-    state.record({ type: 'entry_appended', entry: { type: 'message', id: 'disk-tool', timestamp: 'date',
-      message: { role: 'toolResult', toolCallId: 'image', timestamp: 12 } } })
-    const snapshot = state.snapshot('/project')
-    expect(snapshot.events.map((event) => event.type)).toEqual(['tool_execution_start', 'message_end', 'entry_appended'])
-    expect(snapshot.events[1]).toMatchObject({ message: { role: 'toolResult', toolName: 'oneiron_generate_image', content: [preview], details: {
-      imageGeneration: { provider: 'openai-codex', version: 2, requestedModel: 'gpt-image-2.5-flare', resolvedModel: null,
-        path: 'images/output.png', operation: 'edit', requestedSize: '2048x3072', requestedQuality: 'high',
-        referenceCount: 1, width: 1024, height: 1536, byteLength: 100_000 }
-    } } })
-    expect(JSON.stringify(snapshot)).not.toMatch(/secret-input|private|untrusted echo|not retained/)
-    expect(snapshot.truncated).toBeUndefined()
   })
 
   it('preserves preview part positions for renderer final-result identity comparisons', () => {
     const state = new LiveSessionProjection()
     const preview = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }
-    state.record({ type: 'tool_execution_start', toolCallId: 'image', toolName: 'oneiron_generate_image', args: {} })
+    state.record({ type: 'tool_execution_start', toolCallId: 'image', toolName: 'fixture_image', args: {} })
     state.record({ type: 'tool_execution_end', toolCallId: 'image', result: { content: [preview, { type: 'text', text: 'saved' }] } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ result: { content: [
       { ...preview, partIndex: 0 }, { type: 'text', text: 'saved' }
     ] } })
-  })
-
-  it('keeps old image history settings unknown and rejects invalid model/dimension echoes', () => {
-    const state = new LiveSessionProjection()
-    state.record({ type: 'tool_execution_start', toolCallId: 'old-image', toolName: 'oneiron_generate_image', args: {} })
-    state.record({ type: 'tool_execution_end', toolCallId: 'old-image', result: { content: [], details: { imageGeneration: {
-      version: 1, provider: 'openai-codex', model: 'gpt-image-2', resolvedModel: 'echo', path: 'images/old.png',
-      width: 10_000, height: 10_000, referenceCount: 999, requestedSize: 'bogus'
-    } } } })
-    const snapshot = state.snapshot('/project')
-    expect(snapshot.events[1]).toMatchObject({ result: { details: { imageGeneration: {
-      version: 1, provider: 'openai-codex', model: 'gpt-image-2', resolvedModel: null, path: 'images/old.png'
-    } } } })
-    expect(JSON.stringify(snapshot)).not.toMatch(/requestedSize|requestedQuality|operation|referenceCount|width|height|echo/)
   })
 
   it('retains a bounded provisional error until an authoritative successful final clears it', () => {
@@ -297,13 +257,13 @@ describe('bounded backend live projection', () => {
     delta(state, 'wrong suffix')
     state.record({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: 'reasoning' } })
     const snapshot = state.snapshot('/project')
-    expect(snapshot.events[0]).toMatchObject({ message: { _pionLiveTruncatedFields: ['text'] } })
+    expect(snapshot.events[0]).toMatchObject({ message: { _oneironLiveTruncatedFields: ['text'] } })
     expect(snapshot.events[1]).toMatchObject({ assistantMessageEvent: { delta: 'prefix' } })
     expect(JSON.stringify(snapshot)).toContain('reasoning')
     expect(JSON.stringify(snapshot)).not.toContain('wrong suffix')
     state.record({ type: 'message_end', message: { role: 'assistant', content: 'short final' } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ message: { content: 'short final' } })
-    expect(JSON.stringify(state.snapshot('/project'))).not.toContain('_pionLiveTruncatedFields')
+    expect(JSON.stringify(state.snapshot('/project'))).not.toContain('_oneironLiveTruncatedFields')
   })
 
   it('marks actual final thinking emptied by the preceding text budget, not empty final fields', () => {
@@ -315,11 +275,11 @@ describe('bounded backend live projection', () => {
       { type: 'text', text }, { type: 'thinking', thinking: 'nonempty original' }
     ] } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ message: {
-      _pionLiveTruncatedFields: ['thinking'], content: [{ type: 'text', text }, { type: 'thinking', thinking: '' }]
+      _oneironLiveTruncatedFields: ['thinking'], content: [{ type: 'text', text }, { type: 'thinking', thinking: '' }]
     } })
     state.record({ type: 'agent_start' }); start(state)
     state.record({ type: 'message_end', message: { role: 'assistant', content: [] } })
-    expect(JSON.stringify(state.snapshot('/project'))).not.toContain('_pionLiveTruncatedFields')
+    expect(JSON.stringify(state.snapshot('/project'))).not.toContain('_oneironLiveTruncatedFields')
   })
 
   it('marks bounded diff separately from complete tool output and unlabelled redacted args', () => {
@@ -329,7 +289,7 @@ describe('bounded backend live projection', () => {
       content: [{ type: 'text', text: 'done' }], details: { diff: 'x'.repeat(LIVE_MAX_BYTES) }
     } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ result: {
-      _pionLiveTruncatedFields: ['diff'], content: [{ type: 'text', text: 'done' }]
+      _oneironLiveTruncatedFields: ['diff'], content: [{ type: 'text', text: 'done' }]
     } })
   })
 
@@ -339,15 +299,15 @@ describe('bounded backend live projection', () => {
     const startEvent = { type: 'message_start', message, other: 'preserved' }
     state.record(startEvent)
     const id = `${state.backendId}:1`
-    expect(state.annotateEvent(startEvent)).toMatchObject({ other: 'preserved', message: { _pionLiveMessageId: id } })
-    expect(message).not.toHaveProperty('_pionLiveMessageId')
+    expect(state.annotateEvent(startEvent)).toMatchObject({ other: 'preserved', message: { _oneironLiveMessageId: id } })
+    expect(message).not.toHaveProperty('_oneironLiveMessageId')
     const endEvent = { type: 'message_end', message }
     state.record(endEvent)
-    expect(state.annotateEvent(endEvent)).toMatchObject({ message: { _pionLiveMessageId: id } })
-    expect(state.snapshot('/project').events.every((event) => messageOf(event)._pionLiveMessageId === id)).toBe(true)
+    expect(state.annotateEvent(endEvent)).toMatchObject({ message: { _oneironLiveMessageId: id } })
+    expect(state.snapshot('/project').events.every((event) => messageOf(event)._oneironLiveMessageId === id)).toBe(true)
     state.record({ type: 'agent_start' })
     state.record(startEvent)
-    expect(state.annotateEvent(startEvent)).toMatchObject({ message: { _pionLiveMessageId: `${state.backendId}:2` } })
+    expect(state.annotateEvent(startEvent)).toMatchObject({ message: { _oneironLiveMessageId: `${state.backendId}:2` } })
   })
 
   it('keeps missing/invalid timestamps unknown and learns a real late user timestamp', () => {
@@ -360,7 +320,7 @@ describe('bounded backend live projection', () => {
     expect(state.annotateEvent(orphan)).toBe(orphan)
     const end = { type: 'message_end', message: { ...message, timestamp: '1700000000000' } }
     state.record(end)
-    expect(state.annotateEvent(end)).toMatchObject({ message: { _pionLiveMessageId: `${state.backendId}:1`, timestamp: '1700000000000' } })
+    expect(state.annotateEvent(end)).toMatchObject({ message: { _oneironLiveMessageId: `${state.backendId}:1`, timestamp: '1700000000000' } })
     expect(state.snapshot('/project').events[0]).toMatchObject({ message: { timestamp: '1700000000000' } })
     state.record({ type: 'agent_start' })
     state.record({ type: 'message_start', message: { role: 'assistant', timestamp: Number.NaN } })
@@ -374,10 +334,10 @@ describe('bounded backend live projection', () => {
       message: { role: 'user', timestamp: '1700000000000', content: 'question' } } }
     state.record(entry)
     expect(state.annotateEvent(entry)).toMatchObject({ entry: { parentId: 'real-parent', message: {
-      _pionLiveMessageId: `${state.backendId}:1`, _pionLiveEntryId: 'disk'
+      _oneironLiveMessageId: `${state.backendId}:1`, _oneironLiveEntryId: 'disk'
     } } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ entry: { parentId: 'real-parent' } })
-    expect(state.snapshot('/project').events[0]).toMatchObject({ message: { _pionLiveEntryId: 'disk' } })
+    expect(state.snapshot('/project').events[0]).toMatchObject({ message: { _oneironLiveEntryId: 'disk' } })
   })
 
   it('keeps every small part and associates a legacy append beyond the old part counts', () => {
@@ -386,7 +346,7 @@ describe('bounded backend live projection', () => {
     state.record({ type: 'message_start', message })
     state.record({ type: 'entry_appended', entry: { type: 'message', id: 'all-parts', message: { ...message } } })
     const snapshot = state.snapshot('/project')
-    expect(messageOf(snapshot.events[0])).toMatchObject({ content: message.content, _pionLiveEntryId: 'all-parts' })
+    expect(messageOf(snapshot.events[0])).toMatchObject({ content: message.content, _oneironLiveEntryId: 'all-parts' })
     expect(snapshot.truncated).toBeUndefined()
   })
 
@@ -400,7 +360,7 @@ describe('bounded backend live projection', () => {
     const message = { role: 'user', timestamp: 100, content: 'other' }
     state.record({ type: 'message_start', message })
     state.record({ type: 'entry_appended', entry: { type: 'message', id: '0', message } })
-    expect(messageOf(state.snapshot('/project').events.at(-1))).not.toHaveProperty('_pionLiveEntryId')
+    expect(messageOf(state.snapshot('/project').events.at(-1))).not.toHaveProperty('_oneironLiveEntryId')
   })
 
   it('gives identical real starts different identities and never transfers a first entry onto the second', () => {
@@ -413,15 +373,15 @@ describe('bounded backend live projection', () => {
     state.record({ type: 'message_end', message: first })
     state.record(secondStart)
     state.record({ type: 'message_end', message: second })
-    expect(state.annotateEvent(firstStart)).toMatchObject({ message: { _pionLiveMessageId: `${state.backendId}:1` } })
-    expect(state.annotateEvent(secondStart)).toMatchObject({ message: { _pionLiveMessageId: `${state.backendId}:2` } })
+    expect(state.annotateEvent(firstStart)).toMatchObject({ message: { _oneironLiveMessageId: `${state.backendId}:1` } })
+    expect(state.annotateEvent(secondStart)).toMatchObject({ message: { _oneironLiveMessageId: `${state.backendId}:2` } })
     const ambiguous = { type: 'entry_appended', entry: { type: 'message', id: 'ambiguous', message: { ...first } } }
     state.record(ambiguous)
     expect(state.annotateEvent(ambiguous)).toBe(ambiguous)
     const late = { type: 'entry_appended', entry: { type: 'message', id: 'first-disk', parentId: null, message: first } }
     state.record(late)
-    expect(state.annotateEvent(late)).toMatchObject({ entry: { message: { _pionLiveMessageId: `${state.backendId}:1` } } })
-    expect(state.annotateEvent(secondStart).message).not.toHaveProperty('_pionLiveEntryId')
+    expect(state.annotateEvent(late)).toMatchObject({ entry: { message: { _oneironLiveMessageId: `${state.backendId}:1` } } })
+    expect(state.annotateEvent(secondStart).message).not.toHaveProperty('_oneironLiveEntryId')
     state.record(ambiguous)
     expect(state.annotateEvent(ambiguous)).toBe(ambiguous)
   })
@@ -435,12 +395,12 @@ describe('bounded backend live projection', () => {
     state.record({ type: 'message_start', message: { ...message } })
     state.record({ type: 'entry_appended', entry: { type: 'message', id: 'old-entry', message: { ...message } } })
     expect(state.snapshot('/project').events).toHaveLength(1)
-    expect(messageOf(state.snapshot('/project').events[0])).not.toHaveProperty('_pionLiveEntryId')
+    expect(messageOf(state.snapshot('/project').events[0])).not.toHaveProperty('_oneironLiveEntryId')
     const known = { type: 'entry_appended', entry: { type: 'message', id: 'new-entry', message: {
-      role: 'user', _pionLiveMessageId: `${state.backendId}:2`
+      role: 'user', _oneironLiveMessageId: `${state.backendId}:2`
     } } }
     state.record(known)
-    expect(state.annotateEvent(known)).toMatchObject({ entry: { message: { _pionLiveEntryId: 'new-entry' } } })
+    expect(state.annotateEvent(known)).toMatchObject({ entry: { message: { _oneironLiveEntryId: 'new-entry' } } })
     expect(entryOf(state.snapshot('/project').events.at(-1))).not.toHaveProperty('parentId')
   })
 
@@ -452,7 +412,7 @@ describe('bounded backend live projection', () => {
     } } }
     state.record(event)
     expect(state.annotateEvent(event)).toMatchObject({ entry: { message: {
-      timestamp: '2023-11-14T22:13:20.000Z', _pionLiveMessageId: `${state.backendId}:1`
+      timestamp: '2023-11-14T22:13:20.000Z', _oneironLiveMessageId: `${state.backendId}:1`
     } } })
     expect(state.snapshot('/project').events[0]).toMatchObject({ message: { timestamp: 1700000000000 } })
   })
@@ -544,7 +504,7 @@ describe('bounded backend live projection', () => {
     expect(details.subagentBatch.tasks).toHaveLength(100)
     expect(details.subagentBatch.tasks.map((task) => task.index)).toEqual(Array.from({ length: 100 }, (_, i) => i))
     expect(details.subagentBatch).toEqual(batch)
-    expect((event.partialResult as WireMessage)._pionLiveTruncatedFields).toBeUndefined()
+    expect((event.partialResult as WireMessage)._oneironLiveTruncatedFields).toBeUndefined()
     state.record({ type: 'tool_execution_end', toolCallId: 'hundred', result: { details: { subagentBatch: batch } } })
     expect(state.snapshot('/project').events[1]).toMatchObject({ result: { details: { subagentBatch: batch } } })
     expect(Buffer.byteLength(JSON.stringify(snapshot))).toBeLessThan(LIVE_MAX_BYTES)
@@ -561,12 +521,12 @@ describe('bounded backend live projection', () => {
     expect((event.partialResult as WireMessage).details).toEqual({ subagentBatch: { version: 1, tasks: tasks.map(({ name }, index) => ({ index, name, status: 'running', summaryTruncated: true })) } })
     expect(Buffer.byteLength(JSON.stringify(event.partialResult))).toBeLessThan(32 * 1024)
     expect(state.snapshot('/project').truncated).toBe(true)
-    expect((event.partialResult as WireMessage)._pionLiveTruncatedFields).toContain('subagentBatch')
+    expect((event.partialResult as WireMessage)._oneironLiveTruncatedFields).toContain('subagentBatch')
     expect(JSON.stringify(event)).not.toContain('usage')
     state.record({ type: 'tool_execution_end', toolCallId: 'batch', result: { content: [] } })
     const final = state.snapshot('/project').events[1] as Extract<WireEvent, { type: 'tool_execution_end' }>
     expect((final.result as WireMessage).details).toEqual({ subagentBatch: { version: 1, tasks: tasks.map(({ name }, index) => ({ index, name, status: 'unknown' })) } })
-    expect((final.result as WireMessage)._pionLiveTruncatedFields).toBeUndefined()
+    expect((final.result as WireMessage)._oneironLiveTruncatedFields).toBeUndefined()
     state.record({ type: 'tool_execution_update', toolCallId: 'batch', partialResult: { details: { subagentBatch: batch } } })
     expect(state.snapshot('/project').events[1]).toEqual(final)
     expect(Buffer.byteLength(JSON.stringify(state.snapshot('/project')))).toBeLessThan(LIVE_MAX_BYTES)
@@ -580,10 +540,10 @@ describe('bounded backend live projection', () => {
     const raw = { role: 'toolResult', toolName: 'oneiron_subagents', details: { subagentBatch: { version: 1, tasks } } }
     const omitted = serialize(raw, 16 * 1024 + 1, true)
     expect(omitted.details).toBeUndefined()
-    expect(omitted._pionLiveTruncatedFields).toEqual(['subagentBatch'])
+    expect(omitted._oneironLiveTruncatedFields).toEqual(['subagentBatch'])
     for (const details of [undefined, { subagentBatch: { version: 2, tasks } }]) {
       const native = serialize({ ...raw, details }, 16 * 1024 + 1, true)
-      expect(native._pionLiveTruncatedFields).toBeUndefined()
+      expect(native._oneironLiveTruncatedFields).toBeUndefined()
     }
   })
 
@@ -593,9 +553,9 @@ describe('bounded backend live projection', () => {
 })
 
 const timing = { startedAt: 10, finishedAt: 30, durationMs: 20, outcome: 'completed' }
-const timedUser = (inputId: string, role = 'user') => ({ role, timestamp: 10, content: 'same', _pionTurnInputId: inputId })
+const timedUser = (inputId: string, role = 'user') => ({ role, timestamp: 10, content: 'same', _oneironTurnInputId: inputId })
 const timingReceipt = (inputId: string, userEntryId = 'disk-user', patch: Record<string, unknown> = {}) => ({
-  type: 'entry_appended', entry: { type: 'custom', id: `receipt-${inputId}`, customType: 'pion-turn-timing',
+  type: 'entry_appended', entry: { type: 'custom', id: `receipt-${inputId}`, customType: 'oneiron-turn-timing',
     data: { version: 1, inputId, userEntryId, ...timing, ...patch } }
 })
 
@@ -624,8 +584,8 @@ describe('root user timing receipt projection', () => {
     state.record(receipt)
     const recovered = state.snapshot('/project', '/session')
     expect(recovered.events.slice(0, 2).map(messageOf)).toEqual([
-      expect.objectContaining({ role: 'user', _pionTurnTiming: timing }),
-      expect.objectContaining({ role: 'user', _pionTurnTiming: timing })
+      expect.objectContaining({ role: 'user', _oneironTurnTiming: timing }),
+      expect.objectContaining({ role: 'user', _oneironTurnTiming: timing })
     ])
     expect(JSON.stringify(recovered)).toContain('failed attempt')
     expect(JSON.stringify(recovered)).toContain('tool failure')
@@ -636,10 +596,10 @@ describe('root user timing receipt projection', () => {
     state.record({ type: 'message_start', message: timedUser('next') })
     state.record(receipt)
     expect(state.annotateEvent(receipt)).toBe(receipt)
-    expect(messageOf(state.snapshot('/project').events[0])._pionTurnTiming).toBeUndefined()
+    expect(messageOf(state.snapshot('/project').events[0])._oneironTurnTiming).toBeUndefined()
     state.record(timingReceipt('next', 'next-user'))
-    expect(messageOf(state.snapshot('/project').events[0])._pionTurnTiming).toEqual(timing)
-    expect(messageOf(recovered.events[0])._pionTurnTiming).toEqual(timing)
+    expect(messageOf(state.snapshot('/project').events[0])._oneironTurnTiming).toEqual(timing)
+    expect(messageOf(recovered.events[0])._oneironTurnTiming).toEqual(timing)
   })
 
   it('retires clock and user-entry conflicts before or after an accepted receipt, including replay of that receipt object', () => {
@@ -656,27 +616,27 @@ describe('root user timing receipt projection', () => {
       const receipt = timingReceipt('source')
       if (acceptedFirst) {
         state.record(receipt)
-        expect(messageOf(state.snapshot('/project').events[0])._pionTurnTiming).toEqual(timing)
+        expect(messageOf(state.snapshot('/project').events[0])._oneironTurnTiming).toEqual(timing)
       }
       const conflict = timingReceipt('source', 'disk-user', patch)
       state.record(conflict)
-      const rejectedEntry = { _pionLiveMessageId: `${state.backendId}:1`, _pionTurnTimingRejected: true }
+      const rejectedEntry = { _oneironLiveMessageId: `${state.backendId}:1`, _oneironTurnTimingRejected: true }
       const annotated = state.annotateEvent(conflict)
       expect(annotated).not.toBe(conflict)
       expect(annotated.entry).toEqual({ ...conflict.entry, ...rejectedEntry })
       expect(annotated.entry).not.toHaveProperty('message')
-      expect(conflict.entry).not.toHaveProperty('_pionTurnTimingRejected')
+      expect(conflict.entry).not.toHaveProperty('_oneironTurnTimingRejected')
       state.record(receipt)
       expect(state.annotateEvent(receipt).entry).toEqual({ ...receipt.entry, ...rejectedEntry })
       const snapshot = state.snapshot('/project')
       expect(snapshot.events.map((event) => event.type)).toEqual(['message_start', 'message_end', 'entry_appended'])
       for (const event of snapshot.events.slice(0, 2)) expect(messageOf(event)).toMatchObject({
-        _pionLiveMessageId: `${state.backendId}:1`, _pionLiveEntryId: 'disk-user', _pionTurnTiming: null
+        _oneironLiveMessageId: `${state.backendId}:1`, _oneironLiveEntryId: 'disk-user', _oneironTurnTiming: null
       })
-      expect(state.annotateEvent(startEvent).message).toMatchObject({ _pionTurnTiming: null })
-      expect(state.annotateEvent(endEvent).message).toMatchObject({ _pionTurnTiming: null })
-      expect(state.annotateEvent(appended).entry.message).toMatchObject({ _pionTurnTiming: null })
-      expect(user).not.toHaveProperty('_pionTurnTiming')
+      expect(state.annotateEvent(startEvent).message).toMatchObject({ _oneironTurnTiming: null })
+      expect(state.annotateEvent(endEvent).message).toMatchObject({ _oneironTurnTiming: null })
+      expect(state.annotateEvent(appended).entry.message).toMatchObject({ _oneironTurnTiming: null })
+      expect(user).not.toHaveProperty('_oneironTurnTiming')
       expect(Buffer.byteLength(JSON.stringify(snapshot))).toBeLessThan(LIVE_MAX_BYTES)
     }
   })
@@ -685,7 +645,7 @@ describe('root user timing receipt projection', () => {
     const state = new LiveSessionProjection(), receipt = timingReceipt('duplicate')
     state.record({ type: 'message_start', message: timedUser('duplicate') })
     state.record(receipt)
-    expect(messageOf(state.snapshot('/project').events[0])._pionTurnTiming).toEqual(timing)
+    expect(messageOf(state.snapshot('/project').events[0])._oneironTurnTiming).toEqual(timing)
     const previouslyDisplayed = state.snapshot('/project')
     const duplicateStart = { type: 'message_start', message: timedUser('duplicate') }
     state.record(duplicateStart)
@@ -695,20 +655,20 @@ describe('root user timing receipt projection', () => {
     state.record(ambiguous)
     // A prior genuine unique binding may withdraw its own row; a new ambiguous receipt stays untouched.
     expect(state.annotateEvent(receipt).entry).toMatchObject({
-      _pionLiveMessageId: `${state.backendId}:1`, _pionTurnTimingRejected: true
+      _oneironLiveMessageId: `${state.backendId}:1`, _oneironTurnTimingRejected: true
     })
     expect(state.annotateEvent(ambiguous)).toBe(ambiguous)
     expect(state.annotateEvent(duplicateStart).message).toMatchObject({
-      _pionLiveMessageId: `${state.backendId}:2`, _pionTurnTiming: null
+      _oneironLiveMessageId: `${state.backendId}:2`, _oneironTurnTiming: null
     })
     const snapshot = state.snapshot('/project')
     expect(snapshot.events).toHaveLength(3)
-    expect(snapshot.events.map((event) => messageOf(event)._pionTurnTiming)).toEqual([null, null, null])
-    expect(snapshot.events.map((event) => messageOf(event)._pionLiveMessageId)).toEqual([
+    expect(snapshot.events.map((event) => messageOf(event)._oneironTurnTiming)).toEqual([null, null, null])
+    expect(snapshot.events.map((event) => messageOf(event)._oneironLiveMessageId)).toEqual([
       `${state.backendId}:1`, `${state.backendId}:2`, `${state.backendId}:3`
     ])
-    expect(messageOf(snapshot.events[0])._pionLiveEntryId).toBe('disk-user')
-    expect(messageOf(previouslyDisplayed.events[0])._pionTurnTiming).toEqual(timing)
+    expect(messageOf(snapshot.events[0])._oneironLiveEntryId).toBe('disk-user')
+    expect(messageOf(previouslyDisplayed.events[0])._oneironTurnTiming).toEqual(timing)
     expect(snapshot.events.every((event) => event.type === 'message_start')).toBe(true)
   })
 
@@ -723,15 +683,15 @@ describe('root user timing receipt projection', () => {
     state.record(receipt)
     const events = state.snapshot('/project').events
     expect(events.map((event) => event.type)).toEqual(['message_start', 'message_end', 'message_start', 'message_end'])
-    expect(events.slice(0, 2).map(messageOf).every((message) => message._pionTurnTiming === undefined)).toBe(true)
+    expect(events.slice(0, 2).map(messageOf).every((message) => message._oneironTurnTiming === undefined)).toBe(true)
     for (const event of events.slice(2)) expect(messageOf(event)).toMatchObject({
-      _pionLiveMessageId: `${state.backendId}:2`, _pionLiveEntryId: 'real-user', _pionTurnTiming: timing
+      _oneironLiveMessageId: `${state.backendId}:2`, _oneironLiveEntryId: 'real-user', _oneironTurnTiming: timing
     })
     const annotated = state.annotateEvent(receipt)
-    expect(annotated.entry).toMatchObject({ type: 'custom', _pionLiveMessageId: `${state.backendId}:2` })
+    expect(annotated.entry).toMatchObject({ type: 'custom', _oneironLiveMessageId: `${state.backendId}:2` })
     expect(annotated.entry).not.toHaveProperty('message')
-    expect(receipt.entry).not.toHaveProperty('_pionLiveMessageId')
-    expect(second).not.toHaveProperty('_pionTurnTiming')
+    expect(receipt.entry).not.toHaveProperty('_oneironLiveMessageId')
+    expect(second).not.toHaveProperty('_oneironTurnTiming')
     expect(JSON.stringify(events)).not.toContain('privateField')
     expect(state.annotateEvent({ type: 'unrelated' })).toEqual({ type: 'unrelated' })
   })
@@ -743,7 +703,7 @@ describe('root user timing receipt projection', () => {
     state.record({ type: 'message_start', message: timedUser(source) })
     state.record(timingReceipt(source, entry))
     expect(messageOf(state.snapshot('/project').events[0])).toMatchObject({
-      _pionLiveEntryId: entry, _pionTurnTiming: timing
+      _oneironLiveEntryId: entry, _oneironTurnTiming: timing
     })
   })
 
@@ -756,10 +716,10 @@ describe('root user timing receipt projection', () => {
       const receipt = timingReceipt(source)
       state.record(receipt)
       if (source === 'retired') expect(state.annotateEvent(receipt).entry).toEqual({ ...receipt.entry,
-        _pionLiveMessageId: `${state.backendId}:2`, _pionTurnTimingRejected: true })
+        _oneironLiveMessageId: `${state.backendId}:2`, _oneironTurnTimingRejected: true })
       else expect(state.annotateEvent(receipt)).toBe(receipt)
       const expected = source === 'duplicate' || source === 'retired' ? null : undefined
-      for (const event of state.snapshot('/project').events) expect(messageOf(event)._pionTurnTiming).toBe(expected)
+      for (const event of state.snapshot('/project').events) expect(messageOf(event)._oneironTurnTiming).toBe(expected)
     }
   })
 
@@ -778,7 +738,7 @@ describe('root user timing receipt projection', () => {
     state.record({ type: 'message_start', message: timedUser('assistant', 'assistant') })
     state.record(timingReceipt('assistant', 'other-user'))
     const events = state.snapshot('/project').events
-    expect(events.map((event) => messageOf(event)._pionTurnTiming)).toEqual([null, undefined])
+    expect(events.map((event) => messageOf(event)._oneironTurnTiming)).toEqual([null, undefined])
     const external = timingReceipt('external', 'other-user')
     state.record(external)
     expect(state.annotateEvent(external)).toBe(external)
@@ -793,7 +753,7 @@ describe('root user timing receipt projection', () => {
     state.record({ type: 'message_start', message: timedUser('conflict') })
     state.record(timingReceipt('conflict'))
     state.record(timingReceipt('conflict', 'disk-user', { finishedAt: 31, durationMs: 21 }))
-    expect(messageOf(state.snapshot('/project').events[0])._pionTurnTiming).toBeNull()
+    expect(messageOf(state.snapshot('/project').events[0])._oneironTurnTiming).toBeNull()
     for (let index = 0; index < LIVE_MAX_ROWS + 10; index++) {
       state.record({ type: 'message_start', message: timedUser(`bounded-${index}`) })
       state.record(timingReceipt(`bounded-${index}`, `user-${index}`))
@@ -811,15 +771,15 @@ describe('root user timing receipt projection', () => {
     expect(Buffer.byteLength(JSON.stringify(snapshot))).toBeLessThan(LIVE_MAX_BYTES)
     state.record({ type: 'message_start', message: timedUser('bounded-0') })
     state.record(timingReceipt('bounded-0', 'reused-after-trim'))
-    expect(messageOf(state.snapshot('/project').events.at(-1))._pionTurnTiming).toBeNull()
+    expect(messageOf(state.snapshot('/project').events.at(-1))._oneironTurnTiming).toBeNull()
   })
 })
 
 const identityScope = { runtimeId: 'runtime', cwd: '/project', sessionId: 'session', sessionPath: '/session' }
 const identityMessage = (token: string, role = 'assistant') => ({ role, timestamp: 10,
-  content: [{ type: 'text', text: 'identical' }], _pionEntryInputId: token })
+  content: [{ type: 'text', text: 'identical' }], _oneironEntryInputId: token })
 const identityReceipt = (token: string, entryId = `disk-${token}`, overrides: Record<string, unknown> = {}) => ({
-  type: 'entry_appended', entry: { type: 'custom', customType: PION_MESSAGE_IDENTITY_TYPE, id: `custom-${token}`,
+  type: 'entry_appended', entry: { type: 'custom', customType: ONEIRON_MESSAGE_IDENTITY_TYPE, id: `custom-${token}`,
     data: { version: 1, ...identityScope, inputId: token, entryId, role: 'assistant', ...overrides } }
 })
 const identityRows = (state: LiveSessionProjection) => state.snapshot('/project', '/session').events
@@ -835,17 +795,17 @@ describe('actual append message identity receipts', () => {
       state.record({ type: 'message_start', message }, identityScope)
       state.record(end, identityScope)
       state.record(identityReceipt(`lifetime-${index}`), identityScope)
-      expect(state.annotateEvent(end)).toMatchObject({ message: { _pionLiveEntryId: `disk-lifetime-${index}` } })
+      expect(state.annotateEvent(end)).toMatchObject({ message: { _oneironLiveEntryId: `disk-lifetime-${index}` } })
       state.record({ type: 'agent_settled' })
     }
-    expect(identityRows(state)).toEqual([expect.objectContaining({ _pionLiveEntryId: 'disk-lifetime-4099' })])
+    expect(identityRows(state)).toEqual([expect.objectContaining({ _oneironLiveEntryId: 'disk-lifetime-4099' })])
     // Earlier ownership still rejects a conflicting entry after replay rows retire.
     state.record({ type: 'agent_start' })
     const message = identityMessage('fresh-source')
     state.record({ type: 'message_start', message }, identityScope)
     state.record({ type: 'message_end', message }, identityScope)
     state.record(identityReceipt('fresh-source', 'disk-lifetime-0'), identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBeUndefined()
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBeUndefined()
   })
 
   it('binds identical assistant rows solely by their source tokens without replay or accounting', () => {
@@ -857,7 +817,7 @@ describe('actual append message identity receipts', () => {
       state.record(end, identityScope)
       ends.push(end)
     }
-    expect(identityRows(state).map((row) => row._pionLiveEntryId)).toEqual([undefined, undefined])
+    expect(identityRows(state).map((row) => row._oneironLiveEntryId)).toEqual([undefined, undefined])
     const before = state.snapshot('/project', '/session').events
     state.record(identityReceipt('two'), identityScope)
     state.record(identityReceipt('one-start', 'disk-one'), identityScope)
@@ -867,10 +827,10 @@ describe('actual append message identity receipts', () => {
     expect(state.annotateEvent(receipt)).toBe(receipt)
     const snapshot = state.snapshot('/project', '/session')
     expect(snapshot.events.map((event) => event.type)).toEqual(before.map((event) => event.type))
-    expect(identityRows(state).map((row) => row._pionLiveEntryId)).toEqual(['disk-one', 'disk-two'])
+    expect(identityRows(state).map((row) => row._oneironLiveEntryId)).toEqual(['disk-one', 'disk-two'])
     expect(identityRows(state).map((row) => row.content)).toEqual(before.filter((event) => event.type === 'message_end').map((event) => messageOf(event).content))
-    expect(messageOf(state.annotateEvent(ends[0]) as WireEventInput)._pionLiveEntryId).toBe('disk-one')
-    expect((ends[0] as { message: Record<string, unknown> }).message._pionLiveEntryId).toBeUndefined()
+    expect(messageOf(state.annotateEvent(ends[0]) as WireEventInput)._oneironLiveEntryId).toBe('disk-one')
+    expect((ends[0] as { message: Record<string, unknown> }).message._oneironLiveEntryId).toBeUndefined()
     expect(snapshot.events.some((event) => event.type === 'entry_appended' || event.type === 'message_update')).toBe(false)
   })
 
@@ -883,9 +843,9 @@ describe('actual append message identity receipts', () => {
     state.record(identityReceipt('unknown'), identityScope)
     state.record(identityReceipt('source'))
     state.record(identityReceipt('source', 'disk-source', { extra: 'invalid' }), identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBeUndefined()
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBeUndefined()
     state.record(identityReceipt('source'), identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBe('disk-source')
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBe('disk-source')
   })
 
   it('leaves an unknown end source unbound when multiple same-role lifecycles remain open', () => {
@@ -896,7 +856,7 @@ describe('actual append message identity receipts', () => {
     state.record(identityReceipt('unknown-end'), identityScope)
     expect(identityRows(state)).toEqual([])
     const snapshot = state.snapshot('/project', '/session')
-    expect(snapshot.events.map((event) => messageOf(event)._pionLiveEntryId)).toEqual([undefined, undefined])
+    expect(snapshot.events.map((event) => messageOf(event)._oneironLiveEntryId)).toEqual([undefined, undefined])
   })
 
   it('rejects foreign runtime/cwd/session/path/backend and nested receipts', () => {
@@ -909,11 +869,11 @@ describe('actual append message identity receipts', () => {
       state.record(identityReceipt('source', 'foreign', { [field]: 'foreign' }), identityScope)
     }
     state.record({ ...identityReceipt('source'), parentToolCallId: 'nested' }, identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBeUndefined()
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBeUndefined()
     other.record(identityReceipt('source'), { ...identityScope, runtimeId: 'other' })
-    expect(identityRows(other)[0]._pionLiveEntryId).toBeUndefined()
+    expect(identityRows(other)[0]._oneironLiveEntryId).toBeUndefined()
     state.record(identityReceipt('source'), identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBe('disk-source')
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBe('disk-source')
   })
 
   it('permanently retires cross-row tokens and conflicting role/entry receipts', () => {
@@ -934,7 +894,7 @@ describe('actual append message identity receipts', () => {
         state.record(identityReceipt('second', 'fresh'), identityScope)
       }
       state.record(identityReceipt('first', 'owned'), identityScope)
-      expect(identityRows(state).map((row) => row._pionLiveEntryId)).toEqual(conflict === 'owner'
+      expect(identityRows(state).map((row) => row._oneironLiveEntryId)).toEqual(conflict === 'owner'
         ? ['owned', undefined] : conflict === 'token' ? [undefined, undefined] : [undefined])
     }
   })
@@ -949,10 +909,10 @@ describe('actual append message identity receipts', () => {
     const result = { ...identityMessage('tool', 'toolResult'), toolCallId: 'call', toolName: 'read' }
     state.record({ type: 'message_end', message: result }, identityScope)
     const before = state.snapshot('/project', '/session').events
-    expect(identityRows(state).every((row) => row._pionLiveEntryId === undefined)).toBe(true)
+    expect(identityRows(state).every((row) => row._oneironLiveEntryId === undefined)).toBe(true)
     state.record(identityReceipt('user', 'sdk-user', { role: 'user' }), identityScope)
     state.record(identityReceipt('tool', 'sdk-tool', { role: 'toolResult' }), identityScope)
-    expect(identityRows(state).map((row) => row._pionLiveEntryId)).toEqual(['sdk-user', 'sdk-tool'])
+    expect(identityRows(state).map((row) => row._oneironLiveEntryId)).toEqual(['sdk-user', 'sdk-tool'])
     expect(state.snapshot('/project', '/session').events.filter((event) => event.type.startsWith('tool_execution')))
       .toEqual(before.filter((event) => event.type.startsWith('tool_execution')))
   })
@@ -968,8 +928,8 @@ describe('actual append message identity receipts', () => {
     state.record({ type: 'message_end', message: identityMessage('shared') }, identityScope)
     state.record(identityReceipt('shared'), identityScope)
     state.record(identityReceipt('tool-only', 'disk-second', { role: 'toolResult' }), identityScope)
-    expect(identityRows(state).map((row) => row._pionLiveEntryId)).toEqual([undefined, 'disk-second', undefined])
-    expect(new Set(identityRows(state).map((row) => row._pionLiveMessageId)).size).toBe(3)
+    expect(identityRows(state).map((row) => row._oneironLiveEntryId)).toEqual([undefined, 'disk-second', undefined])
+    expect(new Set(identityRows(state).map((row) => row._oneironLiveMessageId)).size).toBe(3)
   })
 
   it('keeps retired sources rejected across row trimming and the next run', () => {
@@ -987,7 +947,7 @@ describe('actual append message identity receipts', () => {
     state.record({ type: 'message_start', message: identityMessage('retired') }, identityScope)
     state.record({ type: 'message_end', message: identityMessage('retired') }, identityScope)
     state.record(identityReceipt('retired'), identityScope)
-    expect(identityRows(state)[0]._pionLiveEntryId).toBeUndefined()
+    expect(identityRows(state)[0]._oneironLiveEntryId).toBeUndefined()
     const snapshot = state.snapshot('/project', '/session')
     expect(snapshot.events).toHaveLength(2)
     expect(Buffer.byteLength(JSON.stringify(snapshot))).toBeLessThan(LIVE_MAX_BYTES)

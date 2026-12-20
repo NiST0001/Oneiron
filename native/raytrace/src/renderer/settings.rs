@@ -26,7 +26,7 @@ impl LightGain {
 
     fn from_values(values: &PanelValues) -> Self {
         Self { power: values.ui_brightness * values.light_exposure.exp2(),
-            color: values.ui_color.map(pion_ui::color::srgb_to_linear), attenuation: values.light_attenuation }
+            color: values.ui_color.map(oneiron_ui::color::srgb_to_linear), attenuation: values.light_attenuation }
     }
 
     fn affects_radiance(self) -> bool {
@@ -206,7 +206,7 @@ impl Renderer {
             return Ok(());
         }
         if let Some(target) = edit.control.ramp_target() {
-            let ramp=edit.ramp.filter(pion_ui::ScalarRamp::validate).ok_or("invalid Ramp payload")?;
+            let ramp=edit.ramp.filter(oneiron_ui::ScalarRamp::validate).ok_or("invalid Ramp payload")?;
             let mut ramps=self.scene.ramps;
             // Legacy scene values survive as data; they have no optical consumer.
             if ramps.set(target,ramp) { self.scene.set_ramps(ramps); }

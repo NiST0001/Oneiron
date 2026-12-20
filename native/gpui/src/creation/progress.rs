@@ -46,7 +46,7 @@ struct Task {
 
 pub(super) fn running(job: &Value) -> bool {
     job["status"] == "submitted" && job["error"].is_null() && job["remote"]["ready"] != "true"
-        && matches!(label(&job["input"]["provider"]), providers::EVO | providers::JIMENG)
+        && providers::visual(label(&job["input"]["provider"])).is_some()
 }
 
 fn percent(value: &Value) -> Option<f64> {
@@ -55,8 +55,8 @@ fn percent(value: &Value) -> Option<f64> {
 
 fn module(page: CreationPage) -> &'static str {
     match page {
-        CreationPage::Images => "图像", CreationPage::Video => "视频", CreationPage::Nodes => "节点",
-        CreationPage::Assets => "素材库", CreationPage::Entities => "实体", _ => "工程",
+        CreationPage::Images => crate::i18n::tr("图像"), CreationPage::Video => crate::i18n::tr("视频"), CreationPage::Nodes => crate::i18n::tr("节点"),
+        CreationPage::Assets => crate::i18n::tr("素材库"), CreationPage::Entities => crate::i18n::tr("实体"), _ => crate::i18n::tr("工程"),
     }
 }
 
@@ -66,24 +66,24 @@ impl Task {
             "generate.confirm" => {
                 let first = label(&args["ids"][0]);
                 if !first.is_empty() && studio::find(&project["jobs"], first).is_some_and(|job| job["remote"]["ready"] == "true") {
-                    "取回中"
-                } else { "生成中" }
+                    crate::i18n::tr("取回中")
+                } else { crate::i18n::tr("生成中") }
             }
-            "generate.status" => "核对中",
-            "generate.attach" => "关联中",
-            "nodes.audio" => "合成音频中",
-            "render" => "导出中", "playback" => "预渲染中", "preview" => "生成预览中",
-            "proxies.clear" => "清理代理中", "proxies.build" => "生成代理中", "proxies.relink" | "assets.relink" => "重新链接中",
-            "previews.rebuild" => "生成预览中",
-            "frames.analyze" | "mix.analyze" => "分析中", "frames.capture" => "截帧中",
-            "compare" => "合成对比中", "recording.take" => "录音中",
-            "assets.import" | "import" | "exchange.import" | "captions.import" => "导入中",
-            "assets.copy" | "copy" | "transfer" => "复制中",
-            "exchange.export" | "captions.export" => "导出中",
-            "pack" => "打包中", "unpack" => "解包中",
+            "generate.status" => crate::i18n::tr("核对中"),
+            "generate.attach" => crate::i18n::tr("关联中"),
+            "nodes.audio" => crate::i18n::tr("合成音频中"),
+            "render" => crate::i18n::tr("导出中"), "playback" => crate::i18n::tr("预渲染中"), "preview" => crate::i18n::tr("生成预览中"),
+            "proxies.clear" => crate::i18n::tr("清理代理中"), "proxies.build" => crate::i18n::tr("生成代理中"), "proxies.relink" | "assets.relink" => crate::i18n::tr("重新链接中"),
+            "previews.rebuild" => crate::i18n::tr("生成预览中"),
+            "frames.analyze" | "mix.analyze" => crate::i18n::tr("分析中"), "frames.capture" => crate::i18n::tr("截帧中"),
+            "compare" => crate::i18n::tr("合成对比中"), "recording.take" => crate::i18n::tr("录音中"),
+            "assets.import" | "import" | "exchange.import" | "captions.import" => crate::i18n::tr("导入中"),
+            "assets.copy" | "copy" | "transfer" => crate::i18n::tr("复制中"),
+            "exchange.export" | "captions.export" => crate::i18n::tr("导出中"),
+            "pack" => crate::i18n::tr("打包中"), "unpack" => crate::i18n::tr("解包中"),
             _ => return None,
         };
-        let unit = if matches!(op, "render" | "playback" | "frames.analyze") { "帧" } else { "项" };
+        let unit = if matches!(op, "render" | "playback" | "frames.analyze") { crate::i18n::tr("帧") } else { crate::i18n::tr("项") };
         let mut targets = Vec::new();
         if matches!(op, "generate.confirm" | "nodes.audio") {
             targets.extend(Surface::from_input(args, &args["nodeId"]));
@@ -101,7 +101,7 @@ impl Task {
         let hint = label(&job["input"]["prompt"]).trim().chars().take(32).collect::<String>();
         let detail = format!("{} · {}", module(page), if hint.is_empty() { studio::id(job) } else { &hint });
         let targets = Surface::from_input(&job["input"], &job["nodeId"]).into_iter().collect();
-        Self { page, targets, title: "生成中", detail, unit: "", percent: percent(&job["remote"]["progress"]) }
+        Self { page, targets, title: crate::i18n::tr("生成中"), detail, unit: "", percent: percent(&job["remote"]["progress"]) }
     }
 }
 
@@ -219,7 +219,7 @@ impl CreationPanel {
         Some(div().w_full().px_4().h(px(32.)).flex_none().flex().gap_2().items_center().overflow_hidden()
             .child(meter("creation-activity".into(), title, value, p, window, cx).flex_1())
             .child(studio::caption(&detail, p).truncate().max_w(relative(0.4)))
-            .when(count > 1, |d| d.child(studio::caption(&format!("另 {} 项", count - 1), p).flex_none())))
+            .when(count > 1, |d| d.child(studio::caption(&crate::tr_format!("另 {} 项", "{} more", count - 1), p).flex_none())))
     }
 }
 
@@ -228,12 +228,12 @@ pub(super) fn job_status(job: &Value) -> String {
 }
 
 fn generation_label(value: Option<f64>) -> String {
-    value.map_or_else(|| "生成中".into(), |n| format!("生成中 · {n}%"))
+    value.map_or_else(|| crate::i18n::tr("生成中").into(), |n| crate::tr_format!("生成中 · {n}%", "Generating · {n}%"))
 }
 
 fn matrix(value: Option<f64>, palette: NativePalette, cx: &App) -> Div {
-    use pion_ui::effects::motion::Cycle;
-    const CYCLE: Cycle = Cycle { period: 7.2, phase: 0. };
+    use oneiron_ui::effects::motion::Cycle;
+    const CYCLE: Cycle = Cycle { period: 4.8, phase: 0. };
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let forced = palette == NativePalette::Contrast;
     let motion = !forced && !cx.reduce_motion();
@@ -247,7 +247,7 @@ fn matrix(value: Option<f64>, palette: NativePalette, cx: &App) -> Div {
         } else { 0. };
         dawn::paint(rect, phase, forced, window);
     }).w(relative(0.9)).max_w(px(dawn::WIDTH)).aspect_ratio(dawn::WIDTH / dawn::HEIGHT).max_h(px(dawn::HEIGHT)).min_h_0();
-    div().absolute().inset_0().size_full().overflow_hidden().bg(rgb(if forced { 0 } else { dawn::SKY }))
+    div().absolute().inset_0().size_full().overflow_hidden().when(forced, |d| d.bg(rgb(0)))
         .flex().flex_col().items_center().justify_center().gap(px(6.)).child(scene)
         .child(div().id("generation-wave-caption").role(Role::ProgressIndicator).aria_label(title.clone())
             .flex_none().w_full().text_center().text_size(type_px(15.)).line_height(px(22.))

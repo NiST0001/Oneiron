@@ -30,9 +30,11 @@ pub(super) struct Board {
     pub(super) canvas: String,
     views: BTreeMap<String, View>,
     opening: Option<String>,
+    requested_canvas: Option<(u64, String)>,
     rect: Rc<Cell<Bounds<Pixels>>>,
     camera: board::Camera,
-    wheel: pion_native_dev::scroll::WheelAxis,
+    focus_target: Option<board::Camera>,
+    wheel: oneiron_native_dev::scroll::WheelAxis,
     drag: Option<board::Drag>,
     menu: Option<menu::Menu>,
     history: Option<history::History>,
@@ -57,6 +59,7 @@ impl Board {
 
     pub(super) fn cancel(&mut self) {
         self.wheel.cancel();
+        self.focus_target = None;
         self.pending_generation = None;
         self.drag = None;
         self.menu = None;
@@ -167,7 +170,20 @@ impl CreationPanel {
         }
     }
 
+    pub(crate) fn collaborator_canvas(&mut self, project: &str, revision: u64, key: &str, cx: &mut Context<Self>) {
+        let current = &self.data["project"];
+        if self.page != CreationPage::Nodes || current["id"] != project { return; }
+        self.board.attach(current);
+        if current["revision"].as_u64().unwrap_or(0) < revision {
+            self.board.requested_canvas = Some((revision, key.to_owned()));
+            self.project_changed(project, revision, cx);
+        } else if find(&current["nodeCanvases"], key).is_some() {
+            self.choose_canvas(key, cx);
+        }
+    }
+
     pub(super) fn choose_canvas(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.board.requested_canvas = None;
         self.switch_canvas(key);
         if let Some(keys) = self.board.reconcile(&self.data["project"], &self.selected) { self.select_items(keys); }
         if self.board.waiting_for_save() { self.flush_properties(cx); }
@@ -216,6 +232,12 @@ impl CreationPanel {
                 find(&self.data["project"]["nodes"], key).is_some_and(|old| old["prompt"] == next["prompt"])
                     || op == "nodes.edit")
         }));
+        if let Some((revision, key)) = &self.board.requested_canvas
+            && project["revision"].as_u64().is_some_and(|r| r >= *revision) {
+            let key = key.clone();
+            self.board.requested_canvas = None;
+            if find(&project["nodeCanvases"], &key).is_some() { self.switch_canvas(&key); }
+        }
         if find(&project["nodeCanvases"], &self.board.canvas).is_none() {
             self.switch_canvas(first_canvas(project));
         }
@@ -268,26 +290,28 @@ impl CreationPanel {
     pub(super) fn nodes_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.board.attach(&self.data["project"]);
         if self.board.frame_all && !self.board.saving && self.board.rect.get().size.width > px(0.) { self.fit_nodes(); }
+        self.board.advance_camera(self.palette, window, cx);
         let p = self.palette;
         let name = find(&self.data["project"]["nodeCanvases"], &self.board.canvas)
             .map_or("画布 1", |item| label(&item["name"])).to_owned();
         let mut tools = style::actions().gap_1().child(self.catalog_selector(&name, window, cx));
         for (kind, name) in MEDIA {
+            let name = crate::i18n::tr(name);
             tools = tools.child(self.action(format!("node-add-{kind}"), name, window, cx,
                 move |this, cx| this.add_node(kind, cx)));
         }
         tools = tools.child(self.asset_import(window, cx));
         let percent = format!("{:.0}%", self.board.camera.scale / board::ACTUAL_SIZE * 100.);
         let zoom = style::actions().gap_1()
-            .child(self.action("node-out", "−", window, cx, |this, _| this.zoom_board(0.8)).accessibility_label("缩小画布"))
+            .child(self.action("node-out", "−", window, cx, |this, _| this.zoom_board(0.8)).accessibility_label(crate::i18n::tr("缩小画布")))
             .child(self.action("node-scale", &percent, window, cx, |this, _| this.zoom_board(board::ACTUAL_SIZE / this.board.camera.scale))
-                .accessibility_label("还原画布比例"))
-            .child(self.action("node-in", "＋", window, cx, |this, _| this.zoom_board(1.25)).accessibility_label("放大画布"))
-            .child(self.action("node-fit", "适配", window, cx, |this, _| this.fit_nodes()))
-            .child(self.action("node-focus", "聚焦 · F", window, cx, |this, _| this.focus_nodes())
+                .accessibility_label(crate::i18n::tr("还原画布比例")))
+            .child(self.action("node-in", "＋", window, cx, |this, _| this.zoom_board(1.25)).accessibility_label(crate::i18n::tr("放大画布")))
+            .child(self.action("node-fit", crate::i18n::tr("适配"), window, cx, |this, _| this.fit_nodes()))
+            .child(self.action("node-focus", crate::i18n::tr("聚焦 · F"), window, cx, |this, _| this.focus_nodes())
                 .when(self.selected.is_empty() && self.board.group.is_empty(), |b| style::Projected(b.0.disabled(true))));
         if self.board.failed {
-            tools = tools.child(self.action("node-retry", "重试保存", window, cx, |this, cx| this.node_edit(None, cx)));
+            tools = tools.child(self.action("node-retry", crate::i18n::tr("重试保存"), window, cx, |this, cx| this.node_edit(None, cx)));
         }
         let bar = style::actions().justify_between().flex_none().child(tools).child(zoom);
         let path = self.node_path(window, cx);

@@ -1,4 +1,4 @@
-//! Pion modification: asynchronous selection reads for Composer and terminal.
+//! Oneiron modification: asynchronous selection reads for Composer and terminal.
 use super::*;
 use gpui::KeyDownEvent;
 use std::{cell::RefCell, future::Future, os::fd::AsFd, path::PathBuf, pin::Pin};

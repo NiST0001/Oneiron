@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { buildNativeNode, NATIVE_ENTRIES } from '../../scripts/native-dev-runtime.mjs'
 
 async function fixture() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-app-metadata-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-app-metadata-')))
   try {
     async function put(path, content) {
       await mkdir(dirname(join(root, path)), { recursive: true })
@@ -43,7 +43,7 @@ for (const production of [false, true]) {
       assert.equal(files.filter(name => !name.startsWith('oneiron-chunk-')).length, production ? 6 : 3)
       const code = (await Promise.all(files.map(name => readFile(join(stage, 'main', name), 'utf8')))).join('\n')
       assert.match(code, /["']1\.2\.3["']/)
-      assert.doesNotMatch(code, /__PION_APP_VERSION__|package\.json/)
+      assert.doesNotMatch(code, /__ONEIRON_APP_VERSION__|package\.json/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 }

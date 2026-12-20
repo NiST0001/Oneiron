@@ -28,7 +28,7 @@
 - GPUI、Node、SDK、service、native-module 和 asset 的文件逐项覆盖；Rust/npm 清单中的精确版本/表达式及实际 package.json 需与组件对应。Node runtime 版本与显式选定 identity 对齐。
 - MPL 要求非空 source 及取得说明，说明引用真实 source 路径；缺实物不以网址或手填 passed 替代。
 - 已知旧 PNG 摘要、未选定静态素材、libfuzzer-sys 未决嵌入范围、cbindgen 的来源待审、objc2 0.3.2 框架的 Apple SDK 派生风险均明确阻断，无 `riskAccepted` JSON 旁路。
-- 门禁只检查证据一致性及携带条件，不判定真实链接闭包、上游权利链或法律批准；始终 `release: blocked`。
+- 门禁只检查证据一致性及携带条件，不判定真实链接闭包、上游权利链或法律批准；成功时返回 `license-evidence-checked` 及未覆盖范围。
 
 格式与范围详见 [构件文档](../history/gpui-p7-packaging.md)。未来工具输入需来自实际目标的收据，当前静态整锁上界直接作为发行依赖清单会保守命中未选平台/开发依赖，须先依实际生产者确定 scope。最终源码审查还修正包文件归属、Node 身份、素材重分类与许可正文冒充 MPL source 四处一致性缺口，并补回归源码，均尚未执行。
 

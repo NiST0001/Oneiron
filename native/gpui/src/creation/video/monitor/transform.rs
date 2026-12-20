@@ -72,11 +72,11 @@ impl Pose {
 
     fn caption(self, mode: Option<Adjustment>) -> String {
         match mode {
-            Some(Adjustment::Move) => format!("平移  X {:.1}  Y {:.1}", self.x, self.y),
-            Some(Adjustment::Scale) => format!("缩放  ×{:.3}", self.scale),
-            Some(Adjustment::Rotate) => format!("旋转  {:.1}°", self.rotation),
-            Some(Adjustment::Opacity) => format!("不透明度  {:.1}%", self.opacity * 100.),
-            None => format!("封面  X{:.0} Y{:.0} ×{:.2} {:.1}° {:.0}%", self.x, self.y, self.scale, self.rotation, self.opacity * 100.),
+            Some(Adjustment::Move) => crate::tr_format!("平移  X {:.1}  Y {:.1}", "Pan X {:.1} Y {:.1}", self.x, self.y),
+            Some(Adjustment::Scale) => crate::tr_format!("缩放  ×{:.3}", "Zoom ×{:.3}", self.scale),
+            Some(Adjustment::Rotate) => crate::tr_format!("旋转  {:.1}°", "Rotation {:.1}°", self.rotation),
+            Some(Adjustment::Opacity) => crate::tr_format!("不透明度  {:.1}%", "Opacity {:.1}%", self.opacity * 100.),
+            None => crate::tr_format!("封面  X{:.0} Y{:.0} ×{:.2} {:.1}° {:.0}%", "Cover X{:.0} Y{:.0} ×{:.2} {:.1}° {:.0}%", self.x, self.y, self.scale, self.rotation, self.opacity * 100.),
         }
     }
 }
@@ -277,7 +277,7 @@ fn capture(state: Gesture, owner: WeakEntity<CreationPanel>, key: String, base: 
             if edits.is_empty() { return; }
             view.track_edit(cx, |track| {
                 editable(track)?;
-                let clip = list(track, "clips").iter_mut().find(|c| id(c) == target).ok_or("请选择片段")?;
+                let clip = list(track, "clips").iter_mut().find(|c| id(c) == target).ok_or(crate::i18n::tr("请选择片段"))?;
                 for (name, value) in edits { clip[name] = json!(value); }
                 Ok(())
             });
@@ -375,13 +375,13 @@ impl CreationPanel {
         let gain = if self.palette == NativePalette::Contrast || cx.reduce_motion() || mode.is_some() { 1. } else { gain };
         if gain > 0. {
             let movement = match (pose.keyed_x, pose.keyed_y) {
-                (false, false) => "拖动平移", (false, true) => "横移 · Y 关键帧",
-                (true, false) => "纵移 · X 关键帧", (true, true) => "位置关键帧",
+                (false, false) => crate::i18n::tr("拖动平移"), (false, true) => crate::i18n::tr("横移 · Y 关键帧"),
+                (true, false) => crate::i18n::tr("纵移 · X 关键帧"), (true, true) => crate::i18n::tr("位置关键帧"),
             };
-            let scale = if pose.keyed_scale { "缩放关键帧" } else { "Shift ↕ 缩放" };
-            let rotation = if pose.keyed_rotation { "旋转关键帧" } else { "Ctrl ↔ 旋转" };
-            let opacity = if pose.keyed_opacity { "不透明度关键帧" } else { "Ctrl+Shift ↕ 不透明度" };
-            let text = if mode.is_some() { format!("{} · 松开保存 · Esc 取消", pose.caption(mode)) }
+            let scale = if pose.keyed_scale { crate::i18n::tr("缩放关键帧") } else { crate::i18n::tr("Shift ↕ 缩放") };
+            let rotation = if pose.keyed_rotation { crate::i18n::tr("旋转关键帧") } else { crate::i18n::tr("Ctrl ↔ 旋转") };
+            let opacity = if pose.keyed_opacity { crate::i18n::tr("不透明度关键帧") } else { crate::i18n::tr("Ctrl+Shift ↕ 不透明度") };
+            let text = if mode.is_some() { crate::tr_format!("{} · 松开保存 · Esc 取消", "{} · Release to save · Esc to cancel", pose.caption(mode)) }
                 else { format!("{movement}　{scale}　{rotation}　{opacity}") };
             layer = layer.child(div().absolute().top(px(4.)).left(px(4.)).right(px(4.)).opacity(gain).text_size(type_px(13.))
                 .line_height(px(18.)).text_color(rgb(0xffffff)).child(text));

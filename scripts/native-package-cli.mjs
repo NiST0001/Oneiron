@@ -27,7 +27,7 @@ export function parseNativePackageArgs(args) {
 }
 export async function nativePackageCli(args) {
   const options = parseNativePackageArgs(args)
-  if (!options.config && options.mode === 'inspect') return { mode: 'inspect-plan', status: 'pending', release: 'blocked',
+  if (!options.config && options.mode === 'inspect') return { mode: 'inspect-plan', status: 'pending',
     message: 'No explicit input; no candidate IO or OS probe performed' }
   if (options.mode === 'check') return checkNativeCandidate(options.candidate, options)
   const plan = JSON.parse((await readCandidateFile(options.config)).toString('utf8'))

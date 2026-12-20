@@ -31,7 +31,7 @@ async function editor(cwd: string) {
       botIdForSession: path => path === sources.bot.sessionPath ? 'director' : undefined }
   })
   const changes: CreationProjectChange[] = [], progress: CreationRenderProgress[] = []
-  const domain = createCreationDomain({ userData, agentDir, ...directory, changed() {},
+  const domain = createCreationDomain({ userData, ...directory, changed() {},
     committed: change => changes.push(change), progress: event => progress.push(event) })
   const service = createNativeBusinessService({ domains: [domain], ownerId: 1, assertCurrent() {}, assertTarget() {} })
   const store = new ToolPermissionStore(() => userData)

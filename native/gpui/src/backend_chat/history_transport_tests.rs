@@ -1,8 +1,8 @@
 //! Real G1 stdio, the production history driver and the GPUI background executor.
 //! No window, SDK, session files or business service. Run with explicit Node and
-//! a new absolute PION_HISTORY_TRANSPORT_TEST_ROOT beneath a private temp dir.
+//! a new absolute ONEIRON_HISTORY_TRANSPORT_TEST_ROOT beneath a private temp dir.
 use super::*;
-use pion_native_dev::{agent_client::ReadOnlyPaths, chat_state::EntryId};
+use oneiron_native_dev::{agent_client::ReadOnlyPaths, chat_state::EntryId};
 use std::{
     fs,
     future::poll_fn,
@@ -56,8 +56,8 @@ impl Flight {
 }
 
 fn fixture(case: &str, run: impl FnOnce(&mut BackendChat, &mpsc::Receiver<Flight>, &Path)) {
-    let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
-    let parent = PathBuf::from(std::env::var_os("PION_HISTORY_TRANSPORT_TEST_ROOT").expect("fresh fixture base"));
+    let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
+    let parent = PathBuf::from(std::env::var_os("ONEIRON_HISTORY_TRANSPORT_TEST_ROOT").expect("fresh fixture base"));
     assert!(node.is_absolute() && parent.is_absolute());
     // Separate cases support running the fixtures in one test binary invocation.
     // Refuse pre-existing per-case paths, never replace an existing fixture.
@@ -208,7 +208,7 @@ fn finished(chat: &mut BackendChat, root: u64, accepted: bool, current: bool) {
 }
 
 #[test]
-#[ignore = "requires PION_WIRE_TEST_NODE and fresh PION_HISTORY_TRANSPORT_TEST_ROOT"]
+#[ignore = "requires ONEIRON_WIRE_TEST_NODE and fresh ONEIRON_HISTORY_TRANSPORT_TEST_ROOT"]
 fn context_then_complete_rail_then_full_drains_without_ui_owner_polling() {
     fixture("full", |chat, flights, root| {
         let flight = start(chat, flights, 1, 101);
@@ -241,7 +241,7 @@ fn context_then_complete_rail_then_full_drains_without_ui_owner_polling() {
 }
 
 #[test]
-#[ignore = "requires PION_WIRE_TEST_NODE and fresh PION_HISTORY_TRANSPORT_TEST_ROOT"]
+#[ignore = "requires ONEIRON_WIRE_TEST_NODE and fresh ONEIRON_HISTORY_TRANSPORT_TEST_ROOT"]
 fn cancelled_history_drains_held_reply_without_dispatch_or_cross_scope_adoption() {
     fixture("cancel", |chat, flights, root| {
         let a = start(chat, flights, 1, 101);
@@ -264,7 +264,7 @@ fn cancelled_history_drains_held_reply_without_dispatch_or_cross_scope_adoption(
 }
 
 #[test]
-#[ignore = "requires PION_WIRE_TEST_NODE and fresh PION_HISTORY_TRANSPORT_TEST_ROOT"]
+#[ignore = "requires ONEIRON_WIRE_TEST_NODE and fresh ONEIRON_HISTORY_TRANSPORT_TEST_ROOT"]
 fn failed_full_history_preserves_context_until_explicit_retry() {
     fixture("retry", |chat, flights, root| {
         let flight = start(chat, flights, 1, 101);
@@ -295,7 +295,7 @@ fn failed_full_history_preserves_context_until_explicit_retry() {
 }
 
 #[test]
-#[ignore = "requires PION_WIRE_TEST_NODE and fresh PION_HISTORY_TRANSPORT_TEST_ROOT"]
+#[ignore = "requires ONEIRON_WIRE_TEST_NODE and fresh ONEIRON_HISTORY_TRANSPORT_TEST_ROOT"]
 fn malformed_terminal_index_page_leaves_context_and_full_body_read_intact() {
     fixture("index-error", |chat, flights, root| {
         let flight = start(chat, flights, 1, 101);

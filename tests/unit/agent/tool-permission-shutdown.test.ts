@@ -56,8 +56,8 @@ vi.mock('node:fs', async (importOriginal) => {
 import { ToolPermissionStore } from '../../../src/main/tool-permissions'
 
 const root = join('/mock', 'profile')
-const source = join(root, 'pion-tool-permissions.json')
-const extension = join(root, 'runtime', 'pion-tool-permission-extension.ts')
+const source = join(root, 'oneiron-tool-permissions.json')
+const extension = join(root, 'runtime', 'oneiron-tool-permission-extension.ts')
 const initial = JSON.stringify({ version: 1, projects: {} })
 
 function deferred() {
@@ -169,7 +169,7 @@ describe('tool permission shutdown', () => {
     if (failure === 'rename') fs.onRename = () => { throw error }
     await expect(store.setPolicy('/project', { write: 'ask' })).rejects.toBe(error)
     expect(fs.files.get(source)).toBe(initial)
-    expect([...fs.files.keys()].some(path => path.includes('.pion-tool-permissions.json.tmp-'))).toBe(failure === 'close')
+    expect([...fs.files.keys()].some(path => path.includes('.oneiron-tool-permissions.json.tmp-'))).toBe(failure === 'close')
     fs.onWrite = async () => {}
     fs.onClose = async () => {}
     fs.onRename = () => {}

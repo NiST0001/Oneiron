@@ -1,6 +1,6 @@
 //! Root-mounted draft media overlay. Emits only UI intents; Root owns the live
 //! draft, exact selection check, and any actual pending operation.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use std::{
     cell::Cell, collections::BTreeMap, rc::Rc,
     sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Instant,
@@ -12,8 +12,8 @@ use gpui::{
     SharedString, Window, div, img, point, prelude::*, px, rgb, rgba,
 };
 use gpui_base::{Button, Dialog, DialogBackdrop, DialogPopup};
-use pion_native_dev::theme::NativePalette;
-use pion_ui::animation::ScalarTransition;
+use oneiron_native_dev::theme::NativePalette;
+use oneiron_ui::animation::ScalarTransition;
 
 use crate::{
     chat_view::{OverlayGlass, overlay_glass_layer}, controls::primary_activation,
@@ -207,7 +207,7 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
     pub(crate) fn open_changelog(&mut self, snapshot: S, version: String, text: String, truncated: bool,
         window: &mut Window, cx: &mut Context<Self>,
     ) -> bool {
-        self.open_reading(snapshot, format!("Pi SDK {version} · 更新日志").into(), text, truncated, window, cx)
+        self.open_reading(snapshot, crate::tr_format!("Pi SDK {version} · 更新日志", "Pi SDK {version} · Release notes").into(), text, truncated, window, cx)
     }
 
     /// Read-only body in the existing glass modal; no media actions or draft binding.
@@ -272,7 +272,7 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
                 let i = open.media.attachments.iter().position(|item| &item.id == id);
                 let decoded = i.zip(render_thumbnail(image)).map(|(i, img)| (Row::Image(i), img));
                 open.replace_preview(decoded, window);
-                if open.preview.is_none() { open.error = Some("缩略图无效或预览失败。".into()); }
+                if open.preview.is_none() { open.error = Some(crate::i18n::tr("缩略图无效或预览失败。").into()); }
                 open.preview.is_some()
             }
             DraftPreview::Text { text, truncated } => {
@@ -424,13 +424,13 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
             open.item(*r).map(|i| (row_label(*r, i), text.clone(), *truncated)));
         let scroll = open.scroll.clone();
         let reading = open.reading.as_ref().map(|r| (r.title.clone(), r.text.clone(), r.truncated));
-        let title = reading.as_ref().map_or_else(|| SharedString::from("附件预览"), |r| r.0.clone());
-        let close = self.button(Control::Close, "关闭", format!("关闭{title}").into(), window, cx);
+        let title = reading.as_ref().map_or_else(|| SharedString::from(crate::i18n::tr("附件预览")), |r| r.0.clone());
+        let close = self.button(Control::Close, crate::i18n::tr("关闭"), crate::tr_format!("关闭{title}", "Close {title}").into(), window, cx);
         let mut body = div().id("media-dialog-body").min_h(px(0.)).flex().flex_col().gap_2()
             .smooth_y(window, cx, Some(&scroll));
         if let Some((_, text, truncated)) = reading {
             body = body.child(div().flex_none().min_w_0().whitespace_normal().text_size(px(13.)).child(text));
-            if truncated { body = body.child(div().flex_none().child("仅显示正文开头（达到显示上限）。")); }
+            if truncated { body = body.child(div().flex_none().child(crate::i18n::tr("仅显示正文开头（达到显示上限）。"))); }
         } else {
             if let Some(error) = error { body = body.child(div().truncate().child(error)); }
             if let Some((label, image)) = preview {
@@ -438,13 +438,13 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
                 let max_h = (f32::from(height) * 0.5).min(280.);
                 let max_w = (f32::from(width) - 36.).max(0.);
                 let scale = 1_f32.min(max_w / size.width.0 as f32).min(max_h / size.height.0 as f32);
-                body = body.child(div().flex_none().truncate().child(format!("预览 · {label}")))
+                body = body.child(div().flex_none().truncate().child(crate::tr_format!("预览 · {label}", "Preview · {label}")))
                     .child(img(image).flex_none().w(px(size.width.0 as f32 * scale)).h(px(size.height.0 as f32 * scale)));
             }
             if let Some((label, text, truncated)) = text_preview {
-                body = body.child(div().flex_none().truncate().child(format!("快照预览 · {label}")))
+                body = body.child(div().flex_none().truncate().child(crate::tr_format!("快照预览 · {label}", "Snapshot preview · {label}")))
                     .child(div().flex_none().min_w_0().whitespace_normal().text_size(px(13.)).child(text));
-                if truncated { body = body.child("仅显示快照开头（达到显示上限）。"); }
+                if truncated { body = body.child(crate::i18n::tr("仅显示快照开头（达到显示上限）。")); }
             }
         }
         popup = popup.child(div().id("media-dialog-content").min_h(px(0.)).p(px(16.)).flex().flex_col().gap_2()
@@ -471,7 +471,7 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
 }
 
 fn row_label(row: Row, item: &DraftMediaItem) -> String {
-    let (kind, i) = match row { Row::Image(i) => ("图像", i), Row::Reference(i) => ("引用", i) };
+    let (kind, i) = match row { Row::Image(i) => (crate::i18n::tr("图像"), i), Row::Reference(i) => (crate::i18n::tr("引用"), i) };
     format!("{kind} {} · {}", i + 1, bounded(&item.name, 72))
 }
 
@@ -486,8 +486,8 @@ fn bounded(s: &str, max: usize) -> String {
 }
 
 // GPUI's atlas expects BGRA; the checked private thumbnail decodes to RGBA.
-pub(crate) fn render_thumbnail(preview: pion_native_dev::private_preview::MediaPreview) -> Option<Arc<RenderImage>> {
-    let pion_native_dev::private_preview::MediaPreview { width, height, mut rgba } = preview;
+pub(crate) fn render_thumbnail(preview: oneiron_native_dev::private_preview::MediaPreview) -> Option<Arc<RenderImage>> {
+    let oneiron_native_dev::private_preview::MediaPreview { width, height, mut rgba } = preview;
     if !(1..=512).contains(&width) || !(1..=512).contains(&height)
         || rgba.len() != (width * height * 4) as usize { return None; }
     for pixel in rgba.chunks_exact_mut(4) { pixel.swap(0, 2); }

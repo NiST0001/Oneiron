@@ -57,7 +57,6 @@ pub(super) fn start(
                     && this.backend.as_ref().is_some_and(|b| b.sidebar_open_needs_handoff())
                     && chat_requested && !this.tab_input_blocked(window, cx, false);
                 let bottom_allowed = history_input_allowed && !this.workbench_child_open(cx);
-                let tool_images_visible = bottom_allowed && this.content.read(cx).status_drawer_current(window, cx);
                 let auth_visible = this.auth_surface_visible(window, cx);
                 let menu_exposed = this.session_menu_exposed(window, cx)
                     && (this.backend.as_ref().is_none_or(|backend| !backend.session_menu_pending())
@@ -88,7 +87,7 @@ pub(super) fn start(
                 let auth_changed = backend.set_auth_surface(auth_visible, cx);
                 backend.sync_workbench(workbench_presented, cx);
                 backend.retire_history_bottom(bottom_allowed, &this.content, cx);
-                let (keep, changed) = backend.poll(submitted, history_visible, model_visible, history_input_allowed, catalog_input_allowed, sessions_visible, tool_images_visible, media_visible, references_allowed, clipboard_visible, &this.content, window, cx);
+                let (keep, changed) = backend.poll(submitted, history_visible, model_visible, history_input_allowed, catalog_input_allowed, sessions_visible, media_visible, references_allowed, clipboard_visible, &this.content, window, cx);
                 backend.sync_workbench(workbench_presented, cx);
                 let project_done = std::mem::take(&mut backend.project_picker.action_done);
                 let created = backend.project_picker.created.take();

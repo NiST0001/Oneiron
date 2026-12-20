@@ -30,7 +30,7 @@ async function fixture() {
   const edits = (edits: { op: string; args: Record<string, unknown> }[]) =>
     applyTimelineEdit(open.project, 'timeline.edit', { sequenceId: 'film', edits })
   const call = async (op: string, args: Record<string, unknown>, actor = 'window') => {
-    open = await runGeneration(store, open, 'generate.' + op, args, actor, join(root, 'sdk'), guard)
+    open = await runGeneration(store, open, 'generate.' + op, args, actor, guard)
     return open.project
   }
   const request = vi.fn<typeof fetch>()

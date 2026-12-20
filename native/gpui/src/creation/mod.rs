@@ -3,7 +3,7 @@ use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use gpui::{App, ClickEvent, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitter, ScrollHandle, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, input::{InputState, TextareaState}};
 #[cfg(feature = "creation")] use gpui_base::input::Textarea;
-use pion_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
+use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
     p4_models::panel_style as style, theme::NativePalette};
 use serde_json::{Value, json};
 
@@ -120,7 +120,7 @@ impl CreationPanel {
         let node = key.starts_with("node:");
         let field = self.bodies.entry(key.to_owned()).or_insert_with(|| {
             let input = cx.new(|cx| {
-                let mut state = pion_native_dev::scroll::textarea(window, cx).submit_on_enter(false).default_value(initial.to_owned());
+                let mut state = oneiron_native_dev::scroll::textarea(window, cx).submit_on_enter(false).default_value(initial.to_owned());
                 if !node && key != "image.prompt" { return state.auto_grow(2, 8); }
                 state.set_editor_style(gpui_base::input::InputEditorStyle {
                     foreground: rgb(colors.text).into(), muted_foreground: rgb(colors.muted).into(),
@@ -128,9 +128,9 @@ impl CreationPanel {
                 });
                 if node {
                     state.set_accessibility(gpui_base::input::InputAccessibility::new(Some(gpui::Role::TextInput))
-                        .with_label(Some("节点创作描述".into())));
-                    state.auto_grow(5, 10).placeholder("输入创作描述或台词…")
-                } else { state.auto_grow(5, 8).placeholder("描述主体、环境、光线与构图…") }
+                        .with_label(Some(crate::i18n::tr("节点创作描述").into())));
+                    state.auto_grow(5, 10).placeholder(crate::i18n::textarea_placeholder("输入创作描述或台词…", window, cx))
+                } else { state.auto_grow(5, 8).placeholder(crate::i18n::textarea_placeholder("描述主体、环境、光线与构图…", window, cx)) }
             });
             Self::watch_property(key, &input, window, cx);
             Self::watch_mentions(key, &input, window, cx);

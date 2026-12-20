@@ -9,7 +9,7 @@ export default defineConfig({
     // avoiding both shared-suite pollution and cross-file V8 range-tree merging.
     // Inline configs deliberately do not extend this project-list config.
     projects: discoverTestFiles().map(file => ({
-      define: { __PION_APP_VERSION__: JSON.stringify(version) },
+      define: { __ONEIRON_APP_VERSION__: JSON.stringify(version) },
       test: {
         name: file,
         environment: 'node',

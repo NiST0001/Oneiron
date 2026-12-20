@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { AgentSession } from '@earendil-works/pi-coding-agent'
+import type { AgentTool, BeforeToolCallContext, AfterToolCallContext } from '@earendil-works/pi-agent-core'
 import type { PermissionRuntimeChannel } from '../../shared/desktop-protocol/policy-runtime'
 import type { ToolPermissionCategory } from '../../shared/types'
 import { permissionExecutionCategories } from '../tool-permissions'
@@ -81,6 +82,15 @@ export function createPermissionToolWrapper(channel: PermissionRuntimeChannel, o
 interface BoundarySession {
   agent: { state: { tools: AgentTool[] } }
   getAllTools(): Array<{ name: string; sourceInfo?: { source?: string } }>
+}
+
+// SDK nested calls go straight to the session hooks instead of agent.before/afterToolCall.
+// A managed worker uses its existing parent-backed admission for both routes.
+export function bindWorkerToolHooks(session: AgentSession) {
+  Object.assign(session, {
+    _beforeToolCall: (context: BeforeToolCallContext) => session.agent.beforeToolCall!(context),
+    _afterToolCall: (context: AfterToolCallContext) => session.agent.afterToolCall!(context)
+  })
 }
 
 const installed = new WeakSet<object>()
@@ -177,5 +187,5 @@ export function installPermissionExecutionBoundary(session: BoundarySession, cha
     throw error
   }
   installed.add(session)
-  return { wrapTool }
+  return { wrapTool, callable: () => internal._getCallableTools!() }
 }

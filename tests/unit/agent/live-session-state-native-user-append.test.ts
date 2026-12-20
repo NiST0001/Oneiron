@@ -4,13 +4,13 @@ import { NATIVE_USER_APPEND_ENTRY, NATIVE_USER_APPEND_ENV, nativeUserAppendStart
 import { createConversationTiming } from '../../../src/main/agent/conversation-timing'
 import { LiveSessionProjection } from '../../../src/main/agent/live-session-state'
 import { createMessageIdentities } from '../../../src/main/agent/message-identities'
-import { PION_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
 
 const user = () => ({ role: 'user' as const, timestamp: 42, content: [
   { type: 'text' as const, text: 'same text' }, { type: 'image' as const, mimeType: 'image/png', data: 'sdk-image-bytes' }
 ] })
 const packet = (event: AgentSessionEvent): Record<string, unknown> => event as unknown as Record<string, unknown>
-const afterAppend = (event: AgentSessionEvent) => Object.hasOwn(event, '_pionSdkUserAppend')
+const afterAppend = (event: AgentSessionEvent) => Object.hasOwn(event, '_oneironSdkUserAppend')
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -73,7 +73,7 @@ function connectDisplay(h: ReturnType<typeof fakeSdk>, nativeDisplay = true) {
     if (!start) return
     projection.record(start, h.scope, nativeDisplay)
     const display = projection.annotateEvent(start).message
-    if ('_pionNativeEntryId' in display && display._pionNativeEntryId === start[NATIVE_USER_APPEND_ENTRY]) pushed.push(display)
+    if ('_oneironNativeEntryId' in display && display._oneironNativeEntryId === start[NATIVE_USER_APPEND_ENTRY]) pushed.push(display)
   }
   h.session.subscribe(event => {
     // Simulate RPC transport and the two Bridge lanes. Only the SDK lane may
@@ -81,7 +81,7 @@ function connectDisplay(h: ReturnType<typeof fakeSdk>, nativeDisplay = true) {
     const wire = JSON.parse(JSON.stringify(packet(event))) as Record<string, unknown>
     if (afterAppend(event)) { receipts.push(wire); admit(wire); return }
     sdkEvents.push(wire)
-    if (!nativeDisplay || wire._pionSdkUserAppendSource !== true) projection.record(wire, h.scope, nativeDisplay)
+    if (!nativeDisplay || wire._oneironSdkUserAppendSource !== true) projection.record(wire, h.scope, nativeDisplay)
   })
   const state = () => projection.snapshot(h.scope.cwd, h.scope.sessionPath).events
   return { projection, state, sdkEvents, receipts, pushed, admit }
@@ -93,20 +93,20 @@ describe('native SDK append display lane', () => {
     for (let index = 0; index < 4100; index++) {
       d.projection.record({ type: 'agent_start' })
       const inputId = `assistant-${index}`, entryId = `assistant-entry-${index}`
-      const message = { role: 'assistant', content: 'answer', _pionEntryInputId: inputId }
+      const message = { role: 'assistant', content: 'answer', _oneironEntryInputId: inputId }
       const end = { type: 'message_end', message }
       d.projection.record({ type: 'message_start', message }, h.scope)
       d.projection.record(end, h.scope)
       d.projection.record({ type: 'entry_appended', entry: { type: 'custom', id: `identity-${index}`,
-        customType: PION_MESSAGE_IDENTITY_TYPE, data: { version: 1, ...h.scope, inputId, entryId, role: 'assistant' } } }, h.scope)
-      expect(d.projection.annotateEvent(end)).toMatchObject({ message: { _pionLiveEntryId: entryId } })
+        customType: ONEIRON_MESSAGE_IDENTITY_TYPE, data: { version: 1, ...h.scope, inputId, entryId, role: 'assistant' } } }, h.scope)
+      expect(d.projection.annotateEvent(end)).toMatchObject({ message: { _oneironLiveEntryId: entryId } })
       d.projection.record({ type: 'agent_settled' })
     }
     h.emit({ type: 'agent_start' })
     const entryId = h.accept(user())
     expect(d.pushed).toHaveLength(1)
-    expect(d.state()).toMatchObject([{ type: 'message_start', message: { _pionNativeEntryId: entryId,
-      _pionEntryInputId: d.pushed[0]._pionEntryInputId } }])
+    expect(d.state()).toMatchObject([{ type: 'message_start', message: { _oneironNativeEntryId: entryId,
+      _oneironEntryInputId: d.pushed[0]._oneironEntryInputId } }])
     d.admit(d.receipts[0])
     expect(d.pushed).toHaveLength(1)
     expect(h.actualAppend).toHaveBeenCalledTimes(1)
@@ -116,16 +116,16 @@ describe('native SDK append display lane', () => {
     const state = new LiveSessionProjection()
     const content = '界🙂'.repeat(180_000)
     state.record({ type: 'message_start', [NATIVE_USER_APPEND_ENTRY]: 'entry',
-      message: { role: 'user', content, _pionEntryInputId: 'input' } }, undefined, true)
+      message: { role: 'user', content, _oneironEntryInputId: 'input' } }, undefined, true)
     const snapshot = state.snapshot('/project')
     expect(snapshot.truncated).toBeUndefined()
-    expect(snapshot.events).toMatchObject([{ message: { content, _pionNativeEntryId: 'entry', _pionEntryInputId: 'input' } }])
+    expect(snapshot.events).toMatchObject([{ message: { content, _oneironNativeEntryId: 'entry', _oneironEntryInputId: 'input' } }])
   })
 
   it('keeps a retired native append from resurfacing after 4096 subsequent inputs', () => {
     const state = new LiveSessionProjection()
     const start = (i: number) => ({ type: 'message_start', [NATIVE_USER_APPEND_ENTRY]: `entry-${i}`,
-      message: { role: 'user', content: 'hello', _pionEntryInputId: `input-${i}` } })
+      message: { role: 'user', content: 'hello', _oneironEntryInputId: `input-${i}` } })
     for (let i = 0; i <= 4096; i++) {
       state.record({ type: 'agent_start' })
       state.record(start(i), undefined, true)
@@ -153,18 +153,18 @@ describe('native SDK append display lane', () => {
       expect((h.manager.getEntry(entryId) as SessionMessageEntry).message).toBe(message)
       expect(d.pushed).toHaveLength(count + 1)
       expect(d.state().at(-1)).toMatchObject({ type: 'message_start', message: {
-        role: 'user', timestamp: 42, _pionNativeEntryId: entryId, _pionLiveMessageId: d.pushed.at(-1)!._pionLiveMessageId
+        role: 'user', timestamp: 42, _oneironNativeEntryId: entryId, _oneironLiveMessageId: d.pushed.at(-1)!._oneironLiveMessageId
       } })
     }
-    expect(d.pushed.map(m => m._pionNativeEntryId)).toEqual(['e0', 'e1'])
-    expect(new Set(d.pushed.map(m => m._pionLiveMessageId)).size).toBe(2)
-    expect(new Set(d.pushed.map(m => m._pionEntryInputId)).size).toBe(2)
+    expect(d.pushed.map(m => m._oneironNativeEntryId)).toEqual(['e0', 'e1'])
+    expect(new Set(d.pushed.map(m => m._oneironLiveMessageId)).size).toBe(2)
+    expect(new Set(d.pushed.map(m => m._oneironEntryInputId)).size).toBe(2)
     expect(d.pushed[0].content).toEqual([{ type: 'text', text: 'same text' }, { type: 'image', mimeType: 'image/png', data: '' }])
     expect(JSON.stringify(h.entries)).toContain('sdk-image-bytes')
     expect(JSON.stringify(d.state())).not.toContain('sdk-image-bytes')
     expect(d.sdkEvents.filter(e => e.type === 'message_end')).toMatchObject([
-      { _pionSdkUserAppendSource: true, message: { _pionEntryInputId: d.pushed[0]._pionEntryInputId } },
-      { _pionSdkUserAppendSource: true, message: { _pionEntryInputId: d.pushed[1]._pionEntryInputId } }
+      { _oneironSdkUserAppendSource: true, message: { _oneironEntryInputId: d.pushed[0]._oneironEntryInputId } },
+      { _oneironSdkUserAppendSource: true, message: { _oneironEntryInputId: d.pushed[1]._oneironEntryInputId } }
     ])
     const beforeReplay = d.state()
     d.admit(d.receipts[0]); d.admit(d.receipts[1])
@@ -177,8 +177,8 @@ describe('native SDK append display lane', () => {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } })
     expect(d.state().map(e => e.type)).toEqual(['message_start', 'message_start', 'message_start'])
     h.hook('agent_settled', { aborted: true }); h.emit({ type: 'agent_settled', aborted: true })
-    expect(d.state().slice(0, 2)).toMatchObject(['e0', 'e1'].map((_pionNativeEntryId, i) => ({ message: {
-      _pionNativeEntryId, _pionLiveMessageId: d.pushed[i]._pionLiveMessageId, _pionTurnTiming: { outcome: 'aborted', startedAt: 42 }
+    expect(d.state().slice(0, 2)).toMatchObject(['e0', 'e1'].map((_oneironNativeEntryId, i) => ({ message: {
+      _oneironNativeEntryId, _oneironLiveMessageId: d.pushed[i]._oneironLiveMessageId, _oneironTurnTiming: { outcome: 'aborted', startedAt: 42 }
     } })))
     h.emit({ type: 'agent_start' }); d.admit(d.receipts[0])
     expect(d.state()).toEqual([])
@@ -237,12 +237,12 @@ describe('native SDK append display lane', () => {
     const h = fakeSdk(), d = connectDisplay(h)
     const cancelled = user()
     h.lifecycle('message_start', cancelled)
-    h.emit({ type: 'agent_settled', aborted: true, _pionSdkUserAppend: {}, _pionSdkUserAppendSource: true } as AgentSessionEvent)
+    h.emit({ type: 'agent_settled', aborted: true, _oneironSdkUserAppend: {}, _oneironSdkUserAppendSource: true } as AgentSessionEvent)
     expect(d.state()).toEqual([])
     expect(h.actualAppend).not.toHaveBeenCalled()
     expect(d.sdkEvents.at(-1)).toEqual({ type: 'agent_settled', aborted: true })
-    h.emit({ type: 'message_end', message: cancelled, _pionSdkUserAppend: { entryId: 'external' } } as AgentSessionEvent)
-    expect(d.sdkEvents.at(-1)).toMatchObject({ type: 'message_end', _pionSdkUserAppendSource: true })
+    h.emit({ type: 'message_end', message: cancelled, _oneironSdkUserAppend: { entryId: 'external' } } as AgentSessionEvent)
+    expect(d.sdkEvents.at(-1)).toMatchObject({ type: 'message_end', _oneironSdkUserAppendSource: true })
     expect(d.receipts).toEqual([])
   })
 
@@ -255,16 +255,16 @@ describe('native SDK append display lane', () => {
     expect(unadmitted.snapshot(h.scope.cwd, h.scope.sessionPath).events).toEqual([])
     expect(nativeUserAppendStart(d.receipts[0], { ...h.scope, sessionId: 'retired' })).toBeUndefined()
     for (const candidate of [start, { ...start, [NATIVE_USER_APPEND_ENTRY]: 'another-entry' },
-      { ...start, message: { ...start.message, _pionEntryInputId: 'different-input', _pionNativeEntryId: id } }]) {
+      { ...start, message: { ...start.message, _oneironEntryInputId: 'different-input', _oneironNativeEntryId: id } }]) {
       d.projection.record(candidate, h.scope, true)
-      expect(d.projection.annotateEvent(candidate).message).not.toHaveProperty('_pionNativeEntryId')
+      expect(d.projection.annotateEvent(candidate).message).not.toHaveProperty('_oneironNativeEntryId')
     }
     expect(d.state()).toHaveLength(1)
-    expect(d.state()[0]).toMatchObject({ message: { _pionNativeEntryId: id } })
+    expect(d.state()[0]).toMatchObject({ message: { _oneironNativeEntryId: id } })
     const ordinary = fakeSdk('0'), normal = connectDisplay(ordinary, false)
     ordinary.accept(user())
     expect(normal.receipts).toEqual([])
-    expect(normal.sdkEvents.every(e => !('_pionSdkUserAppendSource' in e))).toBe(true)
+    expect(normal.sdkEvents.every(e => !('_oneironSdkUserAppendSource' in e))).toBe(true)
     expect(normal.state().map(e => e.type)).toEqual(['message_start', 'message_end'])
     normal.projection.record(start, h.scope, false)
     expect(normal.state()).toHaveLength(2)

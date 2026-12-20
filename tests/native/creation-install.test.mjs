@@ -62,7 +62,7 @@ async function creationFixture(t) {
     export const preview = () => ({ notice: 'preview' })`)
   const entries = {
     'agent-sidecar': `export { creationInstalled } from '../shared/creation'
-      export { ONEIRON_TOOLS, RENAMED_TOOLS } from '../shared/capabilities'
+      export { ONEIRON_TOOLS } from '../shared/capabilities'
       export { events } from '../shared/events'
       export { createCreationDomain } from './native/business/creation'`,
     'agent-runtime': `import { creationInstalled } from '../shared/creation'
@@ -96,7 +96,7 @@ test('Vite keeps the settings route in Lite and trims the workspace, media and t
     const main = join(stage, 'main')
     const included = options.creation
     const code = (await Promise.all(names.map(name => readFile(join(main, name), 'utf8')))).join('\n')
-    assert.doesNotMatch(code, /__PION_CREATION__/)
+    assert.doesNotMatch(code, /__ONEIRON_CREATION__/)
     // Only the three optional modules use dynamic imports or external packages in this fixture.
     if (!included) assert.doesNotMatch(code, /\bimport\s*\(/)
     for (const marker of ['load workspace', 'load media', '@earendil-works/pi-coding-agent', 'typebox']) {
@@ -105,7 +105,7 @@ test('Vite keeps the settings route in Lite and trims the workspace, media and t
     const entry = await import(pathToFileURL(join(main, 'agent-sidecar.mjs')))
     const runtime = await import(pathToFileURL(join(main, 'agent-runtime.mjs')))
     assert.equal(entry.ONEIRON_TOOLS.creation, 'oneiron_creation')
-    assert.equal(entry.RENAMED_TOOLS.get('pion_creation'), entry.ONEIRON_TOOLS.creation)
+    assert.equal(entry.ONEIRON_TOOLS.creation, 'oneiron_creation')
     const file = join(stage, 'creation/settings.json')
     const saved = JSON.stringify({ enabled: true, recentLimit: 17 })
     if (!included) {
@@ -196,6 +196,6 @@ exec "$2" --input-type=module -e '
     await launch(true, false, [])
     await launch(true, true, ['--with-creation'])
     await launch(false, false, ['--without-creation'])
-    await launch(false, true, [], { PION_NATIVE_DEV_CREATION: '0' })
-    await launch(true, false, ['--with-creation'], { PION_NATIVE_DEV_CREATION: '0' })
+    await launch(false, true, [], { ONEIRON_NATIVE_DEV_CREATION: '0' })
+    await launch(true, false, ['--with-creation'], { ONEIRON_NATIVE_DEV_CREATION: '0' })
   })

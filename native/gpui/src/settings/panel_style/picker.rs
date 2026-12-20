@@ -361,7 +361,7 @@ impl<K: Copy + PartialEq + 'static> PanelPicker<K> {
             }
             if count == 0 {
                 menu = menu.child(div().w_full().h(height).px_3().flex().items_center().text_color(rgb(c.muted))
-                    .child(if choices.is_empty() { "暂无可选项" } else { "没有匹配项" }));
+                    .child(if choices.is_empty() { crate::i18n::tr("暂无可选项") } else { crate::i18n::tr("没有匹配项") }));
             }
             let rows = uniform_list((id, 1usize), count, move |range, window, cx| {
                 range.map(|index| {

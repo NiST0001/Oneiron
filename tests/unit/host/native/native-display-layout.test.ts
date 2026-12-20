@@ -30,12 +30,12 @@ it('accepts only canonical layout edits without rewriting the expected snapshot'
 })
 
 it('adopts a migrated tree without writing, then persists explicit hidden leaves and resize across a fresh store', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pion-layout-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-layout-'))
   try {
-    const file = join(dir, 'pion-native-display.json')
+    const file = join(dir, 'oneiron-native-display.json')
     const old = { version: 1, slots: { projects: 'left', chat: 'center', review: 'right', terminal: 'bottom' } }
     const { display } = projectRendererDisplay({ version: 1, origin: 'synthetic', entries: [
-      { key: 'pion:dock-layout-v1', version: 1, kind: 'layout', value: JSON.stringify(old) },
+      { key: 'oneiron:dock-layout-v1', version: 1, kind: 'layout', value: JSON.stringify(old) },
     ] })
     const original = JSON.stringify({ ...display, custom: { keep: true } })
     await writeFile(file, original)
@@ -59,9 +59,9 @@ it('adopts a migrated tree without writing, then persists explicit hidden leaves
 })
 
 it('does not publish defaults on absence or overwrite malformed or replaced sources', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pion-layout-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-layout-'))
   try {
-    const file = join(dir, 'pion-native-display.json')
+    const file = join(dir, 'oneiron-native-display.json')
     const store = new NativeDisplaySettingsStore(file)
     const absent = await store.read({}, owned)
     expect(absent.state).toBe('absent')

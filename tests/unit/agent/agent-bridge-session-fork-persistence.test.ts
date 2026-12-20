@@ -17,7 +17,7 @@ vi.mock('node:fs/promises', async importOriginal => {
 let realOpen: typeof files.open
 const roots: string[] = []
 beforeEach(async () => {
-  const root = mkdtempSync(join(tmpdir(), 'pion-fork-agent-')); roots.push(root)
+  const root = mkdtempSync(join(tmpdir(), 'oneiron-fork-agent-')); roots.push(root)
   vi.stubEnv('PI_CODING_AGENT_DIR', root)
   realOpen = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).open
   vi.mocked(files.open).mockReset().mockImplementation(realOpen)
@@ -29,7 +29,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 function source(settings = false, assistant = false) {
-  const root = mkdtempSync(join(tmpdir(), 'pion-fork-publication-')); roots.push(root)
+  const root = mkdtempSync(join(tmpdir(), 'oneiron-fork-publication-')); roots.push(root)
   const manager = SessionManager.create(root, root)
   if (settings) manager.appendThinkingLevelChange('low')
   const first = manager.appendMessage({ role: 'user', content: 'first', timestamp: 1234 })

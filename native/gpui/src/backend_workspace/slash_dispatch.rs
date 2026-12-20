@@ -4,7 +4,7 @@ use super::{
     Window, Workspace, WorkspaceAction, command_reading, desktop_command_name, slash_business,
 };
 use crate::backend_commands::{CommandOutcome, CommandSubmission};
-use pion_native_dev::conversation_state::{retired_slash_command, RETIRED_SLASH_NOTICE};
+use oneiron_native_dev::conversation_state::{retired_slash_command, RETIRED_SLASH_NOTICE};
 
 impl Workspace {
     pub(crate) fn retire_command_display(&mut self) {
@@ -43,7 +43,7 @@ impl Workspace {
         self.desktop_review = None;
         if verb == "resume" {
             self.command_notice = if !argument.is_empty() || !draft.attachment_ids.is_empty() || !draft.reference_ids.is_empty() {
-                Some("用法：/resume（无需参数或附件）。草稿已保留。".into())
+                Some(crate::i18n::tr("用法：/resume（无需参数或附件）。草稿已保留。").into())
             } else {
                 self.open_resume(context, content, window, cx).err().map(str::to_owned)
             };
@@ -57,17 +57,17 @@ impl Workspace {
                 content.update(cx, |view, cx| view.toggle_queue(window, cx));
                 Ok("")
             }
-            "queue" => Err("用法：/queue（无需参数或附件）。草稿已保留。"),
+            "queue" => Err(crate::i18n::tr("用法：/queue（无需参数或附件）。草稿已保留。")),
             "keyword" => self.start_keyword(argument, draft),
             "new" if argument.is_empty() => {
                 if sidebar.update(cx, |view, cx| view.create_project_draft(window, cx)) { Ok("") }
-                else { Err("当前项目暂不可新建会话。") }
+                else { Err(crate::i18n::tr("当前项目暂不可新建会话。")) }
             }
             "plan" | "yolo" => {
                 self.mode_command(verb, argument, context.selection, draft, content, window, cx);
                 return;
             }
-            "new" => Err("此命令无需参数，草稿已保留。"),
+            "new" => Err(crate::i18n::tr("此命令无需参数，草稿已保留。")),
             _ => {
                 if let Some((token, warning)) = self.commands.review(&draft.text) {
                     self.desktop_review = Some((token, warning, CommandIntent {
@@ -137,9 +137,9 @@ impl Workspace {
                             }
                             (verb, text)
                         }
-                        CommandOutcome::Debug(report) => ("Oneiron 诊断", self.command_diagnostics(&intent.selection, report.as_deref())),
-                        CommandOutcome::Hotkeys => ("Oneiron 快捷键", command_reading::HOTKEYS.to_owned()),
-                        CommandOutcome::Session(stats) => ("Pi 会话信息", command_reading::session_text(&intent.selection, &stats)),
+                        CommandOutcome::Debug(report) => (crate::i18n::tr("Oneiron 诊断"), self.command_diagnostics(&intent.selection, report.as_deref())),
+                        CommandOutcome::Hotkeys => (crate::i18n::tr("Oneiron 快捷键"), command_reading::hotkeys().to_owned()),
+                        CommandOutcome::Session(stats) => (crate::i18n::tr("Pi 会话信息"), command_reading::session_text(&intent.selection, &stats)),
                         _ => unreachable!(),
                     };
                     let opened = self.media_dialog.update(cx, |view, cx| view.open_reading(
@@ -147,7 +147,7 @@ impl Workspace {
                     if opened {
                         content.update(cx, |view, cx| view.clear_backend_command(&intent.selection.route, &intent.draft, window, cx));
                     } else {
-                        self.command_notice = Some("命令窗口暂不可用，草稿已保留。".into());
+                        self.command_notice = Some(crate::i18n::tr("命令窗口暂不可用，草稿已保留。").into());
                     }
                 }
                 return;
@@ -160,7 +160,7 @@ impl Workspace {
                     if opened {
                         content.update(cx, |view, cx| view.clear_backend_command(&intent.selection.route, &intent.draft, window, cx));
                     }
-                    self.command_notice = (!opened).then(|| "更新日志窗口暂不可用，草稿已保留。".into());
+                    self.command_notice = (!opened).then(|| crate::i18n::tr("更新日志窗口暂不可用，草稿已保留。").into());
                 }
                 return;
             }
@@ -180,7 +180,7 @@ impl Workspace {
                     else { content.update(cx, |view, cx| view.clear_backend_command(&intent.selection.route, &intent.draft, window, cx)); }
                 }
                 self.command_notice = (result.is_err() && self.model_scope.is_none())
-                    .then(|| "无法打开选择器。".into());
+                    .then(|| crate::i18n::tr("无法打开选择器。").into());
                 return;
             }
             other => other,

@@ -1,7 +1,7 @@
 use std::time::Duration;
 use crate::creation::CreationPage;
 
-pub(super) use pion_ui::animation::SelectionFade;
+pub(super) use oneiron_ui::animation::SelectionFade;
 
 pub(super) const TABS: [TabId; 3] = [TabId::Chat, TabId::Memory, TabId::Status];
 pub(crate) const HOLD: Duration = Duration::from_millis(400);

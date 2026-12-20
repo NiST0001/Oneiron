@@ -1,6 +1,6 @@
 //! Secondary dialogs in the workspace surface. The focus handle is also the
 //! incarnation token for every listener created during that opening.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, EntityInputHandler, FocusHandle,
     KeyDownEvent, MouseButton, Pixels, Point, Role, SharedString, Subscription, Window, div,
@@ -46,7 +46,7 @@ impl SidebarView {
     }
 
     fn project_dialog_available(&self) -> bool {
-        use pion_ui::sidebar::SidebarMode::Sessions;
+        use oneiron_ui::sidebar::SidebarMode::Sessions;
         !self.tree.is_backend() && !self.panel_open && !self.shared.borrow().project_dialog_blocked
             && self.motion.mode() == Sessions && self.motion.target() == Sessions
     }
@@ -66,7 +66,7 @@ impl SidebarView {
     fn new_archive(&self, token: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Archive {
         let forced = self.forced_colors;
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(SEARCH);
+            let mut state = InputState::new(window, cx).placeholder(crate::i18n::placeholder(SEARCH, window, cx));
             let foreground = rgb(if forced { 0xffffff } else { 0xe8f4f5 }).into();
             state.set_editor_style(InputEditorStyle {
                 foreground, caret: foreground,
@@ -136,17 +136,17 @@ impl SidebarView {
         let Some(modal) = self.project.modal.current.as_ref() else { glass.set(None); return None; };
         let token = modal.focus.clone();
         let forced = self.forced_colors;
-        let title = match modal.kind { Browse::Skills => "技能与工具", Browse::Archive => "样本归档" };
+        let title = match modal.kind { Browse::Skills => crate::i18n::tr("技能与工具"), Browse::Archive => crate::i18n::tr("样本归档") };
         let viewport = window.viewport_size();
         let corner = CORNER.min(f32::from(viewport.width) / 2.).min(f32::from(viewport.height) / 2.);
-        let close = self.dialog_button(modal, "close", format!("关闭{title}"), cx, |this, window, cx| {
+        let close = self.dialog_button(modal, "close", crate::tr_format!("关闭{title}", "Close {title}"), cx, |this, window, cx| {
             this.close_project_dialog(window, cx, true);
-        }).track_focus(&modal.close).child("关闭");
+        }).track_focus(&modal.close).child(crate::i18n::tr("关闭"));
         let body = match modal.archive.as_ref() {
             Some(archive) => self.archive_body(modal, archive, window, cx),
-            None => div().child("静态本地目录 · 仅供浏览")
-                .child(note("技能：旅行记录（样本）"))
-                .child(note("工具：读取、搜索（样本）")),
+            None => div().child(crate::i18n::tr("静态本地目录 · 仅供浏览"))
+                .child(note(crate::i18n::tr("技能：旅行记录（样本）")))
+                .child(note(crate::i18n::tr("工具：读取、搜索（样本）"))),
         };
         let mut popup = DialogPopup::new().relative().rounded(px(corner)).overflow_hidden()
             .w((viewport.width - px(32.)).max(px(0.)).min(px(620.)))
@@ -233,28 +233,28 @@ impl SidebarView {
             visible = true;
             let key = session.key.clone();
             let route = session_route(&key);
-            let open = self.dialog_button(modal, SharedString::from(format!("open:{route}")), format!("打开 {}", session.name), cx, {
+            let open = self.dialog_button(modal, SharedString::from(format!("open:{route}")), crate::tr_format!("打开 {}", "Open {}", session.name), cx, {
                 let key = key.clone();
                 move |this, window, cx| {
                     if this.archive_target(&key) && this.request_session_chat(&key) {
                         this.close_project_dialog(window, cx, true);
                     }
                 }
-            }).child("打开");
-            let restore = self.dialog_button(modal, SharedString::from(format!("restore:{route}")), format!("恢复 {}", session.name), cx, move |this, window, cx| {
+            }).child(crate::i18n::tr("打开"));
+            let restore = self.dialog_button(modal, SharedString::from(format!("restore:{route}")), crate::tr_format!("恢复 {}", "Reset {}", session.name), cx, move |this, window, cx| {
                 if !this.archive_target(&key) { return; }
                 this.tree.set_archived(&key, false);
                 if let Some(modal) = this.project.modal.current.as_ref() { window.focus(&modal.close, cx); }
                 cx.notify();
                 window.refresh();
-            }).child("恢复");
+            }).child(crate::i18n::tr("恢复"));
             rows = rows.child(div().id(SharedString::from(route)).flex_none().flex().items_center().gap(px(8.)).py(px(5.))
                 .child(div().flex_1().min_w(px(0.)).child(label(session.name.clone()))
                     .child(div().text_size(px(12.)).child(label(format!("{cwd} · {path}").into()))))
                 .child(open).child(restore));
         }
         if !visible {
-            rows = rows.child(note(if archive.query.is_empty() { "暂无归档会话" } else { "没有匹配的归档" }));
+            rows = rows.child(note(if archive.query.is_empty() { crate::i18n::tr("暂无归档会话") } else { crate::i18n::tr("没有匹配的归档") }));
         }
         // The diagnostic tree has no business row menu. Its sample actions stay local to this dialog.
         let selected = self.tree.selected().filter(|key| !self.tree.is_archived(key))
@@ -263,7 +263,7 @@ impl SidebarView {
             .when_some(selected, |body, session| {
                 let key = session.key.clone();
                 let favorite = self.tree.is_favorite(&key);
-                let text = if favorite { "取消收藏" } else { "收藏样本" };
+                let text = if favorite { crate::i18n::tr("取消收藏") } else { crate::i18n::tr("收藏样本") };
                 let star = self.dialog_button(modal, "sample-star", text, cx, move |this, _, cx| {
                     if this.tree.selected() == Some(&key) && this.tree.is_favorite(&key) == favorite {
                         this.tree.toggle_favorite(&key);
@@ -271,19 +271,19 @@ impl SidebarView {
                     }
                 }).child(text);
                 let key = session.key.clone();
-                let archive = self.dialog_button(modal, "sample-archive", "归档样本", cx, move |this, window, cx| {
+                let archive = self.dialog_button(modal, "sample-archive", crate::i18n::tr("归档样本"), cx, move |this, window, cx| {
                     if this.tree.selected() != Some(&key) { return; }
                     this.tree.set_archived(&key, true);
                     if let Some(modal) = this.project.modal.current.as_ref() { window.focus(&modal.close, cx); }
                     cx.notify();
-                }).child("归档样本");
+                }).child(crate::i18n::tr("归档样本"));
                 body.child(div().flex_none().flex().items_center().gap(px(8.))
                     .child(label(session.name.clone()).flex_1()).child(star).child(archive))
             })
             .child(div().flex_none().rounded(px(5.))
                 .when(self.forced_colors, |search| search.border_1().border_color(rgba(0xffffffff)))
                 .px(px(8.)).h(px(ROW)).flex().items_center().child(Input::new(&archive.input)))
-            .child(div().flex_none().text_size(px(13.)).child(format!("{} 个本地归档会话", self.tree.demo_archive_count())))
+            .child(div().flex_none().text_size(px(13.)).child(crate::tr_format!("{} 个本地归档会话", "{} locally archived chats", self.tree.demo_archive_count())))
             .child(rows)
     }
 

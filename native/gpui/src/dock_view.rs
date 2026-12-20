@@ -9,8 +9,8 @@ use crate::{
     topbar::TabId,
     workspace_dock::{Axis, CLOSE_ALONG, CLOSE_CROSS, CloseTarget, Divider, Edge, MAX_DIVIDERS, Rect},
 };
-use pion_raytrace_lab::{glass_surface::ChatGlassSurface, scene::GLASS_FRONT_Z, ui_material::{UiLight, UiLightShape, corner_light_plane}};
-use pion_ui::animation::ScalarTransition;
+use oneiron_raytrace_lab::{glass_surface::ChatGlassSurface, scene::GLASS_FRONT_Z, ui_material::{UiLight, UiLightShape, corner_light_plane}};
+use oneiron_ui::animation::ScalarTransition;
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, Div, ElementId, Entity, FillOptions, FocusHandle, HitboxBehavior,
@@ -19,8 +19,8 @@ use gpui::{
 };
 use gpui_base::Button;
 
-pub(crate) const DOCK_CONTROL_KEYS: &str = "PionDockControl";
-pub(crate) const TERMINAL_PANE_KEYS: &str = "PionDockTerminal";
+pub(crate) const DOCK_CONTROL_KEYS: &str = "OneironDockControl";
+pub(crate) const TERMINAL_PANE_KEYS: &str = "OneironDockTerminal";
 const FULL: Rect = Rect { x: 0., y: 0., w: 1., h: 1. };
 const DIVIDER_RADIUS: f32 = 1.5;
 const CLOSE_ARROW_STROKE: f32 = 1.4;
@@ -137,7 +137,7 @@ pub(crate) struct PaneSurfaces {
     pub memory: Option<Entity<crate::bots::BotPanel>>,
     pub bot_status: Option<Entity<crate::bots::BotPanel>>,
     pub creation: Vec<(crate::creation::CreationPage, Entity<crate::creation::CreationPanel>)>,
-    pub tasks: Option<Entity<pion_native_dev::p4_tasks::RustTasksPanel>>,
+    pub tasks: Option<Entity<oneiron_native_dev::p4_tasks::RustTasksPanel>>,
     pub metrics: Option<AnyElement>,
     pub git: Option<Entity<GitPanel>>,
     pub terminal: Option<Entity<TerminalPane>>,
@@ -209,7 +209,7 @@ pub(crate) fn workspace(
             TabId::Review | TabId::Terminal | TabId::GitTree => surfaces.render(tab, style, cx),
         };
         panel = panel.child(body().child(element.unwrap_or_else(|| {
-            div().p_4().text_color(fg).child("当前窗格不可用。").into_any_element()
+            div().p_4().text_color(fg).child(crate::i18n::tr("当前窗格不可用。")).into_any_element()
         })));
         targets = targets.child(place(rect).child(panel));
     }
@@ -287,8 +287,8 @@ fn body() -> Div {
 
 fn empty_page(tab: TabId, split: bool, fg: Rgba, forced: bool, oneiron: bool) -> Div {
     let message = match tab {
-        TabId::Memory => "暂无本地记忆。",
-        TabId::BotStatus => "暂无智能体状态。",
+        TabId::Memory => crate::i18n::tr("暂无本地记忆。"),
+        TabId::BotStatus => crate::i18n::tr("暂无智能体状态。"),
         _ => unreachable!(),
     };
     div().w_full().px(px(24.)).pt(px(if split { 14. } else { 24. })).flex().flex_col()
@@ -397,14 +397,14 @@ fn close_button(
     let WorkspaceStyle { forced, visible, enabled, reduced, now, ui_lights, .. } = style;
     let admitted = visible && enabled && dock.admits_close(path, tab, epoch);
     let side = match (axis, second) {
-        (Axis::X, false) => "左侧", (Axis::X, true) => "右侧",
-        (Axis::Y, false) => "上方", (Axis::Y, true) => "下方",
+        (Axis::X, false) => crate::i18n::tr("左侧"), (Axis::X, true) => crate::i18n::tr("右侧"),
+        (Axis::Y, false) => crate::i18n::tr("上方"), (Axis::Y, true) => crate::i18n::tr("下方"),
     };
     let id = ElementId::from(("dock-close-pane", usize::from(path)));
     let button = Button::new((id, tab.key()))
         .absolute().inset_0().size_full().rounded(px(3.)).occlude()
         .key_context(DOCK_CONTROL_KEYS).disabled(!admitted).tab_stop(admitted)
-        .accessibility_label(format!("关闭{side}「{}」分区", tab.title()))
+        .accessibility_label(crate::tr_format!("关闭{side}「{}」分区", "Close {side} pane “{}”", tab.title()))
         .when(admitted, |b| b.cursor_pointer()
             .on_hover(|_, window, _| window.refresh())
             .capture_any_mouse_down(cx.listener(move |root, event, window, cx| {
@@ -492,7 +492,7 @@ fn divider_view(divider: Divider, dock: &DockHandle, forced: bool, optical: Opti
         .id(("dock-divider", usize::from(path))).when_some(focus, |d, focus| {
         d.track_focus(&focus).key_context(DOCK_CONTROL_KEYS)
             .role(Role::Splitter)
-            .aria_label(if x { "左右分区，按左右方向键调整" } else { "上下分区，按上下方向键调整" })
+            .aria_label(if x { crate::i18n::tr("左右分区，按左右方向键调整") } else { crate::i18n::tr("上下分区，按上下方向键调整") })
             .occlude().cursor(cursor)
             .focus_visible(|s| s.rounded(px(DIVIDER_RADIUS)).border_1().border_color(rgb(if forced { 0xffffff } else { 0xa8a8a8 })))
             .on_any_mouse_down(cx.listener(move |root, event: &MouseDownEvent, window, cx| {
@@ -512,11 +512,11 @@ fn divider_view(divider: Divider, dock: &DockHandle, forced: bool, optical: Opti
 
 pub(crate) fn preview(rect: Rect, edge: Edge, forced: bool) -> Div {
     let title = match edge {
-        Edge::Left => "← 左侧分区",
-        Edge::Right => "右侧分区 →",
-        Edge::Top => "↑ 上方分区",
-        Edge::Bottom => "↓ 下方分区",
-        Edge::Center => "↔ 交换分区",
+        Edge::Left => crate::i18n::tr("← 左侧分区"),
+        Edge::Right => crate::i18n::tr("右侧分区 →"),
+        Edge::Top => crate::i18n::tr("↑ 上方分区"),
+        Edge::Bottom => crate::i18n::tr("↓ 下方分区"),
+        Edge::Center => crate::i18n::tr("↔ 交换分区"),
     };
     let ink = rgb(if forced { 0xffffff } else { 0xd4d4d4 });
     // A light wash identifies the full drop region without a decorative rim.

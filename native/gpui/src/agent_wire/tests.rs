@@ -47,7 +47,7 @@ fn large_event_chunks_restore_clipboard_once_without_releasing_requests() {
     wire.phase = Phase::Ready;
     let (id, _) = wire.request(AgentMethod::Status, Value::Null, 91).unwrap();
     let text = "a".repeat(2 * 1024 * 1024);
-    let event = json!({"kind":"event","sequence":1,"channel":"pion:native-clipboard","value":{
+    let event = json!({"kind":"event","sequence":1,"channel":"oneiron:native-clipboard","value":{
         "version":1,"id":"00000000-0000-4000-8000-000000000001","ownerEpoch":17,
         "documentId":"00000000-0000-4000-8000-000000000002","requestId":id,
         "contextDigest":"0".repeat(64),"textBytes":text.len(),
@@ -65,11 +65,11 @@ fn large_event_chunks_restore_clipboard_once_without_releasing_requests() {
         else { assert_eq!(incoming, Incoming::EventChunk); assert_eq!(wire.sequence, 0); }
     }
     assert_eq!(last.unwrap(), Incoming::Event { connection_epoch:17, sequence:1,
-        channel:"pion:native-clipboard".into(), value:event["value"].clone() });
+        channel:"oneiron:native-clipboard".into(), value:event["value"].clone() });
     assert!(wire.event_chunks.is_empty());
     assert_eq!(wire.pending.get(&id), Some(&(AgentMethod::Status, 91)));
     assert_eq!(wire.receive(&serde_json::to_vec(&json!({"kind":"event","sequence":1,
-        "channel":"pion:agent-status","value":null})).unwrap()), Err("stale event"));
+        "channel":"oneiron:agent-status","value":null})).unwrap()), Err("stale event"));
 }
 #[test]
 fn reference_paths_and_opaque_lists_follow_native_rules() {
@@ -167,7 +167,7 @@ fn display_read_is_the_ninth_readonly_method_with_exact_empty_params() {
 fn creation_change_preserves_connection_epoch_and_pending_request() {
     let mut session = ready();
     session.request(AgentMethod::Status, Value::Null, 91).unwrap();
-    let frame = br#"{"kind":"event","sequence":1,"channel":"pion:creation-project-changed","value":{"projectId":"movie","revision":8}}"#;
+    let frame = br#"{"kind":"event","sequence":1,"channel":"oneiron:creation-project-changed","value":{"projectId":"movie","revision":8}}"#;
     assert_eq!(session.receive(frame).unwrap(), Incoming::Event { connection_epoch: 7, sequence: 1,
         channel: CREATION_PROJECT_CHANGED.into(), value: json!({"projectId":"movie","revision":8}) });
     assert_eq!(session.pending_len(), 1);
@@ -176,14 +176,14 @@ fn creation_change_preserves_connection_epoch_and_pending_request() {
 fn display_recovery_hint_keeps_domain_bits_and_ignores_extensions() {
     for domains in 1..=255 {
         let mut session = ready();
-        let frame = json!({"kind":"event","sequence":1,"channel":"pion:display-invalidated","value":{"domains":domains}});
+        let frame = json!({"kind":"event","sequence":1,"channel":"oneiron:display-invalidated","value":{"domains":domains}});
         assert!(session.receive(&serde_json::to_vec(&frame).unwrap()).is_ok());
         assert_eq!(session.receive(&serde_json::to_vec(&frame).unwrap()).unwrap_err(), "stale event");
     }
     for value in [json!({"domains":0}), json!({"domains":256}), json!({"domains":-1}),
         json!({"domains":1.5}), json!({"domains":"1"}), json!({})] {
         let mut session = ready();
-        let frame = json!({"kind":"event","sequence":1,"channel":"pion:display-invalidated","value":value});
+        let frame = json!({"kind":"event","sequence":1,"channel":"oneiron:display-invalidated","value":value});
         assert_eq!(session.receive(&serde_json::to_vec(&frame).unwrap()).unwrap_err(), "invalid display invalidation");
     }
 }
@@ -218,9 +218,9 @@ fn clipboard_ack_is_narrow_during_stopping_and_has_its_own_ticket() {
     let incoming = s.receive(&serde_json::to_vec(&json!({"kind":"response","id":id,"ok":true,"value":{"acknowledged":true}})).unwrap()).unwrap();
     assert!(matches!(incoming, Incoming::Response(Response { ticket:42, method:AgentMethod::ClipboardAck, .. })));
     assert_eq!(s.pending_len(), 1);
-    assert!(channel_allowed("pion:native-clipboard"));
+    assert!(channel_allowed("oneiron:native-clipboard"));
     let mut s = ready();
-    assert!(s.receive(br#"{"kind":"event","sequence":1,"channel":"pion:native-clipboard","value":{"current":true}}"#).is_err());
+    assert!(s.receive(br#"{"kind":"event","sequence":1,"channel":"oneiron:native-clipboard","value":{"current":true}}"#).is_err());
 }
 fn ready() -> Session {
     let mut s = Session::new(7).unwrap(); s.hello().unwrap();
@@ -284,11 +284,11 @@ fn future_messages_bad_events_and_extensions_keep_original_pending() {
     for frame in [json!({"kind":"response","id":9000,"ok":true,"value":null}),
         json!({"kind":"future","extension":true}),
         json!({"kind":"event","sequence":1,"channel":"future","value":{}}),
-        json!({"kind":"event","sequence":2,"channel":"pion:display-invalidated","value":{"domains":0}})] {
+        json!({"kind":"event","sequence":2,"channel":"oneiron:display-invalidated","value":{"domains":0}})] {
         assert!(s.receive(&serde_json::to_vec(&frame).unwrap()).is_err());
         assert!(s.accepting_messages());assert_eq!(s.pending_len(),100);
     }
-    let frame=json!({"kind":"event","sequence":3,"channel":"pion:display-invalidated","value":{"domains":127,"future":true},"future":true});
+    let frame=json!({"kind":"event","sequence":3,"channel":"oneiron:display-invalidated","value":{"domains":127,"future":true},"future":true});
     assert!(s.receive(&serde_json::to_vec(&frame).unwrap()).is_ok());
     assert_eq!(s.pending_len(),100);
     let frame=json!({"kind":"response","id":1,"ok":"bad","future":true});
@@ -448,7 +448,6 @@ fn request_validators_admit_values_past_all_former_soft_quotas() {
         "target":null,"intentRevision":1,"args":{"temperature":0.5,"offset":-1}}));
     validate(AgentMethod::BusinessRequest, json!({"domain":"workflows","operation":"verification.policy.set","target":target,
         "intentRevision":1,"args":{"confirmedCwd":target["cwd"],"maxRepairAttempts":1000}}));
-    assert!(GeneratedImageBinding::new(None, &"c".repeat(1000), &"r".repeat(1000)).is_some());
     for resolution in ["deny", "allow-once", "allow-session", "allow-project"] {
         validate(AgentMethod::PermissionResolve, json!({"requestId":"r","resolution":resolution,"extension":true}));
     }
@@ -477,7 +476,7 @@ fn shutdown_accepts_already_queued_responses_and_events_without_new_admission() 
     let mut s=ready(); let (id,_)=s.read(ReadMethod::Status,Value::Null,3).unwrap(); s.shutdown().unwrap();
     assert!(s.read(ReadMethod::State,Value::Null,4).is_err());
     s.receive(&serde_json::to_vec(&json!({"kind":"response","id":id,"ok":true,"value":null})).unwrap()).unwrap();
-    s.receive(br#"{"kind":"event","sequence":1,"channel":"pion:agent-status","value":{}}"#).unwrap();
+    s.receive(br#"{"kind":"event","sequence":1,"channel":"oneiron:agent-status","value":{}}"#).unwrap();
     assert_eq!(s.receive(br#"{"kind":"stopped"}"#).unwrap(),Incoming::Stopped);
     assert_eq!(s.pending_len(),0);
 }
@@ -486,6 +485,6 @@ fn early_ready_retires_but_sequence_gaps_keep_the_connection_ready() {
     let mut s = Session::new(1).unwrap(); s.hello().unwrap();
     assert!(s.receive(br#"{"kind":"ready","agentEnabled":true}"#).is_err());
     let mut s = ready();
-    assert!(s.receive(br#"{"kind":"event","sequence":2,"channel":"pion:agent-state","value":{}}"#).is_ok());
+    assert!(s.receive(br#"{"kind":"event","sequence":2,"channel":"oneiron:agent-state","value":{}}"#).is_ok());
     assert!(s.read(ReadMethod::State,Value::Null,1).is_ok());
 }

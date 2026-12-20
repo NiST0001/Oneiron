@@ -626,16 +626,16 @@ fn assistant_bubble_fits_markdown_and_wraps_at_the_measured_pane() {
                 let user = i % 4 == 1;
                 assert_eq!(light.id >> 32, if user { 9201 } else { 9200 });
                 assert_eq!(light.center[0], if user { face.x + face.width - 9. } else { face.x + 9. });
-                let pion_raytrace_lab::ui_material::UiLightShape::MountedSegment { end, plane_z, .. } = light.shape
+                let oneiron_raytrace_lab::ui_material::UiLightShape::MountedSegment { end, plane_z, .. } = light.shape
                     else { panic!("missing mounted message strip"); };
                 assert_eq!(light.center[0], end[0]);
                 assert!(light.center[1] > face.y && end[1] < face.y + face.height);
-                assert!(plane_z > pion_raytrace_lab::scene::GLASS_FRONT_Z);
+                assert!(plane_z > oneiron_raytrace_lab::scene::GLASS_FRONT_Z);
             }
             assert_eq!(snapshot.message_lights(1, Some(**short), None).count(), 0);
             let overlay = bounds(point(px(user.x), px(user.y + user.height * 0.5)), size(px(user.width), px(200.)));
             let partial = snapshot.message_lights(2, None, Some(overlay)).last().unwrap();
-            let pion_raytrace_lab::ui_material::UiLightShape::MountedSegment { clip: Some(clip), .. } = partial.shape
+            let oneiron_raytrace_lab::ui_material::UiLightShape::MountedSegment { clip: Some(clip), .. } = partial.shape
                 else { panic!("expected scrolled lamp clip"); };
             assert_eq!(clip[3], overlay.top().as_f32());
             for (wide, narrow) in [(prose, narrow_prose), (token, narrow_token)] {
@@ -921,7 +921,7 @@ fn receipt_only_borrows_the_present_clock_for_an_explicit_fold() {
 #[test]
 fn session_records_follow_the_issuing_route_and_never_arm_a_replay() {
     let mut chat = ChatView::default();
-    let route = "10:/demo/pion/demo/sessions/motion";
+    let route = "10:/demo/oneiron/demo/sessions/motion";
     chat.set_route(false, route);
     assert!(chat.observe_session_picker(route, (1, PickerPhase::Waiting)));
     chat.set_route(false, "other");

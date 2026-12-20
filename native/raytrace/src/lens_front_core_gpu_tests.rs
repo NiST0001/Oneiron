@@ -175,7 +175,7 @@ fn single_approximation_menu_masks_shared_footprint_without_transmission() {
                 let value = frame.rgba[(4 * (40 * TW + 70)) as usize] as f32;
                 let center = rgb(frame, 70, 40)[0];
                 [(value-0.5).max(0.0)/255.0, (value+0.5).min(255.0)/255.0].into_iter()
-                    .map(|v| (pion_ui::color::srgb_to_linear(v)-center).abs()).fold(0.0, f32::max)
+                    .map(|v| (oneiron_ui::color::srgb_to_linear(v)-center).abs()).fold(0.0, f32::max)
             };
             let error = quantization(&menu_only) + quantization(&clipped)
                 + visible * (quantization(&open_only) + quantization(&open));

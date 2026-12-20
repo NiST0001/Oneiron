@@ -42,7 +42,7 @@ function peer(stream: Duplex) {
   return { next: () => values.length ? Promise.resolve(values.shift()) : new Promise<any>(resolve => waiters.push(resolve)) }
 }
 async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChannel>[1]) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-pipe-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-pipe-')); roots.push(root)
   const store = new ToolPermissionStore(() => root)
   const questions = new QuestionSettingsStore(() => join(root, 'questions.json'))
   const input: PolicyExecutionRequest = { toolCallId: 'call', toolName: 'write', cwd: root, categories: ['write'] }
@@ -219,7 +219,7 @@ it('checks the authorization epoch inside the final store admission', async () =
 })
 
 it('rejects a late question result after owner retirement', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-question-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-question-')); roots.push(root)
   const [server, clientStream] = pair(), gate = deferred<{ timeoutMinutes: number }>(), entered = deferred<void>()
   const owner = attachPolicyOwnerPipe(server, { cwd: root, store: new ToolPermissionStore(() => root),
     assertCurrent: () => {}, questions: async () => { entered.resolve(); return gate.promise } })
@@ -268,7 +268,7 @@ it.each([
   '{"kind":"policy-hello","version":1,"owner":"forged"}',
   '{bad json'
 ])('rejects untrusted handshake %s', async text => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-hello-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-hello-')); roots.push(root)
   const [server, client] = pair()
   const authorize = vi.fn(async () => () => {})
   const owner = attachPolicyOwnerPipe(server, { cwd: root, store: new ToolPermissionStore(() => root),
@@ -281,7 +281,7 @@ it.each([
 })
 
 it.each(['oversize', 'utf8'] as const)('rejects %s before admitting a request', async kind => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-frame-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-frame-')); roots.push(root)
   const [server, client] = pair()
   const authorize = vi.fn(async () => () => {})
   const owner = attachPolicyOwnerPipe(server, { cwd: root, store: new ToolPermissionStore(() => root),

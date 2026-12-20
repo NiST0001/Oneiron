@@ -143,47 +143,6 @@ fn remote_open_uses_its_own_typed_method_and_exact_target() {
     assert!(validate_request(AgentMode::Interactive, AgentMethod::RemoteOpen, &bad).is_err());
 }
 #[test]
-fn generated_images_require_real_target_and_opaque_id_and_interactive_mode() {
-    let target = json!({"cwd":"/p","sessionPath":"/s","sessionId":"s","selectionRevision":1});
-    for method in [AgentMethod::GeneratedList, AgentMethod::GeneratedPreview, AgentMethod::GeneratedReference] {
-        let mut p = json!({"target":target});
-        if method != AgentMethod::GeneratedList { p["id"] = json!("12345678-1234-4234-8234-123456789abc"); }
-        assert!(validate_request(AgentMode::Interactive, method, &p).is_ok());
-        assert!(validate_request(AgentMode::ReadOnly, method, &p).is_err());
-        let mut extra = p.clone(); extra["path"] = json!("out.png");
-        assert!(validate_request(AgentMode::Interactive, method, &extra).is_ok());
-        p["target"]["sessionPath"] = Value::Null; p["target"]["sessionId"] = Value::Null;
-        assert!(validate_request(AgentMode::Interactive, method, &p).is_err());
-    }
-    assert!(!generated_image_id("out.png")); assert!(!generated_image_id("12345678-1234-1234-8234-123456789abc"));
-}
-#[test]
-fn generated_tool_bindings_are_exact_and_only_supported_by_list_and_preview() {
-    let target = json!({"cwd":"/p","sessionPath":"/s","sessionId":"s","selectionRevision":1});
-    let id = "12345678-1234-4234-8234-123456789abc";
-    let binding = json!({"toolCallId":"call","resultEntryId":"result","assistantEntryId":"assistant"});
-    let partial = json!({"toolCallId":"call","resultEntryId":"result"});
-    let validate = |method, p: &Value| validate_request(AgentMode::Interactive, method, p);
-    for method in [AgentMethod::GeneratedList, AgentMethod::GeneratedPreview] {
-        let mut p = json!({"target":target,"binding":binding});
-        if method == AgentMethod::GeneratedPreview { p["id"] = json!(id); }
-        assert!(validate(method, &p).is_ok());
-        assert!(validate_request(AgentMode::ReadOnly, method, &p).is_err());
-        p["binding"] = partial.clone();
-        assert!(validate(method, &p).is_ok());
-        for bad in [Value::Null, json!({"toolCallId":"call"}),
-            json!({"toolCallId":"call","resultEntryId":"result","assistantEntryId":null}),
-            json!({"toolCallId":"call","resultEntryId":"result","assistantEntryId":"result"}),
-            json!({"toolCallId":"call","resultEntryId":"result","source":{}}),
-            json!({"toolCallId":"with space","resultEntryId":"result"}),
-            json!({"toolCallId":"call","resultEntryId":"é"})] {
-            p["binding"] = bad;
-            assert!(validate(method, &p).is_err());
-        }
-    }
-    assert!(validate(AgentMethod::GeneratedReference, &json!({"target":target,"id":id,"binding":binding})).is_err());
-}
-#[test]
 fn reading_metadata_budget_schema_and_readonly_gate_are_closed() {
     let get = json!({"target":{"cwd":"/p","sessionPath":"/s","selectionRevision":1}});
     let mut set = get.clone();

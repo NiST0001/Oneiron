@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "scope": "Current GPUI/WGPU/raytrace static source selection, not an artifact receipt or complete license inventory",
-  "release": "blocked",
   "assetSource": {"registered": "()", "entries": [], "fallback": "none"},
   "bundledFonts": [{
     "family": "Noto Color Emoji",
@@ -34,6 +33,6 @@
   "unresolvedActiveInputs": ["Final linked/implicit assets and notices await artifact inspection"],
   "ownedProceduralInput": {"source":"native/raytrace/src/background.rs and native/raytrace/src/lens_preview.rs; native/gpui/src/controls/icons.rs","license":"MIT (project declaration)","description":"Procedural renderers, embedded raytrace WGSL and code-drawn controls; no standalone media selected."},
   "blockedHistoricalInput": {"path":"native/gpui/fixtures/controls-synthetic.png","sha256":"b3bd4b344a10dc351ac42574129686d80bd013b0a0077a6aa52d1345f55531fe","status":"no active compile reference; retained historical file, no new rights granted; rejected by candidate digest policy"},
-  "otherInputs": [{"path":"native/gpui/fixtures/terminal-replay.vt","sha256":"b1da45f153189098b2626daab5e09bf4bbc00f27ba8d4beb07e237d28bb3f833","origin":"Pion repository synthetic VT fixture","license":"MIT (project)","notice":"LICENSE","distribution":"historical compile input; no current Rust include found"}, {"path":"src/shared/slash-commands.ts","notice":"LICENSE","distribution":"compile-time include in GPUI slash_catalog.rs; final binary pending"}],
+  "otherInputs": [{"path":"native/gpui/fixtures/terminal-replay.vt","sha256":"c8d03b194b727dab5365905392d3d96020891316264eb0011ab7a8c70b9a951d","origin":"Oneiron repository synthetic VT fixture","license":"MIT (project)","notice":"LICENSE","distribution":"historical compile input; no current Rust include found"}, {"path":"src/shared/slash-commands.ts","notice":"LICENSE","distribution":"compile-time include in GPUI slash_catalog.rs; final binary pending"}],
   "limitations": ["GPUI development binary checked for embedded font and notice bytes; final candidate and distribution inventory pending", "Candidate license gate now rejects standalone assets/fonts and the historical PNG digest; compiled and source archives still require actual G7 evidence", "Upstream shader source and Microsoft original license lineage require final review", "Complete transitive, OS, Node and platform license notices remain independent release gates"]
 }

@@ -1,8 +1,8 @@
 //! Terminal-only consumer of the existing G1 owner. Its cache never owns a PTY.
 use std::{collections::{BTreeMap, VecDeque}, time::{Duration, Instant}};
 
-use pion_native_dev::read_only_owner::OwnerEvent;
-use pion_native_dev::agent_wire::AgentMethod;
+use oneiron_native_dev::read_only_owner::OwnerEvent;
+use oneiron_native_dev::agent_wire::AgentMethod;
 use serde_json::{Value, json};
 
 use crate::p6_terminal_state::{Metadata, Output, Size, Vt};
@@ -16,8 +16,8 @@ fn input_chunk(id: &str, data: &str) -> usize {
     if data.is_empty() { return 0; }
     let params = json!({"domain":"terminal","operation":"write","target":null,
         "intentRevision":crate::agent_wire::SAFE_INTEGER,"args":{"terminalId":id,"data":""}});
-    let available = pion_native_dev::agent_wire::request_headroom(AgentMethod::BusinessRequest, &params);
-    pion_native_dev::agent_wire::json_string_prefix(data, available)
+    let available = oneiron_native_dev::agent_wire::request_headroom(AgentMethod::BusinessRequest, &params);
+    oneiron_native_dev::agent_wire::json_string_prefix(data, available)
 }
 const PULL: Duration = Duration::from_millis(100);
 const BACKGROUND_PULL: Duration = Duration::from_millis(350);
@@ -225,7 +225,7 @@ impl TerminalModel {
                 if let Some(Op::Close(id)) = self.flights.get(ticket)
                     && let Some(s) = self.sessions.get_mut(id) {
                     s.vt.close_requested = false;
-                    s.notice = Some("退出请求未发送 · 可重试");
+                    s.notice = Some(crate::i18n::tr("退出请求未发送 · 可重试"));
                     self.flights.remove(ticket);
                     return true;
                 }
@@ -334,8 +334,8 @@ impl TerminalModel {
             Op::Open(cwd, _) => self.open_error = Some(cwd),
             Op::Read(id) => { let s = self.sessions.get_mut(&id).unwrap(); s.read_failed = true; s.notice = Some(READ_FAILED); }
             Op::Close(id) => { let s = self.sessions.get_mut(&id).unwrap(); s.vt.close_requested = false; s.notice = Some(CLOSE_UNKNOWN); }
-            Op::Write(id, _) => { let s = self.sessions.get_mut(&id).unwrap(); s.input_paused = true; s.notice = Some("输入未获确认 · 不自动重发 · 后续输入留存至下次明确输入"); }
-            Op::Resize(id, size) => { let s = self.sessions.get_mut(&id).unwrap(); s.bad_size = Some(size); s.notice = Some("终端尺寸未获确认"); }
+            Op::Write(id, _) => { let s = self.sessions.get_mut(&id).unwrap(); s.input_paused = true; s.notice = Some(crate::i18n::tr("输入未获确认 · 不自动重发 · 后续输入留存至下次明确输入")); }
+            Op::Resize(id, size) => { let s = self.sessions.get_mut(&id).unwrap(); s.bad_size = Some(size); s.notice = Some(crate::i18n::tr("终端尺寸未获确认")); }
         }
     }
 }

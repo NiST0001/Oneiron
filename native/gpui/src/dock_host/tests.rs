@@ -3,7 +3,7 @@ use gpui::{bounds,point,px,size};
 fn measured(width:f32)->Bounds<Pixels> { bounds(point(px(416.),px(91.)),size(px(width),px(800.))) }
 #[test]
 fn profile_layout_cas_roundtrips_wire_ratio() {
-    use pion_native_dev::agent_wire::{FrameDecoder, Incoming, Session, parse_json};
+    use oneiron_native_dev::agent_wire::{FrameDecoder, Incoming, Session, parse_json};
 
     fn unframe(frame: &[u8]) -> Vec<u8> {
         let mut decoder = FrameDecoder::default();

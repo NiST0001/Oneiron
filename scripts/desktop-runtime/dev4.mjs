@@ -33,18 +33,18 @@ export function desktopDev4(service, platform) {
     )
     // libuv supplies synchronous CRT descriptors on the child side. Python
     // 3.11 has no Windows os.set_blocking; binary mode also preserves 0x1a/LF.
-    files['pion_rpc.py'] = adapt('pion_rpc.py', [
+    files['oneiron_rpc.py'] = adapt('oneiron_rpc.py', [
       ['import os', 'import msvcrt\nimport os'],
       ['os.set_blocking(fd, True)', 'msvcrt.setmode(fd, os.O_BINARY)']
     ])
     // Match the original POSIX revision tree digest on Windows: raw file
     // bytes, case-sensitive path components and forward slash separators.
-    files['pion_migrations.py'] = adapt('pion_migrations.py', [
+    files['oneiron_migrations.py'] = adapt('oneiron_migrations.py', [
       ["sorted(root.rglob('*'))", "sorted(root.rglob('*'), key=lambda path: path.parts)"],
       ['os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK', 'os.O_RDONLY|os.O_BINARY'],
       ['str(path.relative_to(root))', 'path.relative_to(root).as_posix()']
     ])
   }
-  files['pion-hindsight.py'] = adapt('pion-hindsight.py', entry)
+  files['oneiron-hindsight.py'] = adapt('oneiron-hindsight.py', entry)
   return files
 }

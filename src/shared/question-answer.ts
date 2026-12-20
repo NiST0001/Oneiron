@@ -1,7 +1,7 @@
 import type { ExtensionUiRequest } from './types'
 
 export const QUESTION_CUSTOM_ANSWER_OPTION = '自定义回答…'
-const QUESTION_CUSTOM_ANSWER_PREFIX = '\u001epion:question-custom-answer:v1:'
+const QUESTION_CUSTOM_ANSWER_PREFIX = '\u001eoneiron:question-custom-answer:v1:'
 
 export function supportsCustomQuestionAnswer(request: Pick<ExtensionUiRequest, 'question' | 'method' | 'scope' | 'options'>): boolean {
   return request.question === true && request.method === 'select' && request.scope !== 'global'

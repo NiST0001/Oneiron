@@ -1,13 +1,13 @@
 //! Explicit, local replay of Node-encoded history. No business service or GUI.
 use std::{env, fs::File, io::{BufReader, Read}, time::{Duration, Instant}};
-use pion_native_dev::{agent_wire::{AgentMethod, Response}, history_browser::{ContextIndexRead, HistoryAction, HistoryBrowser, HistoryTarget}};
+use oneiron_native_dev::{agent_wire::{AgentMethod, Response}, history_browser::{ContextIndexRead, HistoryAction, HistoryBrowser, HistoryTarget}};
 use serde::Deserialize;
 use serde_json::Value;
 
 #[test]
-#[ignore = "requires an explicitly authorized private PION_HISTORY_CAPTURE file"]
+#[ignore = "requires an explicitly authorized private ONEIRON_HISTORY_CAPTURE file"]
 fn captured_history_adopts_context_index_and_complete_body() {
-    let path = env::var("PION_HISTORY_CAPTURE").expect("explicit private capture path");
+    let path = env::var("ONEIRON_HISTORY_CAPTURE").expect("explicit private capture path");
     let mut file = BufReader::new(File::open(path).unwrap());
     let mut front: Option<HistoryBrowser> = None;
     let mut work: Option<HistoryBrowser> = None;

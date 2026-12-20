@@ -182,7 +182,7 @@ async function handshake(peer: ProfilePipePeer) {
 }
 
 it('lists persisted exact-cwd rows from real discovery on G1 without runtime, writes or whole-list pushes', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-project-catalog-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-project-catalog-')))
   const cwd = join(root, 'regular-project'), missing = join(root, 'missing-project')
   const userData = join(root, 'profile'), sdkAgentDir = join(root, 'sdk')
   const paths = { userData, sdkAgentDir, nodeExecutable: join(root, 'forbidden-node'), runtimeEntry: join(root, 'forbidden-entry') }
@@ -243,7 +243,7 @@ it('lists persisted exact-cwd rows from real discovery on G1 without runtime, wr
 })
 
 it('selects a cross-project catalog row after append or refresh and keeps the original history path', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-catalog-select-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-catalog-select-')))
   const a = join(root, 'a'), b = join(root, 'b'), userData = join(root, 'profile'), sdkAgentDir = join(root, 'sdk')
   const paths = { userData, sdkAgentDir, nodeExecutable: join(root, 'forbidden-node'), runtimeEntry: join(root, 'forbidden-entry') }
   const session = (cwd: string, selectionRevision: number) => ({ cwd, sessionId: 'same-id', selectionRevision,
@@ -325,7 +325,7 @@ it('selects a cross-project catalog row after append or refresh and keeps the or
 })
 
 it('browses Git worktrees without extra registration or worktree probes, even after partial source loss', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-catalog-reopen-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-catalog-reopen-')))
   const main = join(root, 'repo'), linked = join(root, 'linked'), lost = join(root, 'lost')
   const nested = join(main, 'client'), plain = join(root, 'plain')
   const userData = join(root, 'profile'), sdkAgentDir = join(root, 'sdk')

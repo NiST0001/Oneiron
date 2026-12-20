@@ -1,4 +1,4 @@
-//! Test-only asset source. The shared geometric mark is a Pion-authored placeholder,
+//! Test-only asset source. The shared geometric mark is a Oneiron-authored placeholder,
 //! with no intended icon meaning; product artwork requires a separate review.
 use std::borrow::Cow;
 

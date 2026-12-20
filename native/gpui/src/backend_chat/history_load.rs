@@ -311,7 +311,6 @@ impl BackendChat {
                 changed = front.finish_publication_work(result.as_mut());
             }
             if result.is_some() { self.drop_history(result); }
-            if changed { self.sync_tool_images(); }
         }
         let Some(scope) = self.selection().filter(|scope| self.live_history_current(scope)).cloned() else { return changed; };
         let Some(executor) = self.history_executor.as_ref() else { return changed; };
@@ -406,9 +405,7 @@ impl BackendChat {
         let retired = done.browser.keep_latest_live(front);
         let replaced = std::mem::replace(front, done.browser);
         self.drop_history((replaced, done.commit, retired));
-        let output = self.finish_history_work(root, pending, done.accepted);
-        let images_changed = self.sync_tool_images();
-        output.or_else(|| images_changed.then_some(BackendEvent::Changed))
+        self.finish_history_work(root, pending, done.accepted)
     }
     pub(super) fn finish_history_work(&mut self, root: u64, pending: Pending, accepted: bool) -> Option<BackendEvent> {
         if !accepted && self.history().is_some_and(|browser| browser.continuation_root() == Some(root)) {

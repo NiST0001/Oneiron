@@ -1,18 +1,29 @@
 import { join } from 'node:path'
-import type { BotChannel, Fact, MemoryChange, Stage } from '../../shared/bots'
+import { peopleFormat } from './cognition/people'
+import type { cognitionContext } from './cognition/store'
+import { toolMind } from '../../shared/bots'
+import type { Mind, Insight, PeopleUpdate, BotChannel, Fact, MemoryChange, Stage } from '../../shared/bots'
 import { writeAtomicJson } from '../atomic-json-file'
 import { botReflectionMemorySignature } from './cognition-reflection-schedule'
 import { BOT_COGNITION_REFLECTION_RESPONSIBILITIES as prompts } from './prompts'
 import { readJson } from './repository'
 
 interface Mood { emotion: string | null; state: string | null }
-interface Reflection { strategy: string | null; recent: string[]; lastReviewAt: number | null; lastMessageAt: number | null }
-interface Trait { summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }
-interface Proposal { summary: string; sourceIds: string[] }
+interface Reflection { recent: string[]; lastReviewAt: number | null; lastMessageAt: number | null }
 interface Refinement { keepId: string; content: string; mergeIds: string[] }
-interface Review extends Partial<Mood> { refinements: Refinement[]; strategy?: string; selfTrait?: Proposal; interlocutor?: Proposal; message?: string }
+interface Review extends Partial<Mood> { contacts?: PeopleUpdate & { memoryId?: string }; refinements?: Refinement[]; insights?: Insight[]; message?: string }
+const purposes = {
+  strategy: '工作经验与策略', preference: '对话者的稳定偏好，区分一次性指令',
+  growth: '自身性格与情境差异', values: '从反复取舍归纳价值观，区分临时情绪和指令',
+  relationship: '与当前对话者的熟悉程度、共同经历与交流边界',
+  awareness: '综合性格、价值观、关系和经历，以第一人称概括自我变化、矛盾和期望'
+}
+const learning = (m: Mind) => Object.entries(purposes).filter(([key]) => m[key as keyof Mind])
+export const reviews = (m: Mind, proactive: boolean) =>
+  m.memory && (m.people || m.organize || m.mood || proactive || learning(m).length > 0)
 
 async function refine(call: BotChannel, memories: Fact[], groups: Refinement[]) {
+  const merged: string[][] = []
   const remaining = new Map(memories.map(m => [m.id, m]))
   const changes: MemoryChange[] = []
   const sources: Pick<Fact, 'id' | 'revision'>[] = []
@@ -24,15 +35,19 @@ async function refine(call: BotChannel, memories: Fact[], groups: Refinement[]) 
     sources.push({ id: keep.id, revision: keep.revision })
     if (content !== keep.content) changes.push({ operation: 'update', id: keep.id, content,
       weight: keep.weight, confidence: keep.confidence })
+    const aliases = [keep.id]
     for (const id of group.mergeIds ?? []) {
       const duplicate = remaining.get(id)
       if (!duplicate) continue
+      aliases.push(id)
       remaining.delete(id)
       sources.push({ id, revision: duplicate.revision })
       changes.push({ operation: 'forget', id, weight: 0, content: duplicate.content, confidence: duplicate.confidence })
     }
+    if (aliases.length > 1) merged.push(aliases)
   }
   if (changes.length) await call({ action: 'commit', changes, sources })
+  return merged
 }
 
 export function structured<T>(text: string): T | undefined {
@@ -47,9 +62,8 @@ export async function readMood(root: string) {
 export function botState(root: string, call: BotChannel) {
   const file = (name: string) => join(root, name + '.json')
   const emotion = () => readMood(root)
-  const traits = async () => (await readJson<{ traits: Trait[] }>(file('personality'), { traits: [] })).traits
-  const personality = async () => (await traits()).map(t => t.summary)
-  const reflection = () => readJson<Reflection>(file('reflection'), { strategy: null, recent: [], lastReviewAt: null, lastMessageAt: null })
+  const load = (query: string) => call({ action: 'cognition', query }) as ReturnType<typeof cognitionContext>
+  const reflection = () => readJson<Reflection>(file('reflection'), { recent: [], lastReviewAt: null, lastMessageAt: null })
   const saveMood = async (change: Partial<Mood>) => {
     const old = await emotion()
     await writeAtomicJson(file('emotion-state'), { emotion: change.emotion || old.emotion,
@@ -57,44 +71,52 @@ export function botState(root: string, call: BotChannel) {
   }
 
   async function review(stage: (role: Stage, prompt: string, input: object) => Promise<string>,
-    allowMessage: boolean, publish: (text: string) => void, idle: () => boolean) {
+    allowMessage: boolean, publish: (text: string) => void, idle: () => boolean, mind: Mind = toolMind, persona?: string) {
+    if (!reviews(mind, allowMessage)) return
     const memories = await call({ action: 'reflect' }) as Fact[]
-    if (!memories.length) return
-    const state = await reflection(), signature = botReflectionMemorySignature(memories)
+    if (!memories.length || !idle()) return
+    const state = await reflection()
+    const signature = JSON.stringify([botReflectionMemorySignature(memories), mind, allowMessage, persona])
     if (state.recent.includes(signature)) return
-    const understanding = await stage('understanding', prompts.understanding, { memories, time: new Date(), strategy: state.strategy,
-      traits: '可从至少两段不同经历提炼自身性格或对话者的行为倾向。给出摘要和来源 ID，缺少证据时省略。' })
-    const decision = await stage('decision', prompts.decision, { understanding, memories, state: await emotion(),
-      personality: await personality(), lastMessageAt: state.lastMessageAt, allowMessage })
-    const raw = await stage('action', prompts.action, { decision, memories, allowMessage,
-      outputFormat: '返回 JSON 对象。必填 refinements 数组，每项为 {keepId, content, mergeIds}：保留的原记忆 ID、精简后的完整正文、降权至 0 的重复 ID 数组。仅用本轮 ID，每个 ID 只出现一次。单条改写用 mergeIds: []，无需改动用 refinements: []。可选字符串 strategy、emotion、state、message。自身性格 selfTrait、对话者倾向 interlocutor 各用 {summary, sourceIds}，列出引用的记忆 ID。' })
+    const modules = learning(mind)
+    const focus = Object.fromEntries(modules)
+    const fields = [
+      mind.people && peopleFormat(mind, true),
+      mind.organize && 'refinements 数组，每项 {keepId, content, mergeIds}，仅用本轮 ID，保留全部独有事实、冲突与时间变化。已简洁则给空数组。',
+      mind.mood && '可选字符串 emotion、state。',
+      allowMessage && '有时效且有新价值才写 message 主动提醒。',
+      modules.length && 'insights 数组，每项 {kind, name, context, summary, reason, sourceIds, left, right, target, impact}。kind 限 focus 的键。沿用已有名称、情境与左右极，通用情境填空串。target 从左 -1 到右 1，impact 为 0~1。仅引用本轮记忆 ID，新项至少两次独立经历。区分反例与情境差异，同义项归一，摘要体现累积趋势。自述和推测仅作背景，禁止循环佐证。'
+    ].filter(Boolean).join(' ')
+    const query = memories.map(m => m.content).join(' ')
+    const { revision, social, strategy, character, contacts } = await load(query)
+    const people = contacts ? { contacts } : {}
+    const payload = { ...people, memories, focus, time: new Date(), outputFormat: '仅输出 JSON。' + fields }
+    const role = (key: Stage) => mind.organize ? prompts[key] : '每轮根据本组经历完成' +
+      ({ understanding: '证据梳理', decision: '判断变化并说明依据', action: '输出指定 JSON' })[key]
+    const understanding = await stage('understanding', role('understanding'), { ...people, memories, focus, time: payload.time })
+    const context = { ...payload, understanding, ...(social.length && { social }), ...(strategy.length && { strategy }),
+      ...(character.length && { character }),
+      persona: mind.personality ? persona : undefined, state: mind.mood ? await emotion() : undefined,
+      lastMessageAt: allowMessage ? state.lastMessageAt : undefined }
+    const decision = await stage('decision', role('decision'), context)
+    const raw = await stage('action', role('action'), { ...context, decision })
     const change = structured<Review>(raw)
     if (!change || !idle()) return
-    if (!Array.isArray(change.refinements)) throw new Error('反思缺少记忆精简清单')
-    await refine(call, memories, change.refinements)
-    if (change.emotion || change.state) await saveMood(change)
-    for (const proposal of [change.selfTrait, change.interlocutor]) {
-      if (!proposal?.summary) continue
-      const sources = memories.filter(m => proposal.sourceIds.includes(m.id)).map(({ id, revision }) => ({ id, revision }))
-      if (sources.length < 2) continue
-      const { summary } = proposal
-      if (proposal === change.interlocutor) {
-        await call({ action: 'note', summary, sources })
-      } else {
-        const existing = await traits()
-        const prior = existing.find(t => t.summary === summary ||
-          t.sources.length === sources.length && t.sources.every(a => sources.some(b => a.id === b.id)))
-        if (prior) Object.assign(prior, { summary, sources })
-        else if (existing.length < 8) existing.push({ summary, sources })
-        await writeAtomicJson(file('personality'), { traits: existing })
-      }
+    const merged = mind.organize && Array.isArray(change.refinements) ? await refine(call, memories, change.refinements) : []
+    if (!idle()) return
+    if (mind.mood && (change.emotion || change.state)) await saveMood(change)
+    const insights = modules.length && Array.isArray(change.insights) ? change.insights : []
+    if (insights.length || merged.length) await call({ action: 'learn', revision, insights, facts: memories, merged })
+    if (mind.people && change.contacts && idle()) {
+      const fact = memories.find(f => f.id === change.contacts?.memoryId)
+      if (fact) await call({ action: 'people', update: change.contacts, source: { memory: fact.id, revision: fact.revision } })
     }
     if (change.message && allowMessage && idle()) {
       publish(change.message)
       state.lastMessageAt = Date.now()
     }
-    await writeAtomicJson(file('reflection'), { ...state, strategy: change.strategy ?? state.strategy,
+    await writeAtomicJson(file('reflection'), { ...state,
       recent: [...state.recent, signature].slice(-16), lastReviewAt: Date.now() })
   }
-  return { emotion, personality, reflection, saveMood, review }
+  return { emotion, saveMood, review, context: load }
 }

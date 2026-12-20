@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::RenderImage;
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{ReadMethod, Response, request_headroom},
     chat_state::{ChatScope, ChatState, Entry, EntryId, Frozen, Role, ThinkingSummary},
     conversation_time::MessageTime,
@@ -92,7 +92,7 @@ pub struct HistoryLive {
     /// Exact live render key -> admitted publication slot, rebuilt on structural publication.
     published_live: Frozen<BTreeMap<u64, usize>>,
     thinking_summaries: Frozen<BTreeMap<EntryId, ThinkingSummary>>,
-    costs: Frozen<BTreeMap<EntryId, pion_native_dev::chat_state::MessageCost>>,
+    costs: Frozen<BTreeMap<EntryId, oneiron_native_dev::chat_state::MessageCost>>,
     assistant_errors: Frozen<BTreeMap<EntryId, &'static str>>,
     tool_groups: Frozen<Vec<ToolActivityGroup>>,
     /// Result SDK ID -> call ID -> unique published group slot (None on conflict).
@@ -399,7 +399,7 @@ impl HistoryLive {
         }
     }
     pub fn assistant_error(&self, id: &EntryId) -> Option<&'static str> { self.assistant_errors.get(id).copied() }
-    pub fn message_cost(&self, id: &EntryId) -> Option<pion_native_dev::chat_state::MessageCost> { self.costs.get(id).copied() }
+    pub fn message_cost(&self, id: &EntryId) -> Option<oneiron_native_dev::chat_state::MessageCost> { self.costs.get(id).copied() }
     pub fn thinking_summary(&self, id: &EntryId) -> Option<&ThinkingSummary> { self.thinking_summaries.get(id) }
     /// The old page is still on screen while its new owner obtains fresh receipts.
     /// Publishing live rows also ends this phase, even ahead of the page response.
@@ -441,7 +441,7 @@ impl HistoryLive {
     }
 
     pub(super) fn history_tool_images(&self, group: &ToolActivityGroup, call: &ToolActivityCall) -> Option<&HistoryUserImages> {
-        if !self.active || self.closed || call.status != ToolStatus::Succeeded || pion_native_dev::history_projection::display_tool_name(&call.name) == "oneiron_generate_image" { return None; }
+        if !self.active || self.closed || call.status != ToolStatus::Succeeded { return None; }
         let result = call.result_entry_id.as_deref()?;
         let receipt = self.tool_images.get(result)?;
         if self.disk.image_page_ticket() != Some(receipt.slots.page_ticket)
@@ -453,7 +453,6 @@ impl HistoryLive {
         (key == group.assistant_key && owner == receipt.assistant).then_some(&receipt.slots)
     }
 
-    pub(super) fn tool_image_branch(&self) -> u64 { self.scope.branch }
     /// A live append or cold preview can precede its image strip.
     pub(crate) fn user_media_known(&self, sdk: &str) -> bool {
         self.disk.image_page_ticket().is_some()

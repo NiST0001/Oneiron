@@ -66,18 +66,18 @@ export interface NativeHistoryPageResponse {
   target: NativeHistoryTarget
   sourceRevision: string
   /** Message timestamps are the SDK message clock, separate from entry.timestamp.
-   * User-only message._pionTurnTiming is validated against the complete selected
+   * User-only message._oneironTurnTiming is validated against the complete selected
    * ancestry, even when its custom receipt lies beyond this page. Explicit null
    * retires ending evidence for that SDK user; omission leaves it unknown.
    * Timing fields never authorize execution or billing. At G1 serialization,
-   * verified toolResult rows may carry `_pionFileChange` (NativeCapturedFileChange).
-   * The private Agent pipe may also serialize `_pionUserImages` (NativeUserImages)
+   * verified toolResult rows may carry `_oneironFileChange` (NativeCapturedFileChange).
+   * The private Agent pipe may also serialize `_oneironUserImages` (NativeUserImages)
    * on verified, currently selected user rows. It never carries original bytes.
-   * Ordinary toolCall parts can include `_pionToolInput` (NativeToolInput).
+   * Ordinary toolCall parts can include `_oneironToolInput` (NativeToolInput).
    * Verified ordinary toolResult messages may also carry exact `toolName` and
-   * `_pionToolSummary` (NativeToolSummary). On disclosure or full transfer the
-   * verified text travels in `_pionToolOutput`, outside the empty content shell.
-   * Selected toolResult rows may carry `_pionToolImages` (NativeToolImages)
+   * `_oneironToolSummary` (NativeToolSummary). On disclosure or full transfer the
+   * verified text travels in `_oneironToolOutput`, outside the empty content shell.
+   * Selected toolResult rows may carry `_oneironToolImages` (NativeToolImages)
    * outside that shell, sharing the derived-image budget with user rows.
    */
   page: SessionEntriesPage

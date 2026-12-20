@@ -3,8 +3,8 @@ use super::*;
 
 pub(super) fn origin(job: &Value) -> &str {
     match label(&job["origin"]) {
-        "window" => "本人",
-        "" => "未记录",
+        "window" => crate::i18n::tr("本人"),
+        "" => crate::i18n::tr("未记录"),
         actor => actor,
     }
 }
@@ -14,9 +14,9 @@ pub(super) fn original_details(asset: &Value) -> String {
     if let (Some(w), Some(h)) = (asset["width"].as_u64(), asset["height"].as_u64()) {
         details.push(format!("{w} × {h}"));
     }
-    if let Some(seconds) = asset["duration"].as_f64() { details.push(format!("{seconds} 秒")); }
+    if let Some(seconds) = asset["duration"].as_f64() { details.push(crate::tr_format!("{seconds} 秒", "{seconds} s")); }
     if asset["kind"] == "video" && asset["audioStreams"].as_u64().is_some_and(|n| n > 0) {
-        details.push("含音轨".into());
+        details.push(crate::i18n::tr("含音轨").into());
     }
     details.push(label(&asset["path"]).to_owned());
     details.join(" · ")
@@ -24,10 +24,12 @@ pub(super) fn original_details(asset: &Value) -> String {
 
 pub(super) fn cost(job: &Value) -> Option<String> {
     match stage(job) {
-        "submit" => Some("费用未知 · Codex 可能消耗图片额度".into()),
-        providers::JIMENG => Some("费用未知 · 按即梦账号扣除积分".into()),
-        providers::EVO => Some("费用未知 · 按 EvoLink API 计费".into()),
-        _ => job["quote"].as_str().map(|s| format!("历史报价：{s}")),
+        providers::KLING => Some(crate::i18n::tr("费用未知 · 按可灵账号扣除灵感值").into()),
+        providers::JIMENG => Some(crate::i18n::tr("费用未知 · 按即梦账号扣除积分").into()),
+        providers::EVO => Some(crate::i18n::tr("费用未知 · 按 EvoLink API 计费").into()),
+        "comfyui" | "comfyui-cli" => Some("由已配置的 ComfyUI 工作流执行".into()),
+        id if providers::visual(id).is_some() => Some(format!("费用未知 · 按 {} 账号计费", providers::title(id))),
+        _ => job["quote"].as_str().map(|s| crate::tr_format!("历史报价：{s}", "Previous quote: {s}")),
     }
 }
 
@@ -40,18 +42,18 @@ pub(super) fn image_count(input: &Value) -> usize {
     match label(&input["model"]) {
         "mj-v8.1" | "mj-v8.2" if options["speed"] == "draft" => 24,
         "mj-v7" | "mj-v8.1" | "mj-v8.2" => 4,
-        _ => label(&options["n"]).parse().unwrap_or(1),
+        _ => ["n", "imageCount", "image_count"].iter().find_map(|k| label(&options[*k]).parse().ok()).unwrap_or(1),
     }
 }
 
 pub(super) fn summary(step: &str, jobs: &[&Value]) -> String {
-    let mut parts = vec![format!("合计 {} 项", jobs.len())];
-    if matches!(step, "submit" | providers::JIMENG | providers::EVO) {
+    let mut parts = vec![crate::tr_format!("合计 {} 项", "Total {} items", jobs.len())];
+    if providers::visual(step).is_some() {
         let files: usize = jobs.iter().map(|job| rows(&job["input"]["assetIds"]).len()).sum();
-        parts.push(format!("本步上传 {files} 份原件"));
-        if step == providers::EVO {
+        parts.push(crate::tr_format!("本步上传 {files} 份原件", "Upload {files} originals this step"));
+        if step != providers::JIMENG {
             let count: usize = jobs.iter().map(|j| &j["input"]).filter(|i| i["kind"] == "image").map(image_count).sum();
-            if count > 1 { parts.push(format!("预计图片共 {count} 张，部分模型按张计费")); }
+            if count > 1 { parts.push(crate::tr_format!("预计图片共 {count} 张，部分模型按张计费", "Estimated {count} images. Some models charge per image.")); }
         }
         let mut seconds = 0.;
         let mut unspecified = 0;
@@ -60,9 +62,9 @@ pub(super) fn summary(step: &str, jobs: &[&Value]) -> String {
             if input["kind"] != "video" { continue; }
             if let Some(n) = input["duration"].as_f64() { seconds += n; } else { unspecified += 1; }
         }
-        if seconds > 0. { parts.push(format!("请求时长共 {seconds} 秒")); }
-        if unspecified > 0 { parts.push(format!("{unspecified} 项时长由服务决定")); }
-        parts.push("合计费用未知".into());
+        if seconds > 0. { parts.push(crate::tr_format!("请求时长共 {seconds} 秒", "Total requested duration {seconds} s")); }
+        if unspecified > 0 { parts.push(crate::tr_format!("{unspecified} 项时长由服务决定", "Duration set by service for {unspecified} items")); }
+        if !matches!(step, "comfyui" | "comfyui-cli") { parts.push(crate::i18n::tr("合计费用未知").into()); }
     }
     parts.join(" · ")
 }

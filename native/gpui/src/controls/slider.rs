@@ -6,7 +6,7 @@ use gpui::{
     accesskit::ActionData, prelude::*, px, rgb,
 };
 use gpui_base::slider::{SliderIndicator, SliderState};
-use pion_ui::ValueRange;
+use oneiron_ui::ValueRange;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SliderInput {

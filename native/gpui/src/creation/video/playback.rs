@@ -7,7 +7,7 @@ use audio::Transport;
 use crate::background_video::{CompositeInput, VideoConfig, VideoFrame, VideoSource};
 use serde::Deserialize;
 use gpui::{RenderImage, Task};
-use pion_native_dev::private_preview::MediaPreview;
+use oneiron_native_dev::private_preview::MediaPreview;
 use std::{path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, Weak}, time::Duration};
 
 type Pictures = Arc<[Arc<RenderImage>]>;
@@ -53,7 +53,7 @@ impl CreationPanel {
             let mut pending = retained.lock().unwrap();
             pending.audio.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
             if pending.audio.is_empty() && pending.video.is_empty() { Ok(None) }
-            else { Err("创作监视器仍有媒体进程或管道尚未确认结束".into()) }
+            else { Err(crate::i18n::tr("创作监视器仍有媒体进程或管道尚未确认结束").into()) }
         }
     }
 }
@@ -207,7 +207,7 @@ impl Playback {
                 Source::Audio(file) => audio::listen(&file, &output, wait).await,
             };
             let mut slot = output.lock().unwrap();
-            if let Err(error) = result { slot.error = Some(format!("播放失败：{error}")); }
+            if let Err(error) = result { slot.error = Some(crate::tr_format!("播放失败：{error}", "Playback failed: {error}")); }
             slot.finished = true;
         });
         let jobs = &mut cx.default_global::<Jobs>().visits;
@@ -282,7 +282,7 @@ impl Playback {
                     Ok(movie) => self.launch(Source::Movie(movie), target, fps(seq), cx),
                     Err(e) => {
                         self.stop();
-                        *error = Some(format!("读取播放数据失败：{e}"));
+                        *error = Some(crate::tr_format!("读取播放数据失败：{e}", "Playback data unavailable: {e}"));
                         return;
                     }
                 }
@@ -330,7 +330,7 @@ fn helper(tool: &str) -> Result<PathBuf, String> {
 
 fn resolve_helper(tool: &str, env: impl Fn(&str) -> Option<std::ffi::OsString>,
     installed: impl Fn(&std::path::Path) -> bool) -> Result<PathBuf, String> {
-    let key = format!("PION_CREATION_{}", tool.to_ascii_uppercase());
+    let key = format!("ONEIRON_CREATION_{}", tool.to_ascii_uppercase());
     if let Some(value) = env(&key).filter(|v| !v.is_empty()) { return Ok(value.into()); }
     #[cfg(target_os = "linux")]
     {
@@ -343,7 +343,7 @@ fn resolve_helper(tool: &str, env: impl Fn(&str) -> Option<std::ffi::OsString>,
     let dirs = dirs.chain([PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]);
     let file = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
     dirs.filter_map(|dir| std::path::absolute(dir.join(&file)).ok()).find(|candidate| installed(candidate))
-        .ok_or_else(|| format!("未找到 {tool}，请设置 {key}"))
+        .ok_or_else(|| crate::tr_format!("未找到 {tool}，请设置 {key}", "{tool} missing. Set {key}."))
 }
 
 // Seek between two consecutive CFR timestamps. Rounding -ss to microseconds
@@ -352,7 +352,7 @@ fn seek_seconds(first: i64, rate: f64) -> f64 { (first as f64 - 0.5).max(0.) / r
 
 fn render_frame(frame: VideoFrame, view_height: Option<u32>) -> Result<Pictures, String> {
     let VideoFrame { width, height, rgba, .. } = frame;
-    let pixels = MediaPreview { width, height, rgba }.into_bgra().ok_or("画面尺寸与像素不符")?;
+    let pixels = MediaPreview { width, height, rgba }.into_bgra().ok_or(crate::i18n::tr("画面尺寸与像素不符"))?;
     let image = |pixels| Arc::new(RenderImage::new([image::Frame::new(pixels)]));
     let Some(view) = view_height.filter(|h| *h < height) else { return Ok(Arc::new([image(pixels)])); };
     // One FFmpeg frame, one PTS. Both the program and camera buttons use these same atlas images.
@@ -404,7 +404,7 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
                 Ok(pts) => pts,
                 Err(error) => {
                     let mut slot = output.lock().unwrap();
-                    slot.error = Some(format!("{error}，已静音"));
+                    slot.error = Some(crate::tr_format!("{error}，已静音", "{error}, muted"));
                     slot.muted = true;
                     continue;
                 }
@@ -419,7 +419,7 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
         if let Some(frame) = video.poll_frame(elapsed, true)? {
             let pts = frame.pts_seconds;
             if transport.is_none() {
-                if (pts * rate).round() as i64 != first { return Err(format!("未找到第 {first} 帧")); }
+                if (pts * rate).round() as i64 != first { return Err(crate::tr_format!("未找到第 {first} 帧", "Frame {first} not found")); }
                 origin = pts;
                 transport = Some(Transport::new(pts, now, output.lock().unwrap().retained.clone()));
             }
@@ -431,7 +431,7 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
             slot.frame = Some((pts, image));
             if matches!(target, Target::Still(_)) { break; }
         } else if transport.is_none() && !video.needs_tick(true) {
-            return Err(video.error().unwrap_or_else(|| format!("未找到第 {first} 帧")));
+            return Err(video.error().unwrap_or_else(|| crate::tr_format!("未找到第 {first} 帧", "Frame {first} not found")));
         }
         wait().await;
     }
@@ -446,7 +446,7 @@ mod tests {
     fn creation_helpers_respect_per_tool_overrides_and_native_search_paths() {
         let custom = if cfg!(windows) { r"D:\媒体 工具\probe.exe" } else { "/媒体 工具/probe" };
         let env = |key: &str| match key {
-            "PION_CREATION_FFPROBE" => Some(custom.into()),
+            "ONEIRON_CREATION_FFPROBE" => Some(custom.into()),
             "PATH" if cfg!(windows) => Some(r#"D:\missing;"C:\Program Files\媒体""#.into()),
             "PATH" => Some("/usr/bin".into()),
             _ => None,
@@ -457,14 +457,14 @@ mod tests {
         let expected = PathBuf::from(expected);
         assert_eq!(resolve_helper("ffplay", env, |file| file == expected.as_path()).unwrap(), expected);
         #[cfg(not(target_os = "linux"))]
-        assert!(resolve_helper("ffmpeg", env, |_| false).unwrap_err().contains("PION_CREATION_FFMPEG"));
+        assert!(resolve_helper("ffmpeg", env, |_| false).unwrap_err().contains("ONEIRON_CREATION_FFMPEG"));
     }
 
     #[test]
     #[ignore = "requires a temporary 96-frame 30000/1001 BT.709 fixture with inter-frame compression"]
     fn creation_monitor_local_seek_matches_linear_decode_and_leaves_background_live() {
         use std::{thread, time::Instant};
-        let path = PathBuf::from(std::env::var_os("PION_CREATION_SEEK_FIXTURE").unwrap());
+        let path = PathBuf::from(std::env::var_os("ONEIRON_CREATION_SEEK_FIXTURE").unwrap());
         let config = || VideoConfig { path: path.clone(), ffmpeg_path: helper("ffmpeg").unwrap(), ffprobe_path: helper("ffprobe").unwrap() };
         let mut background = VideoSource::start(config()).unwrap();
         let next = |source: &mut VideoSource, now| {
@@ -642,7 +642,7 @@ mod tests {
     #[test]
     #[ignore = "requires a short untagged 64×48 video with audio; SDL dummy output only"]
     fn node_history_plays_an_original_and_its_audio_and_retires_both() {
-        let path = PathBuf::from(std::env::var_os("PION_CREATION_TAKE_FIXTURE").unwrap());
+        let path = PathBuf::from(std::env::var_os("ONEIRON_CREATION_TAKE_FIXTURE").unwrap());
         let visit = Visit::default();
         let now = std::time::Instant::now();
         let wait = || {

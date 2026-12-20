@@ -6,52 +6,26 @@ fn identity(actor: &Value) -> (&str, &str) {
     (label(&actor["kind"]), label(&actor["id"]))
 }
 
-// Rebase only explicit edits onto the full grant list, independent of the visible directory.
-fn updated_grants<'a>(grants: &'a [Value], people: &'a [Value], edits: &Value) -> Vec<&'a Value> {
-    let mut seen = HashSet::new();
-    grants.iter().map(|g| (g, true)).chain(people.iter().map(|p| (p, false))).filter_map(|(actor, granted)| {
-        let (kind, id) = identity(actor);
-        (seen.insert((kind, id)) && edits[kind][id].as_bool().unwrap_or(granted)).then_some(actor)
-    }).collect()
+fn updated_grants<'a>(grants: &'a [Value], actor: &'a Value, revoke: bool) -> Vec<&'a Value> {
+    let mut next: Vec<_> = grants.iter().filter(|g| identity(g) != identity(actor)).collect();
+    if !revoke { next.push(actor); }
+    next
 }
 
 impl CreationPanel {
     pub(super) fn permissions_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let (search, query) = self.directory_search("people-search", "搜索会话或智能体的名称、ID", window, cx);
-        let filters = self.directory_kinds("peopleKind", &[("", "全部"), ("session", "普通会话"), ("bot", "智能体")], window, cx)
-            .child(self.action("people-refresh", "刷新名单", window, cx, |this, cx| this.send("people", json!({}), cx)));
+        let (search, query) = self.directory_search("people-search", crate::i18n::tr("搜索会话或智能体的名称、ID"), window, cx);
+        let filters = self.directory_kinds("peopleKind", &[("", crate::i18n::tr("全部")), ("session", crate::i18n::tr("普通会话")), ("bot", crate::i18n::tr("智能体"))], window, cx)
+            .child(self.action("people-refresh", crate::i18n::tr("刷新名单"), window, cx, |this, cx| this.send("people", json!({}), cx)));
         let grants = rows(&self.data["grants"]);
         let granted: HashSet<_> = grants.iter().map(identity).collect();
-        let mut summary = style::settings_card(&format!("工程授权 · {}", label(&self.data["project"]["name"])),
-            "授权对象可使用此工程的创作工具。提交生成请求仍需你确认。", p, cx).child(search).child(filters);
-        if let Some(edits) = self.form["grantEdits"].as_object_mut() {
-            let listed: HashSet<_> = self.people.iter().map(identity).collect();
-            let (mut add, mut remove) = (0, 0);
-            for (kind, group) in edits {
-                group.as_object_mut().unwrap().retain(|id, want| {
-                    let key = (kind.as_str(), id.as_str());
-                    match want.as_bool() {
-                        Some(true) if listed.contains(&key) && !granted.contains(&key) => add += 1,
-                        Some(false) if granted.contains(&key) => remove += 1,
-                        _ => return false,
-                    }
-                    true
-                });
-            }
-            if add + remove > 0 {
-                summary = summary.child(style::actions().child(format!("待授权 {add} · 待撤回 {remove}"))
-                    .child(self.action("grant-apply", "应用所选", window, cx, |this, cx| {
-                        let next = updated_grants(rows(&this.data["grants"]), &this.people, &this.form["grantEdits"]);
-                        this.send("grants.set", json!({"grants":next}), cx);
-                    }))
-                    .child(self.action("grant-reset", "清空选择", window, cx, |this, _| this.form["grantEdits"] = Value::Null)));
-            }
-        }
+        let summary = style::settings_card(&crate::tr_format!("工程授权 · {}", "Project access · {}", label(&self.data["project"]["name"])),
+            crate::i18n::tr("默认仅可编辑工程和创建草案。开启「允许直接生成」后，助手可直接上传提示词和参考素材并提交图片、视频，可能立即扣费。"), p, cx).child(search).child(filters);
         let mut page = div().w_full().min_w_0().flex().flex_col().gap_3().child(summary);
         let kind = label(&self.form["peopleKind"]);
         // Revocation stays available even if the original actor has left the directory.
-        for (revoke, title, actors) in [(true, "已授权", grants), (false, "可授权", self.people.as_slice())] {
+        for (revoke, title, actors) in [(true, crate::i18n::tr("已授权"), grants), (false, crate::i18n::tr("可授权"), self.people.as_slice())] {
             let indices: Vec<_> = actors.iter().enumerate().filter_map(|(i, actor)| {
                 let key = identity(actor);
                 ((kind.is_empty() || key.0 == kind) && (revoke || !granted.contains(&key))
@@ -74,42 +48,44 @@ impl CreationPanel {
                 }));
             }
             page = page.child(self.section(if revoke { "granted-people" } else { "available-people" },
-                &heading, !revoke || !query.is_empty(), card, window, cx));
+                &heading, true, card, window, cx));
         }
         page
     }
 
     fn person_row(&self, actor: &Value, index: usize, revoke: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let (kind, id) = identity(actor);
-        let role = if kind == "bot" { "智能体" } else { "普通会话" };
+        let role = if kind == "bot" { crate::i18n::tr("智能体") } else { crate::i18n::tr("普通会话") };
         let title = format!("{role} #{} · {}", index + 1, label(&actor["name"]));
-        let hint = gpui::SharedString::from(format!("{title}\n{id}"));
-        let picked = self.form["grantEdits"][kind][id] == !revoke;
-        let verb = match (revoke, picked) {
-            (true, true) => "✓ 待撤回", (true, false) => "选择撤回",
-            (false, true) => "✓ 待授权", (false, false) => "选择授权",
-        };
+        let verb = if revoke { crate::i18n::tr("已授权") } else { crate::i18n::tr("授权") };
+        let intent = if revoke { crate::i18n::tr("点击撤回授权") } else { crate::i18n::tr("点击授权") };
+        let hint = gpui::SharedString::from(format!("{title}\n{id}\n{intent}"));
         let forced = self.palette == NativePalette::Contrast;
-        let (role_key, actor_id) = (kind.to_owned(), id.to_owned());
-        let revoke_hint = hint.clone();
-        let action = self.action(format!("grant-{kind}-{id}"), verb, window, cx, move |this, _| {
-            this.form["grantEdits"][&role_key][&actor_id] = if picked { Value::Null } else { json!(!revoke) };
-        }).selected(picked).accessibility_label(format!("{verb} {hint}"))
+        let person = actor.clone();
+        let action = self.action(format!("grant-{kind}-{id}"), verb, window, cx, move |this, cx| {
+            let next = updated_grants(rows(&this.data["grants"]), &person, revoke);
+            this.send("grants.set", json!({"grants":next}), cx);
+        }).accessibility_label(format!("{verb} {hint}"))
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into());
         div().size_full().min_w_0().flex().items_center().gap_3()
             .child(div().flex_1().min_w_0().flex().flex_col()
                 .child(div().w_full().truncate().text_size(type_px(19.)).line_height(px(27.)).child(title))
                 .child(div().w_full().truncate().text_color(rgb(self.palette.colors().muted))
                     .text_size(type_px(15.)).line_height(px(21.)).child(id.to_owned())))
-            .child(action)
             .when(revoke, |row| {
+                let enabled = actor["directGeneration"] == true;
+                let title = if enabled { crate::i18n::tr("允许直接生成 · 开") } else { crate::i18n::tr("允许直接生成 · 关") };
                 let person = actor.clone();
-                row.child(self.action(format!("revoke-{kind}-{id}"), "立即撤回", window, cx, move |this, cx| {
-                    let next: Vec<_> = rows(&this.data["grants"]).iter().filter(|g| identity(g) != identity(&person)).collect();
-                    this.send("grants.set", json!({"grants":next}), cx);
-                }).accessibility_label(format!("立即撤回 {revoke_hint}"))
-                    .tooltip(move |_, cx| cx.new(|_| StatusHint(revoke_hint.clone(), forced)).into()))
+                let toggle = self.action(format!("direct-{kind}-{id}"), title, window, cx, move |this, cx| {
+                    let mut grants = rows(&this.data["grants"]).to_vec();
+                    if let Some(grant) = grants.iter_mut().find(|g| identity(g) == identity(&person)) {
+                        grant["directGeneration"] = json!(!enabled);
+                        this.send("grants.set", json!({"grants": grants}), cx);
+                    }
+                }).accessibility_label(format!("{title} · {}", label(&actor["name"])));
+                row.child(studio::active(toggle, enabled, self.palette, window, cx))
             })
+            .child(studio::active(action, revoke, self.palette, window, cx))
     }
 }
 
@@ -122,10 +98,8 @@ mod tests {
         let bot = json!({"kind":"bot", "id":"shared", "name":"甲"});
         let session = json!({"kind":"session", "id":"shared", "name":"甲"});
         let old = json!({"kind":"session", "id":"unlisted", "name":"甲"});
-        let other = json!({"kind":"bot", "id":"other", "name":"甲"});
-        let edits = json!({"session":{"shared":true}, "bot":{"shared":false, "other":true}});
         let grants = [old.clone(), bot.clone()];
-        let people = [bot, session.clone(), other.clone()];
-        assert_eq!(updated_grants(&grants, &people, &edits), vec![&old, &session, &other]);
+        assert_eq!(updated_grants(&grants, &session, false), vec![&old, &bot, &session]);
+        assert_eq!(updated_grants(&grants, &bot, true), vec![&old]);
     }
 }

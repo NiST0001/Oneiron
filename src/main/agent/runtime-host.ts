@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { nativeTaskExtensionSource } from './task-planning'
 import { createNativePlanModeFactory } from './plan-mode'
 import { createNativeTaskReceipts } from './native-task-receipts'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices,
   getAgentDir, resolveModelScopeWithDiagnostics, SessionManager, SettingsManager,
@@ -19,16 +19,13 @@ import { creationInstalled } from '../../shared/creation'
 import { createConversationTiming } from './conversation-timing'
 import { autoNameSession } from './session-auto-name'
 import { botSessionSettings } from '../bots/context'
-import { createBotRuntime } from '../bots/runtime'
+import { createBotRuntime, readBotProfile } from '../bots/runtime'
 import { createMessageIdentities } from './message-identities'
-import { createPionNativeExtensions, createPionNativeLoadoutBoundary, createPionNativeMcpCloseBarrier } from './native-extensions'
+import { createOneironNativeExtensions, createOneironNativeLoadoutBoundary, createOneironNativeMcpCloseBarrier } from './native-extensions'
 import { readCapabilityPreferences } from '../capability-settings'
 import { readCapabilityResources } from '../capability-catalogue'
 import { applyCapabilityMcpRegistrations, capabilityMcpRegistrationItems, loadCapabilityMcpConfiguration } from './capability-mcp'
 import { capabilityResourceSettings, createCapabilityPolicy, immutableCapabilityPreferences } from './capability-policy'
-import { claimBuiltinGeneratedImage, createImageGenerationTool } from './image-generation'
-import { createGeneratedImageProvenance, type GeneratedImageAppendProof } from './generated-image-provenance'
-import { GENERATED_IMAGE_CHUNK_BYTES } from '../../shared/desktop-protocol/policy-runtime'
 import { createMcpStatusObserver } from './mcp-status-observer'
 import { createSubagentControl, createSubagentRunner } from './subagents'
 import { createSubagentSessionPublisher, type SubagentSessionPublisher } from './subagent-session-observer'
@@ -61,33 +58,33 @@ export function parseRuntimeArgs(args: string[], cwd: string) {
   return { extensions, sessionPath, approved, autoName, ...(noExtensions ? { noExtensions } : {}), ...(noSkills ? { noSkills } : {}), ...(tools ? { tools } : {}) }
 }
 
-export async function createPionRuntime(args: string[], initialCwd = process.cwd(), dependencies: { modelRuntime?: ModelRuntime } = {}) {
+export async function createOneironRuntime(args: string[], initialCwd = process.cwd(), dependencies: { modelRuntime?: ModelRuntime } = {}) {
   const root = resolve(initialCwd)
   const options = parseRuntimeArgs(args, root)
   let desktopRuntime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined
-  const policy: (PermissionRuntimeChannel & { bindGeneratedImage?(proof: GeneratedImageAppendProof): Promise<void> }) | undefined =
-    process.env.PION_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel(request => runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit)) : undefined
+  const policy: PermissionRuntimeChannel | undefined =
+    process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel(request => runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit)) : undefined
   let policyEpoch: object = {}
   // Select only the exact application-produced module bytes; no user data is
   // evaluated or used as a factory. The compiled inline implementation owns it.
   const taskPaths = new Set<string>()
   if (policy?.publishNativeTasks) {
     for (const path of options.extensions) {
-      if (basename(path) === 'pion-native-task-extension.ts' && await readFile(path, 'utf8') === nativeTaskExtensionSource()) taskPaths.add(path)
+      if (basename(path) === 'oneiron-native-task-extension.ts' && await readFile(path, 'utf8') === nativeTaskExtensionSource()) taskPaths.add(path)
     }
   }
   // Composition metadata selects a generated CLI instance in this invocation.
   // Workers may inherit the metadata while explicitly loading no Plan entry.
-  const ownedPlanPath = policy?.publishNativeMode && process.env.PION_OWNED_PLAN_MODE_EXTENSION
-    ? resolve(root, process.env.PION_OWNED_PLAN_MODE_EXTENSION) : undefined
+  const ownedPlanPath = policy?.publishNativeMode && process.env.ONEIRON_OWNED_PLAN_MODE_EXTENSION
+    ? resolve(root, process.env.ONEIRON_OWNED_PLAN_MODE_EXTENSION) : undefined
   const planPath = options.extensions.find(path => path === ownedPlanPath)
   let previousTasks: ReturnType<typeof createNativeTaskReceipts> | undefined
   const agentDir = getAgentDir()
   const sessionManager = options.sessionPath ? SessionManager.open(options.sessionPath) : SessionManager.create(root)
-  const botChannel = process.env.PION_BOT_SESSION === '1' ? policy?.bot : undefined
+  const botChannel = process.env.ONEIRON_BOT_SESSION === '1' ? policy?.bot : undefined
   if (relative(root, resolve(sessionManager.getCwd())) !== '') throw new Error('会话目录与当前项目不匹配')
   let previousSubagentPublisher: SubagentSessionPublisher | undefined
-  let previousNativeClose: ReturnType<typeof createPionNativeMcpCloseBarrier> | undefined
+  let previousNativeClose: ReturnType<typeof createOneironNativeMcpCloseBarrier> | undefined
   let previousCapabilityPolicy: ReturnType<typeof createCapabilityPolicy> | undefined
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     // Each backend belongs to one project. Cross-project switches must go
@@ -113,8 +110,9 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
     // SDK swallows lifecycle-handler errors. Check the previous native MCP's
     // original close Promise BEFORE creating resource/model services for a replacement.
     await previousNativeClose?.assertClosed()
-    const capabilityFile = process.env.PION_CAPABILITY_SETTINGS_FILE
-    const preferences = immutableCapabilityPreferences(await readCapabilityPreferences(capabilityFile))
+    const capabilityFile = process.env.ONEIRON_CAPABILITY_SETTINGS_FILE
+    const profile = botChannel && options.sessionPath ? await readBotProfile(botChannel) : undefined
+    const preferences = immutableCapabilityPreferences(await readCapabilityPreferences(capabilityFile), profile?.settings.disabledCapabilities)
     const resources = !options.noExtensions && capabilityFile !== undefined ? await readCapabilityResources({
       cwd, agentDir, projectTrusted: options.approved, preferences
     }) : undefined
@@ -136,24 +134,21 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
       isCurrent: () => policyEpoch === epoch }) : undefined
     previousTasks = nativeTasks
     const identities = createMessageIdentities(runtimeId)
-    const generatedImages = policy?.generatedImagesEnabled && policy.publishGeneratedImage && policy.bindGeneratedImage && !options.noExtensions
-      ? createGeneratedImageProvenance({ runtimeId, cwd, identities, isCurrent: () => policyEpoch === epoch,
-        publish: proof => { assertPolicyEpoch(); return policy.bindGeneratedImage!(proof) } })
-      : undefined
     const timing = createConversationTiming(runtimeId)
     // SDK replacement fences every old display callback before creating the
     // next runtime. Capture the real RPC command context only at tool execute.
     const subagentPublisher = createSubagentSessionPublisher({
-      nonce: process.env.PION_SUBAGENT_VIEW_NONCE,
+      nonce: process.env.ONEIRON_SUBAGENT_VIEW_NONCE,
       createContext: () => parent?.extensionRunner?.createCommandContext()
     })
     previousSubagentPublisher = subagentPublisher
     const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: options.approved })
-    const runChild = createSubagentRunner(() => parent, () => models, cwd, agentDir, settingsManager)
+    let boundary: ReturnType<typeof installPermissionExecutionBoundary> | undefined
+    const runChild = createSubagentRunner(() => parent, () => models, cwd, agentDir, settingsManager, () => boundary)
     const extensions = resources?.extensionPaths ?? []
     const bot = botChannel && options.sessionPath
       ? await createBotRuntime(botChannel, options.sessionPath, () => parent, () => models, runChild,
-        agentDir, extensions, name => capabilityPolicy?.isToolEnabled(name) ?? true) : undefined
+        agentDir, extensions, name => capabilityPolicy?.isToolEnabled(name) ?? true, profile) : undefined
     const subagents = createSubagentControl(runChild, undefined, subagentPublisher,
       // Read only this existing runtime's snapshot. No refresh, login or auth lookup.
       () => models.getAvailableSnapshot().map(({ provider, id }) => ({ provider, id })),
@@ -162,10 +157,10 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
     // settings, but cannot enlarge this runtime's already captured SDK ceiling.
     const rawDefaultTools = settingsManager.getSettings().defaultTools?.slice()
     const defaultTools = options.tools ?? (resources ? settingsManager.getDefaultTools()?.slice() : undefined)
-    const loadout = createPionNativeLoadoutBoundary(options.tools ?? rawDefaultTools)
+    const loadout = createOneironNativeLoadoutBoundary(options.tools ?? rawDefaultTools)
     const mcpStatus = createMcpStatusObserver({
       createContext: () => parent?.extensionRunner?.createCommandContext() })
-    const nativeClose = createPionNativeMcpCloseBarrier()
+    const nativeClose = createOneironNativeMcpCloseBarrier()
     previousNativeClose = nativeClose
     const mcp = resources ? loadCapabilityMcpConfiguration({ cwd, agentDir, projectTrusted: options.approved, preferences }) : undefined
     capabilityPolicy = resources ? createCapabilityPolicy({ preferences, cwd, runtimeId, loadout,
@@ -189,24 +184,23 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
         // Filter resource entry points before their factories run. Mandatory host
         // safety/history extensions remain loaded even when their tool is off.
         additionalExtensionPaths: [...options.extensions.filter(path => !taskPaths.has(path) && path !== planPath), ...(bot ? extensions.filter(path => path.startsWith('builtin:')) : extensions)],
-        extensionFactories: [...(options.noExtensions ? [] : createPionNativeExtensions(mcpStatus, mcp ? {
+        extensionFactories: [...(options.noExtensions ? [] : createOneironNativeExtensions(mcpStatus, mcp ? {
           loadConfig: () => mcp.config,
           registrations: (entries) => applyCapabilityMcpRegistrations(entries, preferences, cwd), closeBarrier: nativeClose
         } : undefined)), ...(!capabilityPolicy ? [loadout.capture] : []),
-          ...(options.noExtensions ? [] : [{ name: 'pion-subagents', factory: subagents.extension }]),
+          ...(options.noExtensions ? [] : [{ name: 'oneiron-subagents', factory: subagents.extension }]),
           ...(!capabilityPolicy ? [loadout.declarations] : []), mcpStatus.extension,
-          ...(planFactory ? [{ name: 'pion-owned-plan-mode', factory: planFactory }] : []),
-          ...(capabilityPolicy ? [capabilityPolicy.extension] : []), { name: 'pion-message-identities', factory: identities.extension },
-          { name: 'pion-conversation-timing', factory: timing.extension },
-          ...(bot ? [{ name: 'pion-bot', factory: bot.extension }] : []),
+          ...(planFactory ? [{ name: 'oneiron-owned-plan-mode', factory: planFactory }] : []),
+          ...(capabilityPolicy ? [capabilityPolicy.extension] : []), { name: 'oneiron-message-identities', factory: identities.extension },
+          { name: 'oneiron-conversation-timing', factory: timing.extension },
+          ...(bot ? [{ name: 'oneiron-bot', factory: bot.extension }] : []),
           ...(options.autoName && !options.sessionPath && !options.noExtensions
-            ? [{ name: 'pion-session-auto-name', factory: autoNameSession }] : []),
-          ...(nativeTasks ? [{ name: 'pion-owned-task-planning', factory: nativeTasks.extension }] : [])]
+            ? [{ name: 'oneiron-session-auto-name', factory: autoNameSession }] : []),
+          ...(nativeTasks ? [{ name: 'oneiron-owned-task-planning', factory: nativeTasks.extension }] : [])]
       }
     })
     // The permanent Bot window is independent of the user's SDK compaction preference.
     services.settingsManager = bot ? botSessionSettings(settingsManager) : settingsManager
-    const imageModelRuntime = services.modelRuntime
     const patterns = settingsManager.getEnabledModels()
     const scope = patterns?.length
       ? await resolveModelScopeWithDiagnostics(patterns, services.modelRuntime, { signal: AbortSignal.timeout(15_000) })
@@ -216,25 +210,7 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
     const fresh = sessionManager.buildSessionContext().messages.length === 0
     const preferred = scope.scopedModels.find(({ model }) => model.provider === settingsManager.getDefaultProvider() && model.id === settingsManager.getDefaultModel())
     const selected = bot ? await bot.selection(services.modelRuntime) : fresh ? preferred ?? scope.scopedModels[0] : undefined
-    const customTools: import('@earendil-works/pi-coding-agent').ToolDefinition[] = options.noExtensions ? [] : [createAskUserTool(scopedPolicy ? () => scopedPolicy.getQuestionSettings() : undefined), subagents.tool, createImageGenerationTool({
-      cwd,
-      // Resolve only this backend's OAuth after the tool's existing permission
-      // and input gates; do not expose the raw runtime to SDK/extensions.
-      getAuth: (overrides) => imageModelRuntime.getAuth('openai-codex', overrides),
-      ...(generatedImages ? { onGeneratedImage: async (receipt: object) => {
-        // Consume the original factory identity in this process, before FD3.
-        // No WeakMap key, raw runtime or image bytes enter SDK tool results.
-        const source = claimBuiltinGeneratedImage(receipt)
-        if (!source) throw new Error('Builtin image source unavailable')
-        assertPolicyEpoch()
-        if (source.cwd !== cwd) throw new Error('Builtin image root retired')
-        const correlate = generatedImages.prepare(source.toolCallId, source.result)
-        const transferId: unknown = await policy!.publishGeneratedImage!({ runtimeId, toolCallId: source.toolCallId, cwd,
-          sha256: createHash('sha256').update(source.bytes).digest('hex'),
-          chunks: Math.ceil(source.bytes.byteLength / GENERATED_IMAGE_CHUNK_BYTES), details: source.details }, source.bytes)
-        if (typeof transferId === 'number') correlate(transferId)
-      } } : {})
-    })]
+    const customTools: import('@earendil-works/pi-coding-agent').ToolDefinition[] = options.noExtensions ? [] : [createAskUserTool(scopedPolicy ? () => scopedPolicy.getQuestionSettings() : undefined), subagents.tool]
     if (bot) customTools.push(...bot.tools)
     // A capability refresh rebuilds this factory on the same FD3 connection.
     const creation = creationInstalled && !options.noExtensions ? policy?.creation : undefined
@@ -260,11 +236,10 @@ export async function createPionRuntime(args: string[], initialCwd = process.cwd
     if (!capabilityPolicy) loadout.initialize(created.session.getActiveToolNames())
     parent = created.session
     nativeTasks?.attach(parent)
-    if (scopedPolicy) installPermissionExecutionBoundary(parent, scopedPolicy, { cwd })
+    if (scopedPolicy) boundary = installPermissionExecutionBoundary(parent, scopedPolicy, { cwd })
     models = services.modelRuntime
     identities.attach(parent)
     timing.attach(parent)
-    generatedImages?.attach(parent)
     return { ...created, services, diagnostics: [...services.diagnostics, ...scope.diagnostics] }
   }
   const runtime = await createAgentSessionRuntime(createRuntime, { cwd: root, agentDir, sessionManager })

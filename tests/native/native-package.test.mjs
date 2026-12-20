@@ -5,7 +5,7 @@ import { chmod, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } fro
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { NATIVE_ENTRIES, RELEASE_BLOCKERS, requiredSdkFiles, buildNativeService, checkNativeCandidate, forbiddenComponent,
+import { NATIVE_ENTRIES, requiredSdkFiles, buildNativeService, checkNativeCandidate, forbiddenComponent,
   inspectNativePlan, packagePath, prepareNativeCandidate, readCandidateFile, sha256, validateNativeManifest, verifyBinaryTarget, verifyNativeBundle } from '../../scripts/native-package.mjs'
 import { nativePackageCli, parseNativePackageArgs } from '../../scripts/native-package-cli.mjs'
 import { auditDependencies, auditNativeWebview, auditRuntime, auditSources } from '../../scripts/native-webview-audit.mjs'
@@ -38,11 +38,11 @@ test('default modes stay pending, require explicit prepare/build and never assum
   assert.equal((await auditRuntime()).investigated.length, 0)
 })
 
-test('manifest schema 2 defines exact entry identities and hard release blocker', async () => {
+test('manifest schema 2 defines exact entry identities without mandatory release metadata', async () => {
   const schema = JSON.parse(await readFile(new URL('../../native-runtime.manifest.schema.json', import.meta.url), 'utf8'))
   assert.equal(schema.properties.schemaVersion.const, 2)
   assert.equal(schema.additionalProperties, false)
-  assert.equal(schema.properties.release.const, 'blocked')
+  for (const field of ['release', 'blockers']) assert.ok(!schema.required.includes(field))
   assert.deepEqual(schema.properties.entries.required.sort(), Object.keys(NATIVE_ENTRIES).sort())
   assert.throws(() => validateNativeManifest({ schemaVersion: 2 }), /Invalid schemaVersion/)
 })
@@ -62,7 +62,7 @@ test('manifest schema declares exact SDK/host patch pairs for both Pi package id
 })
 
 test('ordinary launch checks real runtime entries without SDK pins or release receipts', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-runtime-files-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-runtime-files-')))
   try {
     const entries = Object.fromEntries(Object.keys(NATIVE_ENTRIES).map(name => [name, `service/${name}.mjs`]))
     const paths = ['bin/oneiron', 'node/bin/node', ...Object.values(entries),
@@ -86,7 +86,7 @@ test('ordinary launch checks real runtime entries without SDK pins or release re
 })
 
 test('schema 2 inspect validates explicit supplied target facts without touching source bytes', () => {
-  assert.equal(inspectNativePlan(planFixture()).release, 'blocked')
+  assert.equal(inspectNativePlan(planFixture()).status, 'pending')
   for (const platform of ['linux', 'darwin', 'win32']) {
     const plan = planFixture()
     plan.platform = plan.node.platform = platform
@@ -163,7 +163,7 @@ test('paths, sensitive payloads, forbidden engines, missing provenance and ident
     const plan = planFixture(); plan.files[2].path = path
     assert.throws(() => inspectNativePlan(plan), /Excluded/)
   }
-  for (const source of ['/synthetic-sources/out/.pion-native-build-a/main/chunk.mjs', '/synthetic-sources/profile/state.bin', '/synthetic-sources/state.tmp']) {
+  for (const source of ['/synthetic-sources/out/.oneiron-native-build-a/main/chunk.mjs', '/synthetic-sources/profile/state.bin', '/synthetic-sources/state.tmp']) {
     const plan = planFixture(); plan.files[2].source = resolve(source)
     assert.throws(() => inspectNativePlan(plan), /Excluded/)
   }
@@ -182,7 +182,7 @@ test('paths, sensitive payloads, forbidden engines, missing provenance and ident
 })
 
 test('only explicit fixture bytes are read; checksum mismatch precedes output creation', async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'pion-package-fixture-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oneiron-package-fixture-'))
   try {
     await mkdir(join(root, 'source'))
     const source = join(root, 'source', 'fixture')
@@ -194,12 +194,11 @@ test('only explicit fixture bytes are read; checksum mismatch precedes output cr
 })
 
 test('actual candidate allowlist rejects unlisted payloads before claiming a closed package', async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'pion-package-closure-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oneiron-package-closure-'))
   try {
     const { output: _output, ...plan } = planFixture()
     const manifest = { ...plan, files: plan.files.map(({ source: _source, ...file }) => file),
-      entries: Object.fromEntries(Object.keys(NATIVE_ENTRIES).map(name => [name, `service/${name}.mjs`])),
-      release: 'blocked', blockers: [...RELEASE_BLOCKERS] }
+      entries: Object.fromEntries(Object.keys(NATIVE_ENTRIES).map(name => [name, `service/${name}.mjs`])) }
     await writeFile(join(root, 'native-runtime.manifest.json'), JSON.stringify(manifest))
     await writeFile(join(root, 'unlisted.zip'), 'synthetic archive')
     await assert.rejects(checkNativeCandidate(root), /Unlisted/)
@@ -218,15 +217,15 @@ test('plan requires the exact supported version and matching per-version catalog
 })
 
 for (const [sdkVersion, sdkModules] of [
-  ['1.4.0', process.env.PION_TEST_SDK_140_NODE_MODULES],
-  ['1.10.0', process.env.PION_TEST_SDK_1100_NODE_MODULES ?? fileURLToPath(new URL('../../node_modules/', import.meta.url))],
-  ['1.5.2', process.env.PION_TEST_SDK_152_NODE_MODULES]
+  ['1.4.0', process.env.ONEIRON_TEST_SDK_140_NODE_MODULES],
+  ['1.10.0', process.env.ONEIRON_TEST_SDK_1100_NODE_MODULES ?? fileURLToPath(new URL('../../node_modules/', import.meta.url))],
+  ['1.5.2', process.env.ONEIRON_TEST_SDK_152_NODE_MODULES]
 ]) test(`temporary mixed fixture (${sdkVersion}) binds checked bytes and rejects tampering`, {
-  skip: process.platform !== 'linux' || (!sdkModules && `Set PION_TEST_SDK_${sdkVersion.replaceAll('.', '')}_NODE_MODULES to an offline patched SDK fixture`)
+  skip: process.platform !== 'linux' || (!sdkModules && `Set ONEIRON_TEST_SDK_${sdkVersion.replaceAll('.', '')}_NODE_MODULES to an offline patched SDK fixture`)
 }, async () => {
   // SDK payloads are copied from already-staged packages; no code is imported or run.
   // GPUI, Node, probe, bundle and license evidence are synthetic.
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'pion-package-roundtrip-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oneiron-package-roundtrip-'))
   try {
     const plan = planFixture(sdkVersion); plan.output = join(root, 'candidate')
     const sourceRoot = join(root, 'inputs')
@@ -287,14 +286,16 @@ for (const [sdkVersion, sdkModules] of [
     const args = ['--check', '--candidate', plan.output, '--manifest-sha256', prepared.manifestSha256]
     const checked = await nativePackageCli(args)
     assert.equal(checked.root, plan.output)
-    assert.equal(checked.release, 'blocked')
+    assert.equal(checked.status, 'candidate-bytes-checked')
+    assert.ok(!Object.hasOwn(checked.manifest, 'release') && !Object.hasOwn(checked.manifest, 'blockers'))
+    validateNativeManifest({ ...checked.manifest, release: 'local-only', blockers: ['legacy'] })
     assert.equal(checked.manifestSha256, prepared.manifestSha256)
     assert.equal(checked.manifest.files.some(file => Object.hasOwn(file, 'source')), false)
     await assert.rejects(checkNativeCandidate(plan.output, { expectedManifestSha256: '0'.repeat(64) }), /digest mismatch/)
     const alias = join(root, 'alias')
     await symlink(plan.output, alias, 'dir')
     await assert.rejects(checkNativeCandidate(alias), /Canonical candidate root/)
-    const extra = join(plan.output, '.pion-native-build-fixture')
+    const extra = join(plan.output, '.oneiron-native-build-fixture')
     await mkdir(extra)
     await assert.rejects(nativePackageCli(args), /Unlisted/)
     await rm(extra, { recursive: true })
@@ -308,7 +309,7 @@ for (const [sdkVersion, sdkModules] of [
 })
 
 test('documentation and deletion regressions are separately classified; comments provide no closure proof', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-package-audit-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-package-audit-'))
   try {
     const path = join(root, 'history.md')
     await writeFile(path, 'Historical Electron/WebView removal record')

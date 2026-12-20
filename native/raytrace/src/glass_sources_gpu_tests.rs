@@ -474,7 +474,7 @@ fn glass_sources_overlap_preserves_composer_popup_topbar_and_retirement() {
     // Each real crop stays local; matching extents must still select replay seeding.
     r.set_glass_panels(None, Some(slab(0., 0., W as f32, 18.))).unwrap();
     let crops = [[0, 30, W, 58], [0, 0, W, 18], [64, 28, 48, 20]];
-    let atlas = pion_ui::replay_atlas::ReplayAtlas::new_with_foreground(
+    let atlas = oneiron_ui::replay_atlas::ReplayAtlas::new_with_foreground(
         Some([W, 58]), Some([W, 18]), Some([48, 20])).unwrap();
     assert_eq!(atlas.size, [W, H]);
     let popup = ChatGlassSurface { surface: slab(64., 28., 48., 20.), clip: [64., 28., 112., 48.] };

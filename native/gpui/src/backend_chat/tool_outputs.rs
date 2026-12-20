@@ -1,7 +1,7 @@
 //! Inert tool details. A disclosure reads one result through the same owner,
 //! independently of the transcript's page, index and reading tickets.
 use super::{BackendChat, BTreeMap, HistoryUserImages, Method, Arc, Response, json, mpsc};
-use pion_native_dev::{chat_state::EntryId, history_projection::{disclosed_tool_images, tool_detail},
+use oneiron_native_dev::{chat_state::EntryId, history_projection::{disclosed_tool_images, tool_detail},
     tool_activity::{ToolActivityCall, ToolActivityGroup}};
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]

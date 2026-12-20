@@ -80,7 +80,7 @@ export function createProjectDeletion(ports: Ports) {
         if (tree.isMain || (branch !== null && (tree.cwd !== cwd || tree.gitBranch !== branch))) continue
         const linked = tree.cwd
         const nested = projects.some(p => inside(p.cwd, linked)) || repo?.worktrees.some(t => t !== tree && inside(t.cwd, linked))
-        const managed = !inside(linked, root.cwd) || dirname(linked) === join(root.cwd, '.pion-worktrees')
+        const managed = !inside(linked, root.cwd) || dirname(linked) === join(root.cwd, '.oneiron-worktrees')
         directories.push({ kind: 'branch', cwd: linked, projectCwd: root.cwd, name: tree.gitBranch ?? '游离 HEAD',
           selectable: !!tree.gitBranch && managed && !nested && !inside(homedir(), linked)
             && !keep.some(path => inside(path, linked) || inside(linked, path)) })
@@ -177,7 +177,7 @@ export function createProjectDeletion(ports: Ports) {
               reason = 'directory'
               const linked = directories.some(other => other.kind === 'branch' && other.projectCwd === dir.cwd && !removed.has(other.cwd))
               if (linked) keep.push(join(dir.cwd, '.git'))
-              const legacy = join(dir.cwd, '.pion-workflow-worktrees')
+              const legacy = join(dir.cwd, '.oneiron-workflow-worktrees')
               if (await pathExists(legacy)) keep.push(legacy)
               if (await identity(dir.cwd) !== plan.identities.get(dir.cwd)) return
               await removeExcept(dir.cwd, keep, current)

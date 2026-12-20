@@ -33,7 +33,7 @@ impl Workspace {
         self.seek_bottom(&offer.route, offer.gesture, content, cx);
     }
 
-    pub(crate) fn set_footer_jump(&mut self, target: Option<pion_native_dev::conversation_state::ConversationTarget>) {
+    pub(crate) fn set_footer_jump(&mut self, target: Option<oneiron_native_dev::conversation_state::ConversationTarget>) {
         self.footer_latest = target.map(|target| (target, None));
     }
 

@@ -183,14 +183,14 @@ impl Desk {
 
 impl CreationPanel {
     pub(super) fn image_title(&self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let title = match pane { Editor => "图像创作", Preview => "画面预览", Gallery => "图片画廊" };
+        let title = match pane { Editor => crate::i18n::tr("图像创作"), Preview => crate::i18n::tr("画面预览"), Gallery => crate::i18n::tr("图片画廊") };
         let active = matches!(self.image_desk.drag, Some(Drag::Move { source, .. }) if source == pane);
         let key = ElementId::from(("image-title", pane as usize));
         let p = self.palette;
         let enabled = self.ready();
         let title_bar = div().id(key.clone()).flex_none().flex().items_center().gap_2().h(px(34.))
             .aria_label(title).when(enabled, |bar| bar.cursor(if active { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
-                .tooltip(move |_, cx| cx.new(|_| StatusHint("拖到另一面板中心交换位置，拖到边缘分栏".into(),
+                .tooltip(move |_, cx| cx.new(|_| StatusHint(crate::i18n::tr("拖到另一面板中心交换位置，拖到边缘分栏").into(),
                     p == NativePalette::Contrast)).into())
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     window.prevent_default();
@@ -210,7 +210,7 @@ impl CreationPanel {
         let index = d.path as usize;
         let id = ElementId::from(("image-divider", index));
         let vertical = d.axis == Axis::X;
-        let title = if vertical { "左右调整面板宽度" } else { "上下调整面板高度" };
+        let title = if vertical { crate::i18n::tr("左右调整面板宽度") } else { crate::i18n::tr("上下调整面板高度") };
         let bar = self.studio_divider(id.clone(), d.axis, title, move |this, input| {
             let desk = &mut this.image_desk;
             let layout = &mut desk.layouts[desk.stacked as usize];

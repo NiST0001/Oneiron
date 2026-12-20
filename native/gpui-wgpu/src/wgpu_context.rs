@@ -210,7 +210,7 @@ impl WgpuContext {
         compositor_gpu: Option<CompositorGpuHint>,
     ) -> anyhow::Result<Self> {
         let gpu_frame_profile =
-            is_gpu_frame_profile(std::env::var_os("PION_FRAME_PROFILE").as_deref());
+            is_gpu_frame_profile(std::env::var_os("ONEIRON_FRAME_PROFILE").as_deref());
         Self::new_with_options(instance, surface, compositor_gpu, false, gpu_frame_profile)
     }
 

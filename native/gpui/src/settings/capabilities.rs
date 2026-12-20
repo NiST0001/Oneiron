@@ -91,8 +91,8 @@ impl Snapshot {
         }
         let state = v["application"]["state"].as_str()?;
         let status = match state {
-            "applied" => "已应用", "pending" => "等待会话空闲", "applying" => "正在应用",
-            "failed" => "应用失败", "no-backend" => "尚无活动会话", _ => return None,
+            "applied" => crate::i18n::tr("已应用"), "pending" => crate::i18n::tr("等待会话空闲"), "applying" => crate::i18n::tr("正在应用"),
+            "failed" => crate::i18n::tr("应用失败"), "no-backend" => crate::i18n::tr("尚无活动会话"), _ => return None,
         };
         let requested = v["application"]["requestedRevision"].as_u64().filter(|n| *n <= SAFE)?;
         if requested != revision { return None; }
@@ -100,7 +100,7 @@ impl Snapshot {
             Some(n) => {
                 let applied = n.as_u64().filter(|n| *n <= SAFE)?;
                 if applied == requested { status.to_owned() }
-                else { format!("{status} · 当前版本 {applied}，目标版本 {requested}") }
+                else { crate::tr_format!("{status} · 当前版本 {applied}，目标版本 {requested}", "{status} · Current version {applied}, target {requested}") }
             }
             None => status.to_owned(),
         };
@@ -175,10 +175,10 @@ pub struct CapabilitiesPanel {
     question_baseline: Option<Option<u64>>, question_dirty: bool, _question_subscription: gpui::Subscription,
     page: CapabilitiesPage, owner_scope: BusinessScope, reads: PanelReadQueue, trust: Option<Value>,
     error: Option<&'static str>,
-    servers: std::collections::BTreeMap<String, pion_ui::animation::Disclosure>,
+    servers: std::collections::BTreeMap<String, oneiron_ui::animation::Disclosure>,
     pending: Option<BusinessRequest>, stamp: Rc<()>, caps_fresh: bool,
     notifications: NotificationSettings,
-    mcp: pion_ui::animation::Disclosure,
+    mcp: oneiron_ui::animation::Disclosure,
     mcp_frame: Option<std::time::Instant>,
     topbar_inset: Pixels,
 }
@@ -195,7 +195,7 @@ impl CapabilitiesPanel {
                 cx.notify();
             }
         });
-        Self { mcp: pion_ui::animation::Disclosure::new(false), mcp_frame: None,
+        Self { mcp: oneiron_ui::animation::Disclosure::new(false), mcp_frame: None,
             question_input, question_unlimited: false, question_baseline: None, question_dirty: false, _question_subscription: subscription,
             page: CapabilitiesPage::Tools, owner_scope: BusinessScope { target: None, epoch: 0, selection: 0, active: false }, reads: PanelReadQueue::new(), trust: None, notifications: NotificationSettings::new(tickets.clone()), topbar_inset: px(0.), state: BusinessPanelState::new("capabilities", tickets), palette: NativePalette::default(), snapshot: None, policy: None, policy_draft: None,
             question: None, error: None, servers: Default::default(), pending: None, stamp: Rc::new(()), caps_fresh: false }
@@ -261,17 +261,17 @@ impl CapabilitiesPanel {
             }
             if matches!(reply.operation.as_str(), "snapshot" | "update") { self.caps_fresh = false; }
             if reply.error {
-                self.error = Some("请求失败；请显式重试");
+                self.error = Some(crate::i18n::tr("请求失败；请显式重试"));
             }
             else if reply.payload["supported"] == false {
-                self.error = Some("当前操作待接线（not-supported）");
+                self.error = Some(crate::i18n::tr("当前操作待接线（not-supported）"));
             }
             else { match reply.operation.as_str() {
 
                 "snapshot" | "update" => { match Snapshot::parse(&reply.payload) {
                     Some(s) if confirms_capabilities(&reply.operation, args, self.snapshot.as_ref(), &s) => {
                         self.caps_fresh = true; self.snapshot = Some(s);
-                    }, _ => self.error = Some("能力回执未获确认，请重试"),
+                    }, _ => self.error = Some(crate::i18n::tr("能力回执未获确认，请重试")),
                 } },
                 "policy.get" | "policy.set" | "policy.reset" => {
                     let reading = reply.operation == "policy.get";
@@ -287,7 +287,7 @@ impl CapabilitiesPanel {
                             }
                         }
                         self.policy_draft = Some(next); self.policy = Some(policy);
-                    } else { self.error = Some("权限回执未获确认，请重试"); }
+                    } else { self.error = Some(crate::i18n::tr("权限回执未获确认，请重试")); }
                 },
                 "trust.get" | "trust.set" => {
                     // A successful change returns the effective policy, including
@@ -298,11 +298,11 @@ impl CapabilitiesPanel {
                 },
                 "question.get" | "question.set" => {
                     let question = match &reply.payload["timeoutMinutes"] {
-                        Value::Null if reply.payload.get("timeoutMinutes").is_some() => Some("不自动超时".into()),
-                        n => n.as_u64().filter(|n| (1..=QUESTION_MAX_MINUTES).contains(n)).map(|n| format!("{n} 分钟")),
+                        Value::Null if reply.payload.get("timeoutMinutes").is_some() => Some(crate::i18n::tr("不自动超时").into()),
+                        n => n.as_u64().filter(|n| (1..=QUESTION_MAX_MINUTES).contains(n)).map(|n| crate::tr_format!("{n} 分钟", "{n} min")),
                     };
                     if question.is_none() {
-                        self.error = Some("提问设置回执无效");
+                        self.error = Some(crate::i18n::tr("提问设置回执无效"));
                     } else {
                         let minutes = reply.payload["timeoutMinutes"].as_u64();
                         let draft = if self.question_unlimited { Some(None) } else { parse_question_minutes(self.question_input.read(cx).value().as_ref()).map(Some) };
@@ -312,7 +312,7 @@ impl CapabilitiesPanel {
                         }
                         self.question_baseline = Some(minutes); self.question = question;
                     }
-                }, _ => self.error = Some("操作待接线"),
+                }, _ => self.error = Some(crate::i18n::tr("操作待接线")),
             } }
         }
         self.pump(cx); cx.notify(); true
@@ -324,7 +324,7 @@ impl CapabilitiesPanel {
         let mutation = !matches!(p.params["operation"].as_str(), Some("snapshot" | "policy.get" | "trust.get" | "question.get" | "mode.get"));
         self.pending = None; self.state.rejected(ticket);
         let plan_current = self.reads.settled();
-        if current && (plan_current || mutation) { self.error = Some("请求未进入传输"); }
+        if current && (plan_current || mutation) { self.error = Some(crate::i18n::tr("请求未进入传输")); }
         self.pump(cx); cx.notify();
     }
     pub fn owner_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
@@ -333,12 +333,12 @@ impl CapabilitiesPanel {
         if !self.state.busy() { self.pending = None; self.reads.settled(); }
         if self.state.scope().epoch == epoch {
             self.set_scope(BusinessScope { active: false, ..self.state.scope().clone() }, cx);
-            self.error = Some("连接已关闭");
+            self.error = Some(crate::i18n::tr("连接已关闭"));
         }
         cx.notify();
     }
     fn request(&mut self, operation: &str, args: Value, cx: &mut Context<Self>) {
-        if self.state.scope().target.is_none() && !operation.starts_with("question.") && !matches!(operation, "snapshot" | "update") { self.error = Some("请选择项目以查看项目设置"); cx.notify(); return; }
+        if self.state.scope().target.is_none() && !operation.starts_with("question.") && !matches!(operation, "snapshot" | "update") { self.error = Some(crate::i18n::tr("请选择项目以查看项目设置")); cx.notify(); return; }
         if operation == "update" && !self.caps_fresh { return; }
         if operation == "question.set" && self.question.is_none() { return; }
 
@@ -380,10 +380,10 @@ impl Render for CapabilitiesPanel {
         let scroller = div().id("p4-capabilities").size_full().min_h_0().flex().flex_col().smooth_y(window, cx, None)
             .text_color(rgb(c.text)).text_size(px(14.));
         let (title, detail) = match self.page {
-            CapabilitiesPage::Tools => ("工具与能力", "管理工具、技能和扩展的可用范围。"),
-            CapabilitiesPage::Security => ("项目安全", "查看项目信任状态，调整权限规则。"),
-            CapabilitiesPage::Questions => ("提问设置", "设置 AI 提问的等待时长。"),
-            CapabilitiesPage::Notifications => ("系统通知", "会话完成与权限提醒。"),
+            CapabilitiesPage::Tools => (crate::i18n::tr("工具与能力"), crate::i18n::tr("管理工具、技能和扩展的可用范围。")),
+            CapabilitiesPage::Security => (crate::i18n::tr("项目安全"), crate::i18n::tr("查看项目信任状态，调整权限规则。")),
+            CapabilitiesPage::Questions => (crate::i18n::tr("提问设置"), crate::i18n::tr("设置 AI 提问的等待时长。")),
+            CapabilitiesPage::Notifications => (crate::i18n::tr("系统通知"), crate::i18n::tr("会话完成与权限提醒。")),
         };
         let page = panel_style::settings_page(self.palette).child(panel_style::settings_header(title, detail, self.palette));
         let finish = |body| scroller.child(panel_style::scroll_body(self.topbar_inset, page.child(body)));
@@ -393,12 +393,12 @@ impl Render for CapabilitiesPanel {
         let mut panel = div().w_full().min_w_0().flex().flex_col().gap(px(16.));
         if let Some(error) = self.error { panel = panel.child(div().text_color(rgb(c.warm)).child(error)); }
         if self.error.is_some() {
-            panel = panel.child(panel_style::action("caps-retry", "重试", !self.state.busy(), generation, self.palette, window, cx)
+            panel = panel.child(panel_style::action("caps-retry", crate::i18n::tr("重试"), !self.state.busy(), generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))));
         }
         if self.page == CapabilitiesPage::Tools {
             if self.owner_scope.target.is_none() {
-                panel = panel.child(panel_style::settings_hint("当前显示全局偏好，选择项目后可查看项目资源。", self.palette));
+                panel = panel.child(panel_style::settings_hint(crate::i18n::tr("当前显示全局偏好，选择项目后可查看项目资源。"), self.palette));
             }
             if let Some(snapshot) = &self.snapshot {
                 let now = cx.background_executor().now();
@@ -413,25 +413,25 @@ impl Render for CapabilitiesPanel {
             if let Some(target) = &self.state.scope().target {
                 panel = panel.child(panel_style::settings_hint(&target.cwd, self.palette));
             } else {
-                panel = panel.child("选择项目后显示资源信任与权限。全局提问和通知可直接设置。");
+                panel = panel.child(crate::i18n::tr("选择项目后显示资源信任与权限。全局提问和通知可直接设置。"));
             }
             if let Some(trust) = &self.trust {
-                let mut card = panel_style::settings_card("项目资源信任", "", self.palette, cx);
+                let mut card = panel_style::settings_card(crate::i18n::tr("项目资源信任"), "", self.palette, cx);
                 if trust["requiresTrust"] == false {
-                    card = card.child("当前项目无需信任");
+                    card = card.child(crate::i18n::tr("当前项目无需信任"));
                 } else {
                     let decision = match trust["decision"].as_str() {
-                        Some("trusted") => "已信任", Some("untrusted") => "已拒绝", _ => "使用前询问",
+                        Some("trusted") => crate::i18n::tr("已信任"), Some("untrusted") => crate::i18n::tr("已拒绝"), _ => crate::i18n::tr("使用前询问"),
                     };
                     card = card.child(decision);
                     if let Some(message) = text(&trust["error"]) {
                         card = card.child(div().text_color(rgb(c.warm)).child(message));
                     }
                     if trust["source"] == "inherited" && let Some(path) = text(&trust["decisionPath"]) {
-                        card = card.child(panel_style::settings_hint(&format!("继承来源：{path}"), self.palette));
+                        card = card.child(panel_style::settings_hint(&crate::tr_format!("继承来源：{path}", "Inherited from: {path}"), self.palette));
                     }
                     let mut actions = panel_style::actions();
-                    for (id, label, trusted) in [("trust-on", "信任项目资源", Some(true)), ("trust-off", "拒绝项目资源", Some(false)), ("trust-inherit", "恢复继承", None)] {
+                    for (id, label, trusted) in [("trust-on", crate::i18n::tr("信任项目资源"), Some(true)), ("trust-off", crate::i18n::tr("拒绝项目资源"), Some(false)), ("trust-inherit", crate::i18n::tr("恢复继承"), None)] {
                         actions = actions.child(self.command(window, id, label, "trust.set", json!({"trusted":trusted}), cx));
                     }
                     card = card.child(actions);
@@ -439,21 +439,21 @@ impl Render for CapabilitiesPanel {
                 panel = panel.child(card);
             }
             if let (Some(policy), Some(draft)) = (&self.policy, &self.policy_draft) {
-                let mut card = panel_style::settings_card("项目权限", "仅保存修改过的规则，继承的拒绝规则继续生效。", self.palette, cx);
-                let rule = |value: &str| match value { "ask" => "询问", "deny" => "拒绝", "allow" => "允许", _ => "未知" };
+                let mut card = panel_style::settings_card(crate::i18n::tr("项目权限"), crate::i18n::tr("仅保存修改过的规则，继承的拒绝规则继续生效。"), self.palette, cx);
+                let rule = |value: &str| match value { "ask" => crate::i18n::tr("询问"), "deny" => crate::i18n::tr("拒绝"), "allow" => crate::i18n::tr("允许"), _ => crate::i18n::tr("未知") };
                 let edit = !self.state.busy();
                 let source = match policy.source {
-                    PolicySource::Default => "默认规则",
-                    PolicySource::Inherited => "继承规则",
-                    PolicySource::Local => "本地规则",
+                    PolicySource::Default => crate::i18n::tr("默认规则"),
+                    PolicySource::Inherited => crate::i18n::tr("继承规则"),
+                    PolicySource::Local => crate::i18n::tr("本地规则"),
                 };
-                card = card.child(format!("来源：{} {}", source, policy.source_cwd.as_deref().unwrap_or("")));
+                card = card.child(crate::tr_format!("来源：{} {}", "Source: {} {}", source, policy.source_cwd.as_deref().unwrap_or("")));
                 if policy.policy_root != policy.cwd {
-                    card = card.child(format!("修改将保存到共享项目：{}", policy.policy_root));
+                    card = card.child(crate::tr_format!("修改将保存到共享项目：{}", "Changes will be saved to shared project: {}", policy.policy_root));
                 }
                 for (i, _category) in CATEGORIES.iter().enumerate() {
-                    let label = ["读取文件", "写入文件", "执行命令", "网络访问", "外部工具"][i];
-                    let mut line = panel_style::settings_row(label, &format!("已保存 {} · 草稿 {}", rule(&policy.rules[i]), rule(&draft[i])), self.palette);
+                    let label = [crate::i18n::tr("读取文件"), crate::i18n::tr("写入文件"), crate::i18n::tr("执行命令"), crate::i18n::tr("网络访问"), crate::i18n::tr("外部工具")][i];
+                    let mut line = panel_style::settings_row(label, &crate::tr_format!("已保存 {} · 草稿 {}", "Saved {} · Draft {}", rule(&policy.rules[i]), rule(&draft[i])), self.palette);
                     if edit { for decision in ["ask", "deny", "allow"] {
                         let stamp = self.stamp.clone();
                         line = line.child(panel_style::action(format!("caps-policy-{i}-{decision}"), rule(decision), draft[i] != decision, generation, self.palette, window, cx)
@@ -468,9 +468,9 @@ impl Render for CapabilitiesPanel {
                 }
                 if edit {
                     if let Some(patch) = policy.patch(draft) {
-                        card = card.child(self.command(window, "caps-policy-save", "保存已修改规则", "policy.set", patch, cx));
+                        card = card.child(self.command(window, "caps-policy-save", crate::i18n::tr("保存已修改规则"), "policy.set", patch, cx));
                     } else if let Some(reset) = policy.reset_args() {
-                        card = card.child(self.command(window, "caps-policy-reset", "重置本项目规则并恢复继承", "policy.reset", reset, cx));
+                        card = card.child(self.command(window, "caps-policy-reset", crate::i18n::tr("重置本项目规则并恢复继承"), "policy.reset", reset, cx));
                     }
                 }
                 panel = panel.child(card);
@@ -487,13 +487,13 @@ impl Render for CapabilitiesPanel {
                 }
             }
             // Input changes are owned by this persistent form, independent of visibility gates.
-            let card = panel_style::settings_card("等待时间（分钟）", "", self.palette, cx)
+            let card = panel_style::settings_card(crate::i18n::tr("等待时间（分钟）"), "", self.palette, cx)
                 .child(panel_style::input(&self.question_input, self.palette, cx).max_w(px(260.)));
-            let mut actions = panel_style::actions().child(panel_style::action("question-unlimited", if self.question_unlimited { "✓ 不自动超时" } else { "不自动超时" }, true, generation, self.palette, window, cx)
+            let mut actions = panel_style::actions().child(panel_style::action("question-unlimited", if self.question_unlimited { crate::i18n::tr("✓ 不自动超时") } else { crate::i18n::tr("不自动超时") }, true, generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, _, cx| { this.question_unlimited = !this.question_unlimited; this.question_dirty = true; cx.notify(); })));
             let minutes = if self.question_unlimited { Some(None) } else { parse_question_minutes(self.question_input.read(cx).value().as_ref()).map(Some) };
-            if let Some(minutes) = minutes { actions = actions.child(self.command(window, "question-save", "保存", "question.set", json!({"timeoutMinutes":minutes}), cx)); }
-            actions = actions.child(panel_style::action("question-default", "恢复默认草稿", true, generation, self.palette, window, cx).on_click(cx.listener(|this, _, window, cx| {
+            if let Some(minutes) = minutes { actions = actions.child(self.command(window, "question-save", crate::i18n::tr("保存"), "question.set", json!({"timeoutMinutes":minutes}), cx)); }
+            actions = actions.child(panel_style::action("question-default", crate::i18n::tr("恢复默认草稿"), true, generation, self.palette, window, cx).on_click(cx.listener(|this, _, window, cx| {
                 this.question_unlimited = false; this.question_dirty = true;
                 this.question_input.update(cx, |input, cx| input.set_value("10", window, cx)); cx.notify();
             })));

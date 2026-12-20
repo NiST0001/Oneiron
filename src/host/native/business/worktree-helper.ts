@@ -91,7 +91,7 @@ export function createNativeWorktreeHelperScope(options: {
           if (!allowedRoots.has(cwd) || resolve(cwd) !== cwd || processOptions.input !== undefined || processOptions.env !== undefined) throw new Error('Worktree helper scope escaped')
           const name = request.args.branch
           const ref = `refs/heads/${name}`
-          const checkIgnore = same(args, ['check-ignore', '--quiet', '--no-index', '--', '.pion-worktrees/'])
+          const checkIgnore = same(args, ['check-ignore', '--quiet', '--no-index', '--', '.oneiron-worktrees/'])
           const renameRead = newName !== undefined && cwd === request.args.root && (
             same(args, ['check-ref-format', '--branch', newName]) || same(args, ['show-ref', '--verify', '--quiet', ref])
             || same(args, ['rev-parse', '--verify', `refs/heads/${newName}`]))
@@ -109,7 +109,7 @@ export function createNativeWorktreeHelperScope(options: {
             || same(args, FILTER)
           const add = request.operation === 'createWorktree' && cwd === request.args.root
             && args.length === 6 && same(args.slice(0, 4), ['worktree', 'add', '-b', name])
-            && dirname(args[4]) === join(request.mainRoot, '.pion-worktrees') && resolve(args[4]) === args[4]
+            && dirname(args[4]) === join(request.mainRoot, '.oneiron-worktrees') && resolve(args[4]) === args[4]
             && args[5] === request.expectedHead
           const remove = request.operation === 'deleteWorktree' && cwd === request.mainRoot
             && same(args, ['worktree', 'remove', '--', request.args.cwd!])

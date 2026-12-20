@@ -25,7 +25,7 @@ function providerInput(overrides: Partial<AddModelProviderInput> = {}): AddModel
 }
 
 async function fixture(): Promise<{ root: string; store: ProviderConfigStore }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-provider-config-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-config-'))
   roots.push(root)
   return { root, store: new ProviderConfigStore(root) }
 }
@@ -141,7 +141,7 @@ describe('ProviderConfigStore', () => {
 
     const models = JSON.parse(await readFile(join(root, 'models.json'), 'utf8'))
     expect(models.providers.ollama.models[0].input).toEqual(['text', 'image'])
-    expect(models.providers.ollama.apiKey).toBe('pion-local')
+    expect(models.providers.ollama.apiKey).toBe('oneiron-local')
     await expect(readFile(join(root, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(login).not.toHaveBeenCalled()
   })

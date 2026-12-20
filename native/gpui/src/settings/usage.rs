@@ -112,10 +112,10 @@ impl UsagePanel {
             if reply.error {
                 self.queued_refresh = false;
                 self.error = Some(match reply.operation.as_str() {
-                    "overview" if self.snapshot.is_some() => "采集失败，仍显示上次统计。可重新采集。",
-                    "overview" => "用量账本暂时无法读取，请稍后重新采集。",
-                    "settings" => "用量设置读取失败，请重新刷新。",
-                    _ => "用量设置保存失败，请重试。",
+                    "overview" if self.snapshot.is_some() => crate::i18n::tr("采集失败，仍显示上次统计。可重新采集。"),
+                    "overview" => crate::i18n::tr("用量账本暂时无法读取，请稍后重新采集。"),
+                    "settings" => crate::i18n::tr("用量设置读取失败，请重新刷新。"),
+                    _ => crate::i18n::tr("用量设置保存失败，请重试。"),
                 });
             }
             else if reply.operation == "overview" {
@@ -132,15 +132,15 @@ impl UsagePanel {
                         self.checked_at = (!saved_overview(v)).then(|| chrono::Local::now().format("%m-%d %H:%M:%S").to_string());
                         self.snapshot = Some(Rc::new(v.clone())); self.picker.retire(); self.error = None;
                     }
-                    else { self.error = Some("旧修订已忽略，保留上次成功快照。"); }
-                } else { self.error = Some("统计回执无效，保留上次成功快照。"); }
+                    else { self.error = Some(crate::i18n::tr("旧修订已忽略，保留上次成功快照。")); }
+                } else { self.error = Some(crate::i18n::tr("统计回执无效，保留上次成功快照。")); }
             } else if let Some(enabled) = reply.payload["backgroundCollectionEnabled"].as_bool() {
                 self.background = Some(enabled); self.error = None;
                 self.preference_available = reply.payload["startDay"].as_u64().is_some_and(|n| (1..=31).contains(&n));
                 if self.preference_available { self.query["startDay"] = reply.payload["startDay"].clone(); }
                 else { self.query["startDay"] = json!(1); }
                 if reply.operation == "setStartDay" { self.queued_refresh = true; }
-            } else { self.queued_refresh = false; self.error = Some("设置回执无效，保留原状态。"); }
+            } else { self.queued_refresh = false; self.error = Some(crate::i18n::tr("设置回执无效，保留原状态。")); }
         }
         self.flush_refresh(cx); cx.notify();
     }
@@ -150,7 +150,7 @@ impl UsagePanel {
         self.state.rejected(ticket);
         if self.flight.take().is_some_and(|(_, _, current)| current) {
             self.queued_refresh = false;
-            if self.state.scope().active { self.error = Some("请求未准入，可显式重试。"); }
+            if self.state.scope().active { self.error = Some(crate::i18n::tr("请求未准入，可显式重试。")); }
         } else { self.flush_refresh(cx); }
         cx.notify();
     }
@@ -159,7 +159,7 @@ impl UsagePanel {
         if !self.state.busy() { self.flight = None; }
         if self.state.scope().epoch == epoch {
             self.set_scope(BusinessScope { active: false, ..self.state.scope().clone() }, cx);
-            self.error = Some("连接已关闭；历史快照保留。");
+            self.error = Some(crate::i18n::tr("连接已关闭；历史快照保留。"));
         } else { self.flush_refresh(cx); }
         cx.notify();
     }
@@ -193,13 +193,13 @@ impl UsagePanel {
     fn time_filters(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let active = self.state.scope().active;
         let period = self.snapshot.as_ref().map(|v| &v["period"]);
-        let mut row = panel_style::actions().child(panel_style::action("usage-all", "全部时间", active, 0, self.palette, window, cx)
+        let mut row = panel_style::actions().child(panel_style::action("usage-all", crate::i18n::tr("全部时间"), active, 0, self.palette, window, cx)
             .when(period.is_some_and(Value::is_null), |d| d.text_color(rgb(self.palette.selection_ink())))
             .on_click(cx.listener(|this, _, _, cx| { this.query = query_for(&this.query, None); this.refresh(cx); })));
         for (kind, id, key, label, source) in [
-            (Picker::Year, "usage-year", "year", "UTC 年份", "availableYears"),
-            (Picker::Month, "usage-month", "month", "UTC 月账期", "availableMonths"),
-            (Picker::Date, "usage-date", "date", "UTC 日期", "availableDates"),
+            (Picker::Year, "usage-year", "year", crate::i18n::tr("UTC 年份"), "availableYears"),
+            (Picker::Month, "usage-month", "month", crate::i18n::tr("UTC 月账期"), "availableMonths"),
+            (Picker::Date, "usage-date", "date", crate::i18n::tr("UTC 日期"), "availableDates"),
         ] {
             let choices: Vec<_> = self.snapshot.as_ref().and_then(|v| v[source].as_array()).into_iter().flatten()
                 .filter_map(|v| Some(Choice { label: v.as_str()?.to_owned(), value: v.clone() })).collect();
@@ -214,7 +214,7 @@ impl UsagePanel {
         let enabled = self.state.scope().active && !self.state.busy();
         let shown = self.state.pending_args("setBackgroundCollection").and_then(|a| a["enabled"].as_bool()).or(self.background);
         let title = match shown {
-            Some(true) => "后台自动采集：开", Some(false) => "后台自动采集：关", None => "读取后台采集设置",
+            Some(true) => crate::i18n::tr("后台自动采集：开"), Some(false) => crate::i18n::tr("后台自动采集：关"), None => crate::i18n::tr("读取后台采集设置"),
         };
         let id = "usage-background";
         let background = panel_style::action(id, title, enabled, 0, self.palette, window, cx)
@@ -224,13 +224,13 @@ impl UsagePanel {
                 else { this.request("settings", json!({}), cx); }
             }));
         let days = (1..=31).map(|n| Choice {
-            label: if n <= 28 { format!("{n} 日") } else { format!("{n} 日 · 短月取月末") },
+            label: if n <= 28 { crate::tr_format!("{n} 日", "Day {n}") } else { crate::tr_format!("{n} 日 · 短月取月末", "Day {n} · Last day for shorter months") },
             value: json!(n),
         }).collect();
-        let start = self.query["startDay"].as_u64().map_or_else(|| "月起始日".into(), |day| format!("月起始日 · {day} 日"));
+        let start = self.query["startDay"].as_u64().map_or_else(|| crate::i18n::tr("月起始日").into(), |day| crate::tr_format!("月起始日 · {day} 日", "Month starts on day {day}"));
         panel_style::actions().child(background)
             .child(self.picker(Picker::StartDay, "usage-start", start, days, enabled && self.preference_available, window, cx))
-            .when(!self.preference_available && self.background.is_some(), |d| d.child("起始日偏好暂不可用"))
+            .when(!self.preference_available && self.background.is_some(), |d| d.child(crate::i18n::tr("起始日偏好暂不可用")))
     }
 
     fn chart_options(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -251,7 +251,7 @@ impl UsagePanel {
                 })));
         }
         panel_style::actions().justify_between().child(div().text_size(px(23.))
-            .font_weight(gpui::FontWeight::SEMIBOLD).child("趋势与分布")).child(actions)
+            .font_weight(gpui::FontWeight::SEMIBOLD).child(crate::i18n::tr("趋势与分布"))).child(actions)
     }
 }
 fn query_for(query: &Value, selection: Option<(&str, Value)>) -> Value {
@@ -272,20 +272,20 @@ fn model_matches(row: &Value, provider: Option<&Value>, model: Option<&Value>) -
     provider.is_none_or(|p| p == &row["provider"]) && model.is_none_or(|m| m == &model_identity(row))
 }
 fn model_label(key: &Value) -> String {
-    format!("{} / {} · {}", key[1].as_str().unwrap_or("未知提供商"), key[2].as_str().unwrap_or("未知模型"), key[0].as_str().unwrap_or("未知来源"))
+    format!("{} / {} · {}", key[1].as_str().unwrap_or(crate::i18n::tr("未知提供商")), key[2].as_str().unwrap_or(crate::i18n::tr("未知模型")), key[0].as_str().unwrap_or(crate::i18n::tr("未知来源")))
 }
 fn model_choices(overview: &Value, kind: Picker, provider: Option<&Value>) -> Vec<Choice> {
     let mut choices = std::collections::BTreeMap::new();
     for row in overview["byModel"].as_array().into_iter().flatten() {
         if !model_matches(row, provider, None) { continue; }
         let (key, label) = if kind == Picker::Provider {
-            (row["provider"].clone(), row["provider"].as_str().unwrap_or("未知提供商").to_owned())
+            (row["provider"].clone(), row["provider"].as_str().unwrap_or(crate::i18n::tr("未知提供商")).to_owned())
         } else {
             let key = model_identity(row); let label = model_label(&key); (key, label)
         };
         choices.entry(key.to_string()).or_insert_with(|| Choice { label, value: json!([key]) });
     }
-    std::iter::once(Choice { label: "全部".into(), value: json!([]) }).chain(choices.into_values()).collect()
+    std::iter::once(Choice { label: crate::i18n::tr("全部").into(), value: json!([]) }).chain(choices.into_values()).collect()
 }
 fn row_identity(key: &str, row: &Value) -> String {
     if key == "byProject" { row["cwd"].to_string() } else { model_identity(row).to_string() }
@@ -301,9 +301,9 @@ pub fn grouped(value: impl ToString) -> String {
     label
 }
 
-pub fn count(value: &Value) -> String { value.as_u64().map(grouped).unwrap_or_else(|| "待更新".into()) }
+pub fn count(value: &Value) -> String { value.as_u64().map(grouped).unwrap_or_else(|| crate::i18n::tr("待更新").into()) }
 fn amount(value: &Value) -> String {
-    value.as_f64().filter(|n| n.is_finite() && *n >= 0.0).map(|n| format!("${}", grouped(format_args!("{n:.6}")))).unwrap_or_else(|| "待更新".into())
+    value.as_f64().filter(|n| n.is_finite() && *n >= 0.0).map(|n| format!("${}", grouped(format_args!("{n:.6}")))).unwrap_or_else(|| crate::i18n::tr("待更新").into())
 }
 fn valid_overview(v: &Value) -> bool {
     v["revision"].as_u64().is_some() && v["totals"].is_object() && v["coverage"].is_object()
@@ -318,49 +318,49 @@ fn saved_overview(v: &Value) -> bool {
 fn coverage_note(v: &Value) -> String {
     let coverage = &v["coverage"];
     let mut parts = Vec::new();
-    if coverage["discoveryIncomplete"] == true { parts.push("部分会话目录未读完".to_owned()); }
-    for (key, label) in [("unavailableSessions", "个会话文件未读入"),
-        ("unresolvedSessions", "个分支来源待核实"), ("unverifiedSources", "个历史来源本次未找到")] {
+    if coverage["discoveryIncomplete"] == true { parts.push(crate::i18n::tr("部分会话目录未读完").to_owned()); }
+    for (key, label) in [("unavailableSessions", crate::i18n::tr("个会话文件未读入")),
+        ("unresolvedSessions", crate::i18n::tr("个分支来源待核实")), ("unverifiedSources", crate::i18n::tr("个历史来源本次未找到"))] {
         if let Some(n) = coverage[key].as_u64().filter(|n| *n > 0) {
             parts.push(format!("{} {label}", grouped(n)));
         }
     }
-    if coverage["hasConflicts"] == true { parts.push("用量记录存在冲突".to_owned()); }
+    if coverage["hasConflicts"] == true { parts.push(crate::i18n::tr("用量记录存在冲突").to_owned()); }
     if parts.is_empty() && v["warnings"].as_array().is_some_and(|items| items.iter().any(|w| w != "ledger-locked")) {
-        parts.push("部分历史用量待核实".to_owned());
+        parts.push(crate::i18n::tr("部分历史用量待核实").to_owned());
     }
     parts.join(" · ")
 }
 
 fn period_label(v: &Value) -> String {
     let p = &v["period"];
-    if p.is_null() { return "全部时间".into(); }
-    for (key, label) in [("year", "UTC年"), ("month", "UTC月账期"), ("date", "UTC日")] {
+    if p.is_null() { return crate::i18n::tr("全部时间").into(); }
+    for (key, label) in [("year", crate::i18n::tr("UTC年")), ("month", crate::i18n::tr("UTC月账期")), ("date", crate::i18n::tr("UTC日"))] {
         if let Some(value) = p[key].as_str() {
             if key == "month" {
                 let date = |t| chrono::DateTime::from_timestamp_millis(t).map(|d| d.date_naive());
                 if let Some(start) = p["startAt"].as_i64().and_then(date)
                     && let Some(end) = p["endAt"].as_i64().and_then(date).and_then(|d| d.pred_opt()) {
-                    return format!("{label} {value} · {start} 至 {end}");
+                    return crate::tr_format!("{label} {value} · {start} 至 {end}", "{label} {value} · {start} to {end}");
                 }
             }
             return format!("{label} {value}");
         }
     }
-    "账期待确认".into()
+    crate::i18n::tr("账期待确认").into()
 }
 impl Render for UsagePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         let c = p.colors();
         let enabled = self.state.scope().active && !self.state.busy();
-        let refresh = panel_style::action("usage-refresh", "采集并刷新", enabled, 0, p, window, cx)
+        let refresh = panel_style::action("usage-refresh", crate::i18n::tr("采集并刷新"), enabled, 0, p, window, cx)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let actions = panel_style::actions()
-            .children(self.checked_at.as_ref().map(|at| panel_style::settings_hint(&format!("最近核对 {at}"), p)))
+            .children(self.checked_at.as_ref().map(|at| panel_style::settings_hint(&crate::tr_format!("最近核对 {at}", "Last checked {at}"), p)))
             .child(refresh);
         let mut root = panel_style::settings_page(p).flex_none().gap_3()
-            .child(panel_style::settings_header("使用总览", "全局本地账本 · SDK 美元估算", p).child(actions))
+            .child(panel_style::settings_header(crate::i18n::tr("使用总览"), crate::i18n::tr("全局本地账本 · SDK 美元估算"), p).child(actions))
             .child(self.time_filters(window, cx))
             .when(!self.dock, |root| root.child(self.collection_controls(window, cx)));
         let note = |s: &str| panel_style::settings_hint(s, p).text_color(rgb(c.warm));
@@ -369,9 +369,9 @@ impl Render for UsagePanel {
             let saved = saved_overview(&v);
             let when = v["collectedAt"].as_i64().and_then(chrono::DateTime::from_timestamp_millis)
                 .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
-            if saved { root = root.child(note(&format!("账本正在写入，显示 {when} 的已保存统计。稍后可再刷新。"))); }
+            if saved { root = root.child(note(&crate::tr_format!("账本正在写入，显示 {when} 的已保存统计。稍后可再刷新。", "Ledger busy. Showing statistics saved {when}. Refresh later."))); }
             let mut metrics = panel_style::actions().gap_3();
-            for (label, key) in [("会话", "sessions"), ("项目", "projects"), ("去重记录", "records")] {
+            for (label, key) in [(crate::i18n::tr("会话"), "sessions"), (crate::i18n::tr("项目"), "projects"), (crate::i18n::tr("去重记录"), "records")] {
                 metrics = metrics.child(charts::figure(label, count(&v[key]), false, p));
             }
             let totals = &v["totals"];
@@ -385,14 +385,14 @@ impl Render for UsagePanel {
                     .child(self.distribution(1, &v, window, cx)));
             if !saved {
                 let mut coverage = panel_style::actions().gap_3();
-                for (label, key) in [("发现会话", "discoveredSessions"), ("已采集", "collectedSessions"),
-                    ("未读入", "unavailableSessions"), ("分支待核实", "unresolvedSessions")] {
+                for (label, key) in [(crate::i18n::tr("发现会话"), "discoveredSessions"), (crate::i18n::tr("已采集"), "collectedSessions"),
+                    (crate::i18n::tr("未读入"), "unavailableSessions"), (crate::i18n::tr("分支待核实"), "unresolvedSessions")] {
                     coverage = coverage.child(charts::figure(label, count(&v["coverage"][key]), false, p));
                 }
-                root = root.child(panel_style::settings_card("全局采集覆盖", &format!("账本更新 {when}"), p, cx).child(coverage));
+                root = root.child(panel_style::settings_card(crate::i18n::tr("全局采集覆盖"), &crate::tr_format!("账本更新 {when}", "Ledger updated {when}"), p, cx).child(coverage));
             }
         }
-        root = root.child(panel_style::settings_hint("本地账本仅统计已去重的落盘用量，可能包含共用 SDK 目录的历史。费用为 SDK 估算，生图额度和未报告的费用另计。", p));
+        root = root.child(panel_style::settings_hint(crate::i18n::tr("本地账本仅统计已去重的落盘用量，可能包含共用 SDK 目录的历史。费用为 SDK 估算，未报告的费用另计。"), p));
         panel_style::scroll_viewport("p4-usage", &self.page_scroll, p, cx).size_full().flex().flex_col()
             .when(p == NativePalette::Contrast, |d| d.bg(rgb(c.panel))).text_color(rgb(c.text))
             .child(panel_style::scroll_body(self.topbar_inset, root))

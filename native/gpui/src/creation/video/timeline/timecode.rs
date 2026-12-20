@@ -84,7 +84,7 @@ impl CreationPanel {
         }
         matches.sort_by_key(|m| m.0);
         if matches.is_empty() {
-            self.notice = Some("当前时间线没有匹配的片段".into());
+            self.notice = Some(crate::i18n::tr("当前时间线没有匹配的片段").into());
             return;
         }
         let picked = rows(&self.form[CLIPS]["ids"]).first().and_then(Value::as_str);
@@ -117,14 +117,14 @@ impl CreationPanel {
     pub(super) fn timecode_controls(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let at = self.video.cursor;
         let (elapsed, ndf) = Clock::new(seq).display(at);
-        let field = self.seek_field(FIELD, "帧号或时间码", "0", window, cx);
-        let search = self.seek_field(SEARCH, "片段名称", "", window, cx);
+        let field = self.seek_field(FIELD, crate::i18n::tr("帧号或时间码"), "0", window, cx);
+        let search = self.seek_field(SEARCH, crate::i18n::tr("片段名称"), "", window, cx);
         style::actions().min_w_0().max_w_full()
-            .child(search).child(self.action("video-find-clip", "查找下一个", window, cx, Self::seek_clip))
+            .child(search).child(self.action("video-find-clip", crate::i18n::tr("查找下一个"), window, cx, Self::seek_clip))
             .child(div().flex().flex_col().text_size(type_px(15.)).line_height(px(21.))
-                .child(format!("{elapsed} · 第 {at} 帧"))
-                .child(div().text_color(rgb(self.palette.colors().muted)).child(format!("非丢帧 {ndf}"))))
-            .child(field).child(self.action("video-seek", "定位", window, cx, Self::seek_input).px_2())
+                .child(crate::tr_format!("{elapsed} · 第 {at} 帧", "{elapsed} · Frame {at}"))
+                .child(div().text_color(rgb(self.palette.colors().muted)).child(crate::tr_format!("非丢帧 {ndf}", "Non-drop {ndf}"))))
+            .child(field).child(self.action("video-seek", crate::i18n::tr("定位"), window, cx, Self::seek_input).px_2())
     }
 }
 

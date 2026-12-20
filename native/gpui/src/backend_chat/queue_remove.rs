@@ -63,17 +63,17 @@ enum Outcome { Applied, Rejected, Unknown, NotSubmitted }
 impl Outcome {
     fn notice(self, method: Method) -> &'static str {
         if method == Method::QueueMove {
-            return if self == Self::Applied { "已调整排队顺序" } else { "队列顺序更新失败" };
+            return if self == Self::Applied { crate::i18n::tr("已调整排队顺序") } else { crate::i18n::tr("队列顺序更新失败") };
         }
         match (method == Method::QueueSend, self) {
-            (true, Self::Applied) => "排队消息发送请求已接受",
-            (true, Self::Rejected) => "排队消息发送请求被拒绝",
-            (true, Self::Unknown) => "排队消息发送结果待核对",
-            (true, Self::NotSubmitted) => "排队消息发送请求未提交",
-            (false, Self::Applied) => "已确认移除排队消息",
-            (false, Self::Rejected) => "排队消息移除请求被拒绝",
-            (false, Self::Unknown) => "排队消息移除结果待核对",
-            (false, Self::NotSubmitted) => "排队消息移除请求未提交",
+            (true, Self::Applied) => crate::i18n::tr("排队消息发送请求已接受"),
+            (true, Self::Rejected) => crate::i18n::tr("排队消息发送请求被拒绝"),
+            (true, Self::Unknown) => crate::i18n::tr("排队消息发送结果待核对"),
+            (true, Self::NotSubmitted) => crate::i18n::tr("排队消息发送请求未提交"),
+            (false, Self::Applied) => crate::i18n::tr("已确认移除排队消息"),
+            (false, Self::Rejected) => crate::i18n::tr("排队消息移除请求被拒绝"),
+            (false, Self::Unknown) => crate::i18n::tr("排队消息移除结果待核对"),
+            (false, Self::NotSubmitted) => crate::i18n::tr("排队消息移除请求未提交"),
         }
     }
 }
@@ -144,18 +144,18 @@ impl BackendChat {
     }
 
     fn mutate_queued(&mut self, method: Method, target: &QueueRemoveTarget, to: Option<&str>) -> Result<u64, &'static str> {
-        if self.queue_remove_pending() { return Err("正在处理排队消息"); }
-        if self.queue_edit.blocks_target(target) { return Err("请先核对原排队取回结果"); }
+        if self.queue_remove_pending() { return Err(crate::i18n::tr("正在处理排队消息")); }
+        if self.queue_edit.blocks_target(target) { return Err(crate::i18n::tr("请先核对原排队取回结果")); }
         if !self.selected_on_host() || !self.current_queue_scope(target) {
-            return Err("排队消息所属会话已变更");
+            return Err(crate::i18n::tr("排队消息所属会话已变更"));
         }
         if method == Method::QueueSend && !self.queue_send_gates_ready() {
-            return Err("当前无法发送排队消息");
+            return Err(crate::i18n::tr("当前无法发送排队消息"));
         }
-        let path = self.session_path().ok_or("排队消息所属会话未确认")?;
+        let path = self.session_path().ok_or(crate::i18n::tr("排队消息所属会话未确认"))?;
         if self.queue_run_fenced(&target.scope.target, &target.run_id)
             || self.queue.run_status(path, &target.backend, &target.run_id) != Some((target.revision, true)) {
-            return Err("排队消息来源已变更或仍待核对");
+            return Err(crate::i18n::tr("排队消息来源已变更或仍待核对"));
         }
         let mut params = target.params();
         if let Some(id) = to { params["toRunId"] = json!(id); }

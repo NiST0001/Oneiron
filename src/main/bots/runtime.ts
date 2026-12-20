@@ -3,8 +3,9 @@ import { dirname, join } from 'node:path'
 import { contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type ImageContent, type Usage } from '@earendil-works/pi-ai'
 import { defineTool, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
-import { botThinkingLevel } from '../../shared/bots'
-import type { Bot, BotChannel, BotModel, BotRun, BotTurnEntry, Fact, MemoryChange, Stage } from '../../shared/bots'
+import { peopleFormat } from './cognition/people'
+import { botThinkingLevel, mindOf } from '../../shared/bots'
+import type { Bot, BotChannel, BotModel, BotRun, BotTurnEntry, Fact, MemoryChange, PeopleUpdate, Stage } from '../../shared/bots'
 import { DEFAULT_SUBAGENT_SETTINGS } from '../../shared/subagents'
 import { writeAtomicJson } from '../atomic-json-file'
 import { emptyUsage, type createSubagentRunner, type SubagentResult } from '../agent/subagents'
@@ -16,7 +17,7 @@ import { dialogueEntry } from './dialogue'
 import { botStoragePaths } from './storage-layout'
 import { AUTO_MEMORY_INSTRUCTIONS, BOT_COGNITION_MEMORY_RESPONSIBILITY, responsibilities } from './prompts'
 import { botReflectionIdleDelay } from './cognition-reflection-schedule'
-import { botState, structured } from './reflection'
+import { botState, reviews, structured } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
 import { pluginDispatcher } from './plugins'
@@ -61,13 +62,20 @@ export function trackRun(call: BotChannel, details: Omit<BotRun, 'started' | 'st
   }
 }
 
+export async function readBotProfile(call: BotChannel) {
+  const bot = await call({ action: 'profile' }) as Bot
+  return bot.settings.mode === 'cognition' && !mindOf(bot.settings).memory ? { ...bot, embedding: null } : bot
+}
+
 export async function createBotRuntime(call: BotChannel, sessionPath: string, session: () => AgentSession, models: () => ModelRuntime,
-  runChild: ReturnType<typeof createSubagentRunner>, agentDir: string, extensions: string[], enabled: (name: string) => boolean) {
+  runChild: ReturnType<typeof createSubagentRunner>, agentDir: string, extensions: string[], enabled: (name: string) => boolean, initial?: Bot) {
   const paths = botStoragePaths(dirname(dirname(sessionPath)))
   const file = (name: string) => join(paths.runtime, name + '.json')
-  const profile = async () => await call({ action: 'profile' }) as Bot
-  let bot = await profile()
+  const profile = () => readBotProfile(call)
+  let bot = initial ?? await profile()
   const cognitive = bot.settings.mode === 'cognition'
+  const canReview = () => cognitive && bot.settings.reflection && bot.embedding &&
+    reviews(mindOf(bot.settings), bot.settings.reflection === 'proactive')
   const state = botState(paths.runtime, call)
   const actionModel = () => bot.settings.models.action ?? bot.model
   const register = (runtime: ModelRuntime) => registerLocalModels(runtime, [bot.model, ...Object.values(bot.settings.models),
@@ -81,7 +89,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   const preparePlugins = () => session().getActiveToolNames().includes(plugins.tool.name)
     ? plugins.prepare(bot.pluginIds) : Promise.resolve('')
   const start = (details: Omit<BotRun, 'started' | 'status'>) => trackRun(call, details)
-  const workers = managedSessions(paths, () => bot, models, runChild, preparePlugins, start)
+  const workers = managedSessions(paths, call, () => bot, models, runChild, preparePlugins, start)
   const tasks: string[] = [], memories: Fact[] = []
   const recall = async (query: string) => {
     const found = await call({ action: 'recall', query }) as Fact[]
@@ -89,15 +97,17 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     return found
   }
   const search = defineTool({ name: ONEIRON_TOOLS.memorySearch, label: '查找心智记忆',
+    prepareLoadout: () => !mindOf(bot.settings).memory ? { hiddenDeclarations: [ONEIRON_TOOLS.memorySearch] } : {},
     description: '查找与问题相关的长期记忆，返回内容、权重、置信度和记忆 ID。',
     parameters: Type.Object({ query: Type.String() }), async execute(_id, { query }) {
       const items = bot.embedding ? await recall(query) : []
       return { content: [{ type: 'text' as const, text: JSON.stringify(items) }], details: {} }
     } })
   const memoryTool = defineTool({ name: ONEIRON_TOOLS.memoryRequest, label: '整理心智记忆',
-    prepareLoadout: () => bot.settings.autoMemory ? { hiddenDeclarations: [ONEIRON_TOOLS.memoryRequest] } : {},
+    prepareLoadout: () => bot.settings.autoMemory || !mindOf(bot.settings).memory ? { hiddenDeclarations: [ONEIRON_TOOLS.memoryRequest] } : {},
     description: 'Request an independent memory task after the current response. Describe the facts to remember, refine or forget.',
     parameters: Type.Object({ task: Type.String() }), async execute(_id, { task }) {
+      if (!mindOf(bot.settings).memory) throw new Error('长期记忆已关闭')
       if (!bot.embedding) throw new Error('请先配置嵌入模型')
       tasks.push(task)
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
@@ -110,6 +120,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let input = ''
     let priorLeaf: string | null
     let foreground: AbortSignal | undefined
+    let contacts: PeopleUpdate | undefined
     let source: { understanding: string; decision: string } | undefined
     let codingTools: string[] | undefined
     let actionDone: ReturnType<typeof start> | undefined
@@ -157,8 +168,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     const batch = memoryBatch(file('memory-batch'))
     const automatic = () => bot.embedding && (cognitive ? bot.settings.autoMemory : bot.settings.memoryProfile.model)
     async function refine(turn: BotTurnEntry[], auto: boolean) {
-      const instructions = auto ? BOT_COGNITION_MEMORY_RESPONSIBILITY + '\n' + AUTO_MEMORY_INSTRUCTIONS
-        : BOT_COGNITION_MEMORY_RESPONSIBILITY
+      const instructions = [BOT_COGNITION_MEMORY_RESPONSIBILITY, auto && AUTO_MEMORY_INSTRUCTIONS,
+        mindOf(bot.settings).preference && '可记录用户明确表达的长期偏好。'].filter(Boolean).join('\n')
       const evidence = auto ? { turn } : { tasks, turn, source, memories, work: workers.results }
       const raw = await stage('memory', instructions, { ...evidence,
         outputFormat: 'JSON 数组，每项为 {operation: remember | update | forget, id: 已有记忆ID, content: 正文, weight: 0到100整数（forget 时降低权重）, confidence: 0到100整数}。' })
@@ -183,7 +194,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
 
     async function reflect(ctx: ExtensionContext) {
       bot = await profile()
-      if (!bot.settings.reflection || !bot.embedding) { clearTimeout(timer); return }
+      if (!canReview()) { clearTimeout(timer); return }
       await register(models())
       await state.review(stage, bot.settings.reflection === 'proactive', text => {
         // The private action already reported its usage. Publish only its final
@@ -193,11 +204,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
         const entryId = action.sessionManager.appendMessage(message)
         action.agent.state.messages = [...action.agent.state.messages, message]
-        pi.appendEntry('pion-bot-reflection', { entryId })
-      }, () => ctx.isIdle() && !controller.signal.aborted)
+        pi.appendEntry('oneiron-bot-reflection', { entryId })
+      }, () => ctx.isIdle() && !controller.signal.aborted, mindOf(bot.settings), bot.settings.persona)
     }
     function idle(ctx: ExtensionContext) {
-      if (!cognitive || !bot.settings.reflection || !bot.embedding) return
+      if (!canReview()) return
       timer = setTimeout(() => {
         if (!ctx.isIdle()) return
         idle(ctx)
@@ -231,6 +242,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       input = ''
       tasks.length = memories.length = 0
       source = undefined
+      contacts = undefined
       priorLeaf = ctx.sessionManager.getLeafId()
       foreground = ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal
       try {
@@ -277,17 +289,30 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         }
         const custom = bot.settings.customStages
         const get = (role: Stage) => custom.enabled ? custom.stages[role] : undefined
-        const prompt = (role: Stage) => get(role)?.prompt.trim() || responsibilities[role]
-        const round = { ...identity, currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
-          botState: await state.emotion(), memorySearchResults: memories, strategy: (await state.reflection()).strategy }
+        const mind = mindOf(bot.settings)
+        const { social, character, strategy, contacts: directory } = await state.context(event.prompt)
+        const persona = mind.personality ? bot.settings.persona : undefined
+        const express = { ...(persona && { persona }), ...(character.length && { character }) }
+        const prompt = (role: Stage) => get(role)?.prompt.trim() || responsibilities(role, mind, !!bot.embedding && !bot.settings.autoMemory)
+        const people = directory ? { contacts: directory } : {}
+        const round = { ...identity, ...people, currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
+          ...(mind.mood && { botState: await state.emotion() }), ...(bot.embedding && { memorySearchResults: memories }),
+          ...(social.length && { social }), ...(strategy.length && { strategy }) }
         const understanding = await stage('understanding', prompt('understanding'), { ...round, outputFormat: get('understanding')?.outputSchema }, true, event.images)
-        const decision = await stage('decision', prompt('decision'), { ...round, understanding, personality: await state.personality(),
-          outputFormat: get('decision')?.outputSchema || '自然语言；更新情绪时可返回含 botStateUpdate: {emotion, state} 的 JSON。' })
-        const mood = structured<{ botStateUpdate?: { emotion?: string; state?: string } }>(decision)?.botStateUpdate
-        if (mood) await state.saveMood(mood)
+        const schema = get('decision')?.outputSchema?.trim()
+        const extractPeople = mind.people && !schema
+        const moodFormat = mind.mood ? '可选 botStateUpdate: {emotion, state}。' : ''
+        const result = await stage('decision', prompt('decision'), { ...round, understanding, ...express,
+          outputFormat: schema || (extractPeople ? '仅返回 JSON，decision 为本轮行动方案字符串。' + moodFormat + peopleFormat(mind)
+            : mind.mood ? '自然语言；更新情绪时可返回含 botStateUpdate: {emotion, state} 的 JSON。' : '自然语言') })
+        const parsed = structured<{ decision?: string; contacts?: PeopleUpdate; botStateUpdate?: { emotion?: string; state?: string } }>(result)
+        if (mind.people) contacts = parsed?.contacts
+        const decision = extractPeople && typeof parsed?.decision === 'string' ? parsed.decision : result
+        const mood = parsed?.botStateUpdate
+        if (mind.mood && mood) await state.saveMood(mood)
         source = { understanding, decision }
         await writeAtomicJson(file('cognition'), { ...source, time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
-        input = JSON.stringify({ ...identity, ...source, memorySearchResults: memories, currentTime: new Date(), outputFormat: get('action')?.outputSchema })
+        input = JSON.stringify({ ...identity, ...people, ...source, ...express, ...(bot.embedding && { memorySearchResults: memories }), currentTime: new Date(), outputFormat: get('action')?.outputSchema })
         beginAction()
         return { systemPrompt: bot.settings.autoMemory && bot.embedding
           ? prompt('action') + '\n记忆代理按近期对话窗口批量提炼，无需申请。'
@@ -306,7 +331,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           answer && contentText(answer.content))
         actionDone = undefined
       }
-      const completed = !!input && !event.aborted && bot.embedding
+      const completed = !!input && !event.aborted && (bot.embedding || (cognitive && mindOf(bot.settings).people))
       foreground = undefined
       input = ''
       if (!cognitive) scheduleDaily(ctx)
@@ -316,6 +341,10 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (user < 0) return
       const turn = history.slice(user)
       const finish = async () => {
+        if (cognitive && mindOf(bot.settings).people) {
+          await call({ action: 'people', update: contacts ?? {}, source: { turn: turn[0]!.id } }).catch(error => report(ctx, error))
+        }
+        if (!bot.embedding) return
         if (automatic()) {
           const branch = ctx.sessionManager.getBranch()
           const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings)

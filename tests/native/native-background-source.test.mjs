@@ -58,7 +58,7 @@ test('old GPUI graphics modules retire while pure effects and window owners rema
   for (const path of ['native/gpui/src/background.rs', 'native/gpui/src/background_controls.rs', 'native/gpui/src/background_parameters.rs', 'native/gpui/src/background_curve_editor.rs', 'native/gpui/src/background_curve_gizmo.rs', 'native/gpui/src/gpu_diagnostics.rs', 'native/ui/src/background.rs', 'native/ui/src/scene_renderer.rs', 'native/ui/src/mesh.rs', 'native/ui/src/glow_renderer.rs', 'native/ui/src/glow_accumulator.rs', 'native/ui/src/shadow_pass_tests.rs', 'native/ui/src/controls/slider.rs']) assert.equal(exists(path), false, path)
   for (const path of ['native/ui/src/effects/tidal.rs', 'native/ui/src/value_range.rs', 'native/gpui/src/read_only_owner.rs', 'native/gpui/src/native_clipboard.rs']) assert.equal(exists(path), true, path)
   assert.doesNotMatch(source('native/ui/src/lib.rs'), /feature\s*=\s*"gpui"|scene_renderer|pub mod background/)
-  assert.match(source('native/gpui/Cargo.toml'), /pion-raytrace-lab\s*=\s*\{\s*path\s*=\s*"\.\.\/raytrace"/)
+  assert.match(source('native/gpui/Cargo.toml'), /oneiron-raytrace-lab\s*=\s*\{\s*path\s*=\s*"\.\.\/raytrace"/)
 })
 
 test('retired background raster, volume fog and point Bloom have no raytrace sources or timing stages', () => {

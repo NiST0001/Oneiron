@@ -461,8 +461,8 @@ fn cross_chunk_tools_join_exact_call_and_result_ids() {
     let mut response = chunk(&next, "r1", 0, 1, 2, 2);
     response.result.as_mut().unwrap()["page"]["entries"][0] = json!({"type":"message","id":"result-entry",
         "message":{"role":"toolResult","toolCallId":"call","toolName":"read","isError":false,"content":[],
-            "_pionToolSummary":"输出已省略（1 段文本）",
-            "_pionToolOutput":{"version":1,"text":"saved preview","omitted":false}}});
+            "_oneironToolSummary":"输出已省略（1 段文本）",
+            "_oneironToolOutput":{"version":1,"text":"saved preview","omitted":false}}});
     assert!(browser.receive(response));
     let tool = &browser.history_tool_calls()[0];
     assert_eq!(tool.result_entry_id.as_deref(), Some("result-entry"));

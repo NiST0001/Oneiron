@@ -72,7 +72,7 @@ impl ComposerView {
         let measure_scroll = scroll.clone();
         let input = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx)
-                .placeholder("写点什么")
+                .placeholder(crate::i18n::tr("写点什么"))
                 .auto_grow(1, rows)
                 .submit_on_enter(true);
             state.set_editor_style(oneiron::editor_style(false, forced_colors));

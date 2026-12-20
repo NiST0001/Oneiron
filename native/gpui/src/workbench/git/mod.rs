@@ -190,9 +190,9 @@ impl GitPanel {
             worktrees: vec![],
             notice: None,
             message: cx
-                .new(|cx| InputState::new(window, cx).placeholder("提交说明")),
+                .new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("提交说明", window, cx))),
             branch: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("完整分支名称（创建 / 删除确认）")
+                InputState::new(window, cx).placeholder(crate::i18n::placeholder("完整分支名称（创建 / 删除确认）", window, cx))
             }),
 
             refresh: Default::default(),
@@ -387,7 +387,7 @@ impl GitPanel {
         if message.as_ref().is_some_and(|m| {
             m.trim().is_empty() || m.contains('\0')
         }) {
-            self.notice = Some("请填写有效的提交说明");
+            self.notice = Some(crate::i18n::tr("请填写有效的提交说明"));
             cx.notify();
             return;
         }
@@ -480,7 +480,7 @@ impl GitPanel {
         }
         let branch = self.branch.read(cx).value().to_string();
         if !valid_branch(&branch) || expected_branch.as_ref().is_some_and(|b| b != &branch) {
-            self.notice = Some("请输入完整分支名称；删除时须与所选真实工作树分支一致。");
+            self.notice = Some(crate::i18n::tr("请输入完整分支名称；删除时须与所选真实工作树分支一致。"));
             cx.notify();
             return;
         }
@@ -533,7 +533,7 @@ impl GitPanel {
                 .then(|| mutation_receipt(operation, args, &reply.payload))
                 .flatten();
             if self.effect_receipt.is_none() {
-                self.effect_receipt = Some("写操作失败或效果未知，请核对工作区后再操作。".into());
+                self.effect_receipt = Some(crate::i18n::tr("写操作失败或效果未知，请核对工作区后再操作。").into());
             }
             return;
         }
@@ -548,7 +548,7 @@ impl GitPanel {
         if failed && operation == "worktrees" {
             self.worktree_writes = false;
             self.worktree_source = None;
-            self.notice = Some("工作树读取失败，可手动刷新。");
+            self.notice = Some(crate::i18n::tr("工作树读取失败，可手动刷新。"));
             return;
         }
         if failed {
@@ -616,7 +616,7 @@ impl GitPanel {
                                 confirmed: true,
                             });
                         } else {
-                            self.notice = Some("工作树登记已变化；请核对路径后重新选择。");
+                            self.notice = Some(crate::i18n::tr("工作树登记已变化；请核对路径后重新选择。"));
                         }
                     }
                     self.worktree_source = Some(source);
@@ -632,7 +632,7 @@ impl GitPanel {
     }
     fn read_failed(&mut self) {
         self.clear_review();
-        self.notice = Some("Git 审查读取失败，或工作区已变化。可手动刷新。");
+        self.notice = Some(crate::i18n::tr("Git 审查读取失败，或工作区已变化。可手动刷新。"));
     }
     pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
         let Some(request) = self.pending.as_ref().filter(|r| r.ticket == ticket) else {
@@ -722,9 +722,9 @@ impl Render for GitPanel {
         if std::mem::take(&mut self.inputs_dirty) {
             // Retire the old editors, including their undo/IME state.
             self.message =
-                cx.new(|cx| InputState::new(window, cx).placeholder("提交说明"));
+                cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("提交说明", window, cx)));
             self.branch = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("完整分支名称（创建 / 删除确认）")
+                InputState::new(window, cx).placeholder(crate::i18n::placeholder("完整分支名称（创建 / 删除确认）", window, cx))
             });
 
         }
@@ -738,49 +738,51 @@ impl Render for GitPanel {
             .relative().flex().flex_col().gap(px(9.)).size_full().min_h_0().min_w_0()
             .smooth_y(window, cx, (!locked).then_some(&self.review.scroll)).p(px(12.)).text_size(px(13.)).line_height(px(20.))
             .text_color(review::review_ink(self.palette, false))
-            .role(gpui::Role::Region).aria_label("Git 审查");
+            .role(gpui::Role::Region).aria_label(crate::i18n::tr("Git 审查"));
         if self.selected_root().is_none() {
-            return root.child(body.child("选择项目中的会话以查看工作区改动。"));
+            return root.child(body.child(crate::i18n::tr("选择项目中的会话以查看工作区改动。")));
         }
         if let Some((operation, args)) = &self.confirmation {
             let detail = match operation.as_str() {
-                "commit" => format!("提交全部暂存更改 · 说明：{}", args["message"]),
-                "createWorktree" => format!("从当前工作树 HEAD 创建分支 {}", args["branch"]),
-                "deleteWorktree" => format!(
+                "commit" => crate::tr_format!("提交全部暂存更改 · 说明：{}", "Commit all staged changes · Message: {}", args["message"]),
+                "createWorktree" => crate::tr_format!("从当前工作树 HEAD 创建分支 {}", "Create branch {} from current worktree HEAD", args["branch"]),
+                "deleteWorktree" => crate::tr_format!(
                     "删除 {} · 分支 {}（非强制，保留会话历史）",
+                    "Delete {} · Branch {} (non-force, keep chat history)",
                     args["cwd"], args["branch"]
                 ),
-                "renameBranch" => format!(
+                "renameBranch" => crate::tr_format!(
                     "重命名 {} · {} → {}（保留路径、提交和会话）",
+                    "Rename {} · {} → {} (keep paths, commits and sessions)",
                     args["cwd"], args["branch"], args["newBranch"]
                 ),
                 "applySelection" => format!(
                     "{} · {} · {}",
                     review::write_label(args["action"].as_str().unwrap_or_default()), args["path"],
                     if args["hunkId"].is_null() {
-                        format!("所选 {} 行", args["lineIds"].as_array().map_or(0, Vec::len))
-                    } else { "整个差异块".to_owned() }
+                        crate::tr_format!("所选 {} 行", "Selected {} lines", args["lineIds"].as_array().map_or(0, Vec::len))
+                    } else { crate::i18n::tr("整个差异块").to_owned() }
                 ),
                 _ if review::conflict_write(operation) => self.conflict_confirmation_detail(operation, args),
                 _ => format!("{} · {}", review::write_label(operation), args["paths"][0]),
             };
             return root.child(body.child(self.review_card(cx)
-                .child("确认 Git 写入").child(self.review_rule())
-                .child(format!("仓库 {}", args["root"])).child(detail)
+                .child(crate::i18n::tr("确认 Git 写入")).child(self.review_rule())
+                .child(crate::tr_format!("仓库 {}", "Repository {}", args["root"])).child(detail)
                 .when(operation == "discard" || args["action"] == "discard", |d| {
-                    d.child("丢弃将覆盖所选未暂存内容；普通未跟踪文件将直接删除。")
+                    d.child(crate::i18n::tr("丢弃将覆盖所选未暂存内容；普通未跟踪文件将直接删除。"))
                 })
-                .child("本地 Git 配置（如 filters、hooks、签名程序）可能执行外部程序。")
+                .child(crate::i18n::tr("本地 Git 配置（如 filters、hooks、签名程序）可能执行外部程序。"))
                 .when(args["strategy"] == "content", |d| d.child(self.frozen_conflict_content(args, window, cx)))
                 .child(review::actions()
-                    .child(self.review_cancel("取消", window, cx))
+                    .child(self.review_cancel(crate::i18n::tr("取消"), window, cx))
                     .child(self.review_button("git-confirm-write", if operation == "abortOperation" {
-                        "确认中止及上述影响"
-                    } else { "确认本次写入及配置程序副作用" }, false, false,
+                        crate::i18n::tr("确认中止及上述影响")
+                    } else { crate::i18n::tr("确认本次写入及配置程序副作用") }, false, false,
                         window, cx, |this, window, cx| {
                             if let Some((operation, args)) = this.confirmation.take() {
                                 if review::conflict_write(&operation) && !this.recheck_conflict_intent(&operation, &args, window, cx) {
-                                    this.notice = Some("来源或编辑已变化；请核对后重新确认。");
+                                    this.notice = Some(crate::i18n::tr("来源或编辑已变化；请核对后重新确认。"));
                                     this.changed(cx);
                                 } else if !this.request(&operation, args, cx) { this.changed(cx); }
                             }
@@ -788,20 +790,20 @@ impl Render for GitPanel {
         }
         if let Some(tree) = &self.switch_proposal {
             return root.child(body.child(self.review_card(cx)
-                .child(format!("从 {:?} 切换到 {:?}？保留原会话和草稿。",
+                .child(crate::tr_format!("从 {:?} 切换到 {:?}？保留原会话和草稿。", "Switch from {:?} to {:?}? Keep current chat and draft.",
                     self.selected_root().unwrap_or_default(), tree.cwd))
                 .child(review::actions()
-                    .child(self.review_cancel("取消", window, cx))
-                    .child(self.review_button("git-confirm-switch", "核对登记并切换", false, false, window, cx,
+                    .child(self.review_cancel(crate::i18n::tr("取消"), window, cx))
+                    .child(self.review_button("git-confirm-switch", crate::i18n::tr("核对登记并切换"), false, false, window, cx,
                         |this, _, cx| this.confirm_switch(cx))))));
         }
         body = body.child(review::actions()
-            .child(div().flex_1().text_size(px(23.)).font_weight(gpui::FontWeight::SEMIBOLD).child("变更审查"))
-            .child(self.review_button("git-refresh", "刷新状态", self.review.editing(), false, window, cx, |this, _, cx| {
+            .child(div().flex_1().text_size(px(23.)).font_weight(gpui::FontWeight::SEMIBOLD).child(crate::i18n::tr("变更审查")))
+            .child(self.review_button("git-refresh", crate::i18n::tr("刷新状态"), self.review.editing(), false, window, cx, |this, _, cx| {
                 this.request("status", json!({}), cx);
             }))
             .when(self.dock.is_none(), |body| body.child(self.button(
-                "git-history", "提交图 · 刷新", false, cx, |this, cx| {
+                "git-history", crate::i18n::tr("提交图 · 刷新"), false, cx, |this, cx| {
                     this.request("history", json!({"cursor":null}), cx);
                 },
             ))));
@@ -815,16 +817,16 @@ impl Render for GitPanel {
         let can_create = !self.worktrees.is_empty() && self.worktree_writes;
         let creator = self.review.creating_branch.then(|| {
             review::stack().child(panel_style::input(&self.branch, self.palette, cx)).child(self.review_button(
-                "git-create-worktree", "创建工作树…", !can_create, false, window, cx,
+                "git-create-worktree", crate::i18n::tr("创建工作树…"), !can_create, false, window, cx,
                 |this, window, cx| this.review_proposal(window, cx,
                     |this, cx| this.propose_worktree("createWorktree", None, None, cx))))
         });
         if self.review.creating_branch {
             body = body.child(self.review_card(cx)
-                .child(review::actions().child(div().flex_1().text_lg().child("新建分支"))
-                    .child(self.review_button("git-close-creator", "收起", false, false, window, cx,
+                .child(review::actions().child(div().flex_1().text_lg().child(crate::i18n::tr("新建分支")))
+                    .child(self.review_button("git-close-creator", crate::i18n::tr("收起"), false, false, window, cx,
                         |this, _, cx| { this.review.creating_branch = false; this.review.worktrees_open = false; this.changed(cx); })))
-                .child(format!("基于当前 HEAD 创建独立工作树 · {}", self.selected_root().unwrap_or_default()))
+                .child(crate::tr_format!("基于当前 HEAD 创建独立工作树 · {}", "Create an independent worktree from HEAD · {}", self.selected_root().unwrap_or_default()))
                 .children(creator));
         }
         body = body.children(self.review_workspace(window, cx));

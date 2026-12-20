@@ -1,7 +1,7 @@
 //! One profile-wide favorite read. Only writes select a worktree.
 use std::{cell::Cell, collections::VecDeque, path::Path, rc::Rc};
 use serde_json::{Value, json};
-use pion_native_dev::{agent_wire::{AgentMethod as Method, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
+use oneiron_native_dev::{agent_wire::{AgentMethod as Method, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 use crate::sidebar::favorites::{FavoritePaths, FavoriteStatus as Status, FavoritesProjection};
 
 #[derive(Default)]

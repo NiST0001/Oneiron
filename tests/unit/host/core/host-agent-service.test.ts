@@ -21,11 +21,11 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
 
 it('reports cached status without opening SDK or taking a profile-wide lease', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-service-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-service-')); roots.push(root)
   const userData = join(root, 'profile'), sdkAgentDir = join(root, 'unopened-sdk')
   const paths = { userData, sdkAgentDir, nodeExecutable: join(root, 'absent-node'), runtimeEntry: join(root, 'absent-entry') }
   await mkdir(userData)
-  const marker = join(userData, '.pion-profile-writer.lock')
+  const marker = join(userData, '.oneiron-profile-writer.lock')
   await writeFile(marker, 'existing marker\n')
   const service = await openAgentService(paths, () => {})
   try {
@@ -50,7 +50,7 @@ it('reports cached status without opening SDK or taking a profile-wide lease', a
 })
 
 it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creation IDs and revisions before %s', async close => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-creation-events-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-creation-events-')); roots.push(root)
   const domain = vi.spyOn(creation, 'createCreationDomain')
   const publish = vi.fn()
   const service = await openAgentService({ userData: join(root, 'profile'), sdkAgentDir: join(root, 'unopened-sdk'),
@@ -60,7 +60,7 @@ it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creat
     const change = { projectId: 'movie', revision: 8, name: 'private', file: root, assets: ['private'], text: 'private' }
     publish.mockClear()
     committed(change)
-    expect(publish.mock.calls).toEqual([['pion:creation-project-changed', { projectId: 'movie', revision: 8 }]])
+    expect(publish.mock.calls).toEqual([['oneiron:creation-project-changed', { projectId: 'movie', revision: 8 }]])
     publish.mockImplementationOnce(() => { throw new Error('display failed') })
     expect(() => committed(change)).not.toThrow()
     service[close]()
@@ -71,7 +71,7 @@ it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creat
 })
 
 it('keeps SDK events and publishes only the active metric sample on a run push', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-event-channels-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-event-channels-')); roots.push(root)
   const bind = AgentBridge.prototype.bind
   let surface: Parameters<AgentBridge['bind']>[0] | undefined
   const bound = vi.spyOn(AgentBridge.prototype, 'bind').mockImplementation(function (this: AgentBridge, ...args) {
@@ -104,7 +104,7 @@ it('keeps SDK events and publishes only the active metric sample on a run push',
 })
 
 it.each([true, false])('host owns native scoped-event opt-in for readOnly=%s without opening SDK', async readOnly => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-scoped-service-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-scoped-service-')); roots.push(root)
   const sdkAgentDir = join(root, 'unopened-sdk')
   const bind = AgentBridge.prototype.bind
   let nativeScopedEvents: boolean | undefined
@@ -122,9 +122,9 @@ it.each([true, false])('host owns native scoped-event opt-in for readOnly=%s wit
 })
 
 it.skipIf(process.platform === 'win32')('binds a symlinked Pi root and preserves an existing generated extension at startup', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-existing-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-existing-')); roots.push(root)
   const userData = join(root, 'profile'), sdk = join(root, 'sdk'), sdkAgentDir = join(root, 'agent-link')
-  const extension = join(userData, 'runtime', 'pion-tool-permission-extension.ts')
+  const extension = join(userData, 'runtime', 'oneiron-tool-permission-extension.ts')
   await mkdir(join(userData, 'runtime'), { recursive: true }); await mkdir(sdk, { mode: 0o755 })
   await writeFile(extension, 'previous version'); await symlink(sdk, sdkAgentDir, 'dir')
   const bind = AgentBridge.prototype.bind
@@ -168,7 +168,7 @@ it('registers private reference and bounded preview schemas while preserving the
 })
 
 it('keeps reference snapshots metadata-only and selected state pure without SDK startup', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-references-service-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-references-service-')); roots.push(root)
   const sdkAgentDir = join(root, 'unopened-sdk')
   const source = 'private reference source text'
   await writeFile(join(root, 'notes.txt'), source)
@@ -194,7 +194,7 @@ it('keeps reference snapshots metadata-only and selected state pure without SDK 
 })
 
 it('waits for the actual preview producer before completing shutdown', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-preview-service-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-preview-service-')); roots.push(root)
   let entered!: () => void, finish!: (value: never) => void
   const started = new Promise<void>(resolve => { entered = resolve })
   const pending = new Promise<never>(resolve => { finish = resolve })
@@ -211,16 +211,16 @@ it('waits for the actual preview producer before completing shutdown', async () 
     const closing = service.shutdown()
     let closed = false
     void closing.then(() => { closed = true }, () => { closed = true })
-    await expect(lstat(join(paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(closed).toBe(false)
     finish({} as never)
     await rejected; await closing
-    await expect(lstat(join(paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally { finish({} as never); await service.shutdown(); preview.mockRestore() }
 })
 
 it('routes explicit project trust through the owned typed agent handlers', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-trust-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-trust-')); roots.push(root)
   await mkdir(join(root, '.pi'))
   await writeFile(join(root, '.pi', 'settings.json'), '{}')
   const service = await openAgentService({ userData: join(root, 'profile'), sdkAgentDir: join(root, 'sdk'),
@@ -238,7 +238,7 @@ it('routes explicit project trust through the owned typed agent handlers', async
 })
 
 it('stops before waiting for an admitted session producer and rejects its late result', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-stop-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-stop-')); roots.push(root)
   let entered!: () => void, finish!: () => void
   const started = new Promise<void>(resolve => { entered = resolve })
   const pending = new Promise<void>(resolve => { finish = resolve })
@@ -265,7 +265,7 @@ it('stops before waiting for an admitted session producer and rejects its late r
 })
 
 it.each(['send', 'queue'] as const)('preserves resolved %s acceptance during owner retirement while fencing publication and retaining RPC errors', async kind => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-acceptance-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-acceptance-')); roots.push(root)
   const target = { cwd: root, sessionPath: null, sessionId: null, selectionRevision: 1 }
   const info = { sessionId: 'fixture-session', sessionFile: join(root, 'session.jsonl'),
     liveState: { backendId: 'fixture-backend', cwd: root, sessionPath: join(root, 'session.jsonl') } }
@@ -336,7 +336,7 @@ it.each(['send', 'queue'] as const)('preserves resolved %s acceptance during own
 })
 
 it.each([true, false])('reports unverified shutdown only for unknown backend stop: closeUnknown=%s', async closeUnknown => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-stop-error-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-stop-error-')); roots.push(root)
   const error = new Error('backend stop failure')
   if (closeUnknown) Object.assign(error, { closeUnknown: true })
   const stop = vi.spyOn(AgentBridge.prototype, 'stop').mockRejectedValue(error)
@@ -353,13 +353,13 @@ it.each([true, false])('reports unverified shutdown only for unknown backend sto
       expect(warning).toHaveBeenCalledWith('[oneiron] shared service shutdown completed with an error:', error)
     }
     expect(service.shutdown()).toBe(closing)
-    await expect(lstat(join(paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(stop).toHaveBeenCalledOnce()
   } finally { stop.mockRestore(); warning.mockRestore() }
 })
 
 it('routes domain calls and fences all domain event sinks on retirement', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-domains-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-domains-')); roots.push(root)
   const sinks: HostEventSink[] = []
   const gitBind = GitService.prototype.bind, verificationBind = VerificationService.prototype.bind
   const spies = [
@@ -398,7 +398,7 @@ it('routes domain calls and fences all domain event sinks on retirement', async 
 })
 
 it('reserves verification start, leaves cancel independent, and preserves domain failures', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-domain-routing-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-domain-routing-')); roots.push(root)
   const startError = new Error('verification start'), cancelError = new Error('verification cancel')
   const start = vi.spyOn(VerificationService.prototype, 'start').mockRejectedValue(startError)
   const cancel = vi.spyOn(VerificationService.prototype, 'cancel').mockImplementation(() => { throw cancelError })
@@ -431,7 +431,7 @@ it('reserves verification start, leaves cancel independent, and preserves domain
 })
 
 it('drains domain producers before store shutdown and rejects unknown shutdown', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-domain-close-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-domain-close-')); roots.push(root)
   let release!: () => void, entered!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   const started = new Promise<void>(resolve => { entered = resolve })
@@ -461,14 +461,14 @@ it('drains domain producers before store shutdown and rejects unknown shutdown',
 })
 
 it('completes shutdown after a settled shared-service save failure', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-agent-settled-close-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-agent-settled-close-')); roots.push(root)
   const failure = vi.spyOn(VerificationService.prototype, 'shutdown').mockRejectedValue(new Error('settled save failure'))
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const service = await openAgentService({ userData: join(root, 'profile'), sdkAgentDir: join(root, 'sdk'),
     nodeExecutable: join(root, 'node'), runtimeEntry: join(root, 'entry') }, () => {})
   try {
     await expect(service.shutdown()).resolves.toBeUndefined()
-    await expect(lstat(join(root, 'profile', '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(root, 'profile', '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(warning).toHaveBeenCalled()
   } finally { await service.shutdown().catch(() => {}); failure.mockRestore(); warning.mockRestore() }
 })

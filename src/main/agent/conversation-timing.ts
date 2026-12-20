@@ -1,5 +1,5 @@
 import type { AgentSession, ExtensionFactory, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent'
-import { PION_TURN_TIMING_TYPE, parseTurnTiming, turnTimingFromEntry, type TurnTiming } from '../../shared/conversation-timing'
+import { ONEIRON_TURN_TIMING_TYPE, parseTurnTiming, turnTimingFromEntry, type TurnTiming } from '../../shared/conversation-timing'
 import { getDisplaySource, rememberDisplaySource } from './message-display-source'
 
 function indexBranch(branch: SessionEntry[]) {
@@ -96,11 +96,11 @@ export function createConversationTiming(runtimeId: string): { extension: Extens
             ...(difference >= 0 ? { durationMs: difference } : {}) })
           if (!timing) continue
           const data = { version: 1 as const, userEntryId: entry.id, inputId: input.inputId, ...timing }
-          if (!turnTimingFromEntry({ type: 'custom', customType: PION_TURN_TIMING_TYPE, data })) continue
+          if (!turnTimingFromEntry({ type: 'custom', customType: ONEIRON_TURN_TIMING_TYPE, data })) continue
           try {
             // SDK synchronously persists this custom entry before emitting its
             // real entry_appended event. Custom entries stay out of model context.
-            pi.appendEntry(PION_TURN_TIMING_TYPE, data)
+            pi.appendEntry(ONEIRON_TURN_TIMING_TYPE, data)
           } catch { /* Display metadata failure leaves this input unknown. */ }
           finally { appended = true }
         }
@@ -144,7 +144,7 @@ export function createConversationTiming(runtimeId: string): { extension: Extens
         if ((event.type === 'message_start' || event.type === 'message_end') && event.message.role === 'user') {
           const inputId = inputIds.get(getDisplaySource(event.message))
           if (inputId) {
-            const message = { ...event.message, _pionTurnInputId: inputId }
+            const message = { ...event.message, _oneironTurnInputId: inputId }
             rememberDisplaySource(message, event.message)
             listener({ ...event, message })
             return

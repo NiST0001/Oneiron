@@ -39,7 +39,7 @@ pub(super) fn remap(event: &KeystrokeEvent, root: &Entity<RootView>, window: &mu
     // Bare modifier releases are also intercepted, but have no KeyDown packet.
     keys.pending.set(None);
     if keys.translated.get() || event.input_preference == InputPreference::CharacterInput { return false; }
-    let Some(keystroke) = pion_native_dev::shortcuts::global_key(&event.keystroke) else { return false; };
+    let Some(keystroke) = oneiron_native_dev::shortcuts::global_key(&event.keystroke) else { return false; };
     if event.context_stack.iter().any(|context| context.contains("Root")) {
         // GPUI finishes an intercepted binding with raw capture on the Root.
         keys.pending.set(Some(Route::Shortcut(keystroke)));
@@ -126,7 +126,7 @@ impl RootPlugin for RawKeys {
         surface.interactivity().capture_key_up(|event, window, cx| {
             let keys = cx.global::<Keys>();
             if keys.translated.get() || RootView::for_window(window, cx).is_none() { return; }
-            let Some(keystroke) = pion_native_dev::shortcuts::global_key(&event.keystroke) else { return; };
+            let Some(keystroke) = oneiron_native_dev::shortcuts::global_key(&event.keystroke) else { return; };
             keys.translated.set(true);
             window.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
             cx.global::<Keys>().translated.set(false);

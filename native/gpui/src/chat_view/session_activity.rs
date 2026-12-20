@@ -20,10 +20,10 @@ impl ActivityLog {
         // Exact sidebar::session_route IDs (cwd byte length, ':', cwd, path)
         // from sidebar/tree.rs. Transcript copy may use a name suffix; we do not.
         let samples = match route {
-            "10:/demo/pion/demo/sessions/welcome" => WELCOME,
-            "10:/demo/pion/demo/sessions/glass" => GLASS,
-            "10:/demo/pion/demo/sessions/motion" => MOTION,
-            "18:/demo/pion-feature/demo/sessions/sidebar" => SIDEBAR,
+            "10:/demo/oneiron/demo/sessions/welcome" => WELCOME,
+            "10:/demo/oneiron/demo/sessions/glass" => GLASS,
+            "10:/demo/oneiron/demo/sessions/motion" => MOTION,
+            "18:/demo/oneiron-feature/demo/sessions/sidebar" => SIDEBAR,
             _ => &[],
         };
         Self { records: samples.to_vec() }
@@ -112,23 +112,23 @@ enum SampleState {
 impl ActivityRecord {
     pub(super) fn name(&self) -> &str {
         match self.detail {
-            Detail::Sample { name, .. } => name,
-            Detail::Picker(_) => "选择附件",
+            Detail::Sample { name, .. } => crate::i18n::tr(name),
+            Detail::Picker(_) => crate::i18n::tr("选择附件"),
         }
     }
 
     pub(super) fn state_label(&self) -> &str {
         match self.detail {
             Detail::Sample { state, .. } => match state {
-                SampleState::Running => "示例运行中",
-                SampleState::Success(_) => "示例成功",
-                SampleState::Error(_) => "示例失败",
+                SampleState::Running => crate::i18n::tr("示例运行中"),
+                SampleState::Success(_) => crate::i18n::tr("示例成功"),
+                SampleState::Error(_) => crate::i18n::tr("示例失败"),
             },
             Detail::Picker(phase) => match phase {
-                PickerPhase::Waiting => "等待选择",
-                PickerPhase::Selected => "已选择",
-                PickerPhase::Cancelled => "已取消",
-                PickerPhase::Unconfirmed => "结果未确认",
+                PickerPhase::Waiting => crate::i18n::tr("等待选择"),
+                PickerPhase::Selected => crate::i18n::tr("已选择"),
+                PickerPhase::Cancelled => crate::i18n::tr("已取消"),
+                PickerPhase::Unconfirmed => crate::i18n::tr("结果未确认"),
             },
         }
     }
@@ -136,32 +136,32 @@ impl ActivityRecord {
     pub(super) fn source_label(&self) -> &str {
         match self.detail {
             Detail::Sample { kind, .. } => match kind {
-                SampleKind::Read => "本地示例 · 读取",
-                SampleKind::Tool => "本地示例 · 工具",
-                SampleKind::Mcp => "本地示例 · MCP",
+                SampleKind::Read => crate::i18n::tr("本地示例 · 读取"),
+                SampleKind::Tool => crate::i18n::tr("本地示例 · 工具"),
+                SampleKind::Mcp => crate::i18n::tr("本地示例 · MCP"),
             },
-            Detail::Picker(_) => "Oneiron 文件选择器",
+            Detail::Picker(_) => crate::i18n::tr("Oneiron 文件选择器"),
         }
     }
 
     pub(super) fn input(&self) -> &str {
         match self.detail {
-            Detail::Sample { input, .. } => input,
-            Detail::Picker(_) => "选择本地文件作为附件",
+            Detail::Sample { input, .. } => crate::i18n::tr(input),
+            Detail::Picker(_) => crate::i18n::tr("选择本地文件作为附件"),
         }
     }
 
     pub(super) fn result(&self) -> &str {
         match self.detail {
             Detail::Sample { state, .. } => match state {
-                SampleState::Running => "示例状态：暂无返回，未执行实际操作。",
-                SampleState::Success(text) | SampleState::Error(text) => text,
+                SampleState::Running => crate::i18n::tr("示例状态：暂无返回，未执行实际操作。"),
+                SampleState::Success(text) | SampleState::Error(text) => crate::i18n::tr(text),
             },
             Detail::Picker(phase) => match phase {
-                PickerPhase::Waiting => "等待选择文件。",
-                PickerPhase::Selected => "已选择文件。",
-                PickerPhase::Cancelled => "已取消选择。",
-                PickerPhase::Unconfirmed => "文件选择结果尚未确认。",
+                PickerPhase::Waiting => crate::i18n::tr("等待选择文件。"),
+                PickerPhase::Selected => crate::i18n::tr("已选择文件。"),
+                PickerPhase::Cancelled => crate::i18n::tr("已取消选择。"),
+                PickerPhase::Unconfirmed => crate::i18n::tr("文件选择结果尚未确认。"),
             },
         }
     }
@@ -210,28 +210,28 @@ mod tests {
     #[test]
     fn only_full_sidebar_routes_seed_labeled_samples() {
         for route in [
-            "10:/demo/pion/demo/sessions/welcome",
-            "10:/demo/pion/demo/sessions/glass",
-            "10:/demo/pion/demo/sessions/motion",
-            "18:/demo/pion-feature/demo/sessions/sidebar",
+            "10:/demo/oneiron/demo/sessions/welcome",
+            "10:/demo/oneiron/demo/sessions/glass",
+            "10:/demo/oneiron/demo/sessions/motion",
+            "18:/demo/oneiron-feature/demo/sessions/sidebar",
         ] {
             let log = ActivityLog::for_route(route);
             assert_eq!(log.records().len(), 2);
             assert!(log.records().iter().all(|row| row.source_label().starts_with("本地示例")
                 && row.result().starts_with("示例") && row.timing().is_none()));
         }
-        for route in ["", "glass", "10:/demo/fake/demo/sessions/glass", "10:/demo/pion/demo/sessions/sidebar"] {
+        for route in ["", "glass", "10:/demo/fake/demo/sessions/glass", "10:/demo/oneiron/demo/sessions/sidebar"] {
             let log = ActivityLog::for_route(route);
             assert!(log.records().is_empty());
         }
         assert!(ActivityLog::default().records().is_empty());
-        let sidebar = ActivityLog::for_route("18:/demo/pion-feature/demo/sessions/sidebar");
+        let sidebar = ActivityLog::for_route("18:/demo/oneiron-feature/demo/sessions/sidebar");
         assert_eq!(sidebar.get(RecordKey::Sample(7)).unwrap().state_label(), "示例失败");
     }
 
     #[test]
     fn picker_receipts_override_samples_without_reopening_terminal_rows() {
-        let mut log = ActivityLog::for_route("10:/demo/pion/demo/sessions/glass");
+        let mut log = ActivityLog::for_route("10:/demo/oneiron/demo/sessions/glass");
         assert!(log.observe_picker(4, PickerPhase::Waiting));
         assert!(!log.observe_picker(4, PickerPhase::Waiting));
         assert_eq!(log.get(RecordKey::Picker(4)).unwrap().state_label(), "等待选择");

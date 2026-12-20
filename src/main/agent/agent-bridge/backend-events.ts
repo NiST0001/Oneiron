@@ -1,8 +1,6 @@
 import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 import { resolve } from 'node:path'
 import type { AgentHostServices } from '../../../host/agent-host'
-import { IMAGE_GENERATION_TOOL_NAME } from '../../../shared/image-generation'
-import { generatedImageBridgeReceipt } from '../generated-image-bridge-receipt'
 import { attachPolicyOwnerPipe } from '../../../host/policy-pipe'
 import type { Duplex } from 'node:stream'
 import { RpcClient } from '@earendil-works/pi-coding-agent'
@@ -20,12 +18,12 @@ import type { BridgeRuntime } from './runtime'
 type BackendEventsPort = Pick<BridgeRuntime,
   | 'activeKey' | 'activeSessionPath' | 'attachOwnedPolicyPipe' | 'authorizeRuntimeExecution'
   | 'backendEventSources' | 'backendPool' | 'backendStillOwned' | 'canPublishNativeScopedEvent'
-  | 'captureGeneratedImageBranch' | 'captureLiveMessageIdentityScope' | 'captureLiveMessageRuntime'
+  | 'captureLiveMessageIdentityScope' | 'captureLiveMessageRuntime'
   | 'captureNativeUnreadCompletion' | 'capturePendingScope' | 'clearSubagentPermissions'
   | 'clearToolPermissionRequest' | 'completeCompanionRuns' | 'consumePrivateWidget' | 'desiredModes'
-  | 'dispatchLifecycle' | 'dispatchNextLocalFollowUp' | 'generatedImageRuntimeGenerations'
-  | 'generatedImages' | 'handleExtensionUiRequest' | 'host' | 'hostServicesClosing'
-  | 'invalidateNotificationName' | 'nativeBackendAvailable' | 'nativeGeneratedImageObserver'
+  | 'dispatchLifecycle' | 'dispatchNextLocalFollowUp'
+  | 'handleExtensionUiRequest' | 'host' | 'hostServicesClosing'
+  | 'invalidateNotificationName' | 'nativeBackendAvailable'
   | 'nativeStderrSources' | 'notificationNameEpochs' | 'notificationRun' | 'notificationSessionContext'
   | 'notificationTurns' | 'pendingRequests' | 'policyPendingScopes' | 'policyPipes'
   | 'projectedQueueSnapshot' | 'publishNativeModelMetadataHint' | 'pushRunningSessionPaths'
@@ -55,7 +53,7 @@ export function publishNativeModelMetadataHint(
   // can mark metadata dirty so Rust reads the actual state.
   if (advanceRevision) live.revision++
   bridge.win?.webContents.send(EVENT_CHANNEL, {
-    type: 'entry_appended', entry: { type }, _pionLive: live.metadata(backend.cwd, backend.sessionPath)
+    type: 'entry_appended', entry: { type }, _oneironLive: live.metadata(backend.cwd, backend.sessionPath)
   })
 }
 
@@ -166,13 +164,13 @@ function publishUserAppend(bridge: BackendEventsPort, backend: BackendRecord, cl
   const live = backend.liveState ??= new LiveSessionProjection()
   live.record(start, undefined, true)
   const display = live.annotateEvent(start)
-  if (!('_pionNativeEntryId' in display.message)
-    || display.message._pionNativeEntryId !== start[NATIVE_USER_APPEND_ENTRY]) return // Unadmitted or repeated receipt.
-  // Reuse the existing G1 body and refresh path. _pionNativeEntryId is
+  if (!('_oneironNativeEntryId' in display.message)
+    || display.message._oneironNativeEntryId !== start[NATIVE_USER_APPEND_ENTRY]) return // Unadmitted or repeated receipt.
+  // Reuse the existing G1 body and refresh path. _oneironNativeEntryId is
   // already understood by HistoryLive for both pushes and STATE.
   bridge.win?.webContents.send(EVENT_CHANNEL, {
     ...projectAgentDisplay({ type: 'message_end', message: display.message }, true),
-    _pionLive: live.metadata(source.cwd, source.sessionPath)
+    _oneironLive: live.metadata(source.cwd, source.sessionPath)
   })
 }
 
@@ -188,7 +186,7 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
     const type = (event as { type?: string }).type
     const packet = event as unknown as Record<string, unknown>
     const nativeDisplay = bridge.host?.nativeScopedEvents === true
-    if (Object.hasOwn(packet, '_pionSdkUserAppend')) {
+    if (Object.hasOwn(packet, '_oneironSdkUserAppend')) {
       // Only the SDK append creates the user row. The original event owns accounting.
       if (bridge.canPublishNativeScopedEvent(backend, client, capability, capabilityEpoch)) {
         publishUserAppend(bridge, backend, client, packet)
@@ -202,7 +200,7 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
       bridge.trackBackendEvent(backend, event, type)
       return
     }
-    const sdkUserLifecycle = nativeDisplay && packet._pionSdkUserAppendSource === true
+    const sdkUserLifecycle = nativeDisplay && packet._oneironSdkUserAppendSource === true
       && (type === 'message_start' || type === 'message_end')
       && (packet.message as { role?: string } | undefined)?.role === 'user'
     // Only root persistence/completion notices dirty the ledger. Nested and
@@ -215,7 +213,7 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
     const liveState = backend.liveState ??= new LiveSessionProjection()
     const source = bridge.captureLiveMessageRuntime(backend, client)
     const cached = source && bridge.captureLiveMessageIdentityScope(backend, client, source)
-    const assistantAppend = nativeDisplay && source && packet._pionSdkAssistantAppend
+    const assistantAppend = nativeDisplay && source && packet._oneironSdkAssistantAppend
       ? nativeAppendIdentity(packet, { ...source, sessionId: cached?.sessionId }, 'assistant') : undefined
     const displayEvent = event
     // For users only the append creates a row. Assistant finals bind the
@@ -319,10 +317,10 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
     if (active && type === 'agent_start') bridge.setActiveBackendStatus()
     bridge.win?.webContents.send(EVENT_CHANNEL, {
       ...projectAgentDisplay(liveState.annotateEvent(forwardedEvent), nativeDisplay),
-      _pionLive: liveState.metadata(backend.cwd, backend.sessionPath)
+      _oneironLive: liveState.metadata(backend.cwd, backend.sessionPath)
     })
     if (!active) return
-    if (type === 'entry_appended' && (event as { entry?: { customType?: string } }).entry?.customType === 'pion-subagents-state') {
+    if (type === 'entry_appended' && (event as { entry?: { customType?: string } }).entry?.customType === 'oneiron-subagents-state') {
       void bridge.pushSessionInfo()
     }
     if (typeof type === 'string' && STATE_REFRESH_EVENTS.has(type)) {
@@ -337,48 +335,6 @@ export function attachBackendPipe(bridge: BackendEventsPort, stream: Duplex, bac
   creation: AgentHostServices['creation']): void {
   backend.startupProcess = (client as unknown as { process: unknown }).process
   if (bridge.policyPipes.has(client)) throw new Error('Agent 策略管道重复')
-  const images = bridge.generatedImages.openPipe((header, retired) => {
-    const observer = bridge.nativeGeneratedImageObserver
-    const tool = backend.nativeToolReceipts?.get(header.toolCallId)
-    const runId = backend.activeRunId, backendId = backend.usageBackendId
-    const capability = backend.capability, epoch = capability?.epoch
-    const path = backend.sessionPath
-    const run = runId ? bridge.runStore.get(runId) : undefined
-    const win = bridge.win, frame = win?.webContents.mainFrame
-    const live = backend.liveState, liveId = live?.backendId
-    const sdkRoot = bridge.sdkPaths()
-    const runtimeId = header.runtimeId, toolCallId = header.toolCallId
-    const generation = bridge.generatedImageRuntimeGenerations?.get(backend)
-    if (!observer || !path || !run?.sessionId || run.cwd !== cwd || run.sessionPath !== path || header.cwd !== cwd
-      || run.usageBackendId !== backendId || !tool || tool.name !== IMAGE_GENERATION_TOOL_NAME || tool.parentId || tool.rootId !== toolCallId
-      || tool.backendId !== backendId || tool.runId !== runId || !backendId || !liveId) throw new Error('Generated image execution unverified')
-    const scope = Object.freeze({ cwd, sessionPath: path, sessionId: run.sessionId })
-    const check = () => {
-      if (retired() || bridge.nativeGeneratedImageObserver !== observer || bridge.host?.nativeScopedEvents !== true
-        || !bridge.nativeBackendAvailable(backend) || bridge.backendPool.get(key) !== backend || backend.client !== client
-        || backend.usageBackendId !== backendId || backend.liveState !== live || live?.backendId !== liveId
-        || bridge.generatedImageRuntimeGenerations?.get(backend) !== generation
-        || backend.cwd !== cwd || backend.sessionPath !== path || bridge.sdkRoot !== sdkRoot
-        || backend.capability !== capability || capability?.epoch !== epoch
-        || (capability && (capability.noticeClient !== client || capability.notice?.runtimeId !== runtimeId || backend.capabilityNoticeEpoch !== epoch))
-        || !win || bridge.win !== win || win.isDestroyed?.() || win.webContents.isDestroyed?.()
-        || win.webContents.mainFrame !== frame || frame?.detached) throw new Error('Generated image source retired')
-    }
-    const execution = () => {
-      check()
-      const currentRun = bridge.runStore.get(tool.runId)
-      if (tool.state !== 'running' || backend.activeRunId !== runId || backend.nativeToolReceipts?.get(toolCallId) !== tool
-        || !currentRun || currentRun.usageBackendId !== backendId || currentRun.cwd !== cwd
-        || currentRun.sessionPath !== path || currentRun.sessionId !== scope.sessionId) {
-        throw new Error('Generated image execution retired')
-      }
-    }
-    execution()
-    // Close over original source ownership, separately from the short-lived run receipt and byte transfer.
-    const source = generatedImageBridgeReceipt(scope, runtimeId, toolCallId, check,
-      bridge.captureGeneratedImageBranch(backend, client, scope))
-    return { observer, source, scope, execution }
-  })
   const pipe = bridge.attachOwnedPolicyPipe(stream, {
     cwd, bot,
     creation: creation && {
@@ -396,10 +352,7 @@ export function attachBackendPipe(bridge: BackendEventsPort, stream: Duplex, bac
       }
     },
     authorize: (request, assertPipe) => bridge.authorizeRuntimeExecution(backend, client, request, assertPipe),
-    generatedImageConsumer: images.generatedImageConsumer,
-    generatedImageBind: images.generatedImageBind,
     onRetire: () => {
-      images.retire()
       for (const request of bridge.pendingRequests.getToolPermissionRequests()) {
         const pending = bridge.pendingRequests.getToolPermission(request.id)
         if (pending?.scope?.client === client && bridge.policyPendingScopes.has(request.id)) bridge.clearToolPermissionRequest(request.id)

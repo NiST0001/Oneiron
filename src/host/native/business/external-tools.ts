@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { JsonSettingsStore, writeAtomicJson } from '../../../main/atomic-json-file'
 import { CommandRunner } from '../../../main/command-runner'
-import { findTool, toolCommand, toolNames, type ToolName, type ToolPaths } from '../../../main/external-tools'
+import { creationTools, findTool, toolCommand, toolNames, type ToolName, type ToolPaths } from '../../../main/external-tools'
 
 function paths(value: unknown): ToolPaths {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的工具配置')
@@ -21,7 +21,7 @@ export class ExternalTools extends JsonSettingsStore {
   private readonly file: string
   constructor(profile: string) {
     super('External tools')
-    this.file = join(profile, 'pion-external-tools.json')
+    this.file = join(profile, 'oneiron-external-tools.json')
   }
   private async load() {
     try { return paths(JSON.parse(await readFile(this.file, 'utf8'))) }
@@ -34,7 +34,7 @@ export class ExternalTools extends JsonSettingsStore {
   read() {
     return this.enqueue(async () => {
       try { return await this.snapshot(await this.load()) }
-      catch { return { error: '外部工具配置读取失败，请修复 pion-external-tools.json 后重新打开设置。' } }
+      catch { return { error: '外部工具配置读取失败，请修复 oneiron-external-tools.json 后重新打开设置。' } }
     })
   }
   save(value: unknown, guard: () => void) {
@@ -52,10 +52,10 @@ export class ExternalTools extends JsonSettingsStore {
     const file = await findTool(tool, path)
     if (!file || !await stat(file).then(s => s.isFile(), () => false)) return { result: '未找到程序，请检查路径' }
     const args = tool === 'jimeng-novel' ? ['version', '--json', '--full']
-      : tool === 'git' || tool === 'python' ? ['--version'] : ['-version']
+      : tool === 'git' || tool === 'python' || creationTools.some(name => name === tool) ? ['--version'] : ['-version']
     let command
     try { command = await toolCommand(tool, file, args) }
-    catch { return { result: '即梦启动器无效，请选择 .exe 或 npm 生成的 .cmd' } }
+    catch { return { result: 'npm 启动器无效，请选择 .exe 或 npm 生成的 .cmd' } }
     guard()
     const output = { stdout: '', stderr: '' }
     const status = await new CommandRunner().run(randomUUID(), { ...command, cwd: process.cwd() }, chunk => {

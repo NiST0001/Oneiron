@@ -33,7 +33,7 @@ pub fn label_rgb(value: &str) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
-pub use pion_raytrace_lab::ui_material::UI_ORANGE_SRGB as SIGNAL_ORANGE;
+pub use oneiron_raytrace_lab::ui_material::UI_ORANGE_SRGB as SIGNAL_ORANGE;
 
 /// Shared by continuous sliders, the thinking ruler and context meters.
 #[derive(Clone, Copy)]
@@ -55,7 +55,7 @@ impl NativePalette {
     }
 
     pub fn label(self) -> &'static str {
-        match self { Self::Contrast => "高对比", Self::DivisionDark => "信号橙" }
+        match self { Self::Contrast => crate::i18n::tr("高对比"), Self::DivisionDark => crate::i18n::tr("信号橙") }
     }
 
     pub fn from_theme_id(id: &str) -> Option<Self> {

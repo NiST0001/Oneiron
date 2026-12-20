@@ -146,10 +146,10 @@ impl ChatView {
         let (track, count, detail_label, description) = if let Some(completion) = &completion {
             (div().flex_1().min_w_0().px(px(6.)).truncate().text_size(px(15.))
                 .text_color(ink(forced, 0xf1e9df)).child(completion.label),
-                String::new(), format!("收起{}", completion.label), "")
+                String::new(), crate::tr_format!("收起{}", "Collapse {}", completion.label), "")
         } else if let Some((label, busy, _)) = backend {
             let count = String::new();
-            let mut detail = if !can_disclose { "放大窗口可查看详情" } else if expanded { "收起详情" } else { "展开详情" }.to_owned();
+            let mut detail = if !can_disclose { crate::i18n::tr("放大窗口可查看详情") } else if expanded { crate::i18n::tr("收起详情") } else { crate::i18n::tr("展开详情") }.to_owned();
             if !label.is_empty() { detail.push_str(&format!("，{label}")); }
             if let Some(queue) = &queue_summary { detail.push_str(&format!("，{queue}")); }
             (div().flex_1().min_w_0().truncate().text_size(px(if quiet { 19. } else { 15. }))
@@ -160,9 +160,9 @@ impl ChatView {
             let receipt_labels = [source];
             let labels = if receipt { &receipt_labels[..] } else { BOT_STAGES };
             let active = if receipt { 0 } else { state.stage };
-            let count = if receipt { "回执".to_owned() } else { format!("{}/{}", active + 1, labels.len()) };
-            let mut label = format!("{source}，{count} {}，{}详情", labels[active], if expanded { "收起" } else { "展开" });
-            if state.replay.is_some() && !immediate { label.push_str("，回放中"); }
+            let count = if receipt { crate::i18n::tr("回执").to_owned() } else { format!("{}/{}", active + 1, labels.len()) };
+            let mut label = crate::tr_format!("{source}，{count} {}，{}详情", "{source}, {count} {}, {} details", labels[active], if expanded { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") });
+            if state.replay.is_some() && !immediate { label.push_str(crate::i18n::tr("，回放中")); }
             if expanded && space.detail < 36. { label.push_str(&format!("：{description}")); }
             let track = if quiet {
                 div().flex_1().min_w_0().flex().items_center().justify_center().gap(px(18.))
@@ -178,10 +178,10 @@ impl ChatView {
             (track, count, label, description)
         } else {
             let headline = "";
-            let count = format!("工具记录 {}", view.activity.records().len());
+            let count = crate::tr_format!("工具记录 {}", "Tool records {}", view.activity.records().len());
             let label = if can_disclose {
-                format!("{headline}，{}{count}", if expanded { "收起" } else { "展开" })
-            } else { format!("{headline}，{count}，放大窗口可查看记录") };
+                format!("{headline}，{}{count}", if expanded { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") })
+            } else { crate::tr_format!("{headline}，{count}，放大窗口可查看记录", "{headline}, {count}, enlarge the window for records") };
             let track = if wave_active {
                 stage_track(&[headline], 0, state.wave.frame(0, 1), forced, header_height, lamps, hover, pointer)
             } else {
@@ -190,7 +190,7 @@ impl ChatView {
             };
             (track, count, label, "")
         };
-        let replay_label = if immediate { "本地步进" } else { "本地回放" };
+        let replay_label = if immediate { crate::i18n::tr("本地步进") } else { crate::i18n::tr("本地回放") };
         let toggle = button("chat-status-toggle".into(), StatusAction::Detail, !blocked && can_disclose)
             .track_focus(view.toggle_focus.get_or_insert_with(|| cx.focus_handle()))
             .h_full().rounded(px(6.)).flex().items_center()
@@ -209,7 +209,7 @@ impl ChatView {
             let color = if forced { 0xffffff } else if selected || queue_present { crate::theme::SIGNAL_ORANGE } else { crate::theme::WHITE };
             let glyph = session_status_controls::queue_icon(rgb(color));
             let b = button(id.clone(), StatusAction::Queue, enabled).aria_expanded(selected)
-                .accessibility_label(queue_summary.clone().unwrap_or_else(|| "消息队列".into()))
+                .accessibility_label(queue_summary.clone().unwrap_or_else(|| crate::i18n::tr("消息队列").into()))
                 .w(px(36.)).h(px(30.)).flex_none().flex().items_center().justify_center().rounded(px(12.)).child(glyph);
             let (b, lift) = crate::p4_models::panel_style::feedback(b, id, 0, enabled, palette, window, cx);
             session_status_controls::face(b, 12., lift, true, forced, immediate)

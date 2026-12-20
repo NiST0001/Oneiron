@@ -1,5 +1,5 @@
 //! A card targets the hit asset or its selection; blank space targets the library.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use gpui::{AnyElement, FocusHandle, Focusable, KeyDownEvent, MouseDownEvent, Pixels, Point, Stateful};
 use std::path::Path;
@@ -178,56 +178,56 @@ impl CreationPanel {
             let name = folder.map(|f| label(&f["name"])).unwrap_or_default();
             let list = list.child(studio::caption(name, p).truncate().px_3());
             if *shortcut {
-                return body.child(list.child(item("unlink-folder", "删除链接", Command::Unlink)));
+                return body.child(list.child(item("unlink-folder", crate::i18n::tr("删除链接"), Command::Unlink)));
             }
             if menu.deleting.is_some() {
                 let branch = folder_branch(&self.data, id);
                 let files = rows(&self.data["project"]["assets"]).iter().filter(|a| branch.contains(primary_folder(a).as_str()));
-                let mut list = list.child(studio::heading("永久删除整个文件夹？"))
-                    .child(studio::caption(&format!("含 {} 个子目录、{} 个工程原件。链接只移除入口。此操作无法撤销。",
+                let mut list = list.child(studio::heading(crate::i18n::tr("永久删除整个文件夹？")))
+                    .child(studio::caption(&crate::tr_format!("含 {} 个子目录、{} 个工程原件。链接只移除入口。此操作无法撤销。", "Includes {} subfolders and {} project originals. Links only remove shortcuts. This cannot be undone.",
                         branch.len() - 1, files.clone().count()), p));
                 for asset in files { list = list.child(studio::caption(file_name(asset), p).truncate().flex_none()); }
-                return body.child(list.child(item("cancel", "取消", Command::Cancel))
-                    .child(item("remove-folder", "确认永久删除", Command::ConfirmDelete)));
+                return body.child(list.child(item("cancel", crate::i18n::tr("取消"), Command::Cancel))
+                    .child(item("remove-folder", crate::i18n::tr("确认永久删除"), Command::ConfirmDelete)));
             }
-            return body.child(list.child(item("rename-folder", "重命名", Command::Edit(Edit::Name)))
-                .child(item("move-folder", "移动到目录…", Command::MoveFolder))
-                .child(item("link-folder", "链接到目录…", Command::Links))
-                .child(item("delete-folder", "删除文件夹…", Command::Delete)));
+            return body.child(list.child(item("rename-folder", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
+                .child(item("move-folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
+                .child(item("link-folder", crate::i18n::tr("链接到目录…"), Command::Links))
+                .child(item("delete-folder", crate::i18n::tr("删除文件夹…"), Command::Delete)));
         }
         let Some(asset) = asset else {
-            return body.child(list.child(item("new-folder", "新建文件夹…", Command::Edit(Edit::NewFolder)))
-                .child(item("import", "导入素材…", Command::Import)));
+            return body.child(list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder)))
+                .child(item("import", crate::i18n::tr("导入素材…"), Command::Import)));
         };
         if let Some(args) = &menu.deleting {
             let names = rows(&args["ids"]).iter().filter_map(|id| studio::find(&self.data["project"]["assets"], label(id)))
                 .map(|a| studio::caption(file_name(a), p).truncate().px_3().flex_none());
-            return body.child(list.child(studio::heading(&format!("删除 {} 个工程文件？", rows(&args["ids"]).len())))
+            return body.child(list.child(studio::heading(&crate::tr_format!("删除 {} 个工程文件？", "Delete {} project files?", rows(&args["ids"]).len())))
                 .children(names)
-                .child(studio::caption("永久删除工程原件及全部目录链接，无法撤销。保留外部源文件及时间线、实体和节点等已有引用记录。", p))
-                .child(item("cancel", "取消", Command::Cancel))
-                .child(item("confirm-delete", "永久删除", Command::ConfirmDelete)));
+                .child(studio::caption(crate::i18n::tr("永久删除工程原件及全部目录链接，无法撤销。保留外部源文件及时间线、实体和节点等已有引用记录。"), p))
+                .child(item("cancel", crate::i18n::tr("取消"), Command::Cancel))
+                .child(item("confirm-delete", crate::i18n::tr("永久删除"), Command::ConfirmDelete)));
         }
         let mut list = list.child(studio::caption(file_name(asset), p).truncate().px_3().py_1().flex_none())
-            .child(item("name", "重命名", Command::Edit(Edit::Name)))
-            .child(item("references", "查看引用", Command::References))
-            .child(item("reveal", "在文件夹中显示", Command::Reveal))
-            .child(item("relink", "重新链接…", Command::Edit(Edit::Relink)))
-            .child(item("fullscreen", "全屏查看", Command::Fullscreen));
+            .child(item("name", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
+            .child(item("references", crate::i18n::tr("查看引用"), Command::References))
+            .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
+            .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
+            .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen));
         if count > 1 {
-            list = list.child(studio::caption(&format!("已选 {count} 项"), p).px_3().py_1().flex_none());
+            list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
         }
         let linked = self.selected_links().len();
-        body.child(list.child(item("links", "链接到目录…", Command::Links))
-            .child(item("folder", "移动到目录…", Command::MoveFolder))
-            .child(item("tags", "标签", Command::Tags))
-            .child(item("previews", "补齐预览", Command::Previews))
-            .child(item("transfer", "发送到其他工程…", Command::Transfer))
+        body.child(list.child(item("links", crate::i18n::tr("链接到目录…"), Command::Links))
+            .child(item("folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
+            .child(item("tags", crate::i18n::tr("标签"), Command::Tags))
+            .child(item("previews", crate::i18n::tr("补齐预览"), Command::Previews))
+            .child(item("transfer", crate::i18n::tr("发送到其他工程…"), Command::Transfer))
             .when(linked > 0, |list| {
-                let title = if count > 1 { format!("删除链接（{linked} 项）") } else { "删除链接".into() };
+                let title = if count > 1 { crate::tr_format!("删除链接（{linked} 项）", "Delete links ({linked})") } else { crate::i18n::tr("删除链接").into() };
                 list.child(item("unlink", &title, Command::Unlink))
             })
-            .child(item("delete", "删除原件及全部链接…", Command::Delete)))
+            .child(item("delete", crate::i18n::tr("删除原件及全部链接…"), Command::Delete)))
     }
 
     pub(super) fn asset_popup(&mut self, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -340,13 +340,13 @@ impl CreationPanel {
         let input = &self.fields[QUICK];
         let (_, _, action) = edit.labels();
         let title = match edit {
-            Edit::NewFolder => "新建文件夹",
-            Edit::NewTag => "新建标签", _ => action,
+            Edit::NewFolder => crate::i18n::tr("新建文件夹"),
+            Edit::NewTag => crate::i18n::tr("新建标签"), _ => action,
         };
         let header = div().w_full().flex().items_center().gap_3().child(studio::heading(title).flex_none())
             .children(asset.map(|asset| {
-                let scope = if edit == Edit::RenameTag { "整个工程".to_owned() }
-                    else if edit == Edit::NewTag && count > 1 { format!("已选 {count} 项") } else { file_name(asset).to_owned() };
+                let scope = if edit == Edit::RenameTag { crate::i18n::tr("整个工程").to_owned() }
+                    else if edit == Edit::NewTag && count > 1 { crate::tr_format!("已选 {count} 项", "{count} selected") } else { file_name(asset).to_owned() };
                 studio::caption(&scope, p).truncate()
             }));
         let mut footer = style::actions().justify_end();
@@ -367,7 +367,7 @@ impl CreationPanel {
                     cx.notify();
                 }))
         };
-        let footer = footer.child(button("asset-edit-cancel", "取消", false, window, cx))
+        let footer = footer.child(button("asset-edit-cancel", crate::i18n::tr("取消"), false, window, cx))
             .child(button("asset-edit-submit", action, true, window, cx));
         panel.w((window.viewport_size().width - px(24.)).clamp(px(1.), px(420.))).track_focus(&menu.focus)
             .child(header)

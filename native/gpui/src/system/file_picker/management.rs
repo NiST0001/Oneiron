@@ -117,7 +117,7 @@ impl Browser {
 
     pub(super) fn management_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use Cmd::*;
-        let event = &pion_native_dev::shortcuts::local_event(event);
+        let event = &oneiron_native_dev::shortcuts::local_event(event);
         let m = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
         let cmd = match (m.control || m.platform, m.shift, key) {
@@ -146,32 +146,32 @@ impl Browser {
         use Cmd::*;
         if !self.current() || self.composing(window, cx) { return; }
         cx.stop_propagation();
-        let mut menu = Sheet::new(if targets.is_empty() { "文件管理".to_owned() } else { format!("已选 {} 项", targets.len()) },
+        let mut menu = Sheet::new(if targets.is_empty() { crate::i18n::tr("文件管理").to_owned() } else { crate::tr_format!("已选 {} 项", "{} selected", targets.len()) },
             if targets.len() == 1 { paths_text(&targets) } else { self.dir.path.display().to_string() });
         if targets.len() == 1 {
             let path = &targets[0];
             let folder = self.dir.rows.find(path).map_or(true, |i| self.dir.entry(i).folder);
-            if folder { menu.add("收藏文件夹", Favorite); }
-            else { menu.add("打开方式…", OpenWith); }
-            menu.add("快速预览", Preview);
-            menu.add("系统打开", Open);
-            if !folder && oneiron_files::preview::archive(path) { menu.add("解压到文件夹", Unpack); }
+            if folder { menu.add(crate::i18n::tr("收藏文件夹"), Favorite); }
+            else { menu.add(crate::i18n::tr("打开方式…"), OpenWith); }
+            menu.add(crate::i18n::tr("快速预览"), Preview);
+            menu.add(crate::i18n::tr("系统打开"), Open);
+            if !folder && oneiron_files::preview::archive(path) { menu.add(crate::i18n::tr("解压到文件夹"), Unpack); }
         }
         if !targets.is_empty() {
-            for (title, cmd) in [("复制", Copy), ("剪切", Cut), ("复制路径", CopyPath),
-                (if targets.len() == 1 { "重命名" } else { "批量重命名" }, Rename), ("压缩为 ZIP", Pack), ("属性", Properties)] {
+            for (title, cmd) in [(crate::i18n::tr("复制"), Copy), (crate::i18n::tr("剪切"), Cut), (crate::i18n::tr("复制路径"), CopyPath),
+                (if targets.len() == 1 { crate::i18n::tr("重命名") } else { crate::i18n::tr("批量重命名") }, Rename), (crate::i18n::tr("压缩为 ZIP"), Pack), (crate::i18n::tr("属性"), Properties)] {
                 menu.add(title, cmd);
             }
-            if self.in_bin() { menu.add("还原", Restore); } else { menu.add("移到回收站", Trash); }
-            menu.add("永久删除…", Delete);
+            if self.in_bin() { menu.add(crate::i18n::tr("还原"), Restore); } else { menu.add(crate::i18n::tr("移到回收站"), Trash); }
+            menu.add(crate::i18n::tr("永久删除…"), Delete);
         }
-        menu.add("新建文件夹", NewDir); menu.add("新建文件", NewFile); menu.add("粘贴", Paste);
-        if self.picker.borrow().files.can_undo() { menu.add("撤销上次操作", Undo); }
-        if self.picker.borrow().files.can_redo() { menu.add("重做", Redo); }
+        menu.add(crate::i18n::tr("新建文件夹"), NewDir); menu.add(crate::i18n::tr("新建文件"), NewFile); menu.add(crate::i18n::tr("粘贴"), Paste);
+        if self.picker.borrow().files.can_undo() { menu.add(crate::i18n::tr("撤销上次操作"), Undo); }
+        if self.picker.borrow().files.can_redo() { menu.add(crate::i18n::tr("重做"), Redo); }
         if self.dir.mode == super::Mode::Directory {
-            menu.add(if self.show_files { "仅列文件夹" } else { "同时显示文件" }, ShowFiles);
+            menu.add(if self.show_files { crate::i18n::tr("仅列文件夹") } else { crate::i18n::tr("同时显示文件") }, ShowFiles);
         }
-        menu.add("位置与设备", Locations);
+        menu.add(crate::i18n::tr("位置与设备"), Locations);
         self.manager.targets = targets;
         self.present(menu, window, cx);
     }
@@ -194,7 +194,7 @@ impl Browser {
     fn execute(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         use Cmd::*;
         let targets = self.manager.targets.clone();
-        let first = || targets.first().cloned().ok_or_else(|| "请选择文件或目录".to_string());
+        let first = || targets.first().cloned().ok_or_else(|| crate::i18n::tr("请选择文件或目录").to_string());
         let base = self.dir.path.clone();
         let applying = matches!(cmd, Apply);
         let mut values = vec![];
@@ -205,14 +205,17 @@ impl Browser {
         } else { cmd };
         if !applying {
             let prompt = match cmd {
-                NewDir => Some(("新建文件夹", "目录名", "新建文件夹".into())),
-                NewFile => Some(("新建文件", "文件名", "新建文件.txt".into())),
-                Rename if targets.len() > 1 => Some(("批量重命名", "{name} 原名 · {n} 序号 · {ext} 扩展名", "{name}-{n}{ext}".into())),
-                Rename => Some(("重命名", "新名称", first()?.file_name().unwrap().to_string_lossy().into_owned())),
-                OpenWith => Some(("打开方式", "应用程序名称或绝对路径", String::new())),
-                Pack => Some(("压缩为 ZIP", "文件名", format!("{}.zip", name(&first()?)))),
-                Delete => Some(("永久删除这些项目？此操作无法撤销", "", String::new())),
-                Connect => Some(("连接网络位置", if cfg!(windows) { r"smb:// 或 \\服务器\共享目录" } else { "smb:// 或 sftp://" }, String::new())),
+                NewDir => Some((crate::i18n::tr("新建文件夹"), crate::i18n::tr("目录名"), crate::i18n::tr("新建文件夹").into())),
+                NewFile => Some((crate::i18n::tr("新建文件"), crate::i18n::tr("文件名"), crate::i18n::tr("新建文件.txt").into())),
+                Rename if targets.len() > 1 => Some((crate::i18n::tr("批量重命名"), crate::i18n::tr("{name} 原名 · {n} 序号 · {ext} 扩展名"), "{name}-{n}{ext}".into())),
+                Rename => Some((crate::i18n::tr("重命名"), crate::i18n::tr("新名称"), first()?.file_name().unwrap().to_string_lossy().into_owned())),
+                OpenWith => Some((crate::i18n::tr("打开方式"), crate::i18n::tr("应用程序名称或绝对路径"), String::new())),
+                Pack => Some((crate::i18n::tr("压缩为 ZIP"), crate::i18n::tr("文件名"), format!("{}.zip", name(&first()?)))),
+                Delete => Some((crate::i18n::tr("永久删除这些项目？此操作无法撤销"), "", String::new())),
+                Connect => Some((crate::i18n::tr("连接网络位置"), if cfg!(windows) {
+                    if crate::i18n::current() == crate::i18n::Language::English { r"smb:// or \\server\share" }
+                    else { r"smb:// 或 \\服务器\共享目录" }
+                } else { crate::i18n::tr("smb:// 或 sftp://") }, String::new())),
                 _ => None,
             };
             if let Some((title, label, initial)) = prompt {
@@ -277,8 +280,8 @@ impl Browser {
             Preview => { let path = first()?; self.dismiss(window, cx); self.quick_look(path, window, cx); return Ok(()); }
             Properties => {
                 first()?;
-                self.present(Sheet::new("属性", paths_text(&targets)), window, cx);
-                self.sheet_job(window, cx, move || oneiron_files::preview::properties(&targets), |this, text, _, _| {
+                self.present(Sheet::new(crate::i18n::tr("属性"), paths_text(&targets)), window, cx);
+                self.sheet_job(window, cx, move || oneiron_files::preview::properties_in(&targets, crate::i18n::current() == crate::i18n::Language::English), |this, text, _, _| {
                     this.manager.sheet.as_mut().unwrap().text = text;
                 });
                 return Ok(());
@@ -311,7 +314,7 @@ impl Browser {
                 if !this.current() || generation != this.generation { return; }
                 let picker = this.picker.borrow();
                 let Some((paths, cut)) = item.as_ref().and_then(|item| picker.paste_paths(item)) else {
-                    this.issue = Some("剪贴板中没有本机文件".into()); cx.notify(); return;
+                    this.issue = Some(crate::i18n::tr("剪贴板中没有本机文件").into()); cx.notify(); return;
                 };
                 if this.manager.running.is_none() && this.manager.sheet.is_none() && this.editor.is_none() {
                     let batch = Batch::transfer(paths, &this.dir.path, cut);
@@ -341,8 +344,8 @@ impl Browser {
             this.picker.borrow_mut().files.complete(&mut report);
             if this.dir.mode == super::Mode::Directory && !report.written.is_empty() { this.show_files = true; }
             this.manager.after = report.written;
-            this.manager.message = if !report.errors.is_empty() { Some(report.errors.join("\n")) }
-                else if report.skipped > 0 { Some(format!("跳过 {} 项", report.skipped)) } else { None };
+            this.manager.message = if !report.errors.is_empty() { Some(report.errors.iter().map(|line| crate::i18n::tr(line)).collect::<Vec<_>>().join("\n")) }
+                else if report.skipped > 0 { Some(crate::tr_format!("跳过 {} 项", "Skip {} items", report.skipped)) } else { None };
             this.visit(this.dir.path.clone(), Visit::Refresh, window, cx);
         });
         cx.spawn_in(window, async move |owner, cx| {
@@ -387,7 +390,7 @@ impl Browser {
                                 let action = cmd.clone();
                                 let b = crate::workbench_controls::button(key.clone(), label.clone(), p)
                                     .h(px(38.)).min_w_0().overflow_hidden().justify_start().cursor_pointer().rounded(px(10.));
-                                let b = style::glass_feedback(b, key, 0, true, false, p, |lift| layer(10.,lift), window, cx);
+                                let b = style::glass_feedback(b, key, 0, true, false, p, |lift| super::panel::hover_layer(&*layer, lift), window, cx);
                                 line = line.child(style::Projected(b).when(i % columns == 0, |b| b.flex_1())
                                     .on_click(cx.listener(move |this, e, window, cx| {
                                         if primary_activation(e) { this.command(action.clone(), window, cx); }
@@ -404,11 +407,11 @@ impl Browser {
             }
         }
         let mut footer = div().flex().items_center().gap_2().flex_none().justify_end();
-        if let Some(error) = &sheet.error { footer = footer.child(div().min_w_0().flex_1().text_color(rgb(p.selection_ink())).child(error.clone())); }
-        footer = footer.child(popup_button("file-sheet-back", "返回", true, p, window, cx)
+        if let Some(error) = &sheet.error { footer = footer.child(div().min_w_0().flex_1().text_color(rgb(p.selection_ink())).child(crate::i18n::tr(error).to_owned())); }
+        footer = footer.child(popup_button("file-sheet-back", crate::i18n::tr("返回"), true, p, window, cx)
             .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))));
         if let Some(cmd) = &sheet.submit {
-            let label = match cmd { Cmd::Delete => "确认永久删除", Cmd::Filters => "应用", _ => "确认" };
+            let label = match cmd { Cmd::Delete => crate::i18n::tr("确认永久删除"), Cmd::Filters => crate::i18n::tr("应用"), _ => crate::i18n::tr("确认") };
             footer = footer.child(popup_button("file-sheet-apply", label, true, p, window, cx).text_color(rgb(p.selection_ink()))
                 .on_click(cx.listener(|this, e, window, cx| { if primary_activation(e) { this.command(Cmd::Apply, window, cx); } })));
         }
@@ -421,21 +424,22 @@ impl Browser {
         let s = control.snapshot();
         let speed = s.bytes as f64 / started.elapsed().as_secs_f64().max(0.01);
         let fraction = if s.total > 0 { s.bytes as f32 / s.total as f32 } else { s.done as f32 / s.count.max(1) as f32 };
-        let mut message = format!("{} / {} 项　{} / {}", s.done, s.count, bytes(s.bytes), bytes(s.total));
-        if speed > 0. && !s.paused { message.push_str(&format!("　{}/秒　剩余约 {:.0} 秒", bytes(speed as u64), s.total.saturating_sub(s.bytes) as f64 / speed)); }
+        let mut message = crate::tr_format!("{} / {} 项　{} / {}", "{} / {} items  {} / {}", s.done, s.count, bytes(s.bytes), bytes(s.total));
+        if speed > 0. && !s.paused { message.push_str(&crate::tr_format!("　{}/秒　剩余约 {:.0} 秒", "  {}/s  About {:.0} s left", bytes(speed as u64), s.total.saturating_sub(s.bytes) as f64 / speed)); }
         let mut buttons = div().flex().flex_wrap().gap_2();
         let mut options = vec![];
         if let Some(dest) = &s.conflict {
-            message = format!("目标已存在：{}", dest.display());
-            options.extend([("跳过", Some(Decision::Skip)), ("保留两份", Some(Decision::KeepBoth)), ("替换", Some(Decision::Replace))]);
-        } else { options.push((if s.paused { "继续" } else { "暂停" }, None)); }
-        options.push(("取消任务", None));
-        for (label, decision) in options {
+            message = crate::tr_format!("目标已存在：{}", "Destination exists: {}", dest.display());
+            options.extend([(crate::i18n::tr("跳过"), Some(Decision::Skip)), (crate::i18n::tr("保留两份"), Some(Decision::KeepBoth)), (crate::i18n::tr("替换"), Some(Decision::Replace))]);
+        } else { options.push((if s.paused { crate::i18n::tr("继续") } else { crate::i18n::tr("暂停") }, None)); }
+        let cancel_index = options.len();
+        options.push((crate::i18n::tr("取消任务"), None));
+        for (index, (label, decision)) in options.into_iter().enumerate() {
             let task = control.clone();
             buttons = buttons.child(popup_button(label, label, !s.cancelled, self.palette, window, cx).on_click(cx.listener(move |_, event, _, cx| {
                 if !primary_activation(event) { return; }
                 if let Some(choice) = decision { task.answer(choice); }
-                else if label == "取消任务" { task.cancel(); } else { task.pause(!s.paused); }
+                else if index == cancel_index { task.cancel(); } else { task.pause(!s.paused); }
                 cx.notify();
             })));
         }

@@ -24,4 +24,4 @@ SQLite 页缓存目标约 1 MiB。Bridge 的已见 ID 集合随所属后端的�
 
 [回收](../tests/unit/agent/completed-tool-receipts.test.ts)、[索引](../tests/unit/agent/tool-receipt-archive.test.ts)、[Bridge](../tests/unit/agent/final-bridge-cleanup.test.ts)和[运行事件](../tests/unit/agent/subagents-bridge.test.ts)回归覆盖活动祖先、根／嵌套调用、跨轮重放、重复用量、故障后内存去重及作用域隔离。真实会话与发行环境另验。
 
-子代理首个 starting widget 按真实运行中 root source 与当前记录容量最佳努力接纳，无预留配额/同步 ACK；来源随真实父工具结束、已确认 runtime 退休和显示到期回收，无累计批次/退休数量寿命门。显示失效仅降级为摘要，来源校验、费用、SDK 执行权限、并发及预算门保持。ComputerUse 活动来源、taint、外发审批与未知 watch 收尾继续保留各自生命周期门。
+子代理首个 starting widget 按真实运行中 root source 与当前记录容量最佳努力接纳，无预留配额/同步 ACK；来源随真实父工具结束、已确认 runtime 退休和显示到期回收，无累计批次/退休数量寿命门。显示失效仅降级为摘要，来源校验、费用、SDK 执行权限、并发及预算门保持。

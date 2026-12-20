@@ -3,7 +3,7 @@
 use std::{cell::{Cell, RefCell}, collections::{BTreeMap, BTreeSet}, future::Future, path::Path, pin::Pin, rc::Rc,
     sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc}};
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode, Incoming, Response},
     business_wire::BusinessRequest,
     conversation_state::{desktop_command, Admission, AllocationFact, ConversationMode,
@@ -26,7 +26,6 @@ pub use queue_edit::QueueEditRecovery;
 mod history_live;
 mod history_transport;
 pub use history_live::{HistoryLive, HistoryUserImages};
-mod tool_images;
 mod tool_outputs;
 pub(crate) use tool_outputs::{OutputDetail, ToolOutputSource};
 mod status;
@@ -45,8 +44,6 @@ use session_rows::*;
 pub(crate) use catalog_navigation::CatalogOpen;
 use status::RuntimeStatus;
 pub(crate) use status::SwitchPreview;
-pub use tool_images::ToolImageSource;
-use tool_images::ToolImages;
 
 use crate::agent_wire::SAFE_INTEGER;
 const STATE_READ_FAILED: &str = "session state read failed";
@@ -108,18 +105,18 @@ pub enum SendFailure {
 impl SendFailure {
     pub fn notice(self) -> &'static str {
         match self {
-            Self::ClientRejected => "发送请求未提交 · 草稿已保留",
-            Self::PreparationFailed => "发送准备失败 · 草稿已保留",
-            Self::ProjectUntrusted => "项目尚未获得信任 · 草稿已保留",
-            Self::StaleSelection => "会话选择已变更 · 草稿已保留",
-            Self::OperationPending => "另有会话操作进行中 · 草稿已保留",
-            Self::EmptyMessage => "消息为空 · 草稿已保留",
-            Self::ScopeUnverified => "会话或草稿归属未确认 · 草稿已保留",
-            Self::Cancelled => "发送已取消 · 草稿已保留",
-            Self::OwnerRetired => "后端连接已停用 · 草稿已保留",
-            Self::BackendQuarantined => "后端有未确认的操作 · 草稿已保留",
-            Self::ModelUnavailable => "当前开发配置未选模型 · 草稿已保留",
-            Self::SdkHostPatchRequired => "开发依赖缺少 Pi SDK 宿主补丁 · 草稿已保留",
+            Self::ClientRejected => crate::i18n::tr("发送请求未提交 · 草稿已保留"),
+            Self::PreparationFailed => crate::i18n::tr("发送准备失败 · 草稿已保留"),
+            Self::ProjectUntrusted => crate::i18n::tr("项目尚未获得信任 · 草稿已保留"),
+            Self::StaleSelection => crate::i18n::tr("会话选择已变更 · 草稿已保留"),
+            Self::OperationPending => crate::i18n::tr("另有会话操作进行中 · 草稿已保留"),
+            Self::EmptyMessage => crate::i18n::tr("消息为空 · 草稿已保留"),
+            Self::ScopeUnverified => crate::i18n::tr("会话或草稿归属未确认 · 草稿已保留"),
+            Self::Cancelled => crate::i18n::tr("发送已取消 · 草稿已保留"),
+            Self::OwnerRetired => crate::i18n::tr("后端连接已停用 · 草稿已保留"),
+            Self::BackendQuarantined => crate::i18n::tr("后端有未确认的操作 · 草稿已保留"),
+            Self::ModelUnavailable => crate::i18n::tr("当前开发配置未选模型 · 草稿已保留"),
+            Self::SdkHostPatchRequired => crate::i18n::tr("开发依赖缺少 Pi SDK 宿主补丁 · 草稿已保留"),
         }
     }
 
@@ -235,7 +232,7 @@ impl Drop for HistoryCancel {
 }
 enum HistoryWorkMessage {
     Context(HistoryLive),
-    Index(pion_native_dev::history_browser::EarlyHistoryIndex),
+    Index(oneiron_native_dev::history_browser::EarlyHistoryIndex),
     Done(HistoryWorkDone),
 }
 struct HistoryWork {
@@ -290,7 +287,6 @@ pub struct BackendChat {
     history_async_executor: Option<HistoryAsyncExecutor>,
     history_work: BTreeMap<u64, HistoryWork>,
     live_history_work: Option<LiveHistoryWork>,
-    tool_images: ToolImages,
     outputs: tool_outputs::ToolOutputs,
     pending: BTreeMap<u64, Pending>,
     /// Actual wire slots map to the original logical page ticket.
@@ -331,7 +327,7 @@ impl BackendChat {
     /// Metadata only. Use a single coordinator/ticket allocator per owner,
     /// including for project discovery and parent requests.
     pub fn new(owner: Rc<RefCell<ReadOnlyOwner>>, cwd: String) -> Result<Self, &'static str> {
-        let cwd = pion_native_dev::native_paths::normalize_cwd(&cwd).ok_or("invalid workspace directory")?;
+        let cwd = oneiron_native_dev::native_paths::normalize_cwd(&cwd).ok_or("invalid workspace directory")?;
         let mut chat = Self::discovering(owner)?;
         chat.cwd = cwd;
         chat.startup_project = false;
@@ -352,7 +348,7 @@ impl BackendChat {
             hold_host_selection: false, deferred_host_selection: false, catalog: CatalogReader::default(),
             listed: false, list_failed: false, list_revisions: BTreeMap::new(),
             running_paths: None, drafts: BTreeMap::new(),
-            draft_modes: BTreeMap::new(), draft_starts: BTreeMap::new(), undiscovered: BTreeSet::new(), history: BTreeMap::new(), read_ahead: None, history_executor: None, history_async_executor: None, history_work: BTreeMap::new(), live_history_work: None, tool_images: ToolImages::default(), outputs: Default::default(),
+            draft_modes: BTreeMap::new(), draft_starts: BTreeMap::new(), undiscovered: BTreeSet::new(), history: BTreeMap::new(), read_ahead: None, history_executor: None, history_async_executor: None, history_work: BTreeMap::new(), live_history_work: None, outputs: Default::default(),
             pending: BTreeMap::new(), history_roots: BTreeMap::new(),
             history_continuations: BTreeMap::new(), admission: Admission::default(), sending_route: None,
             send_previews: SendPreviews::default(), parked_sends: BTreeMap::new(),
@@ -449,7 +445,7 @@ impl BackendChat {
             return Err("pending target scope mismatch");
         }
         let id = value["sessionId"].as_str().ok_or("missing pending session identity")?;
-        self.select_scoped_target(cwd, path, id, "待处理会话", "pending")
+        self.select_scoped_target(cwd, path, id, crate::i18n::tr("待处理会话"), "pending")
     }
 
     fn select_scoped_target(&mut self, cwd: &str, path: &str, id: &str, label: &str, prefix: &str) -> Result<(), &'static str> {
@@ -479,18 +475,18 @@ impl BackendChat {
     }
     /// Read the explicit public summary for a published assistant row. Use its
     /// existing HistoryLive render key to retain disclosure state across joins.
-    pub fn thinking_summary(&self, id: &pion_native_dev::chat_state::EntryId) -> Option<&pion_native_dev::chat_state::ThinkingSummary> {
+    pub fn thinking_summary(&self, id: &oneiron_native_dev::chat_state::EntryId) -> Option<&oneiron_native_dev::chat_state::ThinkingSummary> {
         self.history()?.thinking_summary(id)
     }
     /// Read current persisted user thumbnails only. An activation should look
     /// these up again and compare the captured page ticket and part index.
-    pub fn history_user_images(&self, id: &pion_native_dev::chat_state::EntryId) -> Option<&HistoryUserImages> {
+    pub fn history_user_images(&self, id: &oneiron_native_dev::chat_state::EntryId) -> Option<&HistoryUserImages> {
         if !self.available() { return None; }
         self.history()?.history_user_images(id)
     }
     /// Ordinary inline previews come exclusively from the accepted history page.
-    pub(crate) fn history_tool_images(&self, group: &pion_native_dev::tool_activity::ToolActivityGroup,
-        call: &pion_native_dev::tool_activity::ToolActivityCall) -> Option<&HistoryUserImages> {
+    pub(crate) fn history_tool_images(&self, group: &oneiron_native_dev::tool_activity::ToolActivityGroup,
+        call: &oneiron_native_dev::tool_activity::ToolActivityCall) -> Option<&HistoryUserImages> {
         if !self.panel_active() { return None; }
         let initial = self.history()?.history_tool_images(group, call)?;
         Some(self.disclosed_images(group, call).unwrap_or(initial))
@@ -502,7 +498,7 @@ impl BackendChat {
     }
     /// Current transcript groups, placed after the actual assistant render key.
     /// Reading this projection has no side effects or execution authority.
-    pub fn tool_activity_groups(&self) -> &[pion_native_dev::tool_activity::ToolActivityGroup] {
+    pub fn tool_activity_groups(&self) -> &[oneiron_native_dev::tool_activity::ToolActivityGroup] {
         self.history().map_or(&[], HistoryLive::tool_activity_groups)
     }
     pub(crate) fn turn_file_changes_settled(&self) -> bool {
@@ -624,7 +620,7 @@ impl BackendChat {
         method: Method, params: Value, ticket: u64) -> Result<(), &'static str> {
         #[cfg(test)]
         if let Some(wire) = wire {
-            pion_native_dev::agent_wire::validate_request(owner.borrow().mode(), method, &params)
+            oneiron_native_dev::agent_wire::validate_request(owner.borrow().mode(), method, &params)
                 .map_err(|_| "invalid fixture request")?;
             wire.borrow_mut().push_back((method, params, ticket));
             return Ok(());
@@ -857,8 +853,8 @@ impl BackendChat {
                 };
             }
             let text = if !draft.text.trim().is_empty() { draft.text.clone() }
-                else if !draft.attachment_ids.is_empty() { format!("图片 × {}", draft.attachment_ids.len()) }
-                else { format!("文件引用 × {}", draft.reference_ids.len()) };
+                else if !draft.attachment_ids.is_empty() { crate::tr_format!("图片 × {}", "Images × {}", draft.attachment_ids.len()) }
+                else { crate::tr_format!("文件引用 × {}", "File references × {}", draft.reference_ids.len()) };
             self.send_previews.rows.push((ticket, text));
         }
         let admitted = self.admission.begin(SendReceipt { ticket, epoch: self.epoch,
@@ -898,10 +894,10 @@ fn positive_idle(value: &Value) -> bool {
         && value["queuedMessages"]["followUp"].as_array().is_some_and(Vec::is_empty)
         && value["queuedMessages"]["nativeFollowUpCount"].as_u64() == Some(0)
 }
-fn mode_receipt(value: &Value, scope: &Selection, ticket: u64, backend: &str) -> Option<pion_native_dev::p4_capabilities::ModeSnapshot> {
+fn mode_receipt(value: &Value, scope: &Selection, ticket: u64, backend: &str) -> Option<oneiron_native_dev::p4_capabilities::ModeSnapshot> {
     if value["domain"] != "capabilities" || value["operation"] != "mode.get"
         || value["target"] != scope.target.wire(scope.revision) || value["intentRevision"].as_u64() != Some(ticket) { return None; }
-    let snapshot = pion_native_dev::p4_capabilities::ModeSnapshot::parse(&value["payload"])?;
+    let snapshot = oneiron_native_dev::p4_capabilities::ModeSnapshot::parse(&value["payload"])?;
     (snapshot.backend_id == backend).then_some(snapshot)
 }
 fn live_source(metadata: &Value) -> Option<LiveSource> {

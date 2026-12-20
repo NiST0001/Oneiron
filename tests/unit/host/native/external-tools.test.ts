@@ -23,7 +23,7 @@ it('reads and saves without execution, checks a draft only on demand and preserv
     expect((await store.check('python', process.execPath, guard)).result).toContain(process.version)
     expect(run).toHaveBeenCalledOnce()
     expect(run.mock.calls[0][1].args).toEqual(['--version'])
-    const file = join(profile, 'pion-external-tools.json')
+    const file = join(profile, 'oneiron-external-tools.json')
     await writeFile(file, '{')
     await expect(store.save({}, guard)).rejects.toThrow()
     expect(await readFile(file, 'utf8')).toBe('{')

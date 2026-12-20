@@ -159,7 +159,7 @@ export class ProviderConfigStore {
       // Stored OAuth requires the provider's native OAuth handler; Pi does not
       // silently fall back when that handler is absent or token refresh fails.
       // An empty key must never replace an existing credential (including OAuth).
-      ...(!input.apiKey ? { apiKey: 'pion-local' } : {}),
+      ...(!input.apiKey ? { apiKey: 'oneiron-local' } : {}),
       ...(input.authHeader ? { authHeader: true } : {}),
       models
     }
@@ -177,7 +177,7 @@ export class ProviderConfigStore {
         // even offline that can execute unrelated stored !command credentials.
         // Load only this target's static config instead, then await login's scoped
         // synchronization. Neither user config nor unrelated credentials resolve.
-        runtimeConfigDir = await mkdtemp(join(tmpdir(), 'pion-provider-login-'))
+        runtimeConfigDir = await mkdtemp(join(tmpdir(), 'oneiron-provider-login-'))
         const runtimeModelsPath = join(runtimeConfigDir, 'models.json')
         await writeFile(runtimeModelsPath, JSON.stringify({
           providers: { [input.providerId]: provider }

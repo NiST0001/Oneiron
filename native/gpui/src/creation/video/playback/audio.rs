@@ -47,7 +47,7 @@ impl Reports {
             consumed += line.len();
             let Ok(text) = std::str::from_utf8(line) else { continue };
             // ffplay can exit successfully after exhausting SDL output formats.
-            if text.trim_end().ends_with("audio open failed") { return Err("ffplay 无法打开音频设备".into()); }
+            if text.trim_end().ends_with("audio open failed") { return Err(crate::i18n::tr("ffplay 无法打开音频设备").into()); }
             if let Some((time, _)) = text.split_once("M-A:")
                 && let Some(pts) = time.split_ascii_whitespace().next_back().and_then(|n| n.parse::<f64>().ok())
                 && pts.is_finite() {
@@ -84,13 +84,13 @@ impl Audio {
         let mut audio = Self::new(retained);
         // WAV starts at zero on each seek or unmute. Restore the timeline PTS once.
         audio.reports.origin = pts;
-        let mut mixer = mix.spawn().map_err(|e| format!("无法启动 ffmpeg 混音：{e}"))?;
+        let mut mixer = mix.spawn().map_err(|e| crate::tr_format!("无法启动 ffmpeg 混音：{e}", "Could not start ffmpeg mix: {e}"))?;
         play.args(["-f", "wav", "pipe:0"]).stdin(mixer.stdout.take().unwrap());
         audio.mixer = Some(mixer);
         audio.launch(&mut play)
     }
     fn launch(mut self, command: &mut Command) -> Result<Self, String> {
-        self.child = Some(command.spawn().map_err(|e| format!("无法启动 ffplay：{e}"))?);
+        self.child = Some(command.spawn().map_err(|e| crate::tr_format!("无法启动 ffplay：{e}", "Could not start ffplay: {e}"))?);
         #[cfg(unix)]
         nonblocking(self.child.as_ref().unwrap().stderr.as_ref().unwrap().as_raw_fd())?;
         Ok(self)
@@ -105,7 +105,7 @@ impl Audio {
         for (name, slot) in [("ffmpeg", &mut self.mixer), ("ffplay", &mut self.child)] {
             if let Some(process) = slot && let Some(status) = process.try_wait().map_err(|e| e.to_string())? {
                 *slot = None;
-                if !status.success() { return Err(format!("{name} 音频播放失败：{status}")); }
+                if !status.success() { return Err(crate::tr_format!("{name} 音频播放失败：{status}", "{name} audio playback failed: {status}")); }
             }
         }
         Ok(self.child.is_some())
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     #[ignore = "requires a two-minute 30000/1001 H.264/AAC fixture; SDL dummy drivers only"]
     fn creation_monitor_drift_with_virtual_output() {
-        let path = PathBuf::from(std::env::var_os("PION_CREATION_CLOCK_FIXTURE").unwrap());
+        let path = PathBuf::from(std::env::var_os("ONEIRON_CREATION_CLOCK_FIXTURE").unwrap());
         let mut video = VideoSource::start_monitor(VideoConfig { path: path.clone(),
             ffmpeg_path: helper("ffmpeg").unwrap(), ffprobe_path: helper("ffprobe").unwrap() }, 0.).unwrap();
         let began = Instant::now();
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     #[ignore = "requires temporary H.264/AAC clip and ffplay with SDL dummy drivers"]
     fn creation_monitor_local_audio_starts_inside_the_gop_without_opening_a_device() {
-        let file = std::env::var("PION_CREATION_SEEK_FIXTURE").unwrap();
+        let file = std::env::var("ONEIRON_CREATION_SEEK_FIXTURE").unwrap();
         let start = 54. * 1001. / 30_000.;
         let mut cmd = audio_command(helper("ffplay").unwrap(), &file, start, Some(start + 0.7));
         cmd.env_clear().env("SDL_AUDIODRIVER", "dummy").env("SDL_VIDEODRIVER", "dummy").env("LC_ALL", "C");

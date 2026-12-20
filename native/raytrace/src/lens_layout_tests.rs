@@ -96,7 +96,7 @@ struct SoftwareGpu {
 fn isolated_software_gpu() -> SoftwareGpu {
     use std::{path::Path, sync::{Arc, Mutex}};
     // Fail before creating an instance outside the owned headless fixture.
-    assert_eq!(std::env::var("PION_TEST_SOFTWARE_VULKAN").as_deref(), Ok("1"));
+    assert_eq!(std::env::var("ONEIRON_TEST_SOFTWARE_VULKAN").as_deref(), Ok("1"));
     let manifest = std::env::var("VK_DRIVER_FILES").expect("explicit software ICD manifest");
     assert!(Path::new(&manifest).is_absolute() && Path::new(&manifest).is_file()
         && Path::new(&manifest).file_name().is_some_and(|n| n == "vk_swiftshader_icd.json")

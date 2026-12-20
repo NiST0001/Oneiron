@@ -81,7 +81,7 @@ fn session_slots_keep_measured_positions_across_values_and_pending() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let initial = SessionControls {
-            project: "/work/Pion".into(), can_project: true, mode: Some(ConversationMode::Build), yolo: Some(false),
+            project: "/work/Oneiron".into(), can_project: true, mode: Some(ConversationMode::Build), yolo: Some(false),
             model: "mini".into(), thinking: "medium".into(),
             can_mode: true, can_yolo: true, can_subagents: true, subagents: Some(true), can_model: true, can_think: true,
             ..SessionControls::default()

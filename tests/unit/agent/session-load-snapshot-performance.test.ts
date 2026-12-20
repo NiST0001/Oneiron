@@ -41,7 +41,7 @@ const metrics = <T>(sample: Awaited<ReturnType<typeof timed<T>>>) => ({ wallMs: 
 
 describe('real SDK synthetic session snapshot read stages', () => {
   it.each([12000, 36000])('records cold/warm Bridge membership and metadata scans (%i entries)', async count => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-bridge-load-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-bridge-load-'))
     const path = join(root, 'a.jsonl'), other = join(root, 'b.jsonl')
     await writeFile(path, fixture(root, count, '11111111-1111-4111-8111-111111111111'))
     await writeFile(other, fixture(root, 32, '22222222-2222-4222-8222-222222222222'))

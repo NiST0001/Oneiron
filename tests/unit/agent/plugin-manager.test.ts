@@ -7,7 +7,7 @@ import { PluginManager, normalizePackageSource, parsePackageCatalog } from '../.
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR
 const originalPath = process.env.PATH
-const originalLog = process.env.PION_FAKE_PM_LOG
+const originalLog = process.env.ONEIRON_FAKE_PM_LOG
 const roots: string[] = []
 
 afterEach(async () => {
@@ -15,8 +15,8 @@ afterEach(async () => {
   else process.env.PI_CODING_AGENT_DIR = originalAgentDir
   if (originalPath === undefined) delete process.env.PATH
   else process.env.PATH = originalPath
-  if (originalLog === undefined) delete process.env.PION_FAKE_PM_LOG
-  else process.env.PION_FAKE_PM_LOG = originalLog
+  if (originalLog === undefined) delete process.env.ONEIRON_FAKE_PM_LOG
+  else process.env.ONEIRON_FAKE_PM_LOG = originalLog
   await Promise.all(roots.splice(0).map((root) => rm(root, {
     recursive: true,
     force: true,
@@ -31,7 +31,7 @@ async function createPackageFixture(): Promise<{
   binDir: string
   logPath: string
 }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-plugin-manager-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-plugin-manager-'))
   roots.push(root)
   const agentDir = join(root, 'agent')
   const binDir = join(root, 'bin')
@@ -55,7 +55,7 @@ async function installFakeBun(fixture: Awaited<ReturnType<typeof createPackageFi
     const script = join(fixture.binDir, 'fake-bun.mjs')
     await writeFile(script, [
       "import { writeFileSync } from 'node:fs'",
-      "const file = process.env.PION_FAKE_PM_LOG",
+      "const file = process.env.ONEIRON_FAKE_PM_LOG",
       "if (file) writeFileSync(file, process.argv.slice(2).join('\\n') + '\\n')",
       ''
     ].join('\n'))
@@ -64,15 +64,15 @@ async function installFakeBun(fixture: Awaited<ReturnType<typeof createPackageFi
     const command = bunPath
     process.env.PI_CODING_AGENT_DIR = fixture.agentDir
     process.env.PATH = fixture.binDir
-    process.env.PION_FAKE_PM_LOG = fixture.logPath
+    process.env.ONEIRON_FAKE_PM_LOG = fixture.logPath
     return command
   }
   const bunPath = join(fixture.binDir, 'bun')
-  await writeFile(bunPath, '#!/bin/sh\nprintf "%s\\n" "$@" > "$PION_FAKE_PM_LOG"\n')
+  await writeFile(bunPath, '#!/bin/sh\nprintf "%s\\n" "$@" > "$ONEIRON_FAKE_PM_LOG"\n')
   await chmod(bunPath, 0o755)
   process.env.PI_CODING_AGENT_DIR = fixture.agentDir
   process.env.PATH = fixture.binDir
-  process.env.PION_FAKE_PM_LOG = fixture.logPath
+  process.env.ONEIRON_FAKE_PM_LOG = fixture.logPath
   return bunPath
 }
 

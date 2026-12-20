@@ -1,5 +1,5 @@
 //! Shared searchable destinations for project transfers and links within the library.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use gpui::Focusable;
 
@@ -29,8 +29,8 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
         let (originals, linked) = counts.entries.get(id).copied().unwrap_or_default();
         let missing = counts.total - originals - linked;
         let mut add = |field, detail| targets.push(Target { id: id.to_owned(), name: name.clone(), detail, field });
-        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) { add("link", format!("链接到这里 · {missing} 项")); }
-        if linked > 0 { add("unlink", format!("移除链接 · {linked} 项")); }
+        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) { add("link", crate::tr_format!("链接到这里 · {missing} 项", "Link here · {missing} items")); }
+        if linked > 0 { add("unlink", crate::tr_format!("移除链接 · {linked} 项", "Remove links · {linked} items")); }
     }
     targets
 }
@@ -82,7 +82,7 @@ impl CreationPanel {
 
     pub(super) fn open_destination(&mut self, args: Value, links: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.close_transfer();
-        let hint = if links { "搜索或输入工程相对路径，如 assets/图像/素材" } else { "搜索工程名或路径" };
+        let hint = if links { crate::i18n::tr("搜索或输入工程相对路径，如 assets/图像/素材") } else { crate::i18n::tr("搜索工程名或路径") };
         let search = self.search_input(TRANSFER, hint, window, cx);
         let anchor = window.mouse_position();
         self.form[TRANSFER] = json!({"args":args, "links":links, "x":anchor.x.as_f32(), "y":anchor.y.as_f32()});
@@ -97,7 +97,7 @@ impl CreationPanel {
         let links = self.form[TRANSFER]["links"] == true;
         let mut row = style::actions();
         if self.page == CreationPage::Assets {
-            row = row.child(style::action("asset-links", LINKS, self.ready(), self.wire.scope().epoch, self.palette, window, cx)
+            row = row.child(style::action("asset-links", crate::i18n::tr(LINKS), self.ready(), self.wire.scope().epoch, self.palette, window, cx)
                 .selected(open && links).on_click(cx.listener(|this, event, window, cx| {
                     if this.ready() && primary_activation(event) {
                         this.open_links(window, cx);
@@ -105,7 +105,7 @@ impl CreationPanel {
                     }
                 })));
         }
-        let button = style::action(format!("transfer-{source}"), TITLE, self.ready(), self.wire.scope().epoch,
+        let button = style::action(format!("transfer-{source}"), crate::i18n::tr(TITLE), self.ready(), self.wire.scope().epoch,
             self.palette, window, cx).selected(open && !links).on_click(cx.listener(move |this, event, window, cx| {
                 if this.ready() && primary_activation(event) {
                     this.open_transfer(args.clone(), window, cx);
@@ -135,14 +135,14 @@ impl CreationPanel {
                 && name.to_lowercase().contains(&query) && (moving || !rows(&self.data["project"]["folderLinks"]).iter()
                     .any(|l| l["id"] == id && l["parent"] == *key)))
                 .map(|(key, name)| Target { id: key.to_owned(), name,
-                    detail: if moving { "移到这里" } else { "在这里创建文件夹链接" }.into(), field: "parent" }).collect()
+                    detail: if moving { crate::i18n::tr("移到这里") } else { crate::i18n::tr("在这里创建文件夹链接") }.into(), field: "parent" }).collect()
         } else if moving {
             let current = menu["args"]["from"].as_str();
             let assets = rows(&self.data["project"]["assets"]);
             let images = assets.iter().filter(|a| self.form["assetIds"][studio::id(a)] == true).all(|a| a["kind"] == "image");
             paths(&self.data).filter(|(id, name)| Some(*id) != current && name.to_lowercase().contains(&query)
                 && (images || !matches!(*id, "image" | "output:image")))
-                .map(|(id, name)| Target { id: id.to_owned(), name, detail: "移到这里".into(), field: "move" }).collect()
+                .map(|(id, name)| Target { id: id.to_owned(), name, detail: crate::i18n::tr("移到这里").into(), field: "move" }).collect()
         } else if links {
             link_targets(&self.data, &self.form["assetIds"], &query)
         } else {
@@ -156,9 +156,9 @@ impl CreationPanel {
         let option = glass.as_ref().map(|g| g.option.clone());
         let viewport = window.viewport_size();
         let count = rows(&menu["args"]["assetIds"]).len();
-        let title = if folder.is_some() { if moving { "移动文件夹" } else { "链接文件夹" } }
-            else if moving { "移动到目录" } else if links { "管理素材链接" } else { TITLE };
-        let title = if count > 1 { format!("{title} · {count} 项") } else { title.to_owned() };
+        let title = if folder.is_some() { if moving { crate::i18n::tr("移动文件夹") } else { crate::i18n::tr("链接文件夹") } }
+            else if moving { crate::i18n::tr("移动到目录") } else if links { crate::i18n::tr("管理素材链接") } else { crate::i18n::tr(TITLE) };
+        let title = if count > 1 { crate::tr_format!("{title} · {count} 项", "{title} · {count} items") } else { title.to_owned() };
         let exact = targets.iter().find(|t| moving && t.name == path).map(|t| (t.field, t.id.clone()));
         let mut body = div().id(TRANSFER).relative().occlude().flex().flex_col().gap_2().p_3().rounded(px(16.))
             .w((viewport.width - px(24.)).clamp(px(1.), px(440.))).text_color(rgb(p.colors().text))
@@ -187,8 +187,8 @@ impl CreationPanel {
                 }
             }));
         if targets.is_empty() {
-            let hint = if links { "没有可用的目标目录。" }
-                else if query.is_empty() { "请先在创作首页添加其他工程。" } else { "没有匹配的工程。" };
+            let hint = if links { crate::i18n::tr("没有可用的目标目录。") }
+                else if query.is_empty() { crate::i18n::tr("请先在创作首页添加其他工程。") } else { crate::i18n::tr("没有匹配的工程。") };
             body = body.child(creation_hint(hint, p));
         } else {
             let height = px(66. * targets.len() as f32 - 4.).min((viewport.height - px(140.)).clamp(px(1.), px(326.)));

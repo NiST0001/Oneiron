@@ -1,6 +1,6 @@
 //! Owned display projection of native draft media receipts, in receipt order.
 
-use pion_native_dev::draft_persistence::uuid_v4;
+use oneiron_native_dev::draft_persistence::uuid_v4;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -26,7 +26,7 @@ impl DraftMedia {
     /// Reject a malformed receipt as a whole. Keep only opaque IDs and display names.
     pub fn parse(attachments: &Value, references: &Value) -> Option<Self> {
         let attachments = parse_items(attachments, "attachment-", ATTACHMENT_FIELDS, |item| {
-            if !pion_native_dev::image_attachment::is_image_attachment_mime(item["mimeType"].as_str()?) {
+            if !oneiron_native_dev::image_attachment::is_image_attachment_mime(item["mimeType"].as_str()?) {
                 return None;
             }
             let width = bounded_int(&item["width"], 0, MAX_SAFE_INTEGER)?;
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn projects_all_original_formats_with_undecoded_dimensions() {
-        for (_, mime) in pion_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES {
+        for (_, mime) in oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES {
             let mut item = image(1, 100);
             item["mimeType"] = json!(mime);
             item["width"] = json!(0);

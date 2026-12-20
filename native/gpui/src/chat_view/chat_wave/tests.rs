@@ -1,5 +1,5 @@
 use super::*;
-use pion_raytrace_lab::ui_material::UiLightShape;
+use oneiron_raytrace_lab::ui_material::UiLightShape;
 
 const BOUNDS: [f32; 4] = [12., 7., 1452., 49.];
 const MARKERS: [Option<f32>; 4] = [Some(180.), Some(405.), Some(900.), Some(1270.)];

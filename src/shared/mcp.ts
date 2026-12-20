@@ -1,5 +1,5 @@
 /** Read-only MCP observations, separate from tool registration and chat history. */
-export const MCP_STATUS_WIDGET_KEY = '__pion_mcp_status_v1'
+export const MCP_STATUS_WIDGET_KEY = '__oneiron_mcp_status_v1'
 export const MCP_STATUS_PROTOCOL_VERSION = 1
 export const MCP_STATUS_SDK_VERSION = '1.10.0'
 export const MCP_STATUS_INTERVAL_MS = 3_000

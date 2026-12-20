@@ -244,7 +244,7 @@ export type WireEvent =
 /** pi emits more event types than modelled here; unmodelled ones flow through
  *  this widened type and are ignored by the reducer's default branch. */
 export type WireEventInput = (WireEvent | ({ type: string } & Record<string, unknown>)) & {
-  _pionLive?: Omit<LiveSessionState, 'events' | 'truncated'>
+  _oneironLive?: Omit<LiveSessionState, 'events' | 'truncated'>
 }
 
 // ---------------------------------------------------------------------------
@@ -643,7 +643,7 @@ export interface PluginUninstallResult {
   output: string
 }
 
-export type SlashCommandSource = 'builtin' | 'pion' | 'extension' | 'prompt' | 'skill'
+export type SlashCommandSource = 'builtin' | 'oneiron' | 'extension' | 'prompt' | 'skill'
 
 export interface SlashCommandInfo {
   /** Command name without the leading slash. */

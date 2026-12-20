@@ -5,7 +5,7 @@ use crate::{backend_chat::RunPhase, backend_interactions::InteractionKind, chat_
 use crate::controls::ember::Pixel;
 #[cfg(test)]
 use crate::controls::content_glass;
-use pion_ui::effects::motion::{Cycle, bump};
+use oneiron_ui::effects::motion::{Cycle, bump};
 
 pub(super) const FULL_HEADER: f32 = 68.;
 
@@ -72,7 +72,7 @@ impl Frame {
     pub(super) fn height(&self) -> f32 { self.pixels.height }
 
     pub(super) fn label(&self) -> &str {
-        self.text.as_deref().unwrap_or(if self.pixels.busy { "会话运行中" } else { "会话空闲" })
+        self.text.as_deref().unwrap_or(if self.pixels.busy { crate::i18n::tr("会话运行中") } else { crate::i18n::tr("会话空闲") })
     }
 
     pub(super) fn paint(self, gain: f32, forced: bool) -> AnyElement {

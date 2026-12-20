@@ -1,6 +1,6 @@
 # Rust · GPUI all-target lock inputs
 
-Input: `Cargo.lock` · SHA-256 `c084a43f395e6ef67cc762ba86ac8119201790747d03e38a9c56836d89cb0a1e`. Source inventory, not a linked binary SBOM or a grant of rights.
+Input: `Cargo.lock` · SHA-256 `79d541d5da2afedef547e1c26d2b029a6e87516843665f5b4c6a0e248cc81d58`. Source inventory, not a linked binary SBOM or a grant of rights.
 
 | Package | Version | Declared | Source |
 |---|---|---|---|
@@ -366,8 +366,8 @@ Input: `Cargo.lock` · SHA-256 `c084a43f395e6ef67cc762ba86ac8119201790747d03e38a
 | pin-project | 1.1.13 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
 | pin-project-internal | 1.1.13 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
 | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
-| pion-raytrace-lab | 0.1.0 | MIT | local: raytrace |
-| pion-ui | 0.1.0 | MIT | local: ui |
+| oneiron-raytrace-lab | 0.1.0 | MIT | local: raytrace |
+| oneiron-ui | 0.1.0 | MIT | local: ui |
 | piper | 0.2.5 | MIT OR Apache-2.0 | [registry](rust-selection.json) |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 | [registry](rust-selection.json) |
 | png | 0.17.16 | MIT OR Apache-2.0 | [registry](rust-selection.json) |

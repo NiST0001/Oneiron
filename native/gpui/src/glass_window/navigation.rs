@@ -263,7 +263,7 @@ impl RootView {
             && !self.workbench_child_open(cx)
     }
 
-    pub(super) fn adopt_settings_metadata(&mut self, metadata: pion_native_dev::p7_display::Metadata, cx: &mut App) {
+    pub(super) fn adopt_settings_metadata(&mut self, metadata: oneiron_native_dev::p7_display::Metadata, cx: &mut App) {
         if self.graphics.borrow().closing || !metadata.ready || self.settings_metadata.as_ref().is_some_and(|old|
             old.theme_id == metadata.theme_id && old.preferences == metadata.preferences) { return; }
         let forced = self.graphics.borrow().preferences.forced_colors;

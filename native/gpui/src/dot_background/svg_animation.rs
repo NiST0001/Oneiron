@@ -57,10 +57,10 @@ impl SvgAnimation {
     pub(super) fn parse(source: &str) -> Result<Option<Self>, String> {
         let doc = Document::parse_with_options(source,
             roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })
-            .map_err(|err| format!("解析 SVG XML：{err}"))?;
+            .map_err(|err| crate::tr_format!("解析 SVG XML：{err}", "Parse SVG XML: {err}"))?;
         let root = doc.root_element();
         if root.tag_name().name() != "svg" || !is_svg(root) {
-            return Err("SVG 须以 <svg> 为根元素".into());
+            return Err(crate::i18n::tr("SVG 须以 <svg> 为根元素").into());
         }
 
         // Unsupported timing/CSS semantics use the renderer's static document.
@@ -75,7 +75,7 @@ impl SvgAnimation {
         let mut static_css = false;
         for node in doc.descendants() {
             if node.is_pi() {
-                return Err("SVG XML 处理指令不受支持".into());
+                return Err(crate::i18n::tr("SVG XML 处理指令不受支持").into());
             }
             if !node.is_element() {
                 continue;
@@ -85,17 +85,17 @@ impl SvgAnimation {
             match name {
                 "animate" | "animateTransform" => {}
                 "animateMotion" | "animateColor" | "set" | "discard" | "mpath" | "animation" | "audio" | "video" => {
-                    return Err(format!("不支持 SVG 动画元素 <{name}>"));
+                    return Err(crate::tr_format!("不支持 SVG 动画元素 <{name}>", "Unsupported SVG animation element <{name}>"));
                 }
                 _ => continue,
             }
             let (target, track) = Track::parse(node).map_err(|err| format!("SVG <{name}>：{err}"))?;
             if !targets.insert((target.id(), track.attribute)) {
-                return Err(format!("同一 SVG 元素重复动画属性 {}", track.attribute));
+                return Err(crate::tr_format!("同一 SVG 元素重复动画属性 {}", "Duplicate SVG animation attribute {}", track.attribute));
             }
             let index = tracks.len();
             if target.attributes().any(|attr| attr.name() == track.attribute && attr.namespace().is_some()) {
-                return Err("SVG 动画目标属性须使用无前缀名称".into());
+                return Err(crate::i18n::tr("SVG 动画目标属性须使用无前缀名称").into());
             }
             let edit = if let Some(attr) = target.attribute_node(track.attribute) {
                 let range = attr.range_value();
@@ -106,7 +106,7 @@ impl SvgAnimation {
                     .and_then(|prefix| prefix.strip_prefix(track.attribute))
                     .is_some_and(|prefix| prefix.ends_with(['\'', '"']));
                 if !valid || source.get(range.clone()).is_none() {
-                    return Err("SVG 动画目标属性的 XML 范围无效".into());
+                    return Err(crate::i18n::tr("SVG 动画目标属性的 XML 范围无效").into());
                 }
                 Edit { range, kind: EditKind::ReplaceValue(index) }
             } else {
@@ -123,12 +123,12 @@ impl SvgAnimation {
         }
         // Presentation attributes are the animation targets in this first
         // subset; CSS cascade can override those attributes on a static frame.
-        if static_css { return Err("动画 SVG 请使用 SVG 呈现属性；CSS 样式仅用于静态 SVG".into()); }
+        if static_css { return Err(crate::i18n::tr("动画 SVG 请使用 SVG 呈现属性；CSS 样式仅用于静态 SVG").into()); }
 
         // Stable sort preserves document order for multiple insertions at one byte.
         edits.sort_by_key(|edit| (edit.range.start, edit.range.end));
         if edits.windows(2).any(|pair| pair[0].range.end > pair[1].range.start) {
-            return Err("SVG 动画的 XML 编辑范围重叠".into());
+            return Err(crate::i18n::tr("SVG 动画的 XML 编辑范围重叠").into());
         }
         Ok(Some(Self { source: source.to_owned(), edits, tracks, end }))
     }
@@ -172,12 +172,12 @@ impl SvgAnimation {
 impl Track {
     fn parse<'a, 'input>(node: Node<'a, 'input>) -> Result<(Node<'a, 'input>, Self), String> {
         let transform = node.has_tag_name("animateTransform");
-        let target = node.parent_element().ok_or("需要内联父元素目标")?;
+        let target = node.parent_element().ok_or(crate::i18n::tr("需要内联父元素目标"))?;
         if !is_svg(node) || !is_svg(target) || matches!(target.tag_name().name(), "title" | "desc" | "metadata") {
-            return Err("需要内联 SVG 父元素目标".into());
+            return Err(crate::i18n::tr("需要内联 SVG 父元素目标").into());
         }
         if node.children().any(|child| child.is_element() || (child.is_text() && child.text().is_some_and(|s| !s.trim().is_empty()))) {
-            return Err("动画元素只支持空内容".into());
+            return Err(crate::i18n::tr("动画元素只支持空内容").into());
         }
         for attr in node.attributes() {
             if attr.namespace().is_some()
@@ -185,7 +185,7 @@ impl Track {
                     | "values" | "keyTimes" | "calcMode" | "begin" | "dur" | "repeatCount" | "fill"
                     | "additive" | "accumulate") || transform && attr.name() == "type")
             {
-                return Err(format!("不支持动画属性 {}", attr.name()));
+                return Err(crate::tr_format!("不支持动画属性 {}", "Unsupported animation attribute {}", attr.name()));
             }
         }
         let attr = |name: &str| node.attribute(name).map(str::trim);
@@ -193,17 +193,17 @@ impl Track {
             || !matches!(attr("additive"), None | Some("replace"))
             || !matches!(attr("accumulate"), None | Some("none"))
         {
-            return Err("仅支持 XML 属性动画、替换模式及无累积重复".into());
+            return Err(crate::i18n::tr("仅支持 XML 属性动画、替换模式及无累积重复").into());
         }
         let (attribute, kind) = if transform {
             if attr("attributeName") != Some("transform") {
-                return Err("animateTransform 的 attributeName 须为 transform".into());
+                return Err(crate::i18n::tr("animateTransform 的 attributeName 须为 transform").into());
             }
             let kind = match attr("type") {
                 Some("translate") => ValueKind::Translate,
                 Some("scale") => ValueKind::Scale,
                 Some("rotate") => ValueKind::Rotate,
-                _ => return Err("仅支持 translate、scale、rotate 变换".into()),
+                _ => return Err(crate::i18n::tr("仅支持 translate、scale、rotate 变换").into()),
             };
             ("transform", kind)
         } else {
@@ -218,22 +218,22 @@ impl Track {
                 Some("width") => "width",
                 Some("height") => "height",
                 Some("r") => "r",
-                _ => return Err("不支持的数值 attributeName".into()),
+                _ => return Err(crate::i18n::tr("不支持的数值 attributeName").into()),
             };
             (attribute, ValueKind::Number)
         };
         let discrete = match attr("calcMode") {
             None | Some("linear") => false,
             Some("discrete") => true,
-            _ => return Err("calcMode 仅支持 linear 或 discrete".into()),
+            _ => return Err(crate::i18n::tr("calcMode 仅支持 linear 或 discrete").into()),
         };
         let values = match (attr("values"), attr("from"), attr("to")) {
             (Some(list), None, None) => parse_list(list, |value| kind.parse(value), "values")?,
             (None, Some(from), Some(to)) => vec![kind.parse(from)?, kind.parse(to)?],
-            _ => return Err("需要 values 或完整的 from/to".into()),
+            _ => return Err(crate::i18n::tr("需要 values 或完整的 from/to").into()),
         };
         if matches!(attribute, "width" | "height" | "r") && values.iter().any(|v| v[0] < 0.0) {
-            return Err("width、height 和 r 的动画值须为非负数".into());
+            return Err(crate::i18n::tr("width、height 和 r 的动画值须为非负数").into());
         }
         let times = if let Some(list) = attr("keyTimes") {
             let times = parse_list(list, number, "keyTimes")?;
@@ -243,7 +243,7 @@ impl Track {
                 || !discrete && times.len() > 1 && times[times.len() - 1] != 1.0
                 || times.windows(2).any(|pair| pair[0] > pair[1])
             {
-                return Err("keyTimes 须与值逐一对应，从 0 非递减排列；线性多关键值须以 1 结束".into());
+                return Err(crate::i18n::tr("keyTimes 须与值逐一对应，从 0 非递减排列；线性多关键值须以 1 结束").into());
             }
             times
         } else {
@@ -253,28 +253,28 @@ impl Track {
         };
         let keys = times.into_iter().zip(values).map(|(time, value)| Key { time, value }).collect();
 
-        let begin = clock(attr("begin").unwrap_or("0")).ok_or("begin 须为数值时钟偏移")?;
+        let begin = clock(attr("begin").unwrap_or("0")).ok_or(crate::i18n::tr("begin 须为数值时钟偏移"))?;
         let duration = attr("dur").and_then(clock).filter(|&value| value > 0.0)
-            .ok_or("dur 须为正数时钟值")?;
+            .ok_or(crate::i18n::tr("dur 须为正数时钟值"))?;
         // The first repeat must be representable on the same clock as begin.
         if begin + duration == begin || duration < f64::MIN_POSITIVE {
-            return Err("dur 精度超出 SVG 动画时钟范围".into());
+            return Err(crate::i18n::tr("dur 精度超出 SVG 动画时钟范围").into());
         }
         let end = match attr("repeatCount") {
             Some("indefinite") => None,
             value => {
                 let repeat = value.unwrap_or("1").parse::<f64>().ok()
                     .filter(|count| count.is_finite() && *count > 0.0 && count.fract() == 0.0)
-                    .ok_or("repeatCount 须为正整数或 indefinite")?;
+                    .ok_or(crate::i18n::tr("repeatCount 须为正整数或 indefinite"))?;
                 let end = begin + duration * repeat;
-                if !end.is_finite() { return Err("SVG 动画时钟超出数值范围".into()); }
+                if !end.is_finite() { return Err(crate::i18n::tr("SVG 动画时钟超出数值范围").into()); }
                 Some(end)
             }
         };
         let freeze = match attr("fill") {
             None | Some("remove") => false,
             Some("freeze") => true,
-            _ => return Err("动画 fill 仅支持 freeze 或 remove".into()),
+            _ => return Err(crate::i18n::tr("动画 fill 仅支持 freeze 或 remove").into()),
         };
         Ok((target, Self { attribute, kind, keys, discrete, begin, duration, end, freeze }))
     }
@@ -315,11 +315,11 @@ impl ValueKind {
         let mut len = 0;
         for group in text.split(',') {
             if group.trim().is_empty() {
-                return Err("SVG 变换参数缺失".into());
+                return Err(crate::i18n::tr("SVG 变换参数缺失").into());
             }
             for token in group.split_ascii_whitespace() {
                 if len == parts.len() {
-                    return Err("SVG 变换参数过多".into());
+                    return Err(crate::i18n::tr("SVG 变换参数过多").into());
                 }
                 parts[len] = number(token)?;
                 len += 1;
@@ -328,7 +328,7 @@ impl ValueKind {
         match (self, len) {
             (Self::Translate, 1 | 2) | (Self::Scale, 2) | (Self::Rotate, 1 | 3) => Ok(parts),
             (Self::Scale, 1) => Ok([parts[0], parts[0], 0.0]),
-            _ => Err("SVG 变换参数数量无效".into()),
+            _ => Err(crate::i18n::tr("SVG 变换参数数量无效").into()),
         }
     }
 
@@ -366,7 +366,7 @@ fn parse_list<T>(text: &str, parse: impl Fn(&str) -> Result<T, String>, _field: 
 
 fn number(text: &str) -> Result<f64, String> {
     text.parse::<f64>().ok().filter(|v| v.is_finite())
-        .ok_or_else(|| "SVG 动画值须为有限的无单位数值".into())
+        .ok_or_else(|| crate::i18n::tr("SVG 动画值须为有限的无单位数值").into())
 }
 
 fn clock(text: &str) -> Option<f64> {
@@ -419,7 +419,7 @@ fn tag_end(tag: &str) -> Result<usize, String> {
             _ => {}
         }
     }
-    Err("SVG XML 标签未闭合".into())
+    Err(crate::i18n::tr("SVG XML 标签未闭合").into())
 }
 
 #[cfg(test)]

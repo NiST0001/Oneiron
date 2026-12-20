@@ -4,7 +4,7 @@ use gpui::{Context, SharedString};
 use serde_json::Value;
 
 use super::{SidebarView, tree::SessionKey};
-use pion_native_dev::conversation_state::ConversationTarget;
+use oneiron_native_dev::conversation_state::ConversationTarget;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Arrival {

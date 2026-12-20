@@ -29,7 +29,7 @@ describe('private explicit native clipboard broker (no system clipboard access)'
     expect(h.broker.pendingCount).toBe(1); expect(h.owner.pendingCount).toBe(1)
     const event = parseNativeClipboardApply(JSON.stringify(h.events[0]))
     expect(event.textSha256).toBe(createHash('sha256').update(event.text).digest('hex'))
-    expect(h.producer).toHaveBeenCalledWith('pion:native-clipboard', event)
+    expect(h.producer).toHaveBeenCalledWith('oneiron:native-clipboard', event)
     h.broker.acknowledge(h.owner, h.document, h.ack()); await work
     expect(h.broker.outcome).toBe('interface-submitted'); expect(h.broker.pendingCount).toBe(0)
     expect(() => h.broker.acknowledge(h.owner, h.document, h.ack())).toThrow()
@@ -49,7 +49,7 @@ describe('private explicit native clipboard broker (no system clipboard access)'
   it('preserves complete large NUL and Unicode text through local display projection', async () => {
     const h = harness(), text = '\u0000界😀'.repeat(262_145)
     const work = h.broker.requestCopy(h.source(), text)
-    const envelope = { kind: 'event', channel: 'pion:native-clipboard', args: [h.events[0]] }
+    const envelope = { kind: 'event', channel: 'oneiron:native-clipboard', args: [h.events[0]] }
     const projected = nativeDisplayPayload(envelope)
     expect(projected).toEqual(envelope)
     expect(parseNativeClipboardApply(JSON.stringify(h.events[0])).text).toBe(text)

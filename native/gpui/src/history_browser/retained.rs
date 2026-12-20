@@ -126,7 +126,7 @@ impl Retained {
                     let (calls, ambiguous) = collect_complete_tool_receipts(raw.clone())
                         .map_err(|_| "invalid history tool receipts")?;
                     let closed = self.slots[&start].user && (end < cursor.end || !has_newer);
-                    let changes = if closed && raw.clone().any(|v| v["message"]["_pionFileChange"].is_object()) {
+                    let changes = if closed && raw.clone().any(|v| v["message"]["_oneironFileChange"].is_object()) {
                         let rows = slots.filter_map(|s| s.row.as_ref());
                         let mut changes = crate::turn_file_changes::project_history_turn_refs(raw, rows, true);
                         for change in &mut changes { change.closed_by_user = end < cursor.end; }
@@ -166,13 +166,13 @@ fn closed_tool_turn_is_shared_across_seams_and_duplicate_ids_stay_ambiguous() {
     };
     let call = |id| json!({"type":"message","id":id,"message":{"role":"assistant",
         "content":[{"type":"toolCall","name":"edit","id":"c",
-            "_pionToolInput":{"version":1,"path":"foo","parameters":"替换项 2"}}]}});
+            "_oneironToolInput":{"version":1,"path":"foo","parameters":"替换项 2"}}]}});
     let user = |id| json!({"type":"message","id":id,"message":{"role":"user"}});
     let left = supply(&mut cache, 1, &[user("u"), call("a")]);
     assert_eq!(left.tool_calls[0].result_entry_id, None);
     let joined = supply(&mut cache, 3, &[json!({"type":"message","id":"r","message":{
         "role":"toolResult","toolCallId":"c","isError":false,
-        "_pionFileChange":{"version":1,"userEntryId":"u","path":"foo","kind":"edit",
+        "_oneironFileChange":{"version":1,"userEntryId":"u","path":"foo","kind":"edit",
             "additions":1,"deletions":0,"diff":"+line","omittedLines":0}}}), user("next")]);
     assert_eq!(joined.tool_calls[0].result_entry_id.as_deref(), Some("r"));
     assert_eq!(joined.tool_calls[0].path.as_deref(), Some("foo"));

@@ -33,7 +33,7 @@
 - **链接实体**：在实体编辑页展开「链接到目录」，点选图像、具体视频或节点画布，可多选，再点一次取消。点「保存实体」后，在对应页面输入 `@`，默认只列当前目录的实体、变体和素材。链接只用于查找，生成时只展开实际引用的实体。提交提示词直接从实体类型和名称开始，每个实体独立成段，分行列出描述、属性和参考编号，普通图片、音频和视频分别标为外观参考、音色参考和动态参考，再接正文和分镜。例：选择「小满·雨衣」，再写「撑伞走过石桥」，即可沿用已保存的外貌、服装和参考图；生成视频还会带上声音样本和参考视频。选中的编号随实体改名保持有效。
 - **查看引用**：悬停带下划线的 `@` 引用看缩略图，单击打开原件，Esc 返回。实体和变体优先展示主参考图。图像页展开「参考图」后，点已引用的图片预览，点下方名称勾选或取消。收起时点整张卡片预览。
 - **@ 素材**：在图像描述、视频片段、镜头、关键帧、导演字段、台词或节点提示词输入 `@`，继续输入名称、目录或标签筛选。图像页、视频和节点画布从各自的专属目录开始，列出原件、链接素材和已链接实体。点击顶部「全局素材库」搜索整个工程，点击路径可切换到其他目录。切换时保留搜索词，重新输入 `@` 时回到当前模块的目录。图像生成的素材候选只列图片。用方向键移动，回车、Tab 或单击卡片插入，Esc 保留原文。实体描述与长文本字段也能引用素材。卡片显示缩略图或波形，短编号区分同名素材。删掉完整标记可移除该处引用。配音时省去标记；预演视频模式下，直接引用的素材请在「另附原件」中选中，实体所含的媒体会自动附上。
-- **生成**：在实体页创建类型、设定字段和变体。图像、分镜和配音可引用 `@小满·雨衣`。每个生成片段单独编排，一次生成对应一项任务。普通会话和智能体可建草案；图像可选 Codex、即梦或 EvoLink，视频可选即梦或 EvoLink。EvoLink 按[模型家族](creation-providers.md#模型家族与可选项)筛选版本和选项，切换型号清除原参数。请在窗口核对描述、原件、参数与费用提示。配音、配乐和音效在本机编排并关联文件。详见[按类型划分的支持范围](creation-providers.md#按生成类型看支持范围)。
+- **生成**：在实体页创建类型、设定字段和变体。图像、分镜和配音可引用 `@小满·雨衣`。每个生成片段单独编排，一次生成对应一项任务。普通会话和智能体可建草案；图像和视频按输出类型选择[生成服务](creation-providers.md)，包括[本机 ComfyUI](comfyui.md)。平台名带 CLI 时使用本机命令，见[配置与范围](creation-providers.md#选择-cli-或-api)。EvoLink 按[模型家族](creation-providers.md#模型家族与可选项)筛选版本和选项，切换型号清除原参数。请在窗口核对描述、原件、参数与费用提示。配音、配乐和音效在本机编排并关联文件。详见[按类型划分的支持范围](creation-providers.md#按生成类型看支持范围)。
 
 ### 移动、复制还是打包？
 
@@ -63,13 +63,14 @@
 - **片段预览**：AI 视频的关键帧直接显示在片段里。Ctrl＋滚轮调高轨道可放大预览。拖动画面移动片段，拖动底部菱形调整关键帧位置。
 - **导演模板**：在视频分镜、镜头或关键帧的属性中展开对应的「导演 · 模板与引用」，再点「导演模板」，点「基础镜头 · 内置」填入中景、平视、缓慢向前推进、柔和侧光和自然暖色。套用会替换当前层的自定义字段，保留描述、实体和参考素材。逐项调整后，可输入名称，点「保存模板」供同一视频的其他镜头复用。
 - **视频生成**：选中视频分镜，模型列表随服务自动读取。可按名称、ID、家族或规格搜索，点 ↻ 刷新，展开「参数」调整细项。点属性栏的「预览」，默认展开提交描述，点「生成参数」或「引用实体与原件」核对明细。上传数量、费用和确认操作固定在下方。宽窗可边改属性边看预览。Esc 或「返回编辑」关闭，预览期间没有生成草案。只有点「确认生成」才建任务并提交，可能立即扣费。提交后仍在剪辑台。
-- **任务进度**：生成时，图像页的画面预览、发起任务的节点和节目监视器显示悬在点阵海面上的金色光环。星芒沿光环移动，水面上的倒影随之摇曳。监视器仅在播放头进入生成中的 AI 片段时显示，播放和声音继续，离开片段立即恢复时间线画面。可照常播放、暂停或拖动节目播放头。服务返回百分比时在点阵下方显示真实读数。视频导出、预渲染和跟踪显示已处理帧数，批量导入、复制素材和打包等按项计数。任务结束后进度条自动收起。
-- **生成任务**：图像、视频页在工程栏打开，选中节点后点「本节点任务」。打开已结束的任务可点「删除记录…」，图像和视频保留输出文件，节点任务会一并删除该任务的全部输出。任务按阶段分组，组内最新在前。节点生成的图像、视频和音频归节点，剪辑音频归视频。展开「任务记录」可搜索片段名、提示词、模型、服务或任务编号，多个关键词用空格隔开。片段改名后可搜现名和任务创建时保存的名称。在搜索框旁点「卡片」或「列表」切换布局，保留搜索词。默认卡片按窗口宽度排布，点击卡片或列表的「详情」查看提示词、参考文件、生成参数和结果。即梦已受理任务按 CLI 参数展示多行提示词和原件顺序。创建声音本地编排后直接进入。视频和音频任务的「定位到片段」按原片段 ID 跳到当前所在轨和起始帧，保留已选版本。已有草案可在[原任务卡](creation-providers.md)确认，即梦和 EvoLink 受理后自动查询并取回，重新打开工程时接续。异常时可在这里手动核对或取回。
+- **任务进度**：生成时，图像页的画面预览、发起任务的节点和节目监视器显示透明背景的星芒动画，金色像素从两侧向中心汇聚。监视器仅在播放头进入生成中的 AI 片段时显示，播放和声音继续，离开片段立即恢复时间线画面。可照常播放、暂停或拖动节目播放头。服务返回百分比时在点阵下方显示真实读数。视频导出、预渲染和跟踪显示已处理帧数，批量导入、复制素材和打包等按项计数。任务结束后进度条自动收起。
+- **生成任务**：图像、视频页在工程栏打开，选中节点后点「本节点任务」。打开已结束的任务可点「删除记录…」，图像和视频保留输出文件，节点任务会一并删除该任务的全部输出。任务按阶段分组，组内最新在前。节点生成的图像、视频和音频归节点，剪辑音频归视频。展开「任务记录」可搜索片段名、提示词、模型、服务或任务编号，多个关键词用空格隔开。片段改名后可搜现名和任务创建时保存的名称。在搜索框旁点「卡片」或「列表」切换布局，保留搜索词。默认卡片按窗口宽度排布，点击卡片或列表的「详情」查看提示词、参考文件、生成参数和结果。即梦已受理任务按 CLI 参数展示多行提示词和原件顺序。创建声音本地编排后直接进入。视频和音频任务的「定位到片段」按原片段 ID 跳到当前所在轨和起始帧，保留已选版本。已有草案可在[原任务卡](creation-providers.md)确认，异步生成受理后自动查询并取回，重新打开工程时接续。异常时可在这里手动核对或取回。
 
 ## 节点画布
 
 打开工程，点顶栏 **创作 → 节点**。同一工程可以有多张画布，各自选材，按节点查看任务。复制画布会链接原画布的素材。删除画布后，原来存放在该画布目录的素材回到素材库根目录。旧工程的节点、文件夹和连线都在「画布 1」。
 
+- **助手协作**：在「协作授权」授权后，可要求助手搭建画布、整理分组、连线、调整参数或固定历史输出。`open` 的 `select.collection` 支持 `nodeCanvases`、`nodeFolders`、`nodes`。`nodes.switch {canvasId}` 只切换同工程可见的节点页。`generate.prepare {nodeId}` 创建节点草案；单独开启「允许直接生成」后，`generate.submit {nodeId}` 可上传并提交图像或视频，可能立即扣费。
 - **切换**：点左上角的画布名，按名称或 ID 搜索。卡片显示根目录缩略图和节点、文件夹数量。点击卡片或用方向键选择后按回车。切回画布时恢复当前窗口记住的目录、缩放、平移和选择。
 - **新建**：点「＋ 画布」，输入名称后按回车，保存成功即进入空白画布。
 - **管理**：点画布卡片上的「管理」可改名、复制或删除。副本保留布局、描述、参数、固定素材及内部连线，自动输出沿副本自己的新任务更新。确认删除后，素材和生成任务仍在工程内。删掉最后一张时会留一张空白画布。这些编辑都可撤销。
@@ -97,7 +98,7 @@
 
 - 按住中键拖动平移，滚轮围绕指针缩放，Shift + 滚轮横移。点百分比恢复 100% 比例，此时默认卡片为 424 × 352。点「适配」或按 **0** 查看当前目录的全部卡片。
 - 拖任意一角调整卡片大小，对角保持原位，松开保存，Esc 取消。尺寸随工程保存，可撤销。
-- 选中一张或多张卡片，画布聚焦时按 **F**，或点「聚焦 · F」，将所选内容放到视野中央。单个节点会给输入框留出空间。
+- 选中一张或多张卡片，画布聚焦时按 **F**，或点「聚焦 · F」，画布会平滑移动和缩放，让所选内容居中。滚轮或拖动可随时接管。单个节点会给输入框留出空间。
 - 单击任一连接点，线头会跟随指针。再点另一张卡的对应连接点或卡面即可连接。点空白处、右键或按 Esc 取消。也可按住左键直接拖到目标。
 - 左键从空白处拖出选框，与选框相交的卡片都会选中。拖动其中一张可整组移动。按 Esc 取消拖动，单击空白处清空选择。
 - 右键空白处可在点击位置添加图像、视频、音频节点或新建文件夹。右键单张卡片可重命名或删除。画布中选中单个节点或文件夹后，也可按 F2 重命名。框选后右键选中的卡片可批量操作。
@@ -165,10 +166,10 @@
 窗口的 `creation` 请求使用全局目标。`settings`、`configure {enabled?,recentLimit?}` 返回 `{settings:{installed,enabled,recentLimit}}`。其余命令使用 `args.projectId` 指定工程；涉及内容修改时同时提交读取时的 `revision`。读取 `home` 或 `open {projectId}` 获取 `{entries:ProjectEntry[],recent,entry?,project?,grants?,canUndo?,canRedo?}`，`recent` 各项含 `{projectId,projectName,id,name,kind,updatedAt,thumbnail?}`，类型 `image|video|entity`，展示预览路径为本机绝对路径。`project` 的字段见 `src/shared/creation.ts`，展示用 `asset.thumbnail` 同为本机预览路径。写入后更新所属工程快照。错误用 `error`，结果提示用 `notice`。
 
 - `create {directory,name}` 在指定父目录创建工程子目录，`import {file}` 登记入口，`open` 进入工程，`rename {name}`、`copy {directory,name}`、`forgetRecent`、`relocate {file}`；`pack {file}`、`unpack {file,directory}`；`save`、`undo`、`redo`。`lastEdit` 记录原编辑来源、动作和修订；无编辑记录的窗口快照以 `null` 清除上一工程的显示。
-- `assets.import {paths}`；`assets.update {ids,name?,folder?,tags?}`；`assets.relink {id,path}`；`transfer {targetId,assetIds?,entityIds?,sequenceIds?,jobIds?}` 或 `transfer {targetId,sequenceId,trackId}`。授权通过 `people` 获取 `{people:CreationActor[]}`，`grants.set {grants:CreationActor[]}` 由窗口管理。
+- `assets.import {paths}`；`assets.update {ids,name?,folder?,tags?}`；`assets.relink {id,path}`；`transfer {targetId,assetIds?,entityIds?,sequenceIds?,jobIds?}` 或 `transfer {targetId,sequenceId,trackId}`。授权通过 `people` 获取 `{people:CreationActor[]}`，`grants.set {grants:CreationGrant[]}`（对象可带 `directGeneration`，默认关闭） 由窗口管理。
 - `types.save {type}`、`entities.save {entity}`、`entities.remove {id}`。创建时可省 ID 和更新时间。实体输入支持 `@名称·变体`。窗口的 `generate.preview {sequenceId,trackId,provider}` 只返回本地编排，`generate.confirm` 用相同参数和所见修订提交该视频片段。图像页用 `generate.confirm {image:GenerationInput}` 直接提交。协作工具的 `generate.prepare {inputs:GenerationInput[]}` 仍只生成本地草案；`generate.confirm {ids}`（提交或取回）、`generate.attach {id,path}` 和 `generate.cancel {ids}` 只来自用户操作，`generate.status {ids}` 查询原任务。
-- 窗口的 `nodes.edit {edits}` 按序提交 `canvas.add {id,name,from?}`（传来源画布 ID 即复制）、`canvas.rename {id,name}`、`canvas.remove {id}` 及 `add / move / set / connect / disconnect / remove`。画布列表保存在 `nodeCanvases`，添加节点和文件夹时用 `canvasId` 指定画布。调尺寸沿 `move {id,x,y,width,height}` 一次保存位置和大小，单位为画布坐标。每个节点在 `nodes` 中保存 `inputs` 上游 ID，窗口按 `nodeOutputs` 读取当前输出。图像或视频直接用 `generate.confirm {nodeId}`，本地音频编排用 `generate.prepare {nodeId}`，音频提取或混合用 `nodes.audio {nodeId,join}`（`join: true` 顺接）。
+- 窗口和助手共用 `nodes.edit {edits}` 按序提交 `canvas.add {id,name,from?}`（传来源画布 ID 即复制）、`canvas.rename {id,name}`、`canvas.remove {id}` 及 `add / move / set / connect / disconnect / remove`。画布列表保存在 `nodeCanvases`，添加节点和文件夹时用 `canvasId` 指定画布。调尺寸沿 `move {id,x,y,width,height}` 一次保存位置和大小，单位为画布坐标。每个节点在 `nodes` 中保存 `inputs` 上游 ID，`set {id,inputs}` 用完整上游列表重排连线。`set {id,assetId}` 固定输出，空串恢复自动。窗口和工具按 `nodeOutputs` 读取当前输出。图像或视频直接用 `generate.confirm {nodeId}`，本地音频编排用 `generate.prepare {nodeId}`，音频提取或混合用 `nodes.audio {nodeId,join}`（`join: true` 顺接）。
 - `sequences.save {sequence}` 以帧为单位整体提交一次编辑，新建时省略 `tracks` 得到视频、音频各一轨，传 `[]` 保留空时间线；`sequenceId` 标明视频。`timeline.edit {sequenceId,edits}` 批量提交结构化编辑。`render {sequenceId,file}` 输出本地成片。`track.add` 选择 `video` 或 `audio`，可用从 0 开始的 `index` 指定插入位置，默认追加；`generation.add {trackId,id,start,duration}` 将生成片段放进指定轨道。分镜、版本、生成任务和单段互导的 `trackId` 使用生成片段 ID。`clips.move {ids,trackId,delta}` 用目标轨道 ID 和帧位移一次移动素材及生成片段，`delta:0` 只换轨。
 
 - `playback.live {sequenceId,useProxies,compositionId?,start?}` 按起始帧（默认 0）向窗口返回本机合成配方。画面保留时间线帧号，混音按同一时间定位。`playback` 生成整片播放缓存。`frames.analyze {sequenceId,frame,scopes?,region?,end?}` 读合成帧直方图，可选亮度波形、矢量图和跟踪位移；`mix.analyze` 读响度。报告带工程、修订和视频身份。`proxies.list/build/clear` 管理缓存，`proxies.relink` 作为一次工程编辑。
-- `oneiron_creation` 只接受[工具操作清单](../../src/shared/capabilities.ts)。`batch` 在同一修订上合并实体、素材元数据及时间线编辑。工程授权、录音、播放配方、上传确认、付费和手动关联由窗口管理。详见[工具声明](../../src/main/agent/creation-tool.ts)与[功能约束](../feature-contracts.md#gpui-创作工作台)。
+- `oneiron_creation` 只接受[工具操作清单](../../src/shared/capabilities.ts)。`batch` 在同一修订上合并实体、素材元数据及时间线编辑。窗口管理工程授权、录音、播放配方、草案确认和手动关联。单独开启「允许直接生成」后，助手可用 `generate.submit {input:GenerationInput}` 直接上传并提交图片或视频，可能立即扣费。详见[工具声明](../../src/main/agent/creation-tool.ts)与[功能约束](../feature-contracts.md#gpui-创作工作台)。

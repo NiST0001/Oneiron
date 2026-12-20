@@ -61,7 +61,7 @@ function signingPlan(args) {
   const windows = v.stage ? existsSync(join(target, 'Oneiron.iss')) : extname(target).toLowerCase() === '.exe'
   const dmg = v.media && extname(target).toLowerCase() === '.dmg'
   if (v.media && ((!windows && !dmg) || !statSync(target).isFile())) throw new Error(usage)
-  const plan = { platform: windows ? 'win32' : 'darwin', dryRun: !v.execute, release: 'blocked', commands: [] }
+  const plan = { platform: windows ? 'win32' : 'darwin', dryRun: !v.execute, commands: [] }
   const { commands } = plan
   if (v.notarize || v.staple) {
     if (!dmg || (v.notarize && v.staple) || v.identity || v.timestamp || (v.staple && v['keychain-profile'])) throw new Error(usage)

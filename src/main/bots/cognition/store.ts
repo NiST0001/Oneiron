@@ -1,0 +1,54 @@
+import type { Client } from 'pg'
+import { mindOf, type Bot, type BotOperation, type WorkerRecord } from '../../../shared/bots'
+import { transaction, type PostgresRuntime } from '../../postgres/runtime'
+import { changeMind, project, snapshot } from './personality-store'
+import { observe, peopleContext, peoplePage } from './social-store'
+import type { MindEdit } from './personality'
+
+export interface CognitionPage { offset?: number; filter?: string; since?: number; person?: string }
+type Operation = Extract<BotOperation, { action: 'workers' | 'worker.save' | 'cognition' | 'learn' | 'people' }>
+type Profile = Pick<Bot, 'name' | 'settings'>
+const owner = (bot: Profile) => ({ name: bot.name, userName: bot.settings.userName })
+
+export async function cognitionContext(db: Client, bot: Profile, query: string) {
+  const mind = mindOf(bot.settings)
+  return { ...await project(db, mind, query), ...await peopleContext(db, owner(bot), mind, query) }
+}
+
+// The existing per-bot queue owns writes. Readers see one revision across all SELECTs.
+export class CognitionStore {
+  constructor(private readonly pg: PostgresRuntime) {}
+  private read<T>(load: (db: Client) => Promise<T>) {
+    return this.pg.use('oneiron_cognition', db => transaction(db, async () => {
+      await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      return load(db)
+    }))
+  }
+  edit(bot: Bot, op: MindEdit) {
+    return this.pg.use('oneiron_cognition', db => transaction(db, () => changeMind(db, op, mindOf(bot.settings))))
+  }
+  execute(bot: Bot, op: Operation) {
+    switch (op.action) {
+      case 'workers': return this.pg.use('oneiron_cognition', async db => Object.fromEntries((await db.query(
+        `SELECT session,worker FROM oneiron_cognition_memory.workers WHERE worker->>'ended' IS DISTINCT FROM 'true' ORDER BY ordinal`
+      )).rows.map(r => [r.session,r.worker])))
+      case 'worker.save': return this.pg.use('oneiron_cognition', async db => {
+        await db.query(`INSERT INTO oneiron_cognition_memory.workers(session,worker) VALUES($1,$2)
+          ON CONFLICT(session) DO UPDATE SET worker=excluded.worker`, [op.session,op.worker])
+        return null
+      })
+      case 'cognition': return this.read(db => cognitionContext(db,bot,op.query))
+      case 'learn': return this.pg.use('oneiron_cognition', db => transaction(db, () => changeMind(db,op,mindOf(bot.settings))))
+      case 'people': return this.pg.use('oneiron_cognition', db => transaction(db, () => observe(db,owner(bot),mindOf(bot.settings),op)))
+    }
+  }
+  status(bot: Bot, page?: CognitionPage) {
+    return this.read(async db => {
+      if (page?.person !== undefined) return { directory: await peoplePage(db,owner(bot),page.person), workers: [] }
+      if (page) return { personality: await snapshot(db,page.offset,page.filter,page.since), workers: [] }
+      const { rows: workers } = await db.query<{ session: string; worker: Omit<WorkerRecord,'path'> }>(
+        `SELECT session,worker-'path' AS worker FROM oneiron_cognition_memory.workers ORDER BY ordinal`)
+      return { workers }
+    })
+  }
+}

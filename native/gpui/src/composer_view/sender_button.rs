@@ -3,8 +3,8 @@
 use gpui::{App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
     PathBuilder, Pixels, Point, Rgba, Window, canvas, div, point, prelude::*, px};
 use gpui_wgpu::SenderGlow;
-use pion_raytrace_lab::ui_material::{UiLight, UiLightShape};
-use pion_ui::animation::ScalarTransition;
+use oneiron_raytrace_lab::ui_material::{UiLight, UiLightShape};
+use oneiron_ui::animation::ScalarTransition;
 
 use super::ChatFrameState;
 
@@ -155,7 +155,7 @@ impl Mark {
 }
 
 pub(super) fn content(label: &'static str, narrow: bool, ink: Rgba, gain: f32, scratch: Option<ChatFrameState>) -> Div {
-    let text_size = if narrow { if label == "开始对话" { 15. } else { 16. } } else { 19. };
+    let text_size = if narrow { if label == crate::i18n::tr("开始对话") { 15. } else { 16. } } else { 19. };
     let text = div().min_w_0().truncate().text_size(px(text_size));
     let text = if let Some(frame) = scratch.clone().filter(|_| gain > 0.) {
         text.child(GlowLabel { label, gain, scratch: frame })

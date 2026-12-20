@@ -31,7 +31,7 @@ struct Catalog { source: String, models: Vec<CatalogModel> }
 struct Provider { id: String, name: String, visible: bool, configured: Value }
 impl Provider {
     fn configuration_label(&self) -> &'static str {
-        match self.configured.as_bool() { Some(true) => "已有配置", Some(false) => "未配置", None => "配置状态未知" }
+        match self.configured.as_bool() { Some(true) => crate::i18n::tr("已有配置"), Some(false) => crate::i18n::tr("未配置"), None => crate::i18n::tr("配置状态未知") }
     }
 }
 #[derive(Clone, Deserialize)]
@@ -99,7 +99,7 @@ impl Snapshot {
         // A new wire snapshot (including each merged page) owns a fresh cache.
         self.submodel_choices.get_or_init(|| {
             let mut seen = HashSet::with_capacity(self.subagent_models.len());
-            let inherit = Choice { label: "明确继承父模型".into(), value: Value::Null };
+            let inherit = Choice { label: crate::i18n::tr("明确继承父模型").into(), value: Value::Null };
             std::iter::once(inherit).chain(self.subagent_models.iter()
                 .filter(|m| seen.insert((&m.provider, &m.id)))
                 .map(|m| Choice { label: format!("{}/{}", m.provider, m.id),
@@ -285,7 +285,7 @@ impl ModelsPanel {
             let current_plan = !is_read || self.reads.settled();
             if reply.current && current_plan {
                 self.error = None;
-                if reply.error { self.error = Some("操作失败，已保留原设置；可重新选择或刷新"); }
+                if reply.error { self.error = Some(crate::i18n::tr("操作失败，已保留原设置；可重新选择或刷新")); }
                 else if reply.operation_completed() { /* Saved; keep the last real snapshot and form. */ }
                 else if reply.operation == "setSubagentSettings" {
                     let confirmed = serde_json::from_value::<Subagents>(reply.payload).ok().filter(|settings| {
@@ -294,7 +294,7 @@ impl ModelsPanel {
                     if let (Some(snapshot), Some(settings)) = (&mut self.snapshot, confirmed) {
                         snapshot.subagents = Some(settings);
                         self.fresh = true;
-                    } else { self.error = Some("子代理数值保存未确认；请刷新"); }
+                    } else { self.error = Some(crate::i18n::tr("子代理数值保存未确认；请刷新")); }
                 }
                 else if let Some(mut snapshot) = serde_json::from_value::<Snapshot>(reply.payload).ok()
                     .filter(|s| valid_snapshot(s) && pending.as_ref().is_some_and(|p| confirms(p, s))
@@ -327,7 +327,7 @@ impl ModelsPanel {
                     if let Some(args) = next_page(&snapshot) { self.reads.push_front("pageSnapshot", args); }
                     if reply.operation == "addProvider" { self.provider_form = None; }
                     self.snapshot = Some(snapshot);
-                } else { self.error = Some("模型设置回执格式无效"); }
+                } else { self.error = Some(crate::i18n::tr("模型设置回执格式无效")); }
             }
             self.pump_reads(cx);
             cx.notify();
@@ -340,7 +340,7 @@ impl ModelsPanel {
         self.pending = None;
         self.state.rejected(ticket);
         if is_read { self.reads.settled(); }
-        if current { self.error = Some("请求未进入传输，可显式重试"); }
+        if current { self.error = Some(crate::i18n::tr("请求未进入传输，可显式重试")); }
         self.pump_reads(cx); cx.notify();
     }
     pub fn owner_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
@@ -348,7 +348,7 @@ impl ModelsPanel {
         if !self.state.busy() { self.pending = None; self.reads.settled(); }
         if self.state.scope().epoch == epoch {
             self.set_scope(BusinessScope { active: false, ..self.state.scope().clone() }, cx);
-            self.error = Some("所属连接已关闭");
+            self.error = Some(crate::i18n::tr("所属连接已关闭"));
         }
         cx.notify();
     }
@@ -388,6 +388,7 @@ impl ModelsPanel {
     fn sync_limits(&mut self, values: [u64; 4], window: &mut Window, cx: &mut Context<Self>) {
         let new_editor = |index: usize, window: &mut Window, cx: &mut Context<Self>| {
             let (_, label, min, max) = LIMIT_FIELDS[index];
+            let label = crate::i18n::tr(label);
             let value = values[index];
             let input = cx.new(|cx| {
                 let mut state = InputState::new(window, cx).default_value(value.to_string());
@@ -414,8 +415,8 @@ impl ModelsPanel {
         let index = match self.page { ModelsPage::Models => 0, ModelsPage::Providers => 1, ModelsPage::Subagents => return None };
         if self.searches[index].is_none() {
             let input = cx.new(|cx| {
-                let mut input = InputState::new(window, cx).placeholder(if index == 0 { "搜索模型" } else { "搜索提供商" });
-                input.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some("搜索名称、提供商或模型 ID".into())));
+                let mut input = InputState::new(window, cx).placeholder(if index == 0 { crate::i18n::tr("搜索模型") } else { crate::i18n::tr("搜索提供商") });
+                input.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr("搜索名称、提供商或模型 ID").into())));
                 input
             });
             let subscription = cx.subscribe(&input, |_, _, event: &InputEvent, cx| { if matches!(event, InputEvent::Change) { cx.notify(); } });
@@ -451,14 +452,14 @@ impl Render for ModelsPanel {
         let scroller = div().id("p4-models-panel").size_full().flex().flex_col().smooth_y(window, cx, None).text_color(rgb(c.text));
         let topbar_inset = self.topbar_inset;
         let finish = |body| scroller.child(panel_style::scroll_body(topbar_inset, body));
-        let title = match self.page { ModelsPage::Models => "模型", ModelsPage::Providers => "提供商", ModelsPage::Subagents => "子代理" };
+        let title = match self.page { ModelsPage::Models => crate::i18n::tr("模型"), ModelsPage::Providers => crate::i18n::tr("提供商"), ModelsPage::Subagents => crate::i18n::tr("子代理") };
         let generation = Rc::as_ptr(&stamp) as usize as u64;
-        let refresh = panel_style::action("p4-models-refresh", "刷新目录", active, generation, self.palette, window, cx)
+        let refresh = panel_style::action("p4-models-refresh", crate::i18n::tr("刷新目录"), active, generation, self.palette, window, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if Rc::ptr_eq(&this.stamp, &stamp) { this.request("snapshot", json!({}), cx); }
             }));
         let mut body = panel_style::settings_page(self.palette)
-            .child(panel_style::settings_header(title, "本机配置与模型目录", self.palette).child(refresh))
+            .child(panel_style::settings_header(title, crate::i18n::tr("本机配置与模型目录"), self.palette).child(refresh))
             .children(self.header.as_ref().filter(|_| self.page == ModelsPage::Providers).map(|header| div().flex_shrink_0().child(header())));
         if let Some(error) = self.error {
             body = body.child(div().text_size(px(14.)).text_color(rgb(c.muted)).child(error));
@@ -472,13 +473,13 @@ impl Render for ModelsPanel {
             let runtime_available = snapshot.availability == "available";
             let enabled = runtime_available && snapshot.backend_id.is_some() && editable;
             if self.page == ModelsPage::Models && !runtime_available && self.state.scope().target.is_some() {
-                body = body.child("当前会话尚未启动，模型目录仅供浏览。");
+                body = body.child(crate::i18n::tr("当前会话尚未启动，模型目录仅供浏览。"));
             }
             if self.page == ModelsPage::Models {
                 body = body.child(self.model_cards(snapshot, &query, editable, cx));
                 if self.state.scope().target.is_some() {
                     let thinking = snapshot.thinking_levels.iter().map(|level| Choice { label: level.clone(), value: json!(level) }).collect();
-                    body = body.child(self.picker(Picker::Thinking, "p4-main-thinking", format!("主会话思考：{}", snapshot.thinking.as_deref().unwrap_or("未知")), thinking, enabled, window, cx));
+                    body = body.child(self.picker(Picker::Thinking, "p4-main-thinking", crate::tr_format!("主会话思考：{}", "Main reasoning: {}", snapshot.thinking.as_deref().unwrap_or(crate::i18n::tr("未知"))), thinking, enabled, window, cx));
                 }
                 return finish(body);
             }
@@ -486,28 +487,28 @@ impl Render for ModelsPanel {
                 body = body.child(self.provider_cards(snapshot, &query, editable, window, cx));
                 return finish(self.render_provider_form(body, editable, window, cx));
             }
-            let defaults = panel_style::settings_card("默认模型与思考", "", self.palette, cx);
+            let defaults = panel_style::settings_card(crate::i18n::tr("默认模型与思考"), "", self.palette, cx);
             let Some(settings) = &snapshot.subagents else {
                 self.limits = None;
                 return finish(body.child(div().text_size(px(14.)).text_color(rgb(c.muted))
-                    .child("子代理设置读取不可用 · 保留原配置，可显式刷新重读")));
+                    .child(crate::i18n::tr("子代理设置读取不可用 · 保留原配置，可显式刷新重读"))));
             };
-            if snapshot.subagent_models_availability != "available" { body = body.child("子模型目录暂时不可用，保留已保存的默认值。"); }
-            let title = settings.default_model.as_ref().map(|m| format!("子模型：{}/{}", m.provider, m.id)).unwrap_or_else(|| "子模型：继承父模型".into());
+            if snapshot.subagent_models_availability != "available" { body = body.child(crate::i18n::tr("子模型目录暂时不可用，保留已保存的默认值。")); }
+            let title = settings.default_model.as_ref().map(|m| crate::tr_format!("子模型：{}/{}", "Subagent model: {}/{}", m.provider, m.id)).unwrap_or_else(|| crate::i18n::tr("子模型：继承父模型").into());
             let defaults = defaults.child(self.picker(Picker::Submodel, "p4-submodel", title, snapshot.submodel_choices(), editable && snapshot.subagent_models_availability == "available", window, cx));
-            let mut levels = vec![Choice { label: "明确继承父思考等级".into(), value: Value::Null }];
+            let mut levels = vec![Choice { label: crate::i18n::tr("明确继承父思考等级").into(), value: Value::Null }];
             for level in THINKING_LEVELS { levels.push(Choice { label: level.into(), value: json!(level) }); }
-            let defaults = defaults.child(self.picker(Picker::Subthinking, "p4-subthinking", format!("子代理思考：{}", settings.default_thinking_level.as_deref().unwrap_or("继承父级")), levels.into(), editable, window, cx));
+            let defaults = defaults.child(self.picker(Picker::Subthinking, "p4-subthinking", crate::tr_format!("子代理思考：{}", "Subagent reasoning: {}", settings.default_thinking_level.as_deref().unwrap_or(crate::i18n::tr("继承父级"))), levels.into(), editable, window, cx));
             body = body.child(defaults);
-            let mut limits = panel_style::settings_card("执行限制", "", self.palette, cx);
+            let mut limits = panel_style::settings_card(crate::i18n::tr("执行限制"), "", self.palette, cx);
             self.sync_limits(settings.limits(), window, cx);
             if let Some(editors) = &self.limits {
                 for (editor, (_, label, _, _)) in editors.iter().zip(LIMIT_FIELDS) {
-                    limits = limits.child(panel_style::settings_row(label, &format!("已保存 {}", editor.confirmed), self.palette)
+                    limits = limits.child(panel_style::settings_row(crate::i18n::tr(label), &crate::tr_format!("已保存 {}", "Saved {}", editor.confirmed), self.palette)
                         .child(panel_style::input(&editor.input, self.palette, cx).max_w(px(220.))));
                 }
             }
-            let actions = panel_style::actions().child(panel_style::action("p4-subagent-defaults", "恢复默认数值草稿", editable, generation, self.palette, window, cx)
+            let actions = panel_style::actions().child(panel_style::action("p4-subagent-defaults", crate::i18n::tr("恢复默认数值草稿"), editable, generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(editors) = &this.limits {
                         for (editor, value) in editors.iter().zip([3, 10, 24, 16000]) {
@@ -517,7 +518,7 @@ impl Render for ModelsPanel {
                     cx.notify();
                 })));
             let stamp = self.stamp.clone();
-            let actions = actions.child(panel_style::action("p4-subagent-save", "保存数值设置", editable && self.limit_patch(cx).is_some(), generation, self.palette, window, cx)
+            let actions = actions.child(panel_style::action("p4-subagent-save", crate::i18n::tr("保存数值设置"), editable && self.limit_patch(cx).is_some(), generation, self.palette, window, cx)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if Rc::ptr_eq(&this.stamp, &stamp) && !this.state.busy() && this.fresh {
                         if let Some(patch) = this.limit_patch(cx) { this.request("setSubagentSettings", patch, cx); }

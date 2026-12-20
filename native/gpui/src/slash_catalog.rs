@@ -1,7 +1,7 @@
 //! Completion data for the fixed desktop slash commands.
 
 use std::ops::Range;
-use pion_native_dev::conversation_state::RETIRED_SLASH_NAME;
+use oneiron_native_dev::conversation_state::RETIRED_SLASH_NAME;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Command {
@@ -35,7 +35,7 @@ impl Trigger {
         if self.levels {
             let prefix = self.prefix.strip_prefix("thinking ").unwrap_or_default();
             rows.extend(levels.iter().filter(|level| level.starts_with(prefix)).map(|&level| Command {
-                name: "thinking", description: "切换思考等级", source: "builtin", level: Some(level),
+                name: "thinking", description: crate::i18n::tr("切换思考等级"), source: "builtin", level: Some(level),
             }));
         }
         rows
@@ -84,7 +84,7 @@ const fn parse_catalog(mut ts: &'static [u8]) -> [Command; COUNT] {
         require(&mut row, b", source: ");
         let source = quoted(&mut row, 7);
         assert!(
-            equal(source.as_bytes(), b"builtin") || equal(source.as_bytes(), b"pion"),
+            equal(source.as_bytes(), b"builtin") || equal(source.as_bytes(), b"oneiron"),
             "invalid command source"
         );
         require(&mut row, b" }");
@@ -236,7 +236,7 @@ mod tests {
         for (i, row) in rows.iter().enumerate() {
             assert!((1..=64).contains(&row.name.len()));
             assert!((1..=256).contains(&row.description.len()));
-            assert_eq!(row.source, if i < 26 { "builtin" } else { "pion" });
+            assert_eq!(row.source, if i < 26 { "builtin" } else { "oneiron" });
             assert!(!rows[..i].iter().any(|other| other.name == row.name));
         }
     }

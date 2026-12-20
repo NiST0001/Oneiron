@@ -45,9 +45,9 @@ fn cut(part: &mut Value, at: i64, angle: &str) {
 }
 
 fn properties(mut part: Value, read: impl Fn(&str) -> String) -> Result<Value, String> {
-    let number = |key: &str| read(key).trim().parse::<i64>().map_err(|_| "请填写整数帧数");
+    let number = |key: &str| read(key).trim().parse::<i64>().map_err(|_| crate::i18n::tr("请填写整数帧数"));
     let (at, length) = (number("start")?, number("duration")?);
-    if at < 0 || length < 1 { return Err("起帧至少为 0，时长至少为 1 帧".into()); }
+    if at < 0 || length < 1 { return Err(crate::i18n::tr("起帧至少为 0，时长至少为 1 帧").into()); }
     part["name"] = json!(read("name"));
     part["start"] = json!(at);
     part["duration"] = json!(length);
@@ -60,7 +60,7 @@ fn properties(mut part: Value, read: impl Fn(&str) -> String) -> Result<Value, S
 impl CreationPanel {
     fn edit_composition(&mut self, key: &str, cx: &mut Context<Self>, edit: impl FnOnce(&mut Value)) {
         self.video_edit(cx, |seq| {
-            let part = list(seq, "compositions").iter_mut().find(|c| id(c) == key).ok_or("请选择嵌套段")?;
+            let part = list(seq, "compositions").iter_mut().find(|c| id(c) == key).ok_or(crate::i18n::tr("请选择嵌套段"))?;
             edit(part);
             Ok(())
         });
@@ -71,9 +71,9 @@ impl CreationPanel {
         let key = format!("{scope}/source");
         let source = choices.iter().copied().find(|s| id(s) == label(&self.form[&key])).or_else(|| choices.first().copied());
         let Some(source) = source else {
-            return creation_hint("请先给其他视频添加素材。已引用当前视频的作品会从候选中移除。", self.palette);
+            return creation_hint(crate::i18n::tr("请先给其他视频添加素材。已引用当前视频的作品会从候选中移除。"), self.palette);
         };
-        let mut bar = style::actions().items_center().child("来源");
+        let mut bar = style::actions().items_center().child(crate::i18n::tr("来源"));
         for s in choices {
             let key = key.clone();
             let choice = id(s).to_owned();
@@ -85,7 +85,7 @@ impl CreationPanel {
         let source_id = id(source).to_owned();
         let title = label(&source["name"]).to_owned();
         let selected = scope.to_owned();
-        bar = bar.child(self.action(format!("{scope}/insert"), "在播放头叠放", window, cx, move |this, cx| {
+        bar = bar.child(self.action(format!("{scope}/insert"), crate::i18n::tr("在播放头叠放"), window, cx, move |this, cx| {
             let key = uid();
             let part = json!({"id":key, "name":title, "start":this.video.cursor, "duration":length,
                 "angles":[{"id":uid(), "sequenceId":source_id, "offset":0}], "cuts":[]});
@@ -95,7 +95,7 @@ impl CreationPanel {
         if let Some(part) = part && !rows(&part["angles"]).iter().any(|a| a["sequenceId"] == id(source)) {
             let key = id(part).to_owned();
             let source = id(source).to_owned();
-            bar = bar.child(self.action(format!("{scope}/add/{key}"), "加入所选段的机位", window, cx, move |this, cx| {
+            bar = bar.child(self.action(format!("{scope}/add/{key}"), crate::i18n::tr("加入所选段的机位"), window, cx, move |this, cx| {
                 this.edit_composition(&key, cx, |part| {
                     list(part, "angles").push(json!({"id":uid(), "sequenceId":source, "offset":0}));
                 });
@@ -106,11 +106,11 @@ impl CreationPanel {
 
     fn composition_settings(&mut self, part: &Value, prefix: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut bar = style::actions().items_end();
-        let mut fields = vec![("name".into(), "段名".into(), label(&part["name"]).to_owned()),
-            ("start".into(), "起帧".into(), start(part).to_string()),
-            ("duration".into(), "时长（帧）".into(), duration(part).to_string())];
+        let mut fields = vec![("name".into(), crate::i18n::tr("段名").into(), label(&part["name"]).to_owned()),
+            ("start".into(), crate::i18n::tr("起帧").into(), start(part).to_string()),
+            ("duration".into(), crate::i18n::tr("时长（帧）").into(), duration(part).to_string())];
         for (i, angle) in rows(&part["angles"]).iter().enumerate() {
-            fields.push((format!("offset/{}", id(angle)), format!("{} 号偏移（帧）", i + 1), frame(&angle["offset"]).to_string()));
+            fields.push((format!("offset/{}", id(angle)), crate::tr_format!("{} 号偏移（帧）", "Offset {} (frames)", i + 1), frame(&angle["offset"]).to_string()));
         }
         for (path, title, initial) in fields {
             let key = format!("{prefix}/{path}");
@@ -122,7 +122,7 @@ impl CreationPanel {
         }
         let prefix = prefix.to_owned();
         let key = id(part).to_owned();
-        bar.child(self.action(format!("{prefix}/apply"), "保存位置与偏移", window, cx, move |this, cx| {
+        bar.child(self.action(format!("{prefix}/apply"), crate::i18n::tr("保存位置与偏移"), window, cx, move |this, cx| {
             let Some(part) = this.sequence().and_then(|s| find(&s["compositions"], &key)) else { return };
             match properties(part.clone(), |field| this.value(&format!("{prefix}/{field}"), cx)) {
                 Ok(updated) => this.edit_composition(&key, cx, |part| *part = updated),
@@ -155,14 +155,14 @@ impl CreationPanel {
         let selected = current_angle(part, draft.unwrap_or(part), self.video.cursor);
         let switching = self.video.switcher == id(part);
         let mix = part["audioId"].as_str();
-        let title = if !inside { "播放头在段外" } else if rolling { "点机位记切" }
-            else if draft.is_some() { "修改切点草稿" } else { "在播放头切换画面" };
+        let title = if !inside { crate::i18n::tr("播放头在段外") } else if rolling { crate::i18n::tr("点机位记切") }
+            else if draft.is_some() { crate::i18n::tr("修改切点草稿") } else { crate::i18n::tr("在播放头切换画面") };
         let mut picture = style::actions().items_center().child(title);
         if angles.len() > 1 || switching {
             let key = id(part).to_owned();
             let first = start(part);
             picture = picture.child(self.action(format!("{prefix}/switcher"),
-                if switching { "退出切台" } else { "实时切台" }, window, cx, move |this, _| {
+                if switching { crate::i18n::tr("退出切台") } else { crate::i18n::tr("实时切台") }, window, cx, move |this, _| {
                     this.video.switcher = if switching { String::new() } else { key.clone() };
                     this.video.seek(if inside { this.video.cursor } else { first });
                 }).selected(switching));
@@ -170,8 +170,8 @@ impl CreationPanel {
         let (mut picture, items) = if inside && !switching {
             self.compare_controls(picture, compare::Target::Angles(id(part).to_owned()), rate, window, cx)
         } else { (picture, &Value::Null) };
-        let mut sound = style::actions().items_center().child("声音");
-        for (mode, title) in [(None, "随画面"), (Some(""), "静音")] {
+        let mut sound = style::actions().items_center().child(crate::i18n::tr("声音"));
+        for (mode, title) in [(None, crate::i18n::tr("随画面")), (Some(""), crate::i18n::tr("静音"))] {
             let key = id(part).to_owned();
             sound = sound.child(self.action(format!("{prefix}/{title}"), title, window, cx, move |this, cx| {
                 this.edit_composition(&key, cx, |part| {
@@ -191,7 +191,7 @@ impl CreationPanel {
                 let active = selected == i;
                 let (take, camera) = (take.clone(), camera.clone());
                 let item = find(items, &camera);
-                let short = format!("{} {} 号", if active { "✓" } else { "切至" }, i + 1);
+                let short = crate::tr_format!("{} {} 号", "{} #{}", if active { "✓" } else { crate::i18n::tr("切至") }, i + 1);
                 let button = self.action(format!("{prefix}/cut/{camera}"), if item.is_some() { &short } else { &title }, window, cx, move |this, cx| {
                     take.apply(this, Change::Pick(&camera), cx);
                 }).selected(active).when(active, |b| b.underline());
@@ -201,7 +201,7 @@ impl CreationPanel {
             }
             if angles.len() > 1 {
                 let (key, camera) = (key.clone(), camera.clone());
-                remove = remove.child(self.action(format!("{prefix}/remove/{camera}"), &format!("移除 {} 号机位", i + 1), window, cx, move |this, cx| {
+                remove = remove.child(self.action(format!("{prefix}/remove/{camera}"), &crate::tr_format!("移除 {} 号机位", "Remove angle {}", i + 1), window, cx, move |this, cx| {
                     this.edit_composition(&key, cx, |part| {
                         list(part, "angles").retain(|a| id(a) != camera);
                         list(part, "cuts").retain(|c| c["angleId"] != camera);
@@ -214,56 +214,56 @@ impl CreationPanel {
                 this.edit_composition(&key, cx, |part| part["audioId"] = json!(camera));
             }).selected(active).when(active, |b| b.underline()));
         }
-        let mut marks = style::actions().items_center().child(if draft.is_some() { "切点草稿" } else { "切点" });
+        let mut marks = style::actions().items_center().child(if draft.is_some() { crate::i18n::tr("切点草稿") } else { crate::i18n::tr("切点") });
         if draft.is_some() {
             if rolling {
-                marks = marks.child(self.action(format!("{prefix}/pause"), "暂停记切", window, cx, |this, _| {
+                marks = marks.child(self.action(format!("{prefix}/pause"), crate::i18n::tr("暂停记切"), window, cx, |this, _| {
                     this.video.playback.pause();
                     this.video.playing = None;
                 }));
             } else {
                 let save = take.clone();
                 let discard = take.clone();
-                marks = marks.child(self.action(format!("{prefix}/save-cuts"), "保存全部切点", window, cx,
+                marks = marks.child(self.action(format!("{prefix}/save-cuts"), crate::i18n::tr("保存全部切点"), window, cx,
                     move |this, cx| save.apply(this, Change::Save, cx)))
-                    .child(self.action(format!("{prefix}/discard-cuts"), "放弃记切", window, cx,
+                    .child(self.action(format!("{prefix}/discard-cuts"), crate::i18n::tr("放弃记切"), window, cx,
                         move |this, cx| discard.apply(this, Change::Discard, cx)));
             }
         }
         let head = start(part);
-        marks = marks.child(self.action(format!("{prefix}/head"), "到段首", window, cx, move |this, _| this.timeline_seek(head)));
+        marks = marks.child(self.action(format!("{prefix}/head"), crate::i18n::tr("到段首"), window, cx, move |this, _| this.timeline_seek(head)));
         for c in cuts {
             let at = frame(&c["at"]);
             let number = angles.iter().position(|a| a["id"] == c["angleId"]).map(|n| n + 1).unwrap_or_default();
-            let text = format!("{} 帧 · {} 号{}", at, number, if at < duration(part) { "" } else { " · 段外" });
+            let text = crate::tr_format!("{} 帧 · {} 号{}", "{} frames · #{} {}", at, number, if at < duration(part) { "" } else { crate::i18n::tr(" · 段外") });
             marks = marks.child(self.action(format!("{prefix}/jump/{at}"), &text, window, cx,
                 move |this, _| this.timeline_seek(head + at)).selected(at == local).px_2());
         }
         if !rolling && cuts.iter().any(|c| frame(&c["at"]) == local) {
-            marks = marks.child(self.action(format!("{prefix}/delete-cut"), "移除此切点", window, cx, move |this, cx| {
+            marks = marks.child(self.action(format!("{prefix}/delete-cut"), crate::i18n::tr("移除此切点"), window, cx, move |this, cx| {
                 take.apply(this, Change::Remove, cx);
             }));
         }
         let key = id(part).to_owned();
-        remove = remove.child(self.action(format!("{prefix}/remove"), "移除嵌套段", window, cx, move |this, cx| {
+        remove = remove.child(self.action(format!("{prefix}/remove"), crate::i18n::tr("移除嵌套段"), window, cx, move |this, cx| {
             this.video_edit(cx, |seq| { list(seq, "compositions").retain(|p| id(p) != key); Ok(()) });
         }));
         div().flex().flex_col().gap_2().child(picture)
             .child(creation_hint(if switching {
-                "点播放，同帧监看各路。点机位即时切画面并记录，声音沿用已保存的混音。暂停后改切、保存或放弃。"
-            } else { "播放时点机位记录切点，暂停后改切、保存或放弃。开启实时切台可同步切换监视器画面。" }, self.palette))
+                crate::i18n::tr("点播放，同帧监看各路。点机位即时切画面并记录，声音沿用已保存的混音。暂停后改切、保存或放弃。")
+            } else { crate::i18n::tr("播放时点机位记录切点，暂停后改切、保存或放弃。开启实时切台可同步切换监视器画面。") }, self.palette))
             .child(marks).child(sound).child(remove)
     }
 
     pub(super) fn composition_controls(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let scope = composition_scope(&self.video.project, seq);
         let parts = rows(&seq["compositions"]);
-        let mut bar = style::actions().child(studio::heading("嵌套与多机位"));
+        let mut bar = style::actions().child(studio::heading(crate::i18n::tr("嵌套与多机位")));
         let active = selected_part(seq, &self.form[&scope]);
         for part in parts {
             let selected = active.is_some_and(|a| id(a) == id(part));
             let (scope, key, at) = (scope.clone(), id(part).to_owned(), start(part));
-            let title = format!("{} · {}–{} 帧", label(&part["name"]), at, end(part));
+            let title = crate::tr_format!("{} · {}–{} 帧", "{} · Frames {}–{}", label(&part["name"]), at, end(part));
             bar = bar.child(self.action(format!("{scope}/{key}"), &title, window, cx, move |this, _| {
                 this.form[&scope] = json!(key);
                 if this.video.switcher != key { this.video.switcher.clear(); }
@@ -275,7 +275,7 @@ impl CreationPanel {
             let prefix = format!("{scope}/{}", id(part));
             panel = panel.child(self.camera_buttons(part, &prefix, fps(seq), window, cx))
                 .child(self.composition_settings(part, &prefix, window, cx))
-                .child(creation_hint("点击切点后选机位可改切。偏移用本片帧数，正数跳过源片开头，负数延后入画。用精确预览或预渲染查看合成。", self.palette));
+                .child(creation_hint(crate::i18n::tr("点击切点后选机位可改切。偏移用本片帧数，正数跳过源片开头，负数延后入画。用精确预览或预渲染查看合成。"), self.palette));
         }
         panel
     }

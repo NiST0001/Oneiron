@@ -7,7 +7,7 @@ use gpui::{
     IntoElement, LayoutId, Pixels, Styled, Window, canvas,
 };
 use super::MessageBodyRole;
-use pion_raytrace_lab::{glass_surface::{ChatGlassSurface, GlassSurface}, ui_material::UiLight};
+use oneiron_raytrace_lab::{glass_surface::{ChatGlassSurface, GlassSurface}, ui_material::UiLight};
 
 pub type ChatFrameState = Rc<RefCell<ChatFrameSnapshot>>;
 

@@ -5,7 +5,7 @@ use crate::agent_wire::{AgentMethod,Response,Session};
 pub const CHUNK:usize=crate::agent_wire::FRAME_BYTES;
 fn exact(v:&Value,keys:&[&str])->bool {v.as_object().is_some_and(|m|keys.iter().all(|k|m.contains_key(*k)))}
 pub fn receipt(v:&Value)->bool {exact(v,&["textReceipt"])&&v["textReceipt"].as_str().is_some_and(valid_id)}
-fn valid_id(s:&str)->bool {s.strip_prefix("text-").is_some_and(|s|crate::agent_wire::generated_image_id(s))}
+fn valid_id(s:&str)->bool {s.strip_prefix("text-").is_some_and(|s|crate::agent_wire::uuid_v4(s))}
 fn field(method:AgentMethod)->Option<&'static str> {match method {AgentMethod::ConversationSend=>Some("message"),AgentMethod::DraftsSave=>Some("text"),_=>None}}
 pub fn valid_params(method:AgentMethod,p:&Value)->bool {
     if method==AgentMethod::TextBegin {

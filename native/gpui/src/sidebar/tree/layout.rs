@@ -67,6 +67,7 @@ pub(in crate::sidebar) enum Reorder {
 pub(in crate::sidebar) struct Siblings {
     parent: Option<NodeKey>,
     rows: Vec<Row>,
+    pub(in crate::sidebar) source_index: usize,
     from: usize,
 }
 
@@ -92,7 +93,7 @@ impl Siblings {
         }
         let from = siblings.iter().position(|r| r.same_target(source))?;
         // The sole session in a folder can still be moved back to the root.
-        (siblings.len() > 1 || matches!(source, Row::Session { .. })).then_some(Self { parent, rows: siblings, from })
+        (siblings.len() > 1 || matches!(source, Row::Session { .. })).then_some(Self { parent, rows: siblings, source_index: index, from })
     }
 
     pub(in crate::sidebar) fn folder_destination(&self, target: &Row) -> Option<FolderTarget> {
@@ -103,7 +104,7 @@ impl Siblings {
                 Some(FolderTarget { id: Some(id.to_string()), label: name.to_string() }),
             NodeKey::BackendBranch(cwd) | NodeKey::BackendProject(cwd)
                 if cwd == project && matches!(self.parent, Some(NodeKey::BackendFolder { .. })) =>
-                Some(FolderTarget { id: None, label: "根目录".into() }),
+                Some(FolderTarget { id: None, label: crate::i18n::tr("根目录").into() }),
             _ => None,
         }
     }

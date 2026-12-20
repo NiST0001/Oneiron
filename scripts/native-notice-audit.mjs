@@ -1,11 +1,11 @@
 // Fixed inputs from the current source audit. All notice and attribution refs
 // must already have been checked against the candidate's actual byte snapshot.
-const pion = [['MIT', 'Oneiron project license', 'ff5f987e4374b082deafc6ea8248eefa9aafdd3003adfdf8ae71f0b8c57ab1aa']]
+const oneiron = [['MIT', 'Oneiron project license', 'ff5f987e4374b082deafc6ea8248eefa9aafdd3003adfdf8ae71f0b8c57ab1aa']]
 const pins = {
-  'oneiron@0.1.0': pion,
-  'pion-native-dev@0.1.0': pion,
-  'pion-raytrace-lab@0.1.0': pion,
-  'pion-ui@0.1.0': pion,
+  'oneiron@0.1.0': oneiron,
+  'oneiron-native-dev@0.1.0': oneiron,
+  'oneiron-raytrace-lab@0.1.0': oneiron,
+  'oneiron-ui@0.1.0': oneiron,
   'gpui-pre-wgpu@0.3.10': [
     ['Apache-2.0', 'GPUI WGPU Apache text', '752daf2fb234ca4a1fa372c073fe127f44b7b90fd2529ae44273a64f9d53da7a'],
     ['MIT', 'Microsoft Terminal shader adaptation', '7df20dcdf9197e9945c14858d41c60f11b52b93e5b69e2b63416b874d598d322', true],
@@ -30,7 +30,7 @@ export function verifyKnownNativeNotices(component) {
   const isFork = id === 'gpui-pre-wgpu@0.3.10' && ['project', 'cargo'].includes(ecosystem)
   const isWayland = id === 'wayland-protocols@0.32.13' && ecosystem === 'cargo'
   const isMcp = id === '@earendil-works/pi-mcp@1.4.0' && ecosystem === 'npm'
-  const required = isFork || isWayland || isMcp || (ecosystem === 'project' && pins[id] === pion) ? pins[id] : []
+  const required = isFork || isWayland || isMcp || (ecosystem === 'project' && pins[id] === oneiron) ? pins[id] : []
   for (const [license, description, sha256, supplemental] of required) {
     if (!notices.some(n => n.license === license && n.sha256 === sha256 && (!supplemental || n.supplemental === true))) {
       throw new Error(`License evidence: missing pinned notice for ${id}: ${description}`)

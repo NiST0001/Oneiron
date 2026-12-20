@@ -23,7 +23,7 @@ describe('desktop slash command catalog', () => {
     ])
     expect(DESKTOP_SLASH_COMMAND_NAMES).toEqual(DESKTOP_SLASH_COMMANDS.map((command) => command.name))
     expect(new Set(DESKTOP_SLASH_COMMAND_NAMES).size).toBe(DESKTOP_SLASH_COMMAND_NAMES.length)
-    expect(DESKTOP_SLASH_COMMANDS.filter((command) => command.source === 'pion').map((command) => command.name))
+    expect(DESKTOP_SLASH_COMMANDS.filter((command) => command.source === 'oneiron').map((command) => command.name))
       .toEqual(['plan', 'yolo', 'verify', 'stats', 'queue', 'keyword'])
     expect(DESKTOP_SLASH_COMMANDS.filter((command) => command.source === 'builtin')).toHaveLength(26)
     expect(BUILTIN_SLASH_COMMANDS).toBe(DESKTOP_SLASH_COMMANDS)

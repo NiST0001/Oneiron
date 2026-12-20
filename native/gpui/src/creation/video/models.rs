@@ -3,9 +3,9 @@ use super::*;
 
 pub(in crate::creation) fn model_title(spec: &Value) -> String {
     let mode = match label(&spec["mode"]) {
-        "image" => "图像", "t2i" => "文生图", "i2i" => "参考图编辑",
-        "t2v" => "文生视频", "m2v" => "参考视频", "i2v" if spec["references"]["max"] == 1 => "首帧",
-        "i2v" => "图生视频", "video" => "视频", other => other,
+        "image" => crate::i18n::tr("图像"), "t2i" => crate::i18n::tr("文生图"), "i2i" => crate::i18n::tr("参考图编辑"),
+        "t2v" => crate::i18n::tr("文生视频"), "m2v" => crate::i18n::tr("参考视频"), "i2v" if spec["references"]["max"] == 1 => crate::i18n::tr("首帧"),
+        "i2v" => crate::i18n::tr("图生视频"), "video" => crate::i18n::tr("视频"), other => other,
     };
     let model = label(&spec["model"]);
     if let Some(name) = spec["name"].as_str().filter(|s| *s != model) { format!("{name} · {model}") }
@@ -13,7 +13,7 @@ pub(in crate::creation) fn model_title(spec: &Value) -> String {
 }
 
 fn material(kind: &Value) -> &str {
-    match label(kind) { "image" => "图片", "video" => "视频", "audio" => "音频", other => other }
+    match label(kind) { "image" => crate::i18n::tr("图片"), "video" => crate::i18n::tr("视频"), "audio" => crate::i18n::tr("音频"), other => other }
 }
 
 pub(in crate::creation) fn model_details(spec: &Value) -> String {
@@ -21,9 +21,9 @@ pub(in crate::creation) fn model_details(spec: &Value) -> String {
     let times = rows(&spec["durations"]);
     if let [first, second, .., last] = times && let (Some(a), Some(b)) = (first.as_i64(), second.as_i64())
         && times.iter().enumerate().all(|(i, v)| v.as_i64() == Some(a + (b - a) * i as i64)) {
-        parts.push(format!("{a}–{last} 秒，每档 {} 秒", b - a));
+        parts.push(crate::tr_format!("{a}–{last} 秒，每档 {} 秒", "{a}–{last} s, step {} s", b - a));
     } else if !times.is_empty() {
-        parts.push(format!("{} 秒", times.iter().map(Value::to_string).collect::<Vec<_>>().join("、")));
+        parts.push(crate::tr_format!("{} 秒", "{} s", times.iter().map(Value::to_string).collect::<Vec<_>>().join("、")));
     }
     let sizes = rows(&spec["resolutions"]);
     if !sizes.is_empty() { parts.push(sizes.iter().map(label).collect::<Vec<_>>().join(" / ")); }
@@ -31,10 +31,10 @@ pub(in crate::creation) fn model_details(spec: &Value) -> String {
     if refs.is_object() {
         let count = |rule: &Value| if rule["min"] == rule["max"] { rule["max"].to_string() }
             else { format!("{}–{}", rule["min"], rule["max"]) };
-        parts.push(format!("参考共 {} 项", count(refs)));
+        parts.push(crate::tr_format!("参考共 {} 项", "{} references", count(refs)));
         for rule in rows(&refs["types"]) { parts.push(format!("{} {}", material(&rule["mediaType"]), count(rule))); }
         let required = rows(&refs["requireAnyOfTypes"]);
-        if !required.is_empty() { parts.push(format!("须含{}", required.iter().map(material).collect::<Vec<_>>().join("或"))); }
+        if !required.is_empty() { parts.push(crate::tr_format!("须含{}", "Must include {}", required.iter().map(material).collect::<Vec<_>>().join(crate::i18n::tr("或")))); }
     }
     parts.join(" · ")
 }
@@ -51,7 +51,7 @@ fn choices(t: &Value, catalog: &Value) -> Vec<style::PickerChoice<(usize, String
         options.push(style::PickerChoice { label: format!("{mark}{}", model_title(spec)), value: (i, detail) });
     }
     if providers::clip(t) == providers::JIMENG {
-        options.push(style::PickerChoice { label: "手填模型 ID".into(), value: (rows(&catalog["models"]).len(), String::new()) });
+        options.push(style::PickerChoice { label: crate::i18n::tr("手填模型 ID").into(), value: (rows(&catalog["models"]).len(), String::new()) });
     }
     options
 }
@@ -62,13 +62,13 @@ impl CreationPanel {
         let prefix = self.prop_prefix(t);
         let focus = window.use_keyed_state("video-model-focus", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let spec = &t["modelSpec"];
-        let title = spec["name"].as_str().or(t["model"].as_str()).unwrap_or("选择模型").to_owned();
+        let title = spec["name"].as_str().or(t["model"].as_str()).unwrap_or(crate::i18n::tr("选择模型")).to_owned();
         let choices = if self.picker.is_open(MODEL) { choices(t, &self.data["videoModels"][provider]) } else { vec![] };
         let track = id(t).to_owned();
         self.picker.render_with_search(style::PickerView {
             kind: MODEL, id: MODEL, title, choices: choices.into(), enabled: self.ready(), focus: &focus,
             palette: self.palette, group: |(_, details)| Some(details),
-        }, Some("搜索名称、ID、家族或规格"), move |this: &mut Self| {
+        }, Some(crate::i18n::tr("搜索名称、ID、家族或规格")), move |this: &mut Self| {
             (this.ready() && this.video.track == track).then_some(&mut this.picker)
         }, |_| {}, move |this, (index, _), cx| {
             this.picker.retire();
@@ -107,7 +107,8 @@ impl CreationPanel {
             });
         }
         let mut services = style::actions().gap_1();
-        for &(key, name) in providers::VIDEO {
+        for (key, name) in providers::services("video") {
+            let name = crate::i18n::tr(name);
             let prefix = prefix.clone();
             let button = self.action(format!("video-service-{key}"), name, window, cx, move |this, cx| {
                 if key == provider { return; }
@@ -126,23 +127,23 @@ impl CreationPanel {
             this.picker.retire();
             this.data["videoModels"][provider] = Value::Null;
             this.request_video_models(provider, cx);
-        }).w(px(28.)).h(px(28.)).px_0().accessibility_label("刷新模型")
-            .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint("刷新模型".into(), p == NativePalette::Contrast)).into());
+        }).w(px(28.)).h(px(28.)).px_0().accessibility_label(crate::i18n::tr("刷新模型"))
+            .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(crate::i18n::tr("刷新模型").into(), p == NativePalette::Contrast)).into());
         body = body.child(services.child(refresh));
         let expanded = self.form["videoParameters"] == true;
-        let parameters = self.action("video-parameters", if expanded { "▾ 参数" } else { "▸ 参数" }, window, cx,
+        let parameters = self.action("video-parameters", if expanded { crate::i18n::tr("▾ 参数") } else { crate::i18n::tr("▸ 参数") }, window, cx,
             move |this, _| this.form["videoParameters"] = json!(!expanded)).selected(expanded).px_1().text_size(type_px(14.));
         body = body.child(div().flex().min_w_0().items_center().gap_1()
             .child(div().min_w_0().flex_1().child(self.video_model_picker(t, window, cx))).child(parameters));
         if let Some(error) = catalog["error"].as_str() { body = body.child(studio::caption(error, p)); }
         let spec = &t["modelSpec"];
         let current = spec["model"].is_string() && t["model"] == spec["model"] && model_fits(t, spec);
-        if !current && t["model"].is_string() && provider == providers::EVO {
-            body = body.child(studio::caption("请按当前参考素材重新选模。", p));
+        if !current && t["model"].is_string() && provider != providers::JIMENG {
+            body = body.child(studio::caption(crate::i18n::tr("请按当前参考素材重新选模。"), p));
         }
         if provider == providers::JIMENG && !spec.is_object() &&
             (self.form["videoManual"] == prefix || t["model"].is_string() || catalog["error"].is_string()) {
-            body = body.child(self.prop(t, "model", "模型 ID", window, cx));
+            body = body.child(self.prop(t, "model", crate::i18n::tr("模型 ID"), window, cx));
         }
         let details = expanded.then(|| (0, self.video_parameters(t, current, window, cx)));
         body.children(motion::drawer("video-model-details", details, p, window, cx))
@@ -159,14 +160,14 @@ impl CreationPanel {
                 let steps = rows(&spec["durations"]).iter().filter_map(Value::as_f64)
                     .map(|s| (s, seconds_to_frames(seq, s)));
                 if !rows(&spec["durations"]).is_empty() && !steps.clone().any(|(_, n)| n == duration(t)) {
-                    body = body.child(studio::caption("时长超出模型档位，请调整片段长度。", p));
+                    body = body.child(studio::caption(crate::i18n::tr("时长超出模型档位，请调整片段长度。"), p));
                 }
                 let shorter = steps.clone().rev().find(|&(_, n)| n > 0 && n < duration(t));
                 let longer = steps.into_iter().find(|&(_, n)| n > duration(t));
                 let mut times = style::actions().gap_1();
-                for (title, step) in [("缩至", shorter), ("延至", longer)] {
+                for (title, step) in [(crate::i18n::tr("缩至"), shorter), (crate::i18n::tr("延至"), longer)] {
                     let Some((seconds, length)) = step else { continue };
-                    times = times.child(self.action(format!("video-seconds-{seconds}"), &format!("{title} {seconds} 秒"), window, cx,
+                    times = times.child(self.action(format!("video-seconds-{seconds}"), &crate::tr_format!("{title} {seconds} 秒", "{title} {seconds} s"), window, cx,
                         move |this, cx| this.timeline_command("track.resize", json!({"duration":length,"scale":this.video.scale,"snap":false}), cx))
                         .px_2().text_size(type_px(15.)));
                 }
@@ -177,10 +178,10 @@ impl CreationPanel {
         }
         let cli = providers::clip(t) == providers::JIMENG;
         if cli && !spec["resolutions"].is_array() {
-            body = body.child(self.prop(t, "resolution", "分辨率", window, cx));
+            body = body.child(self.prop(t, "resolution", crate::i18n::tr("分辨率"), window, cx));
         }
         if cli || spec["seedRange"].is_array() {
-            body = body.child(self.prop(t, "seed", "随机种子 · 可选", window, cx));
+            body = body.child(self.prop(t, "seed", crate::i18n::tr("随机种子 · 可选"), window, cx));
         }
         if spec["generateAudio"].as_bool().unwrap_or(cli) {
             body = body.child(self.audio_switch(t, window, cx));

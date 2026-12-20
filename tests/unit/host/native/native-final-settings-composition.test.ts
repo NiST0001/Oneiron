@@ -19,7 +19,7 @@ beforeEach(() => {
 })
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture(readOnly = false) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-final-settings-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-final-settings-')); roots.push(root)
   const codingRoot = join(root, 'fixed-coding'), aiRoot = join(root, 'fixed-ai')
   await mkdir(codingRoot)
   await writeFile(join(codingRoot, 'package.json'), JSON.stringify({ version: 'fixed-test-version' }))

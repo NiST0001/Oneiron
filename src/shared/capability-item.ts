@@ -13,7 +13,7 @@ export function parseCapabilityItem(value: unknown): CapabilityItem | undefined 
   const item = value as Record<string, unknown>
   if (!text(item.id) || !text(item.name) || !text(item.label)
     || !text(item.description) || typeof item.enabled !== 'boolean' || typeof item.available !== 'boolean'
-    || typeof item.origin !== 'string' || !['pi', 'pion', 'user', 'project', 'extension', 'mcp'].includes(item.origin)
+    || typeof item.origin !== 'string' || !['pi', 'oneiron', 'user', 'project', 'extension', 'mcp'].includes(item.origin)
     || typeof item.kind !== 'string' || !['tool', 'subagent', 'mcp', 'skill', 'extension'].includes(item.kind)
     || (item.unavailableReason !== undefined && !text(item.unavailableReason))) return undefined
   const kind = item.kind as CapabilityItem['kind']

@@ -1,6 +1,6 @@
 //! Window-owned, memory-only subagent views. No parent selection, SDK or editor operations.
 use gpui::SharedString;
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{Incoming, display_invalidated_domains},
     business_wire::{BusinessPanelState, BusinessScope},
     conversation_state::ConversationTarget,
@@ -133,8 +133,8 @@ impl ChildSessions {
     pub fn observe(&mut self, event: &OwnerEvent) {
         match event {
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
-                if *connection_epoch == self.wire.scope().epoch && (channel == "pion:subagent-sessions"
-                    || channel == "pion:display-invalidated" && display_invalidated_domains(value).is_some_and(|bits| bits & 128 != 0)) => {
+                if *connection_epoch == self.wire.scope().epoch && (channel == "oneiron:subagent-sessions"
+                    || channel == "oneiron:display-invalidated" && display_invalidated_domains(value).is_some_and(|bits| bits & 128 != 0)) => {
                 self.dirty = true;
             }
             OwnerEvent::Response(response) => {
@@ -190,7 +190,7 @@ impl ChildSessions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::agent_wire::Response;
+    use oneiron_native_dev::agent_wire::Response;
     use std::time::Duration;
 
     #[test]
@@ -202,12 +202,12 @@ mod tests {
         let event = |connection_epoch, channel: &str| OwnerEvent::Domain(Incoming::Event {
             connection_epoch, channel: channel.into(), sequence: 1, value: json!({"domains":128}),
         });
-        state.observe(&event(2, "pion:subagent-sessions"));
+        state.observe(&event(2, "oneiron:subagent-sessions"));
         assert!(!state.dirty);
-        state.observe(&event(1, "pion:subagent-sessions"));
+        state.observe(&event(1, "oneiron:subagent-sessions"));
         assert!(state.dirty);
         state.dirty = false;
-        state.observe(&event(1, "pion:display-invalidated"));
+        state.observe(&event(1, "oneiron:display-invalidated"));
         assert!(state.dirty);
         let key = state.labels[0].key.clone();
         state.select(Some(key.clone()));

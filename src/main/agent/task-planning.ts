@@ -21,8 +21,8 @@ export function createNativeTaskFactory(publish: (tasks: unknown, manager: unkno
  */
 export async function ensureNativeTaskExtension(userData: string): Promise<string> {
   const runtimeDir = join(userData, 'runtime')
-  const path = join(runtimeDir, 'pion-native-task-extension.ts')
-  const legacyPolicyPath = join(runtimeDir, 'pion-task-planning-extension.ts')
+  const path = join(runtimeDir, 'oneiron-native-task-extension.ts')
+  const legacyPolicyPath = join(runtimeDir, 'oneiron-task-planning-extension.ts')
 
   const source = nativeTaskExtensionSource()
   await mkdir(dirname(path), { recursive: true })
@@ -108,7 +108,7 @@ function authorityCurrent(manager: any) {
   const branch = manager.getBranch();
   const index = branch.lastIndexOf(owned);
   return index >= 0 && !branch.some((entry: any, i: number) => i > index && (
-      (entry.type === "custom" && entry.customType === "pion-task-state")
+      (entry.type === "custom" && entry.customType === "oneiron-task-state")
       || (entry.type === "message" && entry.message?.role === "toolResult"
         && historyTools.includes(entry.message.toolName))));
 }
@@ -183,7 +183,7 @@ async function restore(ctx: any) {
     const entry = branch[index];
     let details;
     let nativePlan = false;
-    if (entry.type === "custom" && entry.customType === "pion-task-state" && entry.data?.native === "pion") {
+    if (entry.type === "custom" && entry.customType === "oneiron-task-state" && entry.data?.native === "oneiron") {
       details = entry.data;
       nativePlan = true;
     } else if (entry.type === "message") {
@@ -228,7 +228,7 @@ function applyFields(task: Task, patch: TaskPatch) {
 function response(action: string, text: string): any {
   return {
     content: [{ type: "text", text }],
-    details: { action, tasks: snapshot(), nextId, native: "pion", completed: settledPlan() && tasks.some(task => task.status === "completed"), ...(planId ? { planId } : {}) },
+    details: { action, tasks: snapshot(), nextId, native: "oneiron", completed: settledPlan() && tasks.some(task => task.status === "completed"), ...(planId ? { planId } : {}) },
   };
 }
 
@@ -318,7 +318,7 @@ function formatTasks(list: Task[]) {
         // Preserve the SDK's synchronous append success/throw contract. Only
         // an actual append failure rolls local state back and errors the tool.
         try {
-          pi.appendEntry("pion-task-state", result.details);
+          pi.appendEntry("oneiron-task-state", result.details);
         } catch (error) {
           // An SDK throw supplies no durable no-write receipt. Preserve the
           // prior local view while isolating further writes to this session.
@@ -335,7 +335,7 @@ function formatTasks(list: Task[]) {
             const appended = leaf && manager.getEntry(leaf);
             if (priorLeaf === undefined || priorLeaf === leaf || !appended || appended.id !== leaf
               || appended.parentId !== priorLeaf || appended.type !== "custom"
-              || appended.customType !== "pion-task-state" || appended.data !== result.details) {
+              || appended.customType !== "oneiron-task-state" || appended.data !== result.details) {
               throw new Error("Native task append source unavailable");
             }
             ownedEntries.add(appended);

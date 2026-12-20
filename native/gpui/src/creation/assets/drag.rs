@@ -21,11 +21,11 @@ struct Preview(String);
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let action = match operation(window.modifiers()) {
-            "assets.copy" => "复制", "assets.move" => "移动", _ => "链接",
+            "assets.copy" => crate::i18n::tr("复制"), "assets.move" => crate::i18n::tr("移动"), _ => crate::i18n::tr("链接"),
         };
         div().flex().flex_col().text_color(rgb(0xffffff)).text_size(type_px(16.))
             .child(div().max_w(px(300.)).truncate().child(format!("{action} · {}", self.0)))
-            .child("输入框 @ 引用 · Ctrl 复制 · Shift 移动")
+            .child(crate::i18n::tr("输入框 @ 引用 · Ctrl 复制 · Shift 移动"))
     }
 }
 
@@ -49,7 +49,7 @@ impl CreationPanel {
                 if view.page == CreationPage::Assets && view.form["assetIds"][&id] == true { view.selected_assets() }
                 else { vec![id.clone()] }
             });
-            let title = if ids.len() == 1 { name.clone() } else { format!("{} 项素材", ids.len()) };
+            let title = if ids.len() == 1 { name.clone() } else { crate::tr_format!("{} 项素材", "{} assets", ids.len()) };
             cx.new(|_| Preview(title))
         })
     }

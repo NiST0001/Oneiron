@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { MindEdit } from '../bots/cognition/personality'
+import { CognitionStore } from '../bots/cognition/store'
 import type { Bot, BotOperation, BotTurnEntry, Fact, MemoryChange } from '../../shared/bots'
 import type { BotRepository } from '../bots/repository'
 import { digest } from '../bots/postgres-schema'
@@ -9,7 +11,7 @@ import type { Meter } from './extract'
 import { OrdinaryMemory } from './ordinary'
 import { distillSoul } from '../bots/soul'
 
-const table = 'pion_cognition_memory.facts'
+const table = 'oneiron_cognition_memory.facts'
 const fields = 'id,content,weight,confidence,revision::integer AS revision'
 const scope = 'organization_id=$1 AND bot_id=$2 AND workspace_binding_id=$3'
 const params = (bot: Bot) => [bot.organizationId, bot.botId, bot.workspaceBindingId]
@@ -17,7 +19,7 @@ const evidence = `${scope} AND model_binding=$4 AND weight>0 AND substr(id::text
 
 // The same source set names a single derived note, even after it was removed.
 function noteId(key: (string | number)[], ids: string[]) {
-  const bytes = createHash('sha256').update('pion:cognition-memory:reflection-interlocutor:v1\0')
+  const bytes = createHash('sha256').update('oneiron:cognition-memory:reflection-interlocutor:v1\0')
     .update(JSON.stringify([...key, ids])).digest()
   bytes[6] = (bytes[6] & 0x0f) | 0x80
   bytes[8] = (bytes[8] & 0x3f) | 0x80
@@ -27,7 +29,7 @@ function noteId(key: (string | number)[], ids: string[]) {
 // Live and daily collection use the same Hindsight identity for each SDK entry.
 function collectionDocument(bot: Bot, { id, parentId, role, text, error }: BotTurnEntry) {
   const { organizationId, botId, sessionId, workspaceBindingId } = bot
-  const hash = digest({ source: 'pion-bot-session-entry', organizationId, botId, sessionId, entryId: id })
+  const hash = digest({ source: 'oneiron-bot-session-entry', organizationId, botId, sessionId, entryId: id })
   const operationId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`
   const entry = { id, parentId, role, text, ...(error ? { error } : {}) }
   return { documentId: `session-entry:${hash}`, operationId, content: JSON.stringify(entry), fingerprint: digest(entry),
@@ -49,16 +51,21 @@ export interface MemoryInput {
 }
 
 export class BotMemory {
+  readonly cognition: CognitionStore
   private readonly ordinary: OrdinaryMemory
   private tail: Promise<void> = Promise.resolve()
   private dailyPaused = false
   constructor(private readonly repo: BotRepository, private readonly agentDir: string) {
+    this.cognition = new CognitionStore(repo.pg)
     this.ordinary = new OrdinaryMemory(repo.pg, agentDir)
   }
   private request<T>(work: () => Promise<T>) {
     const pending = this.tail.then(work)
     this.tail = pending.then(() => {}, () => {})
     return pending
+  }
+  editMind(edit: MindEdit) {
+    return this.request(async () => this.cognition.edit(await this.repo.read(), edit))
   }
   drain() { this.dailyPaused = true; return this.tail }
 
@@ -68,8 +75,8 @@ export class BotMemory {
       return reply.facts
     }
     const { binding, dimensions, encoded } = await vector(this.agentDir, bot, text, true)
-    return this.repo.pg.use('pion_cognition', async db => (await db.query(`WITH nearest AS (
-      SELECT ${fields}, embedding OPERATOR(pion_vector.<=>) $6::pion_vector.vector AS distance
+    return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH nearest AS (
+      SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) $6::oneiron_vector.vector AS distance
       FROM ${table} WHERE ${scope} AND model_binding=$4 AND dimensions=$5 AND weight>0 ORDER BY distance,id LIMIT 24
     ) SELECT * FROM nearest ORDER BY distance-weight/1000.0::double precision,distance,id LIMIT 8`,
     [...params(bot), binding, dimensions, encoded])).rows)
@@ -81,7 +88,7 @@ export class BotMemory {
       const { binding, dimensions, encoded } = await vector(this.agentDir, bot, change.content)
       return { change, binding, dimensions, encoded }
     }))
-    await this.repo.pg.use('pion_cognition', db => transaction(db, async () => {
+    await this.repo.pg.use('oneiron_cognition', db => transaction(db, async () => {
       for (const { id, revision } of sources) {
         const current = await db.query(`SELECT id FROM ${table} WHERE ${scope} AND id=$4 AND revision=$5 FOR UPDATE`,
           [...params(bot), id, revision])
@@ -92,9 +99,9 @@ export class BotMemory {
         const values = [...params(bot), id, change.content, change.weight, change.confidence, encoded, binding, dimensions]
         if (change.operation === 'remember') {
           await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions)
-            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::pion_vector.vector,$9,$10)`, values)
+            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10)`, values)
         } else if (change.operation === 'update') {
-          await db.query(`UPDATE ${table} SET revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::pion_vector.vector,
+          await db.query(`UPDATE ${table} SET revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::oneiron_vector.vector,
             model_binding=$9,dimensions=$10 WHERE ${scope} AND id=$4`, values)
         } else if (change.operation === 'forget') {
           await db.query(`UPDATE ${table} SET weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
@@ -110,14 +117,16 @@ export class BotMemory {
     if (operation.action === 'daily') this.dailyPaused = false
     return this.request(async () => {
       switch (operation.action) {
+        case 'workers': case 'worker.save': case 'cognition': case 'people': case 'learn':
+          return this.cognition.execute(bot, operation)
         case 'recall': return this.recall(bot, operation.query)
         case 'commit': return this.change(bot, operation.changes, operation.sources)
         case 'reflect': {
           const { binding } = embeddingOptions(bot.embedding!)
-          return this.repo.pg.use('pion_cognition', async db => (await db.query(`WITH seed AS MATERIALIZED (
+          return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH seed AS MATERIALIZED (
             SELECT * FROM ${table} WHERE ${evidence} ORDER BY -ln(1-random())/weight LIMIT 1
           ), nearby AS MATERIALIZED (
-            SELECT ${fields}, embedding OPERATOR(pion_vector.<=>) (SELECT embedding FROM seed) AS distance
+            SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) (SELECT embedding FROM seed) AS distance
             FROM ${table} WHERE ${evidence} AND dimensions=(SELECT dimensions FROM seed) AND id<>(SELECT id FROM seed)
           ) SELECT ${fields} FROM seed UNION ALL
             (SELECT ${fields} FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT 3)`,
@@ -129,7 +138,7 @@ export class BotMemory {
           const sources = operation.sources, ids = sources.map(s => s.id).sort()
           const content = `对话者行为倾向（推测）：${operation.summary}\n来源：${sources.map(s => `${s.id}@${s.revision}`).join('、')}`
           // Reuse the anchor's vector. Derived notes do not seed later reviews.
-          await this.repo.pg.use('pion_cognition', db => db.query(`INSERT INTO ${table}
+          await this.repo.pg.use('oneiron_cognition', db => db.query(`INSERT INTO ${table}
             (organization_id,bot_id,workspace_binding_id,model_binding,dimensions,id,content,revision,embedding,weight,confidence)
             SELECT $1,$2,$3,$4,dimensions,$6,$7,1,embedding,10,50 FROM ${table} WHERE ${evidence} AND id=$5
             ON CONFLICT (id) DO NOTHING`,
@@ -181,13 +190,13 @@ export class BotMemory {
       }
       const target = [...params(bot), input.id]
       if (operation === 'forget') {
-        await this.repo.pg.use('pion_cognition', db => db.query(`UPDATE ${table} SET weight=0,revision=revision+1
+        await this.repo.pg.use('oneiron_cognition', db => db.query(`UPDATE ${table} SET weight=0,revision=revision+1
           WHERE ${scope} AND id=$4 AND weight>0`, target))
       } else if (operation === 'remember' || operation === 'update') {
         if (!bot.embedding) throw new Error('请先配置 LM Studio 嵌入模型')
         await this.change(bot, [{ ...input, operation }])
       }
-      return this.repo.pg.use('pion_cognition', async db => {
+      return this.repo.pg.use('oneiron_cognition', async db => {
         if (operation === 'detail') return { item: (await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND id=$4`, target)).rows[0] }
         const query = input.query?.trim() ?? ''
         const { rows } = await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND strpos(lower(content),lower($4))>0

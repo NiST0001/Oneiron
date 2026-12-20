@@ -177,7 +177,7 @@ fn archive_restore_waits_for_confirmation_and_committed_snapshot() {
                 let scope = BusinessScope { target: Some(ConversationTarget::new_session("/work".into())),
                     epoch: 9, selection: 4, active: true };
                 let reply = |value: Value| Response { connection_epoch: 9, ticket: tickets.get(), id: 1,
-                    method: pion_native_dev::agent_wire::AgentMethod::BusinessRequest,
+                    method: oneiron_native_dev::agent_wire::AgentMethod::BusinessRequest,
                     result: Ok(json!({"payload":value})) };
                 view.set_scope(scope.clone(), cx);
                 view.open_archive(cx);
@@ -247,7 +247,7 @@ fn archive_rows_scroll_in_the_workbench_and_only_the_mounted_query_holds_ime() {
                     epoch: 9, selection: 4, active: true }, cx);
                 view.open_archive(cx);
                 view.receive(&Response { connection_epoch: 9, ticket: 1, id: 1,
-                    method: pion_native_dev::agent_wire::AgentMethod::BusinessRequest,
+                    method: oneiron_native_dev::agent_wire::AgentMethod::BusinessRequest,
                     result: Ok(json!({"payload":value})) }, cx);
             });
             panel = Some(pane.clone());
@@ -292,7 +292,7 @@ fn archive_reentry_waits_for_the_real_flight_and_publishes_late_restores() {
                     epoch: 9, selection: 4, active: true };
                 let inactive = BusinessScope { active: false, ..scope.clone() };
                 let reply = |value: Value| Response { connection_epoch: 9, ticket: tickets.get(), id: 1,
-                    method: pion_native_dev::agent_wire::AgentMethod::BusinessRequest,
+                    method: oneiron_native_dev::agent_wire::AgentMethod::BusinessRequest,
                     result: Ok(json!({"payload":value})) };
                 view.set_scope(scope.clone(), cx);
                 view.open_archive(cx);

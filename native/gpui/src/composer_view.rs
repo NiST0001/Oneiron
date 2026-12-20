@@ -8,9 +8,9 @@ use gpui::{
     LayoutId, Pixels, Subscription, Window,
 };
 use gpui_base::{Button, input::{InputEditorStyle, InputEvent, Textarea, TextareaState}};
-use pion_native_dev::conversation_state::{DraftReceipt, desktop_command, desktop_command_name};
-use pion_native_dev::image_reference::{self, ImageReferenceInsertion, ImageReferenceTokens};
-use pion_ui::{animation::ScalarTransition, effects::motion::MotionClock};
+use oneiron_native_dev::conversation_state::{DraftReceipt, desktop_command, desktop_command_name};
+use oneiron_native_dev::image_reference::{self, ImageReferenceInsertion, ImageReferenceTokens};
+use oneiron_ui::{animation::ScalarTransition, effects::motion::MotionClock};
 
 use crate::chat_view::{
     CHAT_TAB, COMPACT_HEADER_HEIGHT, ChatGlassFrame, ChatFrameState, ChatView, HEADER_HEIGHT,
@@ -262,6 +262,13 @@ impl gpui::EventEmitter<BackendFileSelection> for ComposerView {}
 impl ComposerView {
     /// Call `gpui_base::init` once before constructing the view.
     fn new(window: &mut Window, cx: &mut Context<Self>, attachment: AttachmentControl, picker: Picker, forced_colors: bool) -> Self {
+        cx.observe_global_in::<crate::i18n::Language>(window, |view, window, cx| {
+            let label = if view.oneiron_home { crate::i18n::tr("今天想一起做些什么？") } else { crate::i18n::tr("写点什么") };
+            view.editor.input.update(cx, |input, cx| input.set_placeholder(crate::i18n::tr(label), window, cx));
+            for editor in view.parked.values() {
+                editor.input.update(cx, |input, cx| input.set_placeholder(crate::i18n::tr("写点什么"), window, cx));
+            }
+        }).detach();
         let revision_clock = Rc::new(Cell::new(0));
         let editor = Self::new_editor(window, cx, forced_colors, 20, revision_clock.clone());
         Self { #[cfg(test)] headless_sender: false, editor, editor_key: EditorKey::Preview(None), parked: HashMap::new(), revision_clock,
@@ -558,14 +565,14 @@ impl Render for ComposerView {
         let scope = self.sender_scope;
         let action = self.sender_action(cx);
         let sender_disabled = backend.is_some() && action.is_none();
-        let send_text = if self.oneiron_home { "开始对话" } else { "发送" };
+        let send_text = if self.oneiron_home { crate::i18n::tr("开始对话") } else { crate::i18n::tr("发送") };
         let (sender_label, sender_text) = match (action, backend) {
-            (Some(SenderAction::Command(_)), _) => ("执行桌面命令", Some("执行")),
-            (Some(SenderAction::Stop), _) => ("停止", Some("停止")),
-            (_, None) if self.oneiron_home => ("开始对话（待接入）", None),
-            (_, None) => ("发送（待接入）", None),
-            (_, Some(BackendComposerAdmission::Unavailable)) => ("发送不可用", Some("不可用")),
-            (_, Some(BackendComposerAdmission::Ready)) if sender_disabled && desktop_command(&self.editor.input.read(cx).value()) => ("桌面命令不可用", Some("不可用")),
+            (Some(SenderAction::Command(_)), _) => (crate::i18n::tr("执行桌面命令"), Some(crate::i18n::tr("执行"))),
+            (Some(SenderAction::Stop), _) => (crate::i18n::tr("停止"), Some(crate::i18n::tr("停止"))),
+            (_, None) if self.oneiron_home => (crate::i18n::tr("开始对话（待接入）"), None),
+            (_, None) => (crate::i18n::tr("发送（待接入）"), None),
+            (_, Some(BackendComposerAdmission::Unavailable)) => (crate::i18n::tr("发送不可用"), Some(crate::i18n::tr("不可用"))),
+            (_, Some(BackendComposerAdmission::Ready)) if sender_disabled && desktop_command(&self.editor.input.read(cx).value()) => (crate::i18n::tr("桌面命令不可用"), Some(crate::i18n::tr("不可用"))),
             _ => (send_text, None),
         };
         let pixel = self.oneiron;
@@ -604,7 +611,7 @@ impl Render for ComposerView {
                         .when(self.forced_colors, |button| button.border_1().border_color(rgb(0xffffff)))
                         .focus_visible(|style| style.border_2().border_color(rgb(0xffffff)))
                         .flex().items_center().justify_center()
-                        .cursor_pointer().accessibility_label(if backend.is_none() { "选择本地附件（仅本地）" } else { "选择本地附件" })
+                        .cursor_pointer().accessibility_label(if backend.is_none() { crate::i18n::tr("选择本地附件（仅本地）") } else { crate::i18n::tr("选择本地附件") })
                         .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                             if this.blocked || !this.attachment_scope_matches(attachment_epoch) { return; }
                             let mut control = this.attachment.borrow_mut();
@@ -750,9 +757,9 @@ pub struct MainView {
     progress: f32,
     section: Option<&'static str>,
     settings_body: Option<Entity<crate::business_workbench::BusinessWorkbench>>,
-    settings_preview: Option<Entity<pion_native_dev::p4_preferences::PreferencesPanel>>,
+    settings_preview: Option<Entity<oneiron_native_dev::p4_preferences::PreferencesPanel>>,
     pub(crate) wallpaper_editor: Entity<crate::dot_background::ui::WallpaperEditor>,
-    pub(crate) appearance: pion_native_dev::p4_preferences::AppearanceExtras,
+    pub(crate) appearance: oneiron_native_dev::p4_preferences::AppearanceExtras,
     forced_colors: bool,
     settings: bool,
     panel_open: bool,

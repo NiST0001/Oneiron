@@ -1,18 +1,18 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, RENAMED_TOOLS } from '../../shared/capabilities'
+import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES } from '../../shared/capabilities'
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 
 type PlanState = { version?: number; enabled?: boolean; toolsBeforePlanMode?: string[] }
 
 /** Compiled first-party factory; the callback stays in the composition closure. */
 export function createNativePlanModeFactory(publish: (mode: 'build' | 'plan' | null, manager: unknown) => Promise<void>): ExtensionFactory {
-  return pi => ownedPlanModeFactory(pi, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, ONEIRON_TOOLS, RENAMED_TOOLS, publish)
+  return pi => ownedPlanModeFactory(pi, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, ONEIRON_TOOLS, publish)
 }
 
 /** Materialize Oneiron's first-party read-only plan-mode extension. */
 export async function ensureNativePlanModeExtension(userData: string): Promise<string> {
-  const path = join(userData, 'runtime', 'pion-plan-mode-extension.ts')
+  const path = join(userData, 'runtime', 'oneiron-plan-mode-extension.ts')
 
   const source = nativePlanModeExtensionSource()
   await mkdir(dirname(path), { recursive: true })
@@ -27,14 +27,13 @@ export async function ensureNativePlanModeExtension(userData: string): Promise<s
 
 /** Exported for source-level regression tests without loading Electron. */
 export function nativePlanModeExtensionSource(): string {
-  return `export default function (pi) { return (${ownedPlanModeFactory.toString()})(pi, ${JSON.stringify(PLAN_READ_ONLY_BUILTIN_TOOL_NAMES)}, ${JSON.stringify(ONEIRON_TOOLS)}, new Map(${JSON.stringify([...RENAMED_TOOLS])})); }\n`
+  return `export default function (pi) { return (${ownedPlanModeFactory.toString()})(pi, ${JSON.stringify(PLAN_READ_ONLY_BUILTIN_TOOL_NAMES)}, ${JSON.stringify(ONEIRON_TOOLS)}); }\n`
 }
 
 function ownedPlanModeFactory(pi: ExtensionAPI, READ_ONLY_TOOL_NAMES: readonly string[], tools: typeof ONEIRON_TOOLS,
-  renamedTools: ReadonlyMap<string, string>,
   publish?: (mode: 'build' | 'plan' | null, manager: unknown) => Promise<void>) {
 const STATE_ENTRY_TYPE = "plan-mode-state";
-const DEFAULT_NORMAL_TOOL_NAMES = ["read", "bash", "edit", "write", "grep", "find", "ls", "powershell", tools.task, tools.askUser, tools.generateImage];
+const DEFAULT_NORMAL_TOOL_NAMES = ["read", "bash", "edit", "write", "grep", "find", "ls", "powershell", tools.task, tools.askUser];
 const PLAN_COMMANDS = [
   { value: "start", label: "start", description: "进入只读计划模式" },
   { value: "exit", label: "exit", description: "退出计划模式并恢复构建工具" },
@@ -113,7 +112,7 @@ const PLAN_PROMPT = [
     }
     enabled = restored?.enabled === true;
     toolsBeforePlanMode = Array.isArray(restored?.toolsBeforePlanMode)
-      ? restored.toolsBeforePlanMode.filter((name) => typeof name === "string").map(name => renamedTools.get(name) ?? name)
+      ? restored.toolsBeforePlanMode.filter((name) => typeof name === "string")
       : undefined;
     // The selected branch is the saved baseline, not the previous session.
     // Capture it before enable/restoreTools can capture or clear saved tools.

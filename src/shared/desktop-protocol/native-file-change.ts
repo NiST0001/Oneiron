@@ -2,7 +2,7 @@
  * The enclosing toolCallId is the call identity; userEntryId is an SDK entry ID
  * in the same source revision. Consumers must wait for that actual user row and
  * a closed turn. No authority over files, Git, execution or rollback. */
-export const NATIVE_FILE_CHANGE = '_pionFileChange'
+export const NATIVE_FILE_CHANGE = '_oneironFileChange'
 
 export interface NativeCapturedFileChange {
   version: 1

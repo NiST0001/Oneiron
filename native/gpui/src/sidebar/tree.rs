@@ -14,10 +14,10 @@ pub(super) use layout::{Reorder, Siblings};
 
 use gpui::SharedString;
 use crate::child_sessions::{ChildSessions, Key as ChildKey, Label as ChildLabel};
-use pion_native_dev::conversation_state::ConversationTarget;
-use pion_native_dev::draft_persistence::{new_local_id, uuid_v4};
-use pion_native_dev::p7_display::NewSessionPosition;
-use pion_ui::animation::Disclosure;
+use oneiron_native_dev::conversation_state::ConversationTarget;
+use oneiron_native_dev::draft_persistence::{new_local_id, uuid_v4};
+use oneiron_native_dev::p7_display::NewSessionPosition;
+use oneiron_ui::animation::Disclosure;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum SessionKey {
@@ -28,9 +28,9 @@ pub enum SessionKey {
 impl SessionKey {
     pub(super) fn source(&self) -> &'static str {
         match self {
-            Self::Local { path, .. } if path.starts_with(DRAFT_PREFIX) => "内存草稿",
-            Self::Local { .. } => "本地样本",
-            Self::Backend { .. } => "后端会话",
+            Self::Local { path, .. } if path.starts_with(DRAFT_PREFIX) => crate::i18n::tr("内存草稿"),
+            Self::Local { .. } => crate::i18n::tr("本地样本"),
+            Self::Backend { .. } => crate::i18n::tr("后端会话"),
         }
     }
 
@@ -45,7 +45,7 @@ impl SessionKey {
 }
 
 pub(super) const DRAFT_PREFIX: &str = "local-draft:";
-const MAIN_CWD: &str = "/demo/pion";
+const MAIN_CWD: &str = "/demo/oneiron";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -171,6 +171,7 @@ enum SiblingOrder {
 struct DraftSlots {
     next: u64,
     routes: HashMap<Rc<str>, SiblingOrder>,
+    submitted: HashSet<Rc<str>>,
 }
 
 pub struct Tree {
@@ -205,18 +206,18 @@ impl Tree {
         let cwd = MAIN_CWD;
         let session = |path, name| Session { key: SessionKey::Local { cwd, path: Cow::Borrowed(path) }, name: SharedString::new_static(name) };
         let projects = vec![Project {
-            path: "/demo/pion", name: "旅行手账", branches: vec![
-                Branch { cwd, name: "main", sessions: vec![session("/demo/sessions/welcome", "欢迎使用")], folders: vec![
-                    Folder { id: "design", name: "设计", sessions: vec![session("/demo/sessions/glass", "玻璃界面")], folders: vec![
-                        Folder { id: "motion", name: "动效", sessions: vec![session("/demo/sessions/motion", "侧栏动效")], folders: vec![] },
+            path: "/demo/oneiron", name: "旅行手账", branches: vec![
+                Branch { cwd, name: "main", sessions: vec![session("/demo/sessions/welcome", crate::i18n::tr("欢迎使用"))], folders: vec![
+                    Folder { id: "design", name: crate::i18n::tr("设计"), sessions: vec![session("/demo/sessions/glass", "玻璃界面")], folders: vec![
+                        Folder { id: "motion", name: crate::i18n::tr("动效"), sessions: vec![session("/demo/sessions/motion", "侧栏动效")], folders: vec![] },
                     ] },
                 ] },
-                Branch { cwd: "/demo/pion-feature", name: "feature/sidebar", folders: vec![], sessions: vec![Session {
-                    key: SessionKey::Local { cwd: "/demo/pion-feature", path: "/demo/sessions/sidebar".into() }, name: SharedString::new_static("侧栏探索"),
+                Branch { cwd: "/demo/oneiron-feature", name: "feature/sidebar", folders: vec![], sessions: vec![Session {
+                    key: SessionKey::Local { cwd: "/demo/oneiron-feature", path: "/demo/sessions/sidebar".into() }, name: SharedString::new_static("侧栏探索"),
                 }] },
             ],
         }];
-        let disclosures = [NodeKey::Project("/demo/pion"), NodeKey::Branch(cwd)]
+        let disclosures = [NodeKey::Project("/demo/oneiron"), NodeKey::Branch(cwd)]
             .into_iter().map(|key| (key, Disclosure::new(true))).collect();
         Self { layout: SidebarLayout::default(), folds: Default::default(), projects, backend: None, catalog: None, display_organizers: HashMap::new(),
             new_session_position: Default::default(), draft_slots: HashMap::new(),
@@ -259,7 +260,7 @@ impl Tree {
         }) == alias.map(|(route, _)| route) { return false; }
         active.pending = alias.map(|(route, cwd)| Session {
             key: SessionKey::Backend { project: active.project.clone(), route: route.into() },
-            name: format!("只读 · {cwd}").into(),
+            name: crate::tr_format!("只读 · {cwd}", "Read-only · {cwd}").into(),
         });
         self.retire_missing_selection();
         self.invalidate_rows();
@@ -362,7 +363,7 @@ impl Tree {
         let key = SessionKey::Backend { project: project.clone(), route: route.clone() };
         if backend.drafts.iter().any(|draft| draft.key == key) { return Some(key); }
         backend.next_draft = backend.next_draft.checked_add(1)?;
-        let name = format!("新会话 {}", backend.next_draft).into();
+        let name = crate::tr_format!("新会话 {}", "New chat {}", backend.next_draft).into();
         backend.drafts.push(Session { key: key.clone(), name });
         let slots = self.draft_slots.entry(project).or_default();
         slots.routes.entry(route).or_insert_with(|| {
@@ -392,7 +393,7 @@ impl Tree {
 
         let id = self.next_draft.checked_add(1)?;
         let key = SessionKey::Local { cwd: MAIN_CWD, path: format!("{DRAFT_PREFIX}{id}").into() };
-        let session = Session { key: key.clone(), name: format!("新会话 {id}").into() };
+        let session = Session { key: key.clone(), name: crate::tr_format!("新会话 {id}", "New chat {id}").into() };
         let main = self.projects.iter_mut().flat_map(|project| &mut project.branches)
             .find(|branch| branch.cwd == MAIN_CWD)?;
         match self.new_session_position {
@@ -418,7 +419,10 @@ impl Tree {
         let before = backend.drafts.len();
         backend.drafts.retain(|draft| !matches!(&draft.key, SessionKey::Backend { route, .. } if routes.contains(route.as_ref())));
         if let Some(slots) = self.draft_slots.get_mut(cwd) {
-            for route in routes { slots.routes.remove(route.as_str()); }
+            for route in routes {
+                slots.routes.remove(route.as_str());
+                slots.submitted.remove(route.as_str());
+            }
         }
         if backend.drafts.len() == before { return false; }
         self.retire_missing_selection();

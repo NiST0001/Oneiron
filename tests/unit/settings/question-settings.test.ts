@@ -10,7 +10,7 @@ const roots: string[] = []
 afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 it('uses the explicitly supplied userData directory for the settings path', () => {
-  expect(questionSettingsFilePath('/isolated-profile')).toBe(join('/isolated-profile', 'pion-questions.json'))
+  expect(questionSettingsFilePath('/isolated-profile')).toBe(join('/isolated-profile', 'oneiron-questions.json'))
   // @ts-expect-error userData is required even for JavaScript callers
   expect(() => questionSettingsFilePath()).toThrow()
 })
@@ -39,10 +39,10 @@ it('projects private timer-range deadline metadata, without trusting it as an au
 })
 
 it('persists an independent private file, reads next-question settings and rejects simultaneous saves', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-question-settings-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-question-settings-'))
   roots.push(root)
   const path = questionSettingsFilePath(root)
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', path)
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', path)
   const store = new QuestionSettingsStore(() => questionSettingsFilePath(root))
   expect(await store.get()).toEqual(DEFAULT_QUESTION_SETTINGS)
   expect(await readRuntimeQuestionSettings()).toEqual(DEFAULT_QUESTION_SETTINGS)
@@ -58,10 +58,10 @@ it('persists an independent private file, reads next-question settings and rejec
 })
 
 it('preserves corrupt settings and reads complete valid files beyond the old byte bound', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-question-settings-corrupt-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-question-settings-corrupt-'))
   roots.push(root)
   const path = join(root, 'questions.json')
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', path)
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', path)
   const store = new QuestionSettingsStore(() => path)
   await writeFile(path, '{broken')
   await expect(store.get()).rejects.toThrow()
@@ -79,7 +79,7 @@ it('preserves corrupt settings and reads complete valid files beyond the old byt
 })
 
 it('checks the captured owner again before publishing settings', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-question-settings-owner-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-question-settings-owner-'))
   roots.push(root)
   const path = join(root, 'questions.json')
   const store = new QuestionSettingsStore(() => path)

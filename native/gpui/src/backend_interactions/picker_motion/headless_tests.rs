@@ -87,7 +87,7 @@ fn long_catalog_lays_out_only_aperture_cards_and_ghost_has_no_input() {
             assert_eq!(initial[0].0, action(0));
             assert_eq!(glass.borrow().poses.len(), 2, "one graphite surface per visible model");
             for (face, pose) in &glass.borrow().poses {
-                assert_eq!(*pose, pion_raytrace_lab::glass_surface::GlassPose::new([0.; 2], 0., true).selection_card());
+                assert_eq!(*pose, oneiron_raytrace_lab::glass_surface::GlassPose::new([0.; 2], 0., true).selection_card());
                 assert_eq!(face.surface.corner_radius, super::super::command_drawer::MODEL_CARD_RADIUS);
                 assert!(face.clip[3] < face.surface.y + face.surface.height);
             }

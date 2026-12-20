@@ -38,9 +38,10 @@ impl CreationPanel {
     fn manage_project(&self, entry: &Value, option: &Option<studio::Surface>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let id = label(&entry["id"]);
         let file = label(&entry["file"]).to_owned();
-        let mut actions = style::actions().child(self.project_button(format!("home-directory-{id}"), "打开工程目录", option, window, cx,
+        let mut actions = style::actions().child(self.project_button(format!("home-directory-{id}"), crate::i18n::tr("打开工程目录"), option, window, cx,
             move |_, _, cx| cx.reveal_path(Path::new(&file))));
         for &(op, title) in MANAGE {
+            let title = crate::i18n::tr(title);
             let project = id.to_owned();
             actions = actions.child(self.project_button(format!("home-{op}-{id}"), title, option, window, cx, move |this, _, cx| {
                 this.edit_project(Some(&project), Some(op));
@@ -52,7 +53,7 @@ impl CreationPanel {
         }
         if entry["openedAt"].as_u64().unwrap_or_default() > 0 {
             let project = id.to_owned();
-            actions = actions.child(self.project_button(format!("home-forget-{id}"), "从最近移除", option, window, cx, move |this, _, cx| {
+            actions = actions.child(self.project_button(format!("home-forget-{id}"), crate::i18n::tr("从最近移除"), option, window, cx, move |this, _, cx| {
                 this.edit_project(None, None);
                 this.send("forgetRecent", json!({"projectId": project}), cx);
             }));
@@ -62,7 +63,7 @@ impl CreationPanel {
 
     pub(super) fn project_edit_title(&self) -> &'static str {
         let op = label(&self.form["homeAction"]);
-        START.iter().chain(MANAGE).find(|(key, _)| *key == op).map_or("工程管理", |(_, title)| *title)
+        START.iter().chain(MANAGE).find(|(key, _)| *key == op).map_or(crate::i18n::tr("工程管理"), |(_, title)| crate::i18n::tr(title))
     }
 
     pub(super) fn project_editor(&mut self, option: &Option<studio::Surface>, previous: Option<gpui::FocusHandle>,
@@ -73,7 +74,7 @@ impl CreationPanel {
         let entry = rows(&self.data["entries"]).iter().find(|e| e["id"] == id);
         let name = entry.map_or("", |e| label(&e["name"])).to_owned();
         let title = self.project_edit_title();
-        let back = if op.is_empty() { "返回" } else { "取消" };
+        let back = if op.is_empty() { crate::i18n::tr("返回") } else { crate::i18n::tr("取消") };
         let mut footer = style::actions().justify_end().child(self.project_button("home-back", back, option, window, cx,
             move |this, window, cx| this.back_from_project(&previous, window, cx)));
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_4();
@@ -85,12 +86,13 @@ impl CreationPanel {
                 let plan = &self.data["deletion"];
                 if plan["projectId"] != id || plan["file"] != entry["file"] { return body.child(footer); }
                 let args = plan.clone();
-                let confirm = self.project_button("home-delete-confirm", "永久删除工程", option, window, cx,
+                let confirm = self.project_button("home-delete-confirm", crate::i18n::tr("永久删除工程"), option, window, cx,
                     move |this, _, cx| this.send("deleteProject", args.clone(), cx));
-                return body.child(div().w_full().whitespace_normal().child(format!(
+                return body.child(div().w_full().whitespace_normal().child(crate::tr_format!(
                     "永久删除工程文件、{} 个视频项目、{} 项库内素材、任务引用的工程原件及编辑历史？",
+                    "Permanently delete project files, {} videos, {} library assets, project originals referenced by tasks and edit history?",
                     plan["videos"], plan["assets"])))
-                    .child(studio::caption("外部源文件保留。此操作无法撤销，也不会取消服务商已受理的任务。", p))
+                    .child(studio::caption(crate::i18n::tr("外部源文件保留。此操作无法撤销，也不会取消服务商已受理的任务。"), p))
                     .child(footer.child(studio::accent(confirm, p, window, cx)));
             }
             // A failed initial read leaves no form; a failed save keeps the current inputs.
@@ -99,10 +101,11 @@ impl CreationPanel {
                 return body.child(footer);
             }
         } else if !id.is_empty() {
-            return body.child(creation_hint("此工程已从列表移除。", p)).child(footer);
+            return body.child(creation_hint(crate::i18n::tr("此工程已从列表移除。"), p)).child(footer);
         }
         let initial = if op == "copy" { format!("{name} 副本") } else { name };
         for &(key, arg, label) in inputs(&op) {
+            let label = crate::i18n::tr(label);
             let input = self.line_state(key, if arg == "name" { &initial } else { "" }, window, cx);
             let field = div().min_w_0().flex().flex_col().gap_1().child(label)
                 .child(crate::glass_window::session_dialog::name_field(input, p).text_size(type_px(18.)));
@@ -110,7 +113,7 @@ impl CreationPanel {
                 else { body.child(self.project_path(field, key, arg == "directory", option, window, cx)) };
         }
         let submit = match op.as_str() {
-            "rename" => "保存名称", "relocate" => "更新位置", "copy" => "创建副本", "pack" => "导出工程包", _ => title,
+            "rename" => crate::i18n::tr("保存名称"), "relocate" => crate::i18n::tr("更新位置"), "copy" => crate::i18n::tr("创建副本"), "pack" => crate::i18n::tr("导出工程包"), _ => title,
         };
         footer = footer.child(self.project_button(format!("home-submit-{op}-{id}"), submit, option, window, cx, move |this, _, cx| {
             let mut args = json!({});

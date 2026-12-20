@@ -20,7 +20,7 @@ const status = { exitCode: 0, durationMs: 1, cancelled: false, timedOut: false, 
 const take = { sequenceId: 's', start: 0, duration: 25, input: 'other microphone' }
 
 function desktop(platform: NodeJS.Platform, path: string, overrides: NodeJS.ProcessEnv = {}) {
-  const env = { ...process.env, PATH: path, PION_CREATION_FFMPEG: '', PION_CREATION_FFPROBE: '', SystemRoot: 'D:\\Windows', ...overrides }
+  const env = { ...process.env, PATH: path, ONEIRON_CREATION_FFMPEG: '', ONEIRON_CREATION_FFPROBE: '', SystemRoot: 'D:\\Windows', ...overrides }
   vi.stubGlobal('process', Object.create(process, { platform: { value: platform }, env: { value: env } }))
   vi.mocked(access).mockResolvedValue(undefined)
   vi.mocked(existsSync).mockReturnValue(true)
@@ -47,7 +47,7 @@ function project(): OpenProject {
 
 it('Windows 从 PATH 定位直接执行的 exe，独立覆盖 ffprobe，保留本机 CLI 参数和媒体隔离环境', async () => {
   const bin = 'C:\\Program Files\\工具'
-  const run = desktop('win32', `D:\\missing;"${bin}"`, { PION_CREATION_FFPROBE: 'D:\\探测\\ffprobe.exe' })
+  const run = desktop('win32', `D:\\missing;"${bin}"`, { ONEIRON_CREATION_FFPROBE: 'D:\\探测\\ffprobe.exe' })
   vi.mocked(access).mockImplementation(async file => { if (!String(file).startsWith(bin)) throw new Error('missing') })
   expect(await localProgram('ffmpeg')).toBe(`${bin}\\ffmpeg.exe`)
   expect(await jimengCapabilities()).toMatchObject({ available: true, version: 'fixture' })

@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 root = Path(sys.argv[1])
 sys.path[:0] = [str(root / name) for name in ('desktop', 'service', 'python-packages')]
-import asyncpg, numpy, sqlalchemy, pgvector, toktok, pion_runtime
-from pion_migrations import verify_migration_tree
+import asyncpg, numpy, sqlalchemy, pgvector, toktok, oneiron_runtime
+from oneiron_migrations import verify_migration_tree
 print(verify_migration_tree(root / 'python-packages/hindsight_api/alembic', lambda: None))
 ''', bot], check=True)
 

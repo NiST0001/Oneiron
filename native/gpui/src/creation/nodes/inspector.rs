@@ -20,8 +20,8 @@ impl CreationPanel {
         let key = self.selected.clone();
         let search = match name {
             SERVICE => None,
-            MODEL => Some("搜索名称、ID、家族或规格"),
-            _ => Some("搜索名称或编号"),
+            MODEL => Some(crate::i18n::tr("搜索名称、ID、家族或规格")),
+            _ => Some(crate::i18n::tr("搜索名称或编号")),
         };
         self.picker.render_on(layer, style::PickerView {
             id: name, kind: name, title: title.to_owned(), choices: choices.into(), enabled: self.ready(), focus: &focus,
@@ -39,18 +39,18 @@ impl CreationPanel {
         let assets = &self.data["project"]["assets"];
         let mut choices = Vec::new();
         if self.picker.is_open(ASSET) {
-            choices.push(choice("", "自动 · 最新创作结果", "随节点任务更新"));
+            choices.push(choice("", crate::i18n::tr("自动 · 最新创作结果"), crate::i18n::tr("随节点任务更新")));
             for (i, asset) in self.page_assets().rev().filter(|(_, a)| kind(a) == kind(node)) {
-                let info = if let Some(duration) = asset["duration"].as_f64() { format!("{duration:.2} 秒") }
+                let info = if let Some(duration) = asset["duration"].as_f64() { crate::tr_format!("{duration:.2} 秒", "{duration:.2} s") }
                     else if asset["width"].is_number() { format!("{}×{}", asset["width"], asset["height"]) } else { String::new() };
                 choices.push(choice(id(asset), format!("#{} · {}", i + 1, label(&asset["name"])), format!("{info}  {}", label(&asset["folder"]))));
             }
         }
         let output = label(&self.data["nodeOutputs"][id(node)]);
         let pinned = node["assetId"].is_string();
-        let name = if pinned { "固定" } else { "自动" };
-        let title = find(assets, output).map(|a| format!("输出 · {name} · {}", label(&a["name"])))
-            .unwrap_or_else(|| "输出 · 选素材".into());
+        let name = if pinned { crate::i18n::tr("固定") } else { crate::i18n::tr("自动") };
+        let title = find(assets, output).map(|a| crate::tr_format!("输出 · {name} · {}", "Output · {name} · {}", label(&a["name"])))
+            .unwrap_or_else(|| crate::i18n::tr("输出 · 选素材").into());
         let picker = self.node_picker(layer, ASSET, &title, choices, window, cx, |this, asset, cx| {
             this.node_edit(Some(json!({"op":"set", "id":this.selected, "assetId":asset})), cx);
         });
@@ -70,28 +70,28 @@ impl CreationPanel {
                     || kind(node) == "audio" && kind(n) == "image" { continue; }
                 let asset = find(&self.data["project"]["assets"], label(&self.data["nodeOutputs"][id(n)]));
                 let details = asset.map_or_else(|| label(&n["prompt"]), |a| label(&a["name"]));
-                choices.push(choice(id(n), title(n, i), details.lines().next().unwrap_or("尚无输出")));
+                choices.push(choice(id(n), title(n, i), details.lines().next().unwrap_or(crate::i18n::tr("尚无输出"))));
             }
         }
-        let add = self.node_picker(layer, SOURCE, &format!("连接节点 · {}", inputs.len()), choices, window, cx, |this, from, cx| {
+        let add = self.node_picker(layer, SOURCE, &crate::tr_format!("连接节点 · {}", "Connect node · {}", inputs.len()), choices, window, cx, |this, from, cx| {
             this.node_edit(Some(json!({"op":"connect", "id":this.selected, "from":from})), cx);
         });
         let mut row = style::actions().gap_1().child(add)
             .child(div().flex_1().min_w(px(128.)).child(self.node_output(node, layer, window, cx)));
         if node["assetId"].is_string() && (kind(node) != "audio" || inputs.is_empty()) {
-            row = row.child(self.action_on(layer, "node-unpin", "切回创作", window, cx, |this, cx| {
+            row = row.child(self.action_on(layer, "node-unpin", crate::i18n::tr("切回创作"), window, cx, |this, cx| {
                 this.node_edit(Some(json!({"op":"set", "id":this.selected, "assetId":""})), cx);
             }));
         }
-        row = row.child(self.action_on(layer, "node-remove", "删除节点", window, cx, Self::remove_node).px_2().text_size(type_px(14.)));
+        row = row.child(self.action_on(layer, "node-remove", crate::i18n::tr("删除节点"), window, cx, Self::remove_node).px_2().text_size(type_px(14.)));
         body = body.child(row);
         for (i, source) in inputs.iter().enumerate() {
             let Some((index, n)) = nodes.clone().enumerate().find(|(_, n)| n["id"] == *source) else { continue };
             let from = id(n).to_owned();
             let asset = find(&self.data["project"]["assets"], label(&self.data["nodeOutputs"][&from]));
-            let name = asset.map_or("尚无输出", |a| label(&a["name"]));
+            let name = asset.map_or(crate::i18n::tr("尚无输出"), |a| label(&a["name"]));
             let tag = format!("{}. {} · {name}", i + 1, title(n, index));
-            let unlink = self.action_on(layer, format!("node-unlink-{from}"), "断开", window, cx, move |this, cx| {
+            let unlink = self.action_on(layer, format!("node-unlink-{from}"), crate::i18n::tr("断开"), window, cx, move |this, cx| {
                 this.node_edit(Some(json!({"op":"disconnect", "id":this.selected, "from":from})), cx);
             }).h(px(27.)).flex_none().px_2().text_size(type_px(14.));
             let caption = studio::caption(&tag, p).flex_1().truncate();
@@ -109,16 +109,17 @@ impl CreationPanel {
         let video = kind(node) == "video";
         let media = if video { "video" } else { "image" };
         let cache = providers::model_cache(media);
-        let services = if video { providers::VIDEO } else { providers::IMAGE };
-        let provider = services.iter().find(|(key, _)| state["provider"] == *key).map_or(services[0].0, |s| s.0);
-        let choices = services.iter().map(|&(key, name)| choice(key, name, "")).collect();
-        let service = self.node_picker(layer, SERVICE, providers::title(provider), choices, window, cx, move |this, key, cx| {
-            if provider != key { this.node_settings(cx, |s| *s = json!({"provider":key})); }
+        let services = providers::services(media);
+        let provider = services.iter().find(|(key, _)| state["provider"] == *key).map(|s| s.0);
+        let choices = services.iter().map(|&(key, name)| choice(key, crate::i18n::tr(name), "")).collect();
+        let service = self.node_picker(layer, SERVICE, provider.map_or(crate::i18n::tr("选择平台"), providers::title), choices, window, cx, move |this, key, cx| {
+            if provider != Some(key.as_str()) { this.node_settings(cx, |s| *s = json!({"provider":key})); }
         });
+        let Some(provider) = provider else { return style::actions().child(service); };
         let target = self.selected.clone();
-        let generate = style::action_on(layer, "node-generate", "生成", self.ready(), self.wire.scope().epoch, p, window, cx);
+        let generate = style::action_on(layer, "node-generate", crate::i18n::tr("生成"), self.ready(), self.wire.scope().epoch, p, window, cx);
         let generate = studio::accent(generate, p, window, cx).h(px(32.)).px_3().flex_none().text_size(type_px(16.))
-            .accessibility_label("生成当前节点，可能立即扣费")
+            .accessibility_label(crate::i18n::tr("生成当前节点，可能立即扣费"))
             .on_click(cx.listener(move |this, event, window, cx| {
                 if crate::controls::primary_activation(event) && this.ready() && this.selected == target && !this.settings_composing(window, cx) {
                     this.picker.retire();
@@ -129,21 +130,6 @@ impl CreationPanel {
             }));
         let header = style::actions().gap_1().child(service);
         let mut body = div().flex().flex_col().flex_none().min_w_0().gap_1();
-        if provider == "codex" {
-            let models = images::CODEX_MODELS.iter().map(|&(key, name)| choice(key, name, "Codex")).collect();
-            let model = state["model"].as_str().unwrap_or(images::CODEX_MODELS[0].0);
-            let spec = json!({"qualities":["auto","low","medium","high"],"sizes":["auto","1024x1024","1536x1024","1024x1536"]});
-            let name = images::CODEX_MODELS.iter().find(|(id, _)| *id == model).map_or(model, |(_, name)| *name);
-            let picker = self.node_picker(layer, MODEL, name, models, window, cx, |this, model, cx| {
-                this.node_settings(cx, |s| {
-                    if s["model"].as_str().unwrap_or(images::CODEX_MODELS[0].0) != model {
-                        *s = json!({"provider":"codex","model":model});
-                    }
-                });
-            });
-            return body.child(header.child(div().min_w(px(100.)).flex_1().child(picker)).child(generate))
-                .child(self.model_options(&spec, state, "", layer, window, cx));
-        }
         let catalog = &self.data[cache][provider];
         if catalog.is_null() && self.ready() && !self.hover.models.busy() {
             let target = self.selected.clone();
@@ -159,7 +145,7 @@ impl CreationPanel {
             this.picker.retire();
             this.data[cache][provider] = Value::Null;
             this.request_models(provider, media, cx);
-        }).h(px(28.)).w(px(28.)).px_0().accessibility_label("刷新模型");
+        }).h(px(28.)).w(px(28.)).px_0().accessibility_label(crate::i18n::tr("刷新模型"));
         let mut choices = Vec::new();
         if self.picker.is_open(MODEL) {
             for (i, spec) in rows(&catalog["models"]).iter().enumerate() {
@@ -168,11 +154,11 @@ impl CreationPanel {
                     format!("{}  {}", label(&spec["family"]), video::model_details(spec))));
             }
         }
-        let spec = if provider == providers::EVO && state["model"].is_string() {
+        let spec = if matches!(provider, providers::EVO | "evolink-cli") && state["model"].is_string() {
             rows(&catalog["models"]).iter().find(|s| s["model"] == state["model"] && providers::output_kind(s) == media)
                 .unwrap_or(&state["modelSpec"])
         } else { &state["modelSpec"] };
-        let title = spec["name"].as_str().or(state["model"].as_str()).unwrap_or("选择模型");
+        let title = spec["name"].as_str().or(state["model"].as_str()).unwrap_or(crate::i18n::tr("选择模型"));
         let picker = self.node_picker(layer, MODEL, title, choices, window, cx, move |this, key, cx| {
             let Ok(i) = key.parse::<usize>() else { return };
             let spec = this.data[cache][provider]["models"][i].clone();
@@ -196,25 +182,25 @@ impl CreationPanel {
         let count = rows(&node["inputs"]).len();
         let mut actions = style::actions();
         if count > 0 {
-            let single = if count == 1 { "提取音频" } else { "混音" };
-            for (join, title) in [(false, single), (true, "按顺序拼接")] {
+            let single = if count == 1 { crate::i18n::tr("提取音频") } else { crate::i18n::tr("混音") };
+            for (join, title) in [(false, single), (true, crate::i18n::tr("按顺序拼接"))] {
                 if count == 1 && join { continue; }
                 actions = actions.child(self.action_on(layer, format!("node-render-{join}"), title, window, cx, move |this, cx| {
                     this.send("nodes.audio", json!({"nodeId":this.selected,"join":join}), cx);
                 }));
             }
-            return actions.child(studio::caption("本机合成 WAV，视频取第一路声音。", self.palette));
+            return actions.child(studio::caption(crate::i18n::tr("本机合成 WAV，视频取第一路声音。"), self.palette));
         }
-        for (mode, title) in [("music", "配乐"), ("tts", "配音"), ("sfx", "音效")] {
+        for (mode, title) in [("music", crate::i18n::tr("配乐")), ("tts", crate::i18n::tr("配音")), ("sfx", crate::i18n::tr("音效"))] {
             let button = self.action_on(layer, format!("node-{mode}"), title, window, cx, move |this, cx| {
                 this.node_settings(cx, |s| s["mode"] = json!(mode));
             });
             actions = actions.child(studio::active(button, node["settings"]["mode"] == mode, self.palette, window, cx));
         }
-        actions.child(self.action_on(layer, "node-arrange", "创建本地编排", window, cx, |this, cx| {
+        actions.child(self.action_on(layer, "node-arrange", crate::i18n::tr("创建本地编排"), window, cx, |this, cx| {
             this.board.pending_generation = Some(this.selected.clone());
             this.flush_properties(cx);
-        })).child(studio::caption("在生成任务中关联录好的音频，或连接有声素材直接合成。", self.palette))
+        })).child(studio::caption(crate::i18n::tr("在生成任务中关联录好的音频，或连接有声素材直接合成。"), self.palette))
     }
 
     pub(super) fn node_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
@@ -265,17 +251,17 @@ impl CreationPanel {
             form = form.child(self.node_model(node, layer, window, cx));
         }
         let connections = self.node_connections(node, layer, window, cx);
-        let title = format!("连接与输出 · {} 路输入", rows(&node["inputs"]).len());
+        let title = crate::tr_format!("连接与输出 · {} 路输入", "Connections and output · {} inputs", rows(&node["inputs"]).len());
         form = form.child(self.section_on(layer, "node-links", &title, pinned, connections, window, cx));
-        let mut results = style::actions().flex_none().child(self.project_button("node-history-open", "节点历史", &option,
+        let mut results = style::actions().flex_none().child(self.project_button("node-history-open", crate::i18n::tr("节点历史"), &option,
             window, cx, Self::open_node_history).h(px(32.)).px_3().text_size(type_px(16.)));
         if let Some(job) = rows(&self.data["project"]["jobs"]).iter().rev().find(|j| j["nodeId"] == node["id"]) {
             let status = match label(&job["status"]) {
-                "done" => "已入库", "failed" => "生成失败", "submitted" => "已提交", "unknown" => "待核对",
-                "draft" => "待关联本机音频", _ => "查看任务",
+                "done" => crate::i18n::tr("已入库"), "failed" => crate::i18n::tr("生成失败"), "submitted" => crate::i18n::tr("已提交"), "unknown" => crate::i18n::tr("待核对"),
+                "draft" => crate::i18n::tr("待关联本机音频"), _ => crate::i18n::tr("查看任务"),
             };
             let job_id = job["id"].clone();
-            results = results.child(self.action_on(layer, "node-result", &format!("最近任务 · {status}  ›"), window, cx, move |this, _| {
+            results = results.child(self.action_on(layer, "node-result", &crate::tr_format!("最近任务 · {status}  ›", "Latest task · {status}  ›"), window, cx, move |this, _| {
                 this.show_jobs(true);
                 this.form["nodeJob"] = job_id.clone();
             }).flex_none());

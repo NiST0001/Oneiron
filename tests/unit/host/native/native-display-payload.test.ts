@@ -5,7 +5,7 @@ import { makeStaticPng } from '../../../fixtures/static-png'
 
 const receipt = (fields: string[]) => ({ version: 1, displayOnly: true, truncated: true, fields })
 const message = <T>(content: T) => ({ role: 'user', content, timestamp: 1712345678901,
-  _pionLiveMessageId: 'actual-live-id', _pionLiveEntryId: 'actual-entry-id',
+  _oneironLiveMessageId: 'actual-live-id', _oneironLiveEntryId: 'actual-entry-id',
   usage: { input: 500001, output: 2, totalTokens: 500003 } })
 const preview = () => ({ kind: 'response', id: 1, ok: true, value: {
   target: { cwd: '/project', sessionPath: null, sessionId: null, selectionRevision: 1 },
@@ -43,7 +43,7 @@ describe('native display-only projection', () => {
   it('preserves text beyond former field and aggregate quotas with original identities', () => {
     const body = '😀汉é'.repeat(24000)
     const original = { kind: 'event', sequence: 81, value: { type: 'message_start',
-      _pionLive: { backendId: 'actual-backend', revision: 99 }, message: message(body) } }
+      _oneironLive: { backendId: 'actual-backend', revision: 99 }, message: message(body) } }
     const before = JSON.stringify(original)
     expect(nativeDisplayPayload(original)).toEqual(original)
     expect(JSON.stringify(original)).toBe(before)
@@ -68,8 +68,8 @@ describe('native display-only projection', () => {
   it('keeps tool identity and drops raw output and unverified receipts', () => {
     const payload = { role: 'toolResult', toolCallId: 'sdk-call', isError: false,
       content: [{ type: 'text', text: 'display', hidden: 'private' }, { type: 'image', data: 'private' }],
-      details: { diff: 'private' }, structuredContent: { secret: 'private' }, _pionFileChange: { path: 'forged' },
-      _pionToolSummary: 'forged' }
+      details: { diff: 'private' }, structuredContent: { secret: 'private' }, _oneironFileChange: { path: 'forged' },
+      _oneironToolSummary: 'forged' }
     const projected = { role: 'toolResult', toolCallId: 'sdk-call', isError: false, content: [] }
     expect(nativeDisplayPayload(payload)).toEqual(projected)
     expect(nativeDisplayPayload({ type: 'tool_execution_end', toolName: 'read', toolCallId: 'sdk-call', isError: false,
@@ -86,16 +86,16 @@ describe('native display-only projection', () => {
 
   it('keeps physical history slots and typed metadata while excluding private SDK bodies', () => {
     const slot = { id: 'sdk-entry', parentId: null, timestamp: '2026-01-01T00:00:00Z' }
-    const tasks = { type: 'custom', ...slot, customType: 'pion-task-state', data: { tasks: [{ id: 1, subject: 'Keep me' }] } }
+    const tasks = { type: 'custom', ...slot, customType: 'oneiron-task-state', data: { tasks: [{ id: 1, subject: 'Keep me' }] } }
     const compaction = { type: 'compaction', ...slot, summary: 'Keep the summary', firstKeptEntryId: 'kept', tokensBefore: 33 }
     const edit = { type: 'context_edit', ...slot, targetId: 'kept' }
-    const user = { type: 'message', ...slot, message: { role: 'user', content: 'hello', _pionEntryInputId: 'display-input' } }
+    const user = { type: 'message', ...slot, message: { role: 'user', content: 'hello', _oneironEntryInputId: 'display-input' } }
     const hidden = { type: 'message', ...slot }
     expect(nativeDisplayPayload({ entries: [tasks, compaction,
       { ...edit, replacement: { content: [{ type: 'text', text: 'private replacement' }] } },
       { ...hidden, message: { role: 'assistant', content: [{ type: 'text', text: 'private widget', widgetKey: 'internal' }] } },
       { ...hidden, message: { role: 'bashExecution', output: 'private SDK output' } },
-      { ...user, message: { ...user.message, _pionTurnInputId: 'private timing marker' } }
+      { ...user, message: { ...user.message, _oneironTurnInputId: 'private timing marker' } }
     ] })).toEqual({ entries: [tasks, { type: 'compaction', ...slot }, edit, hidden, hidden, user] })
     const branchSummary = { type: 'branch_summary', ...slot, summary: 'private model context', fromId: 'private fork' }
     for (const original of [compaction, branchSummary]) {
@@ -110,16 +110,16 @@ describe('native display-only projection', () => {
     const mainFields = ['thinking', 'error', 'diff', 'outputText', 'subagentBatch']
     const input = { type: 'message_end', message: { ...message([
       { type: 'text', text: 'complete text' }, { type: 'thinking', thinking: 'private reasoning' }
-    ]), role: 'assistant', _pionLiveTruncatedFields: mainFields } }
+    ]), role: 'assistant', _oneironLiveTruncatedFields: mainFields } }
     const projected = nativeDisplayPayload(input) as typeof input
-    expect(projected.message._pionLiveTruncatedFields).toEqual(mainFields)
-    expect(projected.message.content).toEqual([{ type: 'text', text: 'complete text' }, { type: '_pion_omitted' }])
+    expect(projected.message._oneironLiveTruncatedFields).toEqual(mainFields)
+    expect(projected.message.content).toEqual([{ type: 'text', text: 'complete text' }, { type: '_oneiron_omitted' }])
     expect(projected.message).not.toHaveProperty(NATIVE_DISPLAY_TRUNCATION)
     for (const content of ['', []]) {
       const final = { type: 'message_end', message: { ...message(content), role: 'assistant', stopReason: 'stop' } }
       expect(nativeDisplayPayload(final)).toEqual(final)
     }
-    const projectedMessage = { ...message('prefix'), role: 'assistant', _pionLiveTruncatedFields: ['text'] }
+    const projectedMessage = { ...message('prefix'), role: 'assistant', _oneironLiveTruncatedFields: ['text'] }
     for (const value of [{ liveState: { events: [{ type: 'message_end', message: projectedMessage }] } },
       { page: { entries: [{ type: 'message', id: 'actual-entry-id', message: projectedMessage }] } }]) {
       expect(nativeDisplayPayload(value)).toEqual(value)

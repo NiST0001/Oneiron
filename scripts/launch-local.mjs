@@ -1,7 +1,7 @@
 // Installed next to native-dev-runtime.mjs. Launch the installed files directly, without Cargo or Vite.
 import { join } from 'node:path'
 import app from '../package.json' with { type: 'json' }
-import { nativeDefaultWorkspace, nativePionDirectories, nativeWindowConfig, nativeWindowEnvironment,
+import { nativeDefaultWorkspace, nativeOneironDirectories, nativeWindowConfig, nativeWindowEnvironment,
   nativeWorkspaceArguments } from './native-dev-runtime.mjs'
 
 const args = process.argv.slice(2)
@@ -16,7 +16,7 @@ if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   if (launch.binary) throw new Error('--binary 仅用于开发启动或安装')
   if (useProfile) {
     const { getAgentDir } = await import('../service/node_modules/@earendil-works/pi-coding-agent/dist/config.js')
-    dirs = nativePionDirectories(getAgentDir)
+    dirs = nativeOneironDirectories(getAgentDir)
     const entries = ['agent-sidecar.mjs', 'agent-runtime.mjs'].map(name => join(service, name))
     launch.argv.splice(1, 0, ...nativeDefaultWorkspace(entries, dirs))
     if (!args.includes('--ui-preferences')) launch.argv.push('--ui-preferences', join(dirs.userData, 'ui-preferences.local.json'))

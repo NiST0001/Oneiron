@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { emptyUsage } from '../../../../src/main/agent/subagents'
 import { memoryBatch } from '../../../../src/main/bots/memory-batch'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
-import { botSettings, type BotOperation } from '../../../../src/shared/bots'
+import { observe } from '../../../../src/main/bots/cognition/social-store'
+import { cognitionContext } from '../../../../src/main/bots/cognition/store'
+import { dbTest } from './cognition-db'
+import type { Client } from 'pg'
+import { botSettings, toolMind, type BotOperation } from '../../../../src/shared/bots'
 import { ONEIRON_TOOLS } from '../../../../src/shared/capabilities'
 import { expect, it } from 'vitest'
 import { SettingsManager, type ContextEvent } from '@earendil-works/pi-coding-agent'
@@ -39,23 +43,35 @@ it('drops an oversized previous turn but retains the current user and live tools
 })
 
 async function round(mode: 'direct' | 'cognition', search: boolean,
-  options: { count?: number; interval?: number; budget?: number; auto?: boolean; request?: boolean; aborted?: boolean; change?: boolean; noEmbedding?: boolean } = {}) {
+  options: { people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number; auto?: boolean; request?: boolean; aborted?: boolean; change?: boolean; noEmbedding?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
   try {
     await mkdir(join(home, 'runtime'))
     const model = { provider: 'fixture', id: 'example' }
     const settings = botSettings(mode)
+    if (options.offlineMind) {
+      settings.mind = { ...toolMind, memory: false }
+      settings.persona = '休眠的设定'
+    }
+    if (options.people) {
+      settings.mind = { ...toolMind, people: true, network: true }
+      settings.userName = '长乐'
+    }
     settings.contextTurns = options.interval ?? settings.contextTurns
     settings.contextTokens = options.budget ?? settings.contextTokens
     if (mode === 'direct') settings.memoryProfile.model = model
     if (options.auto !== undefined) settings.autoMemory = options.auto
-    const bot = { model, settings, cwd: home, tools: [], embedding: options.noEmbedding ? null : {}, projects: [] }
+    const bot = { name: '呱呱', model, settings, cwd: home, tools: [], embedding: options.noEmbedding ? null : {}, projects: [] }
     const calls: BotOperation[] = []
     const hooks: Record<string, (...args: any[]) => any> = {}
     const stages: Record<string, any> = {}
     const runtime = await createBotRuntime(async op => {
       calls.push(op)
       if (op.action === 'profile') return bot
+      if (op.action === 'workers') return {}
+      if (op.action === 'cognition') return options.people ? cognitionContext(options.people, bot, op.query) :
+        { social: [], strategy: [], character: [], revision: 0 }
+      if (op.action === 'people') return observe(options.people!, { name: bot.name, userName: settings.userName }, settings.mind!, op)
       if (op.action === 'retain') return { meter: [] }
       if (op.action === 'recall') return [{ id: 'match', revision: 1 }]
     }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [] } as any), () => ({ getModel: () => model } as any),
@@ -64,6 +80,14 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (task.name === 'understanding' && search) {
         const tool = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memorySearch)!
         await tool.execute('search', { query: 'specific' }, undefined, undefined, {} as any)
+      }
+      if (options.people && task.name === 'decision') {
+        const contacts = stages.decision.user.includes('介绍') ? {
+          people: [{ id: 'visitor', name: '未央', expectation: '等待介绍' }],
+          links: [{ from: 'self', to: 'visitor', label: '待介绍', status: 'proposed' },
+            { from: 'user', to: 'visitor', label: '介绍人', status: 'reported' }]
+        } : {}
+        return { name: task.name, status: 'completed', text: JSON.stringify({ decision: '欢迎', contacts }) }
       }
       const text = task.name === 'memory' ? JSON.stringify(options.change
         ? [{ operation: 'remember', content: '喜欢蓝色', confidence: 95, weight: 80 }] : []) : 'ok'
@@ -76,13 +100,14 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       getLeafId: () => branch.at(-1)?.id ?? null }, ui: { notify: () => {} } }
     let projected
     for (let i = 1; i <= (options.count ?? 1); i++) {
-      await hooks.before_agent_start!({ messageType: 'user', prompt: 'hello' }, ctx)
+      const prompt = options.people ? (i === 1 ? '呱呱！我要给你介绍一个新朋友哦，他的名字叫未央，怎么样' : '还记得未央吗？') : 'hello'
+      await hooks.before_agent_start!({ messageType: 'user', prompt }, ctx)
       projected = hooks.context!({ messages: [user('hello')] })
       if (options.request) {
         const tool = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memoryRequest)!
         await tool.execute('request', { task: '记下偏好' }, undefined, undefined, {} as any)
       }
-      branch.push({ type: 'message', id: 'u' + i, message: user('我喜欢蓝色') },
+      branch.push({ type: 'message', id: 'u' + i, message: user(options.people ? prompt : '我喜欢蓝色') },
         { type: 'message', id: 'a' + i, message: { role: 'assistant', content: [], stopReason: 'stop', usage: emptyUsage() } })
       await hooks.agent_settled!({ aborted: options.aborted }, ctx)
     }
@@ -90,6 +115,29 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     return { calls, stages, projected }
   } finally { await rm(home, { recursive: true, force: true }) }
 }
+
+dbTest('remembers an introduction without claiming contact or requiring an embedding call', async db => {
+  const options = { people: db, noEmbedding: true }
+  const { calls, stages } = await round('cognition', false, { ...options, count: 2 })
+  expect(calls.filter(op => op.action === 'people')[0]).toMatchObject({ source: { turn: 'u1' } })
+  expect(stages.understanding.contacts.people).toMatchObject([
+    { name: '呱呱' }, { name: '长乐' }, { name: '未央', met: false, expectation: '等待介绍' }
+  ])
+  expect(stages.decision.contacts.links).toMatchObject([
+    { from: 'self', to: 'p1', status: 'proposed' }, { from: 'user', to: 'p1', status: 'reported' }
+  ])
+  expect(calls.some(c => c.action === 'recall')).toBe(false)
+  expect((await round('cognition', false, { ...options, aborted: true })).calls.some(c => c.action === 'people')).toBe(false)
+})
+
+it('keeps all three stages but skips memory and inactive personality input', async () => {
+  const { calls, stages, projected } = await round('cognition', true, { offlineMind: true, interval: 1 })
+  expect(stages.understanding).toBeDefined()
+  expect(stages.decision).toBeDefined()
+  expect(JSON.stringify([stages, projected])).not.toMatch(/休眠的设定|memorySearchResults|botState/)
+  expect(calls.filter(c => ['recall', 'commit', 'learn', 'reflect'].includes(c.action))).toEqual([])
+  expect(stages.memory).toBeUndefined()
+})
 
 it('recalls before understanding and shares additional searches with decision and action', async () => {
   const plain = await round('cognition', false)

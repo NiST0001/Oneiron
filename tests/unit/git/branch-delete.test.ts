@@ -6,8 +6,8 @@ describe('branch deletion isolated mock fixtures', () => {
   let deleteWorktreeBranch: typeof import('../../../src/main/git/branch-delete').deleteWorktreeBranch
   let prepareWorktreeBranchDeletion: typeof import('../../../src/main/git/branch-delete').prepareWorktreeBranchDeletion
   let parseDeletionWorktrees: typeof import('../../../src/main/git/branch-delete').parseDeletionWorktrees
-  const root = resolve('/pion-tests/project')
-  const target = resolve('/pion-tests/branches/space and text')
+  const root = resolve('/oneiron-tests/project')
+  const target = resolve('/oneiron-tests/branches/space and text')
   const sha = 'a'.repeat(40)
   const record = (path: string, branch: string) => `worktree ${path}\0HEAD ${sha}\0branch refs/heads/${branch}\0\0`
 
@@ -66,16 +66,16 @@ describe('branch deletion isolated mock fixtures', () => {
   })
   const historicalId = '12345678-1234-1234-1234-123456789abc'
   it.each([
-    [join(root, '.pion-workflow-worktrees', historicalId, 'implementer'), 'feature'],
+    [join(root, '.oneiron-workflow-worktrees', historicalId, 'implementer'), 'feature'],
     [join(target, 'workflow-worktrees', historicalId, 'implementer'), 'feature'],
-    [target, 'pion/12345678/candidate']
+    [target, 'oneiron/12345678/candidate']
   ])('retains historical workflow worktree %s at branch %s', async (cwd, name) => {
     await expect(deleteWorktreeBranch(root, cwd, name, () => {})).rejects.toThrow('历史工作流')
     expect(git).not.toHaveBeenCalled()
   })
   describe('NUL worktree parser compatibility', () => {
     it('preserves literal LF and spaces in paths', () => {
-      const newline = resolve('/pion-tests/branches/space and\nnewline')
+      const newline = resolve('/oneiron-tests/branches/space and\nnewline')
       expect(parseDeletionWorktrees(record(root, 'main') + record(newline, 'feature')).map(item => item.path)).toEqual([root, newline])
     })
     it.each(['', 'worktree /x\nHEAD abc\n', `worktree /x\0HEAD ${sha}\0`, `worktree /x\0HEAD bad\0\0`,

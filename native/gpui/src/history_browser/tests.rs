@@ -257,7 +257,7 @@ fn history_clocks_commit_only_with_the_owning_window() {
     let mut response = page(&request, 0, 2, 2, "answer");
     let value = response.result.as_mut().unwrap();
     value["page"]["entries"][0]["message"] = json!({"role":"user","content":"hello","timestamp":1000,
-        "_pionTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}});
+        "_oneironTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}});
     assert!(b.receive(response));
     let user = EntryId::Sdk("entry-0".into());
     let answer = EntryId::Sdk("entry-1".into());
@@ -281,15 +281,15 @@ fn live_state_hydrates_existing_history_and_explicit_receipt_merges_pair() {
     assert!(b.domain_state(1,1,&state).is_ok()); assert_eq!(b.entries()[0].text,"persisted");
     let event = |version, event: Value| {
         let mut event = event;
-        event["_pionLive"] = json!({"backendId":"real-backend","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":version}); event
+        event["_oneironLive"] = json!({"backendId":"real-backend","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":version}); event
     };
     assert!(b.domain_event(1,1,&event(1,json!({"type":"message_start","message":{
-        "role":"assistant","_pionLiveMessageId":"actual-live","content":"stream"}}))).is_ok());
+        "role":"assistant","_oneironLiveMessageId":"actual-live","content":"stream"}}))).is_ok());
     let live = b.entries()[1].id.clone(); let key = b.render_key(&live);
     assert!(b.domain_event(1,1,&event(2,json!({"type":"message_end","message":{
-        "role":"assistant","_pionLiveMessageId":"actual-live","content":[]}}))).is_ok());
+        "role":"assistant","_oneironLiveMessageId":"actual-live","content":[]}}))).is_ok());
     assert!(b.domain_event(1,1,&event(3,json!({"type":"entry_appended","entry":{
-        "type":"message","id":"entry-0","message":{"role":"assistant","_pionLiveMessageId":"actual-live"}}}))).is_ok());
+        "type":"message","id":"entry-0","message":{"role":"assistant","_oneironLiveMessageId":"actual-live"}}}))).is_ok());
     assert_eq!(b.entries().len(),1); assert_eq!(b.entries()[0].text,"");
     assert!(b.entries()[0].final_body); assert_eq!(b.render_key(&EntryId::Sdk("entry-0".into())),key);
     let mut wrong = state.clone(); wrong["liveState"]["backendId"] = json!("other-backend");

@@ -14,8 +14,8 @@ const set = JSON.stringify({ target, position })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 it('runtime settings read complete JSON and preserve explicit timeout beyond 300 minutes', async () => {
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '0')
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/fixture/questions')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/fixture/questions')
   io.readFile.mockResolvedValueOnce(JSON.stringify({ timeoutMinutes: 301, extra: 'x'.repeat(5000) }))
   await expect(readRuntimeQuestionSettings()).resolves.toMatchObject({ timeoutMinutes: 301 })
   expect(io.readFile).toHaveBeenCalledWith('/fixture/questions', 'utf8')
@@ -23,8 +23,8 @@ it('runtime settings read complete JSON and preserve explicit timeout beyond 300
 
 it('runtime settings hold actual pending beyond the old five-second timer', async () => {
   vi.useFakeTimers()
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '0')
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/fixture/questions')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/fixture/questions')
   let release!: (value: string) => void
   io.readFile.mockReturnValueOnce(new Promise<string>(resolve => { release = resolve }))
   const pending = readRuntimeQuestionSettings()

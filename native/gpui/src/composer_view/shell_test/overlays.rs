@@ -12,7 +12,7 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
         cx.set_global(RequestLayers(layers.clone()));
         let panel = cx.new(|cx| InteractionPanel::new(window, cx));
         main.update(cx, |view, cx| {
-            view.set_chat_context(false, "10:/demo/pion/demo/sessions/welcome", CHAT_TAB, window, cx);
+            view.set_chat_context(false, "10:/demo/oneiron/demo/sessions/welcome", CHAT_TAB, window, cx);
             view.set_oneiron(true, false, window, cx);
             view.set_backend_panel(panel.clone(), cx);
         });
@@ -101,7 +101,7 @@ fn oneiron_composer_overlays_history_and_the_tail_clears_it() {
         }, |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, slab.clone(), Default::default(), Picker::default(), false, chat.clone()));
             view.update(cx, |view, cx| {
-                view.set_chat_context(false, "10:/demo/pion/demo/sessions/welcome", CHAT_TAB, window, cx);
+                view.set_chat_context(false, "10:/demo/oneiron/demo/sessions/welcome", CHAT_TAB, window, cx);
                 view.set_oneiron(true, false, window, cx);
             });
             main = Some(view.clone());
@@ -144,7 +144,7 @@ fn main_view_shares_one_measured_glass_with_the_live_editor() {
             ..Default::default()
         }, |window, cx| {
             let main = cx.new(|cx| MainView::new(window, cx, shell.clone(), attachment.clone(), Picker::default(), false, chat.clone()));
-            main.update(cx, |v, cx| v.set_chat_context(false, "10:/demo/pion/demo/sessions/glass", CHAT_TAB, window, cx));
+            main.update(cx, |v, cx| v.set_chat_context(false, "10:/demo/oneiron/demo/sessions/glass", CHAT_TAB, window, cx));
             page = Some(main.clone());
             let root = cx.new(|_| Page(main));
             cx.new(|cx| gpui_base::Root::new(root, window, cx))
@@ -219,7 +219,7 @@ fn main_view_shares_one_measured_glass_with_the_live_editor() {
                         v.composer.update(cx, |c, _| c.attachment_press = Some(press));
                         v.status_press = Some((v.chat_scope, StatusAction::Detail, press));
                     }
-                    v.set_chat_context(false, "10:/demo/pion/demo/sessions/glass", tab, window, cx);
+                    v.set_chat_context(false, "10:/demo/oneiron/demo/sessions/glass", tab, window, cx);
                     assert!(v.status_press.is_none() && v.composer.read(cx).attachment_press.is_none());
                 });
                 assert_eq!(input.read(cx).is_editable(), !hidden);
@@ -249,7 +249,7 @@ fn main_view_shares_one_measured_glass_with_the_live_editor() {
             let route = |route: &str, window: &mut Window, cx: &mut App| {
                 page.update(cx, |main, cx| main.set_chat_context(false, route, CHAT_TAB, window, cx));
             };
-            route("10:/demo/pion/demo/sessions/motion", window, cx);
+            route("10:/demo/oneiron/demo/sessions/motion", window, cx);
             assert_eq!(active(cx), input, "sample routes still share the original editor");
             for empty in ["", "local-draft:1"] {
                 route(empty, window, cx);

@@ -72,7 +72,7 @@ impl Browser {
                 }
                 vec![(path.clone(), folder)]
             });
-            cx.new(|_| DragLabel(if files.len() == 1 { super::panel::name(&files[0].0) } else { format!("{} 项", files.len()) }))
+            cx.new(|_| DragLabel(if files.len() == 1 { super::panel::name(&files[0].0) } else { crate::tr_format!("{} 项", "{} items", files.len()) }))
         }).external_drag_payload::<FileDrag>(|drag, _, _| {
             Some(ExternalDragPayload::Files(FileDragPaths::new(drag.files.get()?.iter().cloned())))
         });
@@ -82,7 +82,7 @@ impl Browser {
     pub(super) fn bookmark_drop<E: InteractiveElement>(&self, element: E, cx: &mut Context<Self>) -> E {
         element.on_drop(cx.listener(|this, drag: &FileDrag, window, cx| {
             if let Some([(path, true)]) = drag.files.get().map(Vec::as_slice) { this.edit_favorite(path.clone(), window, cx); }
-            else { this.issue = Some("请拖入一个文件夹".into()); cx.notify(); }
+            else { this.issue = Some(crate::i18n::tr("请拖入一个文件夹").into()); cx.notify(); }
         }))
     }
 

@@ -24,7 +24,7 @@ function tool(name: string, execute: AgentTool['execute']): AgentTool {
 
 describe('permission execution boundary', () => {
   it('forwards the gate intent at actual execution once, including forced single-use risk', async () => {
-    vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+    vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
     try {
       const api = channel()
       const execute = vi.fn(async () => ({ content: [], details: undefined }))
@@ -41,7 +41,7 @@ describe('permission execution boundary', () => {
   })
 
   it('rejects gate intents whose input, tool or cwd changes before admission', async () => {
-    vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+    vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
     try {
       const api = channel()
       const execute = vi.fn(async () => ({ content: [], details: undefined }))

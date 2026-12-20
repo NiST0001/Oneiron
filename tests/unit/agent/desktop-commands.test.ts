@@ -6,7 +6,6 @@ import { expect, it, vi } from 'vitest'
 import { AgentBridge } from '../../../src/main/agent/agent-bridge'
 import { runDesktopCommand } from '../../../src/main/agent/desktop-commands'
 import { promptPreview } from '../../../src/main/agent/utils'
-import { IMAGE_GENERATION_TOOL_NAME as toolName } from '../../../src/shared/image-generation'
 
 function fixture() {
   const manager = SessionManager.inMemory('/fixture')
@@ -43,24 +42,6 @@ it('keeps preview boundaries on complete Unicode characters', async () => {
   expect(await run('tree')).toContain('x'.repeat(99) + '\n')
   expect(promptPreview('x'.repeat(158) + '🙂tail')).toBe('x'.repeat(158) + '…')
   expect(promptPreview('  one\n\t two  ')).toBe('one two')
-})
-
-it('checks generated image membership on the actual SDK branch without requesting the whole tree', async () => {
-  const { manager, session, first } = fixture()
-  const toolCallId = 'call'
-  const assistantEntryId = manager.appendMessage({ role: 'assistant',
-    content: [{ type: 'toolCall', name: toolName, id: toolCallId, arguments: {} }] } as never)
-  const resultEntryId = manager.appendMessage({ role: 'toolResult', toolName, toolCallId, isError: false, content: [], timestamp: 4 })
-  const all = vi.spyOn(manager, 'getEntries')
-  const inspect = (sessionId = session.sessionId) => runDesktopCommand(session as unknown as AgentSession, {
-    name: 'image-on-branch', argument: '', sessionPath: session.sessionFile, sessionId, leafId: null,
-    binding: { assistantEntryId, resultEntryId, toolCallId }
-  })
-  expect(await inspect()).toBe('present')
-  await expect(inspect('other')).rejects.toThrow('changed')
-  manager.branch(first)
-  expect(await inspect()).toBe('absent')
-  expect(all).not.toHaveBeenCalled()
 })
 
 it('keeps rewind tied to the active branch, unique entry and requested leaf', async () => {
@@ -100,7 +81,7 @@ it('reads model scope locally and updates only on the explicit action', async ()
 })
 
 it('imports a local Pi file into the selected project without overwriting a prior import', async () => {
-  const cwd = await mkdtemp(join(tmpdir(), 'pion-slash-import-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'oneiron-slash-import-'))
   try {
     const path = join(cwd, 'test.jsonl'), dir = join(cwd, 'sessions')
     const bridge = Object.assign(Object.create(AgentBridge.prototype), {

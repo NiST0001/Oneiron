@@ -7,7 +7,7 @@ function gate(readPolicy = () => ({ write: 'ask' })) {
   const code = source.slice(source.indexOf('async function checkpointGate'), source.indexOf('export default function (pi)'))
   return new Function('scope', `const { CHECKPOINT_READ_ONLY, ONEIRON_INTERNAL_TOOLS, CHECKPOINT_MARKER, CHECKPOINT_TIMEOUT, COMPUTER_USE_OBSERVE_TOOL, COMPUTER_USE_ACT_TOOL, MARKER, TIMEOUT, classify, readPolicy, canonical, sessionAllows } = scope; ${code}; return gate;`)({
     CHECKPOINT_READ_ONLY: new Set(['read']), ONEIRON_INTERNAL_TOOLS: new Set(['oneiron_subagents']),
-    CHECKPOINT_MARKER: 'checkpoint', CHECKPOINT_TIMEOUT: 1000, COMPUTER_USE_OBSERVE_TOOL: 'pion_computer_observe', COMPUTER_USE_ACT_TOOL: 'pion_computer_act',
+    CHECKPOINT_MARKER: 'checkpoint', CHECKPOINT_TIMEOUT: 1000, COMPUTER_USE_OBSERVE_TOOL: 'oneiron_computer_observe', COMPUTER_USE_ACT_TOOL: 'oneiron_computer_act',
     MARKER: 'permission:', TIMEOUT: 1000,
     classify: () => ({ policyCategories: ['write'], category: 'write', risks: [], toolName: 'write', summary: 'write', detail: 'a.ts' }),
     readPolicy, canonical: (cwd: string) => cwd, sessionAllows: new Set()
@@ -17,7 +17,7 @@ function gate(readPolicy = () => ({ write: 'ask' })) {
 it.each(['checkpoint', 'permission'])('aborts a child waiting for %s without granting permission', async (stage) => {
   const controller = new AbortController()
   const input = { path: 'a.ts' }
-  Object.defineProperty(input, Symbol.for('pion.subagent.abort'), { value: controller.signal })
+  Object.defineProperty(input, Symbol.for('oneiron.subagent.abort'), { value: controller.signal })
   const select = vi.fn(async (title: string, _options: string[], options: { signal: AbortSignal }) => {
     if (stage === 'permission' && title === 'checkpoint') return 'ready'
     expect(options.signal).toBe(controller.signal)
@@ -34,7 +34,7 @@ it.each(['checkpoint', 'permission'])('aborts a child waiting for %s without gra
 it.each(['checkpoint', 'permission'])('rejects a new deny while a child waits for %s without repeating its approval', async (stage) => {
   const controller = new AbortController()
   const input = { path: 'a.ts' }
-  Object.defineProperty(input, Symbol.for('pion.subagent.abort'), { value: controller.signal })
+  Object.defineProperty(input, Symbol.for('oneiron.subagent.abort'), { value: controller.signal })
   let decision = 'ask'
   let approve!: () => void
   const select = vi.fn(async (title: string) => {

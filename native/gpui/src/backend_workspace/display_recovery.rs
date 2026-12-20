@@ -47,29 +47,13 @@ impl InteractionRecovery {
 }
 
 impl Workspace {
-    pub(super) fn advance_cached_display_recovery(&mut self, images_visible: bool, cx: &mut App) {
+    pub(super) fn advance_cached_display_recovery(&mut self, cx: &mut App) {
         if let Some(view) = self.workbench().cloned()
             && view.read(cx).scope().epoch == self.chat.epoch()
         {
             let domains = self.cached_display_dirty & (16 | 32);
             self.cached_display_dirty &= !(16 | 32);
             view.update(cx, |pane, cx| pane.cached_display_invalidated(self.chat.epoch(), domains, cx));
-        }
-        if self.cached_display_dirty & 64 != 0 && images_visible
-            && self.chat.interactive() && self.chat.panel_active() && self.chat.history().is_some()
-            && let Some(selection) = self.chat.selection().cloned()
-        {
-            self.cached_display_dirty &= !64;
-            // Reuse the existing generated-image hint handler. It clears queried
-            // anchors; sync_tool_images issues generated.list with each actual
-            // current binding and retains the real list/preview flights.
-            let hint = pion_native_dev::read_only_owner::OwnerEvent::Domain(
-                pion_native_dev::agent_wire::Incoming::Event {
-                    connection_epoch: self.chat.epoch(), sequence: 0,
-                    channel: "pion:native-generated-image".into(),
-                    value: serde_json::json!({"target": selection.target.wire(selection.revision)}),
-                });
-            let _ = self.chat.handle_event_with_sidebar_open(hint, self.pending_sidebar_open.is_some());
         }
     }
 

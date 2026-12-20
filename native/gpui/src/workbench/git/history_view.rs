@@ -9,7 +9,7 @@ use crate::{activation::primary_activation, p4_models::panel_style, theme::Nativ
 use gpui::{App, ClickEvent, Context, Div, ElementId, FontWeight, KeyDownEvent, ListSizingBehavior,
     PathBuilder, Point, Pixels, ScrollStrategy, Stateful, Window, div, point, prelude::*, px, relative, rgb, uniform_list};
 use gpui_base::Button;
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
 
@@ -41,7 +41,7 @@ impl GitPanel {
         if !self.history_visible() { return; }
         if failed || !self.publish_history(value, args) {
             self.history_stale = self.history.page.is_some();
-            self.history_notice = Some("提交图读取失败，可手动刷新。");
+            self.history_notice = Some(crate::i18n::tr("提交图读取失败，可手动刷新。"));
         }
     }
 
@@ -90,7 +90,7 @@ impl GitPanel {
     fn dock_history_frame(&self, frame: Frame, cx: &mut Context<Self>) -> Stateful<Div> {
         let forced = self.palette == NativePalette::Contrast;
         div().id("dock-git-history").relative().size_full().min_h_0().min_w_0().overflow_hidden()
-            .flex().flex_col().role(gpui::Role::Region).aria_label("提交图")
+            .flex().flex_col().role(gpui::Role::Region).aria_label(crate::i18n::tr("提交图"))
             .when(forced, |d| d.bg(rgb(self.palette.colors().panel)))
             .when(!forced, |d| d.children(self.review_base.map(|base| base())))
             .child(div().relative().min_h_0().min_w_0().size_full().flex().flex_col().p(px(10.))
@@ -106,27 +106,27 @@ impl GitPanel {
         let frame = frame.admit(self.history_interactive());
         let page = self.history.page.as_ref();
         let status = self.history_notice
-            .or_else(|| self.selected_root().is_none().then_some("选择项目中的会话以查看提交历史。"))
-            .or_else(|| self.history_stale.then_some("提交图需刷新 · 已保留当前页"))
-            .or_else(|| page.filter(|p| p.commits.is_empty()).map(|_| "此仓库暂无提交"));
+            .or_else(|| self.selected_root().is_none().then_some(crate::i18n::tr("选择项目中的会话以查看提交历史。")))
+            .or_else(|| self.history_stale.then_some(crate::i18n::tr("提交图需刷新 · 已保留当前页")))
+            .or_else(|| page.filter(|p| p.commits.is_empty()).map(|_| crate::i18n::tr("此仓库暂无提交")));
 
-        let refresh = self.history_control("git-history-refresh", "刷新本地提交".into(), !self.ready(), frame, cx,
-            |this, _, cx| { this.request("history", json!({"cursor":null}), cx); }).child("刷新");
+        let refresh = self.history_control("git-history-refresh", crate::i18n::tr("刷新本地提交").into(), !self.ready(), frame, cx,
+            |this, _, cx| { this.request("history", json!({"cursor":null}), cx); }).child(crate::i18n::tr("刷新"));
         let heading = match page {
             Some(p) => match (&p.head, &p.current_branch) {
                 (Some(_), Some(branch)) => format!("HEAD → {branch}"),
-                (Some(head), None) => format!("游离 HEAD · {}", short_hash(head)),
-                (None, Some(branch)) => format!("{branch} · HEAD 尚无提交"),
-                (None, None) => "HEAD 尚无提交".into(),
+                (Some(head), None) => crate::tr_format!("游离 HEAD · {}", "Detached HEAD · {}", short_hash(head)),
+                (None, Some(branch)) => crate::tr_format!("{branch} · HEAD 尚无提交", "{branch} · No commits on HEAD"),
+                (None, None) => crate::i18n::tr("HEAD 尚无提交").into(),
             },
-            None => "本地可达提交".into(),
+            None => crate::i18n::tr("本地可达提交").into(),
         };
         let mut toolbar = div().flex().items_center().gap(px(5.)).h(px(28.)).flex_none()
             .child(div().text_size(px(16.)).text_color(rgb(c.warm)).flex_1().min_w_0().truncate().child(heading))
             .child(ink("history-refresh-ink", refresh, self.palette, frame.admit(self.ready())));
         if let Some(head) = page.and_then(|p| p.head.as_ref()).filter(|h| self.history.index(h).is_some()) {
             let head = head.clone();
-            let button = self.history_control("git-history-head", "定位当前 HEAD".into(), false, frame, cx,
+            let button = self.history_control("git-history-head", crate::i18n::tr("定位当前 HEAD").into(), false, frame, cx,
                 move |this, window, cx| this.history_jump(&head, window, cx)).child("HEAD");
             toolbar = toolbar.child(ink("history-head-ink", button, self.palette, frame));
         }
@@ -152,7 +152,7 @@ impl GitPanel {
         }).with_sizing_behavior(ListSizingBehavior::Auto).track_scroll(&scroll).size_full();
         let list = div().id("git-history-navigation").min_h_0().min_w_0().overflow_hidden().rounded(px(5.))
             .border_1().border_color(gpui::transparent_black())
-            .role(gpui::Role::List).aria_label("本地提交图；上下键、Home、End 浏览，Enter 查看详情")
+            .role(gpui::Role::List).aria_label(crate::i18n::tr("本地提交图；上下键、Home、End 浏览，Enter 查看详情"))
             .when(frame.enabled, |list| list.track_focus(&focus).focus_visible(move |s| s.border_color(rgb(c.warm)))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                     if this.generation != generation || !this.history_interactive() || !keyboard_focus.is_focused(window)
@@ -172,18 +172,18 @@ impl GitPanel {
 
         let mut footer = div().flex().items_center().gap(px(6.)).h(px(28.)).flex_none()
             .child(div().flex_1().min_w_0().truncate().text_color(review_ink(self.palette, true))
-                .child(format!("已加载 {count} 条{} · 虚线止于视图边界",
-                    if self.history.graph.clipped { " · 部分连线省略" } else { "" })));
+                .child(crate::tr_format!("已加载 {count} 条{} · 虚线止于视图边界", "Loaded {count} {} · Dashed lines stop at the view boundary",
+                    if self.history.graph.clipped { crate::i18n::tr(" · 部分连线省略") } else { "" })));
         if let Some(cursor) = &page.next_cursor {
             let args = json!({"cursor":cursor});
             let disabled = self.history_stale || !self.ready();
-            let more = self.history_control("git-history-more", "加载更早的本地提交".into(),
+            let more = self.history_control("git-history-more", crate::i18n::tr("加载更早的本地提交").into(),
                 disabled, frame, cx, move |this, _, cx| {
                     if !this.history_stale { this.request("history", args.clone(), cx); }
-                }).child("加载更早");
+                }).child(crate::i18n::tr("加载更早"));
             footer = footer.child(ink("history-more-ink", more, self.palette, frame.admit(!disabled)));
         } else {
-            footer = footer.child(div().text_color(review_ink(self.palette, true)).child("本地历史末尾"));
+            footer = footer.child(div().text_color(review_ink(self.palette, true)).child(crate::i18n::tr("本地历史末尾")));
         }
         body.child(footer).child(self.history_inspector(page, dock, frame, cx))
     }
@@ -206,12 +206,12 @@ impl GitPanel {
         let refs = self.history.refs_at(&hash).filter(|r| r.kind != RefKind::Branch || branch != Some(r.name.as_str()));
         let ref_count = refs.clone().count();
         for r in refs.take(3) {
-            let indent = if r.kind == RefKind::Branch { "分支" } else if r.kind == RefKind::Remote { "远程" } else { "标签" };
+            let indent = if r.kind == RefKind::Branch { crate::i18n::tr("分支") } else if r.kind == RefKind::Remote { crate::i18n::tr("远程") } else { crate::i18n::tr("标签") };
             badges = badges.child(badge(format!("{indent} {}", r.name), review_ink(self.palette, false)));
         }
         if ref_count > 3 { badges = badges.child(badge(format!("+{}", ref_count - 3), review_ink(self.palette, true))); }
-        let label = format!("{}提交 {}：{}{}", if selected { "已选中 · " } else { "" }, &hash,
-            subject(commit), if head { " · 当前 HEAD" } else { "" });
+        let label = crate::tr_format!("{}提交 {}：{}{}", "{} commit {}: {}{}", if selected { crate::i18n::tr("已选中 · ") } else { "" }, &hash,
+            subject(commit), if head { crate::i18n::tr(" · 当前 HEAD") } else { "" });
         let button = self.history_control(
             ElementId::NamedInteger(format!("history-commit-{hash}").into(), 0), label, false, frame, cx,
             move |this, window, cx| {
@@ -224,7 +224,7 @@ impl GitPanel {
                     .child(subject(commit).to_owned()))
                 .child(div().truncate().text_color(review_ink(self.palette, true)).line_height(px(14.)).child(format!("{} · {} · {}{}",
                     short_hash(&commit.hash), author(commit), &commit.authored_at[..10],
-                    if commit.parents.len() > 1 { " · 合并" } else { "" })))
+                    if commit.parents.len() > 1 { crate::i18n::tr(" · 合并") } else { "" })))
                 .when(head || ref_count != 0, |d| d.child(badges)));
         let confirmed = |hash: &str| self.history.index(hash).is_some();
         let canvas = draw_lanes(graph, self.history.graph.last_lane, confirmed, head, self.palette);
@@ -237,17 +237,17 @@ impl GitPanel {
     fn history_inspector(&self, page: &HistoryPage, dock: bool, frame: Frame, cx: &mut Context<Self>) -> Div {
         let c = self.palette.colors();
         let refs_open = self.history_refs_open;
-        let refs_label = format!("分支与标签 · {}", page.refs.len());
+        let refs_label = crate::tr_format!("分支与标签 · {}", "Branches and tags · {}", page.refs.len());
         let switch = self.history_control("git-history-ref-toggle", refs_label.clone(), false, frame, cx, |this, _, cx| {
             this.history_refs_open = !this.history_refs_open;
             cx.notify();
-        }).aria_expanded(refs_open).child(if refs_open { "返回详情".to_owned() } else { refs_label });
+        }).aria_expanded(refs_open).child(if refs_open { crate::i18n::tr("返回详情").to_owned() } else { refs_label });
         panel_style::raised(div().min_w_0().min_h_0().flex().flex_col().overflow_hidden()
             .when(dock, |d| d.h(relative(0.34)).max_h(px(192.)).flex_shrink_1())
             .when(!dock, |d| d.h(px(165.))), self.palette, c.panel, 8., cx)
             .child(div().flex().h(px(34.)).flex_none().items_center().px(px(7.)).gap(px(6.))
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD)
-                    .child(if refs_open { "分支与标签" } else { "提交详情" }))
+                    .child(if refs_open { crate::i18n::tr("分支与标签") } else { crate::i18n::tr("提交详情") }))
                 .child(ink("history-ref-toggle-ink", switch, self.palette, frame)))
             .child(if refs_open { self.history_refs(page, frame, cx) } else { self.history_detail(frame, cx) })
     }
@@ -267,16 +267,16 @@ impl GitPanel {
                     format!("{} · {}", r.full_name, r.hash), &r.hash, frame, cx));
             }
         }
-        if page.refs.is_empty() { list = list.child("没有本地引用。"); }
+        if page.refs.is_empty() { list = list.child(crate::i18n::tr("没有本地引用。")); }
         list
     }
 
     fn history_detail(&self, frame: Frame, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.palette.colors();
         let mut detail = inspector_scroll("git-history-detail", &self.history.detail_scroll);
-        let Some(commit) = self.history.selected() else { return detail.child("选择提交以查看作者、时间和父提交。"); };
+        let Some(commit) = self.history.selected() else { return detail.child(crate::i18n::tr("选择提交以查看作者、时间和父提交。")); };
         if self.history.page.as_ref().and_then(|p| p.head.as_ref()) == Some(&commit.hash) {
-            detail = detail.child(div().text_color(rgb(c.warm)).child("当前 HEAD"));
+            detail = detail.child(div().text_color(rgb(c.warm)).child(crate::i18n::tr("当前 HEAD")));
         }
         detail = detail.child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(subject(commit).to_owned()))
             .child(div().text_color(review_ink(self.palette, true)).child(format!("{} · {}", author(commit), commit.authored_at)))
@@ -284,10 +284,10 @@ impl GitPanel {
         for r in self.history.refs_at(&commit.hash) {
             detail = detail.child(format!("{} · {}", r.kind.label(), r.name));
         }
-        detail = detail.child(div().text_color(review_ink(self.palette, true)).child(format!("父提交 · {}", commit.parents.len())));
+        detail = detail.child(div().text_color(review_ink(self.palette, true)).child(crate::tr_format!("父提交 · {}", "Parents · {}", commit.parents.len())));
         for (i, parent) in commit.parents.iter().enumerate() {
             detail = detail.child(self.history_link(format!("git-parent-{}-{i}", commit.hash),
-                format!("父提交 {} · {}", i + 1, short_hash(parent)), format!("父提交 {} · {parent}", i + 1), parent, frame, cx))
+                crate::tr_format!("父提交 {} · {}", "Parent {} · {}", i + 1, short_hash(parent)), crate::tr_format!("父提交 {} · {parent}", "Parent {} · {parent}", i + 1), parent, frame, cx))
                 .child(hash_text(parent));
         }
         detail
@@ -296,9 +296,9 @@ impl GitPanel {
     fn history_link(&self, id: String, label: String, accessible: String, hash: &str, frame: Frame, cx: &mut Context<Self>) -> impl IntoElement {
         let status = match self.history.target(hash) {
             Target::Loaded(_) => "",
-            Target::PendingPage if !self.history_stale => " · 尚未加载",
-            Target::PendingPage => " · 待刷新",
-            Target::OutsideView => " · 不在本地历史视图",
+            Target::PendingPage if !self.history_stale => crate::i18n::tr(" · 尚未加载"),
+            Target::PendingPage => crate::i18n::tr(" · 待刷新"),
+            Target::OutsideView => crate::i18n::tr(" · 不在本地历史视图"),
         };
         let hash = hash.to_owned();
         let button = self.history_control(ElementId::NamedInteger(id.clone().into(), 0), format!("{accessible}{status}"),
@@ -342,8 +342,8 @@ fn inspector_scroll(id: &'static str, scroll: &crate::scroll::SmoothScrollHandle
     scroll.vertical_viewport(id, false).flex_1().min_h_0().min_w_0().px(px(8.)).pb(px(6.))
         .flex().flex_col().gap(px(3.))
 }
-fn subject(commit: &Commit) -> &str { if commit.subject.is_empty() { "（无标题）" } else { &commit.subject } }
-fn author(commit: &Commit) -> &str { if commit.author.is_empty() { "作者未知" } else { &commit.author } }
+fn subject(commit: &Commit) -> &str { if commit.subject.is_empty() { crate::i18n::tr("（无标题）") } else { &commit.subject } }
+fn author(commit: &Commit) -> &str { if commit.author.is_empty() { crate::i18n::tr("作者未知") } else { &commit.author } }
 fn short_hash(hash: &str) -> &str { &hash[..8] }
 fn hash_text(hash: &str) -> Div {
     div().min_w_0().font_family("monospace").text_size(px(13.))

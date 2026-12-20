@@ -18,7 +18,7 @@ const message = (role: string, content: unknown, time: unknown = at + 1000) => (
 })
 const jsonl = (entries: unknown[]) => entries.map(entry => JSON.stringify(entry)).join('\n') + '\n'
 async function fixture() {
-  const root = await actual.mkdtemp(join(tmpdir(), 'pion-discovery-'))
+  const root = await actual.mkdtemp(join(tmpdir(), 'oneiron-discovery-'))
   roots.push(root)
   const owner = join(root, 'project'), directory = sessionDiscoveryDirectory(owner, root)
   await actual.mkdir(directory, { recursive: true })
@@ -363,7 +363,7 @@ describe('cold progressive session discovery', () => {
     expect((await discovery.list(owner)).map(row => row.id)).toEqual(['actual-header-id', 'added'])
   })
 
-  it.skipIf(process.env.PION_DISCOVERY_BENCH !== '1')('benchmarks a synthetic 244 MiB tool/image session without decoding discarded payloads', async () => {
+  it.skipIf(process.env.ONEIRON_DISCOVERY_BENCH !== '1')('benchmarks a synthetic 244 MiB tool/image session without decoding discarded payloads', async () => {
     const { owner, path, discovery } = await fixture()
     const handle = await actual.open(path, 'w')
     const megabyte = Buffer.alloc(1024 * 1024, 120)

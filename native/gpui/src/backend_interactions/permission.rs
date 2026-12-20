@@ -9,13 +9,12 @@ pub(super) fn copy(request: &Value) -> (String, String) {
     let summary = field(request, "summary");
     let subagent = request["subagent"] == true;
     let summary = if subagent { summary.strip_prefix("子代理 · ").unwrap_or(summary) } else { summary };
-    let image = tool == "oneiron_generate_image" && detail.starts_with("目标路径：");
-    let action = if image && summary.starts_with("编辑图片 · ") { "编辑图片".to_owned() } else { operation(tool) };
-    let mut title = if subagent { "子代理 · ".to_owned() } else { String::new() };
+    let action = operation(tool);
+    let mut title = if subagent { crate::i18n::tr("子代理 · ").to_owned() } else { String::new() };
     if tool.is_empty() {
-        title.push_str("权限请求");
+        title.push_str(crate::i18n::tr("权限请求"));
     } else if action == tool {
-        title.push_str(&format!("运行 {tool}"));
+        title.push_str(&crate::tr_format!("运行 {tool}", "Run {tool}"));
     } else {
         title.push_str(&format!("{action} · {tool}"));
     }
@@ -23,8 +22,8 @@ pub(super) fn copy(request: &Value) -> (String, String) {
     let command = detail.split_once("\n提示：").map_or(detail, |(command, _)| command);
     let repeated = summary.is_empty() || summary == action || summary.strip_prefix("运行工具 ") == Some(tool)
         || ["访问 ", "修改 "].iter().any(|prefix| summary.strip_prefix(prefix) == Some(detail))
-        || summary.split_whitespace().eq(command.split_whitespace())
-        || image && summary.starts_with(&format!("{action} · "));
+        || summary.split_whitespace().eq(command.split_whitespace());
+    let detail = if tool == "codemode" && detail == "可能产生额外费用" { crate::i18n::tr(detail) } else { detail };
     let body = if repeated { detail.to_owned() }
         else if detail.is_empty() { summary.to_owned() }
         else { format!("{summary}\n{detail}") };
@@ -34,9 +33,9 @@ pub(super) fn copy(request: &Value) -> (String, String) {
 pub(super) fn risks(request: &Value) -> String {
     request["risks"].as_array().into_iter().flatten().filter_map(Value::as_str)
         .map(|risk| match risk {
-            "outside-workspace" => "工作区外的路径",
-            "sensitive-path" => "敏感路径",
-            "destructive-command" => "高风险命令",
+            "outside-workspace" => crate::i18n::tr("工作区外的路径"),
+            "sensitive-path" => crate::i18n::tr("敏感路径"),
+            "destructive-command" => crate::i18n::tr("高风险命令"),
             other => other,
         }).collect::<Vec<_>>().join(" · ")
 }
@@ -53,8 +52,5 @@ fn permission_copy_keeps_the_operation_once_and_preserves_distinct_warnings() {
     assert_eq!(risks(&file), "工作区外的路径 · 敏感路径");
     let script = json!({"toolName":"codemode","summary":"运行工具 codemode","detail":"可能产生额外费用"});
     assert_eq!(copy(&script), ("执行脚本 · codemode".into(), "可能产生额外费用".into()));
-    let image = json!({"toolName":"oneiron_generate_image","summary":"编辑图片 · 模型 → /a.png",
-        "detail":"目标路径：/a.png\n上传原图\n消耗额度"});
-    assert_eq!(copy(&image), ("编辑图片 · oneiron_generate_image".into(), "目标路径：/a.png\n上传原图\n消耗额度".into()));
     assert_eq!(copy(&json!({"toolName":"custom","summary":"同步远端","detail":"目标：a"})).1, "同步远端\n目标：a");
 }

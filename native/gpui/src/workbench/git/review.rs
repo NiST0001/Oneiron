@@ -19,7 +19,7 @@ enum Group { Conflict, Unstaged, Staged }
 impl Group {
     const ALL: [Self; 3] = [Self::Conflict, Self::Unstaged, Self::Staged];
     fn label(self) -> &'static str {
-        match self { Self::Conflict => "冲突", Self::Unstaged => "未暂存", Self::Staged => "已暂存" }
+        match self { Self::Conflict => crate::i18n::tr("冲突"), Self::Unstaged => crate::i18n::tr("未暂存"), Self::Staged => crate::i18n::tr("已暂存") }
     }
     fn includes(self, f: &FileRow) -> bool {
         match self { Self::Conflict => f.conflicted, Self::Unstaged => !f.conflicted && f.unstaged,
@@ -280,13 +280,13 @@ fn tree_rows<'a>(files: &[&'a FileRow], group: Group, collapsed: &BTreeSet<(Grou
 
 fn kind_label(kind: &str) -> &str {
     match kind {
-        "modified" => "修改", "added" => "新增", "deleted" => "删除", "renamed" => "重命名",
-        "untracked" => "未跟踪", "conflicted" => "冲突", "type-changed" => "类型变更", _ => kind,
+        "modified" => crate::i18n::tr("修改"), "added" => crate::i18n::tr("新增"), "deleted" => crate::i18n::tr("删除"), "renamed" => crate::i18n::tr("重命名"),
+        "untracked" => crate::i18n::tr("未跟踪"), "conflicted" => crate::i18n::tr("冲突"), "type-changed" => crate::i18n::tr("类型变更"), _ => kind,
     }
 }
 
 fn operation_label(operation: &str) -> &str {
-    match operation { "merge" => "合并", "rebase" => "变基", "cherry-pick" => "拣选", "revert" => "反做", _ => operation }
+    match operation { "merge" => crate::i18n::tr("合并"), "rebase" => crate::i18n::tr("变基"), "cherry-pick" => crate::i18n::tr("拣选"), "revert" => crate::i18n::tr("反做"), _ => operation }
 }
 
 pub(super) fn review_ink(palette: NativePalette, muted: bool) -> Rgba {
@@ -314,7 +314,7 @@ fn title(label: impl Into<gpui::SharedString>) -> Div {
 }
 
 pub(super) fn write_label(operation: &str) -> &str {
-    match operation { "stage" => "暂存", "unstage" => "取消暂存", "discard" => "丢弃未暂存更改", _ => operation }
+    match operation { "stage" => crate::i18n::tr("暂存"), "unstage" => crate::i18n::tr("取消暂存"), "discard" => crate::i18n::tr("丢弃未暂存更改"), _ => operation }
 }
 
 fn change_line(line: &DiffLine) -> bool { matches!(line.kind.as_str(), "add" | "delete") }
@@ -481,7 +481,7 @@ impl GitPanel {
             let mut input = crate::scroll::textarea(window, cx).default_value(seed).rows(7).submit_on_enter(false);
             input.set_editor_style(conflict_editor_style(palette));
             input.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput))
-                .with_label(Some("手动解决冲突内容".into())));
+                .with_label(Some(crate::i18n::tr("手动解决冲突内容").into())));
             input
         });
         let subscription = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
@@ -562,21 +562,21 @@ impl GitPanel {
         if !error && operation == "resolveConflict"
             && value["outcome"] == "temporary-cleanup-unconfirmed"
             && value.get("changed").is_some_and(Value::is_null) && value["refreshRequired"] == true {
-            self.notice = Some("未执行暂存，临时文件清理未确认。请检查冲突文件所在目录的 .pion-merge-* 条目并刷新，勿直接重试。");
+            self.notice = Some(crate::i18n::tr("未执行暂存，临时文件清理未确认。请检查冲突文件所在目录的 .oneiron-merge-* 条目并刷新，勿直接重试。"));
             return;
         }
         let Some(changed) = (!error).then(|| conflict_receipt(value)).flatten() else {
-            self.notice = Some("冲突操作失败或效果未知；请刷新核对，勿重复提交。");
+            self.notice = Some(crate::i18n::tr("冲突操作失败或效果未知；请刷新核对，勿重复提交。"));
             return;
         };
         self.review.pending_edit = None;
         self.effect_receipt = Some(match (operation, changed) {
-            (_, None) => "Git 操作已完成，审查状态暂不可用；请显式刷新，勿重复提交。",
-            ("resolveConflict", Some(true)) => "已应用冲突解决方案。",
-            ("continueOperation", Some(true)) => "已执行继续；请查看刷新后的 Git 状态。",
-            ("abortOperation", Some(true)) => "已执行中止；请查看刷新后的 Git 状态。",
-            (_, Some(false)) => "Git 操作已完成，未观察到状态变化。",
-            _ => "Git 操作已完成，请查看刷新后的状态。",
+            (_, None) => crate::i18n::tr("Git 操作已完成，审查状态暂不可用；请显式刷新，勿重复提交。"),
+            ("resolveConflict", Some(true)) => crate::i18n::tr("已应用冲突解决方案。"),
+            ("continueOperation", Some(true)) => crate::i18n::tr("已执行继续；请查看刷新后的 Git 状态。"),
+            ("abortOperation", Some(true)) => crate::i18n::tr("已执行中止；请查看刷新后的 Git 状态。"),
+            (_, Some(false)) => crate::i18n::tr("Git 操作已完成，未观察到状态变化。"),
+            _ => crate::i18n::tr("Git 操作已完成，请查看刷新后的状态。"),
         }.into());
     }
 
@@ -587,10 +587,10 @@ impl GitPanel {
         let conflict = s.files.iter().any(|file| file.conflicted);
         let operation = s.operation.as_deref().filter(|op| *op != "none");
         let branch = match (s.branch.as_deref(), s.head.as_deref()) {
-            (Some(b), Some(_)) => format!("{b} · {} 个变更文件", s.total_files),
-            (Some(b), None) => format!("{b} · 尚无提交 · {} 个变更文件", s.total_files),
-            (None, Some(h)) => format!("游离 HEAD {h} · {} 个变更文件", s.total_files),
-            (None, None) => format!("HEAD 尚无提交 · {} 个变更文件", s.total_files),
+            (Some(b), Some(_)) => crate::tr_format!("{b} · {} 个变更文件", "{b} · {} changed files", s.total_files),
+            (Some(b), None) => crate::tr_format!("{b} · 尚无提交 · {} 个变更文件", "{b} · No commits · {} changed files", s.total_files),
+            (None, Some(h)) => crate::tr_format!("游离 HEAD {h} · {} 个变更文件", "Detached HEAD {h} · {} changed files", s.total_files),
+            (None, None) => crate::tr_format!("HEAD 尚无提交 · {} 个变更文件", "No commits on HEAD · {} changed files", s.total_files),
         };
         let mut summary = actions().justify_between().child(title(branch));
         if !s.files.is_empty() && let Some((added, deleted)) = s.files.iter().try_fold((0, 0), |(a, d), file|
@@ -601,15 +601,15 @@ impl GitPanel {
         body = body.child(self.review_card(cx).child(summary)
             .child(div().min_w_0().truncate().text_color(muted).child(s.root.clone())));
         if s.truncated {
-            body = body.child(format!("文件列表已截断 · 显示 {} / {} · 只读", s.files.len(), s.total_files));
+            body = body.child(crate::tr_format!("文件列表已截断 · 显示 {} / {} · 只读", "File list truncated · {} / {} · Read-only", s.files.len(), s.total_files));
         } else if !s.mutations_enabled && operation.is_none() && !conflict {
-            body = body.child("当前仓库为只读模式。");
+            body = body.child(crate::i18n::tr("当前仓库为只读模式。"));
         }
         if operation.is_some() || conflict {
             body = body.child(self.review_operation(s, conflict, window, cx));
         }
         if s.files.is_empty() {
-            return Some(body.child(self.review_card(cx).child("当前工作树没有变更文件。")));
+            return Some(body.child(self.review_card(cx).child(crate::i18n::tr("当前工作树没有变更文件。"))));
         }
         let tree = self.review_tree(s, window, cx);
         let detail = self.review_detail(s, window, cx);
@@ -621,9 +621,9 @@ impl GitPanel {
         let staged = s.files.iter().filter(|file| file.staged && !file.conflicted).count();
         if staged > 0 && s.mutations_enabled && !s.truncated {
             body = body.child(self.review_rule()).child(actions()
-                .child(title(format!("提交 · {staged} 个暂存文件")))
+                .child(title(crate::tr_format!("提交 · {staged} 个暂存文件", "Commit · {staged} staged files")))
                 .child(panel_style::input(&self.message, self.palette, cx).w(px(220.)).max_w(fraction(1.)).flex_grow(1.))
-                .child(self.review_button("review-propose-commit", "提交暂存区…", false, false,
+                .child(self.review_button("review-propose-commit", crate::i18n::tr("提交暂存区…"), false, false,
                     window, cx, |this, window, cx| this.review_proposal(window, cx, |this, cx| this.propose("commit", None, cx)))));
         }
         Some(body)
@@ -644,7 +644,7 @@ impl GitPanel {
                     TreeRow::Directory { depth, path, name, open } => {
                         let key = (group, path.to_owned());
                         let b = self.review_control(format!("review-folder-{group:?}/{path}"),
-                            format!("{}目录 {path}", if open { "收起" } else { "展开" }), false, false, window, cx,
+                            crate::tr_format!("{}目录 {path}", "{} folder {path}", if open { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") }), false, false, window, cx,
                             move |this, _, cx| { if !this.review.collapsed.remove(&key) { this.review.collapsed.insert(key.clone()); } this.changed(cx); })
                             .aria_expanded(open).child(if open { "▾" } else { "▸" })
                             .child(div().flex_1().min_w_0().truncate().child(name.to_owned()));
@@ -666,7 +666,7 @@ impl GitPanel {
                     .child(item.w_full().justify_start().gap(px(6.)).overflow_hidden()));
             }
         }
-        self.review_card(cx).child(title("变更文件")).child(self.review_rule()).child(list)
+        self.review_card(cx).child(title(crate::i18n::tr("变更文件"))).child(self.review_rule()).child(list)
     }
 
     fn review_detail(&self, s: &Status, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -678,7 +678,7 @@ impl GitPanel {
         let mut file_bar = actions();
         if file.conflicted && choice.side.is_some() {
             let path = file.path.clone();
-            file_bar = file_bar.child(self.review_button("review-side-conflict", "冲突各侧", false, false, window, cx,
+            file_bar = file_bar.child(self.review_button("review-side-conflict", crate::i18n::tr("冲突各侧"), false, false, window, cx,
                 move |this, _, cx| this.select_review_file(Group::Conflict, &path, None, cx)));
         }
         for side in [Group::Unstaged, Group::Staged] {
@@ -695,9 +695,9 @@ impl GitPanel {
             return Some(card.child(file_bar).child(self.review_rule()).child(self.review_conflict(s, &file.path, window, cx)));
         }
         for (op, enabled, label) in [
-            ("stage", choice.side == Some("unstaged"), "暂存文件…"),
-            ("discard", choice.side == Some("unstaged"), "丢弃文件更改…"),
-            ("unstage", choice.side == Some("staged"), "取消暂存文件…"),
+            ("stage", choice.side == Some("unstaged"), crate::i18n::tr("暂存文件…")),
+            ("discard", choice.side == Some("unstaged"), crate::i18n::tr("丢弃文件更改…")),
+            ("unstage", choice.side == Some("staged"), crate::i18n::tr("取消暂存文件…")),
         ] {
             if !enabled || file.conflicted { continue; }
             let path = file.path.clone();
@@ -708,7 +708,7 @@ impl GitPanel {
         let diff = self.diff.as_ref().or_else(|| self.review.retained_diff());
         if choice.side.is_some() {
             file_bar = file_bar.child(self.review_button("review-read-diff",
-                "刷新差异", false, false,
+                crate::i18n::tr("刷新差异"), false, false,
                 window, cx, |this, _, cx| this.read_review_diff(cx)));
         }
         card = card.child(file_bar);
@@ -724,19 +724,19 @@ impl GitPanel {
 
     fn review_operation(&self, status: &Status, has_conflicts: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut card = self.review_card(cx).child(title(match status.operation.as_deref() {
-            Some(op) if op != "none" => format!("正在进行：{}", operation_label(op)),
-            _ => "工作树有冲突".to_owned(),
+            Some(op) if op != "none" => crate::tr_format!("正在进行：{}", "In progress: {}", operation_label(op)),
+            _ => crate::i18n::tr("工作树有冲突").to_owned(),
         }));
         if has_conflicts {
-            card = card.child("请先解决冲突。读取和检查各侧内容不会修改工作树。");
+            card = card.child(crate::i18n::tr("请先解决冲突。读取和检查各侧内容不会修改工作树。"));
         }
         if conflict_operation(status).is_none() { return card; }
-        if status.truncated { return card.child("状态未完整显示，继续和中止均停用。"); }
+        if status.truncated { return card.child(crate::i18n::tr("状态未完整显示，继续和中止均停用。")); }
         card.child(actions()
-            .child(self.review_button("review-continue-operation", "继续当前操作…", !operation_allowed(status, "continueOperation"),
+            .child(self.review_button("review-continue-operation", crate::i18n::tr("继续当前操作…"), !operation_allowed(status, "continueOperation"),
                 false, window, cx, |this, window, cx| this.review_proposal(window, cx,
                     |this, cx| this.propose_operation("continueOperation", cx))))
-            .child(self.review_button("review-abort-operation", "中止当前操作…", !operation_allowed(status, "abortOperation"),
+            .child(self.review_button("review-abort-operation", crate::i18n::tr("中止当前操作…"), !operation_allowed(status, "abortOperation"),
                 false, window, cx, |this, window, cx| this.review_proposal(window, cx,
                     |this, cx| this.propose_operation("abortOperation", cx)))))
     }
@@ -748,30 +748,30 @@ impl GitPanel {
         let mut body = div().min_w_0().flex().flex_col().gap(px(7.));
         if editor.is_none() {
             body = body.child(actions().child(self.review_button("review-read-conflict",
-                "刷新冲突", false, false, window, cx, |this, _, cx| this.read_review_conflict(cx))));
+                crate::i18n::tr("刷新冲突"), false, false, window, cx, |this, _, cx| this.read_review_conflict(cx))));
         }
         let Some(conflict) = current else { return body; };
         if !conflict.can_choose_side() {
-            return body.child("此冲突包含子模块、符号链接或其他不支持的 Git 阶段类型。选边和手动编辑已停用，请在外部处理后刷新。");
+            return body.child(crate::i18n::tr("此冲突包含子模块、符号链接或其他不支持的 Git 阶段类型。选边和手动编辑已停用，请在外部处理后刷新。"));
         }
         if conflict.binary {
-            body = body.child("二进制或特殊工作文件 · 无文本预览，可按 Git 原有阶段选择一侧。");
+            body = body.child(crate::i18n::tr("二进制或特殊工作文件 · 无文本预览，可按 Git 原有阶段选择一侧。"));
         } else {
             if conflict.truncated {
-                body = body.child("预览不完整（单侧上限 32 KiB，另有总预算）；手动编辑已停用。");
+                body = body.child(crate::i18n::tr("预览不完整（单侧上限 32 KiB，另有总预算）；手动编辑已停用。"));
             }
             body = body.child(div().min_w_0().flex().flex_wrap().items_start().gap(px(6.)).children([
-                ("base", "共同基础", &conflict.base, conflict.stages.base),
-                ("ours", "当前侧 (ours)", &conflict.ours, conflict.stages.ours),
-                ("theirs", "传入侧 (theirs)", &conflict.theirs, conflict.stages.theirs),
-                ("working", "当前工作文件", &conflict.working, conflict.truncated),
+                ("base", crate::i18n::tr("共同基础"), &conflict.base, conflict.stages.base),
+                ("ours", crate::i18n::tr("当前侧 (ours)"), &conflict.ours, conflict.stages.ours),
+                ("theirs", crate::i18n::tr("传入侧 (theirs)"), &conflict.theirs, conflict.stages.theirs),
+                ("working", crate::i18n::tr("当前工作文件"), &conflict.working, conflict.truncated),
             ].map(|(id, label, value, unavailable)| stack().w(px(180.)).max_w(fraction(1.)).flex_grow(1.)
                 .child(title(label)).child(self.review_rule())
-                .child(self.conflict_preview(window, cx, id, value.as_deref(), if unavailable { "正文未提供" } else { "此侧缺失" })))));
+                .child(self.conflict_preview(window, cx, id, value.as_deref(), if unavailable { crate::i18n::tr("正文未提供") } else { crate::i18n::tr("此侧缺失") })))));
         }
-        body = body.child(div().text_color(muted).child("ours / theirs 按 Git 索引阶段标识；变基时请以预览内容为准。"));
+        body = body.child(div().text_color(muted).child(crate::i18n::tr("ours / theirs 按 Git 索引阶段标识；变基时请以预览内容为准。")));
         let mut bar = actions();
-        for (strategy, label) in [(Resolution::Ours, "采用当前侧 (ours)…"), (Resolution::Theirs, "采用传入侧 (theirs)…")] {
+        for (strategy, label) in [(Resolution::Ours, crate::i18n::tr("采用当前侧 (ours)…")), (Resolution::Theirs, crate::i18n::tr("采用传入侧 (theirs)…"))] {
             let path = path.to_owned();
             bar = bar.child(self.review_button(format!("review-use-side-{}", strategy.wire()), label, status.truncated,
                 false, window, cx, move |this, window, cx| this.review_proposal(window, cx,
@@ -779,7 +779,7 @@ impl GitPanel {
         }
         if conflict.can_edit() && editor.is_none() {
             let path = path.to_owned();
-            bar = bar.child(self.review_button("review-edit-conflict", "手动编辑", status.truncated,
+            bar = bar.child(self.review_button("review-edit-conflict", crate::i18n::tr("手动编辑"), status.truncated,
                 false, window, cx, move |this, window, cx| this.open_conflict_editor(&path, window, cx)));
         }
         body = body.child(bar);
@@ -798,20 +798,20 @@ impl GitPanel {
         let contrast = self.palette == NativePalette::Contrast;
         let editor_path = editor.path.clone();
         let mut body = div().min_w_0().flex().flex_col().gap(px(5.))
-            .child(title("手动解决内容"));
+            .child(title(crate::i18n::tr("手动解决内容")));
         body = if self.pending.as_ref().is_some_and(|r| !super::history_request(r)) {
-            body.child(self.conflict_preview(window, cx, "review-waiting-draft", Some(&text), "空文件"))
+            body.child(self.conflict_preview(window, cx, "review-waiting-draft", Some(&text), crate::i18n::tr("空文件")))
         } else {
             body.child(panel_style::raised(InputBase::new("review-conflict-editor").w_full().p_2(), self.palette, colors.surface, 8., cx)
                 .focused(focused).when(contrast, |d| d.border_1().border_color(rgb(colors.border)))
                 .when(focused && window.is_window_active() && window.last_input_was_keyboard(), |d|
                     d.border_1().border_color(review_ink(self.palette, false)).when(contrast, |d| d.border_2()))
-                .accessibility_label("手动解决冲突内容").child(Textarea::new(input)))
+                .accessibility_label(crate::i18n::tr("手动解决冲突内容")).child(Textarea::new(input)))
         };
-        body.child(actions().child(self.review_button("review-confirm-content", "核对并应用编辑…", !ready,
+        body.child(actions().child(self.review_button("review-confirm-content", crate::i18n::tr("核对并应用编辑…"), !ready,
             false, window, cx, move |this, window, cx| this.review_proposal(window, cx,
                 |this, cx| this.propose_resolve(&editor_path, Resolution::Content, cx))))
-            .child(self.review_button("review-cancel-content", "放弃本地编辑", false, false, window, cx,
+            .child(self.review_button("review-cancel-content", crate::i18n::tr("放弃本地编辑"), false, false, window, cx,
                 |this, _, cx| { this.review.editor = None; this.refresh.invalidate(); this.changed(cx); })))
     }
 
@@ -820,7 +820,7 @@ impl GitPanel {
             .text_size(px(15.)).line_height(px(22.))
             .child(panel_style::CodeText(div().child(match value {
                 None => missing.to_owned(),
-                Some("") => "空内容（0 字节）".to_owned(),
+                Some("") => crate::i18n::tr("空内容（0 字节）").to_owned(),
                 Some(text) => text.to_owned(),
             }))))
     }
@@ -828,36 +828,36 @@ impl GitPanel {
     pub(super) fn pending_conflict_draft(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let editor = self.review.pending_edit.as_ref()?;
         let text = editor.input.read(cx).value();
-        Some(self.review_card(cx).child(title("保留的本地编辑 · 只读"))
+        Some(self.review_card(cx).child(title(crate::i18n::tr("保留的本地编辑 · 只读")))
             .child(format!("{:?}", editor.path))
-            .child(self.conflict_preview(window, cx, "review-pending-conflict", Some(&text), "空文件")))
+            .child(self.conflict_preview(window, cx, "review-pending-conflict", Some(&text), crate::i18n::tr("空文件"))))
     }
 
     pub(super) fn frozen_conflict_content(&self, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        self.conflict_preview(window, cx, "review-frozen-content", args["content"].as_str(), "无内容")
+        self.conflict_preview(window, cx, "review-frozen-content", args["content"].as_str(), crate::i18n::tr("无内容"))
     }
 
     pub(super) fn conflict_confirmation_detail(&self, operation: &str, args: &Value) -> String {
-        let active = self.status.as_ref().and_then(conflict_operation).map(operation_label).unwrap_or("当前操作");
+        let active = self.status.as_ref().and_then(conflict_operation).map(operation_label).unwrap_or(crate::i18n::tr("当前操作"));
         match operation {
             "resolveConflict" => {
                 let strategy = match args["strategy"].as_str() {
-                    Some("ours") => "采用 Git 当前侧 (ours)", Some("theirs") => "采用 Git 传入侧 (theirs)", _ => "写入下方冻结的手动编辑",
+                    Some("ours") => crate::i18n::tr("采用 Git 当前侧 (ours)"), Some("theirs") => crate::i18n::tr("采用 Git 传入侧 (theirs)"), _ => crate::i18n::tr("写入下方冻结的手动编辑"),
                 };
                 let side_missing = args["path"].as_str().and_then(|path| self.resolvable_conflict(path))
                     .is_some_and(|conflict| match args["strategy"].as_str() {
                         Some("ours") => !conflict.stages.ours, Some("theirs") => !conflict.stages.theirs, _ => false,
                     });
                 format!("{} · {strategy}。{}", args["path"], if side_missing {
-                    "该侧缺失：将删除工作文件并暂存删除。"
+                    crate::i18n::tr("该侧缺失：将删除工作文件并暂存删除。")
                 } else if args["strategy"] == "content" {
-                    "将覆盖工作文件并暂存结果。"
+                    crate::i18n::tr("将覆盖工作文件并暂存结果。")
                 } else {
-                    "将替换工作文件；如果该侧缺失则删除，并暂存结果。"
+                    crate::i18n::tr("将替换工作文件；如果该侧缺失则删除，并暂存结果。")
                 })
             }
-            "abortOperation" => format!("中止{active}：Git 将尝试恢复操作前的状态，本次冲突解决、工作区和暂存区的改动可能丢失，分支位置也可能变化。"),
-            _ => format!("继续{active}：Git 可能提交、重写提交或进入下一步，也可能再次遇到冲突。"),
+            "abortOperation" => crate::tr_format!("中止{active}：Git 将尝试恢复操作前的状态，本次冲突解决、工作区和暂存区的改动可能丢失，分支位置也可能变化。", "Abort {active}: Git will try to restore the previous state. Conflict resolutions and working or staged changes may be lost. Branch position may change."),
+            _ => crate::tr_format!("继续{active}：Git 可能提交、重写提交或进入下一步，也可能再次遇到冲突。", "Continue {active}: Git may commit, rewrite commits, advance or encounter more conflicts."),
         }
     }
 
@@ -865,32 +865,32 @@ impl GitPanel {
         let muted = review_ink(self.palette, true);
         let pick = self.review_selection_enabled(s, d);
         let mut body = div().flex().flex_col().flex_grow(1.).min_w_0().gap(px(5.));
-        if d.binary { return body.child("二进制文件 · 无文本预览"); }
-        if d.truncated { body = body.child("差异预览已截断 · 预览只读"); }
+        if d.binary { return body.child(crate::i18n::tr("二进制文件 · 无文本预览")); }
+        if d.truncated { body = body.child(crate::i18n::tr("差异预览已截断 · 预览只读")); }
         if d.lines.is_empty() {
-            return body.child(div().text_color(muted).child("当前预览没有文本差异块。"));
+            return body.child(div().text_color(muted).child(crate::i18n::tr("当前预览没有文本差异块。")));
         }
         let changes: &[(&str, &str, &str)] = if d.scope == "staged" {
-            &[("unstage", "取消暂存选区…", "取消暂存整块…")]
+            &[("unstage", crate::i18n::tr("取消暂存选区…"), crate::i18n::tr("取消暂存整块…"))]
         } else {
-            &[("stage", "暂存选区…", "暂存整块…"), ("discard", "丢弃选区…", "丢弃整块…")]
+            &[("stage", crate::i18n::tr("暂存选区…"), crate::i18n::tr("暂存整块…")), ("discard", crate::i18n::tr("丢弃选区…"), crate::i18n::tr("丢弃整块…"))]
         };
         if pick {
             let empty = self.selected_lines.is_empty();
-            let mut bar = actions().child(div().text_color(muted).child(format!("已选 {} 行", self.selected_lines.len())));
+            let mut bar = actions().child(div().text_color(muted).child(crate::tr_format!("已选 {} 行", "{} lines selected", self.selected_lines.len())));
             for &(action, selected, _) in changes {
                 bar = bar.child(self.review_button(format!("review-selection-{action}"), selected, empty, false, window, cx,
                     move |this, window, cx| this.review_proposal(window, cx, |this, cx| this.propose_selection(action, None, cx))));
             }
-            bar = bar.child(self.review_button("review-clear-lines", "清除选区", empty, false, window, cx,
+            bar = bar.child(self.review_button("review-clear-lines", crate::i18n::tr("清除选区"), empty, false, window, cx,
                 |this, _, cx| { this.selected_lines.clear(); this.changed(cx); }));
             body = body.child(bar);
         } else if !d.truncated {
-            body = body.child(div().text_color(muted).child("此差异仅供查看；整块和行操作未启用。"));
+            body = body.child(div().text_color(muted).child(crate::i18n::tr("此差异仅供查看；整块和行操作未启用。")));
         }
         // Size the viewport from the pane, independent of wrapped source line heights.
         let mut list = div().id("review-diff-rows").w_full().h(px(144.)).flex_shrink_0().flex_grow(1.).min_w_0().flex().flex_col().gap(px(1.));
-        list = list.child(div().flex_none().text_color(muted).text_size(px(14.)).child("旧行 / 新行"));
+        list = list.child(div().flex_none().text_color(muted).text_size(px(14.)).child(crate::i18n::tr("旧行 / 新行")));
         let largest = d.lines.iter().filter_map(|line| line.old_line.max(line.new_line)).max().unwrap_or(0);
         let gutter_width = px((number(Some(largest)).len() as f32 * 9.5 + 5.).max(44.));
         let family = panel_style::CodeFont::family(cx);
@@ -912,7 +912,7 @@ impl GitPanel {
             } else if pick && change_line(line) {
                 let id = line.id.clone();
                 let selected = self.selected_lines.contains(&id);
-                let label = format!("{}{}行 · 旧行 {} · 新行 {}", if selected { "取消选择" } else { "选择" },
+                let label = crate::tr_format!("{}{}行 · 旧行 {} · 新行 {}", "{}{} lines · Old {} · New {}", if selected { crate::i18n::tr("取消选择") } else { crate::i18n::tr("选择") },
                     if line.kind == "add" { "新增" } else { "删除" }, number(line.old_line), number(line.new_line));
                 list = list.child(self.review_control(format!("review-line/{id}"), label, false, selected, window, cx,
                     move |this, _, cx| { if !this.selected_lines.remove(&id) { this.selected_lines.insert(id.clone()); } this.changed(cx); })

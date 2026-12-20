@@ -38,7 +38,7 @@ describe('explicit agent host services', () => {
   })
 
   it.each(['ENOENT', 'EACCES'])('propagates host path %s and recovers only through an explicit valid root', async (code) => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-permission-host-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-permission-host-'))
     const project = join(root, 'project')
     const failure = Object.assign(new Error('host profile unavailable'), { code })
     let available = false
@@ -56,9 +56,9 @@ describe('explicit agent host services', () => {
       available = true
       const recovered = await store.getPolicy(project)
       expect(recovered.rules.read).toBe('allow')
-      expect(readFile).toHaveBeenCalledWith(join(root, 'pion-tool-permissions.json'), 'utf8')
+      expect(readFile).toHaveBeenCalledWith(join(root, 'oneiron-tool-permissions.json'), 'utf8')
       const updated = await store.setPolicy(project, { shell: 'deny' })
-      const saved = JSON.parse(await readFile(join(root, 'pion-tool-permissions.json'), 'utf8'))
+      const saved = JSON.parse(await readFile(join(root, 'oneiron-tool-permissions.json'), 'utf8'))
       expect(saved.projects[updated.cwd].shell).toBe('deny')
       expect(store.getPolicySnapshot(project).rules.shell).toBe('deny')
     } finally {

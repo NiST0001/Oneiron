@@ -161,7 +161,7 @@ it('allows capability explicit reread after an ordinary settled read-close failu
 
 it('keeps a postpublish retired capability snapshot unknown until explicit reread', async () => {
   const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  const directory = await fs.mkdtemp(join(tmpdir(), 'pion-capability-publish-'))
+  const directory = await fs.mkdtemp(join(tmpdir(), 'oneiron-capability-publish-'))
   const path = join(directory, 'capabilities.json')
   io.mkdir.mockImplementation(fs.mkdir)
   io.open.mockImplementation(fs.open)

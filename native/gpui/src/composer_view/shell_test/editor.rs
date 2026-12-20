@@ -52,11 +52,11 @@ fn draft_strip_inserts_existing_items_without_duplicating_media() {
             use crate::backend_media::{DraftPreview, MediaContext, MediaEvent};
             let selection = crate::backend_chat::Selection {
                 route: route.into(), revision: 1,
-                target: pion_native_dev::conversation_state::ConversationTarget::new_session("/work".into()),
+                target: oneiron_native_dev::conversation_state::ConversationTarget::new_session("/work".into()),
             };
             let context = MediaContext { selection, draft: view.backend_draft_receipt(route, cx).unwrap() };
             view.adopt_thumbnail(MediaEvent::Preview { context, id: image.clone(),
-                result: Ok(DraftPreview::Image(pion_native_dev::private_preview::MediaPreview {
+                result: Ok(DraftPreview::Image(oneiron_native_dev::private_preview::MediaPreview {
                     width: 2, height: 2, rgba: vec![255; 16],
                 })),
             }, cx);

@@ -14,6 +14,7 @@ mod panel;
 pub(crate) use directory::Mode;
 pub(crate) use places::{PlaceEdit, Places};
 mod chooser;
+pub(crate) use chooser::window_palette;
 pub(crate) use chooser::present;
 #[cfg(test)] use panel::overlay;
 #[cfg(test)] mod tests;
@@ -35,8 +36,8 @@ pub(crate) struct WindowPicker(pub Picker);
 impl gpui::Global for WindowPicker {}
 
 pub(crate) fn chosen_path(paths: &[PathBuf]) -> Result<&str, &'static str> {
-    let [path] = paths else { return Err("请一次选择一个文件或目录"); };
-    path.to_str().ok_or("文件路径含无法显示的字符")
+    let [path] = paths else { return Err(crate::i18n::tr("请一次选择一个文件或目录")); };
+    path.to_str().ok_or(crate::i18n::tr("文件路径含无法显示的字符"))
 }
 
 pub(crate) fn choose<T: 'static>(mode: Mode, window: &mut Window, cx: &mut gpui::Context<T>,

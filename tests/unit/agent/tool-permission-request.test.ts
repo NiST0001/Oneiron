@@ -9,8 +9,8 @@ function titleFor(metadata: unknown): string {
 }
 
 // 用平台无关的绝对路径，避免 '/tmp/project' 这类 POSIX 路径在 Windows 上被解析到当前盘符
-const projectCwd = resolve(join(tmpdir(), 'pion-permission-project'))
-const sessionPath = resolve(join(tmpdir(), 'pion-permission-session.jsonl'))
+const projectCwd = resolve(join(tmpdir(), 'oneiron-permission-project'))
+const sessionPath = resolve(join(tmpdir(), 'oneiron-permission-session.jsonl'))
 
 describe('parseToolPermissionMetadata', () => {
   it('parses a valid permission request and keeps complete field values', () => {

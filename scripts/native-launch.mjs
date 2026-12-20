@@ -1,7 +1,7 @@
 // Candidate launcher source. Imports and plan construction perform no I/O or probes.
 import { spawn } from 'node:child_process'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { absolutePath, buildNativeArtifactLayout, checkNativeCandidate, packagePath, RELEASE_BLOCKERS, validateNativeManifest } from './native-package.mjs'
+import { absolutePath, buildNativeArtifactLayout, checkNativeCandidate, packagePath, validateNativeManifest } from './native-package.mjs'
 
 const fail = message => { throw new Error(message) }
 const inside = (root, path) => { const rel = relative(root, path); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) }
@@ -11,7 +11,6 @@ const freeze = value => {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value) }
   return value
 }
-const blockers = () => [...RELEASE_BLOCKERS, 'G4/G5/G6/G7 acceptance, fonts and release approval remain outstanding']
 
 /** All roots are explicit; legacyRoot identifies the old client's data boundary. */
 export function prepareNativeLaunch({ candidate, userData, sdkAgentDir, legacyRoot, actualHome, cwd, mode = 'read-only', notificationExecutable }) {
@@ -25,7 +24,6 @@ export function prepareNativeLaunch({ candidate, userData, sdkAgentDir, legacyRo
     ...(cwd === undefined ? {} : { cwd: path(cwd) }),
     ...(actualHome === undefined ? {} : { actualHome: path(actualHome) }),
     ...(notificationExecutable === undefined ? {} : { notificationExecutable: path(notificationExecutable) }),
-    release: 'blocked', blockers: blockers(),
     effects: ['explicit launch checks runtime files, then starts GPUI', 'no installation, migration, credential copying or default-client change'] })
 }
 
@@ -80,7 +78,7 @@ export async function launchNativeCandidate(input, { checkCandidate = checkNativ
   if (hostPlatform !== 'linux') fail('Linux candidate route required; other runtime targets pending')
   const command = nativeLaunchCommand(plan, checked.manifest)
   const child = processFactory(command.executable, [...command.argv], { env, cwd: plan.cwd ?? plan.candidate, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
-  const state = { status: 'unknown', exit: null, close: null, errors: [], stdio: [], release: 'blocked' }
+  const state = { status: 'unknown', exit: null, close: null, errors: [], stdio: [] }
   let finish
   const settled = new Promise(resolve => { finish = resolve })
   const receipt = () => structuredClone(state)
@@ -113,17 +111,17 @@ export function planNativeInstallation({ candidate, prefix, versionDirectory, le
   inspectLaunchManifest(manifest)
   const destination = path(versionDirectory), root = path(prefix)
   if (!inside(root, destination) || destination === root || [launch.candidate, launch.legacyRoot, launch.userData, launch.sdkAgentDir].some(other => overlaps(root, other))) fail('Explicit new independent native prefix/version directory required')
-  return freeze({ action: 'installation-plan', status: 'blocked', release: 'blocked', prefix: root, versionDirectory: destination,
+  return freeze({ action: 'installation-plan', status: 'planned', prefix: root, versionDirectory: destination,
     launcherName: 'oneiron', source: launch.candidate,
     files: ['native-runtime.manifest.json', ...manifest.files.map(file => packagePath(file.path))].map(file => ({ source: join(launch.candidate, file), destination: join(destination, file) })),
-    preserve: ['pion/Electron launcher', 'default desktop entry', 'all user profiles, SDK sessions, credentials, guest partitions and old versions'],
-    blockers: blockers(), apply: 'unavailable; separate authorization and implementation required' })
+    preserve: ['oneiron/Electron launcher', 'default desktop entry', 'all user profiles, SDK sessions, credentials, guest partitions and old versions'],
+    apply: 'unavailable; separate authorization and implementation required' })
 }
 
 /** Proposed removal list is bounded to this manifest's program tree; never data or other versions. */
 export function planNativeUninstall(options) {
   const install = planNativeInstallation(options)
-  return freeze({ action: 'uninstall-plan', status: 'blocked', release: 'blocked', versionDirectory: install.versionDirectory,
-    files: install.files.map(file => file.destination), preserve: [...install.preserve], blockers: blockers(),
+  return freeze({ action: 'uninstall-plan', status: 'planned', versionDirectory: install.versionDirectory,
+    files: install.files.map(file => file.destination), preserve: [...install.preserve],
     apply: 'unavailable; ownership/bytes and separate authorization required before any removal' })
 }

@@ -37,7 +37,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
 import { publishSessionCommandExport, readPiChangelog, sessionCommandExportPath, sessionCommandJsonl, writeSessionCommandJsonl } from '../../../src/main/agent/slash-command-files'
 
 const roots: string[] = []
-async function root() { const dir = await mkdtemp(join(tmpdir(), 'pion-export-unit-')); roots.push(dir); return dir }
+async function root() { const dir = await mkdtemp(join(tmpdir(), 'oneiron-export-unit-')); roots.push(dir); return dir }
 afterEach(async () => { vi.resetAllMocks(); await Promise.all(roots.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 
 describe('command export with mock SDK and temporary scratch only', () => {

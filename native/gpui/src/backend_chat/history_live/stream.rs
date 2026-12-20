@@ -112,7 +112,7 @@ impl HistoryLive {
         let freeze_rows = self.disk.can_newer();
         if !freeze_rows || (matches!(event["type"].as_str(), Some("message_start" | "message_end"))
             && event["message"]["role"] == "user")
-            || (event["type"] == "entry_appended" && event["entry"]["customType"] == "pion-turn-timing")
+            || (event["type"] == "entry_appended" && event["entry"]["customType"] == "oneiron-turn-timing")
         {
             if !self.publish_text_delta(&event, freeze_rows) {
                 self.invalidate_publication(deferred, freeze_rows);
@@ -136,7 +136,7 @@ impl HistoryLive {
     fn publish_text_delta(&mut self, event: &Value, freeze_rows: bool) -> bool {
         if event["type"] != "message_update" || event["assistantMessageEvent"]["type"] != "text_delta" { return false; }
         if freeze_rows { return false; }
-        let source = event.get("_pionLiveMessageId").or_else(|| event["message"].get("_pionLiveMessageId"))
+        let source = event.get("_oneironLiveMessageId").or_else(|| event["message"].get("_oneironLiveMessageId"))
             .and_then(Value::as_str);
         let Some(((projection, _), source)) = self.live.as_ref().zip(source) else { return true; };
         let mut identities = projection.identities().filter(|id| id.live_message_id.as_deref() == Some(source));
@@ -185,15 +185,15 @@ impl HistoryLive {
     }
 }
 
-/// `_pionLiveEntryId` is an older UI association and can originate in text/time
+/// `_oneironLiveEntryId` is an older UI association and can originate in text/time
 /// matching. Only the positive native receipt may enter the SDK namespace here.
 fn strict_identity(event: &mut Value) {
     match event["type"].as_str() {
         Some("message_start" | "message_end") => {
             if let Some(message) = event["message"].as_object_mut() {
-                message.remove("_pionLiveEntryId");
-                if let Some(sdk) = message.remove("_pionNativeEntryId") {
-                    message.insert("_pionLiveEntryId".into(), sdk);
+                message.remove("_oneironLiveEntryId");
+                if let Some(sdk) = message.remove("_oneironNativeEntryId") {
+                    message.insert("_oneironLiveEntryId".into(), sdk);
                 }
             }
         }

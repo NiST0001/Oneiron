@@ -24,7 +24,7 @@ it('keeps recorded parent identity independent of a reused alias path', () => {
 })
 
 it('recovers repaired JSON and retains extensions and long descriptive values', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pion-final-ledger-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-final-ledger-'))
   dirs.push(dir)
   const path = join(dir, 'ledger.json')
   const store = new UsageLedgerStore(path)

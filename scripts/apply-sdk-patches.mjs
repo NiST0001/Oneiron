@@ -10,7 +10,7 @@ const sdkName = '@earendil-works/pi-coding-agent'
 export const isSupportedSdkVersion = (version) => version === '1.4.0' || version === '1.5.2' || version === '1.10.0'
 const specs = [
   { name: 'rpc-client.js', hash: '6cbb7d183db13468af61af733013a97ee6f5547ccd44edb1f85647f8bd6f218c', edits: [
-    ['export class RpcClient {\n', 'export class RpcClient {\n    static pionHostVersion = 1;\n'],
+    ['export class RpcClient {\n', 'export class RpcClient {\n    static oneironHostVersion = 1;\n'],
     ['const childProcess = spawn("node", [cliPath, ...args], {', 'const childProcess = spawn(this.options.nodeExecutable === undefined ? "node" : this.options.nodeExecutable, [cliPath, ...args], {'],
     ['            stdio: ["pipe", "pipe", "pipe"],\n', '            stdio: this.options.onHostPipe === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "pipe"],\n            shell: false,\n'],
     ['        // Set up strict JSONL reader for stdout.\n', '        if (this.options.onHostPipe !== undefined) {\n            const hostPipe = childProcess.stdio[3];\n            if (!hostPipe)\n                throw new Error("Agent host pipe missing");\n            this.options.onHostPipe(hostPipe);\n        }\n        // Set up strict JSONL reader for stdout.\n']
@@ -18,7 +18,7 @@ const specs = [
   { name: 'rpc-client.d.ts', hash: '85ec53b3f019e0176bdbb8f843a213d8ae8aa0bba937dce40291e1315b762b1b', edits: [
     ['import type { AgentMessage, ThinkingLevel }', 'import type { Duplex } from "node:stream";\nimport type { AgentMessage, ThinkingLevel }'],
     ['    cliPath?: string;\n', '    cliPath?: string;\n    /** Node executable (default: resolves "node" via the inherited PATH) */\n    nodeExecutable?: string;\n    /** Receives the private fourth stdio pipe when explicitly requested. */\n    onHostPipe?: (stream: Duplex) => void;\n'],
-    ['export declare class RpcClient {\n', 'export declare class RpcClient {\n    static readonly pionHostVersion = 1;\n']
+    ['export declare class RpcClient {\n', 'export declare class RpcClient {\n    static readonly oneironHostVersion = 1;\n']
   ] }
 ]
 const digest = (value) => createHash('sha256').update(value).digest('hex')

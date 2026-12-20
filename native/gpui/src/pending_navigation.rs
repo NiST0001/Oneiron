@@ -10,7 +10,7 @@ pub(crate) struct PendingSession { pub cwd: String, pub path: String }
 pub(crate) enum Kind { Permissions, Questions }
 impl Kind {
     pub(crate) fn method(self) -> ReadMethod { match self { Self::Permissions => ReadMethod::Permissions, Self::Questions => ReadMethod::Questions } }
-    pub(crate) fn channel(self) -> &'static str { match self { Self::Permissions => "pion:tool-permission-requests", Self::Questions => "pion:extension-ui-requests" } }
+    pub(crate) fn channel(self) -> &'static str { match self { Self::Permissions => "oneiron:tool-permission-requests", Self::Questions => "oneiron:extension-ui-requests" } }
 }
 #[derive(Clone)]
 struct Snapshot { epoch: u64, kind: Kind, revision: u64 }
@@ -40,7 +40,7 @@ impl PendingNavigation {
     }
     pub(crate) fn observe(&mut self, epoch: u64, channel: &str, value: &Value) {
         if self.epoch != Some(epoch) { return; }
-        if channel == "pion:agent-unread-sessions" {
+        if channel == "oneiron:agent-unread-sessions" {
             if let Some(paths) = value.as_array().and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<BTreeSet<_>>>()) { self.unread = paths; }
             return;
         }
@@ -91,9 +91,9 @@ mod tests {
             {"id":"global","cwd":"/p","sessionPath":"/s","scope":"global"}, {"id":"missing","cwd":"/p"}]));
         model.observe(3, Kind::Permissions.channel(), &json!([request("permission","/p","/s")]));
         assert_eq!(model.count("/p", "/s"), 4); assert_eq!(model.sessions().len(), 2);
-        model.observe(3, "pion:agent-unread-sessions", &json!(["/s"]));
+        model.observe(3, "oneiron:agent-unread-sessions", &json!(["/s"]));
         assert!(model.is_unread("/s"));
-        model.observe(3, "pion:agent-unread-sessions", &json!([]));
+        model.observe(3, "oneiron:agent-unread-sessions", &json!([]));
         assert!(!model.is_unread("/s")); assert_eq!(model.count("/p", "/s"), 4);
         model.observe(4, Kind::Questions.channel(), &json!([])); assert_eq!(model.count("/p", "/s"), 4);
         model.observe(3, Kind::Questions.channel(), &json!([])); assert_eq!(model.count("/p", "/s"), 1);

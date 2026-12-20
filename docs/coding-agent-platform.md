@@ -1,16 +1,16 @@
 # Coding-agent platform upgrades
 
-This design records Pion's verification, Git workflow, run recovery and observability at the Electron-era snapshot. The service ownership rules carry forward where the current [feature contracts](feature-contracts.md) say so; the only desktop front end is GPUI, which uses a private Node sidecar. Electron main/preload, Playwright and legacy packaging below are historical. See the [transition ledger](native/gpui-transition-ledger.md).
+This design records Oneiron's verification, Git workflow, run recovery and observability at the Electron-era snapshot. The service ownership rules carry forward where the current [feature contracts](feature-contracts.md) say so; the only desktop front end is GPUI, which uses a private Node sidecar. Electron main/preload, Playwright and legacy packaging below are historical. See the [transition ledger](native/gpui-transition-ledger.md).
 
-> **#86 retirement:** Electron and GPUI have removed Pion’s isolated `/agents` workflow. Workflow-specific design below describes the pre-retirement snapshot only. Ordinary subagents, task history, and `/verify` remain; legacy workflow files and worktrees stay in place. See the [current contract](feature-contracts.md#86-独立多-agent-工作流退役).
+> **#86 retirement:** Electron and GPUI have removed Oneiron’s isolated `/agents` workflow. Workflow-specific design below describes the pre-retirement snapshot only. Ordinary subagents, task history, and `/verify` remain; legacy workflow files and worktrees stay in place. See the [current contract](feature-contracts.md#86-独立多-agent-工作流退役).
 
 ## Architectural rules
 
 1. **Electron main is authoritative.** Run timing, token/cost accounting, verification
    processes, Git state, recovery records, and workflow transitions are owned by the
    main process. Renderer state is a projection delivered through typed IPC snapshots.
-2. **Pi owns model sessions, Pion owns operations.** Pi session JSONL remains the
-   conversation source of truth. Pion records durable operation metadata and links it
+2. **Pi owns model sessions, Oneiron owns operations.** Pi session JSONL remains the
+   conversation source of truth. Oneiron records durable operation metadata and links it
    to a session path; it does not rewrite Pi transcripts.
 3. **Git is the review source of truth.** Tool-call cards remain provenance only.
    Staging, reverting, conflicts, and commits use fresh repository snapshots from the
@@ -24,7 +24,7 @@ This design records Pion's verification, Git workflow, run recovery and observab
    require a trusted project.
 6. **Worktrees isolate Git changes, not the host.** Multi-agent worktrees are not an
    OS sandbox. Project permissions remain active, with narrower per-worker envelopes.
-7. **Models do not advance workflow state.** Pion validates artifacts and advances a
+7. **Models do not advance workflow state.** Oneiron validates artifacts and advances a
    deterministic state machine. Review, tests, stale-target checks, and user approvals
    are hard gates.
 
@@ -46,7 +46,7 @@ This design records Pion's verification, Git workflow, run recovery and observab
   isolated worktrees, approval gates, cancellation, recovery, and explicit merge.
 
 Each service exposes complete typed snapshots plus bounded log/event streams. IPC
-channels are declared once in `src/shared/ipc.ts`; `PionApi` is the preload contract.
+channels are declared once in `src/shared/ipc.ts`; `OneironApi` is the preload contract.
 
 ## Run and recovery state
 
@@ -62,7 +62,7 @@ queue. `dispatching` or `running` prompts are never replayed because external to
 side effects may already have occurred. A resumed run includes the prior run ID and a
 concise interruption prompt.
 
-Enter is the immediate steering path. Tab-owned follow-ups are kept in Pion's local
+Enter is the immediate steering path. Tab-owned follow-ups are kept in Oneiron's local
 queue so each item can be promoted to a prompt or steer without duplicating Pi's
 raw queue. Local follow-ups dispatch one at a time after the input's own
 `agent_settled` receipt and all prompt/steer/abort RPCs, checkpoints and completion
@@ -111,7 +111,7 @@ rejected and refreshed.
   actions require themed confirmation and a guard checkpoint.
 - Commit: staged content only, non-empty message, no unresolved conflicts, hooks on.
 - Conflicts: expose base/ours/theirs and operation-specific continue/abort. Labels are
-  operation aware; Pion never silently resolves a conflict.
+  operation aware; Oneiron never silently resolves a conflict.
 
 ## Multi-agent workflow (historical design)
 
@@ -161,7 +161,7 @@ never triggers merge or cleanup.
 - Vitest/node: shared transformations, stores, state machines, Git parsers and temporary
   repository integration tests.
 - Vitest/jsdom + React Testing Library: components/hooks against a typed in-memory
-  `window.pion` fake.
+  `window.oneiron` fake.
 - Playwright Electron: hermetic profile smoke and deterministic IPC/UI workflows.
 - V8 coverage emits text, HTML, and LCOV. On Node 24, the upstream range-tree merger
   overflows across transformed test isolates, so `vitest.coverage.config.ts` imports

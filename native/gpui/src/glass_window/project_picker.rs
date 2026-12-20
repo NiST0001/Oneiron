@@ -1,4 +1,4 @@
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::{App, Context, RootView, SidebarView, Window};
 use crate::{chat_view::overlay_glass_layer, controls::primary_activation, system::file_picker::PickerOutcome,
     theme::NativePalette, topbar::TabId, workbench_controls};
@@ -100,10 +100,10 @@ impl RootView {
                         Some(PickerOutcome::Selected(paths)) => {
                             if let [path] = paths.as_slice() && path.is_absolute() && let Some(cwd) = path.to_str() {
                                 backend.project_mutate(true, cwd.into());
-                            } else { backend.project_picker.notice = Some("目录选择结果无效"); }
+                            } else { backend.project_picker.notice = Some(crate::i18n::tr("目录选择结果无效")); }
                         }
                         Some(PickerOutcome::Cancelled) => {}
-                        _ => backend.project_picker.notice = Some("目录选择结果未确认"),
+                        _ => backend.project_picker.notice = Some(crate::i18n::tr("目录选择结果未确认")),
                     }
                 }
                 cx.notify();
@@ -124,26 +124,26 @@ impl RootView {
         let trap = modal.trap.clone();
         let accent = rgb(if forced { 0xffffff } else { crate::theme::SIGNAL_ORANGE });
         let muted = rgb(if forced { 0xffffff } else { 0xcccccc });
-        let close = modal_button("close-project-picker", "关闭", false, modal, palette, window, cx, |this, window, cx| this.close_project_picker(window, cx))
+        let close = modal_button("close-project-picker", crate::i18n::tr("关闭"), false, modal, palette, window, cx, |this, window, cx| this.close_project_picker(window, cx))
             .track_focus(&modal.close);
         let mut body = div().id("project-picker-rows").min_h_0().smooth_y(window, cx, None).flex().flex_col().gap(px(8.));
         if let Some(cwd) = &modal.confirm {
             let cwd = cwd.clone();
             if migrating {
-                body = body.child(div().text_size(px(20.)).child("迁移到"))
+                body = body.child(div().text_size(px(20.)).child(crate::i18n::tr("迁移到")))
                     .child(div().whitespace_normal().child(visible(&cwd)))
-                    .child(div().text_color(muted).whitespace_normal().child("会话历史将移至目标项目并在这里打开。项目文件保持原状。"));
+                    .child(div().text_color(muted).whitespace_normal().child(crate::i18n::tr("会话历史将移至目标项目并在这里打开。项目文件保持原状。")));
             } else {
-                body = body.child(div().child(format!("从项目列表移除 {}？目录和会话保留。", visible(&cwd))));
+                body = body.child(div().child(crate::tr_format!("从项目列表移除 {}？目录和会话保留。", "Remove {} from projects? Folder and chats remain.", visible(&cwd))));
             }
             body = body.child(div().flex().flex_wrap().justify_end().gap_3().pt_2()
-                .child(modal_button("project-picker-cancel", "取消", disabled, modal, palette, window, cx, |this, window, cx| {
+                .child(modal_button("project-picker-cancel", crate::i18n::tr("取消"), disabled, modal, palette, window, cx, |this, window, cx| {
                     let modal = this.project_modal.as_mut().unwrap();
                     modal.confirm = None;
                     window.focus(&modal.close, cx);
                     cx.notify();
                 }))
-                .child(modal_button("project-picker-confirm", if migrating { "确认迁移" } else { "移除项目记录" },
+                .child(modal_button("project-picker-confirm", if migrating { crate::i18n::tr("确认迁移") } else { crate::i18n::tr("移除项目记录") },
                     disabled, modal, palette, window, cx, move |this, window, cx| {
                         let modal = this.project_modal.as_mut().unwrap();
                         if modal.confirm.as_ref() != Some(&cwd) { return; }
@@ -160,14 +160,14 @@ impl RootView {
                     }).text_color(accent)));
         } else if let Some(rows) = &picker.rows {
             if rows.iter().all(|row| migrating && row.cwd == backend.project_cwd()) {
-                body = body.child(div().py_4().text_center().child(if migrating { "请先添加目标项目目录" } else { "暂无已登记项目" }));
+                body = body.child(div().py_4().text_center().child(if migrating { crate::i18n::tr("请先添加目标项目目录") } else { crate::i18n::tr("暂无已登记项目") }));
             }
             for row in rows {
                 let current = row.cwd == backend.project_cwd();
                 if migrating && current { continue; }
                 let detail = visible(&row.cwd);
                 let hint: SharedString = detail.clone().into();
-                let text = format!("{}{}", visible(&row.name), if current { " · 当前" } else { "" });
+                let text = format!("{}{}", visible(&row.name), if current { crate::i18n::tr(" · 当前") } else { "" });
                 let select = row.cwd.clone();
                 let remove = row.cwd.clone();
                 body = body.child(div().w_full().min_w_0().flex_none().flex().items_center().gap(px(6.))
@@ -196,7 +196,7 @@ impl RootView {
                                 .font_weight(gpui::FontWeight::SEMIBOLD).child(text))
                             .child(div().w_full().truncate().text_color(muted).text_size(px(16.)).line_height(px(20.)).child(detail)))
                         .child(div().text_size(px(24.)).text_color(accent).child(if current { "✓" } else { "›" })))
-                    .when(!migrating, |line| line.child(modal_button(SharedString::from(format!("remove-project:{}", row.cwd)), "移除…", disabled, modal, palette, window, cx,
+                    .when(!migrating, |line| line.child(modal_button(SharedString::from(format!("remove-project:{}", row.cwd)), crate::i18n::tr("移除…"), disabled, modal, palette, window, cx,
                         move |this, _, cx| { this.project_modal.as_mut().unwrap().confirm = Some(remove.clone()); cx.notify(); }))));
             }
         }
@@ -213,14 +213,14 @@ impl RootView {
             }))
             .child(div().flex_none().flex().justify_between().items_center()
                 .child(div().id("project-picker-title").role(Role::Heading).text_size(px(28.)).font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(if confirming { "确认迁移会话" } else if migrating { "迁移会话" } else { "选择项目" })).child(close))
+                    .child(if confirming { crate::i18n::tr("确认迁移会话") } else if migrating { crate::i18n::tr("迁移会话") } else { crate::i18n::tr("选择项目") })).child(close))
             .child(div().flex_none().flex().gap_2().items_center().text_size(px(17.))
-                .child(div().text_color(accent).child(if migrating { "来源" } else { "当前" }))
+                .child(div().text_color(accent).child(if migrating { crate::i18n::tr("来源") } else { crate::i18n::tr("当前") }))
                 .child(div().min_w_0().when(!confirming, |d| d.truncate()).text_color(muted).child(visible(backend.project_cwd()))))
             .when(modal.confirm.is_none(), |d| d.child(div().flex_none().flex().items_center().gap(px(6.))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(20.)).child(if migrating { "选择目标项目" } else { "已登记项目" }))
-                .child(modal_button("project-picker-add", "添加目录…", disabled || self.graphics.borrow().picker.borrow().is_busy(), modal, palette, window, cx, RootView::choose_project_directory))
-                .child(modal_button("project-picker-refresh", "刷新", disabled, modal, palette, window, cx, |this, _, cx| {
+                .child(div().flex_1().min_w_0().truncate().text_size(px(20.)).child(if migrating { crate::i18n::tr("选择目标项目") } else { crate::i18n::tr("已登记项目") }))
+                .child(modal_button("project-picker-add", crate::i18n::tr("添加目录…"), disabled || self.graphics.borrow().picker.borrow().is_busy(), modal, palette, window, cx, RootView::choose_project_directory))
+                .child(modal_button("project-picker-refresh", crate::i18n::tr("刷新"), disabled, modal, palette, window, cx, |this, _, cx| {
                     if let Some(b) = &mut this.backend { b.project_reload(); } cx.notify();
                 }))))
             .child(body)

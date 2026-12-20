@@ -18,7 +18,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root,
 const empty = (): SessionOrganization => ({ version: 1, revision: 0, folders: [], sessions: [] })
 const create = (id: string, parentId?: string, cwd = '/project') => ({ type: 'createFolder', id, cwd, name: id, ...(parentId ? { parentId } : {}) })
 async function fixture(): Promise<{ root: string; path: string; store: SessionOrganizationStore }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-organization-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-organization-'))
   roots.push(root)
   const path = sessionOrganizationFilePath(root)
   return { root, path, store: new SessionOrganizationStore(() => path) }
@@ -234,7 +234,7 @@ describe('session organization graph', () => {
 describe('session organization persistence', () => {
   it('uses the injected path and preserves null folder removal through reload', async () => {
     const { root, path, store } = await fixture()
-    expect(path).toBe(join(root, 'pion-session-organization.json'))
+    expect(path).toBe(join(root, 'oneiron-session-organization.json'))
     const otherPath = join(root, 'other.json')
     const other = new SessionOrganizationStore(() => otherPath)
     await store.update(create('folder'))
@@ -314,7 +314,7 @@ describe('session organization persistence', () => {
       await expect(store.get()).rejects.toThrow()
       await expect(store.update(create('root'))).rejects.toThrow()
       expect(await readFile(path, 'utf8')).toBe(bytes)
-      expect(await readdir(root)).toEqual(['pion-session-organization.json'])
+      expect(await readdir(root)).toEqual(['oneiron-session-organization.json'])
     }
     const directoryTarget = new SessionOrganizationStore(() => root)
     await expect(directoryTarget.get()).rejects.toThrow()
@@ -330,7 +330,7 @@ describe('session organization persistence', () => {
       message: 'JSON publication retired before commit', cause: new Error('stale owner')
     })
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(saved)
-    expect(await readdir(root)).toEqual(['pion-session-organization.json'])
+    expect(await readdir(root)).toEqual(['oneiron-session-organization.json'])
     await expect(store.update(create('next'))).resolves.toMatchObject({ revision: 2 })
   })
 

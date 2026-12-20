@@ -25,7 +25,7 @@ describe('system notification formatting', () => {
 
   it('keeps each completion attached to its supplied session and actual known turn facts', () => {
     const first = formatSessionCompletionNotification({
-      cwd: '/home/user/project/.pion-worktrees/feature-a', sessionName: '修复导航',
+      cwd: '/home/user/project/.oneiron-worktrees/feature-a', sessionName: '修复导航',
       sessionId: '12345678-abcd', sessionPath: '/private/sessions/filename.jsonl',
       durationMs: 3_661_999, toolCount: 4, summary: '**完成导航修复**'
     })

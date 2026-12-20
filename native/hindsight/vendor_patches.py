@@ -14,7 +14,7 @@ _OLD = b'''        libc_path = ctypes.util.find_library("c")
         try:
             libc = ctypes.CDLL(libc_path)
 '''
-_NEW = b'''        # Pion: libc is already linked into this process. Do not discover
+_NEW = b'''        # Oneiron: libc is already linked into this process. Do not discover
         # libraries by spawning ldconfig/cc during an engine-module import.
         try:
             libc = ctypes.CDLL(None)
@@ -23,7 +23,7 @@ _NEW = b'''        # Pion: libc is already linked into this process. Do not disc
 IPV6_PATH = 'python-packages/urllib3/util/connection.py'
 IPV6_INPUT_SHA256 = '2633bbdb69731e5ccb5cf4e4afd65605d86c7979cc5633126f50c92d5ad74a74'
 _IPV6_OLD = b'HAS_IPV6 = _has_ipv6("::1")'
-_IPV6_NEW = b'HAS_IPV6 = False  # Pion memory runtime: fixed IPv4 loopback, no import-time bind probe.'
+_IPV6_NEW = b'HAS_IPV6 = False  # Oneiron memory runtime: fixed IPv4 loopback, no import-time bind probe.'
 
 
 LLM_WRAPPER_PATH = 'engine/llm_wrapper.py'
@@ -31,7 +31,7 @@ LLM_WRAPPER_INPUT_SHA256 = '5e53269f8e39027d22fc198c52b754b1569f717d2e137e02f1de
 GEMINI_CONTEXT_PATH = 'engine/providers/gemini_llm.py'
 GEMINI_CONTEXT_INPUT_SHA256 = 'bc60ecc26214f08c7c1021107f302e2892d2ea16e7e81eabb823cac36273f0c4'
 _CONTEXT_IMPORT = b'from .providers.gemini_llm import _safety_settings_ctx'
-_CONTEXT_SHARED_IMPORT = b'from pion_provider_context import _safety_settings_ctx'
+_CONTEXT_SHARED_IMPORT = b'from oneiron_provider_context import _safety_settings_ctx'
 _CONTEXT_DEFINITION = b'_safety_settings_ctx: ContextVar[list | None] = ContextVar("gemini_safety_settings", default=None)'
 
 

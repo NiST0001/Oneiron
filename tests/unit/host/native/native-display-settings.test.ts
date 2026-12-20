@@ -11,7 +11,7 @@ import type { RendererMigrationSnapshot } from '../../../../src/shared/native-da
 
 const snapshot = (entries: RendererMigrationSnapshot['entries'] = []): RendererMigrationSnapshot => ({ version: 1, origin: 'file://old-origin', entries, future: { untouched: true } })
 const entry = (key: string, kind: RendererMigrationSnapshot['entries'][number]['kind'], value: unknown) => ({ key, kind, version: 1, value: JSON.stringify(value) })
-const reading = (cwd: string, path: string, position: unknown) => entry('pion:conversation-reading-v1:' + JSON.stringify([cwd, path]), 'reading', position)
+const reading = (cwd: string, path: string, position: unknown) => entry('oneiron:conversation-reading-v1:' + JSON.stringify([cwd, path]), 'reading', position)
 
 /** Synthetic descriptors only: no real filesystem, profile, system, SDK or network. */
 function fixture() {
@@ -46,10 +46,10 @@ describe('native display metadata (source-only regressions)', () => {
     const f = fixture()
     const favorites = Array.from({ length: 100 }, (_, i) => `/session/${i}-${'中'.repeat(300)}`)
     f.raw(JSON.stringify(projectRendererDisplay(snapshot([
-      entry('pion:session-favorites-v1', 'favorites', favorites),
-      entry('pion:session-order-v2', 'sort', { '/cwd': ['/session/2', '/session/1'] })
+      entry('oneiron:session-favorites-v1', 'favorites', favorites),
+      entry('oneiron:session-order-v2', 'sort', { '/cwd': ['/session/2', '/session/1'] })
     ])).display))
-    const store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     await expect(store.collections({ kind: 'snapshot' }, () => {})).rejects.toThrow('read required')
     const display = await store.read({}, () => {})
     const frozen = await store.collections({ kind: 'snapshot' }, () => {}) as any
@@ -63,7 +63,7 @@ describe('native display metadata (source-only regressions)', () => {
     }
     expect(collected).toEqual(favorites)
     const sort = await store.collections({ kind: 'sort', snapshotId: frozen.snapshotId, offset: 0, limit: 1 }, () => {}) as any
-    expect(sort.items).toEqual([{ key: 'pion:session-order-v2', order: { '/cwd': ['/session/2', '/session/1'] } }])
+    expect(sort.items).toEqual([{ key: 'oneiron:session-order-v2', order: { '/cwd': ['/session/2', '/session/1'] } }])
     f.exists(false)
     await store.read({}, () => {})
     await expect(store.collections({ kind: 'sort', snapshotId: frozen.snapshotId, offset: 0, limit: 1 }, () => {})).rejects.toThrow('retired')
@@ -71,7 +71,7 @@ describe('native display metadata (source-only regressions)', () => {
     await store.shutdown()
   })
   it('keeps the last successful frozen snapshot when a subsequent read fails closed', async () => {
-    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     await store.read({}, () => {})
     const before = await store.collections({ kind: 'snapshot' }, () => {})
     f.readError(new Error('closed read failed'))
@@ -81,8 +81,8 @@ describe('native display metadata (source-only regressions)', () => {
   })
   it('keeps complete same-cwd sort arrays beyond the old fragment and collection budgets', async () => {
     const f = fixture(), paths = Array.from({ length: 300 }, (_, i) => `/session/${i}-${'中'.repeat(100)}`)
-    f.raw(JSON.stringify(projectRendererDisplay(snapshot([entry('pion:session-order-v2', 'sort', { '/cwd': paths })])).display))
-    const store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    f.raw(JSON.stringify(projectRendererDisplay(snapshot([entry('oneiron:session-order-v2', 'sort', { '/cwd': paths })])).display))
+    const store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     await store.read({}, () => {})
     const snap = await store.collections({ kind: 'snapshot' }, () => {}) as any
     expect(snap.display.preserved.sort).toBe(1); expect(snap.totalSort).toBe(1)
@@ -97,8 +97,8 @@ describe('native display metadata (source-only regressions)', () => {
   })
   it('keeps large individual entries and rejects malformed collection requests', async () => {
     const f = fixture()
-    f.raw(JSON.stringify(projectRendererDisplay(snapshot([entry('pion:session-favorites-v1', 'favorites', ['x'.repeat(33000)])])).display))
-    const store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    f.raw(JSON.stringify(projectRendererDisplay(snapshot([entry('oneiron:session-favorites-v1', 'favorites', ['x'.repeat(33000)])])).display))
+    const store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     await store.read({}, () => {})
     const snap = await store.collections({ kind: 'snapshot' }, () => {}) as any
     await expect(store.collections({ kind: 'favorites', snapshotId: snap.snapshotId, offset: 0, limit: 1 }, () => {})).resolves.toMatchObject({ items: ['x'.repeat(33000)] })
@@ -110,25 +110,25 @@ describe('native display metadata (source-only regressions)', () => {
   it('uses the actual theme Store before an imported display cache or absent snapshot', async () => {
     const f = fixture()
     f.raw(JSON.stringify(projectRendererDisplay(snapshot([
-      { key: 'pion:theme', kind: 'display', version: 1, value: 'terracotta-light' }
+      { key: 'oneiron:theme', kind: 'display', version: 1, value: 'terracotta-light' }
     ])).display))
-    const store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io, async () => 'division-dark')
+    const store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io, async () => 'division-dark')
     expect(await store.read({}, () => {})).toMatchObject({ state: 'ready', themeId: 'division-dark' })
     f.exists(false)
     expect(await store.read({}, () => {})).toMatchObject({ state: 'ready', themeId: 'division-dark' })
-    const broken = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io, async () => { throw new Error('bad theme source') })
+    const broken = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io, async () => { throw new Error('bad theme source') })
     await expect(broken.read({}, () => {})).rejects.toThrow('bad theme source')
     await store.shutdown(); await broken.shutdown()
   })
 
   it('preserves full origin/source/extension fields and projects only known fields', () => {
     const source = snapshot([
-      { key: 'pion:theme', kind: 'display', version: 1, value: 'division-dark' },
-      entry('pion:dock-visibility-v1', 'visibility', { projects: false, chat: true, browser: true, future: 'private' }),
-      entry('pion:session-favorites-v1', 'favorites', ['/actual/session']),
-      entry('pion:session-order-v2', 'sort', { '/actual/cwd': ['/actual/session'] }),
-      { key: 'pion:metrics:show-duration', kind: 'display', version: 1, value: 'false' },
-      { key: 'pion:dock-layout-v3', kind: 'layout', version: 3, value: JSON.stringify(defaultDockLayout()) }
+      { key: 'oneiron:theme', kind: 'display', version: 1, value: 'division-dark' },
+      entry('oneiron:dock-visibility-v1', 'visibility', { projects: false, chat: true, browser: true, future: 'private' }),
+      entry('oneiron:session-favorites-v1', 'favorites', ['/actual/session']),
+      entry('oneiron:session-order-v2', 'sort', { '/actual/cwd': ['/actual/session'] }),
+      { key: 'oneiron:metrics:show-duration', kind: 'display', version: 1, value: 'false' },
+      { key: 'oneiron:dock-layout-v3', kind: 'layout', version: 3, value: JSON.stringify(defaultDockLayout()) }
     ])
     const { display } = projectRendererDisplay(source)
     expect(display.sourceSnapshot).toEqual(source)
@@ -158,7 +158,7 @@ describe('native display metadata (source-only regressions)', () => {
     expect(() => projectRendererDisplay(snapshot([reading('/cwd', '/two', { version: 1, end: false, offset: -25.5 })]))).toThrow()
     expect(projectRendererDisplay(snapshot([reading('/cwd', '/two', { version: 1, end: false, entryId: 'id', offset: 10_000_001 })])).reading.records[0].position.offset).toBe(10_000_001)
     expect(() => projectRendererDisplay(snapshot([source.entries[0], source.entries[0]]))).toThrow()
-    expect(() => projectRendererDisplay(snapshot([{ ...source.entries[0], key: 'pion:conversation-reading-v1:["/cwd", "/one"]' }]))).toThrow()
+    expect(() => projectRendererDisplay(snapshot([{ ...source.entries[0], key: 'oneiron:conversation-reading-v1:["/cwd", "/one"]' }]))).toThrow()
     expect(() => projectRendererDisplay(snapshot([{ ...source.entries[0], value: '{"version":1,"end":true,"end":false,"offset":0}' }]))).toThrow()
   })
 
@@ -180,7 +180,7 @@ describe('native display metadata (source-only regressions)', () => {
   })
 
   it('rejects hidden chat in source and persisted documents', () => {
-    expect(() => projectRendererDisplay(snapshot([entry('pion:dock-visibility-v1', 'visibility', { chat: false })]))).toThrow()
+    expect(() => projectRendererDisplay(snapshot([entry('oneiron:dock-visibility-v1', 'visibility', { chat: false })]))).toThrow()
     const display = projectRendererDisplay(snapshot()).display
     expect(() => parseNativeDisplayDocument(JSON.stringify({ ...display, visibility: { chat: false } }))).toThrow()
   })
@@ -196,7 +196,7 @@ describe('native display metadata (source-only regressions)', () => {
   })
 
   it('constructs without IO; absent is read-only and a later explicit request can discover an imported file', async () => {
-    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     expect(f.io.lstat).not.toHaveBeenCalled()
     expect(f.io.open).not.toHaveBeenCalled()
     f.exists(false)
@@ -208,7 +208,7 @@ describe('native display metadata (source-only regressions)', () => {
   })
 
   it('bad read and foreign versions preserve bytes and permit explicit retry after ordinary closure', async () => {
-    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     f.raw('{bad')
     await expect(store.read({}, () => {})).rejects.toThrow()
     f.raw('{"version":9}')
@@ -223,7 +223,7 @@ describe('native display metadata (source-only regressions)', () => {
   })
 
   it('releases a settled legacy-tagged read error and permits explicit retry', async () => {
-    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     f.readError(Object.assign(new Error('unknown'), { closeUnknown: true }))
     await expect(store.read({}, () => {})).rejects.toThrow('unknown')
     f.readError(undefined)
@@ -233,7 +233,7 @@ describe('native display metadata (source-only regressions)', () => {
   })
 
   it('shutdown waits real pending reads; retired admission never releases their lane early', async () => {
-    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/pion-native-display.json', f.io)
+    const f = fixture(), store = new NativeDisplaySettingsStore('/profile/oneiron-native-display.json', f.io)
     let release!: () => void
     f.gate(new Promise<void>(resolve => { release = resolve }))
     const work = store.read({}, () => {})

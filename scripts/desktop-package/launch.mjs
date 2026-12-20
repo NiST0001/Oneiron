@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import app from '../../package.json' with { type: 'json' }
-import { nativeDefaultWorkspace, nativePionDirectories, nativeWindowConfig, nativeWindowEnvironment,
+import { nativeDefaultWorkspace, nativeOneironDirectories, nativeWindowConfig, nativeWindowEnvironment,
   nativeWorkspaceArguments } from '../native-dev-runtime.mjs'
 
 export function desktopPaths(root, platform) {
@@ -24,7 +24,7 @@ export async function desktopLaunch(args, platform = process.platform) {
   if (launch.binary) throw new Error('--binary 仅用于开发启动或装配')
   if (defaults) {
     const { getAgentDir } = await import('../../service/node_modules/@earendil-works/pi-coding-agent/dist/config.js')
-    directories = nativePionDirectories(getAgentDir)
+    directories = nativeOneironDirectories(getAgentDir)
     const entries = ['agent-sidecar.mjs', 'agent-runtime.mjs'].map(name => join(service, name))
     launch.argv.splice(1, 0, ...nativeDefaultWorkspace(entries, directories))
     if (!args.includes('--ui-preferences')) launch.argv.push('--ui-preferences', join(directories.userData, 'ui-preferences.local.json'))

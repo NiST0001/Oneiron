@@ -3,7 +3,7 @@ use super::{MainView, OwnerEvent, Selection, Workspace, session_payload};
 use crate::backend_workspace::empty_draft;
 use crate::{backend_drafts::{RewindStatus, RewindStatusGuard}, p4_sessions::{RewindAction, RewindClick, RewindDisplay}};
 use gpui::{App, Entity, EntityId, Window};
-use pion_native_dev::{business_wire::{BusinessRequest, BusinessScope}, conversation_state::{ConversationTarget, DraftReceipt},
+use oneiron_native_dev::{business_wire::{BusinessRequest, BusinessScope}, conversation_state::{ConversationTarget, DraftReceipt},
     draft_persistence::{DraftKey, uuid_v4}};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -50,15 +50,15 @@ impl Recovery {
 }
 
 fn status_notice(payload: Option<&Value>, target: &ConversationTarget) -> &'static str {
-    let Some(p) = payload else { return "撤销状态待核验；请保留原稿并重新查看。"; };
+    let Some(p) = payload else { return crate::i18n::tr("撤销状态待核验；请保留原稿并重新查看。"); };
     match p["phase"].as_str() {
-        Some("none") if p.as_object().is_some_and(|o| o.len() == 1) => "当前会话暂无撤销回执。",
-        Some("prepared") if p.as_object().is_some_and(|o| o.len() == 2) => "撤销准备已记录，尚无提交回执。",
-        Some("cancelled" | "pre-mutation-rejected") if p.as_object().is_some_and(|o| o.len() == 2) => "该次撤销在历史变更前结束。",
-        Some("accepted") if published_status(p, target) => "回执确认该次历史撤销已提交。",
-        Some("recovered") if published_status(p, target) => "回执确认草稿已取回；此回执仅确认草稿，历史撤销结果仍未知。",
-        Some("unknown") if unknown_status(p) && p["recoveryAvailable"] == true => "历史撤销结果待核验。取回需要原会话已核验的空草稿；请返回对话检查输入框、附件和引用。",
-        _ => "撤销结果待核验；保留原稿，请勿重复撤销。",
+        Some("none") if p.as_object().is_some_and(|o| o.len() == 1) => crate::i18n::tr("当前会话暂无撤销回执。"),
+        Some("prepared") if p.as_object().is_some_and(|o| o.len() == 2) => crate::i18n::tr("撤销准备已记录，尚无提交回执。"),
+        Some("cancelled" | "pre-mutation-rejected") if p.as_object().is_some_and(|o| o.len() == 2) => crate::i18n::tr("该次撤销在历史变更前结束。"),
+        Some("accepted") if published_status(p, target) => crate::i18n::tr("回执确认该次历史撤销已提交。"),
+        Some("recovered") if published_status(p, target) => crate::i18n::tr("回执确认草稿已取回；此回执仅确认草稿，历史撤销结果仍未知。"),
+        Some("unknown") if unknown_status(p) && p["recoveryAvailable"] == true => crate::i18n::tr("历史撤销结果待核验。取回需要原会话已核验的空草稿；请返回对话检查输入框、附件和引用。"),
+        _ => crate::i18n::tr("撤销结果待核验；保留原稿，请勿重复撤销。"),
     }
 }
 
@@ -166,7 +166,7 @@ impl Workspace {
                     self.drafts.rewind_recovery_args(&offer.guard, Some(*entity), Some(editor))
                 });
                 let Some((args, (entity, editor))) = args.zip(editor).filter(|_| !lane_busy && self.recovery_mutation_ready(&original, content, window, cx)) else {
-                    self.project_recovery(Some(owner), Some(RewindDisplay::Notice("原会话或草稿已变化；请重新查看撤销状态。")), cx);
+                    self.project_recovery(Some(owner), Some(RewindDisplay::Notice(crate::i18n::tr("原会话或草稿已变化；请重新查看撤销状态。"))), cx);
                     return;
                 };
                 let Some(request) = self.session_request(&original, "revert.recover", args) else { return; };
@@ -178,7 +178,7 @@ impl Workspace {
             RewindClick::Cancel(_) => return,
         };
         if self.owner.borrow_mut().request(request.method, request.params.clone(), request.ticket).is_err() {
-            self.project_recovery(Some(owner), Some(RewindDisplay::Notice("请求未提交；原稿保留。")), cx);
+            self.project_recovery(Some(owner), Some(RewindDisplay::Notice(crate::i18n::tr("请求未提交；原稿保留。"))), cx);
             return;
         }
         self.workbench.recovery.flight = Some(Flight { request, owner: owner.clone(), original, guard, recover, retired: false });
@@ -215,8 +215,8 @@ impl Workspace {
             self.dirty = true;
             if current {
                 self.project_recovery(Some(f.owner), Some(RewindDisplay::Notice(if staged {
-                    "草稿已取回。返回对话可查看输入；历史撤销结果仍未知。"
-                } else { "草稿取回结果待核验；原稿保留，请重新查看状态。" })), cx);
+                    crate::i18n::tr("草稿已取回。返回对话可查看输入；历史撤销结果仍未知。")
+                } else { crate::i18n::tr("草稿取回结果待核验；原稿保留，请重新查看状态。") })), cx);
             }
             return;
         }

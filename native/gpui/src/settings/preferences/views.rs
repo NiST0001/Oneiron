@@ -85,17 +85,17 @@ impl PreferencesPanel {
         let p = self.palette;
         let (bindings, recording) = shortcuts::snapshot();
         let mut body = div().track_focus(&self.shortcut_focus).flex().flex_col().gap_3()
-            .child(hint("点击按键后按下新组合，Esc 取消。相同按键的用途一起更改。", p));
+            .child(hint(crate::i18n::tr("点击按键后按下新组合，Esc 取消。相同按键的用途一起更改。"), p));
         let mut index = 0usize;
         for &(group, rows) in GROUPS {
-            let mut section = card(group, "", p, cx);
+            let mut section = card(crate::i18n::tr(group), "", p, cx);
             for &(key, label) in rows {
                 let active = recording == Some(key);
                 let custom = bindings.get(key);
-                let title = if active { "请按键…".to_owned() } else {
+                let title = if active { crate::i18n::tr("请按键…").to_owned() } else {
                     custom.map_or(key, String::as_str).to_uppercase()
                 };
-                let mut line = row(label, "", p).child(self.action(("key-record", index), title,
+                let mut line = row(crate::i18n::tr(label), "", p).child(self.action(("key-record", index), title,
                     true, active || custom.is_some(), move |panel, window, cx| {
                         panel.shortcut_error = None;
                         window.focus(&panel.shortcut_focus, cx);
@@ -104,7 +104,7 @@ impl PreferencesPanel {
                         cx.notify();
                     }, window, cx));
                 if custom.is_some() {
-                    line = line.child(self.action(("key-reset", index), format!("恢复 {}", key.to_uppercase()),
+                    line = line.child(self.action(("key-reset", index), crate::tr_format!("恢复 {}", "Reset {}", key.to_uppercase()),
                         true, false, move |panel, _, cx| {
                             shortcuts::cancel(cx.weak_entity());
                             panel.shortcut_error = shortcuts::change(Some(key), None).err().map(|e| (key, e));
@@ -125,12 +125,29 @@ impl PreferencesPanel {
     fn general_view(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let enabled = self.enabled() && self.display.is_some();
-        let mut metrics = card("统计显示", "", p, cx);
+        use crate::i18n::{self, Language};
+        let mut languages = panel_style::actions();
+        for (id, name, language) in [
+            ("language-zh", "简体中文", Language::Chinese),
+            ("language-en", "English", Language::English),
+        ] {
+            languages = languages.child(self.action(id, name, self.scope.active && i18n::installed(cx),
+                language == i18n::current(), move |panel, window, cx| {
+                    panel.language_error = i18n::select(cx, language).err();
+                    cx.notify();
+                    window.refresh();
+                }, window, cx));
+        }
+        let mut language_card = card(i18n::tr("界面语言"), "", p, cx).child(languages);
+        if let Some(error) = &self.language_error {
+            language_card = language_card.child(hint(error, p).text_color(rgb(p.colors().warm)));
+        }
+        let mut metrics = card(crate::i18n::tr("统计显示"), "", p, cx);
         for (index, key, label, value) in [
             (
                 0,
                 "showDuration",
-                "显示用时",
+                crate::i18n::tr("显示用时"),
                 self.display
                     .as_ref()
                     .and_then(|d| d.preferences.show_duration)
@@ -139,7 +156,7 @@ impl PreferencesPanel {
             (
                 1,
                 "showCost",
-                "显示估算费用",
+                crate::i18n::tr("显示估算费用"),
                 self.display
                     .as_ref()
                     .and_then(|d| d.preferences.show_cost)
@@ -149,7 +166,7 @@ impl PreferencesPanel {
             let shown = self.state.pending_args("display.set").and_then(|a| a["patch"][key].as_bool()).unwrap_or(value);
             metrics = metrics.child(row(label, "", p).child(self.action(
                 ("preferences-metric", index as usize),
-                if self.preview_about.is_some() { "仅供预览" } else if shown { "开启" } else { "关闭" },
+                if self.preview_about.is_some() { crate::i18n::tr("仅供预览") } else if shown { crate::i18n::tr("开启") } else { crate::i18n::tr("关闭") },
                 enabled,
                 self.display.is_some() && shown,
                 move |panel, _, cx| panel.submit("display.set", json!({"patch":{key:!value}}), cx),
@@ -163,40 +180,40 @@ impl PreferencesPanel {
             .and_then(|d| d.preferences.session_preview_density.as_deref())
             .unwrap_or("detailed");
         let density_label = if self.preview_about.is_some() {
-            "仅供预览"
+            crate::i18n::tr("仅供预览")
         } else {
             match density {
-                "compact" => "紧凑",
-                "comfortable" => "舒适",
-                _ => "详细",
+                "compact" => crate::i18n::tr("紧凑"),
+                "comfortable" => crate::i18n::tr("舒适"),
+                _ => crate::i18n::tr("详细"),
             }
         };
         let position = self.display.as_ref().map(|d| d.preferences.new_session_position).unwrap_or_default();
         let position_label = if self.preview_about.is_some() {
-            "仅供预览"
+            crate::i18n::tr("仅供预览")
         } else {
             match position {
-                crate::p7_display::NewSessionPosition::Top => "最上面",
-                crate::p7_display::NewSessionPosition::Bottom => "最下面",
+                crate::p7_display::NewSessionPosition::Top => crate::i18n::tr("最上面"),
+                crate::p7_display::NewSessionPosition::Bottom => crate::i18n::tr("最下面"),
             }
         };
-        let mut history = card("会话列表与历史", "", p, cx).child(
-            row("新会话位置", "", p).child(self.choice(
+        let mut history = card(crate::i18n::tr("会话列表与历史"), "", p, cx).child(
+            row(crate::i18n::tr("新会话位置"), "", p).child(self.choice(
                 Picker::NewSessionPosition,
                 position_label.into(),
-                &[("top", "最上面"), ("bottom", "最下面")],
+                &[("top", crate::i18n::tr("最上面")), ("bottom", crate::i18n::tr("最下面"))],
                 enabled,
                 window,
                 cx,
             )),
         ).child(
-            row("会话预览程度", "", p).child(self.choice(
+            row(crate::i18n::tr("会话预览程度"), "", p).child(self.choice(
                 Picker::Density,
                 density_label.into(),
                 &[
-                    ("compact", "紧凑"),
-                    ("comfortable", "舒适"),
-                    ("detailed", "详细"),
+                    ("compact", crate::i18n::tr("紧凑")),
+                    ("comfortable", crate::i18n::tr("舒适")),
+                    ("detailed", crate::i18n::tr("详细")),
                 ],
                 enabled,
                 window,
@@ -206,21 +223,21 @@ impl PreferencesPanel {
         for (index, _, title, min, max) in NAVIGATION {
             let editor = &self.editors[index];
             let invalid = editor.dirty && data::number(editor.input.read(cx).value().as_ref(), min, max).is_none();
-            let range = if invalid { format!("请输入 {min} 至 {max} 的整数") } else { String::new() };
-            history = history.child(row(title, &range, p).child(
+            let range = if invalid { if crate::i18n::current() == crate::i18n::Language::English { format!("Enter an integer from {min} to {max}") } else { format!("请输入 {min} 至 {max} 的整数") } } else { String::new() };
+            history = history.child(row(crate::i18n::tr(title), &range, p).child(
                 div().w(px(112.)).max_w_full().min_w_0().child(panel_style::input(&editor.input, p, cx)),
             ));
         }
-        let mut links = card("更多偏好", "", p, cx);
+        let mut links = card(crate::i18n::tr("更多偏好"), "", p, cx);
         for (index, page, label) in [
-            (0, "notifications", "系统通知"),
-            (1, "usage", "使用总览"),
-            (2, "questions", "提问设置"),
-            (3, "subagents", "子代理"),
+            (0, "notifications", crate::i18n::tr("系统通知")),
+            (1, "usage", crate::i18n::tr("使用总览")),
+            (2, "questions", crate::i18n::tr("提问设置")),
+            (3, "subagents", crate::i18n::tr("子代理")),
         ] {
             links = links.child(row(label, "", p).child(self.action(
                 ("preferences-link", index as usize),
-                "打开",
+                crate::i18n::tr("打开"),
                 self.scope.active,
                 false,
                 move |_, _, cx| cx.emit(PreferencesEvent::Navigate { page }),
@@ -232,35 +249,40 @@ impl PreferencesPanel {
             .flex()
             .flex_col()
             .gap_4()
+            .child(language_card)
             .child(metrics)
             .child(history)
             .when(!self.tools.is_null(), |view| view.child(self.external_tools(window, cx)))
             .child(links)
             .when_some(self.migration.as_deref(), |view, status| {
-                let mut section = card("配置迁移", "", p, cx);
+                let mut section = card(crate::i18n::tr("配置迁移"), "", p, cx);
                 if self.migration_confirmation {
                     section = section
-                        .child(hint("请先关闭其他 Oneiron 窗口。下次启动时将完整复制 pion，包括设置、项目登记、草稿、用量和智能体资料。当前 oneiron 目录会先备份，再整体替换。旧目录保留。", p))
+                        .child(hint(crate::i18n::tr("请先关闭其他 Oneiron 窗口。下次启动时将完整复制 pion，包括设置、项目登记、草稿、用量和智能体资料。当前 oneiron 目录会先备份，再整体替换。旧目录保留。"), p))
                         .child(div().flex().flex_wrap().gap_2()
-                            .child(self.action("migration-confirm", "确认备份并替换", enabled, false,
+                            .child(self.action("migration-confirm", crate::i18n::tr("确认备份并替换"), enabled, false,
                                 |panel, _, cx| {
                                     panel.migration_confirmation = false;
                                     panel.submit("migration.set", json!({"confirmed":true}), cx);
                                 }, window, cx))
-                            .child(self.action("migration-cancel", "取消", enabled, false,
+                            .child(self.action("migration-cancel", crate::i18n::tr("取消"), enabled, false,
                                 |panel, _, cx| { panel.migration_confirmation = false; cx.notify(); }, window, cx)));
                 } else {
                     if let Some(path) = status.strip_prefix("done:") {
-                        section = section.child(hint(&format!("迁移完成。原配置备份：{path}"), p));
+                        let message = match crate::i18n::current() {
+                            crate::i18n::Language::English => format!("Migration complete. Previous profile backup: {path}"),
+                            crate::i18n::Language::Chinese => format!("迁移完成。原配置备份：{path}"),
+                        };
+                        section = section.child(hint(&message, p));
                     } else if status == "pending" {
-                        section = section.child(hint("已安排迁移。请完全退出 Oneiron 后重新启动。", p));
+                        section = section.child(hint(crate::i18n::tr("已安排迁移。请完全退出 Oneiron 后重新启动。"), p));
                     } else {
                         if status == "missing" {
-                            section = section.child(hint("未找到旧配置目录 pion。", p));
+                            section = section.child(hint(crate::i18n::tr("未找到旧配置目录 pion。"), p));
                         } else if status == "failed" {
-                            section = section.child(hint("迁移失败，请检查目录权限和磁盘空间后重试。", p));
+                            section = section.child(hint(crate::i18n::tr("迁移失败，请检查目录权限和磁盘空间后重试。"), p));
                         }
-                        section = section.child(self.action("migration-start", "迁移旧配置",
+                        section = section.child(self.action("migration-start", crate::i18n::tr("迁移旧配置"),
                             enabled && status != "missing", false,
                             |panel, _, cx| { panel.migration_confirmation = true; cx.notify(); }, window, cx));
                     }
@@ -270,21 +292,22 @@ impl PreferencesPanel {
     }
     fn external_tools(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let mut section = card("外部工具", "", p, cx);
+        let mut section = card(crate::i18n::tr("外部工具"), "", p, cx);
         if let Some(error) = self.tools["error"].as_str() { return section.child(hint(error, p)); }
         let enabled = self.enabled();
         let mut valid = true;
         for (i, (key, label)) in TOOLS.into_iter().enumerate() {
+            let label = crate::i18n::tr(label);
             let input = &self.editors[TOOL_START + i].input;
             let value = input.read(cx).value();
             let invalid = !value.trim().is_empty() && !std::path::Path::new(value.trim()).is_absolute();
             valid &= !invalid;
-            let detail = if invalid { "请填写程序的绝对路径" }
+            let detail = if invalid { crate::i18n::tr("请填写程序的绝对路径") }
                 else if !self.tool_results[i].is_empty() { &self.tool_results[i] }
-                else if value.trim().is_empty() { self.tools["automatic"][key].as_str().unwrap_or("未找到程序") }
+                else if value.trim().is_empty() { self.tools["automatic"][key].as_str().unwrap_or(crate::i18n::tr("未找到程序")) }
                 else { "" };
             section = section.child(row(label, detail, p).child(self.action(
-                ("external-tool-check", i), "检测版本", enabled && !invalid, false,
+                ("external-tool-check", i), crate::i18n::tr("检测版本"), enabled && !invalid, false,
                 move |panel, window, cx| {
                     if panel.settings_composing(window, cx) { return; }
                     let path = panel.editors[TOOL_START + i].input.read(cx).value();
@@ -293,10 +316,10 @@ impl PreferencesPanel {
             ))).child(panel_style::input(input, p, cx));
         }
         let dirty = self.editors[TOOL_START..].iter().any(|e| e.dirty);
-        let status = if self.tools_saved && !dirty { "路径已保存，重启 Oneiron 后生效" }
-            else { "留空自动查找。Python 仅用于通用命令，智能体记忆沿用专用解释器。" };
-        section.child(row("工具路径", status, p).child(self.action(
-            "external-tool-save", "保存路径", enabled && dirty && valid, false,
+        let status = if self.tools_saved && !dirty { crate::i18n::tr("路径已保存，重启 Oneiron 后生效") }
+            else { crate::i18n::tr("留空自动查找。Python 仅用于通用命令，智能体记忆沿用专用解释器。") };
+        section.child(row(crate::i18n::tr("工具路径"), status, p).child(self.action(
+            "external-tool-save", crate::i18n::tr("保存路径"), enabled && dirty && valid, false,
             |panel, window, cx| {
                 if panel.settings_composing(window, cx) { return; }
                 let mut paths = json!({});
@@ -311,7 +334,7 @@ impl PreferencesPanel {
         let p = self.palette;
         let enabled = self.session_enabled();
         let mut current = card(
-            "当前会话",
+            crate::i18n::tr("当前会话"),
             "",
             p,
             cx,
@@ -319,7 +342,7 @@ impl PreferencesPanel {
         if let Some(session) = &self.session {
             if !session.writable() {
                 current = current.child(hint(
-                    "启动会话后可调整消息与生命周期设置。",
+                    crate::i18n::tr("启动会话后可调整消息与生命周期设置。"),
                     p,
                 ));
             }
@@ -332,7 +355,7 @@ impl PreferencesPanel {
         });
         let save = self.action(
             "preferences-name-save",
-            "保存名称",
+            crate::i18n::tr("保存名称"),
             self.rename_enabled() && !composing && !name.is_empty() && self.editors[0].dirty,
             false,
             |panel, window, cx| {
@@ -350,7 +373,7 @@ impl PreferencesPanel {
             cx,
         );
         current = current.child(
-            row("会话名称", "", p).child(
+            row(crate::i18n::tr("会话名称"), "", p).child(
                 div()
                     .flex()
                     .flex_wrap()
@@ -362,7 +385,7 @@ impl PreferencesPanel {
             ),
         );
         let mut behavior = card(
-            "消息与生命周期",
+            crate::i18n::tr("消息与生命周期"),
             "",
             p,
             cx,
@@ -371,13 +394,13 @@ impl PreferencesPanel {
             (
                 0,
                 "autoCompaction",
-                "自动压缩",
+                crate::i18n::tr("自动压缩"),
                 self.session.as_ref().and_then(|s| s.auto_compaction),
             ),
             (
                 1,
                 "autoRetry",
-                "自动重试",
+                crate::i18n::tr("自动重试"),
                 self.session.as_ref().and_then(|s| s.auto_retry),
             ),
         ] {
@@ -385,9 +408,9 @@ impl PreferencesPanel {
             behavior = behavior.child(row(label, "", p).child(self.action(
                 ("preferences-session-bool", index as usize),
                 match shown {
-                    Some(true) => "开启",
-                    Some(false) => "关闭",
-                    None => "未提供",
+                    Some(true) => crate::i18n::tr("开启"),
+                    Some(false) => crate::i18n::tr("关闭"),
+                    None => crate::i18n::tr("未提供"),
                 },
                 enabled && value.is_some(),
                 shown == Some(true),
@@ -403,28 +426,28 @@ impl PreferencesPanel {
         for (kind, label, value) in [
             (
                 Picker::Steering,
-                "转向消息模式",
+                crate::i18n::tr("转向消息模式"),
                 self.session
                     .as_ref()
                     .and_then(|s| s.steering_mode.as_deref()),
             ),
             (
                 Picker::FollowUp,
-                "追加消息模式",
+                crate::i18n::tr("追加消息模式"),
                 self.session
                     .as_ref()
                     .and_then(|s| s.follow_up_mode.as_deref()),
             ),
         ] {
             let title = match value {
-                Some("all") => "全部",
-                Some("one-at-a-time") => "逐条",
-                _ => "未提供",
+                Some("all") => crate::i18n::tr("全部"),
+                Some("one-at-a-time") => crate::i18n::tr("逐条"),
+                _ => crate::i18n::tr("未提供"),
             };
             behavior = behavior.child(row(label, "", p).child(self.choice(
                 kind,
                 title.into(),
-                &[("all", "全部"), ("one-at-a-time", "逐条")],
+                &[("all", crate::i18n::tr("全部")), ("one-at-a-time", crate::i18n::tr("逐条"))],
                 enabled && value.is_some(),
                 window,
                 cx,
@@ -432,7 +455,7 @@ impl PreferencesPanel {
         }
         let compact = self.action(
             "preferences-compact",
-            "立即压缩…",
+            crate::i18n::tr("立即压缩…"),
             enabled,
             false,
             |panel, _, cx| {
@@ -446,7 +469,7 @@ impl PreferencesPanel {
         );
         let export = self.action(
             "preferences-export",
-            "导出 HTML",
+            crate::i18n::tr("导出 HTML"),
             enabled,
             false,
             |panel, _, cx| panel.command("/export".into(), cx),
@@ -454,8 +477,8 @@ impl PreferencesPanel {
             cx,
         );
         let mut tools = card(
-            "会话工具",
-            "手动压缩可能请求模型并产生费用。",
+            crate::i18n::tr("会话工具"),
+            crate::i18n::tr("手动压缩可能请求模型并产生费用。"),
             p,
             cx,
         )
@@ -470,7 +493,7 @@ impl PreferencesPanel {
         if self.compact_confirmation {
             tools = tools
                 .child(hint(
-                    "将总结当前上下文，可能产生模型费用。",
+                    crate::i18n::tr("将总结当前上下文，可能产生模型费用。"),
                     p,
                 ))
                 .child(
@@ -480,7 +503,7 @@ impl PreferencesPanel {
                         .gap_2()
                         .child(self.action(
                             "preferences-compact-confirm",
-                            "确认压缩",
+                            crate::i18n::tr("确认压缩"),
                             enabled,
                             false,
                             |panel, _, cx| {
@@ -493,7 +516,7 @@ impl PreferencesPanel {
                         ))
                         .child(self.action(
                             "preferences-compact-cancel",
-                            "取消",
+                            crate::i18n::tr("取消"),
                             self.scope.active,
                             false,
                             |panel, _, cx| {
@@ -529,28 +552,28 @@ impl PreferencesPanel {
                 p,
                 cx,
             )
-            .child(hint("GPUI 原生工作台 · Node 业务服务 · Pi SDK", p))
-            .child(self.action("emoji-license", "第三方声明与字体许可", self.scope.active,
+            .child(hint(crate::i18n::tr("GPUI 原生工作台 · Node 业务服务 · Pi SDK"), p))
+            .child(self.action("emoji-license", crate::i18n::tr("第三方声明与字体许可"), self.scope.active,
                 self.emoji_license_open, |panel, _, cx| {
                     panel.emoji_license_open = !panel.emoji_license_open;
                     cx.notify();
                 }, window, cx))
             .when(self.emoji_license_open, |card| card
-                .child(hint("Oneiron · MIT。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。", p))
-                .child(hint("第三方服务由各提供商独立运营。即梦 CLI 由用户另行安装和登录，服务及商标归原权利人。", p))
+                .child(hint(crate::i18n::tr("Oneiron · MIT。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。"), p))
+                .child(hint(crate::i18n::tr("第三方服务由各提供商独立运营。即梦 CLI 由用户另行安装和登录，服务及商标归原权利人。"), p))
                 .child(hint("Noto Color Emoji · OFL-1.1", p))
                 .child(hint(crate::emoji::LICENSE, p))),
         );
         if let Some((version, license)) = &self.preview_about {
-            return body.child(card("编译包信息", "本地诊断预览 · 静态构建元数据", p, cx)
+            return body.child(card(crate::i18n::tr("编译包信息"), crate::i18n::tr("本地诊断预览 · 静态构建元数据"), p, cx)
                 .child(row("Oneiron", version, p))
-                .child(row("项目许可证", license, p))
-                .child(hint("桌面前端：GPUI；业务架构：Node 服务与 Pi SDK。当前预览未连接业务服务。", p)));
+                .child(row(crate::i18n::tr("项目许可证"), license, p))
+                .child(hint(crate::i18n::tr("桌面前端：GPUI；业务架构：Node 服务与 Pi SDK。当前预览未连接业务服务。"), p)));
         }
         let Some(about) = &self.about else {
             return body;
         };
-        let mut runtime = card("版本与本机路径", "", p, cx);
+        let mut runtime = card(crate::i18n::tr("版本与本机路径"), "", p, cx);
         for (label, value) in [
             ("Oneiron", &about.version),
         ] {
@@ -559,15 +582,15 @@ impl PreferencesPanel {
         for (label, value) in [
             ("Pi SDK", &about.sdk_version),
             ("Node.js", &about.node_version),
-            ("Oneiron 配置目录", &about.profile_dir),
-            ("Pi Agent 根目录", &about.agent_dir),
+            (crate::i18n::tr("Oneiron 配置目录"), &about.profile_dir),
+            (crate::i18n::tr("Pi Agent 根目录"), &about.agent_dir),
         ] {
             if let Some(value) = value.as_ref().filter(|value| !value.is_empty()) {
                 runtime = runtime.child(row(label, "", p).child(div().min_w_0().child(value.clone())));
             }
         }
         body = body.child(runtime);
-        let mut releases = card("更新日志", "", p, cx);
+        let mut releases = card(crate::i18n::tr("更新日志"), "", p, cx);
         for (index, release) in about.release_notes.iter().enumerate() {
             let key = format!("{}:{}", release.version, release.date);
             let expanded = self.expanded_releases.contains(&key);
@@ -609,12 +632,12 @@ impl PreferencesPanel {
         };
         if let Some(session) = &diagnostics.session {
             body = body.child(
-                card("会话快照", "", p, cx).child(session_info(session, p)),
+                card(crate::i18n::tr("会话快照"), "", p, cx).child(session_info(session, p)),
             );
         }
         let mut categories = card(
-            "诊断摘要",
-            "仅显示宿主提供的白名单分类；原始 stderr 留在宿主。",
+            crate::i18n::tr("诊断摘要"),
+            crate::i18n::tr("仅显示宿主提供的白名单分类；原始 stderr 留在宿主。"),
             p,
             cx,
         );
@@ -622,7 +645,7 @@ impl PreferencesPanel {
             categories = categories.child(row(&category.title, &category.detail, p));
         }
         if diagnostics.categories.is_empty() {
-            categories = categories.child(hint("当前快照没有诊断分类。", p));
+            categories = categories.child(hint(crate::i18n::tr("当前快照没有诊断分类。"), p));
         }
         body.child(categories)
     }
@@ -630,11 +653,11 @@ impl PreferencesPanel {
 fn session_info(session: &Session, palette: NativePalette) -> Div {
     let mut body = div().flex().flex_col().gap_2();
     for (label, value) in [
-        ("会话 ID", session.session_id.clone()),
-        ("会话文件", session.session_file.clone()),
-        ("消息数量", session.message_count.map(|n| n.to_string())),
+        (crate::i18n::tr("会话 ID"), session.session_id.clone()),
+        (crate::i18n::tr("会话文件"), session.session_file.clone()),
+        (crate::i18n::tr("消息数量"), session.message_count.map(|n| n.to_string())),
         (
-            "当前模型",
+            crate::i18n::tr("当前模型"),
             session
                 .model
                 .as_ref()
@@ -651,16 +674,16 @@ impl Render for PreferencesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_editors(window, cx);
         let (title, detail) = match self.page {
-            PreferencesPage::Shortcuts => ("快捷键", ""),
-            PreferencesPage::General => ("通用", "调整显示、列表与日常工作偏好。"),
-            PreferencesPage::Session => ("会话", "当前会话的信息、消息行为与工具。"),
-            PreferencesPage::Appearance => ("外观", "主题、背景与画面效果。按 F12 快速定位画面参数。"),
-            PreferencesPage::About => ("关于 Oneiron", "本地优先的 Pi coding agent 工作台。"),
-            PreferencesPage::Diagnostics => ("诊断", "按需查看当前连接与会话的安全摘要。"),
+            PreferencesPage::Shortcuts => (crate::i18n::tr("快捷键"), ""),
+            PreferencesPage::General => (crate::i18n::tr("通用"), crate::i18n::tr("调整显示、列表与日常工作偏好。")),
+            PreferencesPage::Session => (crate::i18n::tr("会话"), crate::i18n::tr("当前会话的信息、消息行为与工具。")),
+            PreferencesPage::Appearance => (crate::i18n::tr("外观"), crate::i18n::tr("主题、背景与画面效果。按 F12 快速定位画面参数。")),
+            PreferencesPage::About => (crate::i18n::tr("关于 Oneiron"), crate::i18n::tr("本地优先的 Pi coding agent 工作台。")),
+            PreferencesPage::Diagnostics => (crate::i18n::tr("诊断"), crate::i18n::tr("按需查看当前连接与会话的安全摘要。")),
         };
         let refresh = self.action(
             "preferences-refresh",
-            if self.page == PreferencesPage::Shortcuts { "全部恢复默认" } else { "刷新" },
+            if self.page == PreferencesPage::Shortcuts { crate::i18n::tr("全部恢复默认") } else { crate::i18n::tr("刷新") },
             self.scope.active,
             false,
             |panel, _, cx| {
@@ -684,11 +707,11 @@ impl Render for PreferencesPanel {
         let mut body = panel_style::settings_page(self.palette)
             .child(header(title, detail, self.palette).child(refresh));
         if self.preview_about.is_some() {
-            body = body.child(hint("本地诊断预览；主题与业务偏好仅供查看，点击背景预览即可切换。", self.palette));
+            body = body.child(hint(crate::i18n::tr("本地诊断预览；主题与业务偏好仅供查看，点击背景预览即可切换。"), self.palette));
         }
         if let Some(error) = self.error {
             body =
-                body.child(hint(error, self.palette).text_color(rgb(self.palette.colors().warm)));
+                body.child(hint(crate::i18n::tr(error), self.palette).text_color(rgb(self.palette.colors().warm)));
         }
         body = body.child(content);
         div()

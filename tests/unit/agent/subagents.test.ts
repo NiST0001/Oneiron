@@ -27,7 +27,7 @@ function fresh(run: Parameters<typeof createSubagentControl>[0] = async (task) =
   handlers.get('session_start')!()
   return { control, handlers, appendEntry, pi, manager, tools: () => tools,
     setPlanMode: (enabled: boolean) => manager.appendCustomEntry('plan-mode-state', { version: 1, enabled }),
-    toggle: (value: string, idle = true) => commands.get('pion-subagents')!.handler(value, { isIdle: () => idle }),
+    toggle: (value: string, idle = true) => commands.get('oneiron-subagents')!.handler(value, { isIdle: () => idle }),
     execute: (signal?: AbortSignal) => control.tool.execute('batch', { tasks: [{ name: 'one', task: 'inspect' }, { name: 'two', task: 'edit another file' }] }, signal, undefined, context)
   }
 }
@@ -175,7 +175,7 @@ it('requires explicit opt-in and accepts both switch directions during a run', a
   await h.toggle('off', false)
   await expect(h.execute()).rejects.toThrow('已关闭')
   expect(h.tools()).not.toContain('oneiron_subagents')
-  expect(h.appendEntry).toHaveBeenLastCalledWith('pion-subagents-state', { enabled: false })
+  expect(h.appendEntry).toHaveBeenLastCalledWith('oneiron-subagents-state', { enabled: false })
 })
 
 it('starts disabled again after a backend session restart', async () => {

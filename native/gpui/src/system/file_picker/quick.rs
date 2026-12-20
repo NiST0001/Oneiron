@@ -36,8 +36,8 @@ impl Browser {
         quick.request = request.clone();
         let hidden = self.dir.hidden;
         self.background(window, cx, move || {
-            let doc = preview::inspect(&path, page, hidden)?;
-            let picture = doc.image.map(|bytes| pictures::decode_bytes(&bytes, 1536).ok_or_else(|| "此页暂无画面".to_owned())).transpose()?;
+            let doc = preview::inspect_in(&path, page, hidden, crate::i18n::current() == crate::i18n::Language::English)?;
+            let picture = doc.image.map(|bytes| pictures::decode_bytes(&bytes, 1536).ok_or_else(|| crate::i18n::tr("此页暂无画面").to_owned())).transpose()?;
             Ok::<_, String>((doc.kind, doc.text, picture))
         }, move |this, result, window, _| {
             let Some(view) = this.quick.as_mut().filter(|q| Arc::ptr_eq(&q.request, &request)) else { return };
@@ -95,21 +95,21 @@ impl Browser {
         let mut bar = div().flex().flex_wrap().w_full().items_center().flex_none().gap_1().child(div().flex_1().min_w_0().truncate()
             .child(format!("{} · {}", name(&quick.path), bytes(quick.size))));
         let paging = match quick.kind {
-            Some(Kind::Video | Kind::Audio) => Some(("−5 秒", "+5 秒")),
-            Some(Kind::Pdf) => Some(("上页", "下页")),
-            Some(Kind::Model) => Some(("左转", "右转")),
-            Some(Kind::Text | Kind::Markdown) if quick.size > preview::TEXT_PAGE => Some(("上页", "下页")),
+            Some(Kind::Video | Kind::Audio) => Some((crate::i18n::tr("−5 秒"), crate::i18n::tr("+5 秒"))),
+            Some(Kind::Pdf) => Some((crate::i18n::tr("上页"), crate::i18n::tr("下页"))),
+            Some(Kind::Model) => Some((crate::i18n::tr("左转"), crate::i18n::tr("右转"))),
+            Some(Kind::Text | Kind::Markdown) if quick.size > preview::TEXT_PAGE => Some((crate::i18n::tr("上页"), crate::i18n::tr("下页"))),
             _ => None,
         };
         if matches!(quick.kind, Some(Kind::Video | Kind::Audio)) {
-            bar = bar.child(popup_button("quick-player", "系统播放", true, p, window, cx).flex_none()
+            bar = bar.child(popup_button("quick-player", crate::i18n::tr("系统播放"), true, p, window, cx).flex_none()
                 .on_click(cx.listener(|this, e, window, cx| {
                     if primary_activation(e) { this.command(super::management::Cmd::Open, window, cx); }
                 })));
         }
         let mut actions = vec![("‹", "left"), ("›", "right")];
         if let Some((prev, next)) = paging { actions.extend([(prev, "pageup"), (next, "pagedown")]); }
-        actions.push(("返回", "escape"));
+        actions.push((crate::i18n::tr("返回"), "escape"));
         for (i,(title,key)) in actions.into_iter().enumerate() {
             bar = bar.child(popup_button(("quick-action", i), title, true, p, window, cx).flex_none().px_2()
                 .on_click(cx.listener(move |this, e, window, cx| { if primary_activation(e) { this.quick_key(key, false, window, cx); } })));
@@ -129,6 +129,6 @@ impl Browser {
             };
             root = root.child(style::scroll_viewport("file-quick-body", &quick.scroll, p, cx).flex_1().min_h_0().child(body));
         }
-        root.when_some(quick.error.clone(), |d, error| d.child(div().text_color(rgb(p.selection_ink())).child(error)))
+        root.when_some(quick.error.clone(), |d, error| d.child(div().text_color(rgb(p.selection_ink())).child(crate::i18n::tr(&error).to_owned())))
     }
 }

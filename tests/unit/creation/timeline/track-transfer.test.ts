@@ -120,11 +120,11 @@ it.each([
   { mode: '实体补图', assetIds: [], sent: ['guide.png'] }
 ])('单发三镜轨保留成图的$mode草案与发送快照，移走源工程后按目标当前内容重新建稿', async ({ assetIds, sent }) => {
   const { source, target, root, projects } = await fixture()
-  const profile = join(root, 'profile'), sdk = join(root, 'sdk')
+  const profile = join(root, 'profile')
   source.project.entities[0].variants[0].description = '白袍'
   const prompt = '@主角·夜回望'
   const input = { kind: 'image', provider: 'jimeng-novel', model: 'fixture', prompt, assetIds, ratio: '16:9' }
-  let open = await runGeneration(projects, source, 'generate.prepare', { inputs: [input] }, 'session:source', sdk, () => {})
+  let open = await runGeneration(projects, source, 'generate.prepare', { inputs: [input] }, 'session:source', () => {})
   const draft = open.project.jobs.at(-1)!
   expect(draft.draft).toEqual({ prompt, assetIds })
   expect(draft.input).toMatchObject({ prompt: `【角色】主角·夜\n描述：白袍\n主图：参考图 ${sent.length}\n\n主角·夜回望`, assetIds: sent,
@@ -141,7 +141,7 @@ it.each([
     .mockResolvedValueOnce({ status: 'submitted', remote: ready })
     .mockResolvedValueOnce({ status: 'submitted', remote: ready, file })
   for (const op of ['confirm', 'status', 'confirm']) {
-    open = await runGeneration(projects, open, `generate.${op}`, { ids: [draft.id] }, 'window', sdk, () => {})
+    open = await runGeneration(projects, open, `generate.${op}`, { ids: [draft.id] }, 'window', () => {})
   }
   const [upload] = vi.mocked(runVisual).mock.calls[0]
   expect(upload.project.assets.map(a => [a.id, a.path])).toEqual(sent.map(id => [id, id]))
@@ -153,7 +153,7 @@ it.each([
     frames: [{ id: 'middle', at: 30, prompt: '', assetId: done.outputId, submit: true }]
   }] } })
   const { id, revision } = (await projects.checkpoint(open)).project
-  await new CreationWorkspace(profile, sdk).run({ op: 'transfer', args: { projectId: id, revision,
+  await new CreationWorkspace(profile).run({ op: 'transfer', args: { projectId: id, revision,
     sequenceId: sequence.id, trackId: 'board', targetId: target.entry.id } }, () => {})
   await rename(dirname(source.entry.file), join(root, '已移走'))
 
@@ -195,7 +195,7 @@ it.each([
   // Same payloads as images/redraft.rs: restore the image draft, recompile the saved video track.
   const inputs = [{ ...job.input, ...job.draft },
     { kind: 'video', provider: 'jimeng-novel', sequenceId: film.id, trackId: track.id, prompt: '', assetIds: [] }]
-  const result = await runGeneration(cold, edited, 'generate.prepare', { inputs }, 'window', sdk, () => {})
+  const result = await runGeneration(cold, edited, 'generate.prepare', { inputs }, 'window', () => {})
   const [original, next, video] = result.project.jobs
   expect(original).toEqual(job)
   const current = [...new Set(assetIds)].map(asset).concat(image)

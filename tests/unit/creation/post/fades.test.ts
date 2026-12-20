@@ -94,7 +94,7 @@ it('转场切开后保留原相位，旁路与效果重排保留相位，改时�
 
 it.runIf(hasFFmpeg)('逐帧、逐采样核对切分和两层机位切点，预览及区间成片延续淡变', async () => {
   const { open, sequence, split, nest, root } = await fixture()
-  vi.stubEnv('PION_CREATION_FFMPEG', ffmpeg)
+  vi.stubEnv('ONEIRON_CREATION_FFMPEG', ffmpeg)
   const media = (...args: string[]) => execFileSync(ffmpeg, ['-nostdin', '-v', 'error', ...args], { cwd: root })
   media('-f', 'lavfi', '-i', 'color=white:s=16x16:r=30000/1001:d=1', '-f', 'lavfi', '-i', 'aevalsrc=0.5|0.5:s=44100:d=1',
     '-c:v', 'ffv1', '-c:a', 'pcm_f32le', movie)

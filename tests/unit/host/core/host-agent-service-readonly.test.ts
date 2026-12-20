@@ -8,7 +8,7 @@ import { AGENT_READ_ONLY_METHODS, createReadOnlyAgentRuntime } from '../../../..
 import { AGENT_METHODS } from '../../../../src/shared/desktop-protocol/agent'
 
 it('rejects mutation before handlers and freezes read-only mode across external path changes', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-readonly-service-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-readonly-service-'))
   const start = vi.spyOn(AgentBridge.prototype, 'start')
   const send = vi.spyOn(AgentBridge.prototype, 'send')
   const trust = vi.spyOn(AgentBridge.prototype, 'setProjectTrust')
@@ -31,7 +31,7 @@ it('rejects mutation before handlers and freezes read-only mode across external 
     expect(status).toMatchObject({ agentEnabled: false, readOnly: true, methods: [...AGENT_READ_ONLY_METHODS] })
     await expect(lstat(paths.sdkAgentDir)).rejects.toMatchObject({ code: 'ENOENT' })
     await service.shutdown(); closed = true
-    await expect(lstat(join(paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     if (service && !closed) { try { await service.shutdown(); closed = true } catch { /* retain unknown profile */ } }
     start.mockRestore(); send.mockRestore(); trust.mockRestore()

@@ -1,8 +1,8 @@
 //! Shared projection of indexed worktrees. Selection never replaces a saved row.
 use std::{collections::{BTreeMap, HashMap, HashSet}, rc::Rc};
 
-use pion_native_dev::conversation_state::ConversationTarget;
-use pion_ui::animation::Disclosure;
+use oneiron_native_dev::conversation_state::ConversationTarget;
+use oneiron_ui::animation::Disclosure;
 
 use crate::project_catalog::{CatalogBranch, CatalogDiff, ProjectCatalog};
 
@@ -128,7 +128,7 @@ impl CatalogTree {
                 changed = true;
             }
             let root = &mut self.roots[p];
-            let name = with_availability(&project.name, "分支目录暂不可用", project.topology_unavailable);
+            let name = with_availability(&project.name, crate::i18n::tr("分支目录暂不可用"), project.topology_unavailable);
             if root.name != name { root.name = name; changed = true; }
         }
         let mut branches: Vec<_> = diff.branches.iter().collect();
@@ -162,7 +162,7 @@ impl CatalogTree {
                 changed = true;
                 CatalogRoot { cwd: Rc::from(project.cwd.as_str()), name: String::new(), branches: Vec::new() }
             };
-            let name = with_availability(&project.name, "分支目录暂不可用", project.topology_unavailable);
+            let name = with_availability(&project.name, crate::i18n::tr("分支目录暂不可用"), project.topology_unavailable);
             if root.name != name { root.name = name; changed = true; }
             let same_branches = root.branches.len() == project.branches.len()
                 && root.branches.iter().zip(&project.branches).all(|(cwd, branch)| cwd.as_ref() == branch.cwd);
@@ -215,7 +215,7 @@ impl Tree {
         if let Some(tokens) = facts.tokens { details.push(format!("{tokens} tokens")); }
         if let Some(updated) = facts.updated.filter(|n| n.is_finite() && *n > 0.)
             && (density == Some("detailed") || details.is_empty()) {
-            details.push(format!("文件更新 {}", pion_native_dev::conversation_time::absolute(updated)));
+            details.push(crate::tr_format!("文件更新 {}", "File updates {}", oneiron_native_dev::conversation_time::absolute(updated)));
         }
         (!details.is_empty()).then(|| details.join(" · "))
     }
@@ -451,7 +451,7 @@ impl Tree {
                                 self.append_catalog_worktree(rows, cwd, "main".into(), None, in_target, query);
                                 continue;
                             };
-                            let name = with_availability(&branch.name, "会话暂不可用", branch.unavailable);
+                            let name = with_availability(&branch.name, crate::i18n::tr("会话暂不可用"), branch.unavailable);
                             self.append_catalog_worktree(rows, cwd, name, Some(branch), in_target, query);
                         }
                     });
@@ -464,7 +464,7 @@ impl Tree {
         self.append_group(rows, NodeKey::BackendProject(cwd.clone()), cwd.to_string().into(), 0, true, query,
             |rows, in_target| {
                 if self.catalog.as_ref().is_some_and(|c| !c.roots.is_empty()) {
-                    self.append_catalog_worktree(rows, cwd, "当前工作区".into(), branch, in_target, query);
+                    self.append_catalog_worktree(rows, cwd, crate::i18n::tr("当前工作区").into(), branch, in_target, query);
                 } else {
                     self.append_backend_children(rows, cwd, branch, 1, in_target, query);
                 }

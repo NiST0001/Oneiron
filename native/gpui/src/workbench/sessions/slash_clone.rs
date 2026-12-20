@@ -32,19 +32,19 @@ impl RustSessionsPanel {
     pub(crate) fn clone_controls(&self) -> Option<(String, u64, Vec<(CloneChoice, &'static str)>)> {
         let clone = self.slash_clone.as_ref().filter(|clone| &clone.scope == self.state.scope())?;
         let (label, actions) = match &clone.phase {
-            ClonePhase::Reading => (String::new(), vec![(CloneChoice::Dismiss, "取消")]),
-            ClonePhase::Confirm => (format!("将当前会话的活动分支复制为新会话？原会话保持不变。\n{}",
-                clone.scope.target.as_ref()?.session_path.as_deref()?), vec![(CloneChoice::Confirm, "确认复制"), (CloneChoice::Dismiss, "取消")]),
-            ClonePhase::Copying => (String::new(), vec![(CloneChoice::Dismiss, "关闭")]),
-            ClonePhase::Notice(text) => (text.clone(), vec![(CloneChoice::Dismiss, "关闭")]),
+            ClonePhase::Reading => (String::new(), vec![(CloneChoice::Dismiss, crate::i18n::tr("取消"))]),
+            ClonePhase::Confirm => (crate::tr_format!("将当前会话的活动分支复制为新会话？原会话保持不变。\n{}", "Copy the active branch to a new chat? The original stays unchanged.\n{}",
+                clone.scope.target.as_ref()?.session_path.as_deref()?), vec![(CloneChoice::Confirm, crate::i18n::tr("确认复制")), (CloneChoice::Dismiss, crate::i18n::tr("取消"))]),
+            ClonePhase::Copying => (String::new(), vec![(CloneChoice::Dismiss, crate::i18n::tr("关闭"))]),
+            ClonePhase::Notice(text) => (text.clone(), vec![(CloneChoice::Dismiss, crate::i18n::tr("关闭"))]),
             ClonePhase::Created { receipt, opening, blocked } => {
                 let target = receipt.created_target()?;
-                let mut label = format!("已创建副本\n{} · {}", target.session_id?, target.session_path?);
+                let mut label = crate::tr_format!("已创建副本\n{} · {}", "Copy created\n{} · {}", target.session_id?, target.session_path?);
                 if let Some(warning) = receipt.payload["warning"].as_str() { label.push('\n'); label.push_str(warning); }
-                if *blocked { label.push_str("\n新会话已保留。请先处理当前输入，再点击打开。"); }
+                if *blocked { label.push_str(crate::i18n::tr("\n新会话已保留。请先处理当前输入，再点击打开。")); }
                 let mut actions = Vec::new();
-                if !*opening && receipt.take_candidate(&clone.scope).is_some() { actions.push((CloneChoice::Open, "打开新会话")); }
-                actions.push((CloneChoice::Dismiss, "留在当前会话"));
+                if !*opening && receipt.take_candidate(&clone.scope).is_some() { actions.push((CloneChoice::Open, crate::i18n::tr("打开新会话"))); }
+                actions.push((CloneChoice::Dismiss, crate::i18n::tr("留在当前会话")));
                 (label, actions)
             }
         };
@@ -81,7 +81,7 @@ impl RustSessionsPanel {
                         && s.clone_source(target)
                 })
             });
-            if eligible { ClonePhase::Confirm } else { ClonePhase::Notice("当前会话不可复制；请确认已保存且后端已就绪。".into()) }
+            if eligible { ClonePhase::Confirm } else { ClonePhase::Notice(crate::i18n::tr("当前会话不可复制；请确认已保存且后端已就绪。").into()) }
         } else if let Some(phase) = MutationPhase::read(&reply) {
             if let Some(notice) = phase.notice(&reply.payload) {
                 ClonePhase::Notice(notice.into())
@@ -90,7 +90,7 @@ impl RustSessionsPanel {
                     && reply.payload["selectionEpoch"] == clone.scope.epoch && reply.payload["selectionIntent"] == clone.scope.selection;
                 let receipt = SessionOperationReceipt { payload: reply.payload, current };
                 if receipt.created_target().is_some() { ClonePhase::Created { receipt, opening: false, blocked: false } }
-                else { ClonePhase::Notice("创建请求已收口；未收到可核验的新会话标识。".into()) }
+                else { ClonePhase::Notice(crate::i18n::tr("创建请求已收口；未收到可核验的新会话标识。").into()) }
             }
         } else { ClonePhase::Notice(INVALID_MUTATION_RECEIPT.into()) };
     }

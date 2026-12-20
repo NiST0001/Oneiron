@@ -8,15 +8,15 @@ import { createMessageIdentities } from '../../../src/main/agent/message-identit
 import type { BackendRecord, BackendSessionInfoSnapshot } from '../../../src/main/agent/types'
 import type { LiveMessageIdentityScope } from '../../../src/main/agent/live-session-state'
 import { RunStore } from '../../../src/main/run-store'
-import { PION_MESSAGE_IDENTITY_TYPE, type MessageIdentity } from '../../../src/shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE, type MessageIdentity } from '../../../src/shared/message-identities'
 import { NATIVE_USER_APPEND_ENV, nativeUserAppendEvent } from '../../../src/host/native/conversation/history-live-evidence'
 
 async function fixture(native = false) {
-  const store = new RunStore(join(tmpdir(), `pion-identity-${randomUUID()}.json`))
+  const store = new RunStore(join(tmpdir(), `oneiron-identity-${randomUUID()}.json`))
   await store.load()
   const bridge = new AgentBridge(store, undefined, undefined, undefined, undefined, native ? {
-    nativeScopedEvents: true, userDataPath: () => join(tmpdir(), 'pion-identity-profile'),
-    sdkAgentDirPath: () => join(tmpdir(), 'pion-identity-sdk'),
+    nativeScopedEvents: true, userDataPath: () => join(tmpdir(), 'oneiron-identity-profile'),
+    sdkAgentDirPath: () => join(tmpdir(), 'oneiron-identity-sdk'),
     writeClipboardText: () => { throw new Error('unexpected clipboard action') },
     openExternal: () => { throw new Error('unexpected external action') }
   } : undefined)
@@ -58,16 +58,16 @@ async function fixture(native = false) {
   getState.mockClear()
   const emit = (event: unknown) => listeners[0](event)
   const scope = () => internal.captureLiveMessageIdentityScope(backend, backend.client)
-  const message = { role: 'assistant', content: [{ type: 'text', text: 'reply' }], _pionEntryInputId: 'source' }
+  const message = { role: 'assistant', content: [{ type: 'text', text: 'reply' }], _oneironEntryInputId: 'source' }
   const lifecycle = () => {
     emit({ type: 'message_start', message })
     emit({ type: 'message_end', message })
   }
-  const receipt = () => emit({ type: 'entry_appended', entry: { type: 'custom', customType: PION_MESSAGE_IDENTITY_TYPE,
+  const receipt = () => emit({ type: 'entry_appended', entry: { type: 'custom', customType: ONEIRON_MESSAGE_IDENTITY_TYPE,
     data: { version: 1, runtimeId: 'runtime', cwd: '/project', sessionId: 'session', sessionPath: '/session',
       inputId: 'source', entryId: 'disk', role: 'assistant' } } })
   const entryId = () => backend.liveState?.snapshot('/project', '/session').events
-    .flatMap((event) => event.type === 'message_end' ? [(event.message as { _pionLiveEntryId?: string })._pionLiveEntryId] : [])
+    .flatMap((event) => event.type === 'message_end' ? [(event.message as { _oneironLiveEntryId?: string })._oneironLiveEntryId] : [])
   return { internal, backend, client, getState, scope, emit, lifecycle, receipt, entryId }
 }
 
@@ -80,7 +80,7 @@ function userAppend(scope: Partial<Pick<MessageIdentity, 'runtimeId' | 'cwd' | '
 
 function emitUserLifecycle(h: Awaited<ReturnType<typeof fixture>>, append: ReturnType<typeof userAppend>) {
   for (const type of ['message_start', 'message_end']) {
-    h.emit({ type, message: append.message, _pionSdkUserAppendSource: true })
+    h.emit({ type, message: append.message, _oneironSdkUserAppendSource: true })
   }
 }
 
@@ -119,13 +119,13 @@ describe('native message identity scope from existing runtime receipts', () => {
     }
     const finals = send.mock.calls.map(([, event]) => event).filter(event => event.type === 'message_end')
     const ids = entries.map(entry => entry.id)
-    expect(finals.map(event => event.message._pionNativeEntryId)).toEqual(ids)
+    expect(finals.map(event => event.message._oneironNativeEntryId)).toEqual(ids)
     const replay = h.backend.liveState!.snapshot('/project', '/session').events
     expect(replay).toMatchObject(ids.flatMap(id => ['message_start', 'message_end'].map(type =>
-      ({ type, message: { _pionNativeEntryId: id } }))))
-    expect(new Set(finals.map(event => event.message._pionLiveMessageId)).size).toBe(3)
+      ({ type, message: { _oneironNativeEntryId: id } }))))
+    expect(new Set(finals.map(event => event.message._oneironLiveMessageId)).size).toBe(3)
     expect(finals.map(event => event.message.content[0].text)).toEqual(['A', 'B', 'B'])
-    expect(JSON.stringify(finals)).not.toContain('_pionSdkAssistantAppend')
+    expect(JSON.stringify(finals)).not.toContain('_oneironSdkAssistantAppend')
     expect(h.getState).not.toHaveBeenCalled()
   })
 
@@ -140,7 +140,7 @@ describe('native message identity scope from existing runtime receipts', () => {
     expect(h.backend.liveState?.snapshot('/project', '/session').events ?? []).toEqual([])
     h.emit(append)
     const row = h.backend.liveState!.snapshot('/project', '/session').events[0]
-    expect(row).toMatchObject({ type: 'message_start', message: { role: 'user', _pionNativeEntryId: 'first-entry' } })
+    expect(row).toMatchObject({ type: 'message_start', message: { role: 'user', _oneironNativeEntryId: 'first-entry' } })
     expect(send).toHaveBeenCalledTimes(1)
     if (!('message' in row)) throw new Error('native user row missing')
     expect(send.mock.calls[0][1]).toMatchObject({ type: 'message_end', message: row.message })
@@ -196,10 +196,10 @@ describe('native message identity scope from existing runtime receipts', () => {
     h.emit(append)
     expect(send).toHaveBeenCalledTimes(1)
     expect(send.mock.calls[0][1]).toMatchObject({ type: 'message_end',
-      message: { _pionNativeEntryId: 'first-entry', content: append.message.content },
-      _pionLive: { cwd: '/project', sessionPath: '/session' } })
+      message: { _oneironNativeEntryId: 'first-entry', content: append.message.content },
+      _oneironLive: { cwd: '/project', sessionPath: '/session' } })
     expect(h.backend.liveState?.snapshot('/project', '/session').events).toMatchObject([
-      { type: 'message_start', message: { _pionNativeEntryId: 'first-entry' } }
+      { type: 'message_start', message: { _oneironNativeEntryId: 'first-entry' } }
     ])
     expect(h.getState).not.toHaveBeenCalled()
   })

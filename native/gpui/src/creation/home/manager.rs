@@ -1,5 +1,5 @@
 //! The project library and its editor share one floating surface above the home galleries.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use gpui::{AnyElement, FocusHandle, Focusable, KeyDownEvent, MouseDownEvent};
 use studio::Surface;
@@ -81,11 +81,11 @@ impl CreationPanel {
         let close = previous.clone();
         let outside = previous.clone();
         let scope = focus.clone();
-        let title = if editing { self.project_edit_title() } else { "工程管理" };
+        let title = if editing { self.project_edit_title() } else { crate::i18n::tr("工程管理") };
         let last = manager.read(cx).close.clone();
         let button = self.project_button("home-close", "×", &option, window, cx,
             move |this, window, cx| this.dismiss_projects(&close, window, cx))
-            .w(px(38.)).px_0().text_size(px(22.)).accessibility_label("关闭工程管理");
+            .w(px(38.)).px_0().text_size(px(22.)).accessibility_label(crate::i18n::tr("关闭工程管理"));
         let heading = div().w_full().flex().flex_none().items_center().justify_between().child(studio::heading(title))
             .child(style::Projected(button.0.track_focus(&last).tab_index(1)));
         let mut body = shell.w(width.min((viewport.width - px(32.)).max(px(1.))))
@@ -127,7 +127,7 @@ impl CreationPanel {
                 .child(self.project_editor(&option, manager.read(cx).previous.clone(), window, cx)));
             ["homeName", "homeFile", "homeDir"].iter().find_map(|&k| self.fields.get(k).map(|f| f.focus_handle(cx))).unwrap_or(focus)
         } else {
-            let search = self.search_input(SEARCH, "搜索全部工程 · 名称、路径或 ID", window, cx);
+            let search = self.search_input(SEARCH, crate::i18n::tr("搜索全部工程 · 名称、路径或 ID"), window, cx);
             body = body.child(self.project_grid(grid, projects, limit, &manager, &search, &option, window, cx));
             search.focus_handle(cx)
         };
@@ -158,7 +158,7 @@ impl CreationPanel {
         });
         let field = search.clone();
         let mut bar = style::actions().flex_none();
-        for (value, title) in [(false, "最近打开"), (true, "全部工程")] {
+        for (value, title) in [(false, crate::i18n::tr("最近打开")), (true, crate::i18n::tr("全部工程"))] {
             if !value && !has_recent { continue; }
             let search = search.clone();
             let button = self.project_button(format!("home-all-{value}"), title, option, window, cx, move |this, window, cx| {
@@ -170,7 +170,7 @@ impl CreationPanel {
         let mut grid = div().id("home-project-grid").w(size.width).h(size.height).min_h_0().self_center()
             .flex().flex_col().smooth_y(window, cx, Some(&scroll));
         if indices.is_empty() {
-            grid = grid.child(studio::caption("没有匹配的工程。", p).py_4());
+            grid = grid.child(studio::caption(crate::i18n::tr("没有匹配的工程。"), p).py_4());
         } else {
             let owner = cx.weak_entity();
             let option = option.clone();
@@ -213,15 +213,15 @@ impl CreationPanel {
             .when(cover.is_empty(), |d| d.text_size(px(38.)).text_color(rgb(p.selection_ink()))
                 .child(project.title.chars().take(1).collect::<String>()))
             .when(!cover.is_empty(), |d| d.child(self.thumb(cover, side - 20., side - 80.)));
-        let hint = format!("打开工程 {} · {}\n{id}", project.title, project.file);
+        let hint = crate::tr_format!("打开工程 {} · {}\n{id}", "Open project {} · {}\n{id}", project.title, project.file);
         let card = self.open_card(id, CreationPage::Assets, "", hint, option.as_ref(), window, cx)
             .child(preview).child(name).child(studio::caption(&project.file, p).w_full().truncate()).with_images();
         let target = id.to_owned();
-        let manage = self.project_button(format!("home-manage-{id}"), "管理", option, window, cx, move |this, _, cx| {
+        let manage = self.project_button(format!("home-manage-{id}"), crate::i18n::tr("管理"), option, window, cx, move |this, _, cx| {
             if this.page != CreationPage::Home { this.show(CreationPage::Home, cx); }
             this.form["projectsOpen"] = json!(true);
             this.edit_project(Some(&target), None);
-        }).px_2().h(px(30.)).text_size(type_px(15.)).accessibility_label(format!("管理工程 {}，{}", project.title, project.file));
+        }).px_2().h(px(30.)).text_size(type_px(15.)).accessibility_label(crate::tr_format!("管理工程 {}，{}", "Manage project {}, {}", project.title, project.file));
         div().size_full().relative().child(card).child(div().absolute().right(px(9.)).bottom(px(31.)).occlude().child(manage)).into_any_element()
     }
 }

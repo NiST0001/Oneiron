@@ -1,5 +1,5 @@
 [package]
-name = "pion-raytrace-lab"
+name = "oneiron-raytrace-lab"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -7,7 +7,7 @@ license = "MIT"
 description = "Oneiron GPU shader ray-tracing renderer for GPUI"
 
 [dependencies]
-pion-ui = { path = "../ui" }
+oneiron-ui = { path = "../ui" }
 bytemuck = { version = "=1.25.2", features = ["derive"] }
 pollster = "=0.4.0"
 

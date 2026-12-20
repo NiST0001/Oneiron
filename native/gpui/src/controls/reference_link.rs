@@ -107,7 +107,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
         let mut state = None;
         let clicks = Rc::new(Cell::new(0));
         let win = cx.open_window(Default::default(), |window, cx| {
-            let input = cx.new(|cx| pion_native_dev::scroll::textarea(window, cx).auto_grow(1, 10).default_value(format!("{MARK} after")));
+            let input = cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).auto_grow(1, 10).default_value(format!("{MARK} after")));
             state = Some(input.clone());
             let view = cx.new(|_| Editor(input, clicks.clone()));
             cx.new(|cx| gpui_base::Root::new(view, window, cx))

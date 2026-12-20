@@ -1,6 +1,6 @@
 //! Ordinary-session tools. Search and new drafts are local in both modes.
 use std::{cell::{Cell, RefCell}, rc::Rc};
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, Focusable, Role, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use gpui_base::{Button, input::{Input, InputAccessibility, InputEditorStyle, InputEvent, InputState}};
 
@@ -49,7 +49,7 @@ pub(super) struct ProjectNavigation {
     pub(super) task_history: Option<crate::glass_window::RowTaskHistory>,
     pub(super) task_history_available: bool,
     pub(super) row_owner: Option<(u64, String)>,
-    pub(super) row_selected_owner: Option<(u64, pion_native_dev::conversation_state::ConversationTarget)>,
+    pub(super) row_selected_owner: Option<(u64, oneiron_native_dev::conversation_state::ConversationTarget)>,
     modal: dialogs::ProjectDialogs,
     triggers: [gpui::FocusHandle; 2],
     picker_trigger: gpui::FocusHandle,
@@ -93,9 +93,9 @@ impl ProjectNavigation {
 
     pub(super) fn new(window: &mut Window, cx: &mut Context<SidebarView>, forced: bool) -> Self {
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(SEARCH_LABEL);
+            let mut state = InputState::new(window, cx).placeholder(crate::i18n::placeholder(SEARCH_LABEL, window, cx));
             state.set_editor_style(search_editor_style(forced, false));
-            state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(SEARCH_LABEL.into())));
+            state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr(SEARCH_LABEL).into())));
             state
         });
         let observe = cx.observe_in(&input, window, |view, input, window, cx| {
@@ -182,12 +182,12 @@ impl SidebarView {
             && !self.project_composing(window, cx, true)
     }
 
-    pub(super) fn guard_row_press(&mut self, row: &Row, event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn guard_row_press(&mut self, row: &Row, top: gpui::Pixels, event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.project.retire_press();
         let allowed = event.button == gpui::MouseButton::Left
             && self.row_activation_allowed(window, cx) && self.row_is_action_target(row);
         self.row_press = allowed.then(|| (row.clone(), event.position));
-        self.begin_row_hold(window, cx);
+        self.begin_row_hold(top, window, cx);
         if !allowed { window.prevent_default(); cx.stop_propagation(); }
     }
 
@@ -316,7 +316,7 @@ impl SidebarView {
     pub(crate) fn session_order_manual(&self) -> bool { self.tree.sort() == SessionSort::Manual }
 
     pub(crate) fn project_row_menu_sources(&mut self, epoch: Option<u64>, cwd: &str,
-        selected: Option<(u64, pion_native_dev::conversation_state::ConversationTarget)>,
+        selected: Option<(u64, oneiron_native_dev::conversation_state::ConversationTarget)>,
     ) -> bool {
         let owner = epoch.map(|epoch| (epoch, cwd.to_owned()));
         let changed = self.project.row_owner != owner || self.project.row_selected_owner != selected;
@@ -342,7 +342,7 @@ impl SidebarView {
 
     fn project_picker_button(&self, enabled: bool, cx: &mut Context<Self>) -> Button {
         use crate::glass_window::project_picker::OpenProjectPicker;
-        let label = "管理项目";
+        let label = crate::i18n::tr("管理项目");
         let picker = if self.warm_project_tools() {
             self.project_control("project-picker-open".into(), enabled, cx)
                 .accessibility_label(label).child(label)
@@ -403,13 +403,13 @@ impl SidebarView {
         };
         let side = if width < 200. { 20. } else { 30. };
         let mut actions = div().flex().items_center().gap(px(3.));
-        for (kind, mark, title) in [(Session, Mark::New, "新建会话"), (Folder, Mark::Folder, "新建文件夹"),
-            (Branch, Mark::Branch, "新建分支")] {
+        for (kind, mark, title) in [(Session, Mark::New, crate::i18n::tr("新建会话")), (Folder, Mark::Folder, crate::i18n::tr("新建文件夹")),
+            (Branch, Mark::Branch, crate::i18n::tr("新建分支"))] {
             if kind == Branch && !project { continue; }
             let row = row.clone();
             let cwd = cwd.to_string();
             let button = self.project_button(SharedString::from(format!("create-{project}-{title}-{cwd}")),
-                format!("在 {name} 中{title}"), enabled && self.tree.can_new_draft(), cx,
+                crate::tr_format!("在 {name} 中{title}", "{title} in {name}"), enabled && self.tree.can_new_draft(), cx,
                 move |this, window, cx| {
                     if !this.tree.target_contains(&row, &this.project.query) { return; }
                     if kind == Session && this.tree.backend_project() == Some(&cwd) {
@@ -451,7 +451,7 @@ impl SidebarView {
         if self.oneiron { body = body.child(self.render_project_search(enabled, cx)); }
         if !backend || self.tree.backend_project().is_some_and(|cwd| !cwd.is_empty()) {
             let create = enabled && self.tree.can_new_draft();
-            let description = if backend { "新建会话" } else { "新建会话，仅内存" };
+            let description = if backend { crate::i18n::tr("新建会话") } else { crate::i18n::tr("新建会话，仅内存") };
             let new = self.project_button("project-new-session", description, create, cx, |this, window, cx| {
                 this.create_project_draft(window, cx);
             }).flex_1().gap(px(if warm { 5. } else { 8. }))
@@ -459,21 +459,21 @@ impl SidebarView {
                     .px(px(if warm { 6. } else { 10. })).text_size(px(if warm { 14. } else { 15. }))
                     .font_weight(gpui::FontWeight::MEDIUM))
                 .when(warm, |button| button.min_w(px(94.)).justify_center().text_color(rgb(WHITE)))
-                .child(project_icon(Mark::New, warm)).child(label("新建会话".into()));
+                .child(project_icon(Mark::New, warm)).child(label(crate::i18n::tr("新建会话").into()));
             body = body.child(new.w_full().flex_none().in_scroll_clip());
         }
         if !backend {
             let count = self.tree.demo_archive_count();
-            let tools = self.project_button("project-capabilities", "技能与工具，静态本地浏览", enabled, cx,
+            let tools = self.project_button("project-capabilities", crate::i18n::tr("技能与工具，静态本地浏览"), enabled, cx,
                 |this, window, cx| this.open_project_dialog(Browse::Skills, window, cx))
                 .track_focus(&self.project.triggers[0]);
-            let archived = self.project_button("project-demo-archive", format!("样本归档，{count} 个内存会话"), enabled, cx,
+            let archived = self.project_button("project-demo-archive", crate::tr_format!("样本归档，{count} 个内存会话", "Sample archive, {count} in-memory chats"), enabled, cx,
                 |this, window, cx| this.open_project_dialog(Browse::Archive, window, cx))
                 .track_focus(&self.project.triggers[1]);
             let tools = tools.when(!warm, |b| b.w_full()).gap(px(if warm { 5. } else { 8. }))
-                .child(project_icon(Mark::Tools, warm)).child("技能与工具");
+                .child(project_icon(Mark::Tools, warm)).child(crate::i18n::tr("技能与工具"));
             let archived = archived.when(!warm, |b| b.w_full()).gap(px(if warm { 5. } else { 8. }))
-                .child(project_icon(Mark::Archive, warm)).child("样本归档")
+                .child(project_icon(Mark::Archive, warm)).child(crate::i18n::tr("样本归档"))
                 .child(archive_count(count.to_string(), self.oneiron, forced));
             body = if warm {
                 body.child(div().w_full().flex().flex_wrap().gap(px(3.))
@@ -490,16 +490,16 @@ impl SidebarView {
             let pending = self.archived_pending_count();
             let intent = self.archive_intent();
             let count = self.tree.archive_count();
-            let description = count.map_or_else(|| "已归档".to_string(), |n| format!("已归档，{n} 个会话"));
-            let archived = self.project_button("project-archive", if pending == 0 { description } else { format!("{description}，{pending} 个会话有待处理请求") },
+            let description = count.map_or_else(|| crate::i18n::tr("已归档").to_string(), |n| crate::tr_format!("已归档，{n} 个会话", "Archived, {n} chats"));
+            let archived = self.project_button("project-archive", if pending == 0 { description } else { crate::tr_format!("{description}，{pending} 个会话有待处理请求", "{description}, {pending} chats with pending requests") },
                 enabled && intent.is_some(), cx, move |this, _, cx| { if let Some(intent) = &intent && this.archive_intent().as_ref() == Some(intent) { cx.emit(intent.clone()); } })
                 .aria_selected(active).when(active && warm, |b| b.text_color(rgb(SIGNAL_ORANGE)))
                 .when(active && !warm, |b| b.underline())
                 .w_full().h_auto().min_h(px(ROW)).py(px(3.)).px(px(5.)).gap(px(5.)).flex_wrap()
                 .child(div().flex_none().flex().items_center().gap(px(5.))
-                    .child(project_icon(Mark::Archive, warm)).child("已归档"))
+                    .child(project_icon(Mark::Archive, warm)).child(crate::i18n::tr("已归档")))
                 .when_some(count, |b, n| b.child(archive_count(n.to_string(), self.oneiron, forced).flex_none()))
-                .when(pending > 0, |b| b.child(div().text_size(px(12.)).child(format!("待处理 {pending}"))));
+                .when(pending > 0, |b| b.child(div().text_size(px(12.)).child(crate::tr_format!("待处理 {pending}", "Pending {pending}"))));
             body = body.child(archived.in_scroll_clip());
         }
         if !self.oneiron { body = body.child(self.render_project_search(enabled, cx)); }
@@ -507,21 +507,21 @@ impl SidebarView {
             use super::favorites::FavoriteStatus::*;
             body = body.child(self.render_session_list_controls(enabled, cx));
             body = match self.favorite_status() {
-                Failed => body.child(self.project_button("project-reload-favorites", "收藏未更新，重新读取", enabled, cx,
-                    |this, _, _| this.reload_favorites()).w_full().child(label("收藏未更新 · 重新读取".into())).in_scroll_clip()),
-                Unavailable => body.child(note("收藏连接不可用")),
+                Failed => body.child(self.project_button("project-reload-favorites", crate::i18n::tr("收藏未更新，重新读取"), enabled, cx,
+                    |this, _, _| this.reload_favorites()).w_full().child(label(crate::i18n::tr("收藏未更新 · 重新读取").into())).in_scroll_clip()),
+                Unavailable => body.child(note(crate::i18n::tr("收藏连接不可用"))),
                 Loading | Saving | Ready => body,
             };
         }
         let open = self.project.favorites_open;
-        let favorite = self.project_button("project-favorites", "收藏", enabled, cx, |this, _, _| {
+        let favorite = self.project_button("project-favorites", crate::i18n::tr("收藏"), enabled, cx, |this, _, _| {
             this.project.favorites_open = !this.project.favorites_open;
             this.defer_layout_fold();
         });
         let favorite = if warm {
             favorite.w_full().h(px(34.)).gap(px(7.)).aria_expanded(open).font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(disclosure_mark(open)).child(project_icon(Mark::Star, true)).child("收藏")
-        } else { disclosure(favorite, "收藏".into(), open) };
+                .child(disclosure_mark(open)).child(project_icon(Mark::Star, true)).child(crate::i18n::tr("收藏"))
+        } else { disclosure(favorite, crate::i18n::tr("收藏").into(), open) };
         body.child(favorite.in_scroll_clip())
             .when(open, |body| body.children(self.render_favorites(enabled, cx)))
     }
@@ -530,7 +530,7 @@ impl SidebarView {
         let warm = self.warm_project_tools();
         let glass = !self.forced_colors;
         let radius = if warm { 10. } else { SEARCH_RADIUS };
-        let mut search = div().id("project-search").key_context("PionProjectSearch")
+        let mut search = div().id("project-search").key_context("OneironProjectSearch")
             .h(px(if warm { 38. } else if self.oneiron { 40. } else { ROW })).flex_none().flex().items_center()
             .px(px(if self.oneiron { 10. } else { 6. }))
             .rounded(px(radius)).when(self.forced_colors, |search| search.border_1().border_color(rgba(0xffffffff)))
@@ -543,7 +543,7 @@ impl SidebarView {
             search = search.child(div().flex_1().min_w(px(0.)).child(Input::new(&self.project.input)));
         } else {
             let value = self.project.input.read(cx).value();
-            search = search.child(label(if value.is_empty() { SEARCH_LABEL.into() } else { value }));
+            search = search.child(label(if value.is_empty() { crate::i18n::tr(SEARCH_LABEL).into() } else { value }));
         }
         search
     }
@@ -554,7 +554,10 @@ impl SidebarView {
         let sort = self.tree.sort();
         let filter_label = FILTERS.iter().find(|(value, _)| *value == filter).map_or("", |(_, text)| *text);
         let sort_label = SORTS.iter().find(|(value, _)| *value == sort).map_or("", |(_, text)| *text);
-        let summary = format!("筛选：{filter_label} · 排序：{sort_label}");
+        let (filter_label, sort_label) = (crate::i18n::tr(filter_label), crate::i18n::tr(sort_label));
+        let summary = if crate::i18n::current() == crate::i18n::Language::English {
+            format!("Filter: {filter_label} · Sort: {sort_label}")
+        } else { format!("筛选：{filter_label} · 排序：{sort_label}") };
         let trigger = self.project_button("session-list-controls", summary.clone(), enabled, cx, |this, _, _| {
             this.project.list_controls_open = !this.project.list_controls_open;
         });
@@ -573,11 +576,11 @@ impl SidebarView {
             controls.child(div().w_full().flex().items_center().gap(px(4.))
                 .when(warm, |row| row.flex_wrap())
                 .child(trigger.flex_1().min_w(px(if warm { 100. } else { 0. })).in_scroll_clip())
-                .child(self.project_button("project-catalog-refresh", "刷新项目与会话目录", enabled && can_refresh, cx,
+                .child(self.project_button("project-catalog-refresh", crate::i18n::tr("刷新项目与会话目录"), enabled && can_refresh, cx,
                     |this, _, _| {
                         if this.project.catalog_refresh_enabled { this.project.catalog_refresh_requested = true; }
                     }).flex_none().when(warm, |b| b.gap(px(5.)).child(project_icon(Mark::Refresh, true)))
-                        .child("刷新").in_scroll_clip()))
+                        .child(crate::i18n::tr("刷新")).in_scroll_clip()))
         } else {
             controls.child(trigger.in_scroll_clip())
         };
@@ -589,21 +592,23 @@ impl SidebarView {
                 .when(selected && !warm, |b| b.underline());
             let mut filters = choices();
             for (index, (value, text)) in FILTERS.into_iter().enumerate() {
+                let text = crate::i18n::tr(text);
                 filters = filters.child(option(self.project_button(("session-filter", index), text, enabled, cx,
                     move |this, _, _| this.tree.set_filter(value)), filter == value).child(text).in_scroll_clip());
             }
             let mut sorts = choices();
             for (index, (value, text)) in SORTS.into_iter().enumerate() {
+                let text = crate::i18n::tr(text);
                 sorts = sorts.child(option(self.project_button(("session-sort", index), text, enabled, cx,
                     move |this, _, _| this.tree.set_sort(value)), sort == value).child(text).in_scroll_clip());
             }
-            controls = controls.child(note("按运行状态筛选")).child(filters)
-                .child(note("排列当前分组内的会话")).child(sorts)
+            controls = controls.child(note(crate::i18n::tr("按运行状态筛选"))).child(filters)
+                .child(note(crate::i18n::tr("排列当前分组内的会话"))).child(sorts)
                 .child(self.project_picker_button(enabled, cx).in_scroll_clip());
         }
-        if filter != SessionFilter::All { controls = controls.child(note("仅筛选已确认状态的会话；草稿保留")); }
+        if filter != SessionFilter::All { controls = controls.child(note(crate::i18n::tr("仅筛选已确认状态的会话；草稿保留"))); }
         if matches!(sort, SessionSort::MostTokens | SessionSort::FewestTokens) {
-            controls = controls.child(note("按已落盘 Token 排序；未知排末尾"));
+            controls = controls.child(note(crate::i18n::tr("按已落盘 Token 排序；未知排末尾")));
         }
         controls
     }
@@ -621,7 +626,7 @@ impl SidebarView {
             let row = Row::Session { key: key.clone(), name: session.name.clone(), depth: 0 };
             let key = key.clone();
             let open = self.project_click(SharedString::from(format!("favorite-session:{route}")),
-                format!("打开 {title}"), enabled, cx, move |this, event, _, _| {
+                crate::tr_format!("打开 {title}", "Open {title}"), enabled, cx, move |this, event, _, _| {
                     if this.favorite_visible(&key) { this.activate_session(&key, event.modifiers().shift); }
                 }).capture_any_mouse_down(cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     if enabled && event.button == gpui::MouseButton::Right && this.tree.is_backend() {
@@ -637,8 +642,8 @@ impl SidebarView {
             list = Some(list.unwrap_or_else(section).child(open.in_scroll_clip()));
         }
         list.or_else(|| (!self.tree.is_backend()).then(|| section().child(note(if self.project.query.is_empty() {
-            "暂无收藏的会话"
-        } else { "没有匹配的收藏" }))))
+            crate::i18n::tr("暂无收藏的会话")
+        } else { crate::i18n::tr("没有匹配的收藏") }))))
     }
 }
 

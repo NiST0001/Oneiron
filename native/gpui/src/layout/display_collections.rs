@@ -16,7 +16,7 @@ impl Collections {
     pub fn is_favorite(&self, _cwd: &str, path: &str) -> bool { self.favorites.iter().any(|p| p == path) }
     /// Preserves the caller's actual discovery order for paths absent from the old order.
     pub fn order_sessions(&self, cwd: &str, actual_paths: &[String]) -> Vec<String> {
-        let saved = self.sort.iter().find(|(key, _)| key == "pion:session-order-v2")
+        let saved = self.sort.iter().find(|(key, _)| key == "oneiron:session-order-v2")
             .and_then(|(_, order)| order.get(cwd)).and_then(Value::as_array);
         let actual: HashSet<&str> = actual_paths.iter().map(String::as_str).collect();
         let mut seen = HashSet::new();
@@ -85,8 +85,8 @@ impl CollectionState {
                 let key = text(&item["key"]).ok_or("display sort key")?;
                 let strings = |v: &Value| v.as_array().is_some_and(|a| a.iter().all(|s| text(s).is_some()));
                 let order = &item["order"];
-                let valid = if key == "pion:session-order-v2" { order.as_object().is_some_and(|o| o.values().all(strings)) }
-                    else { key.starts_with("pion:sidebar-order:") && strings(order) };
+                let valid = if key == "oneiron:session-order-v2" { order.as_object().is_some_and(|o| o.values().all(strings)) }
+                    else { key.starts_with("oneiron:sidebar-order:") && strings(order) };
                 if !valid { return Err("display sort order"); }
                 parsed.push((key.to_owned(), order.clone()));
             }
@@ -101,7 +101,7 @@ impl CollectionState {
         let mut merged: Vec<(String, Value)> = Vec::new();
         for (key, order) in std::mem::take(&mut self.sort) {
             if let Some((_, current)) = merged.iter_mut().find(|(existing, _)| *existing == key) {
-                if key == "pion:session-order-v2" {
+                if key == "oneiron:session-order-v2" {
                     let Some(current) = current.as_object_mut() else { return false; };
                     let Some(next) = order.as_object() else { return false; };
                     for (cwd, paths) in next {

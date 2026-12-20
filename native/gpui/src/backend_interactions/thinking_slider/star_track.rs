@@ -2,8 +2,8 @@
 use super::*;
 use crate::controls::{content_glass, ember::{Pixel, glow, rail_light}};
 use gpui::{PathBuilder, fill, linear_color_stop, linear_gradient, point, size};
-use pion_raytrace_lab::ui_material::{UI_GOLD, UI_GOLD_SRGB};
-use pion_ui::effects::motion::{Cycle, bump};
+use oneiron_raytrace_lab::ui_material::{UI_GOLD, UI_GOLD_SRGB};
+use oneiron_ui::effects::motion::{Cycle, bump};
 use std::f32::consts::TAU;
 
 const IVORY: u32 = 0xfff4d9;

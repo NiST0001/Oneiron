@@ -51,9 +51,9 @@ function fixture(store: ProviderVisibilityStore) {
 }
 
 async function temporaryStore() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-provider-display-bridge-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-display-bridge-'))
   roots.push(root)
-  const file = join(root, 'pion-provider-visibility.json')
+  const file = join(root, 'oneiron-provider-visibility.json')
   return { root, file, store: new ProviderVisibilityStore(file) }
 }
 

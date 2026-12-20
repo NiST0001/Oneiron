@@ -5,7 +5,7 @@ import { NATIVE_ATTACHMENT_IMAGE_TYPES, parseNativeAttachmentParams } from '../.
 import type { ImageInputFileStat, ImageInputFileSystem } from '../../../../src/main/agent/image-inputs'
 import { makeStaticPng } from '../../../fixtures/static-png'
 
-const cwd = resolve('/pion-attachment-project')
+const cwd = resolve('/oneiron-attachment-project')
 const target = { cwd, sessionPath: null, sessionId: null, selectionRevision: 1 }
 const path = join(cwd, 'image.png')
 const raw = (value: unknown): string => JSON.stringify(value)

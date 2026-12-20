@@ -49,6 +49,7 @@ impl Workspace {
         }
         let catalog_scope_changed = self.sidebar_organizer.catalog_cwd != self.chat.cwd();
         let revision = self.chat.catalog.revision();
+        let catalog_changed = revision != self.published_catalog_revision;
         sidebar.update(cx, |view, cx| {
             let mut changed = view.sync_project_catalog_notice(self.chat.catalog.notice(), refresh_enabled);
             if catalog_scope_changed {
@@ -56,7 +57,7 @@ impl Workspace {
                 self.sidebar_organizer.catalog_cwd = self.chat.cwd().into();
                 changed = true;
             }
-            if revision != self.published_catalog_revision {
+            if catalog_changed {
                 let diff = self.chat.catalog.take_diff();
                 if let Some(catalog) = self.chat.catalog.snapshot() {
                     let layouts = self.sidebar_organizer.catalog_layouts(self.chat.epoch(), &diff.added_cwds);
@@ -66,6 +67,11 @@ impl Workspace {
             }
             if changed { cx.notify(); }
         });
+        if catalog_changed && self.organizer_ready() {
+            for patch in sidebar.update(cx, |view, _| view.new_session_orders(&self.chat.catalog)) {
+                self.save_sidebar_patch(patch);
+            }
+        }
         if !self.chat.has_workspace() { return; }
         let reload = sidebar.update(cx, |view, _| view.take_favorite_reload()) && allow_sidebar_intent;
         self.favorites.sync(&mut self.owner.borrow_mut(), &self.chat.tickets(), reload);
@@ -82,8 +88,8 @@ impl Workspace {
                 jump: nav.jump(group),
                 route: target.map(|row| row.route.clone()),
                 title: target.map_or_else(|| scope.path.clone(), |row| row.label.clone()),
-                unavailable: if !ready || !self.chat.interactive() { " · 连接未就绪" }
-                    else if self.pending_jump.is_some() { " · 正在核验" } else { "" },
+                unavailable: if !ready || !self.chat.interactive() { crate::i18n::tr(" · 连接未就绪") }
+                    else if self.pending_jump.is_some() { crate::i18n::tr(" · 正在核验") } else { "" },
             }
         }).collect();
         sidebar.update(cx, |view, cx| view.set_pending_rows(pending, cx));

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CREATION_BATCH_OPERATIONS } from '../../shared/capabilities'
-import type { CreationActor, CreationCommand, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
+import type { CreationActor, CreationCommand, CreationGrant, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
 import { applyAssetEdit, deleteAssets, importRendered, transferAssets, type AssetRename, type ItemProgress } from './assets'
 import { trackSelection } from './assets-track'
@@ -14,7 +14,7 @@ import { CreationProjects } from './projects'
 import { applyTimelineEdit } from './timeline'
 import { editable } from './trim'
 
-type Grants = Record<string, CreationActor[]>
+type Grants = Record<string, CreationGrant[]>
 const localEdits: readonly string[] = CREATION_BATCH_OPERATIONS
 const matches = (a: CreationActor, b: CreationActor) => a.kind === b.kind && a.id === b.id
 
@@ -59,7 +59,7 @@ export class CreationWorkspace {
   private readonly projects: CreationProjects
   private readonly grantsFile: string
 
-  constructor(userData: string, private readonly agentDir: string) {
+  constructor(userData: string, private readonly watch?: (entry: ProjectEntry, job: GenerationJob) => void) {
     this.projects = new CreationProjects(userData)
     this.grantsFile = join(userData, 'creation', 'grants.json')
   }
@@ -92,7 +92,8 @@ export class CreationWorkspace {
       const { id } = open.entry
       const history = projects.history(id)
       const project = { ...open.project, sequences: open.project.sequences.map(lanes) }
-      if (actor) return { project, ...history, notice }
+      if (actor) return { project, ...history, notice, directGeneration: permission(id)?.directGeneration === true,
+        nodeCanvases: project.nodeCanvases ?? [defaultCanvas], nodeOutputs: nodeOutputs(project) }
       project.nodeCanvases ??= [defaultCanvas]
       const savePosition = args.position && (op === 'save' || op === 'timeline.edit' || op === 'sequences.save')
       const videoPosition = await (savePosition ? projects.savePosition(project, args.position, guard)
@@ -133,8 +134,8 @@ export class CreationWorkspace {
         videos: project.sequences.length, assets: project.assets.length } }
     }
     if (op === 'open') return present(await projects.open(id, !actor))
-    if (op === 'grants.set') {
-      const updated = { ...grants, [id]: args.grants as CreationActor[] }
+    if (op === 'grants.set' && !actor) {
+      const updated = { ...grants, [id]: args.grants as CreationGrant[] }
       await writeAtomicJson(this.grantsFile, updated, guard)
       return { grants: updated[id] }
     }
@@ -166,7 +167,7 @@ export class CreationWorkspace {
       }, guard)
       return { ...await present(updated), ...await libraryHome(projects) }
     }
-    if (op === 'nodes.edit' && !actor) {
+    if (op === 'nodes.edit') {
       return present(await projects.edit(id, revision, origin, project => editNodes(project, args.edits), guard))
     }
     if (op === 'undo' || op === 'redo') return present(await projects[op](id, revision, guard))
@@ -175,7 +176,7 @@ export class CreationWorkspace {
       const open = await projects.edit(id, revision, origin, (project, moves) => edit({ entry, project }, command, moves, progress), guard, merge)
       return present(open)
     }
-    if (op === 'nodes.audio' && !actor) {
+    if (op === 'nodes.audio') {
       const { renderNodeAudio } = await import('./nodes-audio')
       return present(await projects.edit(id, revision, origin, project =>
         renderNodeAudio({ entry, project }, args.nodeId, args.join === true, guard), guard), '音频已加入素材库')
@@ -191,6 +192,11 @@ export class CreationWorkspace {
     }
     guard()
     switch (op) {
+      case 'nodes.switch': {
+        const canvas = (open.project.nodeCanvases ?? [defaultCanvas]).find(c => c.id === args.canvasId)
+        if (!canvas) throw new Error('请重新选择画布')
+        return { ...await present(open), canvasId: canvas.id }
+      }
       case 'deleteProject': {
         if (actor || args.projectId !== id || args.file !== entry.file) throw new Error('请在创作窗口重新确认工程路径')
         await projects.deleteProject(open)
@@ -296,10 +302,15 @@ export class CreationWorkspace {
         const { previewGeneration } = await import('./generation')
         return { generationPreview: await previewGeneration(open, args) }
       }
-      case 'generate.prepare': case 'generate.confirm': case 'generate.cancel': case 'generate.status': case 'generate.attach': {
+      case 'generate.submit': case 'generate.prepare': case 'generate.confirm': case 'generate.cancel': case 'generate.status': case 'generate.attach': {
+        if (op === 'generate.submit' && caller?.directGeneration !== true) {
+          throw new Error('请在本工程「协作授权」为当前会话或智能体开启「允许直接生成」，或使用 generate.prepare 创建草案')
+        }
         const { runGeneration } = await import('./generation')
-        const result = await runGeneration(projects, open, op, args, origin, this.agentDir, guard)
-        const job = op === 'generate.confirm' && result.project.jobs.length > open.project.jobs.length ? result.project.jobs.at(-1) : undefined
+        const result = await runGeneration(projects, open, op, args, origin, guard)
+        const job = (op === 'generate.confirm' || op === 'generate.submit') && result.project.jobs.length > open.project.jobs.length
+          ? result.project.jobs.at(-1) : undefined
+        if (job && actor) this.watch?.(entry, job)
         const kind = job?.input.kind === 'image' ? '图像' : '视频'
         const notice = job && (job.error ?? (job.status === 'done' ? `已生成${kind}并加入素材库`
           : job.input.kind === 'image' ? undefined : '已提交视频生成，可在「生成任务」查看进度。'))

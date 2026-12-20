@@ -7,11 +7,23 @@ import type { NativeHistoryPageResponse } from '../../../../src/shared/desktop-p
 import { NATIVE_TOOL_IMAGES } from '../../../../src/shared/desktop-protocol/native-tool-images'
 import { nativeDisplayPayload } from '../../../../src/host/native/conversation/display-payload'
 import { resolveHistoryTools } from '../../../../src/host/native/conversation/history-file-changes'
-import { historyImageField } from '../../../../src/host/native/conversation/history-user-images'
+import { historyImageField, historyUserDraft } from '../../../../src/host/native/conversation/history-user-images'
 import { encodeHistoryRow, registerEncodedHistoryPage } from '../../../../src/host/native/conversation/history-encoding'
 import { encodeNativePreviewPng } from '../../../../src/host/native/media/attachment-preview-codec'
 
-it.each(['oneiron_generate_image', 'pion_generate_image'])('keeps %s separate and projects independent pixels only on the exact selected result page, even with its assistant on an earlier page', async generated => {
+it('hides Pi resize notes only on inline user images and keeps the SDK text intact', () => {
+  const note = '[Image: original 3083x69, displayed at 2000x45. Multiply coordinates by 1.54 to map to original image.]'
+  const image = { type: 'image', mimeType: 'image/png', data: 'AAAA' }
+  const text = { type: 'text', text: '原文\n\n' + note }
+  const message = { role: 'user', timestamp: 1, content: [text, image] }
+  expect(nativeDisplayPayload(message)).toMatchObject({ content: [{ text: '原文' }, { type: 'image' }] })
+  expect(historyUserDraft({ type: 'message', id: 'u', parentId: null, timestamp: '', message } as Parameters<typeof historyUserDraft>[0])?.text).toBe('原文')
+  expect(nativeDisplayPayload({ ...message, content: [text] })).toMatchObject({ content: [text] })
+  expect(nativeDisplayPayload({ ...message, role: 'assistant' })).toMatchObject({ content: [text, { type: 'image' }] })
+  expect(text.text).toBe('原文\n\n' + note)
+})
+
+it.each(['oneiron_generate_image'])('keeps %s separate and projects independent pixels only on the exact selected result page, even with its assistant on an earlier page', async generated => {
   const data = Buffer.from(await encodeNativePreviewPng({ width: 1, height: 1, rgba: Uint8Array.of(100, 200, 30, 255) })).toString('base64')
   const image = { type: 'image', mimeType: 'image/png', data }
   const timestamp = '2026-01-01T00:00:00.000Z'
@@ -48,7 +60,7 @@ it.each(['oneiron_generate_image', 'pion_generate_image'])('keeps %s separate an
       kind: 'inline', assistantEntryId: 'a', omitted: 0, items: [{ partIndex,
         thumbnail: { mimeType: 'image/png', width: 1, height: 1, data: expect.any(String) } }] })
   }
-  expect(projected.value.page.entries[3].message[NATIVE_TOOL_IMAGES]).toEqual({ version: 1, assistantEntryId: 'a', kind: 'generated-unavailable' })
+  expect(projected.value.page.entries[3].message[NATIVE_TOOL_IMAGES]).toBeUndefined()
   expect(projected.value.page.entries[4].message[NATIVE_TOOL_IMAGES]).toEqual({ version: 1,
     kind: 'inline', assistantEntryId: 'a', omitted: 0, items: [{ partIndex: 0,
       thumbnail: { mimeType: 'image/png', width: 1, height: 1, data: expect.any(String) } }] })

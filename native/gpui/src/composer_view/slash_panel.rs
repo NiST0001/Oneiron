@@ -1,16 +1,16 @@
 //! Chat-local completion. The existing Textarea owns the document, IME and history.
 
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use std::ops::Range;
 
 use gpui::{Div, KeyDownEvent, MouseButton, Point, Rgba, ScrollHandle};
-use pion_native_dev::conversation_state::{desktop_command_name, retired_slash_command};
+use oneiron_native_dev::conversation_state::{desktop_command_name, retired_slash_command};
 
 use super::*;
 use crate::slash_catalog::{self, Command, Trigger};
 
 const LABEL: &str = "斜杠命令 · 仅本地补全";
-pub(super) const KEY_CONTEXT: &str = "PionSlashActive";
+pub(super) const KEY_CONTEXT: &str = "OneironSlashActive";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Mounted {
@@ -272,7 +272,7 @@ fn row_fill(ink: Rgba, forced: bool, selected: bool, gain: f32) -> Rgba {
 
 impl MainView {
     /// Host capture handler, before topbar shortcuts. Use exact NoAction
-    /// reservations for `PionSlashActive && Input` to reach raw key dispatch.
+    /// reservations for `OneironSlashActive && Input` to reach raw key dispatch.
     pub(crate) fn slash_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let stroke = &event.keystroke;
         if !self.chat_visible() || self.panel_open || self.composer_hidden() || event.prefer_character_input
@@ -425,8 +425,8 @@ impl MainView {
                     } else { 0. };
                 rows.push((command, gain));
             }
-            let label = if levels { "思考等级" } else if view.backend_command_admitted { "斜杠命令" } else { LABEL };
-            let empty = if levels { "暂无匹配的思考等级" } else { "没有匹配的命令" };
+            let label = if levels { crate::i18n::tr("思考等级") } else if view.backend_command_admitted { crate::i18n::tr("斜杠命令") } else { LABEL };
+            let empty = if levels { crate::i18n::tr("暂无匹配的思考等级") } else { crate::i18n::tr("没有匹配的命令") };
             Some((slash.generation, rows, slash.selected, slash.scroll.clone(), slash.mounted.clone(),
                 slash.visible_selection.clone(), label, empty, animating))
         })?;
@@ -508,7 +508,7 @@ impl MainView {
                             .child(div().min_w(px(0.)).truncate().text_size(px(15.)).line_height(px(18.))
                                 .when(selected, |title| title.underline()).child(command.text()))
                             .child(div().flex_none().text_size(px(11.)).line_height(px(15.)).text_color(soft)
-                                .child(if source == "pion" { "Oneiron" } else { "内置" })))
+                                .child(if source == "oneiron" { "Oneiron" } else { crate::i18n::tr("内置") })))
                         .child(div().truncate().text_size(px(12.)).line_height(px(15.)).text_color(soft).child(description))
                         .map(crate::p4_models::panel_style::Projected)
                 })).smooth_y(window, cx, Some(&scroll));

@@ -629,7 +629,7 @@ impl Renderer {
     fn chat_coating(&self) -> [u32; 4] {
         if !self.glass || self.chat_glass.count() == 0 { return [0; 4]; }
         let values = self.element_values(0);
-        let [r, g, b] = values.glass_color.map(pion_ui::color::srgb_to_linear);
+        let [r, g, b] = values.glass_color.map(oneiron_ui::color::srgb_to_linear);
         [r, g, b, values.glass_opacity].map(f32::to_bits)
     }
 
@@ -642,14 +642,14 @@ impl Renderer {
         let lens_input = [if self.composer_visible { index_composer } else { u32::MAX }, 0, 0, image_mode];
         let mut style = GpuUiStyle::new(index_rail, index_bar);
         style.set_light_spans(self.ui_light_spans);
-        let color = self.ui_material_color.map(pion_ui::color::srgb_to_linear);
+        let color = self.ui_material_color.map(oneiron_ui::color::srgb_to_linear);
         style.emission_color = [color[0], color[1], color[2], self.ui_material_snapshot.emission.map_or(0.0, |e| e.viewport[1].recip())];
         let surfaces = [self.glass_surface, self.ui_material_snapshot.glass, self.sidebar_glass, self.topbar_glass];
         let reflections: [crate::panel::PanelValues; 4] = std::array::from_fn(|slot| self.element_values(3000 + slot as u64));
         let global_reflection = self.element_values(0);
         for (slot, appearance) in style.appearances.iter_mut().enumerate() {
             let v = self.element_values(3000 + slot as u64);
-            let color = v.glass_color.map(pion_ui::color::srgb_to_linear);
+            let color = v.glass_color.map(oneiron_ui::color::srgb_to_linear);
             *appearance = crate::ui_style::GpuUiAppearance {
                 coating: [color[0], color[1], color[2], v.glass_opacity],
                 optical: [v.reflection_strength, v.reflection_roughness,

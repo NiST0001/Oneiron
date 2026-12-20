@@ -1,5 +1,5 @@
 use super::*;
-use pion_native_dev::agent_wire::Response;
+use oneiron_native_dev::agent_wire::Response;
 
 fn project(cwd: &str) -> Value { json!({"kind":"project","cwd":cwd,"name":"同名"}) }
 fn tree(project_cwd: &str, cwd: &str) -> Value {
@@ -141,7 +141,7 @@ fn refresh_waits_for_original_settlement_and_retire_gates_navigation() {
     let target = &good.projects[0].branches[0].sessions[0].target;
     assert!(reader.contains(target));
     let rename = |connection_epoch| OwnerEvent::Domain(Incoming::Event {
-        connection_epoch, sequence: 5, channel: "pion:agent-event".into(),
+        connection_epoch, sequence: 5, channel: "oneiron:agent-event".into(),
         value: json!({"type":"session_info_changed","name":"自动标题"}),
     });
     reader.observe(&rename(6));

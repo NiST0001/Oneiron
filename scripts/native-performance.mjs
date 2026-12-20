@@ -162,7 +162,7 @@ export function createPerformanceCollector({ fs, clock, root, caseId, metadata, 
     sample,
     addMark(m) { const mark = projectMark(m, caseId, meta.clockDomain); marks.push(mark); },
     addReceipt(r) { receipts.push(projectReceipt(r, caseId)); },
-    report() { return structuredClone({ schema: 'pion-performance-v1', caseId, metadata: meta, root: rootIdentity, samples: history, marks, markStatus: Object.fromEntries(markKinds.map(k => [k, marks.some(m => m.kind === k) ? 'observed' : 'pending'])), receipts, verdict: 'observationsOnly', releaseState: 'notInferred', gpuRoute: { declared: meta.hardwareSoftware, measured: 'unknown' } }); },
+    report() { return structuredClone({ schema: 'oneiron-performance-v1', caseId, metadata: meta, root: rootIdentity, samples: history, marks, markStatus: Object.fromEntries(markKinds.map(k => [k, marks.some(m => m.kind === k) ? 'observed' : 'pending'])), receipts, verdict: 'observationsOnly', releaseState: 'notInferred', gpuRoute: { declared: meta.hardwareSoftware, measured: 'unknown' } }); },
     close() {
       if (closing) return closing;
       if (busy) return Promise.reject(new Error('collector busy'));

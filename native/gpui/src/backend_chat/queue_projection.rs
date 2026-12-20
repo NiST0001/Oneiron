@@ -96,10 +96,10 @@ impl QueueProjection {
     pub(super) fn observe_event(&mut self, target: &ConversationTarget, pinned: Option<&str>,
         may_stage: bool, awaiting_allocation: bool, event: &Value) -> bool
     {
-        // The SDK-forwarded form also carries _pionLive. Main's local queue
+        // The SDK-forwarded form also carries _oneironLive. Main's local queue
         // updates carry only the top-level snapshot, including queueScope.
         let Some(sample) = Sample::parse(event, &target.cwd) else { return false; };
-        if let Some(metadata) = event.get("_pionLive") {
+        if let Some(metadata) = event.get("_oneironLive") {
             if metadata["cwd"].as_str() != Some(target.cwd.as_str())
                 || metadata["sessionPath"].as_str() != Some(sample.path.as_str())
                 || live_source(metadata).is_none_or(|source| source.backend != sample.backend) {
@@ -136,13 +136,13 @@ pub(super) fn summaries(queue: &Value) -> Option<Vec<String>> {
     let steering = queue["steering"].as_array()?;
     let follow_up = queue["followUp"].as_array()?;
     if queue["nativeFollowUpCount"].as_u64()? > follow_up.len() as u64 { return None; }
-    let clipped = queue["_pionQueueDisplayTruncation"]["fields"].as_array();
+    let clipped = queue["_oneironQueueDisplayTruncation"]["fields"].as_array();
     let mut lines = Vec::with_capacity(steering.len() + follow_up.len());
     for (field, rows) in [("steering", steering), ("followUp", follow_up)] {
         let partial = clipped.is_some_and(|fields| fields.iter().any(|f| f.as_str() == Some(field)));
         for row in rows {
             let text = row.as_str()?;
-            lines.push(if partial && text.is_empty() { "（无可显示摘要）".into() } else { summary(text) });
+            lines.push(if partial && text.is_empty() { crate::i18n::tr("（无可显示摘要）").into() } else { summary(text) });
         }
     }
     Some(lines)
@@ -184,7 +184,7 @@ fn summary(text: &str) -> String {
     let mut chars = text.trim().chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c });
     let mut line: String = chars.by_ref().take(160).collect();
     if chars.next().is_some() { line.push('…'); }
-    if line.trim().is_empty() { "（无文字）".into() } else { line }
+    if line.trim().is_empty() { crate::i18n::tr("（无文字）").into() } else { line }
 }
 
 #[cfg(test)]
@@ -258,13 +258,13 @@ mod tests {
         assert_eq!(projection.lines(path, "a"), None);
         projection.observe_info(&target, "a", &json!({"queuedMessages": event("a", 5, &["old"])}));
         let mut forwarded = event("a", 6, &[]);
-        forwarded["_pionLive"] = json!({"cwd":"/work", "sessionPath":path, "backendId":"a", "revision":100});
+        forwarded["_oneironLive"] = json!({"cwd":"/work", "sessionPath":path, "backendId":"a", "revision":100});
         assert!(projection.observe_event(&target, Some("a"), false, false, &forwarded));
         projection.observe_info(&target, "a", &json!({"queuedMessages": event("a", 5, &["old"])}));
         assert!(!projection.observe_event(&target, Some("a"), false, false, &event("a", 6, &["duplicate"])));
         assert_eq!(projection.lines(path, "a").unwrap().len(), 0);
         forwarded["queueScope"]["revision"] = json!(7);
-        forwarded["_pionLive"]["backendId"] = json!("b");
+        forwarded["_oneironLive"]["backendId"] = json!("b");
         assert!(!projection.observe_event(&target, Some("a"), false, false, &forwarded));
         projection.observe_info(&target, "b", &json!({"queuedMessages": event("b", 1, &["replacement"])}));
         assert!(!projection.observe_event(&target, Some("b"), false, false, &event("a", 9, &["retired"])));

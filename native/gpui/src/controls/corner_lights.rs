@@ -1,7 +1,7 @@
 //! Finite orange emitters along the chamfers of Oneiron glass controls.
 
 use gpui::{Bounds, Pixels, Point, Size, point};
-use pion_raytrace_lab::{scene::GLASS_FRONT_Z, ui_material::{UiLight, UiLightShape, corner_light_plane}};
+use oneiron_raytrace_lab::{scene::GLASS_FRONT_Z, ui_material::{UiLight, UiLightShape, corner_light_plane}};
 
 const CORNER_COLOR: [f32; 3] = [1., 0.14, 0.014]; // Signal orange in linear RGB.
 const CORNER_POWER: f32 = 1.65;
@@ -86,7 +86,7 @@ pub(crate) fn selection_corners(key: gpui::ElementId, selected: bool, palette: c
     -> impl gpui::IntoElement {
     use super::content_glass::{SurfaceLevel, light_frame};
     use gpui::{Styled, px};
-    use pion_raytrace_lab::glass_surface::session_card_cut;
+    use oneiron_raytrace_lab::glass_surface::session_card_cut;
 
     let contrast = palette == crate::theme::NativePalette::Contrast;
     gpui::canvas(move |slot, window, cx| {

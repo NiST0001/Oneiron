@@ -30,7 +30,7 @@ describe('public catalog library path composition', () => {
     await catalog.shutdown()
   })
   it('locates ancestor import-only packages and nested pi-ai using public package metadata only', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-catalog-resolver-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-catalog-resolver-'))
     try {
       const codingRoot = join(root, 'node_modules/@earendil-works/pi-coding-agent')
       const aiRoot = join(codingRoot, 'node_modules/@earendil-works/pi-ai')
@@ -46,7 +46,7 @@ describe('public catalog library path composition', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
   it('uses actual metadata exports without whole-source or version pin prechecks', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'pion-catalog-exports-'))
+    const root = await mkdtemp(join(tmpdir(), 'oneiron-catalog-exports-'))
     try {
       const codingRoot = join(root, 'coding'), aiRoot = join(root, 'ai'), agentDir = join(root, 'agent')
       await Promise.all([mkdir(join(codingRoot, 'dist/core'), { recursive: true }), mkdir(join(aiRoot, 'dist/providers'), { recursive: true }), mkdir(agentDir)])

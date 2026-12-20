@@ -8,7 +8,7 @@ pub fn absolute(path: impl AsRef<Path>) -> Result<PathBuf, &'static str> {
     if path.components().any(|c| matches!(c, Component::CurDir | Component::ParentDir)) {
         return Err("normalized absolute UTF-8 paths required");
     }
-    path.to_str().and_then(pion_native_dev::native_paths::normalize_cwd)
+    path.to_str().and_then(oneiron_native_dev::native_paths::normalize_cwd)
         .map(|s| node_path(s.into())).ok_or("normalized absolute UTF-8 paths required")
 }
 

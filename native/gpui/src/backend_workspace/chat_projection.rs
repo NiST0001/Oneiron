@@ -1,7 +1,7 @@
 //! Publishes transcript rows and the composer/status drawer for the selected route.
 use super::{Workspace, empty_draft};
 use crate::{
-    backend_chat::{BackendChat, OutputDetail, ToolImageSource},
+    backend_chat::{BackendChat, OutputDetail},
     backend_drafts::BackendDrafts,
     backend_interactions::{WorkspaceAction, WorkspaceControls},
     chat_view::{BackendHistory, BackendNote, BackendRow, history_image_strip, reasoning_summary_view,
@@ -10,14 +10,14 @@ use crate::{
     reading_session::ReadingRows,
 };
 use gpui::{App, Entity};
-use pion_native_dev::{
+use oneiron_native_dev::{
     chat_state::{Entry, EntryId, Role},
     conversation_time::{MessageTime, absolute},
     read_only_owner::OwnerState,
     tool_activity::{ToolActivityGroup, ToolStatus},
     turn_file_changes::TurnFileChanges,
 };
-use std::{collections::{BTreeMap, BTreeSet}, rc::Rc};
+use std::{collections::BTreeMap, rc::Rc};
 
 /// Row projection excludes viewport/hover state. Those keep their real per-frame
 /// geometry in ChatView; immutable backend snapshots survive those input frames.
@@ -46,9 +46,7 @@ struct ChatRowsKey {
     // display_revision separately covers the published rows and their anchors.
     turn_files: Option<(u64, bool)>,
     outputs: Option<(u64, usize)>,
-    images: Vec<(ToolImageSource, bool, bool)>,
-    image_display: Vec<(u64, Option<usize>)>,
-    intents: tool_group_view::ImageIntents,
+    intents: tool_group_view::OutputIntents,
 }
 
 pub(super) struct ProjectedChat {
@@ -64,7 +62,7 @@ fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: 
     render_key: impl Fn(&EntryId) -> Option<u64>, message_time: impl Fn(&EntryId) -> Option<&'a MessageTime>,
     tools: &[(u64, EntryId, Rc<tool_group_view::Group>)],
     metadata: impl Fn(&EntryId) -> Option<(Option<reasoning_summary_view::Summary>, Option<&'static str>)>,
-    show_cost: bool, message_cost: impl Fn(&EntryId) -> Option<pion_native_dev::chat_state::MessageCost>,
+    show_cost: bool, message_cost: impl Fn(&EntryId) -> Option<oneiron_native_dev::chat_state::MessageCost>,
 ) -> Vec<BackendRow> {
     let mut tool_slots = BTreeMap::new();
     for (key, id, group) in tools {
@@ -130,7 +128,7 @@ fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: 
         if turn_end && let Some(tail) = last_in_turn {
             rows[tail].turn_time = footer.map(|timing| timing.label_with_duration(show_duration));
             if let Some(cost) = turn_cost.filter(|cost| cost.is_finite()) {
-                let label = format!("SDK 估算{} · ${cost:.6}", if partial_cost { "（已知部分）" } else { "" });
+                let label = crate::tr_format!("SDK 估算{} · ${cost:.6}", "SDK estimate{} · ${cost:.6}", if partial_cost { crate::i18n::tr("（已知部分）") } else { "" });
                 let footer = rows[tail].turn_time.get_or_insert_with(String::new);
                 if !footer.is_empty() { footer.push_str(" · "); }
                 footer.push_str(&label);
@@ -142,7 +140,7 @@ fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: 
 
 #[test]
 fn cost_footer_sums_only_loaded_owned_assistants_and_obeys_preference() {
-    use pion_native_dev::chat_state::MessageCost;
+    use oneiron_native_dev::chat_state::MessageCost;
     let entry = |id: &str, role, text: &str| Entry { id: EntryId::Sdk(id.into()), role, text: text.into(), final_body: true, truncated: false };
     let entries = [entry("fragment", Role::Assistant, "prefix"), entry("u1", Role::User, "prompt"),
         entry("a1", Role::Assistant, "answer"), entry("a2", Role::Assistant, ""),
@@ -164,10 +162,10 @@ fn cost_footer_sums_only_loaded_owned_assistants_and_obeys_preference() {
 }
 
 fn project_tool_groups(groups: &[ToolActivityGroup], scope: tool_group_view::Scope,
-    intents: &tool_group_view::ImageIntents,
+    intents: &tool_group_view::OutputIntents,
     chat: Option<&BackendChat>,
-    mut images: impl FnMut(&ToolActivityGroup, &pion_native_dev::tool_activity::ToolActivityCall)
-        -> (Option<ToolImageSource>, Option<history_image_strip::ToolStrip>),
+    mut images: impl FnMut(&ToolActivityGroup, &oneiron_native_dev::tool_activity::ToolActivityCall)
+        -> Option<history_image_strip::ToolStrip>,
 ) -> Vec<(u64, EntryId, Rc<tool_group_view::Group>)> {
     use tool_group_view::{Call, Detail, Group, Status};
     groups.iter().filter_map(|group| {
@@ -176,9 +174,8 @@ fn project_tool_groups(groups: &[ToolActivityGroup], scope: tool_group_view::Sco
                 ToolStatus::Unconfirmed => Status::Unknown, ToolStatus::Running => Status::Running,
                 ToolStatus::Succeeded => Status::Success, ToolStatus::Failed => Status::Failed,
             };
-            let name = pion_native_dev::history_projection::display_tool_name(&call.name);
+            let name = call.name.as_str();
             let detail = match &call.summary {
-                _ if name == "oneiron_generate_image" => Detail::ImagePreviewSeparate,
                 Some(text) if !text.is_empty() =>
                     Detail::Summary(text.as_str().into()),
                 // Summary absence does not distinguish withholding, budget
@@ -190,20 +187,19 @@ fn project_tool_groups(groups: &[ToolActivityGroup], scope: tool_group_view::Sco
                 Some(OutputDetail::Text(text)) => Detail::Summary(text),
                 _ => detail,
             };
-            let (image_source, images) = images(group, call);
             Call { id: Some(call.call_id.clone()), name: name.to_owned(), path: call.path.clone(),
                 parameters: call.parameters.clone(), status, detail,
-                images, image_source }
+                images: images(group, call) }
         }).collect();
         (!calls.is_empty()).then(|| (group.assistant_key, group.assistant_id.clone(),
-            Rc::new(Group::new(scope.clone(), calls).with_image_intents(intents.clone())
+            Rc::new(Group::new(scope.clone(), calls).with_output_intents(intents.clone())
                 .with_user_key(group.user_key))))
     }).collect()
 }
 
 #[test]
 fn tool_projection_preserves_user_keys_and_assistant_slots() {
-    use pion_native_dev::tool_activity::{ToolActivityCall, ToolActivitySummary};
+    use oneiron_native_dev::tool_activity::{ToolActivityCall, ToolActivitySummary};
     let entry = |id, role, text: &str| Entry { id, role, text: text.into(), final_body: true, truncated: false };
     let entries = [
         entry(EntryId::Sdk("prefix-assistant".into()), Role::Assistant, ""),
@@ -228,7 +224,7 @@ fn tool_projection_preserves_user_keys_and_assistant_slots() {
     let groups = [group(0, None, "prefix-call"), group(2, Some(1), "first-call"),
         group(4, Some(3), "second-call"), ask];
     let scope = tool_group_view::Scope { epoch: 1, selection: 1, source: None, leaf: None };
-    let tools = project_tool_groups(&groups, scope, &Default::default(), None, |_, _| (None, None));
+    let tools = project_tool_groups(&groups, scope, &Default::default(), None, |_, _| None);
     assert_eq!(tools.len(), groups.len());
     for ((key, id, view), group) in tools.iter().zip(&groups) {
         assert_eq!((*key, id, view.user_key()), (group.assistant_key, &group.assistant_id, group.user_key));
@@ -277,7 +273,7 @@ fn attach_turn_cards(rows: &mut [BackendRow], scope: Rc<TurnCardScope>, changes:
 
 #[test]
 fn turn_card_projection_requires_unique_loaded_owner_and_exact_tail() {
-    use pion_native_dev::turn_file_changes::ChangedFile;
+    use oneiron_native_dev::turn_file_changes::ChangedFile;
     let row = |key, user| BackendRow { render_key: Some(key), sdk_id: Some(format!("sdk-{key}")),
         latest_page: true, user, text: String::new(), message_time: None, turn_time: None, turn_files: None, user_images: None,
         tool_group: None, reasoning_summary: None };
@@ -308,13 +304,13 @@ fn timing_projection_keeps_footers_on_their_visible_turn_tail() {
         entry(EntryId::Live("steer".into()), Role::User, "steer"),
     ];
     let admitted = |start, outcome| MessageTime::from_message(&serde_json::json!({
-        "timestamp": start, "_pionTurnTiming": {
+        "timestamp": start, "_oneironTurnTiming": {
             "startedAt": start, "finishedAt": 3000., "durationMs": 3000. - start, "outcome": outcome,
         },
     }));
     let user = admitted(1000., "completed");
     let steer = admitted(2000., "aborted");
-    let retired = MessageTime::from_message(&serde_json::json!({"timestamp": 2000., "_pionTurnTiming": null}));
+    let retired = MessageTime::from_message(&serde_json::json!({"timestamp": 2000., "_oneironTurnTiming": null}));
     let projection = |has_newer: bool, show_duration, live| project_timed_chat_rows(&entries,
         !has_newer, has_newer, show_duration, |_| None, |id| match id {
             EntryId::Sdk(id) if id == "user" => Some(&user),
@@ -336,11 +332,11 @@ fn timing_projection_keeps_footers_on_their_visible_turn_tail() {
 }
 
 impl Workspace {
-    pub(crate) fn display_metadata(&self) -> Option<pion_native_dev::p7_display::Metadata> {
+    pub(crate) fn display_metadata(&self) -> Option<oneiron_native_dev::p7_display::Metadata> {
         self.display_metadata.clone()
     }
 
-    pub(crate) fn adopt_settings_metadata(&mut self, metadata: &pion_native_dev::p7_display::Metadata,
+    pub(crate) fn adopt_settings_metadata(&mut self, metadata: &oneiron_native_dev::p7_display::Metadata,
         content: &Entity<MainView>, sidebar: &Entity<crate::sidebar::SidebarView>, cx: &mut App,
     ) {
         if let Some(current) = &mut self.display_metadata {
@@ -351,7 +347,7 @@ impl Workspace {
         self.adopt_display_preferences(&metadata.preferences, content, sidebar, cx);
     }
 
-    pub(crate) fn adopt_display_preferences(&mut self, preferences: &pion_native_dev::p7_display::Preferences,
+    pub(crate) fn adopt_display_preferences(&mut self, preferences: &oneiron_native_dev::p7_display::Preferences,
         content: &Entity<MainView>, sidebar: &Entity<crate::sidebar::SidebarView>, cx: &mut App,
     ) {
         let duration_changed = self.show_duration != preferences.show_duration.unwrap_or(true)
@@ -420,7 +416,7 @@ impl Workspace {
         let history_state = if let Some(browser) = history {
             if browser.loaded() || browser.is_context_preview() { BackendHistory::Ready }
             else if browser.pending() { BackendHistory::Loading }
-            else if browser.error().is_some() { BackendHistory::Error("可以重读当前会话".into()) }
+            else if browser.error().is_some() { BackendHistory::Error(crate::i18n::tr("可以重读当前会话").into()) }
             else { BackendHistory::Unloaded }
         } else if self.chat.route().is_some() || self.chat.listed() {
             BackendHistory::Ready
@@ -443,10 +439,7 @@ impl Workspace {
             start: history.and_then(|view| view.cursor().map(|cursor| cursor.start)),
             turn_files: history.and_then(|view| view.turn_file_changes_key(|| self.chat.turn_file_changes_settled())),
             outputs: self.chat.output_key(),
-            images: self.chat.tool_image_states(),
-            image_display: self.tool_image_display.iter().map(|(key, image)|
-                (*key, image.as_ref().map(|image| std::sync::Arc::as_ptr(image) as usize))).collect(),
-            intents: self.tool_image_intents.clone(),
+            intents: self.tool_output_intents.clone(),
         };
         let publication = content.read(cx).backend_publication(route);
         // Rebinding retires tickets before it renews images, tools and file cards.
@@ -471,7 +464,6 @@ impl Workspace {
             }
         }
         let document = if rows_changed && !patched {
-        let mut admitted_image_keys = BTreeSet::new();
         let mut notes = std::collections::HashMap::new();
         let mut rows = history.map_or_else(Vec::new, |view| {
             // Both lookups use the published EntryId, including live-only rows.
@@ -482,37 +474,13 @@ impl Workspace {
                 epoch: self.chat.epoch(), selection,
                 source: view.source_revision().map(Rc::<str>::from),
                 leaf: view.cursor().and_then(|cursor| cursor.leaf_id.as_deref()).map(Rc::<str>::from),
-            }, &self.tool_image_intents, Some(&self.chat), |group, call| {
-                if !self.active || !self.chat.interactive() || self.chat.route() != Some(route) { return (None, None); }
+            }, &self.tool_output_intents, Some(&self.chat), |group, call| {
+                if !self.active || !self.chat.interactive() || self.chat.route() != Some(route) { return None; }
                 if let (EntryId::Sdk(assistant), Some(result), Some(images)) = (&group.assistant_id,
                     call.result_entry_id.as_deref(), self.chat.history_tool_images(group, call)) {
-                    // The page owns the slots; disclosure supplies their pixels
-                    // independently of the private generated-image store.
-                    return (None, history_image_strip::ToolStrip::inline(assistant, result, images));
+                    return history_image_strip::ToolStrip::inline(assistant, result, images);
                 }
-                if pion_native_dev::history_projection::display_tool_name(&call.name) != "oneiron_generate_image" { return (None, None); }
-                let Some(source) = self.chat.tool_image_source(group.assistant_key, call) else {
-                    let notice = (call.status == ToolStatus::Succeeded)
-                        .then(|| "图片预览不可用。".to_owned());
-                    return (None, history_image_strip::ToolStrip::new(std::iter::empty(), notice));
-                };
-                let key = source.key();
-                admitted_image_keys.insert(key);
-                let preview = self.chat.tool_image_preview(&source);
-                let (thumbnail, pending) = match (self.tool_image_display.get_mut(&key), preview) {
-                    (Some(cached), Some(pixels)) => {
-                        if cached.is_none() { *cached = history_image_strip::render_thumbnail(pixels); }
-                        (cached.clone(), false)
-                    }
-                    (Some(_), None) => (None, !self.chat.tool_image_failed(&source)),
-                    (None, _) => (None, false),
-                };
-                // The old caption describes the preview, never the retained original.
-                let dimensions = preview.map(|image| (u64::from(image.width), u64::from(image.height)));
-                let strip = history_image_strip::ToolStrip::new(std::iter::once(history_image_strip::ToolSlot {
-                    part_index: key, dimensions, thumbnail, pending,
-                }), None);
-                (Some(source), strip)
+                None
             });
             let summary_scope = (self.active && self.chat.route() == Some(route)).then(|| Rc::new(reasoning_summary_view::Scope {
                 epoch: self.chat.epoch(), selection,
@@ -575,11 +543,6 @@ impl Workspace {
             message_time: None, turn_time: None, turn_files: None, user_images: None,
             tool_group: None, reasoning_summary: None,
         }));
-        self.tool_image_display.retain(|key, _| admitted_image_keys.contains(key));
-        // Rendering a newly ready thumbnail fills this cache during projection.
-        let mut row_key = row_key;
-        row_key.image_display = self.tool_image_display.iter().map(|(key, image)|
-            (*key, image.as_ref().map(|image| std::sync::Arc::as_ptr(image) as usize))).collect();
         Some((row_key, rows, notes))
         } else { None };
         let link_scope = self.markdown_link_scope().filter(|s| s.selection.route == route);
@@ -592,18 +555,18 @@ impl Workspace {
         let retry_start = self.chat.can_retry_draft_start() && scoped_draft != self.model_recovery.as_ref();
         // Publish specific recovery or command output. Pending and idle are
         // business state, not announcements for this display lane.
-        let label = if send_unconfirmed { "发送结果未确认，原草稿已保留；请检查历史和队列后再发送。" }
+        let label = if send_unconfirmed { crate::i18n::tr("发送结果未确认，原草稿已保留；请检查历史和队列后再发送。") }
         else if let Some((_, notice)) = self.markdown_notice { notice }
-        else if retry_start { "无法打开新会话。" }
+        else if retry_start { crate::i18n::tr("无法打开新会话。") }
         else if let Some(issue) = scoped_draft.and_then(|s| self.drafts.issue_notice(s)) { issue }
         else if let Some(result) = &self.command_notice { result.as_str() }
-        else if let Some(notice) = self.notice { notice }
+        else if let Some(notice) = self.notice { crate::i18n::tr(notice) }
         else if !self.chat.resume_pending() && matches!(self.chat.error(), Some("resume not submitted" | "resume not submitted: backend busy"
             | "resume rejected before activation" | "resume outcome unconfirmed")) {
-            "请从侧栏重新打开会话。"
+            crate::i18n::tr("请从侧栏重新打开会话。")
         }
         else if self.chat.history().is_some_and(|history| history.error().is_some()) {
-            "读取对话失败，可在详情重试；已显示的消息保留。"
+            crate::i18n::tr("读取对话失败，可在详情重试；已显示的消息保留。")
         }
         else { "" };
         let editor = scoped_draft.and_then(|s| content.read(cx).backend_draft_receipt(&s.route, cx));
@@ -713,17 +676,17 @@ impl Workspace {
         let mut actions: Vec<(WorkspaceAction, gpui::SharedString)> = Vec::new();
         if self.active && owner_state == OwnerState::Ready {
             if let Some((token, warning, _)) = &self.desktop_review {
-                actions.push((WorkspaceAction::DesktopDecision(*token, true, warning), "确认执行".into()));
-                actions.push((WorkspaceAction::DesktopDecision(*token, false, warning), "取消".into()));
+                actions.push((WorkspaceAction::DesktopDecision(*token, true, warning), crate::i18n::tr("确认执行").into()));
+                actions.push((WorkspaceAction::DesktopDecision(*token, false, warning), crate::i18n::tr("取消").into()));
             }
             if self.chat.can_retry_list() {
-                actions.push((WorkspaceAction::RetrySessions, "重试读取会话列表".into()));
+                actions.push((WorkspaceAction::RetrySessions, crate::i18n::tr("重试读取会话列表").into()));
             }
             if let Some(browser) = history {
                 if browser.error().is_some() {
-                    if browser.can_older() { actions.push((WorkspaceAction::EarlierHistory, "重试读取更早历史".into())); }
-                    if browser.can_newer() { actions.push((WorkspaceAction::LaterHistory, "重试读取更晚历史".into())); }
-                    actions.push((WorkspaceAction::RetryHistory, "重读最近历史".into()));
+                    if browser.can_older() { actions.push((WorkspaceAction::EarlierHistory, crate::i18n::tr("重试读取更早历史").into())); }
+                    if browser.can_newer() { actions.push((WorkspaceAction::LaterHistory, crate::i18n::tr("重试读取更晚历史").into())); }
+                    actions.push((WorkspaceAction::RetryHistory, crate::i18n::tr("重读最近历史").into()));
                 }
             }
             // Runtime metadata is sampled by the matched selection/start/resume
@@ -736,13 +699,13 @@ impl Workspace {
                 actions.push((WorkspaceAction::RetryDraft, label.into()));
             }
             if retry_start {
-                actions.push((WorkspaceAction::RetryDraftStart, "重新打开会话".into()));
+                actions.push((WorkspaceAction::RetryDraftStart, crate::i18n::tr("重新打开会话").into()));
             }
             if self.chat.gates_need_retry() {
-                actions.push((WorkspaceAction::RefreshGates, "重读信任与权限状态".into()));
+                actions.push((WorkspaceAction::RefreshGates, crate::i18n::tr("重读信任与权限状态").into()));
             }
             if self.chat.can_approve_trust() {
-                actions.push((WorkspaceAction::ApproveTrust, format!("信任此目录：{}", self.chat.cwd()).into()));
+                actions.push((WorkspaceAction::ApproveTrust, crate::tr_format!("信任此目录：{}", "Trust this folder: {}", self.chat.cwd()).into()));
             }
         }
         let readable_models = self.model_selection().is_some_and(|s| s.route == route);
@@ -758,12 +721,12 @@ impl Workspace {
             .and_then(|_| self.models.thinking_scale());
         let recovery = model_scope.is_some_and(|s| Some(s) == self.model_recovery.as_ref());
         if recovery && readable_models && !self.models.pending() && model_controls.is_none() {
-            actions.push((WorkspaceAction::OpenModels, "检查可用模型（保留草稿）".into()));
+            actions.push((WorkspaceAction::OpenModels, crate::i18n::tr("检查可用模型（保留草稿）").into()));
         }
         let model_label = model_controls.map(|(label, options)| {
             actions.extend(options.into_iter().map(|(token, action, label)| (WorkspaceAction::Model(token, action), label.into())));
             label.into()
-        }).or_else(|| recovery.then(|| "请先选择可用模型；登录入口在「设置 → 提供商」。".into()));
+        }).or_else(|| recovery.then(|| crate::i18n::tr("请先选择可用模型；登录入口在「设置 → 提供商」。").into()));
         let history_pending = history.is_some_and(|b| b.pending());
         let queue_detail = if self.active && self.chat.panel_active() && self.chat.route() == Some(route) {
             self.project_queue(&mut actions, queue_visible, content, cx)

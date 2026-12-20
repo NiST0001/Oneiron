@@ -45,8 +45,8 @@ impl RustTasksPanel {
                 if name == "update" && task.is_none() { return; }
                 let subject = task.map(|t| t.title.clone()).unwrap_or_default();
                 let description = task.and_then(|t| t.description.clone()).unwrap_or_default();
-                let subject = cx.new(|cx| InputState::new(window, cx).placeholder("任务标题").default_value(subject));
-                let description = cx.new(|cx| crate::scroll::textarea(window, cx).auto_grow(1, 6).submit_on_enter(false).placeholder("任务说明（可选）").default_value(description));
+                let subject = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::tr("任务标题")).default_value(subject));
+                let description = cx.new(|cx| crate::scroll::textarea(window, cx).auto_grow(1, 6).submit_on_enter(false).placeholder(crate::i18n::tr("任务说明（可选）")).default_value(description));
                 subject.read(cx).focus_handle(cx).focus(window, cx);
                 self.form = Some(Form { id, subject, description });
                 self.tree_scroll = Default::default();
@@ -55,7 +55,7 @@ impl RustTasksPanel {
             "save" => {
                 let Some(form) = &self.form else { return; };
                 let title = form.subject.read(cx).value();
-                if title.trim().is_empty() { self.notice = Some("请填写任务标题。"); return; }
+                if title.trim().is_empty() { self.notice = Some(crate::i18n::tr("请填写任务标题。")); return; }
                 let mut edit = json!({"action":"create", "subject":title.trim(),
                     "description":form.description.read(cx).value().to_string()});
                 if let Some(id) = form.id {
@@ -90,13 +90,13 @@ impl RustTasksPanel {
     }
 
     pub(super) fn task_form(&self, form: &Form, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        panel_style::settings_card(if form.id.is_some() { "修改任务" } else { "新增任务" }, "", self.palette, cx)
+        panel_style::settings_card(if form.id.is_some() { crate::i18n::tr("修改任务") } else { crate::i18n::tr("新增任务") }, "", self.palette, cx)
             .child(panel_style::input(&form.subject, self.palette, cx))
             .child(panel_style::raised(div().w_full().px_2().py_1().flex_none(), self.palette,
                 self.palette.colors().surface, 8., cx).child(Textarea::new(&form.description)))
             .child(div().flex().gap_2().justify_end()
-                .child(self.task_action("cancel", "取消", form.id, window, cx))
-                .child(self.task_action("save", "保存任务", form.id, window, cx)))
+                .child(self.task_action("cancel", crate::i18n::tr("取消"), form.id, window, cx))
+                .child(self.task_action("save", crate::i18n::tr("保存任务"), form.id, window, cx)))
     }
 
     pub(super) fn task_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -114,10 +114,10 @@ impl RustTasksPanel {
             let (button, key, enabled) = self.task_button(name, title, id, cx);
             panel_style::menu_feedback(button, key, self.transport.scope().selection, enabled, self.palette, window, cx)
         };
-        let mut body = body.child(item("create", "新增任务", None));
+        let mut body = body.child(item("create", crate::i18n::tr("新增任务"), None));
         if let Some(task) = menu.id.and_then(|id| self.target_task(id)) {
-            let state = if task.state == "completed" { ("reopen", "重新打开") } else { ("complete", "标为完成") };
-            for (name, title) in [("start", "开始任务"), ("update", "修改任务"), state, ("delete", "删除任务")] {
+            let state = if task.state == "completed" { ("reopen", crate::i18n::tr("重新打开")) } else { ("complete", crate::i18n::tr("标为完成")) };
+            for (name, title) in [("start", crate::i18n::tr("开始任务")), ("update", crate::i18n::tr("修改任务")), state, ("delete", crate::i18n::tr("删除任务"))] {
                 body = body.child(item(name, title, menu.id));
             }
         }

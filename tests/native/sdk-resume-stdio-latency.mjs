@@ -7,8 +7,8 @@ import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { RpcClient } from '../../node_modules/@earendil-works/pi-coding-agent/dist/modes/rpc/rpc-client.js'
 
-if (process.env.PION_SYNTHETIC_RPC_MIB) {
-  const mib = Number(process.env.PION_SYNTHETIC_RPC_MIB)
+if (process.env.ONEIRON_SYNTHETIC_RPC_MIB) {
+  const mib = Number(process.env.ONEIRON_SYNTHETIC_RPC_MIB)
   const entries = Array.from({ length: mib }, (_, i) => ({ id: String(i), parentId: i ? String(i - 1) : null,
     type: 'message', message: { role: 'toolResult', content: [{ type: 'text', text: 'x'.repeat(1024 * 1024) }] } }))
   // A partial record arrives during SDK start's 100 ms await. A late reader swap loses it.
@@ -18,7 +18,7 @@ if (process.env.PION_SYNTHETIC_RPC_MIB) {
   input.on('line', line => {
     if (first) { first = false; process.stdout.write('\\u2028\\u2029"}\n') }
     const command = JSON.parse(line)
-    if (process.env.PION_SYNTHETIC_RPC_HOLD) return
+    if (process.env.ONEIRON_SYNTHETIC_RPC_HOLD) return
     const start = performance.now()
     const value = command.type === 'get_entries' ? { entries, leafId: String(mib - 1) } : { synthetic: true }
     const output = JSON.stringify({ type: 'response', id: command.id, command: command.type, success: true, data: value }) + '\n'
@@ -46,7 +46,7 @@ if (process.env.PION_SYNTHETIC_RPC_MIB) {
   for (const mib of process.argv.slice(2).filter(arg => arg !== '--host').map(Number)) {
     let hostPipe
     const options = { cliPath: fileURLToPath(import.meta.url), cwd: process.cwd(),
-      env: { PION_SYNTHETIC_RPC_MIB: String(mib) }, onHostPipe: stream => { hostPipe = stream } }
+      env: { ONEIRON_SYNTHETIC_RPC_MIB: String(mib) }, onHostPipe: stream => { hostPipe = stream } }
     const client = host ? runtime.createClient(options) : new RpcClient(options)
     const events = []
     client.onEvent(event => events.push(event))
@@ -84,7 +84,7 @@ if (process.env.PION_SYNTHETIC_RPC_MIB) {
   }
   if (host) {
     const client = runtime.createClient({ cwd: process.cwd(),
-      env: { PION_SYNTHETIC_RPC_MIB: '1', PION_SYNTHETIC_RPC_HOLD: '1' } })
+      env: { ONEIRON_SYNTHETIC_RPC_MIB: '1', ONEIRON_SYNTHETIC_RPC_HOLD: '1' } })
     await client.start()
     const child = client.process
     const closed = once(child, 'close')

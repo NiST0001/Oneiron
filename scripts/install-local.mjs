@@ -71,7 +71,7 @@ async function prepare(stage, options) {
       }
     }
   } else {
-    console.warn('[Oneiron] 缺少智能体运行包。创建或打开智能体前，请设置 PION_BOT_RUNTIME_ROOT。')
+    console.warn('[Oneiron] 缺少智能体运行包。创建或打开智能体前，请设置 ONEIRON_BOT_RUNTIME_ROOT。')
   }
   return next
 }
@@ -95,13 +95,13 @@ Icon=${desktopString(icon)}
 Terminal=false
 Categories=Development;
 Keywords=ai;coding;agent;pi;oneiron;gpui;
-StartupWMClass=dev.pion.native
+StartupWMClass=dev.oneiron.native
 `
   writeFileSync(join(menus, 'oneiron.desktop'), entry)
   const legacy = join(menus, 'pion.desktop')
   if (existsSync(legacy)) writeFileSync(legacy, entry + 'NoDisplay=true\n')
   // Match the Wayland app_id without adding a second menu item.
-  writeFileSync(join(menus, 'dev.pion.native.desktop'), entry + 'NoDisplay=true\n')
+  writeFileSync(join(menus, 'dev.oneiron.native.desktop'), entry + 'NoDisplay=true\n')
   spawnSync('update-desktop-database', [menus], { stdio: 'inherit' })
 }
 

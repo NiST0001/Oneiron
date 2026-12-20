@@ -1,7 +1,7 @@
 use super::*;
 use crate::chat_view::CHAT_TAB;
 use gpui::{AnyWindowHandle, AppContext, WindowOptions};
-use pion_native_dev::agent_wire::AgentMethod;
+use oneiron_native_dev::agent_wire::AgentMethod;
 use std::{fs, path::PathBuf, thread, time::SystemTime};
 
 const A: &str = "local-draft:12345678-1234-4234-8234-123456789abc";
@@ -152,11 +152,11 @@ fn exercise(w: &mut Workspace, ordering: &str, content: &Entity<MainView>, sideb
 }
 
 #[test]
-#[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+#[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
 fn model_handoff_real_send_and_models_receipts() {
-    let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
+    let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
     for ordering in ["send-first", "model-first", "switch"] {
-        let root = std::env::temp_dir().join(format!("pion-model-handoff-{}-{}", std::process::id(),
+        let root = std::env::temp_dir().join(format!("oneiron-model-handoff-{}-{}", std::process::id(),
             SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&root).unwrap();
         let entry = root.join("peer.cjs");

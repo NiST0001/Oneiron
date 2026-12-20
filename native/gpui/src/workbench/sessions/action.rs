@@ -47,7 +47,7 @@ impl RustSessionsPanel {
     pub(super) fn prepare_action(&mut self, cx: &mut Context<Self>) {
         let Some(row) = self.action_source() else {
             self.writable = false;
-            self.notice = Some("会话已变化或该操作暂不可用，请刷新后重试。".into());
+            self.notice = Some(crate::i18n::tr("会话已变化或该操作暂不可用，请刷新后重试。").into());
             return;
         };
         if let Some(target) = &self.move_target && let Some(snapshot) = self.current() {
@@ -109,9 +109,9 @@ impl RustSessionsPanel {
         let Some(action) = self.action.filter(|_| scope.active) else { return body; };
         if action == Rewind { return self.rewind_controls(body, window, cx); }
         if let Some(receipt) = &self.result {
-            let label = if action == Copy { "已创建副本" } else { "已创建分叉" };
+            let label = if action == Copy { crate::i18n::tr("已创建副本") } else { crate::i18n::tr("已创建分叉") };
             let available = !busy && !self.open_pending && receipt.take_candidate(&scope).is_some();
-            let open = popup_button("sessions-created-open", "打开新会话", available, palette, window, cx)
+            let open = popup_button("sessions-created-open", crate::i18n::tr("打开新会话"), available, palette, window, cx)
                 .on_click(cx.listener(move |this, click, _, cx| {
                     if primary_activation(click) { this.open_created(&scope, cx); }
                 }));
@@ -122,7 +122,7 @@ impl RustSessionsPanel {
         if let Some(input) = &self.input { body = body.child(name_field(input, palette)); }
         if !self.writable || action == Fork && self.fork_points.is_none() {
             if !busy && self.notice.is_some() {
-                let retry = popup_button("session-reload", "刷新", true, palette, window, cx)
+                let retry = popup_button("session-reload", crate::i18n::tr("刷新"), true, palette, window, cx)
                     .on_click(cx.listener(|this, click, _, cx| { if primary_activation(click) { this.refresh(cx); } }));
                 body = body.child(retry);
             }
@@ -137,30 +137,30 @@ impl RustSessionsPanel {
                     return body.child(folder_choices(&snapshot.organizer.layout.folders, None, row.folder.as_deref(),
                         palette, window, cx, |this, choice, cx| { this.move_target = Some(choice); cx.notify(); }));
                 };
-                body = body.child(format!("将「{name}」移到「{}」？", target.label));
-                "确认移动"
+                body = body.child(crate::tr_format!("将「{name}」移到「{}」？", "Move “{name}” to “{}”?", target.label));
+                crate::i18n::tr("确认移动")
             }
-            Rename => "确认改名",
+            Rename => crate::i18n::tr("确认改名"),
             Copy => {
-                body = body.child(format!("复制「{name}」的当前分支？原会话保留。"));
-                "确认复制"
+                body = body.child(crate::tr_format!("复制「{name}」的当前分支？原会话保留。", "Copy the current branch of “{name}”? The original stays unchanged."));
+                crate::i18n::tr("确认复制")
             }
             Delete => {
-                body = body.child(format!("永久删除「{name}」的会话历史？项目文件保留。"));
-                "确认删除"
+                body = body.child(crate::tr_format!("永久删除「{name}」的会话历史？项目文件保留。", "Permanently delete the history of “{name}”? Project files will remain."));
+                crate::i18n::tr("确认删除")
             }
             Fork => {
                 let Some(ForkPoints { points, .. }) = &self.fork_points else { return body; };
-                if points.is_empty() { return body.child("当前分支暂无可用的分叉点"); }
+                if points.is_empty() { return body.child(crate::i18n::tr("当前分支暂无可用的分叉点")); }
                 let Some((_, preview)) = points.iter().find(|(id, _)| Some(id) == self.selected_entry.as_ref()) else {
                     return body.child(self.fork_list(points.len(), cx));
                 };
                 body = body.child(div().line_clamp(4).child(preview.clone()))
-                    .child(popup_button("fork-again", "重新选择消息", !busy, palette, window, cx)
+                    .child(popup_button("fork-again", crate::i18n::tr("重新选择消息"), !busy, palette, window, cx)
                         .on_click(cx.listener(|this, click, _, cx| {
                             if primary_activation(click) { this.selected_entry = None; cx.notify(); }
                         })));
-                "确认分叉"
+                crate::i18n::tr("确认分叉")
             }
             Rewind => unreachable!(),
         };
@@ -205,14 +205,14 @@ impl RustSessionsPanel {
         };
         match self.rewind {
             Some(RewindDisplay::Confirm(token)) => {
-                body = body.child("撤销结果仍未知。仅将保留的文字和图片取回原会话的空草稿，历史记录保持原状。");
-                actions = actions.child(add("确认取回草稿", RewindClick::Confirm(token)))
-                    .child(add("取消", RewindClick::Cancel(token)));
+                body = body.child(crate::i18n::tr("撤销结果仍未知。仅将保留的文字和图片取回原会话的空草稿，历史记录保持原状。"));
+                actions = actions.child(add(crate::i18n::tr("确认取回草稿"), RewindClick::Confirm(token)))
+                    .child(add(crate::i18n::tr("取消"), RewindClick::Cancel(token)));
             }
             Some(RewindDisplay::Pending) => return body,
             display => {
                 if let Some(RewindDisplay::Notice(text)) = display { body = body.child(text); }
-                actions = actions.child(add("查看撤销状态", RewindClick::Status));
+                actions = actions.child(add(crate::i18n::tr("查看撤销状态"), RewindClick::Status));
             }
         }
         body.child(actions)
@@ -238,7 +238,7 @@ mod tests {
                     snapshot["mutations"] = json!(["copy","fork","rename","delete"]);
                     snapshot["unsupported"] = json!(["revert","migrate"]);
                     let reply = |value: Value| Response { connection_epoch: 9, ticket: tickets.get(), id: 1,
-                        method: pion_native_dev::agent_wire::AgentMethod::BusinessRequest,
+                        method: oneiron_native_dev::agent_wire::AgentMethod::BusinessRequest,
                         result: Ok(json!({"payload":value})) };
                     let open = |view: &mut RustSessionsPanel, action, input, cx: &mut Context<RustSessionsPanel>| {
                         view.set_scope(BusinessScope { active: false, ..scope.clone() }, cx);

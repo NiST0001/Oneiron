@@ -3,27 +3,37 @@ import type { ProviderVisibilityStore } from '../../../main/provider-visibility'
 import type { MemoryInput } from '../../../main/memory/bot-memory'
 import { providerEmbedding } from '../../../main/memory/embeddings'
 import { botSettings, dailyDefault, type BotDraft, type BotModel } from '../../../shared/bots'
+import type { CapabilityItem } from '../../../shared/capability-settings'
 import { botPlugins } from '../../../main/bots/plugins'
 import { chatPort, localModels, localProvider } from '../../../main/bots/local-models'
 import type { NativeBusinessDomain } from './types'
 
+import type { CognitionPage } from '../../../main/bots/cognition/store'
+import type { MindEdit } from '../../../main/bots/cognition/personality'
+
 interface Input extends MemoryInput {
+  change: MindEdit; page?: CognitionPage
   port?: number; botId: string; draft: BotDraft; directory?: string; archived: boolean
 }
 
 export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderVisibilityStore, 'filterModels'>,
   models: () => Promise<BotModel[]>, extensions: () => Promise<string[]>,
-  listProjects: (current: () => void) => Promise<{ cwd: string; title: string }[]>): NativeBusinessDomain {
+  listProjects: (current: () => void) => Promise<{ cwd: string; title: string }[]>,
+  capabilities?: {
+    list(cwd: string | undefined, current: () => void): Promise<CapabilityItem[]>
+    changed(path: string): void
+  }): NativeBusinessDomain {
   return {
-    domain: 'bots', operations: ['list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'open', 'status', 'memory', 'detail', 'remember', 'update', 'forget'],
+    domain: 'bots', operations: ['list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'open', 'status', 'mind.edit', 'memory', 'detail', 'remember', 'update', 'forget'],
     async execute(operation, args, context) {
       const input = args as Input
       try {
         if (operation === 'projects') return { items: await listProjects(context.assertCurrent) }
         if (operation === 'plugins') {
           const items = botPlugins(await extensions()).map(({ id, name }) => ({ id, name }))
-          const pluginIds = input.botId ? await (await bots.get(input.botId)).plugins() : []
-          return { items, pluginIds }
+          const repo = input.botId ? await bots.get(input.botId) : undefined
+          const catalogue = await capabilities?.list(repo?.paths.files, context.assertCurrent)
+          return { items, pluginIds: await repo?.plugins() ?? [], capabilities: catalogue }
         }
         if (operation === 'local') {
           const port = input.port ?? chatPort
@@ -50,11 +60,17 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           if (!draft.name || !draft.model?.id) throw new Error('请填写名称并选择模型')
           const embedding = draft.embedding
           if (embedding?.provider) draft.embedding = providerEmbedding(embedding.provider, embedding.identifier, embedding.dimensions)
-          const bot = operation === 'create' ? await bots.create(draft, input.directory) : await (await bots.get(input.botId)).save(draft)
+          const repo = operation === 'save' ? await bots.get(input.botId) : undefined
+          const previous = (await repo?.read())?.settings.disabledCapabilities ?? []
+          const bot = repo ? await repo.save(draft) : await bots.create(draft, input.directory)
+          if (repo && bot.sessionPath && JSON.stringify(previous) !== JSON.stringify(draft.settings.disabledCapabilities ?? [])) {
+            capabilities?.changed(bot.sessionPath)
+          }
           return { bot, items: await bots.list() }
         }
         const repo = await bots.get(input.botId)
-        if (operation === 'status') return await bots.status(repo)
+        if (operation === 'mind.edit') await bots.memories(repo).editMind(input.change)
+        if (operation === 'status' || operation === 'mind.edit') return await bots.status(repo, input.page)
         if (operation === 'read') return { bot: await repo.read() }
         if (operation === 'archive') return { bot: await repo.archive(input.archived), items: await bots.list() }
         if (operation === 'copy') {

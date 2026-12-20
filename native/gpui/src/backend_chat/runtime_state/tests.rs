@@ -320,7 +320,7 @@ fn prepared_draft_switches_use_start_and_setter_receipts_before_the_first_send()
 
     for operation in ["yolo.set", "subagents.set"] {
         let ticket = chat.next_ticket().unwrap();
-        let args = if operation == "yolo.set" { pion_native_dev::p4_capabilities::yolo_set_args("backend-1", true) }
+        let args = if operation == "yolo.set" { oneiron_native_dev::p4_capabilities::yolo_set_args("backend-1", true) }
             else { json!({"expectedBackendId":"backend-1","enabled":true}) };
         let mut params = json!({"domain":"capabilities","operation":operation,"intentRevision":ticket,"target":target,"args":args});
         assert!(chat.workbench_request_admitted(&BusinessRequest { ticket, method:Method::BusinessRequest, params:params.clone() }));
@@ -418,9 +418,9 @@ fn newer_session_push_wins_over_a_pending_list_without_switching_the_active_edit
     chat.adopt_row(route, other.clone());
     let background = |revision, name: &str| json!([{"projectCwd":"/other", "path":"/sdk/b.jsonl",
         "id":"b", "mtime":42, "name":name, "sidebarRevision":revision}]);
-    chat.handle_event(push(1, "pion:agent-sessions", background(9, "首发标题")));
-    chat.handle_event(push(2, "pion:agent-sessions", background(8, "旧预览")));
-    chat.handle_event(push(3, "pion:agent-sessions", current(4, "新标题")));
+    chat.handle_event(push(1, "oneiron:agent-sessions", background(9, "首发标题")));
+    chat.handle_event(push(2, "oneiron:agent-sessions", background(8, "旧预览")));
+    chat.handle_event(push(3, "oneiron:agent-sessions", current(4, "新标题")));
     assert!(chat.has_current_list_request());
     chat.handle_event(reply(ticket, Method::Sessions, current(3, "迟到的列表")));
     assert_eq!(chat.selection(), Some(&selected));
@@ -436,8 +436,8 @@ fn session_names_follow_their_own_rows_without_navigating() {
     let (mut chat, _, wire) = with_metrics();
     let selected = chat.selection().unwrap().clone();
     chat.adopt_row(&selected.route, selected.target.clone());
-    let name = |sequence, cwd: &str, path: &str, backend: &str| push(sequence, "pion:agent-event",
-        json!({"type":"session_info_changed","name":"自动标题","_pionLive":{
+    let name = |sequence, cwd: &str, path: &str, backend: &str| push(sequence, "oneiron:agent-event",
+        json!({"type":"session_info_changed","name":"自动标题","_oneironLive":{
             "backendId":backend,"cwd":cwd,"sessionPath":path,"revision":sequence}}));
     chat.handle_event(name(3, "/work", "/sdk/a.jsonl", "backend-1"));
     assert_eq!(chat.catalog.session(&selected.target).unwrap().label, "自动标题");
@@ -458,9 +458,9 @@ fn send_preview_yields_to_sdk_publication_on_either_side_of_ack() {
         assert_eq!(chat.send_previews(), &[(ticket, "hello".to_owned())]);
         let ack = reply(ticket, Method::ConversationSend, json!({"phase":"accepted",
             "target":chat.selection().unwrap().target.wire(chat.selection_revision()), "info":sample}));
-        let append = push(3, "pion:agent-event", json!({"type":"message_end", "_pionLive":{
+        let append = push(3, "oneiron:agent-event", json!({"type":"message_end", "_oneironLive":{
             "backendId":"backend-1","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":3},
-            "message":{"role":"user","content":"SDK text","_pionLiveMessageId":"u","_pionNativeEntryId":"sdk-u"}}));
+            "message":{"role":"user","content":"SDK text","_oneironLiveMessageId":"u","_oneironNativeEntryId":"sdk-u"}}));
         let events = if early { [append, ack] } else { [ack, append] };
         for (i, event) in events.into_iter().enumerate() {
             chat.handle_event(event);
@@ -499,9 +499,9 @@ fn send_preview_retires_when_live_confirms_a_cold_history_row_in_place() {
     chat.reconcile_send_previews();
     // With no pre-send disk total, a cold page alone cannot identify the new input.
     assert_eq!(chat.send_previews().len(), 1);
-    chat.handle_event(push(3, "pion:agent-event", json!({"type":"message_end","_pionLive":{
+    chat.handle_event(push(3, "oneiron:agent-event", json!({"type":"message_end","_oneironLive":{
         "backendId":"backend-1","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":3},
-        "message":{"role":"user","content":"same","_pionLiveMessageId":"u","_pionNativeEntryId":"new"}})));
+        "message":{"role":"user","content":"same","_oneironLiveMessageId":"u","_oneironNativeEntryId":"new"}})));
     chat.reconcile_send_previews();
     assert!(chat.send_previews().is_empty());
     assert_eq!(keys(&chat), before);
@@ -519,10 +519,10 @@ fn send_previews_count_each_sdk_entry_once_during_identical_sends() {
     let second = chat.send("a", draft, ConversationMode::Build).unwrap();
     assert_eq!(chat.send_previews().len(), 2);
     for (revision, id) in [(4, "one"), (5, "one"), (6, "two")] {
-        chat.handle_event(push(revision, "pion:agent-event", json!({"type":"message_end","_pionLive":{
+        chat.handle_event(push(revision, "oneiron:agent-event", json!({"type":"message_end","_oneironLive":{
             "backendId":"backend-1","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":revision},
             "message":{"role":"user","content":"same","timestamp":(revision > 4).then_some(1000),
-                "_pionLiveMessageId":id,"_pionNativeEntryId":id}})));
+                "_oneironLiveMessageId":id,"_oneironNativeEntryId":id}})));
         chat.reconcile_send_previews();
         assert_eq!(chat.history().unwrap().entries().len() + chat.send_previews().len(), 2);
         if id == "one" { assert_eq!(chat.send_previews(), &[(second, "same".to_owned())]); }
@@ -559,7 +559,7 @@ fn streaming_after_send(text: &str) -> (BackendChat, history_load_tests::TestWir
     chat.handle_event(reply(send, method, json!({"phase":"accepted","target":params["target"],"info":sample})));
     let (method, _, state) = wire.borrow_mut().pop_front().unwrap();
     assert_eq!(method, Method::State);
-    chat.handle_event(push(3, "pion:agent-event", json!({"type":"agent_start", "_pionLive":{
+    chat.handle_event(push(3, "oneiron:agent-event", json!({"type":"agent_start", "_oneironLive":{
         "backendId":"backend-1","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":3}})));
     chat.handle_event(reply(state, method, sample));
     let (method, params, ticket) = wire.borrow_mut().pop_front().unwrap();
@@ -584,8 +584,8 @@ fn streaming_before_the_post_send_state_keeps_switches_and_thinking_available() 
 #[test]
 fn context_compaction_follows_the_selected_producer_not_telemetry_or_busy_state() {
     let (mut chat, mut sample, wire) = with_metrics();
-    let event = |rev, kind, path: &str| push(rev, "pion:agent-event", json!({
-        "type":kind, "_pionLive":{"backendId":"backend-1","cwd":"/work","sessionPath":path,"revision":rev}
+    let event = |rev, kind, path: &str| push(rev, "oneiron:agent-event", json!({
+        "type":kind, "_oneironLive":{"backendId":"backend-1","cwd":"/work","sessionPath":path,"revision":rev}
     }));
     let path = "/sdk/a.jsonl";
     let normal = chat.occupancy();
@@ -597,7 +597,7 @@ fn context_compaction_follows_the_selected_producer_not_telemetry_or_busy_state(
     assert!(wire.borrow().is_empty());
     sample["liveState"]["revision"] = json!(4);
     sample["isStreaming"] = json!(true);
-    chat.handle_event(push(5, "pion:agent-state", sample.clone()));
+    chat.handle_event(push(5, "oneiron:agent-state", sample.clone()));
     chat.handle_event(event(6, "agent_end", path));
     assert_eq!(chat.occupancy().compacting_since, Some(started));
     sample["liveState"]["revision"] = json!(7);
@@ -697,7 +697,7 @@ fn switch_hint_keeps_the_confirmed_picker_and_meter_until_state_arrives() {
     sample["liveState"]["revision"] = json!(3);
     sample["nativeControls"]["mode"] = json!("plan");
     sample["subagentsEnabled"] = json!(true);
-    chat.handle_event(push(3, "pion:agent-state", sample));
+    chat.handle_event(push(3, "oneiron:agent-state", sample));
     assert_eq!(chat.status_model(), Some(model.as_str()));
     assert_eq!(chat.status_thinking(), Some("off"));
     assert_eq!(chat.occupancy(), usage);
@@ -708,8 +708,8 @@ fn switch_hint_keeps_the_confirmed_picker_and_meter_until_state_arrives() {
 fn model_hints_keep_mode_switches_and_metrics_until_the_latest_sample() {
     let (mut chat, mut sample, wire) = with_metrics();
     let context = chat.occupancy();
-    let hint = |revision, kind| push(revision, "pion:agent-event", json!({"type":"entry_appended",
-        "entry":{"type":kind}, "_pionLive":{"backendId":"backend-1", "cwd":"/work",
+    let hint = |revision, kind| push(revision, "oneiron:agent-event", json!({"type":"entry_appended",
+        "entry":{"type":kind}, "_oneironLive":{"backendId":"backend-1", "cwd":"/work",
             "sessionPath":"/sdk/a.jsonl", "revision":revision}}));
     let check = |chat: &BackendChat| {
         assert_eq!(chat.status_mode(), Some(ConversationMode::Build));
@@ -743,7 +743,7 @@ fn model_hints_keep_mode_switches_and_metrics_until_the_latest_sample() {
     assert!(!chat.has_display_history_refresh());
     sample["liveState"]["revision"] = json!(6);
     sample["nativeControls"]["thinking"] = json!("high");
-    chat.handle_event(push(6, "pion:agent-state", sample));
+    chat.handle_event(push(6, "oneiron:agent-state", sample));
     check(&chat);
     let (method, _, ticket) = wire.borrow_mut().pop_front().unwrap();
     assert_eq!(method, Method::State);
@@ -755,7 +755,7 @@ fn model_hints_keep_mode_switches_and_metrics_until_the_latest_sample() {
 #[test]
 fn leaving_the_running_list_keeps_metrics_until_scoped_runtime_retirement() {
     let (mut chat, mut sample, wire) = with_metrics();
-    let channel = "pion:agent-running-sessions";
+    let channel = "oneiron:agent-running-sessions";
     chat.handle_event(push(1, channel, json!(["/sdk/a.jsonl"])));
     chat.handle_event(push(2, channel, json!([])));
     assert_eq!(chat.metrics(), Some(&sample["nativeControls"]["metrics"]));
@@ -764,7 +764,7 @@ fn leaving_the_running_list_keeps_metrics_until_scoped_runtime_retirement() {
     assert_eq!(method, Method::State);
     let mut newer = sample["nativeControls"]["metrics"].clone();
     newer["sample"] = json!(10);
-    chat.handle_event(push(3, "pion:agent-run-telemetry", newer.clone()));
+    chat.handle_event(push(3, "oneiron:agent-run-telemetry", newer.clone()));
     chat.handle_event(reply(ticket, method, sample.clone()));
     assert_eq!(chat.metrics(), Some(&newer));
     assert!(wire.borrow().is_empty());

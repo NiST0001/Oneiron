@@ -2,7 +2,7 @@
 use super::*;
 use crate::chat_view::{BackendHistory, BackendRow, HistoryEdge, HistoryPlacement, history_rail};
 use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent};
-use pion_native_dev::history_index::{HistoryIndex, Landmark};
+use oneiron_native_dev::history_index::{HistoryIndex, Landmark};
 use std::{sync::Arc, time::Duration};
 
 #[test]
@@ -174,9 +174,9 @@ fn full_history_real_root_preserves_tracked_range_and_mounts_early_rail() {
 }
 
 #[test]
-#[ignore = "requires a private, active Wayland output named pion-history-test"]
+#[ignore = "requires a private, active Wayland output named oneiron-history-test"]
 fn full_history_wheel_and_click_place_the_visible_sdk_user() {
-    assert_eq!(std::env::var("WAYLAND_DISPLAY").as_deref(), Ok("pion-history-test"));
+    assert_eq!(std::env::var("WAYLAND_DISPLAY").as_deref(), Ok("oneiron-history-test"));
     const ROUTE: &str = "session:synthetic";
     const USERS: usize = 663;
     const ROWS: usize = USERS * 26;

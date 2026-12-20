@@ -1,6 +1,6 @@
 //! Explicit headless private-pipe probe. No default paths, GUI or SDK execution.
 use std::{path::PathBuf,time::Duration};
-use pion_native_dev::{agent_client::{ReadOnlyClient,ReadOnlyPaths,ClientEvent},agent_wire::ReadMethod};
+use oneiron_native_dev::{agent_client::{ReadOnlyClient,ReadOnlyPaths,ClientEvent},agent_wire::ReadMethod};
 use serde_json::{json,Value};
 fn arguments()->Result<(ReadOnlyPaths,Option<String>),&'static str> {
     let args:Vec<_>=std::env::args().skip(1).collect();
@@ -10,7 +10,7 @@ fn arguments()->Result<(ReadOnlyPaths,Option<String>),&'static str> {
     let paths=ReadOnlyPaths {node:PathBuf::from(&args[1]),entry:PathBuf::from(&args[3]),user_data:PathBuf::from(&args[5]),
         sdk_agent_dir:PathBuf::from(&args[7]),runtime_entry:PathBuf::from(&args[9]),catalog_coding_root:None,catalog_ai_root:None,preview_executable:None,external_opener: None, node_pty_root: None, notification_executable: None};
     paths.validate()?;
-    let cwd = args.get(11).map(|path| pion_native_dev::native_paths::normalize_cwd(path)
+    let cwd = args.get(11).map(|path| oneiron_native_dev::native_paths::normalize_cwd(path)
         .ok_or("cwd must be explicit absolute path")).transpose()?;
     Ok((paths,cwd))
 }

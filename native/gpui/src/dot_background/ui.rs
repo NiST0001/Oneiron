@@ -1,10 +1,10 @@
 //! Appearance editor: drafts and explicit intents only; Root owns preparation and persistence.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use std::sync::Arc;
 use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitter, Focusable, FontWeight,
     Pixels, Render, RenderImage, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, input::{InputEvent, InputState}};
-use pion_native_dev::p4_models::panel_style;
+use oneiron_native_dev::p4_models::panel_style;
 use crate::{composer_view::RunStyle, controls::appearance::Section, theme::NativePalette};
 use super::{Landscape, WallpaperSettings, WallpaperSource, DEFAULT_DAWN_SEED};
 
@@ -74,7 +74,7 @@ impl FontChoice {
         if self.1 != FontTarget::Emoji && self.0 == self.1.default_name() {
             return Ok(self.fallback());
         }
-        Err("找不到此系统字体".into())
+        Err(crate::i18n::tr("找不到此系统字体").into())
     }
 
     pub fn resolve(&self, cx: &App) -> Result<gpui::SharedString, String> {
@@ -82,9 +82,9 @@ impl FontChoice {
         if !std::path::Path::new(&self.0).is_absolute() {
             return self.named_family(system.all_font_names());
         }
-        let bytes = std::fs::read(&self.0).map_err(|e| format!("无法读取字体：{e}"))?;
+        let bytes = std::fs::read(&self.0).map_err(|e| crate::tr_format!("无法读取字体：{e}", "Cannot read font: {e}"))?;
         let (bytes, family) = gpui_wgpu::font_file_family(bytes);
-        let family = family.ok_or("无法识别字体文件")?;
+        let family = family.ok_or(crate::i18n::tr("无法识别字体文件"))?;
         if self.1 == FontTarget::Emoji {
             let alias = gpui_wgpu::font_file_alias(&bytes);
             system.add_fonts(vec![std::borrow::Cow::Owned(bytes)]).map_err(|e| e.to_string())?;
@@ -140,14 +140,14 @@ impl Choice {
 
 impl WallpaperEditor {
     pub(crate) fn new(window: &mut Window, forced_colors: bool, cx: &mut Context<Self>) -> Self {
-        let svg = cx.new(|cx| InputState::new(window, cx).placeholder("/完整/本机风景.svg，按回车切换"));
+        let svg = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("/完整/本机风景.svg，按回车切换", window, cx)));
         cx.subscribe_in(&svg, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { shift: false, secondary: false }) {
                 this.select(Choice::Svg, window, cx);
             }
         }).detach();
         Self {
-            font: cx.new(|cx| InputState::new(window, cx).placeholder("系统字体名称或本机字体文件绝对路径")),
+            font: cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("系统字体名称或本机字体文件绝对路径", window, cx))),
             rows: cx.new(|cx| InputState::new(window, cx).placeholder("20")),
             run_style: RunStyle::default(),
             code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_CODE_FONT)),
@@ -212,7 +212,7 @@ impl WallpaperEditor {
     }
 
     pub(crate) fn show_gallery(&mut self, result: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
-        use pion_raytrace_lab::dot_matrix::WallpaperGallery;
+        use oneiron_raytrace_lab::dot_matrix::WallpaperGallery;
         match result {
             Ok(bytes) => {
                 let (w, h) = WallpaperGallery::SIZE;
@@ -222,7 +222,7 @@ impl WallpaperEditor {
                     self.previews[choice.index()] = Some(Arc::new(RenderImage::new([image::Frame::new(image)])));
                 }
             }
-            Err(error) => self.status = Some(format!("背景预览失败：{error}")),
+            Err(error) => self.status = Some(crate::tr_format!("背景预览失败：{error}", "Background preview failed: {error}")),
         }
         cx.notify();
     }
@@ -274,6 +274,7 @@ impl WallpaperEditor {
         let enabled = self.active && self.background.open();
         let mut grid = div().w_full().min_w_0().flex().flex_wrap().gap_3();
         for (i, (choice, label)) in CHOICES.into_iter().enumerate() {
+            let label = crate::i18n::tr(label);
             let id = ElementId::from(("wallpaper-source", i));
             let selected = self.choice == choice;
             let ink = if selected { p.selection_ink() } else { p.colors().text };
@@ -283,7 +284,7 @@ impl WallpaperEditor {
                 preview = preview.bg(rgb(0)).child(gpui::img(image).absolute().inset_0().size_full()
                     .object_fit(gpui::ObjectFit::Contain).rounded(px(10.)));
             } else if choice == Choice::Svg {
-                preview = preview.text_color(rgb(p.colors().muted)).text_size(px(18.)).child("＋  本机 SVG");
+                preview = preview.text_color(rgb(p.colors().muted)).text_size(px(18.)).child(crate::i18n::tr("＋  本机 SVG"));
             }
             let button = panel_style::selection_card(Button::new(id.clone()).disabled(!enabled)
                 .when(enabled, |b| b.cursor_pointer()).accessibility_label(label)
@@ -301,7 +302,7 @@ impl WallpaperEditor {
             if let Some(layout) = cx.try_global::<tests::GalleryLayout>() { layout.0.replace(cards.to_vec()); }
         });
         div().w_full().flex().flex_col().gap_3().child(grid)
-            .child(panel_style::settings_row("本机 SVG 路径", "", p))
+            .child(panel_style::settings_row(crate::i18n::tr("本机 SVG 路径"), "", p))
             .child(panel_style::input(&self.svg, p, cx))
     }
 
@@ -309,12 +310,12 @@ impl WallpaperEditor {
         let p = self.palette;
         let mut body = panel_style::settings_surface(p, cx);
         for (target, id, name, hint) in [
-            (FontTarget::Ui, "font-apply", "界面字体", "系统字体名称或本机文件路径，留空恢复默认"),
-            (FontTarget::Code, "code-font-apply", "代码字体", "用于代码块、差异预览和终端，留空恢复 Maple Mono"),
-            (FontTarget::Emoji, "emoji-font-apply", "Emoji 字体", "留空恢复内置 Noto Color Emoji"),
+            (FontTarget::Ui, "font-apply", crate::i18n::tr("界面字体"), crate::i18n::tr("系统字体名称或本机文件路径，留空恢复默认")),
+            (FontTarget::Code, "code-font-apply", crate::i18n::tr("代码字体"), crate::i18n::tr("用于代码块、差异预览和终端，留空恢复 Maple Mono")),
+            (FontTarget::Emoji, "emoji-font-apply", crate::i18n::tr("Emoji 字体"), crate::i18n::tr("留空恢复内置 Noto Color Emoji")),
         ] {
-            let action = panel_style::action(id, "应用", self.active && self.fonts.open(), 0, p, window, cx)
-                .accessibility_label(format!("应用{name}"))
+            let action = panel_style::action(id, crate::i18n::tr("应用"), self.active && self.fonts.open(), 0, p, window, cx)
+                .accessibility_label(crate::tr_format!("应用{name}", "Apply {name}"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.fonts.open() && this.editing(window, cx) {
                         cx.emit(target.choice(this.font_field(target).read(cx).value().as_ref()));
@@ -330,7 +331,7 @@ impl WallpaperEditor {
         let p = self.palette;
         let enabled = self.active && self.composer.open();
         let mut styles = panel_style::actions();
-        for (id, label, style) in [("run-text", "动态文字", RunStyle::Text), ("run-pixels", "像素动画", RunStyle::Pixels)] {
+        for (id, label, style) in [("run-text", crate::i18n::tr("动态文字"), RunStyle::Text), ("run-pixels", crate::i18n::tr("像素动画"), RunStyle::Pixels)] {
             let selected = self.run_style == style;
             styles = styles.child(panel_style::action(id, label, enabled, 0, p, window, cx)
                 .selected(selected)
@@ -340,18 +341,18 @@ impl WallpaperEditor {
                     if this.run_style != style && this.composer.open() && this.editing(window, cx) { cx.emit(style); }
                 })));
         }
-        let action = panel_style::action("composer-rows-apply", "应用行数", enabled, 0, p, window, cx)
+        let action = panel_style::action("composer-rows-apply", crate::i18n::tr("应用行数"), enabled, 0, p, window, cx)
             .on_click(cx.listener(|this, _, window, cx| {
                 if !this.composer.open() || !this.editing(window, cx) { return; }
                 let value = this.rows.read(cx).value();
                 match value.trim().parse::<usize>() {
                     Ok(rows) if rows > 0 => cx.emit(RowChoice(rows)),
-                    _ => this.set_status(Some("可见行数请填写正整数".into()), cx),
+                    _ => this.set_status(Some(crate::i18n::tr("可见行数请填写正整数").into()), cx),
                 }
             }));
         panel_style::settings_surface(p, cx)
-            .child(panel_style::settings_row("状态栏运行提示", "", p).child(styles))
-            .child(panel_style::settings_row("最大可见行数", "", p).child(action))
+            .child(panel_style::settings_row(crate::i18n::tr("状态栏运行提示"), "", p).child(styles))
+            .child(panel_style::settings_row(crate::i18n::tr("最大可见行数"), "", p).child(action))
             .child(panel_style::input(&self.rows, p, cx))
     }
 }
@@ -363,15 +364,15 @@ impl Render for WallpaperEditor {
         let fonts = self.fonts.visible().then(|| self.font_controls(window, cx));
         let rows = self.composer.visible().then(|| self.row_controls(window, cx));
         let form = div().w_full().min_w_0().flex().flex_col().gap_4()
-            .child(self.background.render("appearance-background", "背景", CHOICES[self.choice.index()].1.into(),
+            .child(self.background.render("appearance-background", crate::i18n::tr("背景"), crate::i18n::tr(CHOICES[self.choice.index()].1).into(),
                 self.active, p, gallery, |view, window, cx| {
                     if view.editing(window, cx) { view.background.toggle(cx); cx.notify(); }
                 }, window, cx))
-            .child(self.fonts.render("appearance-fonts", "页面字体", "界面 · 代码 · Emoji".into(),
+            .child(self.fonts.render("appearance-fonts", crate::i18n::tr("页面字体"), crate::i18n::tr("界面 · 代码 · Emoji").into(),
                 self.active, p, fonts, |view, window, cx| {
                     if view.editing(window, cx) { view.fonts.toggle(cx); cx.notify(); }
                 }, window, cx))
-            .child(self.composer.render("appearance-composer", "输入框", "运行提示 · 自动增高".into(),
+            .child(self.composer.render("appearance-composer", crate::i18n::tr("输入框"), crate::i18n::tr("运行提示 · 自动增高").into(),
                 self.active, p, rows, |view, window, cx| {
                     if view.editing(window, cx) { view.composer.toggle(cx); cx.notify(); }
                 }, window, cx))
@@ -400,7 +401,7 @@ mod tests {
 
     #[test]
     fn local_font_family_matches_the_bundled_face() {
-        let (_, family) = gpui_wgpu::font_file_family(pion_native_dev::emoji::FONT.to_vec());
+        let (_, family) = gpui_wgpu::font_file_family(oneiron_native_dev::emoji::FONT.to_vec());
         assert_eq!(family.as_deref(), Some(gpui_wgpu::DEFAULT_EMOJI_FAMILY));
     }
 

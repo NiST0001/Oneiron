@@ -70,7 +70,7 @@ fn text_path(path: &str) -> bool {
 /// is positive evidence: a missing flag or a synthetic tool status is insufficient.
 fn read_change(message: &Value) -> Option<FileChangeReceipt> {
     if message["isError"].as_bool() != Some(false) { return None; }
-    let change = &message["_pionFileChange"];
+    let change = &message["_oneironFileChange"];
     if change["version"].as_u64() != Some(1) { return None; }
     let call_id = sdk_id(&message["toolCallId"])?;
     let user = sdk_id(&change["userEntryId"])?;
@@ -240,7 +240,7 @@ mod tests {
         let result = |id: &str, call: &str, path: &str, kind: &str, diff: &str, omitted| json!({
             "type":"message", "id":id, "message":{
                 "role":"toolResult", "toolCallId":call, "isError":false,
-                "_pionFileChange":{"version":1,"userEntryId":"u","path":path,"kind":kind,
+                "_oneironFileChange":{"version":1,"userEntryId":"u","path":path,"kind":kind,
                     "additions":1,"deletions":0,"diff":diff,"omittedLines":omitted}
             }
         });
@@ -262,9 +262,9 @@ mod tests {
         let mut raw = fixture();
         let message = &mut raw[4]["message"];
         message["toolCallId"] = json!("c".repeat(513));
-        message["_pionFileChange"]["path"] = json!(format!("{}file.txt", "dir/".repeat(120)));
+        message["_oneironFileChange"]["path"] = json!(format!("{}file.txt", "dir/".repeat(120)));
         let body = "界 ".repeat(50_000);
-        message["_pionFileChange"]["diff"] = json!(format!("+1 {body}"));
+        message["_oneironFileChange"]["diff"] = json!(format!("+1 {body}"));
         let receipt = read_change(message).unwrap();
         assert_eq!(receipt.operation.preview.as_deref(), Some(body.as_str()));
     }
@@ -296,7 +296,7 @@ mod tests {
         let mut duplicate = raw[3].clone();
         duplicate["id"] = json!("duplicate");
         raw.push(duplicate);
-        raw[4]["message"]["_pionFileChange"]["userEntryId"] = json!("off-branch");
+        raw[4]["message"]["_oneironFileChange"]["userEntryId"] = json!("off-branch");
         assert!(history_file_changes(raw.iter()).is_empty());
     }
 }

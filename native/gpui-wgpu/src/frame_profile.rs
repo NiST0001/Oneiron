@@ -119,7 +119,7 @@ pub(super) struct Profile {
 impl Profile {
     pub(super) fn for_window(window: raw_window_handle::RawWindowHandle) -> Option<Box<Self>> {
         if !matches!(window, raw_window_handle::RawWindowHandle::Wayland(_))
-            || !enabled(std::env::var_os("PION_FRAME_PROFILE").as_deref())
+            || !enabled(std::env::var_os("ONEIRON_FRAME_PROFILE").as_deref())
         {
             return None;
         }

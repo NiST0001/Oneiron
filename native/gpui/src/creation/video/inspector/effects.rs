@@ -14,11 +14,11 @@ pub(in crate::creation::video) const EFFECTS: &[(&str, &str, f64)] = &[
 ];
 
 pub(super) fn number(field: &str, text: &str) -> Result<f64, String> {
-    let n = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or("请填写数值参数")?;
+    let n = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or(crate::i18n::tr("请填写数值参数"))?;
     match field {
-        "scale" if n <= 0. => Err("缩放需大于 0".into()),
-        "opacity" if !(0.0..=1.).contains(&n) => Err("不透明度范围 0–1".into()),
-        "pan" if !(-1.0..=1.).contains(&n) => Err("声像范围 -1（左）至 1（右）".into()),
+        "scale" if n <= 0. => Err(crate::i18n::tr("缩放需大于 0").into()),
+        "opacity" if !(0.0..=1.).contains(&n) => Err(crate::i18n::tr("不透明度范围 0–1").into()),
+        "pan" if !(-1.0..=1.).contains(&n) => Err(crate::i18n::tr("声像范围 -1（左）至 1（右）").into()),
         _ => Ok(n),
     }
 }
@@ -204,8 +204,8 @@ impl CreationPanel {
     pub(super) fn clip_effects(&mut self, clip: &Value, sound: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let scope = format!("fx:{}", self.prop_prefix(clip));
         let mut tabs = style::actions().gap_1().flex_none();
-        let second = if sound { ("mix", "混音") } else { ("effects", "效果链") };
-        for (section, title) in [("animation", if sound { "音量关键帧" } else { "动画关键帧" }), second] {
+        let second = if sound { ("mix", crate::i18n::tr("混音")) } else { ("effects", crate::i18n::tr("效果链")) };
+        for (section, title) in [("animation", if sound { crate::i18n::tr("音量关键帧") } else { crate::i18n::tr("动画关键帧") }), second] {
             if ai(clip) && section == "animation" { continue; }
             let expanded = self.form[&scope]["open"] == section;
             let title = format!("{} {title}", if expanded { "▾" } else { "▸" });
@@ -220,8 +220,8 @@ impl CreationPanel {
             if !sound { return (1, self.effect_chain(clip, &scope, window, cx)); }
             let on = state["denoise"] == true;
             let mix = div().flex().flex_col().gap_1()
-                .child(self.prop_row(clip, &[("pan", "声像 -1 至 1"), ("bass", "低音 dB"), ("treble", "高音 dB")], window, cx))
-                .child(style::actions().child(self.fx_action(format!("{scope}denoise"), if on { "✓ 降噪" } else { "降噪" }, window, cx,
+                .child(self.prop_row(clip, &[("pan", crate::i18n::tr("声像 -1 至 1")), ("bass", crate::i18n::tr("低音 dB")), ("treble", crate::i18n::tr("高音 dB"))], window, cx))
+                .child(style::actions().child(self.fx_action(format!("{scope}denoise"), if on { crate::i18n::tr("✓ 降噪") } else { crate::i18n::tr("降噪") }, window, cx,
                     move |this, _| this.form[&scope]["denoise"] = json!(!on)).selected(on)));
             (1, mix)
         });
@@ -231,12 +231,14 @@ impl CreationPanel {
 
     fn animation_keys(&mut self, clip: &Value, scope: &str, sound: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let state = &self.form[scope];
-        let params = if sound { &[("volume", "音量倍数")][..] } else { VISUAL };
+        let params = if sound { &[("volume", crate::i18n::tr("音量倍数"))][..] } else { VISUAL };
         let &(property, title) = params.iter().find(|(p, _)| state["param"] == *p).unwrap_or(&params[0]);
+        let title = crate::i18n::tr(title);
         let mut body = div().flex().flex_col().gap_1().flex_none();
         if !sound {
             let mut bar = style::actions().gap_1();
             for &(name, title) in params {
+                let title = crate::i18n::tr(title);
                 let owner = scope.to_owned();
                 let text = format!("{title} {}", rows(&state["animation"][name]).len());
                 bar = bar.child(self.fx_action(format!("{scope}param-{name}"), &text, window, cx,
@@ -272,17 +274,17 @@ impl CreationPanel {
         }
         let times = keys.iter().map(|k| sequence_frame(clip, key_at(k))).filter(|&time| contains(clip, time));
         let mut nav = style::actions().gap_1();
-        for (time, label) in [(times.clone().filter(|&t| t < cursor).max(), "上一点"),
-            (times.filter(|&t| t > cursor).min(), "下一点")] {
+        for (time, label) in [(times.clone().filter(|&t| t < cursor).max(), crate::i18n::tr("上一点")),
+            (times.filter(|&t| t > cursor).min(), crate::i18n::tr("下一点"))] {
             if let Some(time) = time {
-                nav = nav.child(self.fx_action(format!("{prefix}-jump-{time}"), &format!("{label} · {time} 帧"),
+                nav = nav.child(self.fx_action(format!("{prefix}-jump-{time}"), &crate::tr_format!("{label} · {time} 帧", "{label} · Frame {time}"),
                     window, cx, move |this, _| this.timeline_seek(time)));
             }
         }
         let owner = scope.to_owned();
         let field = format!("{prefix}/{at}");
         let Some((i, current)) = keys.iter().enumerate().rev().find(|(_, k)| key_at(k) == at) else {
-            let add = self.fx_action(format!("{prefix}-add-key"), &format!("＋ 在播放头打点 · {cursor} 帧"), window, cx, move |this, cx| {
+            let add = self.fx_action(format!("{prefix}-add-key"), &crate::tr_format!("＋ 在播放头打点 · {cursor} 帧", "＋ Mark at playhead · Frame {cursor}"), window, cx, move |this, cx| {
                 let key = new_key(curve.keys(&this.form[&owner]), at, |point| {
                     if let Some(point) = point {
                         let id = format!("{prefix}/{}", key_at(point));
@@ -309,8 +311,8 @@ impl CreationPanel {
             return body.child(nav.child(add));
         };
         let ease = current["ease"].as_str().unwrap_or("linear");
-        let mut easing = style::actions().gap_1().child(hint("到下一点", self.palette));
-        for (mode, name) in [("hold", "保持"), ("linear", "线性"), ("smooth", "平滑")] {
+        let mut easing = style::actions().gap_1().child(hint(crate::i18n::tr("到下一点"), self.palette));
+        for (mode, name) in [("hold", crate::i18n::tr("保持")), ("linear", crate::i18n::tr("线性")), ("smooth", crate::i18n::tr("平滑"))] {
             let owner = scope.to_owned();
             easing = easing.child(self.fx_action(format!("{field}-{mode}"), name, window, cx,
                 move |this, _| {
@@ -320,8 +322,8 @@ impl CreationPanel {
                 .selected(ease == mode).when(ease == mode, |b| b.underline()));
         }
         let initial = current["value"].to_string();
-        let value = self.live_field(&field, &format!("{title} · {cursor} 帧"), &initial, window, cx).flex_1();
-        let delete = self.fx_action(format!("{field}-delete"), "删除点", window, cx, move |this, _| {
+        let value = self.live_field(&field, &crate::tr_format!("{title} · {cursor} 帧", "{title} · Frame {cursor}"), &initial, window, cx).flex_1();
+        let delete = self.fx_action(format!("{field}-delete"), crate::i18n::tr("删除点"), window, cx, move |this, _| {
             this.fields.remove(&field);
             let (parent, name) = curve.edit(&mut this.form[&owner]);
             let keys = list(parent, name);
@@ -334,6 +336,7 @@ impl CreationPanel {
     fn effect_chain(&mut self, clip: &Value, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut bar = style::actions().gap_1();
         for &(kind, title, value) in EFFECTS {
+            let title = crate::i18n::tr(title);
             let owner = scope.to_owned();
             bar = bar.child(self.fx_action(format!("{scope}add-{kind}"), &format!("＋{title}"), window, cx, move |this, _| {
                 append_effect(&mut this.form[&owner], kind, value);
@@ -344,18 +347,18 @@ impl CreationPanel {
         for i in 0..count {
             let slot = &self.form[scope]["effects"][i];
             let effect = &slot["effect"];
-            let name = EFFECTS.iter().find(|(k, _, _)| *k == kind(effect)).map_or(kind(effect), |(_, title, _)| *title).to_owned();
+            let name = EFFECTS.iter().find(|(k, _, _)| *k == kind(effect)).map_or(kind(effect), |(_, title, _)| crate::i18n::tr(title)).to_owned();
             let field = format!("{scope}effects/{}", id(slot));
             let bypass = effect["enabled"] == false;
             let open = slot["open"] == true;
             let n = rows(&effect["keys"]).len();
-            let keys = format!("{} 关键帧 {n}", if open { "▾" } else { "▸" });
-            let title = format!("{} · {name}{}", i + 1, if n > 0 { "基值" } else { "" });
+            let keys = crate::tr_format!("{} 关键帧 {n}", "{} keyframe {n}", if open { "▾" } else { "▸" });
+            let title = format!("{} · {name}{}", i + 1, if n > 0 { crate::i18n::tr("基值") } else { "" });
             let initial = effect["value"].to_string();
             let mut row = style::actions().items_end().gap_1()
                 .child(self.field(&field, &title, &initial, window, cx).w(px(88.)).flex_grow(1.));
-            for (op, label) in [("keys", keys.as_str()), ("bypass", if bypass { "已旁路" } else { "旁路" }),
-                ("up", "上移"), ("down", "下移"), ("remove", "移除")] {
+            for (op, label) in [("keys", keys.as_str()), ("bypass", if bypass { crate::i18n::tr("已旁路") } else { crate::i18n::tr("旁路") }),
+                ("up", crate::i18n::tr("上移")), ("down", crate::i18n::tr("下移")), ("remove", crate::i18n::tr("移除"))] {
                 if (op == "up" && i == 0) || (op == "down" && i + 1 == count) { continue; }
                 let owner = scope.to_owned();
                 let field = field.clone();

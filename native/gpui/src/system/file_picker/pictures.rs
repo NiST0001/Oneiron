@@ -2,7 +2,7 @@
 //! favor the picture being inspected over the remaining thumbnails.
 use super::{browser::Browser, directory::Entry, panel::name};
 use gpui::{AnyElement, Context, Div, ObjectFit, RenderImage, Task, WeakEntity, Window, div, prelude::*, px, rgb};
-use pion_native_dev::{image_attachment::image_attachment_mime, jpeg_preview_worker::decode_still, private_preview::MediaPreview};
+use oneiron_native_dev::{image_attachment::image_attachment_mime, jpeg_preview_worker::decode_still, private_preview::MediaPreview};
 use std::{collections::VecDeque, path::Path, rc::Rc, sync::Arc};
 
 #[derive(Clone)]
@@ -106,7 +106,7 @@ impl Browser {
                 frame = frame.child(div().w_full().min_h_0().flex_1().overflow_hidden()
                     .child(gpui::img(image.pixels).size_full().object_fit(ObjectFit::Contain)));
             }
-            Some(Err(())) => frame = frame.child("无法预览此图片"),
+            Some(Err(())) => frame = frame.child(crate::i18n::tr("无法预览此图片")),
             None => {}
         }
         frame.child(div().w_full().flex_none().truncate().text_center().text_size(px(15.))

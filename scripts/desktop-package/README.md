@@ -52,7 +52,7 @@ node scripts/desktop-package/package.mjs --runtime runtime --output oneiron-stag
 
 ## 发布前交接
 
-默认装配结果为 `release: blocked`。[签名和公证脚本](../desktop-sign/README.md)默认只输出计划。签名版先生成目录，省去 `--installer`，按目标架构核对 Node、PTY、GPUI、智能体运行包和依赖许可。`native/licenses/` 内含目标平台 GPUI 的 NOTICE 和 Apache 原文、实际装入的 Node 包声明 `target-node.json`。安装工作流另按目标记录 Cargo 普通依赖的许可声明 `target-rust.txt`。按实际装配清单补齐第三方声明，再分别授权签名、公证与发布。
+装配返回目标平台、版本、路径及安装器配置。发布状态以 GitHub Release 为准。[签名和公证脚本](../desktop-sign/README.md)默认只输出计划。签名版先生成目录，省去 `--installer`，按目标架构核对 Node、PTY、GPUI、智能体运行包和依赖许可。`native/licenses/` 内含目标平台 GPUI 的 NOTICE 和 Apache 原文、实际装入的 Node 包声明 `target-node.json`。安装工作流另按目标记录 Cargo 普通依赖的许可声明 `target-rust.txt`。按实际装配清单补齐第三方声明，再分别授权签名、公证与发布。
 
 - Windows：在签名机核对已有第三方签名，对自有 EXE、DLL 使用 Authenticode 和可信时间戳，先验内层再由 `ISCC.exe Oneiron.iss` 构建安装包。给安装包签名后用 `signtool verify /pa /all /v` 核验，并在干净用户下检查安装、升级和卸载。
 - macOS：核对启动器、Node JIT、原生模块和内嵌工具的 Hardened Runtime 权限。用 Developer ID Application 按从内到外的顺序签名，核验应用包后生成并签名 DMG。在获准上传后使用 `xcrun notarytool submit` 和钥匙串配置文件提交，接受后用 `xcrun stapler staple`、`validate` 验证票据。离线检查 Gatekeeper 和首次启动。

@@ -1,4 +1,4 @@
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 
 impl CreationPanel {
@@ -86,7 +86,7 @@ impl CreationPanel {
         let project = &self.data["project"];
         if project["id"] != id || project["revision"].as_u64().is_some_and(|r| r >= revision) { return false; }
         if self.editing_entity() {
-            self.notice = Some(format!("协作者已更新到修订 {revision}，保存时将合并改动。"));
+            self.notice = Some(crate::tr_format!("协作者已更新到修订 {revision}，保存时将合并改动。", "Collaborator updated to revision {revision}. Changes will merge on save."));
             cx.notify();
             return false;
         }
@@ -226,9 +226,9 @@ impl CreationPanel {
             let stale = &payload["staleProject"];
             if let (Some(id), Some(revision)) = (stale["id"].as_str(), stale["revision"].as_u64()) {
                 self.project_changed(id, revision, cx);
-                self.error = Some("工程已变更，本次操作未执行。请核对后再试。".into());
+                self.error = Some(crate::i18n::tr("工程已变更，本次操作未执行。请核对后再试。").into());
             } else {
-                self.error = Some(payload["error"].as_str().unwrap_or("创作操作失败，请刷新后再试").to_owned());
+                self.error = Some(payload["error"].as_str().unwrap_or(crate::i18n::tr("创作操作失败，请刷新后再试")).to_owned());
             }
         } else if matches!(op, "settings" | "configure") {
             self.settings = payload["settings"].take();
@@ -317,25 +317,25 @@ impl CreationPanel {
         let p = self.palette;
         let mut body = style::settings_page(p).text_size(type_px(18.));
         if self.settings.is_null() {
-            return body.child(self.action("creation-read-settings", "读取创作设置", window, cx, Self::refresh));
+            return body.child(self.action("creation-read-settings", crate::i18n::tr("读取创作设置"), window, cx, Self::refresh));
         }
         if !cfg!(feature = "creation") || self.settings["installed"] != true {
-            return body.child(style::settings_card("创作 · 未安装", "", p, cx)
-                .child("安装 Oneiron 时选择创作组件，或在源码目录执行：")
+            return body.child(style::settings_card(crate::i18n::tr("创作 · 未安装"), "", p, cx)
+                .child(crate::i18n::tr("安装 Oneiron 时选择创作组件，或在源码目录执行："))
                 .child("npm run install:local -- --with-creation"));
         }
         let enabled = self.available();
-        let toggle = self.action("creation-enabled", if enabled { "关闭创作" } else { "开启创作" }, window, cx,
+        let toggle = self.action("creation-enabled", if enabled { crate::i18n::tr("关闭创作") } else { crate::i18n::tr("开启创作") }, window, cx,
             move |this, cx| this.send("configure", json!({"enabled":!enabled}), cx));
         let recent = self.settings["recentLimit"].to_string();
-        body = body.child(style::settings_card("创作工作台", "", p, cx)
-            .child(style::settings_row(if enabled { "已开启" } else { "已关闭" }, "关闭后保留工程、授权和任务记录。", p).child(toggle))
+        body = body.child(style::settings_card(crate::i18n::tr("创作工作台"), "", p, cx)
+            .child(style::settings_row(if enabled { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }, crate::i18n::tr("关闭后保留工程、授权和任务记录。"), p).child(toggle))
             .child(style::actions().items_end()
-                .child(self.field("recent", "最近工程数量", &recent, window, cx).w(px(180.)))
-                .child(self.action("creation-save-recent", "保存", window, cx, |this, cx| {
+                .child(self.field("recent", crate::i18n::tr("最近工程数量"), &recent, window, cx).w(px(180.)))
+                .child(self.action("creation-save-recent", crate::i18n::tr("保存"), window, cx, |this, cx| {
                     match this.value("recent", cx).trim().parse::<u64>() {
                         Ok(count) => this.send("configure", json!({"recentLimit":count}), cx),
-                        Err(_) => this.error = Some("请填写非负整数".into()),
+                        Err(_) => this.error = Some(crate::i18n::tr("请填写非负整数").into()),
                     }
                 }))));
         body
@@ -369,38 +369,38 @@ impl CreationPanel {
                 this.show(Home, cx);
                 this.form["projectsOpen"] = json!(true);
             }).when(studio, |b| b.max_w(px(228.)).min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD)));
-            tools = tools.child(self.action("creation-permissions", "协作授权", window, cx,
+            tools = tools.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
                 |this, cx| this.show(Permissions, cx)).selected(self.page == Permissions));
             if studio {
                 let count = self.module_jobs().count();
-                let title = if self.page == Nodes { format!("本节点任务 · {count}") }
-                    else if count == 0 { "生成任务".into() } else { format!("生成任务 · {count}") };
+                let title = if self.page == Nodes { crate::tr_format!("本节点任务 · {count}", "Node tasks · {count}") }
+                    else if count == 0 { crate::i18n::tr("生成任务").into() } else { crate::tr_format!("生成任务 · {count}", "Generation tasks · {count}") };
                 let available = self.page != Nodes || inbox || studio::find(&project["nodes"], &self.selected).is_some();
                 let button = self.action("creation-inbox", &title, window, cx, move |this, _| this.show_jobs(!inbox))
                     .when(!available, |b| style::Projected(b.0.disabled(true)));
                 bar = bar.child(studio::active(button, inbox, p, window, cx));
             }
-            bar = bar.child(self.action("creation-save", "保存工程", window, cx, |this, cx| this.send("save", json!({}), cx)));
-            for (key, op, title) in [("canUndo", "undo", "撤销"), ("canRedo", "redo", "重做")] {
+            bar = bar.child(self.action("creation-save", crate::i18n::tr("保存工程"), window, cx, |this, cx| this.send("save", json!({}), cx)));
+            for (key, op, title) in [("canUndo", "undo", crate::i18n::tr("撤销")), ("canRedo", "redo", crate::i18n::tr("重做"))] {
                 if self.data[key] == true {
                     bar = bar.child(self.action(format!("creation-{op}"), title, window, cx, move |this, cx| this.send(op, json!({}), cx)));
                 }
             }
             let edit = &self.data["lastEdit"];
-            let origin = match label(&edit["origin"]) { "window" => "本人", other => other };
-            let mut version = format!("修订 {}", project["revision"]);
+            let origin = match label(&edit["origin"]) { "window" => crate::i18n::tr("本人"), other => other };
+            let mut version = crate::tr_format!("修订 {}", "Revision {}", project["revision"]);
             if !origin.is_empty() {
-                let action = match label(&edit["action"]) { "undo" => "撤销", "redo" => "重做", _ => "编辑" };
+                let action = match label(&edit["action"]) { "undo" => crate::i18n::tr("撤销"), "redo" => crate::i18n::tr("重做"), _ => crate::i18n::tr("编辑") };
                 version.push_str(&format!(" · {action} · {origin}"));
             }
             tools = tools.child(if studio { studio::caption(&version, p) } else { creation_hint(&version, p) });
         }
-        tools = tools.child(self.action("creation-refresh", "刷新", window, cx, |this, cx| {
+        tools = tools.child(self.action("creation-refresh", crate::i18n::tr("刷新"), window, cx, |this, cx| {
             if this.page == Images { this.form["catalogRead"] = Value::Null; }
             this.refresh(cx);
         }));
         if has_project && self.page == Images && !inbox {
-            tools = tools.child(self.action("image-reset-layout", "恢复布局", window, cx, |this, _| {
+            tools = tools.child(self.action("image-reset-layout", crate::i18n::tr("恢复布局"), window, cx, |this, _| {
                 this.image_desk.reset();
                 this.scroll.set_offset(Default::default());
             }));
@@ -414,12 +414,12 @@ impl CreationPanel {
         }
         if has_project {
             let open = self.form["projectTools"] == true;
-            bar = bar.child(self.action("creation-tools", if open { "工程工具 ▾" } else { "工程工具 ›" }, window, cx,
+            bar = bar.child(self.action("creation-tools", if open { crate::i18n::tr("工程工具 ▾") } else { crate::i18n::tr("工程工具 ›") }, window, cx,
                 move |this, _| this.form["projectTools"] = json!(!open)).aria_expanded(open));
             if self.page == Assets {
                 let media = self.form["libraryMedia"] == true;
                 bar = bar.child(self.path_button(Choose::Import, window, cx))
-                    .child(self.action("library-media", if media { "预览与代理 ▾" } else { "预览与代理 ›" }, window, cx,
+                    .child(self.action("library-media", if media { crate::i18n::tr("预览与代理 ▾") } else { crate::i18n::tr("预览与代理 ›") }, window, cx,
                         move |this, _| this.form["libraryMedia"] = json!(!media))
                         .aria_expanded(media).selected(self.form["useProxies"] == true));
                 if !self.form["assetGroup"].is_string() { bar = self.import_target(bar, cx); }
@@ -463,7 +463,7 @@ impl Render for CreationPanel {
         let message = self.error.as_ref().or(self.notice.as_ref());
         #[cfg(feature = "creation")]
         let message = self.audition.error.as_ref().or(message).filter(|_| !self.managing_projects());
-        if let Some(message) = message { root = root.child(div().px_5().py_2().child(message.clone())); }
+        if let Some(message) = message { root = root.child(div().px_5().py_2().child(crate::i18n::message(message))); }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
         let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images) {
             body.flex_grow(1.).flex_shrink_0()

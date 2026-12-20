@@ -74,7 +74,7 @@ describe('SDK session source capture reuse', () => {
 
 describe('successful SDK open cache hints', () => {
   it.each([1, 2, 3])('shares cached/current open and SDK migration result (v%i), then refreshes external append', async version => {
-    const cwd = await mkdtemp(join(tmpdir(), 'pion-source-reuse-'))
+    const cwd = await mkdtemp(join(tmpdir(), 'oneiron-source-reuse-'))
     const path = join(cwd, 'session.jsonl')
     const managers = new Map<string, SessionManager>(), signatures = new Map<string, string>()
     const stats = new Map<string, PendingSessionSourceStat>()

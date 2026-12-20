@@ -42,15 +42,15 @@ describe('native preferences', () => {
     await expect(f.request('migration.set', {})).rejects.toThrow()
     expect(await fs.readdir(directory)).toEqual([])
     expect((await f.request('migration.set', { confirmed: true })).payload).toEqual({ migration: 'pending' })
-    expect(JSON.parse(await readFile(join(directory, '.migrate-pion.json'), 'utf8'))).toEqual({ confirmed: true })
+    expect(JSON.parse(await readFile(join(directory, '.migrate-legacy-profile.json'), 'utf8'))).toEqual({ confirmed: true })
     expect((await f.request('read')).payload).toMatchObject({ migration: 'pending' })
     await f.service.shutdown()
   })
   it('patches only preferences while retaining imported and unknown records, and retries settled read failures', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-preferences-')); temporary.push(directory)
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-preferences-')); temporary.push(directory)
     const file = join(directory, 'display.json')
     const document = projectRendererDisplay({ version: 1, origin: 'imported', entries: [
-      { version: 1, kind: 'favorites', key: 'pion:session-favorites-v1', value: '["/old-session"]' }
+      { version: 1, kind: 'favorites', key: 'oneiron:session-favorites-v1', value: '["/old-session"]' }
     ] }).display
     document.future = { retained: true }
     document.nativePreferencesV1 = { futurePreference: { retained: true } }
@@ -68,7 +68,7 @@ describe('native preferences', () => {
     await store.shutdown()
   })
   it('restores new session placement and only accepts top or bottom in display edits', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-preferences-')); temporary.push(directory)
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-preferences-')); temporary.push(directory)
     const file = join(directory, 'display.json')
     const store = new NativeDisplaySettingsStore(file)
     const saved = await store.patchPreferences({ newSessionPosition: 'bottom' }, () => {})
@@ -83,7 +83,7 @@ describe('native preferences', () => {
     await reopened.shutdown()
   })
   it('keeps absent defaults sparse, serializes patches, and confirms writes through a fresh read', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-preferences-')); temporary.push(directory)
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-preferences-')); temporary.push(directory)
     const file = join(directory, 'display.json')
     const store = new NativeDisplaySettingsStore(file)
     expect(await store.read({}, () => {})).toEqual(nativeDisplayResponse())
@@ -97,7 +97,7 @@ describe('native preferences', () => {
     await store.shutdown()
   })
   it('keeps a source changed after the read intact at the atomic publication boundary', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'pion-preferences-')); temporary.push(directory)
+    const directory = await mkdtemp(join(tmpdir(), 'oneiron-preferences-')); temporary.push(directory)
     const file = join(directory, 'display.json')
     const document = projectRendererDisplay({ version: 1, origin: 'imported', entries: [] }).display
     await writeFile(file, JSON.stringify(document))

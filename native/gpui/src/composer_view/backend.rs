@@ -101,7 +101,7 @@ impl MainView {
         if self.chat.set_keyword(query) { cx.notify(); }
     }
 
-    pub(crate) fn set_history_prefs(&mut self, preferences: &pion_native_dev::p7_display::Preferences) -> bool {
+    pub(crate) fn set_history_prefs(&mut self, preferences: &oneiron_native_dev::p7_display::Preferences) -> bool {
         self.chat.set_history_prefs(preferences)
     }
 

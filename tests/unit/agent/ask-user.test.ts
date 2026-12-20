@@ -7,8 +7,8 @@ import { decodeQuestionCustomAnswer, encodeQuestionCustomAnswer } from '../../..
 const files = vi.hoisted(() => ({ readFile: vi.fn() }))
 vi.mock('node:fs/promises', () => ({ readFile: files.readFile }))
 beforeEach(() => {
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '')
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '0')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); files.readFile.mockReset() })
 
@@ -19,8 +19,8 @@ function context(hasUI = true) {
 const question = '目标平台是什么？'
 
 it('shares the original settings read while preserving separate returned values', async () => {
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '0')
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/fixture/question.json')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/fixture/question.json')
   let finish!: (text: string) => void
   files.readFile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const first = readRuntimeQuestionSettings(), second = readRuntimeQuestionSettings()
@@ -133,7 +133,7 @@ it('captures settings once and preserves the question deadline across custom-ans
 })
 
 it('omits SDK timeout for unlimited waits and publishes bounded private metadata without question or answer', async () => {
-  vi.stubEnv('PION_QUESTION_UI_NONCE', 'backend-nonce')
+  vi.stubEnv('ONEIRON_QUESTION_UI_NONCE', 'backend-nonce')
   const { ui, ctx } = context()
   const widget = vi.fn()
   ctx.ui.setWidget = widget

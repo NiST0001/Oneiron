@@ -67,10 +67,10 @@ impl DeleteReview {
         let result = self.result.as_ref()?;
         let item = &self.items[index];
         Some(if result.done.contains(&index) {
-            if item.kind == "project" { "已清理" } else { "已删除" }
+            if item.kind == "project" { crate::i18n::tr("已清理") } else { crate::i18n::tr("已删除") }
         } else if item.kind == "branch" && result.removed.contains(&item.cwd) {
-            "已移除工作树"
-        } else { "未确认删除" })
+            crate::i18n::tr("已移除工作树")
+        } else { crate::i18n::tr("未确认删除") })
     }
 
     pub fn keeps_worktree(&self) -> bool {
@@ -104,7 +104,7 @@ impl Workspace {
         if let Some(source) = self.chat.selection().filter(|s| review.selected.iter().any(|&i| review.items[i].matches(s)))
             && !content.update(cx, |view, cx| view.completed_backend_draft_receipt(&source.route, window, cx)
                 .is_some_and(|editor| self.drafts.ready_to_move(source, &editor, self.consumed_drafts.contains(&source.route)))) {
-            self.project_picker.notice = Some("请先完成输入并等当前草稿保存后再试。");
+            self.project_picker.notice = Some(crate::i18n::tr("请先完成输入并等当前草稿保存后再试。"));
             return;
         }
         self.project_submit(Method::ProjectDelete, params, Operation::Delete);
@@ -120,7 +120,7 @@ impl Workspace {
 
     pub(super) fn project_unlisted(&mut self, cwd: &str, value: Option<&Value>, cx: &mut App) {
         if !value.is_some_and(|v| v["saved"] == true && v["cwd"] == cwd) {
-            self.project_picker.notice = Some("未确认项目列表更新，请刷新核对。");
+            self.project_picker.notice = Some(crate::i18n::tr("未确认项目列表更新，请刷新核对。"));
             return;
         }
         let active = self.chat.cwd();
@@ -139,7 +139,7 @@ impl Workspace {
         self.refresh_project_catalog();
         let Some(reply) = value.and_then(|v| DeleteReceipt::deserialize(v).ok())
             .filter(|r| r.review_id == review.review_id) else {
-            self.project_picker.notice = Some("删除结果未确认，请核对目录和会话后再操作。");
+            self.project_picker.notice = Some(crate::i18n::tr("删除结果未确认，请核对目录和会话后再操作。"));
             return;
         };
         let completed = || review.selected.intersection(&reply.done).map(|&i| &review.items[i]);
@@ -158,18 +158,18 @@ impl Workspace {
         }
         self.project_picker.notice = match reply.reason.as_str() {
             "" if reply.done == review.selected => {
-                if reply.warning.is_some() { Some("已删除所选内容。部分用量采集失败，原账本保留。") }
+                if reply.warning.is_some() { Some(crate::i18n::tr("已删除所选内容。部分用量采集失败，原账本保留。")) }
                 else { self.project_picker.action_done = true; None }
             }
-            "active" => Some("请先切换到其他工作树，再删除当前分支。"),
-            "busy" => Some("请检查项目信任与写入权限，结束相关任务或终端后重试。"),
-            "archived" => Some("所选会话已归档，已保留。请重新查看清单。"),
-            "changed" => Some("目录或分支已变化，请重新查看清单。"),
-            "branchKept" => Some("工作树已移除，本地分支删除未获确认。请检查合并状态。"),
-            "git" => Some("Git 未完成删除，请检查工作树的本地改动、占用和分支状态。"),
-            "registration" => Some("目录已变更，项目列表保存失败。请核对后移出列表。"),
-            "session" => Some("会话删除未全部完成，请核对剩余记录。"),
-            _ => Some("删除未全部完成，请核对实际目录与会话。"),
+            "active" => Some(crate::i18n::tr("请先切换到其他工作树，再删除当前分支。")),
+            "busy" => Some(crate::i18n::tr("请检查项目信任与写入权限，结束相关任务或终端后重试。")),
+            "archived" => Some(crate::i18n::tr("所选会话已归档，已保留。请重新查看清单。")),
+            "changed" => Some(crate::i18n::tr("目录或分支已变化，请重新查看清单。")),
+            "branchKept" => Some(crate::i18n::tr("工作树已移除，本地分支删除未获确认。请检查合并状态。")),
+            "git" => Some(crate::i18n::tr("Git 未完成删除，请检查工作树的本地改动、占用和分支状态。")),
+            "registration" => Some(crate::i18n::tr("目录已变更，项目列表保存失败。请核对后移出列表。")),
+            "session" => Some(crate::i18n::tr("会话删除未全部完成，请核对剩余记录。")),
+            _ => Some(crate::i18n::tr("删除未全部完成，请核对实际目录与会话。")),
         };
         if !self.project_picker.action_done {
             review.result = Some(reply);

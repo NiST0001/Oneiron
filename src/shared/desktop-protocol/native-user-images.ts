@@ -1,6 +1,6 @@
 import type { NativeAttachmentPreviewResponse } from './native-attachment-preview'
 
-export const NATIVE_USER_IMAGES = '_pionUserImages'
+export const NATIVE_USER_IMAGES = '_oneironUserImages'
 
 /** Display-only receipt on a verified native history page's user message. */
 export interface NativeUserImages {

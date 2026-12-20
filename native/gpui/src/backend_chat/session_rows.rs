@@ -23,7 +23,7 @@ impl BackendChat {
     }
 
     pub(super) fn session_name_changed(&mut self, event: &Value) -> bool {
-        let source = &event["_pionLive"];
+        let source = &event["_oneironLive"];
         if source["cwd"] != self.cwd { return false; }
         // Only the pinned producer can name an exact target directly.
         if let Some(scope) = self.selected.as_ref()
@@ -70,7 +70,7 @@ impl BackendChat {
             row
         } else {
             self.undiscovered.insert(route.to_owned());
-            SessionRow { route: route.to_owned(), target, label: "新会话".into(), registered: false, mtime: None, tokens: None }
+            SessionRow { route: route.to_owned(), target, label: crate::i18n::tr("新会话").into(), registered: false, mtime: None, tokens: None }
         };
         self.catalog.put_session(row);
     }
@@ -150,7 +150,7 @@ impl BackendChat {
         }
         if selected_catalog_row_replaced {
             self.activate(None)?;
-            self.error = Some("目录中的会话身份已变更，请重新点选。");
+            self.error = Some(crate::i18n::tr("目录中的会话身份已变更，请重新点选。"));
             return Ok(());
         }
         if let Some(row) = self.rows().first() { self.activate(Some((row.route.clone(), row.target.clone()))) }
@@ -190,7 +190,7 @@ pub(super) fn session_rows(value: &Value, cwd: &str) -> Option<Vec<SessionRow>> 
         };
         let preview = item["preview"].as_str().filter(|preview| *preview != "(no messages)");
         let label = name.into_iter().chain(preview).find_map(session_label)
-            .unwrap_or_else(|| "未命名会话".into());
+            .unwrap_or_else(|| crate::i18n::tr("未命名会话").into());
         let registered = item["optimistic"].is_null() || item["optimistic"].as_bool() == Some(false);
         let mtime = item["mtime"].as_f64().filter(|n| n.is_finite());
         let tokens = item["totalTokens"].as_u64().filter(|n| *n <= crate::agent_wire::SAFE_INTEGER);

@@ -4,26 +4,18 @@ use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 
 use gpui::{App, Div, SharedString, Window, div, prelude::*, px};
 use gpui_base::Button;
-use pion_native_dev::history_projection::match_tool_groups;
+use oneiron_native_dev::history_projection::match_tool_groups;
 use super::{BackendRow, FOREGROUND, MUTED, history_image_strip::ToolStrip, ink, status_disclosure::Disclosure};
-use crate::backend_chat::{ToolImageSource, ToolOutputSource};
+use crate::backend_chat::ToolOutputSource;
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ImageIntents(Rc<RefCell<Vec<(ToolImageSource, bool)>>>, Rc<RefCell<Vec<ToolOutputSource>>>);
-impl PartialEq for ImageIntents {
+pub(crate) struct OutputIntents(Rc<RefCell<Vec<ToolOutputSource>>>);
+impl PartialEq for OutputIntents {
     fn eq(&self, other: &Self) -> bool { Rc::ptr_eq(&self.0, &other.0) }
 }
-impl Eq for ImageIntents {}
-impl ImageIntents {
-    pub(crate) fn take_outputs(&self) -> Vec<ToolOutputSource> { self.1.take() }
-    pub(crate) fn take(&self) -> Vec<(ToolImageSource, bool)> { self.0.take() }
-    fn queue(&self, source: ToolImageSource, open: bool) {
-        let mut intents = self.0.borrow_mut();
-        // A hide must retire any earlier pending preview even if the fold
-        // reopens before the workspace's next poll.
-        if !open { intents.retain(|(queued, _)| queued != &source); }
-        intents.push((source, open));
-    }
+impl Eq for OutputIntents {}
+impl OutputIntents {
+    pub(crate) fn take_outputs(&self) -> Vec<ToolOutputSource> { self.0.take() }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,21 +27,19 @@ pub(crate) struct Call {
     pub status: Status,
     pub detail: Detail,
     pub images: Option<ToolStrip>,
-    pub image_source: Option<ToolImageSource>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status { Unknown, Running, Success, Failed }
 impl Status {
     fn label(self) -> &'static str {
-        match self { Self::Unknown => "状态未知", Self::Running => "执行中", Self::Success => "已完成", Self::Failed => "失败" }
+        match self { Self::Unknown => crate::i18n::tr("状态未知"), Self::Running => crate::i18n::tr("执行中"), Self::Success => crate::i18n::tr("已完成"), Self::Failed => crate::i18n::tr("失败") }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Detail {
     Unavailable,
-    ImagePreviewSeparate,
     Summary(std::sync::Arc<str>),
     Deferred(ToolOutputSource, Box<Detail>),
 }
@@ -79,7 +69,7 @@ pub(crate) struct Group {
     calls: Vec<Call>,
     summary: String,
     badges: String,
-    image_intents: Option<ImageIntents>,
+    output_intents: Option<OutputIntents>,
 }
 impl Group {
     pub(crate) fn new(scope: Scope, calls: Vec<Call>) -> Self {
@@ -102,10 +92,10 @@ impl Group {
             }
         }
         let mut labels = Vec::new();
-        for (i, verb) in ["读取", "编辑", "搜索", "其他工具", "终端"].into_iter().enumerate() {
-            if i < 2 && !paths[i].is_empty() { labels.push(format!("{verb}{}个文件", paths[i].len())); }
+        for (i, verb) in [crate::i18n::tr("读取"), crate::i18n::tr("编辑"), crate::i18n::tr("搜索"), crate::i18n::tr("其他工具"), crate::i18n::tr("终端")].into_iter().enumerate() {
+            if i < 2 && !paths[i].is_empty() { labels.push(crate::tr_format!("{verb}{}个文件", "{verb} {} files", paths[i].len())); }
             if counts[i] > 0 {
-                labels.push(format!("{verb}{}次{}", counts[i], if i < 2 { "（路径未知）" } else { "" }));
+                labels.push(crate::tr_format!("{verb}{}次{}", "{verb} {} × {}", counts[i], if i < 2 { crate::i18n::tr("（路径未知）") } else { "" }));
             }
         }
         let mut badges = Vec::new();
@@ -113,8 +103,8 @@ impl Group {
             let count = status[kind as usize].len();
             if count != 0 { badges.push(format!("{} {count}", kind.label())); }
         }
-        Self { scope, key: 0, summary: format!("{} 次工具调用 · {}", seen.len(), labels.join(" · ")),
-            badges: badges.join(" · "), calls, image_intents: None, user_key: None }
+        Self { scope, key: 0, summary: crate::tr_format!("{} 次工具调用 · {}", "{} tool calls · {}", seen.len(), labels.join(" · ")),
+            badges: badges.join(" · "), calls, output_intents: None, user_key: None }
     }
 
     pub(crate) fn with_user_key(mut self, user_key: Option<u64>) -> Self {
@@ -142,24 +132,12 @@ impl Group {
         turn.is_some() && self.user_key() == turn
     }
 
-    pub(crate) fn with_image_intents(mut self, intents: ImageIntents) -> Self {
-        self.image_intents = Some(intents);
+    pub(crate) fn with_output_intents(mut self, intents: OutputIntents) -> Self {
+        self.output_intents = Some(intents);
         self
     }
 
-    pub(super) fn hide_previews(&self, states: &States) {
-        let Some(intents) = &self.image_intents else { return; };
-        let mut states = states.borrow_mut();
-        let Some(state) = states.get_mut(&self.key) else { return; };
-        for (key, call) in self.call_keys().into_iter().zip(&self.calls) {
-            if let Some(source) = &call.image_source
-                && state.details.remove(&key).is_some_and(|fold| fold.pose.open)
-            { intents.queue(source.clone(), false); }
-        }
-    }
-
     pub(super) fn retire_turn(&self, states: &States) {
-        self.hide_previews(states);
         if let Some(state) = states.borrow_mut().get_mut(&self.key) { state.suspend(); }
     }
 
@@ -243,11 +221,11 @@ pub(super) fn reconcile(old: &[BackendRow], new: &mut [BackendRow], serial: &mut
             let admitted: HashSet<_> = group.call_keys().into_iter().filter(|id| matches!(id, CallKey::Real(_) | CallKey::Inline(..))).collect();
             let unchanged = matched.is_some_and(|i| previous[i].same_calls(group));
             // An already expanded live call may acquire its history result later.
-            if !unchanged && state.group.pose.open && let Some(intents) = &group.image_intents {
+            if !unchanged && state.group.pose.open && let Some(intents) = &group.output_intents {
                 for (key, call) in group.call_keys().into_iter().zip(&group.calls) {
                     if state.details.get(&key).is_some_and(|fold| fold.pose.open)
                         && let Detail::Deferred(source, _) = &call.detail {
-                        intents.1.borrow_mut().push(source.clone());
+                        intents.0.borrow_mut().push(source.clone());
                     }
                 }
             }
@@ -334,11 +312,11 @@ pub(super) type Controls = super::activity::DrawerControls<States>;
 
 impl Controls {
     fn button(&self, model: &Group, call: Option<CallKey>, label: String, open: bool,
-        image_sources: Vec<(CallKey, ToolImageSource)>, output: Option<ToolOutputSource>,
+        output: Option<ToolOutputSource>,
     ) -> Button {
         let group = model.key;
         let user_key = model.user_key();
-        let image_intents = model.image_intents.clone();
+        let output_intents = model.output_intents.clone();
         let id = call.as_ref().map_or_else(|| format!("tool-group-{group}"), |key| key.element_id(group));
         let this = self.clone();
         let owner = self.owner.clone();
@@ -375,19 +353,10 @@ impl Controls {
                         Some(key) if state.group.pose.open => state.details.entry(key.clone()).or_default().toggle(this.immediate),
                         Some(_) => return,
                     }
-                    if let Some(intents) = &image_intents {
+                    if let Some(intents) = &output_intents {
                         if let (Some(source), Some(key)) = (&output, &call)
                             && state.details.get(key).is_some_and(|fold| fold.pose.open) {
-                            intents.1.borrow_mut().push(source.clone());
-                        }
-                        for (key, source) in &image_sources {
-                            if call.is_some() {
-                                let visible = state.details.get(key).is_some_and(|f| f.pose.open);
-                                intents.queue(source.clone(), visible);
-                            } else if !state.group.pose.open {
-                                state.details.remove(key);
-                                intents.queue(source.clone(), false);
-                            }
+                            intents.0.borrow_mut().push(source.clone());
                         }
                     }
                     cx.stop_propagation();
@@ -404,19 +373,15 @@ pub(super) fn render(group: &Group, controls: Controls,
     let states = controls.states.borrow();
     let state = states.get(&group.key);
     let open = state.is_some_and(|state| state.group.pose.open);
-    let verb = if open { "收起" } else { "展开" };
+    let verb = if open { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") };
     let forced = controls.forced;
     let heading = if group.badges.is_empty() { group.summary.clone() } else { format!("{} · {}", group.summary, group.badges) };
     // Keep outgoing ink for the glide, but release input on the closing click.
     let visible = state.is_some_and(|s| s.group.visible(controls.immediate));
     let keys = if visible { group.call_keys() } else { Vec::new() };
-    let group_sources = keys.iter().zip(&group.calls).filter_map(|(key, call)| {
-        state?.details.get(key).filter(|fold| fold.pose.open)?;
-        Some((key.clone(), call.image_source.clone()?))
-    }).collect();
     let mut surface = div().w_full().min_w_0().flex().flex_col().gap_2()
         .text_size(px(17.)).line_height(px(25.)).text_color(ink(forced, FOREGROUND))
-        .child(controls.button(group, None, format!("{verb}工具组：{heading}"), open, group_sources, None)
+        .child(controls.button(group, None, crate::tr_format!("{verb}工具组：{heading}", "{verb} tool group: {heading}"), open, None)
             .child(if open { "▾" } else { "▸" })
             .child(div().flex_1().min_w_0().flex().flex_col().items_start()
                 .child(div().w_full().child(group.summary.clone()))
@@ -429,14 +394,13 @@ pub(super) fn render(group: &Group, controls: Controls,
         for (index, (call, key)) in group.calls.iter().zip(keys).enumerate() {
             let fold = state.details.get(&key);
             let shown = fold.is_some_and(|fold| fold.pose.open);
-            let name = if call.name.is_empty() { "未知工具".to_owned() } else { safe_text(&call.name) };
+            let name = if call.name.is_empty() { crate::i18n::tr("未知工具").to_owned() } else { safe_text(&call.name) };
             let mut title = format!("{} · {name}", index + 1);
             if let Some(path) = &call.path { title.push_str(&format!(" · {}", safe_text(path))); }
             let badge = call.status.label();
-            let verb = if shown { "收起" } else { "展开" };
-            let sources = call.image_source.iter().map(|s| (key.clone(), s.clone())).collect();
+            let verb = if shown { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") };
             let output = if let Detail::Deferred(source, _) = &call.detail { Some(source.clone()) } else { None };
-            items = items.child(nested.button(group, Some(key.clone()), format!("{verb}工具详情：{title} · {badge}"), shown, sources, output)
+            items = items.child(nested.button(group, Some(key.clone()), crate::tr_format!("{verb}工具详情：{title} · {badge}", "{verb} tool details: {title} · {badge}"), shown, output)
                 .child(if shown { "▾" } else { "▸" })
                 .child(div().min_w_0().flex_1().flex().flex_col().items_start()
                     .child(div().w_full().truncate().child(title))
@@ -459,12 +423,12 @@ pub(super) fn render(group: &Group, controls: Controls,
 
 pub(crate) fn operation(name: &str) -> String {
     match name {
-        "read" => "读取文件", "write" => "写入文件", "edit" => "修改文件",
-        "ls" => "列出目录", "find" => "查找文件", "grep" => "搜索文件内容",
-        "bash" | "powershell" => "执行终端命令", "codemode" => "执行脚本",
-        "tool_search" => "查找工具", "web_search" => "搜索网页", "fetch_content" => "读取网页",
-        "oneiron_task" => "更新任务记录", "oneiron_subagents" => "调度子代理",
-        "oneiron_ask_user" => "向用户提问", "oneiron_generate_image" => "生成图片",
+        "read" => crate::i18n::tr("读取文件"), "write" => crate::i18n::tr("写入文件"), "edit" => crate::i18n::tr("修改文件"),
+        "ls" => crate::i18n::tr("列出目录"), "find" => crate::i18n::tr("查找文件"), "grep" => crate::i18n::tr("搜索文件内容"),
+        "bash" | "powershell" => crate::i18n::tr("执行终端命令"), "codemode" => crate::i18n::tr("执行脚本"),
+        "tool_search" => crate::i18n::tr("查找工具"), "web_search" => crate::i18n::tr("搜索网页"), "fetch_content" => crate::i18n::tr("读取网页"),
+        "oneiron_task" => crate::i18n::tr("更新任务记录"), "oneiron_subagents" => crate::i18n::tr("调度子代理"),
+        "oneiron_ask_user" => crate::i18n::tr("向用户提问"),
         _ => return safe_text(name),
     }.to_owned()
 }
@@ -473,9 +437,9 @@ fn detail_body(call: &Call, has_images: bool, forced: bool) -> Div {
     let mut detail = &call.detail;
     while let Detail::Deferred(_, fallback) = detail { detail = fallback; }
     let body = match detail {
-        Detail::Unavailable | Detail::ImagePreviewSeparate if has_images => None,
-        Detail::Unavailable | Detail::ImagePreviewSeparate => match call.status {
-            Status::Success | Status::Failed => Some("本次结果未附可展示的文本".into()),
+        Detail::Unavailable if has_images => None,
+        Detail::Unavailable => match call.status {
+            Status::Success | Status::Failed => Some(crate::i18n::tr("本次结果未附可展示的文本").into()),
             _ => None,
         },
         Detail::Deferred(..) => unreachable!(),
@@ -484,17 +448,17 @@ fn detail_body(call: &Call, has_images: bool, forced: bool) -> Div {
     // Paint admitted text only. No Markdown, terminal parsing, URLs or selection actions.
     let action = operation(&call.name);
     let phase = match call.status {
-        Status::Running => format!("正在{action}…"),
-        Status::Success => format!("{action} · 执行成功"),
-        Status::Failed => format!("{action} · 执行失败"),
-        Status::Unknown => format!("{action} · 尚无执行结果"),
+        Status::Running => crate::tr_format!("正在{action}…", "{action}…"),
+        Status::Success => crate::tr_format!("{action} · 执行成功", "{action} · Succeeded"),
+        Status::Failed => crate::tr_format!("{action} · 执行失败", "{action} · Failed"),
+        Status::Unknown => crate::tr_format!("{action} · 尚无执行结果", "{action} · No result yet"),
     };
     div().w_full().min_w_0().pl(px(26.)).pr_2().flex().flex_col().whitespace_normal().text_color(ink(forced, FOREGROUND))
         .child(div().w_full().font_weight(gpui::FontWeight::SEMIBOLD).child(phase))
-        .when_some(call.path.as_deref(), |d, path| d.child(div().w_full().child(format!("目标 · {}", safe_text(path)))))
+        .when_some(call.path.as_deref(), |d, path| d.child(div().w_full().child(crate::tr_format!("目标 · {}", "Target · {}", safe_text(path)))))
         .when_some(call.parameters.as_deref(), |d, parameters| d.child(div().w_full().child(safe_text(parameters))))
         .when(body.is_some() || has_images, |d| d.child(div().mt_1().text_color(ink(forced, MUTED))
-            .child(if call.status == Status::Running { "执行进度" } else { "输出" })))
+            .child(if call.status == Status::Running { crate::i18n::tr("执行进度") } else { crate::i18n::tr("输出") })))
         .when_some(body, |detail, body| detail.children(body.split('\n').map(|line| {
             // Keep actual blank lines and wrap text in the existing disclosure.
             div().w_full().min_w_0().child(if line.is_empty() { " ".to_owned() } else { line.to_owned() })
@@ -512,7 +476,7 @@ fn same_call_ids_reconcile_within_their_real_user_turn() {
         message_time: None, turn_time: None, turn_files: None, user_images: None, reasoning_summary: None,
         tool_group: Some(Rc::new(Group::new(Scope { epoch: 1, selection: 1, source: None, leaf: None },
             vec![Call { id: Some("shared-call".into()), name: "bash".into(), path: None, parameters: None,
-                status: Status::Success, detail: Detail::Unavailable, images: None, image_source: None }])
+                status: Status::Success, detail: Detail::Unavailable, images: None }])
             .with_user_key(Some(user_key)))),
     };
     let states = States::default();
@@ -543,7 +507,7 @@ fn occurrence_reuses_call_identity_only_within_the_admitted_source() {
         tool_group: Some(Rc::new(Group::new(
             Scope { epoch: 1, selection: 1, source, leaf: Some(Rc::from("leaf")) },
             vec![Call { id: Some("call".into()), name: "bash".into(), path: None, parameters: None,
-                status, detail: Detail::Unavailable, images: None, image_source: None }],
+                status, detail: Detail::Unavailable, images: None }],
         ))),
     };
     let states = States::default();

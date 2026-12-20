@@ -29,7 +29,7 @@ const dirs: string[] = []
 const directoryIo = createUsageLedgerDirectoryIo()
 const ledgers: UsageLedger[] = []
 async function fixture() {
-  const dir = await fs.mkdtemp(join(tmpdir(), 'pion-usage-ledger-'))
+  const dir = await fs.mkdtemp(join(tmpdir(), 'oneiron-usage-ledger-'))
   dirs.push(dir)
   directoryIo.register(dir)
   const root = join(dir, 'sessions')
@@ -393,7 +393,7 @@ describe('durable local usage ledger', () => {
     const model = assistant('model')
     model.message.timestamp = old
     model.message.usage = { ...usage(100), totalTokens: 777 }
-    const tool = { ...base('message', 'tool', 'model'), message: { role: 'toolResult', toolName: 'pion_subagents', toolCallId: 'tool-call',
+    const tool = { ...base('message', 'tool', 'model'), message: { role: 'toolResult', toolName: 'oneiron_subagents', toolCallId: 'tool-call',
       timestamp: now, isError: false, content: [], usage: usage(20), details: { results: [{ usage: usage(999) }] } } }
     const compact = { ...base('branch_summary', 'summary', 'tool'), timestamp: new Date(now).toISOString(), fromId: 'model', summary: 'private', usage: usage(30) }
     await f.file('root', [header('root'), model, tool, compact])

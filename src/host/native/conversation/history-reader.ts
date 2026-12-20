@@ -8,7 +8,6 @@ import { sessionDiscoveryDirectory } from '../../../main/agent/session-discovery
 import { branchTasks } from '../../../main/agent/wire'
 import type { NativeP4PersistedTaskDisplay } from '../../../shared/desktop-protocol/native-p4-tasks'
 import type { TurnTiming } from '../../../shared/conversation-timing'
-import { isImageGenerationHistory } from '../../../shared/image-generation'
 import { validateNativeHistoryParams } from '../../../shared/desktop-protocol/native-history'
 import { NATIVE_TOOL_INPUT } from '../../../shared/desktop-protocol/native-tool-summary'
 import type { NativeConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
@@ -18,6 +17,7 @@ import { encodeHistoryRow, historyFrameBudget, registerEncodedHistoryIndex, regi
 import { scanHistoryBranch, type HistoryAncestry } from './history-branch'
 import { batchHistory, historyCheckpoint, type HistoryCheckpoint } from './history-work'
 import { assistantErrorKind, historyAssistantErrors } from './assistant-error'
+import { userDisplayParts } from '../../../shared/user-image-hints'
 import { historyImageField, historyUserDraft, type HistoryJpegEncoder } from './history-user-images'
 import type { HistoryAssistantImagePrivacy } from './history-tool-images'
 import { captureHistoryFileChange, markFileChangeHistoryPage, scanHistoryTools, type HistoryToolLink } from './history-file-changes'
@@ -111,7 +111,7 @@ function visible(entry: SessionEntry, timing?: TurnTiming | null, displaySummary
     if (showText) parts.push({ type: 'text', text: message.content })
   }
   else if (Array.isArray(message.content)) {
-    for (const part of message.content) {
+    for (const part of message.role === 'user' ? userDisplayParts(message.content) : message.content) {
       if (!record(part) || !text(part.type)) return fail()
       if (widget(part)) return slot
       if (context && original.role === 'toolResult' && (redacted(part) || privateToolDisplay(part))) return slot
@@ -139,7 +139,7 @@ function visible(entry: SessionEntry, timing?: TurnTiming | null, displaySummary
   if (!usage && !failed && !(summary && (summary.text || summary.partial)) && !parts.length
     && message.content.length !== 0 && message.role !== 'toolResult') return slot
   const projected: WireMessage = { role: message.role, content: parts, ...(usage ? { usage } : {}), ...(timestamp === undefined ? {} : { timestamp }),
-    ...(message.role === 'user' && timing !== undefined ? { _pionTurnTiming: timing } : {}),
+    ...(message.role === 'user' && timing !== undefined ? { _oneironTurnTiming: timing } : {}),
     ...(message.role === 'toolResult' ? { toolCallId: message.toolCallId,
       ...(typeof message.isError === 'boolean' ? { isError: message.isError } : {}) } : {}) }
   if (message.role === 'assistant' && message.stopReason !== undefined) {
@@ -166,7 +166,7 @@ function userSnippet(message: { content: unknown }): string {
   const content = message.content
   if (typeof content === 'string') append(content)
   else if (Array.isArray(content)) {
-    for (const part of content) {
+    for (const part of userDisplayParts(content)) {
       if (!record(part) || !text(part.type)) return fail()
       if (widget(part)) return ''
       if (redacted(part) || part.type !== 'text') continue
@@ -505,7 +505,7 @@ export class NativeHistoryReader {
       const content = entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'toolResult' && !!link)
         ? entry.message.content : undefined
       encoded.media = !!images && !!derived && !derived.imageSource.has(entry.id)
-        && Array.isArray(content) && (isImageGenerationHistory(link?.name) || content.some(part => record(part) && part.type === 'image'))
+        && Array.isArray(content) && content.some(part => record(part) && part.type === 'image')
       return encoded
     }
     const checkImages = derived && images && historyGuard(historyGuard(publicationCheck, transfer?.assertCurrent), images.assertSelected)

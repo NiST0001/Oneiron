@@ -1,5 +1,5 @@
 use super::{BackendChat, ConversationMode, Response, Value};
-use pion_native_dev::p4_capabilities::{ModeSnapshot, confirms_mode};
+use oneiron_native_dev::p4_capabilities::{ModeSnapshot, confirms_mode};
 
 /// Paint only. Admission and the next command always use the confirmed snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn mode_controls_ignore_unrelated_rpc_queue_and_run_gates() {
         use super::super::{LiveSource, Pending, Selection};
-        use pion_native_dev::{conversation_state::ConversationTarget, read_only_owner::ReadOnlyOwner};
+        use oneiron_native_dev::{conversation_state::ConversationTarget, read_only_owner::ReadOnlyOwner};
         use std::{cell::RefCell, rc::Rc};
         let mut chat = BackendChat::new(Rc::new(RefCell::new(ReadOnlyOwner::new_interactive(7))), "/work".into()).unwrap();
         let scope = Selection { route: "session".into(), revision: 1, target: ConversationTarget {

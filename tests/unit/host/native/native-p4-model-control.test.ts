@@ -454,7 +454,7 @@ it('publishes a scoped hint for a silent model switch, even with a deep tree and
     params: { domain: 'models', operation, target: { ...target, selectionRevision: 1 }, args: { backendId: live.backendId, ...args }, intentRevision: id } })
   const readState = (id: number) => peer.send({ kind: 'request', id, method: 'session.state', params: null })
   const hint = (sequence: number, type: string) => ({ kind: 'event', sequence, channel: IPC_EVENTS.AgentEvent,
-    value: { type: 'entry_appended', entry: { type }, _pionLive: live.metadata(target.cwd, target.sessionPath) } })
+    value: { type: 'entry_appended', entry: { type }, _oneironLive: live.metadata(target.cwd, target.sessionPath) } })
   try {
     await readyAgentPeer(peer)
     const beforeSwitchRevision = live.revision

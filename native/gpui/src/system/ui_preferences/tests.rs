@@ -152,7 +152,7 @@ fn mixed_fields_keep_valid_zero_and_finite_values_while_preserving_opaque_json()
 
 fn path() -> PathBuf {
     static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
-    let p=std::env::temp_dir().join(format!("pion-ui-preferences-{}-{}",std::process::id(),NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)));
+    let p=std::env::temp_dir().join(format!("oneiron-ui-preferences-{}-{}",std::process::id(),NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)));
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -336,6 +336,13 @@ fn wallpaper_read_does_not_write_and_explicit_save_preserves_opaque_fields() {
         expected["run_indicator"] = json!(value);
         assert_eq!(Store::open(Some(p.clone())).run_style(), style);
     }
+    use crate::i18n::Language;
+    assert_eq!(reopened.language(), Language::Chinese);
+    for language in [Language::English, Language::Chinese] {
+        reopened.save_language(language).unwrap();
+        expected["language"] = json!(language.code());
+        assert_eq!(Store::open(Some(p.clone())).language(), language);
+    }
     assert_eq!(reopened.composer_rows(), 20);
     reopened.save_composer_rows(28).unwrap();
     expected["composer_rows"] = json!(28);
@@ -456,7 +463,7 @@ fn optics_options_reject_instance_preferences() {
 
 #[test]
 fn retired_post_selector_stays_opaque_and_cannot_select_an_allocation_recipe() {
-    use pion_raytrace_lab::renderer::RenderOptions;
+    use oneiron_raytrace_lab::renderer::RenderOptions;
     let p = path();
     let original = json!({"version":1,"globals":{"frost_sampling":4,"reflection_quality":"Full","screen_glass":false,"future":[3]},
         "instances":{"3001":{"frost_sampling":0,"future":7},"99999":{"frost_sampling":"opaque"}}});
@@ -630,7 +637,10 @@ fn retired_transport_stays_opaque_across_confirmed_save() {
 #[test]
 fn bad_reads_conflicts_and_existing_locks_preserve_source() {
     let p=path();fs::write(&p,b"{broken").unwrap();let mut bad=Store::open(Some(p.clone()));
-    assert!(bad.load().is_none());assert!(bad.error().is_some());assert!(bad.save(&SettingsSnapshot::default()).is_err());assert_eq!(fs::read(&p).unwrap(),b"{broken");
+    assert!(bad.load().is_none());assert!(bad.error().is_some());assert!(bad.save(&SettingsSnapshot::default()).is_err());
+    assert!(bad.save_language(crate::i18n::Language::English).is_err());
+    assert_eq!(bad.language(), crate::i18n::Language::Chinese);
+    assert_eq!(fs::read(&p).unwrap(), b"{broken");
     fs::write(&p,br#"{"version":1,"globals":{},"instances":{}}"#).unwrap();let mut s=Store::open(Some(p.clone()));
     let lock=p.parent().unwrap().join(".settings.json.lock");fs::write(&lock,b"other-owner").unwrap();
     assert!(s.save(&SettingsSnapshot::default()).is_err());assert_eq!(fs::read(&lock).unwrap(),b"other-owner");fs::remove_file(&lock).unwrap();

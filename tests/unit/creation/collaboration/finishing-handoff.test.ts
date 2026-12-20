@@ -37,7 +37,7 @@ async function fixture() {
       botIdForSession: path => path === sources.bot.sessionPath ? 'colorist' : undefined }
   })
   const committed = vi.fn()
-  const domain = createCreationDomain({ userData, agentDir, ...directory, committed, changed() {} })
+  const domain = createCreationDomain({ userData, ...directory, committed, changed() {} })
   const service = createNativeBusinessService({ domains: [domain], ownerId: 1, assertCurrent() {}, assertTarget() {} })
   const store = new ToolPermissionStore(() => userData)
   onTestFinished(async () => { await service.shutdown(); await store.shutdown() })

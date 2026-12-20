@@ -11,26 +11,33 @@ pub fn extension(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase()
 }
 
-pub fn properties(paths: &[PathBuf]) -> String {
+pub fn properties(paths: &[PathBuf]) -> String { properties_in(paths, false) }
+
+pub fn properties_in(paths: &[PathBuf], english: bool) -> String {
     paths.iter().map(|p| {
         let m = match p.symlink_metadata() { Ok(m) => m, Err(e) => return format!("{} · {e}", p.display()) };
-        let kind = if m.is_dir() { "文件夹".to_owned() } else if m.is_symlink() {
-            format!("链接 → {}", fs::read_link(p).unwrap_or_default().display())
+        let kind = if m.is_dir() { if english { "Folder" } else { "文件夹" }.to_owned() } else if m.is_symlink() {
+            format!("{} → {}", if english { "Link" } else { "链接" }, fs::read_link(p).unwrap_or_default().display())
         } else { extension(p) };
         let size = if m.is_dir() {
             match fs::read_dir(p) {
-                Ok(dir) => format!("{} 个直属项目", dir.count()),
+                Ok(dir) => format!("{} {}", dir.count(), if english { "items" } else { "个直属项目" }),
                 Err(e) => e.to_string(),
             }
-        } else { format!("{} 字节", m.len()) };
+        } else { format!("{} {}", m.len(), if english { "bytes" } else { "字节" }) };
         let time = |v| DateTime::<Local>::from(v).format("%Y-%m-%d %H:%M:%S").to_string();
         let modified = m.modified().map(time).unwrap_or_default();
-        let created = m.created().map(|t| format!("创建 {}　", time(t))).unwrap_or_default();
+        let created = m.created().map(|t| format!("{} {}　", if english { "Created" } else { "创建" }, time(t))).unwrap_or_default();
         #[cfg(unix)]
-        let permissions = format!("权限 {:04o}　用户 {}　组 {}", m.mode() & 0o7777, m.uid(), m.gid());
+        let permissions = if english {
+            format!("Permissions {:04o}  User {}  Group {}", m.mode() & 0o7777, m.uid(), m.gid())
+        } else { format!("权限 {:04o}　用户 {}　组 {}", m.mode() & 0o7777, m.uid(), m.gid()) };
         #[cfg(windows)]
-        let permissions = if m.permissions().readonly() { "只读属性：是" } else { "只读属性：否" };
-        format!("{}\n{kind}　{size}\n{created}修改 {modified}\n{permissions}", p.display())
+        let permissions = match (english, m.permissions().readonly()) {
+            (true, true) => "Read-only: yes", (true, false) => "Read-only: no",
+            (false, true) => "只读属性：是", (false, false) => "只读属性：否",
+        };
+        format!("{}\n{kind}　{size}\n{created}{} {modified}\n{permissions}", p.display(), if english { "Modified" } else { "修改" })
     }).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -52,13 +59,17 @@ impl Document {
 }
 
 pub fn inspect(path: &Path, page: usize, hidden: bool) -> Result<Document, String> {
+    inspect_in(path, page, hidden, false)
+}
+
+pub fn inspect_in(path: &Path, page: usize, hidden: bool, english: bool) -> Result<Document, String> {
     use Kind::{Archive, Audio, Binary, Directory, Markdown, Pdf, Text, Video};
     let ext = extension(path);
     if path.is_dir() {
         let list = crate::directory::scan(path.to_owned(), crate::directory::Mode::Files).map_err(|e| e.to_string())?;
         let entries = list.entries.iter().filter(|e| hidden || !e.hidden)
             .map(|e| format!("{}　{}", if e.folder { "▸" } else { "·" }, e.path.file_name().unwrap().to_string_lossy())).collect::<Vec<_>>();
-        return Ok(Document::text(Directory, format!("{} 项\n{}", entries.len(), entries.join("\n"))));
+        return Ok(Document::text(Directory, format!("{} {}\n{}", entries.len(), if english { "items" } else { "项" }, entries.join("\n"))));
     }
     if archive(path) {
         let data = output(Command::new(crate::BSDTAR).arg("-tf").arg(path))?;
@@ -68,7 +79,7 @@ pub fn inspect(path: &Path, page: usize, hidden: bool) -> Result<Document, Strin
     match ext.as_str() {
         "pdf" => {
             let data = output(Command::new("pdftoppm").args(["-singlefile","-png","-scale-to","1440","-f",&(page+1).to_string()]).arg(path))?;
-            Ok(Document::picture(Pdf, format!("第 {} 页",page+1), data))
+            Ok(Document::picture(Pdf, if english { format!("Page {}", page + 1) } else { format!("第 {} 页",page+1) }, data))
         }
         "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => {
             let inner = match ext.as_str() {
@@ -88,9 +99,9 @@ pub fn inspect(path: &Path, page: usize, hidden: bool) -> Result<Document, Strin
             Ok(Document::text(Kind::Document, text.join("\n")))
         }
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpg" | "flv" | "mpeg" | "m2ts" =>
-            media(path, Video, page),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" | "aac" | "aiff" => media(path, Audio, page),
-        "obj" | "stl" => model(&read()?, &ext, page),
+            media(path, Video, page, english),
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" | "aac" | "aiff" => media(path, Audio, page, english),
+        "obj" | "stl" => model(&read()?, &ext, page, english),
         "gltf" | "glb" => {
             let bytes = read()?;
             let json = if ext == "glb" {
@@ -120,8 +131,8 @@ pub fn inspect(path: &Path, page: usize, hidden: bool) -> Result<Document, Strin
             };
             let data = &data[boundary(0)..boundary(TEXT_PAGE as usize)];
             if data.contains(&0) {
-                if ext == "ts" { return media(path, Video, page); }
-                return Ok(Document::text(Binary, properties(&[path.to_owned()])));
+                if ext == "ts" { return media(path, Video, page, english); }
+                return Ok(Document::text(Binary, properties_in(&[path.to_owned()], english)));
             }
             let text = String::from_utf8_lossy(data).into_owned();
             Ok(Document::text(if matches!(ext.as_str(), "md" | "mdx" | "markdown") { Markdown } else { Text }, text))
@@ -131,7 +142,7 @@ pub fn inspect(path: &Path, page: usize, hidden: bool) -> Result<Document, Strin
 
 pub const TEXT_PAGE: u64 = 64 * 1024;
 
-fn media(path: &Path, kind: Kind, page: usize) -> Result<Document,String> {
+fn media(path: &Path, kind: Kind, page: usize, english: bool) -> Result<Document,String> {
     let offset = page * 5;
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v","error","-nostdin","-protocol_whitelist","file,pipe","-ss",&offset.to_string()]).arg("-i").arg(path);
@@ -143,10 +154,10 @@ fn media(path: &Path, kind: Kind, page: usize) -> Result<Document,String> {
     let meta = output(Command::new("ffprobe").args(["-v","error","-protocol_whitelist","file,pipe","-show_entries",
         "stream=codec_name,width,height,sample_rate:format=duration","-of","csv=p=0"]).arg(path)).unwrap_or_default();
     let info = String::from_utf8_lossy(&meta).lines().collect::<Vec<_>>().join(" · ");
-    Ok(Document::picture(kind, format!("{offset} 秒　{info}"), data))
+    Ok(Document::picture(kind, format!("{offset} {}　{info}", if english { "s" } else { "秒" }), data))
 }
 
-fn model(data: &[u8], ext: &str, page: usize) -> Result<Document,String> {
+fn model(data: &[u8], ext: &str, page: usize, english: bool) -> Result<Document,String> {
     let mut vertices = vec![];
     let mut faces = vec![];
     let binary = data.get(80..84).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
@@ -198,5 +209,5 @@ fn model(data: &[u8], ext: &str, page: usize) -> Result<Document,String> {
         svg.push('Z');
     }
     svg.push_str("\"/></svg>");
-    Ok(Document::picture(Kind::Model, format!("{} 顶点 · {} 面", vertices.len(), faces.len()), svg.into_bytes()))
+    Ok(Document::picture(Kind::Model, if english { format!("{} vertices · {} faces", vertices.len(), faces.len()) } else { format!("{} 顶点 · {} 面", vertices.len(), faces.len()) }, svg.into_bytes()))
 }

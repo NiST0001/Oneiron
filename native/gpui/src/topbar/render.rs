@@ -1,11 +1,11 @@
 //! Compose the tab strip and publish its measured geometry.
 
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 
 impl TopbarView {
     pub(super) fn tab_title(&self, id: TabId, slot: usize, window: &Window) -> gpui::Div {
-        let label = div().child(id.title());
+        let label = div().child(crate::i18n::tr(id.title()));
         let press = self.gesture.as_ref().filter(|(g, _)| g.tab == id && !g.dragging() && self.valid_gesture(window));
         if self.reduced_motion || self.forced {
             return label.when(self.hold_ready && press.is_some(), |d| d.font_weight(gpui::FontWeight::BOLD));
@@ -155,15 +155,17 @@ impl Render for TopbarView {
                     self.tab_hover_displayed[i] = 0.;
                 }
             }
-            let pitch = if compact { 82. } else { 100. };
+            let pitch = if crate::i18n::current() == crate::i18n::Language::English {
+                if compact { 108. } else { 138. }
+            } else if compact { 82. } else { 100. };
             let slots = Rc::new(RefCell::new(Slots::default()));
             let (creation_width, mut creation_links) = self.creation_links(&slots, pitch, immediate, now, window, cx);
             let strip_width = order.iter().map(|id| if id.bot_child() {
-                oneiron::child_width(id.title(), compact, memory)
+                oneiron::child_width(crate::i18n::tr(id.title()), compact, memory)
             } else { pitch }).sum::<f32>() + creation_width;
             let mut tabs = div().id("workspace-tabs").flex().flex_1().min_w_0().h_full()
                 .when(oneiron, |row| row.max_w(px(strip_width)))
-                .when(profile || oneiron, |row| row.role(Role::TabList).aria_label("工作区页签"));
+                .when(profile || oneiron, |row| row.role(Role::TabList).aria_label(crate::i18n::tr("工作区页签")));
             let gesture = self.gesture.as_ref().filter(|_| self.valid_gesture(window)).map(|(g, _)| g);
             let dragging = gesture.filter(|g| g.dragging()).map(|g| g.tab);
             let destination = gesture.and_then(|g| g.drag_preview()).and_then(|(_, target)| match target {
@@ -198,7 +200,7 @@ impl Render for TopbarView {
                 let inset = if child { oneiron::MEMORY_INSET } else { 16. };
                 let (selection, selected_bar) = oneiron.then(|| self.oneiron_indicator(4 + identity, selected, inset, now, window))
                     .map_or((0., None), |(selection, bar)| (selection, Some(bar)));
-                let label = id.title();
+                let label = crate::i18n::tr(id.title());
                 let title = self.tab_title(id, i, window);
                 let lamp_slot = canvas(move |bounds, window, _| {
                     let mut slots = slots.borrow_mut();
@@ -264,7 +266,7 @@ impl Render for TopbarView {
                     .when(dragging == Some(id), |b| b.cursor_grabbing())
                     // Selection uses color; font weight distinguishes keyboard focus.
                     .focus_visible(|s| s.font_weight(gpui::FontWeight::SEMIBOLD))
-                    .accessibility_label(if child { if id == TabId::Memory { "智能体，记忆" } else { "智能体，状态" } } else { label })
+                    .accessibility_label(if child { if id == TabId::Memory { crate::i18n::tr("智能体，记忆") } else { crate::i18n::tr("智能体，状态") } } else { label })
                     .when(visible, |b| b.child(lamp_slot))
                     .when(destination == Some(i), |b| b.child(div().absolute().top(px(13.)).left(px(4.)).right(px(4.))
                         .h(px(4.)).bg(guide_ink)))

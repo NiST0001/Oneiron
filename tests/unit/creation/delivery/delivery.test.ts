@@ -27,7 +27,7 @@ async function fixture() {
     submissions.push(structuredClone({ input: job.input, references: job.references && view.project.assets }))
     return { status: 'submitted', remote: { ...job.remote, threadId: 'fixture', runId: `local-${job.id}` } }
   })
-  const domain = createCreationDomain({ userData: file('profile'), agentDir: file('sdk'), changed() {},
+  const domain = createCreationDomain({ userData: file('profile'), changed() {},
     people: async () => [], actor() { throw new Error('仅窗口操作') } })
   const service = createNativeBusinessService({ domains: [domain], ownerId: 1, assertCurrent() {}, assertTarget() {} })
   onTestFinished(async () => {

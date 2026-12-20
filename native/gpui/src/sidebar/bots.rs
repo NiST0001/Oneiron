@@ -30,7 +30,7 @@ impl BotRail {
 impl SidebarView {
     pub(crate) fn set_bot_panel(&mut self, panel: Entity<BotPanel>, window: &mut Window, cx: &mut Context<Self>) {
         let search = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("搜索智能体");
+            let mut state = InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索智能体", window, cx));
             state.set_editor_style(project::search_editor_style(self.forced_colors, true));
             state
         });
@@ -63,10 +63,10 @@ impl SidebarView {
         } else {
             let p = if self.forced_colors { NativePalette::Contrast } else { NativePalette::default() };
             let mut list = div().w_full().flex().flex_col().gap_2()
-                .child(div().text_color(rgb(p.colors().text)).text_size(px(18.)).child("智能体 · 本地预览"));
+                .child(div().text_color(rgb(p.colors().text)).text_size(px(18.)).child(crate::i18n::tr("智能体 · 本地预览")));
             for (i, (route, name)) in SAMPLES.into_iter().enumerate() {
                 let id = ElementId::from(("sample-bot", i));
-                let card = bot_card(id, name, "本地预览", self.bots.preview_route() == route, enabled, 0, p, window, cx)
+                let card = bot_card(id, name, crate::i18n::tr("本地预览"), self.bots.preview_route() == route, enabled, 0, p, window, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.bots.preview = i;
                         cx.notify();

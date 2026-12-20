@@ -530,7 +530,7 @@ export function createNativeP4GitSource(options: {
         if (native) {
           if (!leaf && content === undefined) { effect = { kind: 'missing' }; return }
           if (!leaf?.isFile()) throw new Error('Conflict working file no longer ordinary')
-          const temporary = `.pion-merge-${randomUUID()}`
+          const temporary = `.oneiron-merge-${randomUUID()}`
           const selected = { ...native, leafId: inode(leaf) }
           let staged: BigIntStats | undefined
           await changeGitFile(gitFsHelper, content === undefined ? { ...selected, operation: 'unlink' }
@@ -553,7 +553,7 @@ export function createNativeP4GitSource(options: {
           if (!leaf?.isFile()) throw new Error('Conflict working file no longer ordinary')
           const bytes = Buffer.from(content, 'utf8')
           const mode = Number(leaf.mode & 0o777n)
-          const name = `.pion-merge-${randomUUID()}`
+          const name = `.oneiron-merge-${randomUUID()}`
           const temp = `${dirname(anchored)}/${name}`
           const fd = await open(temp, 'wx', mode)
           heldHandles.add(fd)
@@ -814,7 +814,7 @@ export function createNativeP4GitSource(options: {
         try {
           const after = await registry(args.root)
           const row = after.records.find(r => r.path === result.cwd && r.branch === args.branch)
-          if (!row || !result.cwd || resolve(result.cwd, '..') !== resolve(mainRoot, '.pion-worktrees')
+          if (!row || !result.cwd || resolve(result.cwd, '..') !== resolve(mainRoot, '.oneiron-worktrees')
             || await realpath(result.cwd) !== result.cwd) throw new Error('Created worktree registration unavailable')
           return { ...result, registered: true }
         } catch { return { ...result, registered: false } }

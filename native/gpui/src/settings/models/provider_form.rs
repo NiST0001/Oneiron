@@ -21,7 +21,7 @@ impl ProviderForm {
     fn new(window: &mut Window, cx: &mut Context<ModelsPanel>) -> Self {
         let inputs = std::array::from_fn(|i| cx.new(|cx| {
             let mut state = InputState::new(window, cx).default_value(FIELDS[i].1);
-            state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(FIELDS[i].0.into())));
+            state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr(FIELDS[i].0).into())));
             state
         }));
         let subscriptions = inputs.iter().map(|input| cx.subscribe(input, |_, _, event: &InputEvent, cx| {
@@ -51,13 +51,13 @@ impl ModelsPanel {
     pub(super) fn render_provider_form(&mut self, mut body: Div, editable: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let generation = Rc::as_ptr(&self.stamp) as usize as u64;
         if self.provider_form.is_none() {
-            return body.child(panel_style::action("models-add-provider", "添加自定义提供商", editable, generation, self.palette, window, cx)
+            return body.child(panel_style::action("models-add-provider", crate::i18n::tr("添加自定义提供商"), editable, generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, window, cx| { this.provider_form = Some(ProviderForm::new(window, cx)); cx.notify(); })));
         }
         let form = self.provider_form.as_ref().unwrap();
-        let mut card = panel_style::settings_card("自定义提供商", "", self.palette, cx);
+        let mut card = panel_style::settings_card(crate::i18n::tr("自定义提供商"), "", self.palette, cx);
         for (i, (label, _)) in FIELDS.iter().enumerate() {
-            card = card.child(panel_style::settings_row(label, "", self.palette).child(panel_style::input(&form.inputs[i], self.palette, cx)));
+            card = card.child(panel_style::settings_row(crate::i18n::tr(label), "", self.palette).child(panel_style::input(&form.inputs[i], self.palette, cx)));
         }
         let mut apis = panel_style::actions();
         for (index, (_, label)) in APIS.iter().enumerate() {
@@ -67,7 +67,7 @@ impl ModelsPanel {
                 .on_click(cx.listener(move |this, _, _, cx| { if let Some(form) = &mut this.provider_form { form.api = index; cx.notify(); } })));
         }
         let mut options = panel_style::actions();
-        for (index, label, checked) in [(0, "推理能力", form.reasoning), (1, "图片输入", form.image_input), (2, "Auth Header", form.auth_header)] {
+        for (index, label, checked) in [(0, crate::i18n::tr("推理能力"), form.reasoning), (1, crate::i18n::tr("图片输入"), form.image_input), (2, "Auth Header", form.auth_header)] {
             options = options.child(panel_style::action(("models-provider-option", index as usize), format!("{} {label}", if checked { "✓" } else { "○" }), editable, generation, self.palette, window, cx)
                 .selected(checked).when(checked, |b| b.text_color(rgb(self.palette.selection_ink())))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -78,14 +78,14 @@ impl ModelsPanel {
                 })));
         }
         let valid = form.args(cx).is_some();
-        let actions = panel_style::actions().child(panel_style::action("models-provider-save", "添加提供商", editable && valid, generation, self.palette, window, cx)
+        let actions = panel_style::actions().child(panel_style::action("models-provider-save", crate::i18n::tr("添加提供商"), editable && valid, generation, self.palette, window, cx)
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(args) = this.provider_form.as_ref().and_then(|form| form.args(cx)) { this.request("addProvider", args, cx); }
             })))
-            .child(panel_style::action("models-provider-cancel", "收起表单", editable, generation, self.palette, window, cx)
+            .child(panel_style::action("models-provider-cancel", crate::i18n::tr("收起表单"), editable, generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, _, cx| { this.provider_form = None; cx.notify(); })));
-        body = body.child(card.child(panel_style::settings_row("接口类型", "", self.palette).child(apis))
-            .child(panel_style::settings_row("模型选项", "", self.palette).child(options)).child(actions));
+        body = body.child(card.child(panel_style::settings_row(crate::i18n::tr("接口类型"), "", self.palette).child(apis))
+            .child(panel_style::settings_row(crate::i18n::tr("模型选项"), "", self.palette).child(options)).child(actions));
         body
     }
 }

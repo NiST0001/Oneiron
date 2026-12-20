@@ -4,7 +4,27 @@ export interface BotModel { provider: string; id: string }
 export type Stage = 'understanding' | 'decision' | 'action'
 export interface RoleProfile { model: BotModel | null; thinkingLevel: ThinkingLevel | null }
 export const defaultBotWindow = { contextTurns: 32, contextTokens: 128_000 }
+export const toolMind = {
+  memory: true, organize: true, strategy: true, preference: true, people: false, network: false,
+  personality: false, growth: false, mood: false, values: false, relationship: false, awareness: false
+}
+export type Mind = typeof toolMind
+export type Dimension = 'growth' | 'values' | 'relationship' | 'awareness' | 'preference' | 'strategy'
+export interface Insight {
+  kind: Dimension; name: string; summary: string; sourceIds: string[]; reason: string
+  left?: string; right?: string; target?: number; impact?: number; context?: string
+}
+export function mindOf(settings: BotSettings): Mind {
+  const m = { ...toolMind, ...settings.mind }
+  if (!m.people) m.network = false
+  if (!m.personality) m.growth = m.values = m.awareness = false
+  return m
+}
 export interface BotSettings {
+  mind?: Mind
+  persona?: string
+  userName?: string
+  disabledCapabilities?: string[]
   contextTurns: number
   contextTokens: number
   mode: 'direct' | 'cognition'
@@ -69,10 +89,22 @@ export interface BotRun {
   output?: string
   error?: string
 }
+export interface PeopleUpdate {
+  people?: { id: string; name?: string; aliases?: string[]; identity?: string; impression?: string; expectation?: string;
+    event?: string; met?: boolean }[]
+  links?: { from: string; to: string; label: string; status: 'proposed' | 'reported' | 'confirmed' | 'ended'
+    familiarity?: string; trust?: string; feeling?: string; event?: string }[]
+}
+export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
 export type BotOperation =
+  | { action: 'workers' }
+  | { action: 'worker.save'; session: string; worker: WorkerRecord }
+  | { action: 'cognition'; query: string }
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
   | { action: 'reflect' }
+  | { action: 'people'; update: PeopleUpdate; source: { turn: string } | { memory: string; revision: number } }
+  | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }
   | { action: 'recall'; query: string }
   | { action: 'retain'; entries: BotTurnEntry[] }

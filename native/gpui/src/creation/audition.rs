@@ -31,7 +31,7 @@ impl CreationPanel {
         let Some((asset, path)) = studio::find(&self.data["project"]["assets"], id)
             .filter(|a| a["kind"] == "audio").and_then(|a| Some((a, self.original_path(a)?))) else {
                 self.audition.stop();
-                self.audition.error = Some("找不到音频原件".into());
+                self.audition.error = Some(crate::i18n::tr("找不到音频原件").into());
                 return;
             };
         let audio = &mut self.audition;
@@ -43,7 +43,7 @@ impl CreationPanel {
         cx: &mut Context<Self>) -> style::Projected<Button> {
         let id = studio::id(asset).to_owned();
         let playing = self.audition.id.as_ref() == Some(&id);
-        let title = if playing { "停止" } else { "试听" };
+        let title = if playing { crate::i18n::tr("停止") } else { crate::i18n::tr("试听") };
         let button = self.action(format!("audition-{slot}-{id}"), title, window, cx, move |this, _| {
             this.audition.toggle(&id);
         }).h(px(32.)).px_3().text_size(type_px(16.)).accessibility_label(format!("{title} {}", assets::file_name(asset)));

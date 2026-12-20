@@ -249,7 +249,7 @@ describe('private MCP notifications', () => {
   it('uses the dedicated event and backend ID without advancing chat revision, root events, billing or UI', () => {
     const h = setup()
     const record = vi.spyOn(h.backend.liveState!, 'record')
-    h.rpc.emit(widget(notice(), { result: { usage: { totalTokens: 5 } }, entry: { customType: 'pion-task-state' } }))
+    h.rpc.emit(widget(notice(), { result: { usage: { totalTokens: 5 } }, entry: { customType: 'oneiron-task-state' } }))
     expect(h.backend.liveState!.revision).toBe(0)
     expect(record).not.toHaveBeenCalled()
     expect(h.trackBackendEvent).not.toHaveBeenCalled()

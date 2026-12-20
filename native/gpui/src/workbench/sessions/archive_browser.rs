@@ -39,7 +39,7 @@ impl Snapshot {
             parts.push(f.name.as_str());
             folder = f.parent.as_deref();
         }
-        parts.push("已归档");
+        parts.push(crate::i18n::tr("已归档"));
         parts.reverse();
         parts.join(" / ")
     }
@@ -71,7 +71,7 @@ impl Session {
     }
 
     pub(super) fn archive_title(&self) -> &str {
-        if self.title.trim().is_empty() || self.title == self.path { "未命名会话" } else { &self.title }
+        if self.title.trim().is_empty() || self.title == self.path { crate::i18n::tr("未命名会话") } else { &self.title }
     }
 }
 

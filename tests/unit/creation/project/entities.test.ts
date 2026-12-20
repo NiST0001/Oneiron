@@ -19,7 +19,7 @@ const actor = {
     assetIds: ['winter', 'voice'], coverId: 'winter' }]
 }
 const coat = { entityId: 'actor', variantId: 'coat' }
-const image: GenerationInput = { kind: 'image', provider: 'codex', prompt: '让@小林·冬装穿过雪地，跟拍@小林·冬装。', assetIds: [] }
+const image: GenerationInput = { kind: 'image', provider: 'jimeng-novel', prompt: '让@小林·冬装穿过雪地，跟拍@小林·冬装。', assetIds: [] }
 
 it('keeps directory links on rename and binds picker tokens to the chosen look despite a namesake', () => {
   const p = project()

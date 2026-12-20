@@ -52,7 +52,7 @@ impl Workspace {
     pub(super) fn open_resume(&mut self, editor: MediaContext, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> Result<(), &'static str> {
         let mut origin = Origin { cwd: self.chat.cwd().to_owned(), epoch: self.chat.epoch(), editor };
         if !self.resume_origin_current(&origin) || !self.resume_navigation_clear() { return Err(BLOCKED); }
-        if !self.chat.listed() { return Err("会话列表尚未就绪 · 草稿已保留"); }
+        if !self.chat.listed() { return Err(crate::i18n::tr("会话列表尚未就绪 · 草稿已保留")); }
         // Catalog rows have a persisted path, including drafts with an allocated route.
         let rows = self.chat.pending_routes()
             .filter(|(cwd, _, route, _)| saved_in(&origin.cwd, cwd, route))
@@ -83,15 +83,15 @@ impl Workspace {
         let opening = self.resume_picker.opening.as_ref().filter(|opening| self.active
             && opening.origin.editor.selection.route == route && self.resume_origin_current(&opening.origin))?;
         let token = self.resume_picker.token;
-        actions.push((WorkspaceAction::Resume(token, ResumeAction::Cancel), "取消".into()));
+        actions.push((WorkspaceAction::Resume(token, ResumeAction::Cancel), crate::i18n::tr("取消").into()));
         actions.extend(opening.rows.iter().enumerate().map(|(index, row)| {
-            let current = if row.route == route { " · 当前会话" } else { "" };
+            let current = if row.route == route { crate::i18n::tr(" · 当前会话") } else { "" };
             (WorkspaceAction::Resume(token, ResumeAction::Choose(index)),
                 format!("{}{}\n{}", display_text(&row.label), current, display_text(&row.path)).into())
         }));
-        let hint = if opening.rows.is_empty() { "当前项目暂无已保存会话" }
-            else { "选择要打开的会话" };
-        Some(format!("当前项目：{}\n{hint}", display_text(&opening.origin.cwd)).into())
+        let hint = if opening.rows.is_empty() { crate::i18n::tr("当前项目暂无已保存会话") }
+            else { crate::i18n::tr("选择要打开的会话") };
+        Some(crate::tr_format!("当前项目：{}\n{hint}", "Current project: {}\n{hint}", display_text(&opening.origin.cwd)).into())
     }
 
     pub(crate) fn cancel_resume_drawer(&mut self, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> bool {
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn opening_rejects_a_return_to_the_same_route() {
         let selection = Selection { route: "local-draft:a".into(), revision: 1,
-            target: pion_native_dev::conversation_state::ConversationTarget::new_session("/a".into()) };
+            target: oneiron_native_dev::conversation_state::ConversationTarget::new_session("/a".into()) };
         let draft = DraftReceipt { revision: 3, text: "/resume".into(), attachment_ids: Vec::new(), reference_ids: Vec::new() };
         let origin = Origin { cwd: "/a".into(), epoch: 1, editor: MediaContext { selection: selection.clone(), draft } };
         assert!(origin.matches("/a", 1, 1, Some(&selection)));

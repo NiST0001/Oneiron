@@ -14,8 +14,8 @@ function fixture(declared = 'MIT', selected = declared) {
     return { path, sha256: sha256(bytes) }
   }
   const notice = put('licenses/mit.txt', 'license', 'MIT license full text fixture')
-  put('bin/pion', 'gpui', 'binary fixture')
-  const cargo = { id: 'crate', ecosystem: 'cargo', name: 'crate', version: '1', checksum: 'a'.repeat(64), declared, selected, files: ['bin/pion'], notices: [{ license: selected, ...notice }], sources: [] }
+  put('bin/oneiron', 'gpui', 'binary fixture')
+  const cargo = { id: 'crate', ecosystem: 'cargo', name: 'crate', version: '1', checksum: 'a'.repeat(64), declared, selected, files: ['bin/oneiron'], notices: [{ license: selected, ...notice }], sources: [] }
   const doc = { schemaVersion: 1, target: { platform: 'linux', arch: 'x64' }, components: [cargo] }
   put('metadata/license-evidence.json', 'metadata', doc)
   put('metadata/rust-dependencies.json', 'metadata', [{ name: cargo.name, version: cargo.version, license: declared, checksum: cargo.checksum }])
@@ -29,9 +29,9 @@ function fixture(declared = 'MIT', selected = declared) {
 test('MIT evidence and declared OR branch', () => {
   assert.equal(fixture().verify().status, 'license-evidence-checked')
   const f = fixture('MIT OR Apache-2.0', 'MIT')
-  assert.equal(f.verify().release, 'blocked')
+  assert.equal(f.verify().status, 'license-evidence-checked')
   const dual = fixture('GPL-3.0-only OR Apache-2.0', 'Apache-2.0')
-  assert.equal(dual.verify().release, 'blocked')
+  assert.equal(dual.verify().status, 'license-evidence-checked')
 })
 test('notice, conjunction, and unknown license fail closed', () => {
   const missing = fixture(); missing.cargo.notices = []; assert.throws(missing.verify, /notice/i)
@@ -62,7 +62,7 @@ test('package ownership, Node identity, font disguise, and MPL notice reuse are 
   const component = { ...npm.cargo, id: 'pkg', ecosystem: 'npm', name: 'pkg', files: [] }; npm.doc.components.push(component)
   assert.throws(npm.verify, /manifest owner/)
   component.files.push(root + 'package.json'); assert.throws(npm.verify, /SDK file owner/)
-  component.files.push(root + 'code.js'); assert.equal(npm.verify().release, 'blocked')
+  component.files.push(root + 'code.js'); assert.equal(npm.verify().status, 'license-evidence-checked')
   const node = fixture(); node.put('node/bin/node', 'node', 'node fixture'); node.cargo.files.push('node/bin/node')
   node.plan.node = { version: '1', modules: '1', platform: 'linux', arch: 'x64', sha256: sha256(Buffer.from('node fixture')) }
   node.doc.components.push({ ...node.cargo, id: 'runtime', ecosystem: 'runtime', name: 'unrelated', identity: node.plan.node })
@@ -78,10 +78,10 @@ test('known unresolved scope remains blocked and supplemental notices preserve s
   assert.throws(blocked.verify, /Unresolved upstream scope/)
   const f = fixture('Apache-2.0'); const extra = f.put('licenses/shader-mit.txt', 'license', 'supplemental MIT fixture')
   f.cargo.notices.push({ license: 'MIT', supplemental: true, ...extra })
-  assert.equal(f.verify().release, 'blocked')
+  assert.equal(f.verify().status, 'license-evidence-checked')
   f.cargo.notices.shift(); assert.throws(f.verify, /Missing notice/)
 })
 test('blocked asset digest rejected regardless of component', () => {
-  const f = fixture(); const bytes = f.snapshots.get('bin/pion')
+  const f = fixture(); const bytes = f.snapshots.get('bin/oneiron')
   assert.throws(() => verifyNativeLicenseEvidence(f.plan, f.snapshots, { packagePath, sha256: input => input === bytes ? 'b3bd4b344a10dc351ac42574129686d80bd013b0a0077a6aa52d1345f55531fe' : sha256(input) }), /Blocked synthetic/)
 })

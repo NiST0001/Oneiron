@@ -136,9 +136,9 @@ impl Default for DockLayout {
 impl DockLayout {
     /// Fold hidden branches for paint, recording the surviving split's retained path.
     /// Projects live in the main shell; the retained Chat slot hosts the glass tabs.
-    pub(crate) fn project(dock: &pion_native_dev::p7_dock::Dock) -> (Self, Vec<(u8, u8)>) {
-        use pion_native_dev::p7_display::DockNode;
-        fn fold(dock: &pion_native_dev::p7_dock::Dock, node: &DockNode, path: u8) -> Option<(Node, Vec<u8>)> {
+    pub(crate) fn project(dock: &oneiron_native_dev::p7_dock::Dock) -> (Self, Vec<(u8, u8)>) {
+        use oneiron_native_dev::p7_display::DockNode;
+        fn fold(dock: &oneiron_native_dev::p7_dock::Dock, node: &DockNode, path: u8) -> Option<(Node, Vec<u8>)> {
             match node {
                 DockNode::Panel(name) => {
                     let panel = [TabId::Chat, TabId::Review, TabId::Terminal, TabId::GitTree]

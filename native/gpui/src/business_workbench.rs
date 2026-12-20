@@ -1,16 +1,16 @@
 //! Resident business panes. Destination changes retire publication, never the transport slot.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use gpui::{div, prelude::*, px, rgb, Context, Entity, EventEmitter, FocusHandle, Pixels, ScrollHandle, Subscription, Window};
-use pion_native_dev::{agent_wire::{AgentMethod, Response}, p4_tasks::RustTasksPanel, p4_verification::{VerificationPanel, DOMAIN as VERIFICATION_DOMAIN}, theme::NativePalette};
-use pion_native_dev::{p4_models::{ModelsPanel, ModelsPage}, p4_preferences::{PreferencesPanel, PreferencesPage}};
-pub use pion_native_dev::p4_preferences::PreferencesEvent;
+use oneiron_native_dev::{agent_wire::{AgentMethod, Response}, p4_tasks::RustTasksPanel, p4_verification::{VerificationPanel, DOMAIN as VERIFICATION_DOMAIN}, theme::NativePalette};
+use oneiron_native_dev::{p4_models::{ModelsPanel, ModelsPage}, p4_preferences::{PreferencesPanel, PreferencesPage}};
+pub use oneiron_native_dev::p4_preferences::PreferencesEvent;
 use crate::{p4_capabilities::CapabilitiesPanel, p4_git::GitPanel,
     p4_sessions::{CloneChoice, RustSessionsPanel}, p4_usage::UsagePanel, p5_plugins::PluginsPanel,
     controls::content_glass::{surface, SurfaceLevel}};
 
 // Public Root event interface. Use the library's task entity/event pair (one Rust type identity).
-pub use pion_native_dev::{business_wire::{BusinessRequest, BusinessScope}, p4_tasks::child_session_view::ChildSurfaceEvent};
+pub use oneiron_native_dev::{business_wire::{BusinessRequest, BusinessScope}, p4_tasks::child_session_view::ChildSurfaceEvent};
 pub use crate::{p4_capabilities::ModeChanged, p4_git::GitWorktreeSwitch,
     p4_sessions::{OrganizerProjection, SessionOpenIntent, SessionOperationReceipt}};
 pub(crate) use crate::p4_sessions::{RewindAction, RewindDisplay};
@@ -83,7 +83,7 @@ mod settings_mount_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::{business_wire::BusinessPanelState, conversation_state::ConversationTarget};
+    use oneiron_native_dev::{business_wire::BusinessPanelState, conversation_state::ConversationTarget};
     #[test]
     fn only_current_tab_exact_target_and_selection_can_admit() {
         let mut state = BusinessPanelState::new("sessions", Rc::new(Cell::new(0)));
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn usage_is_global_but_hiding_retires_its_request_without_releasing_the_slot() {
-        use pion_native_dev::p4_usage::global_scope;
+        use oneiron_native_dev::p4_usage::global_scope;
         let mut state = BusinessPanelState::new("usage", Rc::new(Cell::new(0)));
         let mut scope = BusinessScope { target: None, epoch: 7, selection: 0, active: true };
         state.set_scope(global_scope(scope.clone()));
@@ -338,7 +338,7 @@ impl BusinessWorkbench {
         cx.notify();
     }
     pub(crate) fn git(&self) -> Entity<GitPanel> { self.git.clone() }
-    pub(crate) fn set_appearance_extra(&self, editors: pion_native_dev::p4_preferences::AppearanceExtras, cx: &mut Context<Self>) {
+    pub(crate) fn set_appearance_extra(&self, editors: oneiron_native_dev::p4_preferences::AppearanceExtras, cx: &mut Context<Self>) {
         self.preferences.update(cx, |pane, cx| pane.set_appearance_extra(editors, cx));
     }
     pub fn scope(&self) -> &BusinessScope { &self.scope }
@@ -453,7 +453,7 @@ impl BusinessWorkbench {
         }
     }
 
-    pub(crate) fn open_row_history(&mut self, target: pion_native_dev::conversation_state::ConversationTarget, title: String, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn open_row_history(&mut self, target: oneiron_native_dev::conversation_state::ConversationTarget, title: String, cx: &mut Context<Self>) -> bool {
         if !self.scope.active || self.destination != Some(Destination::TaskHistory)
             || self.scope.target.as_ref().is_none_or(|source| source.cwd != target.cwd) { return false; }
         let live = self.scope.target.as_ref() == Some(&target);
@@ -466,7 +466,7 @@ impl BusinessWorkbench {
         self.scope.active && (self.task_return_to_live || self.row_history_target(cx).is_some())
     }
 
-    pub(crate) fn row_history_target<'a>(&self, cx: &'a gpui::App) -> Option<&'a pion_native_dev::conversation_state::ConversationTarget> {
+    pub(crate) fn row_history_target<'a>(&self, cx: &'a gpui::App) -> Option<&'a oneiron_native_dev::conversation_state::ConversationTarget> {
         self.tasks.read(cx).row_history_target()
     }
 
@@ -708,6 +708,8 @@ impl Render for BusinessWorkbench {
             .when(contrast, |d| d.bg(rgb(colors.panel)))
             .when(!contrast && matches!(self.destination, Some(Destination::TaskHistory | Destination::Verification)),
                 |d| d.child(surface(SurfaceLevel::Base, 0.)))
+            .when(!contrast && self.destination == Some(Destination::Archive),
+                |d| d.child(SurfaceLevel::Base.button(0., 0.)))
             .text_color(rgb(colors.text)).text_size(px(12.));
         if !self.scope.active { return root; }
         let Some(destination) = self.destination else { return root; };

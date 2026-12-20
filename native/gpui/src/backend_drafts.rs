@@ -3,7 +3,7 @@
 //! entities, IME gates, and debounce/flush timing. This module starts no IO itself.
 use std::{cell::Cell, collections::BTreeMap, sync::Arc};
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode, Response},
     conversation_state::{ConversationTarget, DraftReceipt, SendOutcome, SendReceipt},
     draft_persistence::{Content, DraftKey, Flight, Persistence, uuid_v4, valid_params},
@@ -229,21 +229,21 @@ impl BackendDrafts {
     }
     pub fn issue_notice(&self, s: &Selection) -> Option<&'static str> {
         Some(match self.error(s)? {
-            NOT_DISPATCHED => "草稿操作未提交 · 原稿已保留",
-            READ_FAILED => "草稿读取未成功 · 原稿已保留",
-            UNKNOWN => "草稿写入结果待确认 · 原稿已保留",
-            REWIND_UNKNOWN => "撤销结果待核验 · 原稿已保留",
-            CONFLICT => "编辑器已变化 · 草稿未覆盖",
-            OCCUPIED => "目标已有草稿记录 · 原稿已保留",
-            INVALID_MEDIA => "草稿附件回执无效 · 原稿已保留",
-            INVALID => "草稿回执不匹配 · 原稿已保留",
-            _ => "草稿读写暂停 · 原稿已保留",
+            NOT_DISPATCHED => crate::i18n::tr("草稿操作未提交 · 原稿已保留"),
+            READ_FAILED => crate::i18n::tr("草稿读取未成功 · 原稿已保留"),
+            UNKNOWN => crate::i18n::tr("草稿写入结果待确认 · 原稿已保留"),
+            REWIND_UNKNOWN => crate::i18n::tr("撤销结果待核验 · 原稿已保留"),
+            CONFLICT => crate::i18n::tr("编辑器已变化 · 草稿未覆盖"),
+            OCCUPIED => crate::i18n::tr("目标已有草稿记录 · 原稿已保留"),
+            INVALID_MEDIA => crate::i18n::tr("草稿附件回执无效 · 原稿已保留"),
+            INVALID => crate::i18n::tr("草稿回执不匹配 · 原稿已保留"),
+            _ => crate::i18n::tr("草稿读写暂停 · 原稿已保留"),
         })
     }
 
     pub(crate) fn recovery_action(&self, s: &Selection, editor: &DraftReceipt) -> Option<&'static str> {
-        let label = if self.rewind_frozen(s) { "继续恢复撤销的消息" }
-            else if self.transaction_pending_for(s) { "继续草稿交接" }
+        let label = if self.rewind_frozen(s) { crate::i18n::tr("继续恢复撤销的消息") }
+            else if self.transaction_pending_for(s) { crate::i18n::tr("继续草稿交接") }
             else { return None; };
         self.can_retry(s, editor).then_some(label)
     }

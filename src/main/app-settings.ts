@@ -13,7 +13,7 @@ export interface SessionModelPreferenceStore {
   deleteSessionModel(sessionPath: string, assertCurrent?: () => void): Promise<void>
 }
 
-interface PionSettingsFile {
+interface OneironSettingsFile {
   windowEffectsEnabled?: boolean
   completionNotificationsEnabled?: boolean
   usageBackgroundCollectionEnabled?: boolean
@@ -27,7 +27,7 @@ function isUsageBillingStartDay(day: unknown): day is number {
   return typeof day === 'number' && Number.isInteger(day) && day >= 1 && day <= 31
 }
 
-export function parseSettings(value: unknown): PionSettingsFile {
+export function parseSettings(value: unknown): OneironSettingsFile {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Invalid Oneiron settings file')
   }
@@ -38,7 +38,7 @@ export function parseSettings(value: unknown): PionSettingsFile {
   if (Object.hasOwn(record, 'usageBillingStartDay') && !isUsageBillingStartDay(record.usageBillingStartDay)) {
     throw new Error('Invalid Oneiron setting: usageBillingStartDay')
   }
-  const settings = Object.assign(Object.create(null), record) as PionSettingsFile
+  const settings = Object.assign(Object.create(null), record) as OneironSettingsFile
   if (Object.hasOwn(record, 'sessionModels')) {
     if (typeof record.sessionModels !== 'object' || record.sessionModels === null || Array.isArray(record.sessionModels)) {
       throw new Error('Invalid Oneiron session model preferences')
@@ -63,7 +63,7 @@ export function parseSettings(value: unknown): PionSettingsFile {
 
 /** Persistent settings owned by the Oneiron shell rather than by a pi session. */
 export class AppSettings implements SessionModelPreferenceStore {
-  private settings: PionSettingsFile = Object.create(null)
+  private settings: OneironSettingsFile = Object.create(null)
   private loaded = false
   private closed = false
   private writeQueue: Promise<void> = Promise.resolve()
@@ -160,7 +160,7 @@ export class AppSettings implements SessionModelPreferenceStore {
     })
   }
 
-  private update(patch: (settings: PionSettingsFile) => PionSettingsFile, assertCurrent: () => void = () => undefined): Promise<void> {
+  private update(patch: (settings: OneironSettingsFile) => OneironSettingsFile, assertCurrent: () => void = () => undefined): Promise<void> {
     return this.enqueue(async () => {
       assertCurrent()
       await this.ensureLoaded()

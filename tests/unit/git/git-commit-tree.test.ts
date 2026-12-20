@@ -24,8 +24,8 @@ describe('read-only GitCommitTree (mock commands)', () => {
     vi.resetModules()
   })
 
-  const project = resolve('/pion-tests/project with\nnewline')
-  const shallowPath = resolve('/pion-tests/common git with\nnewline/shallow')
+  const project = resolve('/oneiron-tests/project with\nnewline')
+  const shallowPath = resolve('/oneiron-tests/common git with\nnewline/shallow')
   const oid = (value: number) => value.toString(16).padStart(40, '0')
   const tip = oid(1000)
   const date = '2026-06-20T10:20:30+08:00'

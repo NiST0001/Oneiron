@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::{Rc, Weak}};
 
 use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     IntoElement, LayoutId, Pixels, RenderOnce, Styled, Window, WindowId, canvas};
-use pion_raytrace_lab::glass_surface::{ChatGlassSurface, GlassPose, GlassSurface};
+use oneiron_raytrace_lab::glass_surface::{ChatGlassSurface, GlassPose, GlassSurface};
 
 use crate::{chat_view::measure_local_glass, p4_models::panel_style::{PanelGlass, PanelLight, PickerGlass}};
 
@@ -53,7 +53,7 @@ pub(crate) struct Snapshot {
     scratch: Vec<(ChatGlassSurface, SurfaceLevel)>,
     pub(crate) poses: Vec<(ChatGlassSurface, GlassPose)>,
     pending_poses: Vec<(ChatGlassSurface, GlassPose)>,
-    pub(crate) lights: Vec<pion_raytrace_lab::ui_material::UiLight>,
+    pub(crate) lights: Vec<oneiron_raytrace_lab::ui_material::UiLight>,
     pub(crate) lighting: bool,
     generation: u64,
     accepting: bool,
@@ -224,7 +224,7 @@ pub(super) fn light_frame(window: &Window) -> Option<Frame> {
 /// Measured foreground lights share the window's normal light table and crop.
 pub(crate) fn light(window: &Window, start: gpui::Point<Pixels>, end: Option<gpui::Point<Pixels>>,
     diameter: f32, power: f32, color: [f32; 3]) {
-    use pion_raytrace_lab::ui_material::{UiLight, UiLightShape};
+    use oneiron_raytrace_lab::ui_material::{UiLight, UiLightShape};
     if power <= 0. { return; }
     let Some(frame) = light_frame(window) else { return; };
     let mut frame = frame.borrow_mut();
@@ -264,16 +264,42 @@ impl RenderOnce for Surface {
     }
 }
 
+// The compositor owns the blurred desktop. Only composite the local coating
+// into the transparent window; the workspace's opaque wall would hide it.
+pub(super) fn coating(base: u32, lift: f32, direction: f32, tooltip: bool) -> gpui::Background {
+    use gpui::{linear_color_stop, linear_gradient, rgb};
+    let style = oneiron_ui::material::derive_glass_style(base, 1.);
+    let stop = |shine, position| {
+        let ink = rgb(style.base_rgb).blend(rgb(0xffffff).opacity(shine));
+        linear_color_stop(ink.opacity(if tooltip { 1. } else { style.base_opacity }), position)
+    };
+    linear_gradient(155. + direction * 35.,
+        stop(style.reflection_opacity * (0.65 + lift), 0.),
+        stop(style.reflection_opacity * 0.08, 1.))
+}
+
 impl Surface {
     fn layer<F: FnOnce(Bounds<Pixels>) -> Bounds<Pixels> + 'static>(self, lease: Option<Lease>, anchor: F) -> impl IntoElement + use<F> {
         // GPUI Deferred lays out its child under the collector, then takes it
         // out of the tree and prepaints it later (including gpui-base Popup).
         let lease = lease.map(Lease::deferred);
-        canvas(move |bounds, window, _| {
+        canvas(move |bounds, window, cx| {
             if let Some(lease) = current(window).or(lease) {
                 lease.register_control(bounds, anchor(bounds), self, window);
+                return None;
             }
-        }, move |bounds, _, window, _| {
+            let palette = crate::system::file_picker::window_palette(window, cx)?;
+            if palette == crate::theme::NativePalette::Contrast { return None; }
+            let face = measure_local_glass(bounds, window, |_, _| self.radius)?;
+            let (target, _) = project_from(face, anchor(bounds), window.mouse_position(), self.lift, false);
+            let rect = face_bounds(target);
+            if self.lift > 0. { crate::p4_models::panel_style::project_label(bounds, rect); }
+            let direction = ((window.mouse_position().x - bounds.center().x) / bounds.size.width * 2.).clamp(-1., 1.);
+            Some((rect, coating(palette.colors().raised, self.lift, direction * self.lift, false)))
+        }, move |bounds, local, window, _| {
+            if let Some((rect, coat)) = local {
+                window.paint_quad(gpui::fill(rect, coat).corner_radii(gpui::px(self.radius)));
+            }
             if self.lift > 0. { paint_lift(bounds, self.radius, self.lift, window); }
         }).absolute().inset_0().size_full()
     }

@@ -229,11 +229,6 @@ export function resultFolder(job: GenerationJob) {
   return job.input.kind === 'image' ? imageOutput : undefined
 }
 
-export function codexPath(project: CreationProject, job: GenerationJob) {
-  const dir = assetDirectories(project).get(resultFolder(job) ?? '') ?? 'assets'
-  return `${dir}/${job.id}.png`
-}
-
 // A single-asset transfer carries no source canvas or unrelated video into the destination.
 export function transferFolders(asset: Asset, videos: Map<string, { id: string }>, child: (parent: string, id: string) => string) {
   const remap = (key: string) => {

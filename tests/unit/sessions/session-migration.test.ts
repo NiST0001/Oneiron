@@ -85,7 +85,7 @@ function runtime(key: string, cwd: string, path?: string) {
 }
 
 function fixture(options: { backend?: boolean; path?: boolean; persisted?: boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'pion-migrate-mock-'))
+  const root = mkdtempSync(join(tmpdir(), 'oneiron-migrate-mock-'))
   roots.push(root)
   const sourceCwd = join(root, 'project-a')
   const targetCwd = join(root, 'project-b')

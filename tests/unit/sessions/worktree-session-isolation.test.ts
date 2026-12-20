@@ -18,7 +18,7 @@ afterEach(async () => {
 })
 
 async function storage() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-bridge-discovery-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-bridge-discovery-'))
   roots.push(root)
   return root
 }
@@ -118,7 +118,7 @@ it('retries first-session publication after persistence invalidates an earlier e
 })
 
 it('reuses a parsed cold-session manager until the persisted file signature changes', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-cold-snapshot-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-cold-snapshot-'))
   try {
     const path = join(root, 'session.jsonl')
     await writeFile(path, 'first')

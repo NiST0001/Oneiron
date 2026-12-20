@@ -411,7 +411,7 @@ it('动画与效果只接收数值和内置效果类型', async () => {
 })
 
 it('缺少指定的本机 FFmpeg 时给出错误', async () => {
-  vi.stubEnv('PION_CREATION_FFMPEG', join(root, 'absent'))
+  vi.stubEnv('ONEIRON_CREATION_FFMPEG', join(root, 'absent'))
   const open = project([{ id: 'ai', name: '', kind: 'aiVideo', start: 0, duration: 15, clips: [] }], {})
   await expect(renderAnimatic(open, 's', 'ai')).rejects.toThrow('需要本机 FFmpeg')
   await expect(renderPreview(open, 's', 0)).rejects.toThrow('需要本机 FFmpeg')

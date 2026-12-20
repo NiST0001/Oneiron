@@ -21,10 +21,10 @@ import {
   type RendererMigrationSnapshot, type MigrationPublicationFacts
 } from '../../../shared/native-data-migration'
 
-const PLAN = '.pion-migration-plan.json'
-const FINAL = '.pion-migration-result.json'
-const BACKUP = '.pion-migration-source-bundle.json'
-const RENDERER = 'pion-renderer-import-v1.json'
+const PLAN = '.oneiron-migration-plan.json'
+const FINAL = '.oneiron-migration-result.json'
+const BACKUP = '.oneiron-migration-source-bundle.json'
+const RENDERER = 'oneiron-renderer-import-v1.json'
 const OFFLINE_EXCLUSIONS = ['credentials/auth', 'SDK sessions', 'SDK settings/packages', 'browser storage', 'usage ledger'] as const
 const hash = (raw: string) => createHash('sha256').update(raw).digest('hex')
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -36,17 +36,17 @@ const pick = (source: unknown, keys: string[]) => {
 }
 // Validate owned fields only, then publish the original raw bytes (including extension fields).
 const DEFAULT_VALIDATORS: Record<Exclude<MigrationConfigFile,
-  'pion-theme.json' | 'pion-questions.json' | 'pion-subagents.json' | 'pion-session-organization.json'>, (value: unknown) => void> = {
-  'pion-settings.json': parseSettings,
+  'oneiron-theme.json' | 'oneiron-questions.json' | 'oneiron-subagents.json' | 'oneiron-session-organization.json'>, (value: unknown) => void> = {
+  'oneiron-settings.json': parseSettings,
   'projects.json': parseProjects,
-  'pion-capabilities.json': (value) => {
+  'oneiron-capabilities.json': (value) => {
     const known = pick(value, ['version', 'revision', 'defaults', 'overrides'])
     known.defaults = pick(known.defaults, ['tool', 'mcp', 'skill', 'extension'])
     validateCapabilityPreferences(known)
   },
-  'pion-provider-visibility.json': (value) => { parseDisabledProviders(pick(value, ['version', 'disabledProviderIds'])) },
-  'pion-tool-permissions.json': parsePermissionFile,
-  'pion-usage-ledger.json': (value) => {
+  'oneiron-provider-visibility.json': (value) => { parseDisabledProviders(pick(value, ['version', 'disabledProviderIds'])) },
+  'oneiron-tool-permissions.json': parsePermissionFile,
+  'oneiron-usage-ledger.json': (value) => {
     if (!object(value)) throw new Error('Invalid usage ledger envelope')
     validateUsageLedgerDocument(value.data)
   }
@@ -168,16 +168,16 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
     const value: unknown = JSON.parse(raw)
     if (object(value) && Object.hasOwn(value, 'version') && value.version !== 1) throw new Error(`Unsupported schema version: ${name}`)
     // Known schema versions are checked by the owning validator. No normalizing writeback.
-    if (name === 'pion-theme.json') { if (!isThemeId(value)) throw new Error('Invalid theme'); return }
-    if (name === 'pion-questions.json') {
+    if (name === 'oneiron-theme.json') { if (!isThemeId(value)) throw new Error('Invalid theme'); return }
+    if (name === 'oneiron-questions.json') {
       validateQuestionSettings(pick(value, ['timeoutMinutes'])); return
     }
-    if (name === 'pion-subagents.json') {
+    if (name === 'oneiron-subagents.json') {
       const known = pick(value, ['maxParallel', 'timeoutMinutes', 'maxTurns', 'maxResultChars', 'defaultModel', 'defaultThinkingLevel'])
       if (known.defaultModel !== undefined && known.defaultModel !== null) known.defaultModel = pick(known.defaultModel, ['provider', 'id'])
       validateSubagentSettings(known); return
     }
-    if (name === 'pion-session-organization.json') {
+    if (name === 'oneiron-session-organization.json') {
       const known = pick(value, ['version', 'revision', 'folders', 'sessions'])
       if (!Array.isArray(known.folders) || !Array.isArray(known.sessions)) throw new Error('Invalid organization arrays')
       known.folders = known.folders.map((entry) => pick(entry, FOLDER_FIELDS))
@@ -221,7 +221,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
   }
   function bundle(raw: string, source: string): MigrationBundle {
     const value: unknown = JSON.parse(raw)
-    if (!object(value) || value.format !== 'pion-offline-data' || value.version !== 1 || value.sourceProfile !== source || typeof value.requestId !== 'string'
+    if (!object(value) || value.format !== 'oneiron-offline-data' || value.version !== 1 || value.sourceProfile !== source || typeof value.requestId !== 'string'
       || !['excluded', 'captured'].includes(value.usage as string) || !Array.isArray(value.files)) throw new Error('Invalid migration bundle/version/source')
     const seen = new Set<string>()
     for (const file of value.files) {
@@ -230,7 +230,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
       seen.add(file.name)
       validate(file.name as MigrationConfigFile, file.raw)
     }
-    if (seen.has('pion-usage-ledger.json') !== (value.usage === 'captured')) throw new Error('Usage bundle coverage mismatch')
+    if (seen.has('oneiron-usage-ledger.json') !== (value.usage === 'captured')) throw new Error('Usage bundle coverage mismatch')
     if (value.rendererSnapshot !== undefined) snapshot(value.rendererSnapshot)
     return value as unknown as MigrationBundle
   }
@@ -252,7 +252,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
         const owner = await lease(input.sourceProfile)
         const destination = await directory(dirname(input.bundlePath))
         if (input.rendererSnapshot !== undefined) snapshot(input.rendererSnapshot)
-        const usage = input.files.includes('pion-usage-ledger.json')
+        const usage = input.files.includes('oneiron-usage-ledger.json')
         if (usage) {
           if (!ports.captureUsage) throw new Error('usageExcluded/blocked: durable capture port unavailable')
           await capture(input.sourceProfile, () => owner.assertOwned())
@@ -264,7 +264,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
           validate(name, raw)
           files.push({ name, raw, sha256: hash(raw) })
         }
-        const data: MigrationBundle = { format: 'pion-offline-data', version: 1, requestId: input.requestId, sourceProfile: input.sourceProfile,
+        const data: MigrationBundle = { format: 'oneiron-offline-data', version: 1, requestId: input.requestId, sourceProfile: input.sourceProfile,
           files, usage: usage ? 'captured' : 'excluded', ...(input.rendererSnapshot ? { rendererSnapshot: input.rendererSnapshot } : {}) }
         const raw = JSON.stringify(data) + '\n'
         await publish(destination, input.bundlePath, raw)
@@ -362,7 +362,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
             receipt.publication = { link: 'not-attempted', targetVerified: false, directorySynced: false, fileClosed: false }
             await publish(target, join(input.targetProfile, domain.name), domain.raw, receipt.publication)
             receipt.status = 'published'
-            await publish(target, join(input.targetProfile, `.pion-migration-receipt-${index}.json`), JSON.stringify(receipt) + '\n')
+            await publish(target, join(input.targetProfile, `.oneiron-migration-receipt-${index}.json`), JSON.stringify(receipt) + '\n')
           } catch (error) {
             receipt.reason = message(error)
             // The domain already completed sync/close even if its separate receipt publication failed.
@@ -421,7 +421,7 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
             if (hash(current) === receipt.sha256) {
               const index = observations.length
               try {
-                const recorded = JSON.parse(await read(join(input.targetProfile, `.pion-migration-receipt-${index}.json`)))
+                const recorded = JSON.parse(await read(join(input.targetProfile, `.oneiron-migration-receipt-${index}.json`)))
                 if (recorded.domain === receipt.domain && recorded.sha256 === receipt.sha256 && recorded.status === 'published') observed = 'published'
               } catch (error) { if (!absent(error)) throw error }
             }

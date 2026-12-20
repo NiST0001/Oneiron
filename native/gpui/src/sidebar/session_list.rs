@@ -1,7 +1,7 @@
 //! The ordinary session tree and its measured row apertures.
 use gpui::{Context, Div, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use gpui_base::Button;
-use pion_ui::sidebar::{SidebarMode, SidebarPose};
+use oneiron_ui::sidebar::{SidebarMode, SidebarPose};
 
 use crate::{glass_window::RootView, theme::WHITE};
 use super::project::{Mark, project_icon};
@@ -106,7 +106,7 @@ fn occupied_heights(rows: &[DisplayRow]) -> Vec<f32> {
 }
 
 impl SidebarView {
-    pub(crate) fn set_display_preferences(&mut self, preferences: &pion_native_dev::p7_display::Preferences) -> bool {
+    pub(crate) fn set_display_preferences(&mut self, preferences: &oneiron_native_dev::p7_display::Preferences) -> bool {
         if self.display_preferences == *preferences { return false; }
         self.tree.new_session_position = preferences.new_session_position;
         self.display_preferences = preferences.clone();
@@ -177,7 +177,7 @@ impl SidebarView {
         let insets = Insets::new(width);
         let heading_pose = pose(0);
         self.project.begin_tools();
-        let heading = if warm { "会话" } else { "项目" };
+        let heading = if warm { crate::i18n::tr("会话") } else { crate::i18n::tr("项目") };
         let heading_label = div().flex_none().whitespace_nowrap().child(heading);
         #[cfg(test)]
         let heading_label = tests::measure_label(heading_label, tests::Label::Heading);
@@ -205,7 +205,7 @@ impl SidebarView {
         );
         if searching && plan.rows().is_empty() && (!self.tree.is_backend() || self.project.catalog_notice.is_none()) {
             content = content.child(div().px(px(insets.gutter)).py(px(6.))
-                .text_size(px(15.)).text_color(caption_ink).child("没有匹配的项目会话"));
+                .text_size(px(15.)).text_color(caption_ink).child(crate::i18n::tr("没有匹配的项目会话")));
         }
         #[cfg(test)]
         let content = tests::measure_header(content);
@@ -342,7 +342,7 @@ impl SidebarView {
             })
             .accessibility_label(match &row {
                 Row::Session { key, .. } => format!("{name}，{}", key.source()).into(),
-                Row::Child { label, .. } => format!("子代理，{name}，{}，只读", label.status).into(),
+                Row::Child { label, .. } => crate::tr_format!("子代理，{name}，{}，只读", "Subagent, {name}, {}, read-only", crate::i18n::tr(label.status)).into(),
                 _ => name.clone(),
             });
         if !oneiron {
@@ -403,9 +403,9 @@ impl SidebarView {
             // Only the highest priority signal owns the icon; retain concurrent accessible labels.
             let mut signals = Vec::new();
             for (on, signal, label) in [
-                (pending, DocumentSignal::Pending, "待处理请求"),
-                (unread, DocumentSignal::Unread, "未读"),
-                (running, DocumentSignal::Running, "运行中"),
+                (pending, DocumentSignal::Pending, crate::i18n::tr("待处理请求")),
+                (unread, DocumentSignal::Unread, crate::i18n::tr("未读")),
+                (running, DocumentSignal::Running, crate::i18n::tr("运行中")),
             ] {
                 if !on { continue; }
                 document.get_or_insert(signal);
@@ -419,7 +419,7 @@ impl SidebarView {
             _ => None,
         };
         let preview = if session && (details.is_some() || name.contains('\n')) {
-            SharedString::from(pion_native_dev::p7_display::preview_with_details(name.as_ref(), density, details.as_deref()))
+            SharedString::from(oneiron_native_dev::p7_display::preview_with_details(name.as_ref(), density, details.as_deref()))
         } else { name };
         let (title_text, detail_text) = preview.split_once('\n').map_or_else(|| (preview.clone(), None),
             |(title, details)| (SharedString::from(title.to_owned()), Some(details)));
@@ -433,10 +433,10 @@ impl SidebarView {
                 ..
             } => tests::measure_label(label, tests::Label::Project),
             Row::Group {
-                key: NodeKey::Branch("/demo/pion-feature"),
+                key: NodeKey::Branch("/demo/oneiron-feature"),
                 ..
             } | Row::Session { key: SessionKey::Backend { .. }, .. } => tests::measure_label(label, tests::Label::Title),
-            Row::Session { key: SessionKey::Local { cwd: "/demo/pion-feature", .. }, .. } => {
+            Row::Session { key: SessionKey::Local { cwd: "/demo/oneiron-feature", .. }, .. } => {
                 tests::measure_label(label, tests::Label::FeatureSession)
             }
             _ => label,
@@ -449,7 +449,7 @@ impl SidebarView {
                 _ => 0xc8c4bf,
             };
             button = button.child(label.flex_1()).child(div().flex_none().whitespace_nowrap()
-                .text_size(px(14.)).text_color(color(status)).child(child.status));
+                .text_size(px(14.)).text_color(color(status)).child(crate::i18n::tr(child.status)));
         } else if session {
             let title = div().flex_1().min_w(px(0.)).flex().flex_col().justify_center().overflow_hidden()
                 .child(label)

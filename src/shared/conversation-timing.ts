@@ -1,4 +1,4 @@
-export const PION_TURN_TIMING_TYPE = 'pion-turn-timing'
+export const ONEIRON_TURN_TIMING_TYPE = 'oneiron-turn-timing'
 
 export interface TurnTiming {
   startedAt: number
@@ -33,7 +33,7 @@ export function parseTurnTiming(raw: unknown): TurnTiming | undefined {
 
 function turnTimingReceipt(entry: unknown) {
   const value = object(entry)
-  if (value?.type !== 'custom' || value.customType !== PION_TURN_TIMING_TYPE) return
+  if (value?.type !== 'custom' || value.customType !== ONEIRON_TURN_TIMING_TYPE) return
   const data = object(value.data)
   if (data?.version === 1 && identity(data.userEntryId)) return { data, userEntryId: data.userEntryId }
 }

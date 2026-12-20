@@ -24,7 +24,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true })))
 })
 async function fixture() {
-  const cwd = await mkdtemp(join(tmpdir(), 'pion-publication-')); roots.push(cwd)
+  const cwd = await mkdtemp(join(tmpdir(), 'oneiron-publication-')); roots.push(cwd)
   const sourcePath = join(cwd, 'source.jsonl'), childPath = join(cwd, 'branch_child.jsonl')
   const sourceHeader = { type: 'session', version: 3, id: 'source', cwd, timestamp: '2026-01-01T00:00:00Z' }
   const childHeader = { ...sourceHeader, id: 'child', parentSession: sourcePath }

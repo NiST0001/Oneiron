@@ -173,7 +173,7 @@ impl Workspace {
             || (content.read(cx).backend_draft_entity(route, cx).is_some()
                 && content.update(cx, |view, cx| view.completed_backend_draft_receipt(route, window, cx)).is_none())
         {
-            self.workbench_notice("草稿状态已变更或仍在编辑，删除未提交。");
+            self.workbench_notice(crate::i18n::tr("草稿状态已变更或仍在编辑，删除未提交。"));
             return;
         }
         let cas = self.draft_catalog.revision(cwd, route);
@@ -182,7 +182,7 @@ impl Workspace {
             if current { content.update(cx, |view, cx| view.set_backend_draft_frozen(true, cx)); }
             self.dirty = true;
         } else {
-            self.workbench_notice("草稿删除未提交，请重试。");
+            self.workbench_notice(crate::i18n::tr("草稿删除未提交，请重试。"));
         }
     }
 }
@@ -190,7 +190,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::conversation_state::ConversationTarget;
+    use oneiron_native_dev::conversation_state::ConversationTarget;
 
     #[test]
     fn target_requires_exact_worktree_path_id_epoch_and_selection_incarnation() {

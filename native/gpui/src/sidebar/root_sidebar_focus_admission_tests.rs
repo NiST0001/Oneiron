@@ -11,10 +11,10 @@ fn root_consumes_queued_sidebar_click_after_focus_loss() {
         let window = cx.open_window(gpui::WindowOptions::default(), |window, cx|
             cx.new(|cx| SidebarView::new(window, cx, sidebar.clone(), false))).unwrap();
         window.update(cx, |_, window, cx| {
-            let target = ConversationTarget { cwd: "/fixture/Pion".into(),
-                session_path: Some("/fixture/Pion/main/ComputerUse.jsonl".into()),
+            let target = ConversationTarget { cwd: "/fixture/Oneiron".into(),
+                session_path: Some("/fixture/Oneiron/main/ComputerUse.jsonl".into()),
                 session_id: Some("computer-use".into()) };
-            let route = "session:/fixture/Pion/main/ComputerUse.jsonl\0computer-use".to_owned();
+            let route = "session:/fixture/Oneiron/main/ComputerUse.jsonl\0computer-use".to_owned();
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
             // Post-hit capture: preserve the exact row identity and payload the

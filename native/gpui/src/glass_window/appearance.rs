@@ -117,7 +117,7 @@ pub(super) fn subscribe(
         };
         let state = this.graphics.borrow();
         let status = match result {
-            Ok(()) if state.preferences.forced_colors => Some("背景已保存，高对比模式下隐藏".to_owned()),
+            Ok(()) if state.preferences.forced_colors => Some(crate::i18n::tr("背景已保存，高对比模式下隐藏").to_owned()),
             Ok(()) => None,
             Err(error) => Some(error),
         };

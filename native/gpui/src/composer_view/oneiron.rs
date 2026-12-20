@@ -4,7 +4,7 @@ use gpui::{canvas, div, point, px, rgb, size, AnyElement, App, AvailableSpace, B
     Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, PathBuilder,
     Pixels, Style, Window, prelude::*};
 use gpui_base::input::InputEditorStyle;
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 use super::ComposerBounds;
 use crate::controls::content_glass::PanelProjection;
 
@@ -153,7 +153,7 @@ pub(super) const REQUEST_WIDTH: f32 = 580.;
 #[derive(Clone, Default)]
 pub(crate) struct RequestGlass {
     pub face: crate::chat_view::OverlayGlass,
-    pub pose: Rc<Cell<pion_raytrace_lab::glass_surface::GlassPose>>,
+    pub pose: Rc<Cell<oneiron_raytrace_lab::glass_surface::GlassPose>>,
 }
 
 // The same transcript sits behind both faces. Only the replay crop grows;

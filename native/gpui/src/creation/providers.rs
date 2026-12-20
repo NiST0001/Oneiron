@@ -5,19 +5,37 @@ mod options;
 pub(super) use options::{accepts_video, option_caption, option_name, reset_video_model};
 
 pub(super) const JIMENG: &str = "jimeng-novel";
+pub(super) const KLING: &str = "kling";
 pub(super) const EVO: &str = "evolink";
-pub(super) const VIDEO: &[(&str, &str)] = &[(JIMENG, "即梦 CLI"), (EVO, "EvoLink")];
-pub(super) const IMAGE: &[(&str, &str)] = &[("codex", "Codex"), VIDEO[0], VIDEO[1]];
+pub(super) const VISUAL: &[(&str, &str)] = &[
+    (JIMENG, "即梦 CLI"), (KLING, "可灵 CLI"), (EVO, "EvoLink"), ("comfyui", "ComfyUI"),
+    ("vidu", "Vidu CLI"), ("fal", "fal"), ("replicate", "Replicate"), ("runway", "Runway"),
+    ("minimax", "海螺"), ("wan", "通义万相"), ("pixverse", "PixVerse"),
+    ("minimax-cli", "海螺 CLI"), ("wan-cli", "万相 · 百炼 CLI"), ("pixverse-cli", "PixVerse CLI"),
+    ("fal-cli", "fal CLI"), ("replicate-cli", "Replicate CLI"), ("evolink-cli", "EvoLink CLI"), ("comfyui-cli", "ComfyUI CLI"),
+];
+
+pub(super) fn services(kind: &str) -> Vec<(&'static str, &'static str)> {
+    VISUAL.iter().copied().filter(|(id, _)| match id.strip_suffix("-cli").unwrap_or(id) {
+        "fal" | "replicate" => kind == "image",
+        "runway" | "minimax" | "wan" | "pixverse" => kind == "video",
+        _ => true,
+    }).collect()
+}
 
 pub(super) fn title(key: &str) -> &str {
     match key {
-        "local" => "本地编排", "dreamina" => "旧版即梦画布",
-        _ => IMAGE.iter().find(|(id, _)| *id == key).map_or(key, |(_, title)| *title),
+        "elevenlabs" => "ElevenLabs", "elevenlabs-cli" => "ElevenLabs CLI", "local" => crate::i18n::tr("本地编排"), "dreamina" => crate::i18n::tr("旧版即梦画布"),
+        _ => VISUAL.iter().find(|(id, _)| *id == key).map_or(key, |(_, title)| crate::i18n::tr(title)),
     }
 }
 
 pub(super) fn clip(t: &Value) -> &'static str {
-    if t["kind"] == "aiAudio" { "local" } else if t["provider"] == EVO { EVO } else { JIMENG }
+    if t["kind"] == "aiAudio" { "local" } else { visual(label(&t["provider"])).unwrap_or(JIMENG) }
+}
+
+pub(super) fn visual(key: &str) -> Option<&'static str> {
+    VISUAL.iter().find(|(id, _)| *id == key).map(|s| s.0)
 }
 
 // The reference type can differ from the output: i2v belongs in the video editor.
@@ -49,26 +67,26 @@ impl CreationPanel {
             rows(&catalog["models"]).iter().filter(move |spec| output_kind(spec) == kind))
     }
 
-    fn family(&self, kind: &str) -> &str {
+    fn family(&self, kind: &str, provider: &str) -> &str {
         let current = label(&self.form["modelFamily"][kind]);
-        let Some(mut models) = self.catalog(EVO) else { return "" };
+        let Some(mut models) = self.catalog(provider) else { return "" };
         if !current.is_empty() && models.any(|s| s["family"] == current) { return current; }
-        let selected = &self.form["image"][EVO]["model"];
-        if selected.is_string() && let Some(spec) = self.catalog(EVO).and_then(|mut it| it.find(|s| s["model"] == *selected)) {
+        let selected = &self.form["image"][provider]["model"];
+        if selected.is_string() && let Some(spec) = self.catalog(provider).and_then(|mut it| it.find(|s| s["model"] == *selected)) {
             return label(&spec["family"]);
         }
-        self.catalog(EVO).and_then(|mut it| it.next()).map_or("", |s| label(&s["family"]))
+        self.catalog(provider).and_then(|mut it| it.next()).map_or("", |s| label(&s["family"]))
     }
 
     pub(super) fn family_catalog(&self, provider: &str) -> Option<impl Iterator<Item = &Value>> {
-        let family = self.family(self.model_kind()?);
-        Some(self.catalog(provider)?.filter(move |s| provider != EVO || s["family"] == family))
+        let family = self.family(self.model_kind()?, provider);
+        Some(self.catalog(provider)?.filter(move |s| !matches!(provider, EVO | "evolink-cli") || s["family"] == family))
     }
 
     // Recompute demand after an in-flight read for the latest selection.
     fn image_query(&self) -> Option<(&'static str, Option<String>)> {
         if self.page != CreationPage::Images || !self.ready() || self.jobs_visible() || self.hover.models.busy() { return None; }
-        let provider = match label(&self.form["provider"]) { JIMENG => JIMENG, EVO => EVO, _ => return None };
+        let provider = visual(label(&self.form["provider"]))?;
         let read = &self.form["catalogRead"];
         if read["provider"] != provider { return Some((provider, None)); }
         let model = self.form["image"][provider]["model"].as_str()?;
@@ -91,19 +109,19 @@ impl CreationPanel {
         }
     }
 
-    pub(super) fn family_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn family_bar(&self, provider: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let kind = self.model_kind()?;
         let mut families = Vec::new();
-        for name in self.catalog(EVO)?.filter_map(|s| s["family"].as_str()) {
+        for name in self.catalog(provider)?.filter_map(|s| s["family"].as_str()) {
             if !families.contains(&name) { families.push(name); }
         }
         if families.len() < 2 { return None; }
         let choices = families.into_iter().map(|name| style::PickerChoice {
             value: name.to_owned(), label: name.to_owned(),
         }).collect();
-        let picker = self.studio_picker("creation-model-family", self.family(kind), choices, window, cx,
+        let picker = self.studio_picker("creation-model-family", self.family(kind, provider), choices, window, cx,
             move |this, name| this.form["modelFamily"][kind] = json!(name));
-        Some(style::actions().child("筛选家族").child(picker))
+        Some(style::actions().child(crate::i18n::tr("筛选家族")).child(picker))
     }
 }
 

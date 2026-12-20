@@ -1,4 +1,4 @@
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::controls::{RowBand, RowGrid, StatusHint, primary_activation};
 use gpui::{ExternalPaths, Pixels, ScrollDelta, ScrollEvent, canvas, fill, point, size};
@@ -54,11 +54,11 @@ impl Edit {
 
     fn labels(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::Name => ("name", "文件名", "重命名"),
-            Self::NewFolder => ("new-folder", "文件夹名称", "创建"),
-            Self::NewTag => ("new-tag", "标签名称", "新建并添加"),
-            Self::RenameTag => ("rename-tag", "标签名称", "修改标签"),
-            Self::Relink => ("asset-relink", "新文件的完整路径", "重新链接"),
+            Self::Name => ("name", crate::i18n::tr("文件名"), crate::i18n::tr("重命名")),
+            Self::NewFolder => ("new-folder", crate::i18n::tr("文件夹名称"), crate::i18n::tr("创建")),
+            Self::NewTag => ("new-tag", crate::i18n::tr("标签名称"), crate::i18n::tr("新建并添加")),
+            Self::RenameTag => ("rename-tag", crate::i18n::tr("标签名称"), crate::i18n::tr("修改标签")),
+            Self::Relink => ("asset-relink", crate::i18n::tr("新文件的完整路径"), crate::i18n::tr("重新链接")),
         }
     }
 
@@ -119,7 +119,7 @@ fn folder_counts<'a>(assets: impl Iterator<Item = &'a Value>) -> FolderCounts {
 pub(super) fn project_directory(data: &Value) -> &str {
     std::path::Path::new(label(&data["entry"]["file"])).parent()
         .and_then(|dir| dir.file_name()).and_then(|name| name.to_str())
-        .or_else(|| data["project"]["name"].as_str()).unwrap_or("素材库")
+        .or_else(|| data["project"]["name"].as_str()).unwrap_or(crate::i18n::tr("素材库"))
 }
 
 fn original_crumbs(data: &Value, asset: &Value) -> String {
@@ -177,11 +177,11 @@ fn matching_assets(data: &Value, form: &Value, query: &str) -> Vec<usize> {
 }
 
 pub(super) fn media_info(asset: &Value) -> String {
-    let mut info = match label(&asset["kind"]) { "image" => "图像", "audio" => "音频", _ => "视频" }.to_owned();
+    let mut info = match label(&asset["kind"]) { "image" => crate::i18n::tr("图像"), "audio" => crate::i18n::tr("音频"), _ => crate::i18n::tr("视频") }.to_owned();
     if let (Some(w), Some(h)) = (asset["width"].as_u64(), asset["height"].as_u64()) {
         info.push_str(&format!(" · {w}×{h}"));
     }
-    if let Some(d) = asset["duration"].as_f64() { info.push_str(&format!(" · {d:.2} 秒")); }
+    if let Some(d) = asset["duration"].as_f64() { info.push_str(&crate::tr_format!(" · {d:.2} 秒", " · {d:.2} s")); }
     if let Some(fps) = asset["fps"].as_f64() { info.push_str(&format!(" · {fps:.2} fps")); }
     info
 }
@@ -242,7 +242,7 @@ impl CreationPanel {
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         style::actions().children(choices.iter().map(|&(kind, name)| {
             let selected = label(&self.form[key]) == kind;
-            let action = self.action(format!("{key}-{kind}"), name, window, cx, move |this, _| this.form[key] = json!(kind))
+            let action = self.action(format!("{key}-{kind}"), crate::i18n::tr(name), window, cx, move |this, _| this.form[key] = json!(kind))
                 .when(self.page == CreationPage::Images, |b| b.px(px(6.)).w(px(if key == "provider" { 80. } else { 52. })).flex_grow(1.));
             studio::active(action, selected, self.palette, window, cx).when(selected, |b| b.underline())
         }))
@@ -318,7 +318,7 @@ impl CreationPanel {
         let current = label(&self.form["assetFolder"]);
         let expected = self.data["assetDirectories"][current].as_str().unwrap_or("assets");
         let show_original = linked || label(&asset["path"]).rsplit_once('/').is_some_and(|(dir, _)| dir != expected);
-        let hint = gpui::SharedString::from(format!("{name} · {info}\n原件：{original} › {name}\n{location}"));
+        let hint = gpui::SharedString::from(crate::tr_format!("{name} · {info}\n原件：{original} › {name}\n{location}", "{name} · {info}\nOriginal: {original} › {name}\n{location}"));
         let lines = if show_original { [original, info] } else { [info, location] };
         let peaks = rows(&asset["waveform"]);
         let cover = label(&asset["thumbnail"]);
@@ -341,7 +341,7 @@ impl CreationPanel {
             .child(div().w_full().flex().items_center().gap_1()
                 .children(tags(asset).take(if side < 150. { 1 } else { 3 }).map(|tag| self.tag_dot(tag)))
                 .child(div().min_w_0().truncate().text_color(rgb(ink)).text_size(type_px(18.)).line_height(px(25.))
-                    .when(linked, |d| d.child("↗ 链接 · ")).child(name.to_owned())))
+                    .when(linked, |d| d.child(crate::i18n::tr("↗ 链接 · "))).child(name.to_owned())))
             .children(lines.into_iter().take(details).map(|text| div().w_full().truncate().text_size(type_px(14.))
                 .line_height(px(20.)).text_color(rgb(p.colors().muted)).child(text)));
         let target = id.clone();
@@ -410,7 +410,7 @@ impl CreationPanel {
     fn asset_editor(&mut self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
         let single = if let [id] = ids { studio::find(&self.data["project"]["assets"], id) } else { None };
         let values = Edit::FIELDS.map(|edit| (edit, single.map(|asset| edit.initial(asset)).unwrap_or_default()));
-        let mut editor = style::settings_card(&format!("整理所选 · {} 项", ids.len()), "", self.palette, cx);
+        let mut editor = style::settings_card(&crate::tr_format!("整理所选 · {} 项", "Organize selection · {} items", ids.len()), "", self.palette, cx);
         for (edit, initial) in values {
             if ids.len() != 1 { continue; }
             let (key, title, action) = edit.labels();
@@ -422,7 +422,7 @@ impl CreationPanel {
                 this.send(op, args, cx);
             })));
         }
-        editor.child(style::action("asset-move", "移动到目录…", self.ready(), self.wire.scope().epoch, self.palette, window, cx)
+        editor.child(style::action("asset-move", crate::i18n::tr("移动到目录…"), self.ready(), self.wire.scope().epoch, self.palette, window, cx)
             .on_click(cx.listener(|this, event, window, cx| {
                 if primary_activation(event) { this.open_move(window, cx); }
             }))).child(self.tag_editor(window, cx))
@@ -520,10 +520,10 @@ impl CreationPanel {
             let detail = if shortcut {
                 format!("↗ {}", label(&self.data["assetDirectories"][id]))
             } else if folder["group"] == true {
-                format!("{} 个目录", children.get(id).copied().unwrap_or_default())
+                crate::tr_format!("{} 个目录", "{} folders", children.get(id).copied().unwrap_or_default())
             } else {
                 let (own, links) = counts.entries.get(id).copied().unwrap_or_default();
-                format!("{} 项 · {links} 个链接", own + links)
+                crate::tr_format!("{} 项 · {links} 个链接", "{} items · {links} links", own + links)
             };
             let key = ElementId::from(format!("assetFolder:{id}"));
             let target = id.to_owned();
@@ -572,7 +572,7 @@ impl CreationPanel {
     pub(super) fn library_media(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let selected = self.selected_assets();
         let ids = selected.clone();
-        let maintenance = style::actions().child(self.action("rebuild-previews", if ids.is_empty() { "补齐预览" } else { "补齐所选预览" },
+        let maintenance = style::actions().child(self.action("rebuild-previews", if ids.is_empty() { crate::i18n::tr("补齐预览") } else { crate::i18n::tr("补齐所选预览") },
             window, cx, move |this, cx| this.send("previews.rebuild", if ids.is_empty() { json!({}) } else { json!({"ids":ids}) }, cx)));
         div().flex().flex_col().gap_2().child(maintenance).child(self.proxy_controls(&selected, window, cx))
     }
@@ -603,21 +603,21 @@ impl CreationPanel {
             .children(self.asset_popup(selected.len(), window, cx))
             .children(self.folder_picker(window, cx));
         let area = self.asset_grid_area(window, cx);
-        let (search, query) = self.directory_search("asset-search", "搜索名称、路径、目录和标签", window, cx);
+        let (search, query) = self.directory_search("asset-search", crate::i18n::tr("搜索名称、路径、目录和标签"), window, cx);
         let assets = rows(&self.data["project"]["assets"]);
         if assets.is_empty() { return page.child(tools).child(area); }
 
         let open = self.form["assetBrowse"] == "assetTag";
         let active = open || self.form["assetTag"].is_string();
-        let title = self.form["assetTag"].as_str().map_or_else(|| "标签".to_owned(), |tag| format!("标签 · {tag}"));
+        let title = self.form["assetTag"].as_str().map_or_else(|| crate::i18n::tr("标签").to_owned(), |tag| crate::tr_format!("标签 · {tag}", "Tag · {tag}"));
         let toggle = self.action("assetTag", &title, window, cx, move |this, _| {
             this.form["assetBrowse"] = if open { Value::Null } else { json!("assetTag") };
         });
-        let filters = self.directory_kinds("assetKind", &[("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频")], window, cx)
+        let filters = self.directory_kinds("assetKind", &[("", crate::i18n::tr("全部")), ("image", crate::i18n::tr("图像")), ("video", crate::i18n::tr("视频")), ("audio", crate::i18n::tr("音频"))], window, cx)
             .child(studio::active(toggle, active, self.palette, window, cx).when(active, |b| b.underline())
                 .gap_2().children(self.form["assetTag"].as_str().map(|tag| self.tag_dot(tag))));
         let facets = open.then(|| {
-            let mut choices = style::actions().child(self.action("all-asset-values", "全部", window, cx, |this, _| {
+            let mut choices = style::actions().child(self.action("all-asset-values", crate::i18n::tr("全部"), window, cx, |this, _| {
                 this.form["assetTag"] = Value::Null; this.form["assetBrowse"] = Value::Null;
             }));
             for tag in self.library_tags() {
@@ -630,16 +630,16 @@ impl CreationPanel {
         });
         tools = tools.child(search).child(filters).children(motion::drawer("asset-filters", facets, self.palette, window, cx));
         let visible = matching_assets(&self.data, &self.form, &query);
-        let mut actions = style::actions().child(format!("{} 项 · 已选 {}", visible.len(), selected.len()))
-            .child(self.action("select-matching-assets", "全选结果", window, cx, move |this, _| {
+        let mut actions = style::actions().child(crate::tr_format!("{} 项 · 已选 {}", "{} items · {} selected", visible.len(), selected.len()))
+            .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
                 this.select_matching(&query);
             }));
         if !selected.is_empty() {
-            actions = actions.child(self.action("clear-assets", "清空选择", window, cx, |this, _| {
+            actions = actions.child(self.action("clear-assets", crate::i18n::tr("清空选择"), window, cx, |this, _| {
                 this.form["assetIds"] = Value::Null;
                 this.reset_asset_editor();
             }));
-            for (key, title) in [("edit", "整理"), ("references", "查看引用")] {
+            for (key, title) in [("edit", crate::i18n::tr("整理")), ("references", crate::i18n::tr("查看引用"))] {
                 let active = self.form["assetPanel"] == key;
                 if key == "references" && selected.len() != 1 && !active { continue; }
                 actions = actions.child(self.action(format!("{key}-assets"), title, window, cx, move |this, _| {

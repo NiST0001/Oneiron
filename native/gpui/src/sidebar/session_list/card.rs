@@ -1,6 +1,6 @@
 //! Oneiron session card geometry, shared by glass, finite emitters and forced colors.
 use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Size, Window, bounds, point, px, rgb};
-use pion_raytrace_lab::{
+use oneiron_raytrace_lab::{
     glass_surface::{ChatGlassSurface, GlassPose, GlassSurface, session_card_cut},
     ui_material::UiLight,
 };
@@ -105,7 +105,7 @@ fn clip_rect(clip: Bounds<Pixels>) -> [f32; 4] {
 mod tests {
     use super::*;
     use gpui::size;
-    use pion_raytrace_lab::ui_material::UiLightShape;
+    use oneiron_raytrace_lab::ui_material::UiLightShape;
 
     const CORNER_POWER: f32 = 1.65;
 
@@ -152,7 +152,7 @@ mod tests {
                         let UiLightShape::MountedSegment { plane_z, .. } = light.shape else {
                             panic!("corner light must use the shared explicit mount");
                         };
-                        assert!(((plane_z - pion_raytrace_lab::scene::GLASS_FRONT_Z)
+                        assert!(((plane_z - oneiron_raytrace_lab::scene::GLASS_FRONT_Z)
                             * height - rise_px).abs() < 0.001);
                     }
                 }
@@ -190,8 +190,8 @@ mod tests {
             assert!(matches!(light.shape, UiLightShape::MountedSegment {
                 end, stroke, plane_z, clip: Some(clip),
             } if end == b && stroke == 1.8 && clip == clip_rect(face)
-                && plane_z == pion_raytrace_lab::ui_material::corner_light_plane(
-                    pion_raytrace_lab::scene::GLASS_FRONT_Z, 800.)));
+                && plane_z == oneiron_raytrace_lab::ui_material::corner_light_plane(
+                    oneiron_raytrace_lab::scene::GLASS_FRONT_Z, 800.)));
         }
 
         // Mid-fade: scroller/disclosure crop one chamfer, leaving all other
@@ -207,8 +207,8 @@ mod tests {
         assert!(matches!(light.shape, UiLightShape::MountedSegment {
             end, stroke, plane_z, clip: Some(clip),
         } if end == ends[0].1 && stroke == 1.8 && clip == [40., 14., 65., 24.]
-            && plane_z == pion_raytrace_lab::ui_material::corner_light_plane(
-                pion_raytrace_lab::scene::GLASS_FRONT_Z, 800.)));
+            && plane_z == oneiron_raytrace_lab::ui_material::corner_light_plane(
+                oneiron_raytrace_lab::scene::GLASS_FRONT_Z, 800.)));
         let resized: Vec<_> = card.corner_lights(0, clip, size(px(600.), px(400.)), 0.5, 0.).collect();
         assert_eq!(resized.len(), 1);
         assert_eq!(resized[0].id, light.id);
@@ -218,8 +218,8 @@ mod tests {
         assert!(matches!(resized[0].shape, UiLightShape::MountedSegment {
             end, stroke, plane_z, clip: Some(clip),
         } if end == ends[0].1 && stroke == 1.8 && clip == [40., 14., 65., 24.]
-            && plane_z == pion_raytrace_lab::ui_material::corner_light_plane(
-                pion_raytrace_lab::scene::GLASS_FRONT_Z, 400.)));
+            && plane_z == oneiron_raytrace_lab::ui_material::corner_light_plane(
+                oneiron_raytrace_lab::scene::GLASS_FRONT_Z, 400.)));
         assert_eq!(card.corner_lights(0, clip, viewport, 0., 1.).count(), 0);
         let middle = card.visible_clip(rect(40., 20., 200., 40.)).unwrap();
         assert_eq!(card.corner_lights(0, middle, viewport, 1., 1.).count(), 0);

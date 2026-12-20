@@ -9,7 +9,7 @@ use gpui::{
     canvas, div, px,
 };
 use gpui_base::{ScrollbarHandle, input::EditorScrollbarContext};
-use pion_ui::scroll::SmoothScroll;
+use oneiron_ui::scroll::SmoothScroll;
 
 pub fn precise_scroll(event: &ScrollEvent) -> bool {
     // Wayland reports axis_discrete/value120 as Lines and continuous axes as

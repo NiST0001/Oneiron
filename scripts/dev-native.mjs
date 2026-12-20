@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { nativeBuildRuntime, nativeCargoArguments, nativeCargoReport, nativeCatalogArguments, nativeCreationArguments,
-  nativeDefaultWorkspace, nativeDevCreation, nativeEsbuildOverride, nativeLocalDependency, nativeNodeBuildEnvironment, nativePionDirectories, nativeRuntimeConfig, nativeViteEntry,
+  nativeDefaultWorkspace, nativeDevCreation, nativeEsbuildOverride, nativeLocalDependency, nativeNodeBuildEnvironment, nativeOneironDirectories, nativeRuntimeConfig, nativeViteEntry,
   nativeWindowConfig, nativeWindowEnvironment, nativeWorkspaceArguments, requireNativeNodeVersion } from './native-dev-runtime.mjs'
 import { nativeDevInputs, ownNativeDevStage, preparedNativeDevOutputs, restoreNativeDevCache } from './native-dev-cache.mjs'
 
@@ -146,7 +146,7 @@ try {
     else cacheKey = `${inputs.snapshot}:${creation ? 'creation' : 'base'}`
     // Import only the SDK path helpers, not its entrypoint, settings manager or auth storage.
     const { getAgentDir } = await import(pathToFileURL(checked.configEntry))
-    directories = nativePionDirectories(getAgentDir)
+    directories = nativeOneironDirectories(getAgentDir)
   }
   checkInterrupted()
   const build = launch.binary ? undefined : nativeBuildRuntime(root, process.env, runtimeConfig)

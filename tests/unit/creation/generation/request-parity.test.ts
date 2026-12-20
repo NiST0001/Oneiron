@@ -42,7 +42,7 @@ async function prepare(project: CreationProject) {
   const entry = { id: project.id, name: project.name, file: '/fixture/test.oneironproj', openedAt: 0 }
   const kind = project.sequences[0].tracks[0].kind === 'aiVideo' ? 'video' : 'audio'
   const input = { kind, provider: kind === 'video' ? 'jimeng-novel' : 'local', sequenceId: 's', trackId: 't', prompt: '', assetIds: [] }
-  const result = await runGeneration(projects, { entry, project }, 'generate.prepare', { inputs: [input] }, 'window', '/fixture', () => {})
+  const result = await runGeneration(projects, { entry, project }, 'generate.prepare', { inputs: [input] }, 'window', () => {})
   return result.project.jobs[0]
 }
 
@@ -103,7 +103,7 @@ it('视频预览按实际服务改写参考标记，保留选角与原件顺序�
   expect(plan.submissionPrompt).toContain('Image 1；Image 2')
   expect(plan.submissionPrompt).toContain('小满·雨衣')
   project.sequences[0].tracks[0].locked = true
-  await expect(runGeneration(new CreationProjects('/fixture'), open, 'generate.confirm', args, 'window', '/fixture', () => {}))
+  await expect(runGeneration(new CreationProjects('/fixture'), open, 'generate.confirm', args, 'window', () => {}))
     .rejects.toThrow('解锁')
   expect(project.jobs).toEqual([])
 })
@@ -128,7 +128,7 @@ it('不同镜头用 ID 指定同名角色的同名变体，提交保留两套造
   project.entities[0].variants[0].description = '红衣'
   const { job, files } = await submit(project)
   expect(job.input.entities).toEqual([other, rain])
-  expect(job.input.prompt).toMatch(/^【角色】小满·雨衣\n描述：绿衣\n外观参考：参考图 1\n\n【角色】小满·雨衣\n描述：红衣\n外观参考：参考图 2\n\n[\s\S]*站位：小满·雨衣靠右\n镜头 2 .*小满·雨衣回头/)
+  expect(job.input.prompt).toMatch(/^【角色】小满·雨衣\n描述：绿衣\n外观参考：参考图 1\n\n【角色】小满·雨衣\n描述：红衣\n音色：低语\n外观参考：参考图 2\n\n[\s\S]*站位：小满·雨衣靠右\n镜头 2 .*小满·雨衣回头/)
   expect(files).toEqual([picture('sun'), picture('rain')])
   delete project.sequences[0].tracks[0].shots![0].entities
   await expect(prepare(project)).rejects.toThrow('重名')

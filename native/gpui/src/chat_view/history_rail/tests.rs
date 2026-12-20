@@ -2,14 +2,14 @@ use super::*;
 
 #[test]
 fn display_preferences_bound_the_viewport_and_keep_full_index_scrollable() {
-    let preferences = pion_native_dev::p7_display::Preferences {
+    let preferences = oneiron_native_dev::p7_display::Preferences {
         history_nav_gap: Some(16.), history_nav_max_visible: Some(8), ..Default::default()
     };
     let layout = TrackLayout::fit_preferences(60., 900., 663, &preferences).unwrap();
     assert_eq!((layout.limit, layout.gap), (8, 16.));
     let max_start = 663 - layout.limit;
     assert_eq!(max_start, 655);
-    let dense = TrackLayout::fit_preferences(60., 5000., 663, &pion_native_dev::p7_display::Preferences {
+    let dense = TrackLayout::fit_preferences(60., 5000., 663, &oneiron_native_dev::p7_display::Preferences {
         history_nav_gap: Some(1.), history_nav_max_visible: Some(120), ..Default::default()
     }).unwrap();
     assert_eq!((dense.limit, dense.gap), (120, 1.));
@@ -112,7 +112,7 @@ fn preview_retirement_preserves_the_bound_same_frame_cell() {
     state.bind_preview_glass(glass.clone());
     let allowed = state.preview_allowed();
     allowed.set(true);
-    let face = ChatGlassSurface { surface: pion_raytrace_lab::glass_surface::GlassSurface {
+    let face = ChatGlassSurface { surface: oneiron_raytrace_lab::glass_surface::GlassSurface {
         x: 66., y: 120., width: 280., height: 112., corner_radius: 6., viewport_width: 900., viewport_height: 680.,
     }, clip: [0., 91., 900., 620.] };
     glass.set(Some(face));
@@ -156,7 +156,7 @@ fn neighbor_lights_fade_three_marks_each_way_and_reverse_from_the_visible_level(
 
 #[test]
 fn pending_reading_preserves_current_light_and_reversal_within_its_index() {
-    use pion_native_dev::history_index::Landmark;
+    use oneiron_native_dev::history_index::Landmark;
     use std::time::Duration;
     let mut index = HistoryIndex {
         landmarks: ["a", "b"].into_iter().enumerate().map(|(i, id)| Landmark {
@@ -211,7 +211,7 @@ fn pending_reading_preserves_current_light_and_reversal_within_its_index() {
 
 #[test]
 fn finite_lamp_shares_the_actual_glass_clip() {
-    use pion_raytrace_lab::glass_surface::GlassSurface;
+    use oneiron_raytrace_lab::glass_surface::GlassSurface;
     let surface = GlassSurface { x: 18., y: 10., width: 24., height: 6.,
         viewport_width: 96., viewport_height: 100., corner_radius: 3. };
     let clip = [25., 0., 96., 13.];
@@ -251,7 +251,7 @@ fn rail_paints_clipped_marks_and_owns_pointer_input_without_stealing_focus() {
     use crate::chat_view::ChatFrameState;
     use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, ScrollHandle,
         WindowBounds, WindowOptions, bounds, point, size};
-    use pion_native_dev::history_index::Landmark;
+    use oneiron_native_dev::history_index::Landmark;
     use std::cell::Cell;
 
     struct Probe {

@@ -326,7 +326,7 @@ fn directory_probe_failures_keep_visible_exact_sessions_openable() {
 #[test]
 fn new_session_position_survives_first_send_and_catalog_replacement() {
     use crate::project_catalog::CatalogReader;
-    use pion_native_dev::p7_display::NewSessionPosition;
+    use oneiron_native_dev::p7_display::NewSessionPosition;
 
     let mut tree = Tree::demo();
     tree.set_backend_scope(MAIN);
@@ -371,6 +371,51 @@ fn new_session_position_survives_first_send_and_catalog_replacement() {
     tree.set_backend_scope(START);
     tree.set_backend_scope(MAIN);
     assert_eq!(keys(&tree), expected);
+}
+
+#[test]
+fn new_session_position_restores_after_restart_without_draft_routes() {
+    use crate::project_catalog::CatalogReader;
+    use oneiron_native_dev::p7_display::NewSessionPosition;
+    let (mut catalog, mut layouts) = fixture();
+    let mut tree = Tree::demo();
+    tree.set_backend_scope(MAIN);
+    tree.set_project_catalog(&catalog, &layouts);
+    let mut rows = catalog.projects[1].branches[0].sessions.clone();
+    for row in &mut rows { row.registered = true; }
+    let mut reader = CatalogReader::default();
+    for (i, position) in [(2, NewSessionPosition::Top), (3, NewSessionPosition::Bottom)] {
+        tree.new_session_position = position;
+        let SessionKey::Backend { route, .. } = tree.new_draft().unwrap() else { unreachable!() };
+        rows[i].route = route.to_string();
+        rows[i].registered = false;
+        reader.replace_sessions(MAIN, rows.clone());
+        assert!(tree.new_session_orders(&reader).is_empty());
+    }
+    for row in &mut rows { row.registered = true; }
+    reader.replace_sessions(MAIN, rows);
+    let patches = tree.new_session_orders(&reader);
+    assert_eq!(patches.len(), 1);
+    assert!(tree.new_session_orders(&reader).is_empty());
+    let items = patches[0].change["items"].as_array().unwrap();
+    assert_eq!(items.len(), 12);
+    let layout = layouts.get_mut(MAIN).unwrap();
+    for (rank, item) in items.iter().enumerate() {
+        if let Some(path) = item["path"].as_str() {
+            layout.layout.placements.insert(path.into(), OrganizerPlacement { folder: None, order: Some(rank as u64) });
+        } else { layout.layout.folders[0].order = Some(rank as u64); }
+    }
+    catalog.projects[1].branches[0].sessions.reverse();
+    let mut reopened = Tree::demo();
+    reopened.set_backend_scope(MAIN);
+    reopened.set_project_catalog(&catalog, &layouts);
+    let paths = reopened.rows().iter().filter_map(|row| match row {
+        Row::Session { key: key @ SessionKey::Backend { project, .. }, .. } if project.as_ref() == MAIN =>
+            reopened.display_path(key), _ => None,
+    }).collect::<Vec<_>>();
+    assert!(paths[0].ends_with("/2.jsonl"));
+    assert!(paths[1].ends_with("/0.jsonl"), "folder child retains its parent");
+    assert!(paths.last().unwrap().ends_with("/3.jsonl"));
 }
 
 #[test]
@@ -503,7 +548,7 @@ fn indexed_removal_and_rename_survive_scope_changes_and_drafts_stay_local() {
 #[ignore = "explicit isolated Node stdio fixture and offline authorization"]
 fn reader_refresh_hands_branch_ownership_to_tree_without_rekeying_sessions() {
     use crate::project_catalog::CatalogReader;
-    use pion_native_dev::{agent_client::ReadOnlyPaths, read_only_owner::{OwnerState, ReadOnlyOwner}};
+    use oneiron_native_dev::{agent_client::ReadOnlyPaths, read_only_owner::{OwnerState, ReadOnlyOwner}};
     use serde_json::json;
     use std::{cell::Cell, fs, path::PathBuf, thread, time::{Duration, Instant}};
 
@@ -523,8 +568,8 @@ fn reader_refresh_hands_branch_ownership_to_tree_without_rekeying_sessions() {
     pages.push(json!({"items":[],"terminal":true}));
     pages.push(json!({"items":topology(MAIN),"terminal":true}));
 
-    let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
-    let root = PathBuf::from(std::env::var_os("PION_CATALOG_TREE_TEST_ROOT").expect("fresh isolated fixture directory"));
+    let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
+    let root = PathBuf::from(std::env::var_os("ONEIRON_CATALOG_TREE_TEST_ROOT").expect("fresh isolated fixture directory"));
     assert!(node.is_absolute() && root.is_absolute());
     fs::create_dir(&root).unwrap();
     fs::write(root.join("pages.json"), serde_json::to_vec(&pages).unwrap()).unwrap();

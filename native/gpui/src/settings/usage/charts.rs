@@ -10,7 +10,7 @@ pub(super) enum Metric { #[default] Tokens, Cost }
 
 impl Metric {
     pub fn label(self) -> &'static str {
-        match self { Self::Tokens => "Token", Self::Cost => "估算费用" }
+        match self { Self::Tokens => "Token", Self::Cost => crate::i18n::tr("估算费用") }
     }
 
     pub fn value(self, usage: &Value) -> Option<f64> {
@@ -71,26 +71,26 @@ pub fn token_summary(id: &'static str, data: &Value, cost: Option<String>, p: Na
     let c = p.colors();
     let colors = if p == NativePalette::Contrast { [c.text; 4] }
         else { [p.slider_colors().alert, c.warm, c.text, 0x97918a] };
-    let headline = panel_style::actions().gap_3().child(figure("总 Token", count(&data["total"]), true, p))
-        .when_some(cost, |d, cost| d.child(figure("SDK 估算 · USD", cost, true, p)));
+    let headline = panel_style::actions().gap_3().child(figure(crate::i18n::tr("总 Token"), count(&data["total"]), true, p))
+        .when_some(cost, |d, cost| d.child(figure(crate::i18n::tr("SDK 估算 · USD"), cost, true, p)));
     let mut key = div().flex().flex_wrap().gap_3().min_w_0();
     for (i, (field, name)) in PARTS.iter().enumerate() {
         key = key.child(div().flex().items_center().gap_2().flex_basis(px(130.)).flex_grow(1.).min_w_0()
             .child(div().size(px(9.)).flex_none().rounded(px(2.)).bg(rgb(colors[i])))
-            .child(figure(name, count(&data[*field]), false, p)));
+            .child(figure(crate::i18n::tr(name), count(&data[*field]), false, p)));
     }
     div().w_full().min_w_0().flex().flex_wrap().items_center().gap_4()
         .when_some(slices(data), |d, values| d.child(ring(id, values, colors, p)))
         .child(div().flex().flex_col().gap_3().min_w_0().flex_basis(px(292.)).flex_grow(1.)
             .child(headline).child(key)
             .child(div().text_size(px(16.)).text_color(rgb(c.muted))
-                .child(format!("已报告推理  {}  ·  包含在输出中", count(&data["reasoning"])))))
+                .child(crate::tr_format!("已报告推理  {}  ·  包含在输出中", "Reported reasoning: {} · Included in output", count(&data["reasoning"])))))
 }
 
 pub(super) fn detail(data: &Value, p: NativePalette) -> Div {
     let mut grid = panel_style::actions().w_full().gap_3();
-    for (key, title) in [("total", "总 Token"), ("costUsd", "SDK 估算 · USD")].into_iter()
-        .chain(PARTS).chain([("reasoning", "推理 · 输出子集")]) {
+    for (key, title) in [("total", crate::i18n::tr("总 Token")), ("costUsd", crate::i18n::tr("SDK 估算 · USD"))].into_iter()
+        .chain(PARTS).chain([("reasoning", crate::i18n::tr("推理 · 输出子集"))]) {
         let value = if key == "costUsd" { amount(&data[key]) } else { count(&data[key]) };
         grid = grid.child(figure(title, value, false, p).flex_basis(px(122.)));
     }

@@ -41,7 +41,7 @@ async function fixture(root, node = identity, nativeDirectory = 'build/Release')
 }
 
 async function withRoot(body) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-pty-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-pty-'))
   try { await body(root) } finally { await rm(root, { recursive: true, force: true }) }
 }
 

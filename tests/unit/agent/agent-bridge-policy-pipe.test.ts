@@ -14,7 +14,7 @@ const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-gateway-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-gateway-'))
   roots.push(root)
   const bridge = new AgentBridge(new RunStore(join(root, 'runs.json')), undefined, undefined, undefined, undefined, {
     userDataPath: () => root, sdkAgentDirPath: () => join(root, 'agent'),
@@ -121,7 +121,7 @@ it('YOLO skips ordinary prompts and retains deny and epoch checks', async () => 
 it.each(['queued', 'staged'] as const)('rejects project approval when pipe retires while %s', async stage => {
   const h = await fixture()
   await h.bridge.setToolPermissionPolicy(h.root, { network: 'ask' })
-  const before = await readFile(join(h.root, 'pion-tool-permissions.json'), 'utf8')
+  const before = await readFile(join(h.root, 'oneiron-tool-permissions.json'), 'utf8')
   const approval = h.authorize()
   const observed = approval.catch(error => error)
   await Promise.resolve()
@@ -142,7 +142,7 @@ it.each(['queued', 'staged'] as const)('rejects project approval when pipe retir
   const resolution = h.bridge.resolveToolPermission(request.id, 'allow-project')
   if (stage === 'queued') { await entered; h.disconnect(); resume() }
   await expect(resolution).rejects.toThrow()
-  expect(await readFile(join(h.root, 'pion-tool-permissions.json'), 'utf8')).toBe(before)
+  expect(await readFile(join(h.root, 'oneiron-tool-permissions.json'), 'utf8')).toBe(before)
   expect((await h.bridge.getToolPermissionPolicy(h.root)).rules.network).toBe('ask')
   h.internal.clearToolPermissionRequest(request.id)
   expect(await observed).toBeInstanceOf(Error)

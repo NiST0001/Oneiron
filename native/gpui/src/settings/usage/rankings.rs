@@ -16,15 +16,15 @@ fn ranked<'a>(v: &'a Value, key: &str, metric: Metric, provider: Option<&Value>,
 
 fn labels(row: &Value, project: bool) -> (String, String) {
     if project {
-        let cwd = row["cwd"].as_str().unwrap_or("未知项目");
+        let cwd = row["cwd"].as_str().unwrap_or(crate::i18n::tr("未知项目"));
         let folder = cwd.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(cwd);
-        (folder.into(), format!("{cwd} · {} 个会话", count(&row["sessions"])))
+        (folder.into(), crate::tr_format!("{cwd} · {} 个会话", "{cwd} · {} chats", count(&row["sessions"])))
     } else {
         let summary = row["source"] == "tool-summary";
         let label = match row["modelId"].as_str() {
-            None if summary => "工具与摘要".to_owned(),
-            id => format!("{}{} · {}", if summary { "工具与摘要 · " } else { "" },
-                id.unwrap_or("未知模型"), row["provider"].as_str().unwrap_or("未知提供商")),
+            None if summary => crate::i18n::tr("工具与摘要").to_owned(),
+            id => format!("{}{} · {}", if summary { crate::i18n::tr("工具与摘要 · ") } else { "" },
+                id.unwrap_or(crate::i18n::tr("未知模型")), row["provider"].as_str().unwrap_or(crate::i18n::tr("未知提供商"))),
         };
         (label, model_label(&model_identity(row)))
     }
@@ -39,18 +39,18 @@ impl UsagePanel {
 
     fn model_filters(&self, v: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let enabled = self.state.scope().active;
-        let provider = self.provider.as_ref().map(|p| p.as_str().unwrap_or("未知")).unwrap_or("全部");
-        let model = self.model.as_ref().map(model_label).unwrap_or_else(|| "全部".into());
+        let provider = self.provider.as_ref().map(|p| p.as_str().unwrap_or(crate::i18n::tr("未知"))).unwrap_or(crate::i18n::tr("全部"));
+        let model = self.model.as_ref().map(model_label).unwrap_or_else(|| crate::i18n::tr("全部").into());
         style::actions().min_w_0()
-            .child(self.picker(Picker::Provider, "usage-provider", format!("提供商 · {provider}"),
+            .child(self.picker(Picker::Provider, "usage-provider", crate::tr_format!("提供商 · {provider}", "Provider · {provider}"),
                 model_choices(v, Picker::Provider, None), enabled, window, cx))
-            .child(self.picker(Picker::Model, "usage-model", format!("模型 · {model}"),
+            .child(self.picker(Picker::Model, "usage-model", crate::tr_format!("模型 · {model}", "Model · {model}"),
                 model_choices(v, Picker::Model, self.provider.as_ref()), enabled, window, cx))
     }
 
     pub(super) fn distribution(&mut self, index: usize, v: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let project = index == 0;
-        let (key, title) = if project { ("byProject", "项目分布") } else { ("byModel", "模型分布") };
+        let (key, title) = if project { ("byProject", crate::i18n::tr("项目分布")) } else { ("byModel", crate::i18n::tr("模型分布")) };
         let p = self.palette;
         let c = p.colors();
         let metric = self.metric;
@@ -59,10 +59,10 @@ impl UsagePanel {
         let pages = rows.len().div_ceil(PAGE_SIZE).max(1);
         let page = self.pages[index].min(pages - 1);
         self.pages[index] = page;
-        let heading = format!("{} 项 · 按{}排序", grouped(rows.len()), metric.label());
+        let heading = crate::tr_format!("{} 项 · 按{}排序", "{} items · Sorted by {}", grouped(rows.len()), metric.label());
         let mut card = style::settings_card(title, &heading, p, cx).flex_basis(px(400.)).flex_grow(1.)
             .when(!project, |d| d.child(self.model_filters(v, window, cx)));
-        if rows.is_empty() { return card.child(style::settings_hint("当前筛选暂无记录", p)); }
+        if rows.is_empty() { return card.child(style::settings_hint(crate::i18n::tr("当前筛选暂无记录"), p)); }
         let mut list = style::scroll_viewport(key, &self.scrolls[index], p, cx)
             .w_full().min_w_0().max_h(px(344.)).flex().flex_col().gap_2();
         for (rank, row) in rows.into_iter().enumerate().skip(page * PAGE_SIZE).take(PAGE_SIZE) {
@@ -96,7 +96,7 @@ impl UsagePanel {
         card = card.child(div().relative().child(listener).child(list).child(witness));
         if pages > 1 {
             let mut pager = style::actions().child(format!("{} / {}", grouped(page + 1), grouped(pages)));
-            for (slot, name, next) in [(0usize, "上一页", page.checked_sub(1)), (1, "下一页", (page + 1 < pages).then_some(page + 1))] {
+            for (slot, name, next) in [(0usize, crate::i18n::tr("上一页"), page.checked_sub(1)), (1, crate::i18n::tr("下一页"), (page + 1 < pages).then_some(page + 1))] {
                 pager = pager.child(style::action((key, slot), name, next.is_some(), page as u64, p, window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(page) = next {

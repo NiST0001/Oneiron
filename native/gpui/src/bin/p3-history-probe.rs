@@ -8,7 +8,7 @@ use std::{
     fs, path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_client::{ClientEvent, ReadOnlyClient, ReadOnlyPaths},
     agent_wire::{ReadMethod, Response},
     chat_state::{EntryId, Role},
@@ -228,7 +228,7 @@ fn exercise(client: &ReadOnlyClient, browser: &mut HistoryBrowser) -> ProbeResul
 fn verify_preserved(root: &Path, fixture: &Fixture) -> ProbeResult<()> {
     require(fs::read(&fixture.target.session_path).is_ok_and(|bytes| bytes == fixture.bytes)
         && fs::read(&fixture.auth).is_ok_and(|bytes| bytes == AUTH_SENTINEL), "fixture bytes changed")?;
-    match fs::symlink_metadata(root.join("profile/.pion-profile-writer.lock")) {
+    match fs::symlink_metadata(root.join("profile/.oneiron-profile-writer.lock")) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
         _ => return Err("profile marker release unverified"),
     }

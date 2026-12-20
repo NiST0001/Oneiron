@@ -4,7 +4,7 @@ import { DEFAULT_SUBAGENT_SETTINGS, validateSubagentSettings, type SubagentSetti
 import { JsonSettingsStore, writeAtomicJson } from './atomic-json-file'
 
 export function subagentSettingsFilePath(userData: string): string {
-  return join(userData, 'pion-subagents.json')
+  return join(userData, 'oneiron-subagents.json')
 }
 
 /** Serialize reads with atomic replacement so later batches observe accepted saves. */

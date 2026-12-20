@@ -7,7 +7,7 @@ import { AgentBridge } from '../../../../src/main/agent/agent-bridge'
 import { parseAgentRequest } from '../../../../src/shared/desktop-protocol/agent'
 
 it('passes the original desktop connection guard to policy publication', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-owner-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-owner-'))
   const service = await openAgentService({ userData: join(root, 'profile'), sdkAgentDir: join(root, 'pi'),
     nodeExecutable: process.execPath, runtimeEntry: join(root, 'runtime.mjs') }, vi.fn())
   let finish!: () => void

@@ -144,7 +144,7 @@ pub struct SessionControls {
     pub project: String,
     pub bot_name: Option<String>,
     pub can_project: bool,
-    pub mode: Option<pion_native_dev::conversation_state::ConversationMode>,
+    pub mode: Option<oneiron_native_dev::conversation_state::ConversationMode>,
     pub model: String,
     pub thinking: String,
     pub can_mode: bool,
@@ -174,7 +174,7 @@ impl SessionControl {
 pub(crate) struct SessionControlRequest {
     pub route: String,
     pub control: SessionControl,
-    pub mode: Option<pion_native_dev::conversation_state::ConversationMode>,
+    pub mode: Option<oneiron_native_dev::conversation_state::ConversationMode>,
     pub yolo: Option<bool>,
     pub subagents: Option<bool>,
     pub revision: u64,
@@ -195,12 +195,12 @@ impl SessionControls {
     fn value(&self, control: SessionControl) -> &str {
         match control {
             SessionControl::Project => &self.project,
-            SessionControl::Build => "构建",
-            SessionControl::Plan => "计划",
+            SessionControl::Build => crate::i18n::tr("构建"),
+            SessionControl::Plan => crate::i18n::tr("计划"),
             SessionControl::Model => &self.model,
             SessionControl::Thinking => &self.thinking,
             SessionControl::Yolo => "YOLO",
-            SessionControl::Subagents => "子代理",
+            SessionControl::Subagents => crate::i18n::tr("子代理"),
         }
     }
 }
@@ -340,10 +340,10 @@ impl BackendChat {
     fn notice(&self) -> Option<(SharedString, &'static str)> {
         if !self.rows.is_empty() { return None; }
         match &self.history {
-            BackendHistory::Ready => Some(("暂无可显示的消息".into(), "从下方输入开始，或在侧栏选择已有会话。")),
+            BackendHistory::Ready => Some((crate::i18n::tr("暂无可显示的消息").into(), crate::i18n::tr("从下方输入开始，或在侧栏选择已有会话。"))),
             BackendHistory::Error(detail) => {
-                let title = if detail.is_empty() { "读取对话失败".into() } else { format!("读取对话失败：{detail}").into() };
-                Some((title, "可在下方状态详情中重试读取，已有草稿会保留。"))
+                let title = if detail.is_empty() { crate::i18n::tr("读取对话失败").into() } else { crate::tr_format!("读取对话失败：{detail}", "Failed to load chat: {detail}").into() };
+                Some((title, crate::i18n::tr("可在下方状态详情中重试读取，已有草稿会保留。")))
             }
             BackendHistory::Unloaded | BackendHistory::Loading | BackendHistory::WithNotes(..) => None,
         }
@@ -768,13 +768,13 @@ enum MessageBodyRole { User, Assistant }
 fn message_body(index: usize, role: MessageBodyRole, body: impl IntoElement, frame: &ChatGlassFrame, forced: bool, oneiron: bool) -> Div {
     let user = matches!(role, MessageBodyRole::User);
     let (id, label) = match role {
-        MessageBodyRole::User => ("chat-user-message", "用户"),
-        MessageBodyRole::Assistant => ("chat-assistant-message", "助手"),
+        MessageBodyRole::User => ("chat-user-message", crate::i18n::tr("用户")),
+        MessageBodyRole::Assistant => ("chat-assistant-message", crate::i18n::tr("助手")),
     };
     let avatar = (forced && !oneiron).then(|| div().size(px(40.)).flex_none().rounded_full().border_1()
         .border_color(rgb(0xffffff)).bg(rgb(0x000000))
         .flex().items_center().justify_center().text_size(px(15.))
-        .text_color(rgb(0xffffff)).child(if user { "用户" } else { "AI" }));
+        .text_color(rgb(0xffffff)).child(if user { crate::i18n::tr("用户") } else { "AI" }));
     // Use the measured content width as the flex basis for the bubble. The
     // full-width row shrinks it to the space available in this pane.
     let bubble = div().id((id, index)).role(gpui::Role::Group).aria_label(label)
@@ -796,10 +796,10 @@ fn message_body(index: usize, role: MessageBodyRole, body: impl IntoElement, fra
 fn status_copy(state: &Status, sample: Sample) -> (&'static str, bool, &'static str) {
     if let Some(phase) = state.picker_projection() {
         let (source, detail) = match phase {
-            PickerPhase::Waiting => ("正在选择附件", "请在 Oneiron 文件选择器中选择文件。"),
-            PickerPhase::Unconfirmed => ("附件结果待确认", "文件选择结果尚未确认。"),
-            PickerPhase::Selected => ("已选择附件", "附件仅保留在本地，发送已停用。"),
-            PickerPhase::Cancelled => ("已取消选择", "本次文件选择已取消。"),
+            PickerPhase::Waiting => (crate::i18n::tr("正在选择附件"), crate::i18n::tr("请在 Oneiron 文件选择器中选择文件。")),
+            PickerPhase::Unconfirmed => (crate::i18n::tr("附件结果待确认"), crate::i18n::tr("文件选择结果尚未确认。")),
+            PickerPhase::Selected => (crate::i18n::tr("已选择附件"), crate::i18n::tr("附件仅保留在本地，发送已停用。")),
+            PickerPhase::Cancelled => (crate::i18n::tr("已取消选择"), crate::i18n::tr("本次文件选择已取消。")),
         };
         return (source, true, detail);
     }

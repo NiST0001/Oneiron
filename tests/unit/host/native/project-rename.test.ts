@@ -12,7 +12,7 @@ import type { NativeProjectCatalogItem, NativeProjectCatalogPage } from '../../.
 async function fixture() {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-rename-')))
   const userData = join(base, 'profile'), sdkAgentDir = join(base, 'sdk')
-  const root = join(base, 'before'), child = join(root, '.pion-worktrees', 'topic')
+  const root = join(base, 'before'), child = join(root, '.oneiron-worktrees', 'topic')
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { encoding: 'utf8', cwd,
     env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }).trim()
   git(base, 'init', '-q', '-b', 'main', root)
@@ -34,15 +34,15 @@ async function fixture() {
   const registration = (cwd: string) => ({ cwd, name: basename(cwd), addedAt: 1, lastUsedAt: 2 })
   const target = { cwd: child, sessionPath: file(child) }
   await save('projects.json', { projects: [registration(root)] })
-  await save('pion-settings.json', { sessionModels: { [file(child)]: { provider: 'test', modelId: 'model' } } })
-  await save('pion-runs.json', { version: 1, runs: [{ id: 'a', ...target, createdAt: 1, state: 'completed' }],
+  await save('oneiron-settings.json', { sessionModels: { [file(child)]: { provider: 'test', modelId: 'model' } } })
+  await save('oneiron-runs.json', { version: 1, runs: [{ id: 'a', ...target, createdAt: 1, state: 'completed' }],
     usageReceipts: [{ key: JSON.stringify([file(child), 'message']), at: 1 }] })
   await save('native-drafts/journal.json', { version: 1, records: [{ key: { ...target, sessionId: 'topic', localDraftId: null }, revision: 1,
     snapshot: { text: '草稿', attachments: [], references: [] } }] })
-  await save('pion-native-reading.json', { version: 1, records: [{ ...target, position: { follow: true, entryId: null, offset: 0 } }] })
-  await save('pion-native-display.json', { ...projectRendererDisplay({ version: 1, origin: 'native:profile', entries: [] }).display,
+  await save('oneiron-native-reading.json', { version: 1, records: [{ ...target, position: { follow: true, entryId: null, offset: 0 } }] })
+  await save('oneiron-native-display.json', { ...projectRendererDisplay({ version: 1, origin: 'native:profile', entries: [] }).display,
     nativeFavoritesV1: [{ ...target, favorite: true }] })
-  await save('pion-session-organization.json', { version: 1, revision: 1, folders: [{ cwd: child, id: 'folder', name: '资料' }],
+  await save('oneiron-session-organization.json', { version: 1, revision: 1, folders: [{ cwd: child, id: 'folder', name: '资料' }],
     sessions: [{ cwd: child, path: file(child), folderId: 'folder', archived: true }] })
   const open = async () => {
     const service = await openAgentService({ userData, sdkAgentDir, nodeExecutable: join(base, 'unused'), runtimeEntry: join(base, 'unused') }, () => {})
@@ -82,7 +82,7 @@ it('unlists a project and its legacy checkout record without touching any files 
     expect(await service.catalog()).toEqual([])
     expect(await contents()).toEqual(before)
     expect(git(child, 'branch', '--show-current')).toBe('topic')
-    expect((await read('pion-session-organization.json')).sessions[0].archived).toBe(true)
+    expect((await read('oneiron-session-organization.json')).sessions[0].archived).toBe(true)
   } finally { await service.shutdown(); await rm(base, { recursive: true, force: true }) }
 })
 
@@ -91,7 +91,7 @@ it('removes only reviewed items and keeps nested projects, archives and applicat
   const nested = join(root, 'other', 'nested')
   await mkdir(nested, { recursive: true })
   await writeFile(join(nested, 'keep'), 'preserved')
-  const legacy = join(root, '.pion-workflow-worktrees', 'old')
+  const legacy = join(root, '.oneiron-workflow-worktrees', 'old')
   await mkdir(legacy, { recursive: true })
   await writeFile(join(legacy, 'draft'), 'original')
   await writeFile(join(root, 'local'), 'uncommitted')
@@ -111,7 +111,7 @@ it('removes only reviewed items and keeps nested projects, archives and applicat
     expect(await readFile(join(legacy, 'draft'), 'utf8')).toBe('original')
     expect(await realpath(file(child))).toBe(file(child))
     expect((await read('projects.json')).projects.map((p: { cwd: string }) => p.cwd)).toEqual([nested])
-    expect((await read('pion-session-organization.json')).sessions[0].archived).toBe(true)
+    expect((await read('oneiron-session-organization.json')).sessions[0].archived).toBe(true)
     expect((await read('native-drafts/journal.json')).records[0].snapshot.text).toBe('草稿')
   } finally { await service.shutdown(); await rm(base, { recursive: true, force: true }) }
 })
@@ -168,7 +168,7 @@ it('leaves nested profile and SDK directories intact when clearing a standalone 
     expect(await service.remove(reviewId, [0])).toMatchObject({ done: [0], removed: [base], reason: '' })
     await expect(realpath(local)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await realpath(file(root))).toBe(file(root))
-    expect((await read('pion-session-organization.json')).sessions[0].archived).toBe(true)
+    expect((await read('oneiron-session-organization.json')).sessions[0].archived).toBe(true)
     expect((await read('projects.json')).projects).toEqual([registration(root)])
     expect(await realpath(join(root, '.git'))).toBe(join(root, '.git'))
   } finally { await service.shutdown(); await rm(base, { recursive: true, force: true }) }
@@ -179,9 +179,9 @@ it('excludes newly archived sessions at commit and rejects changed identities', 
   const service = await open()
   try {
     const plan = await service.review()
-    const organizer = await read('pion-session-organization.json')
+    const organizer = await read('oneiron-session-organization.json')
     organizer.sessions.push({ cwd: root, path: file(root), archived: true })
-    await save('pion-session-organization.json', organizer)
+    await save('oneiron-session-organization.json', organizer)
     expect(await service.remove(plan.reviewId, [0, 1])).toMatchObject({ done: [], reason: 'archived' })
     expect(await realpath(file(root))).toBe(file(root))
     expect((await service.review()).items.every(row => row.kind !== 'session')).toBe(true)
@@ -232,7 +232,7 @@ it('reports non-force Git refusal and partial removal without deleting the survi
 
 it('repairs nested links, renames both kinds of checkout and retains exact session data after reopen', async () => {
   const { base, root, child, file, git, read, body, open, save, registration } = await fixture()
-  const nested = join(root, 'nested'), nestedChild = join(nested, '.pion-worktrees', 'side')
+  const nested = join(root, 'nested'), nestedChild = join(nested, '.oneiron-worktrees', 'side')
   const external = join(base, 'external')
   git(root, 'worktree', 'add', '-q', '-b', 'external', external)
   git(root, 'init', '-q', '-b', 'trunk', nested)
@@ -241,7 +241,7 @@ it('repairs nested links, renames both kinds of checkout and retains exact sessi
   await save('projects.json', { projects: [registration(root), registration(nested)] })
   let service = await open()
   try {
-    const next = join(base, '主线'), nextChild = join(next, '.pion-worktrees', 'topic')
+    const next = join(base, '主线'), nextChild = join(next, '.oneiron-worktrees', 'topic')
     await service.ask('conversation.select', { target: { cwd: child, sessionPath: file(child), sessionId: 'topic', selectionRevision: 1 }, viewEpoch: 1 })
     expect(await service.ask('project.rename', { projectCwd: root, cwd: root, branch: 'main', name: '主线' })).toMatchObject({ saved: true, nextCwd: next })
     expect(git(next, 'branch', '--show-current')).toBe('主线')
@@ -250,7 +250,7 @@ it('repairs nested links, renames both kinds of checkout and retains exact sessi
     expect(git(next, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/main')
     expect(git(next, 'for-each-ref', '--format=%(refname)', 'refs/remotes')).toBe('refs/remotes/origin/main')
     expect(git(external, 'branch', '--show-current')).toBe('external')
-    expect(git(join(next, 'nested', '.pion-worktrees', 'side'), 'branch', '--show-current')).toBe('side')
+    expect(git(join(next, 'nested', '.oneiron-worktrees', 'side'), 'branch', '--show-current')).toBe('side')
     const topic = join(dirname(nextChild), 'feature-开发')
     await writeFile(join(nextChild, 'unsaved'), 'keep')
     expect(await service.ask('project.rename', { projectCwd: next, cwd: nextChild, branch: 'topic', name: 'feature/开发' })).toMatchObject({ saved: true, nextCwd: topic })
@@ -272,12 +272,12 @@ it('repairs nested links, renames both kinds of checkout and retains exact sessi
     expect(await service.ask('drafts.load', { target: session, key: { ...target, sessionId: 'topic', localDraftId: null } }))
       .toMatchObject({ text: '草稿', target: session, revision: 1 })
     expect(JSON.parse((await readFile(file(topic), 'utf8')).split('\n')[0]).parentSession).toBe(file(next))
-    expect((await read('pion-settings.json')).sessionModels).toEqual({ [file(topic)]: { provider: 'test', modelId: 'model' } })
-    expect(await read('pion-runs.json')).toMatchObject({ runs: [target], usageReceipts: [{ key: JSON.stringify([file(topic), 'message']) }] })
+    expect((await read('oneiron-settings.json')).sessionModels).toEqual({ [file(topic)]: { provider: 'test', modelId: 'model' } })
+    expect(await read('oneiron-runs.json')).toMatchObject({ runs: [target], usageReceipts: [{ key: JSON.stringify([file(topic), 'message']) }] })
     expect((await read('native-drafts/journal.json')).records[0]).toMatchObject({ key: target, snapshot: { text: '草稿' } })
-    expect((await read('pion-native-reading.json')).records[0]).toMatchObject(target)
-    expect((await read('pion-native-display.json')).nativeFavoritesV1).toEqual([{ ...target, favorite: true }])
-    expect(await read('pion-session-organization.json')).toMatchObject({ folders: [{ cwd: topic }], sessions: [{ cwd: topic, path: file(topic), archived: true }] })
+    expect((await read('oneiron-native-reading.json')).records[0]).toMatchObject(target)
+    expect((await read('oneiron-native-display.json')).nativeFavoritesV1).toEqual([{ ...target, favorite: true }])
+    expect(await read('oneiron-session-organization.json')).toMatchObject({ folders: [{ cwd: topic }], sessions: [{ cwd: topic, path: file(topic), archived: true }] })
     await service.shutdown(); service = await open()
     expect(await service.catalog()).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'session', id: 'topic', path: file(topic), cwd: topic })]))
     expect(await service.ask('project.rename', { projectCwd: next, cwd: next, branch: null, name: '新项目' })).toMatchObject({ saved: true })
@@ -288,7 +288,7 @@ it('repairs nested links, renames both kinds of checkout and retains exact sessi
 
 it('restores both checkouts, session headers and already-written stores if a later store rejects publication', async () => {
   const { base, root, child, file, git, save, read, open } = await fixture()
-  await save('pion-native-display.json', { version: -1 })
+  await save('oneiron-native-display.json', { version: -1 })
   const service = await open()
   try {
     const before = await readFile(file(child), 'utf8')
@@ -299,8 +299,8 @@ it('restores both checkouts, session headers and already-written stores if a lat
     expect(await readFile(file(child), 'utf8')).toBe(before)
     expect((await read('projects.json')).projects[0].cwd).toBe(root)
     expect((await read('native-drafts/journal.json')).records[0].key.cwd).toBe(child)
-    expect((await read('pion-session-organization.json')).sessions[0]).toMatchObject({ cwd: child, path: file(child), archived: true })
-    expect(await read('pion-native-display.json')).toEqual({ version: -1 })
+    expect((await read('oneiron-session-organization.json')).sessions[0]).toMatchObject({ cwd: child, path: file(child), archived: true })
+    expect(await read('oneiron-native-display.json')).toEqual({ version: -1 })
     await expect(realpath(join(base, 'rolled-back'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally { await service.shutdown(); await rm(base, { recursive: true, force: true }) }
 })
@@ -343,7 +343,7 @@ it('keeps old sessions out of an externally moved project and leaves occupied na
     expect(rows.filter(row => row.kind === 'worktree').map(row => row.cwd)).toEqual([after])
     expect(rows.filter(row => row.kind === 'session')).toEqual([])
     expect(JSON.parse((await readFile(file(child), 'utf8')).split('\n')[0]).cwd).toBe(child)
-    const repaired = join(after, '.pion-worktrees', 'topic')
+    const repaired = join(after, '.oneiron-worktrees', 'topic')
     git(after, 'worktree', 'repair', repaired)
     const refreshed = await service.catalog()
     expect(refreshed).toContainEqual(expect.objectContaining({ kind: 'worktree', cwd: repaired, gitBranch: 'topic' }))

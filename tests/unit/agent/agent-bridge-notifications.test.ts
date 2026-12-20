@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 async function fixture(native = false) {
-  const store = new RunStore(join(tmpdir(), `pion-notification-${randomUUID()}.json`))
+  const store = new RunStore(join(tmpdir(), `oneiron-notification-${randomUUID()}.json`))
   await store.load()
   const bridge = new AgentBridge(store, undefined, undefined, undefined, undefined, native ? {
     nativeScopedEvents: true, userDataPath: () => tmpdir(), sdkAgentDirPath: () => tmpdir(),

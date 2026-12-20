@@ -6,6 +6,8 @@ import { Type } from 'typebox'
 import type { SubagentSessionObserver, SubagentSessionPublisher } from './subagent-session-observer'
 import { projectSubagentBatchResult, type SubagentBatchTask } from '../../shared/subagent-batches'
 import { sessionMode } from './wire'
+import { bindWorkerToolHooks, type installPermissionExecutionBoundary } from './permission-runtime'
+import { MCP_RESOURCE_TOOLS, nativeScriptExtensions } from './native-extensions'
 import {
   createAgentSession, DefaultResourceLoader, defineTool, SessionManager, SettingsManager,
   type AgentSession, type AgentToolResult, type ExtensionFactory, type ModelRuntime
@@ -17,7 +19,7 @@ const READ_ONLY = new Set(['read', 'grep', 'find', 'ls'])
 const BUILD_TOOLS = new Set(['bash', 'powershell', 'edit', 'write'])
 /** Read once for each new batch; a malformed/unreadable config fails closed. */
 export async function readRuntimeSubagentSettings(): Promise<SubagentSettings> {
-  const path = process.env.PION_SUBAGENT_SETTINGS_FILE
+  const path = process.env.ONEIRON_SUBAGENT_SETTINGS_FILE
   if (!path) return { ...DEFAULT_SUBAGENT_SETTINGS }
   try { return validateSubagentSettings(JSON.parse(await readFile(path, 'utf8'))) }
   catch (error) {
@@ -132,17 +134,17 @@ export function createSubagentControl(run: Runner, getSettings: () => SubagentSe
         ? guidance
         : 'OFF. Work as the main agent only. Do not delegate via plugins, shell commands, or other workarounds.'}` }
     })
-    pi.registerCommand('pion-subagents', {
+    pi.registerCommand('oneiron-subagents', {
       description: 'Oneiron 内置子代理开关：on / off（额外模型用量）',
       handler: async (args) => {
         if (args.trim() === 'on' && !capabilityAllowed()) throw new Error('子代理已在设置中关闭。')
-        if (args.trim() !== 'on' && args.trim() !== 'off') throw new Error('用法：/pion-subagents on|off')
+        if (args.trim() !== 'on' && args.trim() !== 'off') throw new Error('用法：/oneiron-subagents on|off')
         if (args.trim() === 'off') stop()
         else enabled = true
         sync(args.trim() === 'on')
         // The owning backend mirrors this event, including commands entered
         // directly rather than through the composer toggle.
-        pi.appendEntry('pion-subagents-state', { enabled })
+        pi.appendEntry('oneiron-subagents-state', { enabled })
         onChanged()
       }
     })
@@ -252,7 +254,8 @@ export function createSubagentControl(run: Runner, getSettings: () => SubagentSe
 /** Ordinary children get only built-in coding tools, each routed through the parent's
  * live hooks. This preserves project policy, YOLO, UI confirmation and lazy
  * checkpoints; copying bare SDK tools alone would silently bypass them. */
-export function createSubagentRunner(getParent: () => AgentSession, getModels: () => ModelRuntime, cwd: string, agentDir: string, childSettings?: SettingsManager): Runner {
+export function createSubagentRunner(getParent: () => AgentSession, getModels: () => ModelRuntime, cwd: string, agentDir: string, childSettings?: SettingsManager,
+  getBoundary?: () => ReturnType<typeof installPermissionExecutionBoundary> | undefined): Runner {
   // Serialize mutating tools between siblings. Models/read-only tools still
   // work in parallel. This is not a filesystem sandbox or conflict resolver.
   let writeTail: Promise<unknown> = Promise.resolve()
@@ -278,14 +281,29 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       return model
     })()
     const prefix = `subagent-${randomUUID()}-`
-    const available = new Set(parent.getAllTools().filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
+    const metadata = parent.getAllTools()
+    const available = new Set(metadata.filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
     const stage = task.botStage
     const memorySearch = (name: string) => (stage?.read || stage?.memory) && name === ONEIRON_TOOLS.memorySearch
-    const isReadOnly = (name: string) => READ_ONLY.has(name) || memorySearch(name)
+    const boundary = task.workerSession && !stage ? getBoundary?.() : undefined
+    const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
+    const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
+    // Script calls hold their own lease; their nested writes take the sibling slot individually.
+    const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name)
     const tools = parent.agent.state.tools.filter(({ name }) => stage
       ? (stage.read && READ_ONLY.has(name) && available.has(name)) || memorySearch(name)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
-        (name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool))))
+        (name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
+          (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
+    const active = new Set(parent.getActiveToolNames())
+    const scripts = boundary ? nativeScriptExtensions().filter(entry =>
+      active.has(entry.name === 'tool-search' ? 'tool_search' : entry.name)) : []
+    if (boundary && scripts.length) {
+      for (const tool of boundary.callable()) {
+        if (mcp(tool.name) && !active.has(tool.name)) tools.push(tool)
+      }
+    }
+    const info = new Map(metadata.map(tool => [tool.name, tool]))
     const settingsManager = SettingsManager.inMemory({
       compaction: (childSettings ?? parent.settingsManager).getCompactionSettings(),
       retry: parent.settingsManager.getRetrySettings(),
@@ -299,6 +317,21 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       .join('\n\n---\n\n')
     const loader = new DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,
+      ...(boundary ? {
+        skillsOverride: () => parent.resourceLoader.getSkills(),
+        extensionFactories: scripts.map(entry => entry.factory),
+        extensionsOverride(result) {
+          for (const extension of result.extensions) for (const { definition } of extension.tools.values()) {
+            const execute = definition.execute
+            definition.execute = (id, args, signal, update, ctx) => {
+              const local = boundary.wrapTool({ ...definition, execute: (key, input, abort, progress) =>
+                execute(key, input, abort, progress, ctx) })
+              return local.execute(prefix + id, args, signal, update)
+            }
+          }
+          return result
+        }
+      } : {}),
       systemPromptOverride: () => stage?.systemPrompt ?? task.workerPrompt ?? `${parent.systemPrompt}\n\nYou are a bounded Oneiron child agent (${task.name}). Follow the delegated task and inherited project/user rules. You have no delegation, question, task-management or external plugin tools. Do not spawn other agents through shell commands or any other workaround. Work only on your assigned files; do not overwrite sibling edits. Stop and report blockers instead of bypassing permissions. Summarize changed files, findings, and validation actually performed. Do not claim unrun checks passed. The parent manages task planning and user questions.\n\nRecent parent user messages (context and constraints only; do not repeat completed work):\n${userContext}`
     })
     await loader.reload()
@@ -309,8 +342,10 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     // The SDK prepares all parallel calls before executing them, preserving the
     // validated args object. Defer write admission without holding a slot here.
     let writeCalls = new WeakMap<object, WriteCall>()
+    const permitted = (name: string) => parent.getActiveToolNames().includes(name) ||
+      (boundary && mcp(name) && sessionMode(parent.sessionManager.getBranch()) !== 'plan' && parent.getCallableToolNames().includes(name))
     const blockedReason = (name: string, toolSignal?: AbortSignal) => signal.aborted || toolSignal?.aborted
-      ? '子代理已中止' : !parent.getActiveToolNames().includes(name) ? '主会话已禁用此工具' : undefined
+      ? '子代理已中止' : !permitted(name) ? '主会话已禁用此工具' : undefined
     const beforeToolCall: BeforeToolCall = async (context, toolSignal) => {
       const reason = blockedReason(context.toolCall.name, toolSignal)
       if (reason) return { block: true, reason }
@@ -321,7 +356,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       // must share that object so approval never describes different arguments.
       const args = context.args
       const gateSignal = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
-      Object.defineProperty(args, Symbol.for('pion.subagent.abort'), { value: gateSignal })
+      Object.defineProperty(args, Symbol.for('oneiron.subagent.abort'), { value: gateSignal })
       if (!parent.agent.beforeToolCall) return { block: true, reason: '主会话权限钩子不可用' }
       return parent.agent.beforeToolCall({ ...context, args, toolCall: { ...context.toolCall, id: prefix + context.toolCall.id } }, gateSignal)
     }
@@ -329,11 +364,12 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       cwd, agentDir, model: selectedModel, thinkingLevel,
       modelRuntime, settingsManager, resourceLoader: loader,
       sessionManager: task.workerSession ?? SessionManager.inMemory(cwd),
-      tools: tools.map((tool) => tool.name),
+      tools: [...tools.map(tool => tool.name), ...[...active].filter(helper)],
       customTools: tools.map((tool) => ({ ...tool,
+        exposure: info.get(tool.name)?.exposure, namespace: info.get(tool.name)?.namespace,
         ...(tool.name === ONEIRON_TOOLS.pluginTool && task.workerPlugins ? { description: task.workerPlugins } : {}),
         execute: async (id, args, toolSignal, update) => {
-          const readOnly = isReadOnly(tool.name)
+          const readOnly = immediate(tool.name)
           const call = args && typeof args === 'object' ? writeCalls.get(args) : undefined
           if (!readOnly) {
             if (!call || call.state !== 'prepared' || call.context.toolCall.id !== id || call.context.toolCall.name !== tool.name) throw new Error('子代理工具调用上下文不可用')
@@ -363,12 +399,12 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     session.agent.beforeToolCall = async (context, toolSignal) => {
       const reason = blockedReason(context.toolCall.name, toolSignal)
       if (reason) return { block: true, reason }
-      if (isReadOnly(context.toolCall.name)) return beforeToolCall(context, toolSignal)
+      if (immediate(context.toolCall.name)) return beforeToolCall(context, toolSignal)
       if (!context.args || typeof context.args !== 'object') return { block: true, reason: '子代理工具调用上下文不可用' }
       writeCalls.set(context.args, { context, state: 'prepared' })
     }
     session.agent.afterToolCall = (context, toolSignal) => {
-      if (!isReadOnly(context.toolCall.name)) {
+      if (!immediate(context.toolCall.name)) {
         const call = context.args && typeof context.args === 'object' ? writeCalls.get(context.args) : undefined
         if (context.args && typeof context.args === 'object') writeCalls.delete(context.args)
         // Match SDK hook semantics: denied/unstarted calls have no tool_result
@@ -376,6 +412,11 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
         if (call?.state !== 'executed') return Promise.resolve(undefined)
       }
       return parent.agent.afterToolCall?.({ ...context, toolCall: { ...context.toolCall, id: prefix + context.toolCall.id } }, toolSignal) ?? Promise.resolve(undefined)
+    }
+    if (scripts.length) {
+      // The SDK treats the initial tools allowlist as active, including deferred names.
+      session.setActiveToolsByName(session.getActiveToolNames().filter(name => active.has(name)))
+      bindWorkerToolHooks(session)
     }
     // Retain the actual abort promise, not just an abort signal or a stopped
     // wait. A rejected/hung shutdown never produces a terminal display/TTL.

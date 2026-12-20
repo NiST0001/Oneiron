@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc, time::{Duration, Instant}};
 
 use gpui::{App, Bounds, Entity, Pixels, Point, Window};
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_client::ReadOnlyPaths,
     agent_wire::{AgentMethod as Method, AgentMode, Incoming},
     conversation_state::{DraftReceipt, SendOutcome, desktop_command_name},
@@ -134,7 +134,7 @@ impl Startup {
             project_picker: Default::default(), published_catalog_revision: 0,
             pending_sidebar_open: None, home_prepared: None,
             markdown_flight: None, markdown_notice: None,
-            tool_image_intents: Default::default(), tool_image_display: BTreeMap::new(),
+            tool_output_intents: Default::default(),
             auth, auth_panel, auth_revision: 0, auth_notice: None, auth_surface: false, displayed_auth_text: None,
             media, thumbnails, rich_paste: None, references, reference_scope: None, reference_media: None, reference_generation: 0, reference_surface: false,
             reference_cancelled: false, reference_request: None, reference_notice: None,
@@ -248,7 +248,7 @@ pub struct Workspace {
     interaction_recovery: InteractionRecovery,
     cached_display_dirty: u8,
     pending_jump: Option<(u64, u64, PendingJump)>,
-    footer_latest: Option<(pion_native_dev::conversation_state::ConversationTarget, Option<crate::chat_view::HistoryReadingGesture>)>,
+    footer_latest: Option<(oneiron_native_dev::conversation_state::ConversationTarget, Option<crate::chat_view::HistoryReadingGesture>)>,
     unread: crate::sidebar::footer_unread::UnreadSessions,
     unread_selection: Option<(Selection, crate::sidebar::footer_unread::UnreadReceipt, Option<u64>)>,
     favorites: crate::backend_favorites::Favorites,
@@ -271,11 +271,9 @@ pub struct Workspace {
     pub(crate) layout_port: crate::dock_host::LayoutPort,
     show_duration: bool,
     show_cost: bool,
-    display_metadata: Option<pion_native_dev::p7_display::Metadata>,
-    display_preferences: pion_native_dev::p7_display::Preferences,
-    tool_image_intents: tool_group_view::ImageIntents,
-    // GPUI image identity survives unrelated publications of a ready preview.
-    tool_image_display: BTreeMap<u64, Option<std::sync::Arc<gpui::RenderImage>>>,
+    display_metadata: Option<oneiron_native_dev::p7_display::Metadata>,
+    display_preferences: oneiron_native_dev::p7_display::Preferences,
+    tool_output_intents: tool_group_view::OutputIntents,
     markdown_flight: Option<markdown_links::Flight>,
     markdown_notice: Option<(crate::chat_view::MarkdownLinkScope, &'static str)>,
 }
@@ -293,7 +291,7 @@ impl Workspace {
 
     pub(crate) fn chat_route(&self) -> Option<&str> { self.chat.route() }
 
-    pub(crate) fn attach_history_wake(&self) -> Option<pion_native_dev::agent_client::HistoryWakeReceiver> {
+    pub(crate) fn attach_history_wake(&self) -> Option<oneiron_native_dev::agent_client::HistoryWakeReceiver> {
         self.owner.borrow_mut().attach_history_wake()
     }
 
@@ -343,7 +341,7 @@ impl Workspace {
         self.home_prepared = Some(revision);
         if self.chat.selection().is_some() {
             self.chat.prepare_selected_session();
-        } else if let Some(id) = pion_native_dev::draft_persistence::new_local_id() {
+        } else if let Some(id) = oneiron_native_dev::draft_persistence::new_local_id() {
             let route = format!("local-draft:{id}");
             self.select_new_draft(&route, cx);
             if self.chat.route() == Some(&route) {
@@ -371,7 +369,7 @@ impl Workspace {
     fn select_intent(&mut self, requested: Option<&str>, new_draft: bool, resume: bool, cx: &mut App) -> bool {
         if requested.is_some_and(|route| self.local_draft_discarded(self.chat.cwd(), route)
             || self.drafts.discarding(self.chat.cwd(), route)) {
-            self.workbench_notice("草稿已删除或正在删除。");
+            self.workbench_notice(crate::i18n::tr("草稿已删除或正在删除。"));
             return false;
         }
         self.unread_selection = None;
@@ -418,7 +416,7 @@ impl Workspace {
                     || self.chat.route() != Some(route)
                     || content.read(cx).backend_draft_receipt(route, cx).as_ref() != Some(draft) { return None; }
                 if plain_quit(draft) { return Some(()); }
-                self.command_notice = Some("用法：/quit（无需参数或附件）。草稿已保留。".into());
+                self.command_notice = Some(crate::i18n::tr("用法：/quit（无需参数或附件）。草稿已保留。").into());
             }
             BackendComposerEvent::Send { route, draft, queue } => {
                 if self.chat.route() != Some(route)
@@ -437,20 +435,20 @@ impl Workspace {
                     self.model_recovery = None;
                 } else {
                     self.notice = Some(if !self.chat.trusted() {
-                        "项目尚未获得信任 · 草稿已保留"
+                        crate::i18n::tr("项目尚未获得信任 · 草稿已保留")
                     } else if !self.chat.policy_ready() {
-                        "权限策略尚未就绪 · 草稿已保留"
+                        crate::i18n::tr("权限策略尚未就绪 · 草稿已保留")
                     } else if self.chat.selection().is_some_and(|s| !self.drafts.can_send(s, draft)) {
-                        "发送状态待确认 · 草稿已保留"
+                        crate::i18n::tr("发送状态待确认 · 草稿已保留")
                     } else {
-                        "当前发送请求未提交 · 草稿已保留"
+                        crate::i18n::tr("当前发送请求未提交 · 草稿已保留")
                     });
                 }
             }
             BackendComposerEvent::Command { route, draft } => self.command(route, draft, content, sidebar, window, cx),
             BackendComposerEvent::Stop { route } => {
                 if self.chat.route() != Some(route) { return None; }
-                if self.chat.stop().is_err() { self.notice = Some("无法停止本轮。"); }
+                if self.chat.stop().is_err() { self.notice = Some(crate::i18n::tr("无法停止本轮。")); }
             }
         }
         self.recheck_queue_actions();
@@ -488,7 +486,7 @@ impl Workspace {
     ) -> Result<(), &'static str> {
         let selection = self.model_selection().filter(|s| s.route == route
             && content.read(cx).active_backend_media_route(cx) == Some(route))
-            .cloned().ok_or("当前暂不可打开此面板，草稿已保留。")?;
+            .cloned().ok_or(crate::i18n::tr("当前暂不可打开此面板，草稿已保留。"))?;
         self.model_command = None;
         self.observe_models();
         let result = self.models.open(&selection, navigation);
@@ -591,8 +589,8 @@ impl Workspace {
         };
         self.notice = result.err().and_then(|_| match request.action {
             WorkspaceAction::Model(..) => None, // The picker owns its error and Refresh entry.
-            WorkspaceAction::OpenModels => Some("无法打开模型选择器。"),
-            _ => Some("无法执行此操作。"),
+            WorkspaceAction::OpenModels => Some(crate::i18n::tr("无法打开模型选择器。")),
+            _ => Some(crate::i18n::tr("无法执行此操作。")),
         });
         self.recheck_queue_actions();
         self.dirty = true;
@@ -685,7 +683,7 @@ impl Workspace {
             _ => {},
         }
         if let OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. }) = &event
-            && *connection_epoch == self.chat.epoch() && channel == "pion:agent-unread-sessions"
+            && *connection_epoch == self.chat.epoch() && channel == "oneiron:agent-unread-sessions"
         {
             self.unread.observe_at(value, self.chat.tickets().get());
             // A newer completion can extend the selected prefix while history is still in flight.
@@ -701,8 +699,8 @@ impl Workspace {
         }
         self.panel.update(cx, |view, cx| match event {
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. }) => match channel.as_str() {
-                "pion:tool-permission-requests" => view.update_permissions(connection_epoch, &value, cx),
-                "pion:extension-ui-requests" => view.update_questions(connection_epoch, &value, cx),
+                "oneiron:tool-permission-requests" => view.update_permissions(connection_epoch, &value, cx),
+                "oneiron:extension-ui-requests" => view.update_questions(connection_epoch, &value, cx),
                 _ => {},
             },
             OwnerEvent::Response(response) => {

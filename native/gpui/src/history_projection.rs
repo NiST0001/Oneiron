@@ -88,33 +88,7 @@ pub fn external_url(value: &str) -> bool {
     url::Url::parse(value).is_ok_and(|u| u.has_host() && matches!(u.scheme(), "http" | "https"))
 }
 
-/// Display aliases for saved SDK calls. Keep the original identity for pairing and live receipts.
-pub fn display_tool_name(name: &str) -> &str {
-    match name {
-        "pion_task" => "oneiron_task",
-        "pion_ask_user" => "oneiron_ask_user",
-        "pion_subagents" => "oneiron_subagents",
-        "pion_generate_image" => "oneiron_generate_image",
-        "pion_creation" => "oneiron_creation",
-        "pion_sessions" => "oneiron_sessions",
-        "pion_plugin_tool" => "oneiron_plugin_tool",
-        "pion_cognition_memory_search" => "oneiron_cognition_memory_search",
-        "pion_cognition_memory_request" => "oneiron_cognition_memory_request",
-        _ => name,
-    }
-}
 
-#[test]
-fn saved_tool_labels_use_current_names_without_renaming_other_tools() {
-    for suffix in ["task", "ask_user", "subagents", "generate_image", "creation", "sessions",
-        "plugin_tool", "cognition_memory_search", "cognition_memory_request"] {
-        let new = format!("oneiron_{suffix}");
-        assert_eq!(display_tool_name(&format!("pion_{suffix}")), new);
-        assert_eq!(display_tool_name(&new), new);
-    }
-    assert_eq!(display_tool_name("pion_other"), "pion_other");
-    assert_eq!(display_tool_name("mcp__external__pion_task"), "mcp__external__pion_task");
-}
 
 /// Display-only SDK identities. Call and result source entries stay distinct;
 /// no tool invocation, completion, permission or usage is inferred from text.
@@ -141,8 +115,8 @@ pub(crate) fn root_tool(value: &Value) -> bool {
 
 pub(crate) fn tool_input<'a>(part: &'a Value, name: &str) -> (Option<&'a str>, Option<&'a str>) {
     let file = matches!(name, "read" | "edit" | "write" | "ls" | "grep" | "find");
-    if !file && !matches!(display_tool_name(name), "bash" | "powershell" | "oneiron_ask_user") { return (None, None); }
-    let input = &part["_pionToolInput"];
+    if !file && !matches!(name, "bash" | "powershell" | "oneiron_ask_user") { return (None, None); }
+    let input = &part["_oneironToolInput"];
     let known = input["version"] == 1;
     let path = if !file { None } else if known { tool_id(&input["path"]) }
         else { tool_id(part.get("path").unwrap_or(&part["arguments"]["path"])) };
@@ -156,7 +130,7 @@ pub(crate) fn compact_tool_call(part: &Value) -> Option<Value> {
     let mut call = serde_json::json!({"type":"toolCall","id":id,"name":name});
     let (path, parameters) = tool_input(part, name);
     if path.is_some() || parameters.is_some() {
-        call["_pionToolInput"] = serde_json::json!({"version":1,"path":path,"parameters":parameters});
+        call["_oneironToolInput"] = serde_json::json!({"version":1,"path":path,"parameters":parameters});
     }
     Some(call)
 }
@@ -165,7 +139,7 @@ pub(crate) fn compact_tool_call(part: &Value) -> Option<Value> {
 /// Only the host-owned field can supply inert text; legacy summaries remain
 /// valid on their own. This check runs after the original identity join.
 pub fn tool_detail(value: &Value) -> (Option<String>, bool) {
-    let output = &value["_pionToolOutput"];
+    let output = &value["_oneironToolOutput"];
     if root_tool(value)
         && output["version"].as_u64() == Some(1)
         && let (Some(text), Some(omitted)) = (output["text"].as_str(), output["omitted"].as_bool())
@@ -180,8 +154,8 @@ pub fn tool_detail(value: &Value) -> (Option<String>, bool) {
 /// Validate the host's optional metadata-only summary.
 pub(crate) fn tool_summary(value: &Value) -> (Option<String>, bool) {
     // Only the correlated output can be an answer, never a status label.
-    if value["toolName"].as_str().map(display_tool_name) == Some("oneiron_ask_user") { return (None, false); }
-    let Some(text) = value["_pionToolSummary"].as_str() else {
+    if value["toolName"].as_str() == Some("oneiron_ask_user") { return (None, false); }
+    let Some(text) = value["_oneironToolSummary"].as_str() else {
         return (None, false);
     };
     let omitted = text == "输出已省略" || text.strip_prefix("输出已省略（").and_then(|rest| rest.strip_suffix(" 段文本）"))
@@ -191,12 +165,12 @@ pub(crate) fn tool_summary(value: &Value) -> (Option<String>, bool) {
 
 #[test]
 fn tool_detail_checks_preview_and_preserves_legacy_fallback() {
-    let mut result = serde_json::json!({"toolName":"read", "isError":false, "_pionToolSummary":"输出已省略（1 段文本）",
-        "_pionToolOutput":{"version":1,"text":"first\nsecond","omitted":true}});
+    let mut result = serde_json::json!({"toolName":"read", "isError":false, "_oneironToolSummary":"输出已省略（1 段文本）",
+        "_oneironToolOutput":{"version":1,"text":"first\nsecond","omitted":true}});
     assert_eq!(tool_detail(&result), (Some(format!("first\nsecond{TOOL_OUTPUT_OMITTED}")), true));
     for invalid in ["bad\u{1b}[31m".to_owned(), "中".repeat(700), "line\n".repeat(24)] {
-        result["_pionToolOutput"]["text"] = invalid.into();
-        assert_eq!(tool_detail(&result), (Some(format!("{}{TOOL_OUTPUT_OMITTED}", result["_pionToolOutput"]["text"].as_str().unwrap())), true));
+        result["_oneironToolOutput"]["text"] = invalid.into();
+        assert_eq!(tool_detail(&result), (Some(format!("{}{TOOL_OUTPUT_OMITTED}", result["_oneironToolOutput"]["text"].as_str().unwrap())), true));
     }
 }
 
@@ -390,9 +364,7 @@ fn project_tool_images(
         let result = tool_id(&entry["id"])?;
         let call_id = tool_id(&message["toolCallId"])?;
         if ambiguous.contains(call_id) { return None; }
-        let descriptor = message.get("_pionToolImages")?;
-        // `generated-unavailable` supplies no pixels or private list authority;
-        // the generated lane owns both its unavailable notice and retained media.
+        let descriptor = message.get("_oneironToolImages")?;
         if descriptor["version"].as_u64()? != 1
             || descriptor["kind"] != "inline" { return None; }
         let assistant = tool_id(&descriptor["assistantEntryId"])?;
@@ -407,7 +379,7 @@ fn project_tool_images(
             },
             _ => return None,
         };
-        if name.map(display_tool_name) == Some("oneiron_generate_image") || assistant == result { return None; }
+        if assistant == result { return None; }
         let images = history_user_images::project_slots(descriptor)?;
         Some((result.to_owned(), ProjectedToolImages { assistant_entry_id: assistant.to_owned(),
             call_id: call_id.to_owned(), tool_name: name.map(str::to_owned), images }))
@@ -458,7 +430,7 @@ pub(crate) fn opaque_reasoning_type(kind: &str) -> bool {
 /// Strict host display receipt, shared with the live projection. It carries no
 /// identity/finality authority; the listed fields must actually be string clips.
 pub(crate) fn display_clipped(value: &Value) -> std::result::Result<bool, ()> {
-    let Some(receipt) = value.get("_pionDisplayTruncation") else { return Ok(false); };
+    let Some(receipt) = value.get("_oneironDisplayTruncation") else { return Ok(false); };
     receipt.as_object().ok_or(())?;
     let fields = receipt["fields"].as_array().ok_or(())?;
     if receipt["version"].as_u64() != Some(1)
@@ -476,36 +448,36 @@ pub(crate) fn display_clipped(value: &Value) -> std::result::Result<bool, ()> {
 /// Main's display-loss marker names independent fields. Auxiliary tool/detail
 /// loss leaves complete text (including an empty final) authoritative.
 pub(crate) fn live_field_clipped(value: &Value, field: &str) -> bool {
-    value["_pionLiveTruncatedFields"].as_array().is_some_and(|fields|
+    value["_oneironLiveTruncatedFields"].as_array().is_some_and(|fields|
         fields.iter().any(|value| value.as_str() == Some(field)))
 }
 pub(crate) fn display_field_clipped(value: &Value, field: &str) -> std::result::Result<bool, ()> {
-    Ok(display_clipped(value)? && value["_pionDisplayTruncation"]["fields"].as_array().unwrap()
+    Ok(display_clipped(value)? && value["_oneironDisplayTruncation"]["fields"].as_array().unwrap()
         .iter().any(|value| value.as_str() == Some(field)))
 }
 
-pub(crate) const ASSISTANT_ERROR_FIELD: &str = "_pionAssistantError";
+pub(crate) const ASSISTANT_ERROR_FIELD: &str = "_oneironAssistantError";
 
 /// Canonical host categories only; never render arbitrary diagnostics as text.
 pub(crate) fn assistant_error(message: &Value) -> Option<&'static str> {
     if message["role"].as_str() != Some("assistant") || message["stopReason"].as_str() != Some("error")
         || !root_tool(message) { return None; }
     Some(match message[ASSISTANT_ERROR_FIELD].as_str()? {
-        "quota" => "用量额度不足。请检查账户额度或选择其他模型。",
-        "context" => "上下文超出模型限制。请缩短输入或开启新会话。",
-        "auth" => "模型认证失败。请检查提供商登录状态。",
-        "permission" => "无权访问该模型。请检查账户权限。",
-        "rate-limit" => "模型请求过于频繁。请稍后重试。",
-        "model" => "模型不可用。请选择其他模型。",
-        "network" => "模型连接失败。请检查网络后重试。",
-        "service" => "模型服务暂时不可用。请稍后重试。",
-        "policy" => "请求被模型服务的内容策略拒绝。请调整输入。",
-        "request" => "模型服务拒绝了请求。请检查输入或模型设置。",
-        "workspace-limit" => "工作区用量已达上限。请联系管理员调整额度，或切换提供商。",
-        "timeout" => "等待模型响应超时。请检查网络连接后重试。",
-        "interrupted" => "回复传输中断。请检查连接，再让模型继续回复。",
-        "retryable" => "模型服务暂时出错。Pi 将此类错误标为可重试，请稍后重试。",
-        "unknown" => "模型未返回具体原因。请检查当前模型和提供商设置。",
+        "quota" => crate::i18n::tr("用量额度不足。请检查账户额度或选择其他模型。"),
+        "context" => crate::i18n::tr("上下文超出模型限制。请缩短输入或开启新会话。"),
+        "auth" => crate::i18n::tr("模型认证失败。请检查提供商登录状态。"),
+        "permission" => crate::i18n::tr("无权访问该模型。请检查账户权限。"),
+        "rate-limit" => crate::i18n::tr("模型请求过于频繁。请稍后重试。"),
+        "model" => crate::i18n::tr("模型不可用。请选择其他模型。"),
+        "network" => crate::i18n::tr("模型连接失败。请检查网络后重试。"),
+        "service" => crate::i18n::tr("模型服务暂时不可用。请稍后重试。"),
+        "policy" => crate::i18n::tr("请求被模型服务的内容策略拒绝。请调整输入。"),
+        "request" => crate::i18n::tr("模型服务拒绝了请求。请检查输入或模型设置。"),
+        "workspace-limit" => crate::i18n::tr("工作区用量已达上限。请联系管理员调整额度，或切换提供商。"),
+        "timeout" => crate::i18n::tr("等待模型响应超时。请检查网络连接后重试。"),
+        "interrupted" => crate::i18n::tr("回复传输中断。请检查连接，再让模型继续回复。"),
+        "retryable" => crate::i18n::tr("模型服务暂时出错。Pi 将此类错误标为可重试，请稍后重试。"),
+        "unknown" => crate::i18n::tr("模型未返回具体原因。请检查当前模型和提供商设置。"),
         _ => return None,
     })
 }
@@ -650,8 +622,8 @@ fn project_page(
             Some("assistant") => Role::Assistant,
             role => {
                 if role == Some("toolResult") {
-                    if context { has_context_file_changes |= message.get("_pionFileChange").is_some(); }
-                    else { has_tool_images |= message.get("_pionToolImages").is_some(); }
+                    if context { has_context_file_changes |= message.get("_oneironFileChange").is_some(); }
+                    else { has_tool_images |= message.get("_oneironToolImages").is_some(); }
                 }
                 notice(&mut notices, Some(index), Unsupported::MessageRole);
                 continue;
@@ -664,7 +636,7 @@ fn project_page(
             .flatten();
         // Only usage.cost.total enters the display cost table. User SDK clocks enter a separate display table;
         // entry.timestamp and assistant clocks never provide a user/turn clock.
-        extra_fields(message, &["role", "content", "timestamp", "stopReason", ASSISTANT_ERROR_FIELD, "errorMessage", "api", "provider", "model", "usage", "_pionTurnTiming", "_pionDisplayTruncation", "_pionLiveTruncatedFields", history_user_images::FIELD, ThinkingSummary::FIELD], "message", Some(index), &mut notices);
+        extra_fields(message, &["role", "content", "timestamp", "stopReason", ASSISTANT_ERROR_FIELD, "errorMessage", "api", "provider", "model", "usage", "_oneironTurnTiming", "_oneironDisplayTruncation", "_oneironLiveTruncatedFields", history_user_images::FIELD, ThinkingSummary::FIELD], "message", Some(index), &mut notices);
         let final_body = if role == Role::User { true } else {
             match message["stopReason"].as_str() {
                 Some("stop" | "length" | "toolUse" | "error" | "aborted") => true,
@@ -687,7 +659,7 @@ fn project_page(
                     if part["type"].as_str() == Some("text") {
                         truncated |= display_clipped(part).map_err(|_| ProjectionError::InvalidDisplayReceipt)?;
                         if let Some(body) = part["text"].as_str() {
-                            extra_fields(part, &["type", "text", "textSignature", "_pionDisplayTruncation"], "text block", Some(index), &mut notices);
+                            extra_fields(part, &["type", "text", "textSignature", "_oneironDisplayTruncation"], "text block", Some(index), &mut notices);
                             text.push_str(body); text_blocks += 1;
                             continue;
                         }

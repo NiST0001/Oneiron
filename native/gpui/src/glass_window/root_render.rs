@@ -2,7 +2,7 @@
 use std::{cell::Cell, rc::Rc};
 use gpui::{Context, DispatchPhase, KeyDownEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     Render, Window, canvas, div, prelude::*, px, rgb};
-use pion_raytrace_lab::{glass_surface::GlassSurface, renderer::Renderer};
+use oneiron_raytrace_lab::{glass_surface::GlassSurface, renderer::Renderer};
 use crate::{business_workbench::Destination, controls::content_glass, dock_view, opening, topbar::{TabId, WindowControl}};
 use super::{ChatPane, RootView, WORKSPACE_KEYS, frame_clock::schedule_tick,
     replay_layout::{ReplayBody, popup_replay_barrier}, shutdown};
@@ -59,7 +59,7 @@ impl Render for RootView {
                 if let Some(error) = &g.error {
                     let detail: String = error.lines().next().unwrap_or_default().chars().take(160).collect();
                     let error_view = div().id("graphics-startup").size_full().px_6().py_6().text_color(rgb(0xffffff))
-                        .child(format!("图形启动失败：{detail}（详情见启动日志）"));
+                        .child(crate::tr_format!("图形启动失败：{detail}（详情见启动日志）", "Graphics startup failed: {detail} (see startup log)"));
                     return content_glass::collect(error_view, g.content_glass.clone(), false).into_any_element();
                 }
                 if g.renderer.is_none() {
@@ -388,8 +388,8 @@ impl Render for RootView {
             else { self.oneiron_recents = Default::default(); None };
         let main = if let Some(page) = self.context_page {
             let back = match page {
-                Destination::TaskHistory => "返回会话列表",
-                _ => "返回对话",
+                Destination::TaskHistory => crate::i18n::tr("返回会话列表"),
+                _ => crate::i18n::tr("返回对话"),
             };
             div().size_full().flex().overflow_hidden()
                 .when(page != Destination::Archive && !self.workbench_child_open(cx), |el| el.child(div().p_2().flex_shrink_0().child(
@@ -411,7 +411,7 @@ impl Render for RootView {
                 };
                 let Some(_) = workbench else { return body; };
                 let enabled = !blocked && self.workbench_overlay_clear(window, cx);
-                let label = if global { "返回会话统计" } else { "全局统计" };
+                let label = if global { crate::i18n::tr("返回会话统计") } else { crate::i18n::tr("全局统计") };
                 let id = "stats-switch";
                 let switch = crate::p4_models::panel_style::action(id, label, enabled, 0, palette, window, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -504,7 +504,7 @@ impl Render for RootView {
         let workspace = workspace.capture_action(cx.listener(Self::composer_paste));
         let light_prepaint = lights_need_prepaint.then(|| graphics.clone());
         let opening_editor = self.opening_editor.clone();
-        let workspace = workspace.key_context(if tab_keys { "PionGlassWorkspace PionGlassTabKeys" } else { WORKSPACE_KEYS })
+        let workspace = workspace.key_context(if tab_keys { "OneironGlassWorkspace OneironGlassTabKeys" } else { WORKSPACE_KEYS })
             .when(self.backend.is_some(), |workspace| workspace.capture_key_down(cx.listener(
                 |this: &mut Self, event: &KeyDownEvent, window, cx| {
                     let Some(control) = WindowControl::for_key(&event.keystroke) else { return; };

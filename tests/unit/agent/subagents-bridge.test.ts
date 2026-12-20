@@ -11,7 +11,7 @@ import type { ToolReceiptArchive } from '../../../src/main/agent/tool-receipt-ar
 function setup() {
   const backend = { key: 'a', startPromise: Promise.resolve(), client: {
     getState: vi.fn(async () => ({ sessionId: 'a' })),
-    getCommands: vi.fn(async () => [{ name: 'pion-subagents' }]),
+    getCommands: vi.fn(async () => [{ name: 'oneiron-subagents' }]),
     prompt: vi.fn(async () => 'handled' as const)
   } } as unknown as BackendRecord
   const push = vi.fn(async () => {})
@@ -59,7 +59,7 @@ it('toggles subagents on the running build session through turn changes and keep
   expect(h.backend.subagentsEnabled).toBe(false)
   h.bridge.desiredModes.set('a', 'plan')
   await expect(h.bridge.setSubagentsMode(true, 'a', 1)).rejects.toThrow('计划模式')
-  expect(vi.mocked(h.backend.client.prompt).mock.calls).toEqual([['/pion-subagents on'], ['/pion-subagents off']])
+  expect(vi.mocked(h.backend.client.prompt).mock.calls).toEqual([['/oneiron-subagents on'], ['/oneiron-subagents off']])
   expect(h.backend.busy).toBe(true)
 })
 
@@ -84,7 +84,7 @@ it('archives nested task commits in their user turn without inventing duplicate 
   const task = { id: 1, subject: 'Nested plan', status: 'completed' }
   const branch = [
     { type: 'message', id: 'user', timestamp: '2026-01-01', message: { role: 'user', content: 'Make a plan' } },
-    { type: 'custom', id: 'commit', customType: 'pion-task-state', data: { native: 'pion', tasks: [task], nextId: 2 } },
+    { type: 'custom', id: 'commit', customType: 'oneiron-task-state', data: { native: 'oneiron', tasks: [task], nextId: 2 } },
     { type: 'message', id: 'legacy-result', message: { role: 'toolResult', toolName: 'oneiron_task', details: { tasks: [task] } } }
   ]
   const { bridge } = taskHistoryFixture(branch)
@@ -98,7 +98,7 @@ it('archives explicit goal identities across turns alongside legacy plans, using
   const planB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   const task = (subject: string, status: string, id = 1) => ({ id, subject, status })
   const user = (id: string, content: string) => ({ type: 'message', id, timestamp: '2026-01-01', message: { role: 'user', content } })
-  const commit = (id: string, details: Record<string, unknown>) => ({ type: 'custom', id, customType: 'pion-task-state', data: { native: 'pion', ...details } })
+  const commit = (id: string, details: Record<string, unknown>) => ({ type: 'custom', id, customType: 'oneiron-task-state', data: { native: 'oneiron', ...details } })
   const tool = (id: string, details: Record<string, unknown>, toolName = 'oneiron_task') => ({
     type: 'message', id, message: { role: 'toolResult', toolName, details }
   })
@@ -140,8 +140,8 @@ it('archives explicit goal identities across turns alongside legacy plans, using
 it('uses the same task snapshot validation for custom and final tool messages', async () => {
   const branch = [
     { type: 'message', id: 'user', message: { role: 'user', content: 'Legacy fallback' } },
-    { type: 'custom', customType: 'pion-task-state', data: {
-      native: 'pion', planId: 'invalid', completed: 'false', tasks: [{ id: 1, subject: 'Keep', status: 'pending' }]
+    { type: 'custom', customType: 'oneiron-task-state', data: {
+      native: 'oneiron', planId: 'invalid', completed: 'false', tasks: [{ id: 1, subject: 'Keep', status: 'pending' }]
     } },
     { type: 'message', message: { role: 'toolResult', toolName: 'oneiron_task', isError: true, details: { tasks: [] } } },
     { type: 'message', message: { role: 'toolResult', toolName: 'oneiron_task', details: {
@@ -175,7 +175,7 @@ it('classifies a long final by its actual tail and requires real settlement', ()
 
 it('mirrors direct command state events into their own backend', () => {
   const h = setup()
-  applyBackendEvent(h.backend, { type: 'entry_appended', entry: { type: 'custom', customType: 'pion-subagents-state', data: { enabled: true } } }, new Map())
+  applyBackendEvent(h.backend, { type: 'entry_appended', entry: { type: 'custom', customType: 'oneiron-subagents-state', data: { enabled: true } } }, new Map())
   expect(h.backend.subagentsEnabled).toBe(true)
 })
 

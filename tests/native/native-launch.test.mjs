@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { NATIVE_ENTRIES, RELEASE_BLOCKERS, requiredSdkFiles } from '../../scripts/native-package.mjs'
+import { NATIVE_ENTRIES, requiredSdkFiles } from '../../scripts/native-package.mjs'
 import { launchNativeCandidate, nativeLaunchCommand, nativeLaunchEnvironment, planNativeInstallation,
   planNativeUninstall, prepareNativeLaunch } from '../../scripts/native-launch.mjs'
 import { nativeLaunchCli, parseNativeLaunchArgs } from '../../scripts/native-launch-cli.mjs'
@@ -21,8 +21,7 @@ function manifestFixture({ pty = false, sdkVersion = '1.4.0' } = {}) {
     pty: pty ? { status: 'candidate', root: 'native-modules/node-pty' } : { status: 'unavailable' },
     entries: Object.fromEntries(Object.keys(NATIVE_ENTRIES).map(name => [name, `service/${name}.mjs`])),
     files: paths.map(([path, component]) => ({ path, component, version: component === 'node' ? node.version : '1.4.0',
-      size: 1, sha256: node.sha256, executable: component === 'node' || component === 'gpui', license: 'MIT', provenance: 'synthetic fixture only' })),
-    release: 'blocked', blockers: [...RELEASE_BLOCKERS] }
+      size: 1, sha256: node.sha256, executable: component === 'node' || component === 'gpui', license: 'MIT', provenance: 'synthetic fixture only' })) }
 }
 function fakeChild() {
   const child = new EventEmitter()
@@ -45,8 +44,8 @@ const cliPaths = ['--candidate', roots.candidate, '--user-data', roots.userData,
 test('import/default/plan stay metadata-only pending with immutable independent roots', async () => {
   assert.equal((await nativeLaunchCli([])).status, 'pending')
   const plan = await nativeLaunchCli(['--plan', ...cliPaths], { checkCandidate: () => assert.fail('plan must not read'), processFactory: () => assert.fail('plan must not spawn') })
-  assert.equal(plan.status, 'pending'); assert.equal(plan.release, 'blocked')
-  assert.ok(Object.isFrozen(plan)); assert.ok(Object.isFrozen(plan.blockers))
+  assert.equal(plan.status, 'pending'); assert.ok(!Object.hasOwn(plan, 'release'))
+  assert.ok(Object.isFrozen(plan)); assert.ok(!Object.hasOwn(plan, 'blockers'))
   for (const input of [{ ...roots, userData: '/synthetic/candidate/data' }, { ...roots, sdkAgentDir: '/synthetic/legacy/sdk' },
     { ...roots, sdkAgentDir: roots.userData }, { ...roots, legacyRoot: undefined }, { ...roots, userData: 'relative' }]) assert.throws(() => prepareNativeLaunch(input))
 })
@@ -90,7 +89,7 @@ test('interactive helpers require explicit mode, candidate P6 identity and helpe
 
 test('environment retains display connection only; SDK/Cua/Node and inherited HOME are discarded', () => {
   const env = nativeLaunchEnvironment({ ...environment, NODE_OPTIONS: '--require malicious', HOME: '/legacy/home', PATH: '/legacy/bin',
-    PI_CODING_AGENT_DIR: '/legacy/sdk', PION_COMPUTER_USE_AGENT_DEVELOPMENT: '1', PION_NATIVE_DEV_FIXTURE: 'chat',
+    PI_CODING_AGENT_DIR: '/legacy/sdk', ONEIRON_COMPUTER_USE_AGENT_DEVELOPMENT: '1', ONEIRON_NATIVE_DEV_FIXTURE: 'chat',
     ELECTRON_RUN_AS_NODE: '1', LD_PRELOAD: '/legacy/preload', LANG: 'en_US.UTF-8' }, '/actual/home')
   assert.deepEqual(env, { LANG: 'en_US.UTF-8', ...environment, HOME: '/actual/home' })
   assert.equal(nativeLaunchEnvironment({ HOME: '/legacy/home' }).HOME, undefined)
@@ -124,7 +123,7 @@ test('missing exit, signal and stream error fail only the closed process', async
     fake.child.emit('close', variant === 'nonzero' ? 1 : 0, null)
     for (const stream of fake.child.stdio.slice(1)) stream.emit('close')
     const result = await running.settled
-    assert.equal(result.status, 'failed'); assert.equal(result.release, 'blocked')
+    assert.equal(result.status, 'failed'); assert.ok(!Object.hasOwn(result, 'release'))
     assert.ok(!JSON.stringify(result).includes('private text'))
   }
 })
@@ -142,14 +141,14 @@ test('check failure, aliases into old roots, mismatched target and missing Wayla
   }
 })
 
-test('installation/upgrade/uninstall remain immutable blocked proposals with program ownership only', () => {
+test('installation/upgrade/uninstall remain immutable proposals with program ownership only', () => {
   const options = { ...roots, prefix: '/synthetic/native-install', versionDirectory: '/synthetic/native-install/v-next', manifest: manifestFixture() }
   const plan = planNativeInstallation(options), removal = planNativeUninstall(options)
-  assert.equal(plan.status, 'blocked'); assert.equal(plan.launcherName, 'oneiron')
+  assert.equal(plan.status, 'planned'); assert.equal(plan.launcherName, 'oneiron')
   assert.ok(Object.isFrozen(plan.files)); assert.ok(Object.isFrozen(removal.files))
   assert.ok(removal.files.every(file => file.startsWith(options.versionDirectory + '/')))
   assert.ok(!removal.files.some(file => file.startsWith(roots.userData) || file.startsWith(roots.sdkAgentDir) || file.startsWith(roots.legacyRoot)))
-  assert.equal(planNativeInstallation({ ...options, acceptance: { allPassed: true } }).status, 'blocked')
+  assert.equal(planNativeInstallation({ ...options, acceptance: { allPassed: true } }).status, 'planned')
   for (const extra of [{ prefix: roots.legacyRoot }, { versionDirectory: '/synthetic/other-version' }]) assert.throws(() => planNativeInstallation({ ...options, ...extra }))
   const bad = structuredClone(options); bad.manifest.files[0].path = '../native-profile/auth.json'
   assert.throws(() => planNativeUninstall(bad))

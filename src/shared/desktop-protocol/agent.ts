@@ -11,7 +11,6 @@ import { validateNativeReadingParams, type NativeReadingParameters } from './nat
 import { validateNativeDisplayFavoriteSetParams, type NativeDisplayFavoriteSetParams, validateNativeDisplayReadParams, validateNativeDisplayCollectionsParams, type NativeDisplayReadParams, type NativeDisplayCollectionsParams } from './native-display-settings'
 import { selectedDraftParams, type SelectedDraftParams, validateNativeDraftParams, validateNativeDraftListParams, type NativeDraftParameters, type NativeDraftListParams } from './native-drafts'
 import { validateNativeRemoteResourceParams, type NativeRemoteResourceParams } from './native-remote-resources'
-import { validateNativeGeneratedImageParams, type NativeGeneratedImageParameters } from './native-generated-images'
 import { validateNativeAttachmentParams, type NativeAttachmentParameters } from './native-attachments'
 import { validateNativeQueueParams, validateNativeQueuePreviewParams, type NativeQueueParameters, type NativeQueuePreviewParams } from './native-queue'
 import { validateNativeReferenceParams, type NativeReferenceParameters } from './native-references'
@@ -25,7 +24,7 @@ import { parseNativeDockEdit, type NativeDisplayResponse, type NativeDockEdit } 
 import { normalizeDockLayout } from '../native-layout-migration'
 
 export const AGENT_METHODS = ['display.read', 'display.collections', 'display.favorite.set', 'display.layout.set', 'clipboard.ack', 'business.request', 'control.status', 'agent.start', 'agent.stop', 'agent.send', 'agent.abort', 'agent.queue', 'agent.mode.set', 'agent.yolo.set',
-  'resources.preview', 'resources.open', 'generated.list', 'generated.preview', 'generated.reference', 'references.list', 'references.prepare', 'references.release', 'references.preview', 'attachments.prepare', 'attachments.recall', 'attachments.importClipboard', 'attachments.release', 'attachments.preview', 'queue.preview', 'queue.remove', 'queue.edit', 'queue.send', 'queue.move',
+  'resources.preview', 'resources.open', 'references.list', 'references.prepare', 'references.release', 'references.preview', 'attachments.prepare', 'attachments.recall', 'attachments.importClipboard', 'attachments.release', 'attachments.preview', 'queue.preview', 'queue.remove', 'queue.edit', 'queue.send', 'queue.move',
   'project.list', 'project.worktrees', 'project.catalog', 'project.add', 'project.remove', 'project.delete', 'project.rename', 'project.select', 'conversation.select', 'conversation.start', 'conversation.resume', 'conversation.send', 'conversation.abort', 'reading.get', 'reading.set', 'drafts.load', 'drafts.bind', 'drafts.save', 'drafts.clear', 'drafts.discardLocal', 'drafts.list',
   ...NATIVE_TEXT_METHODS,
   'session.state', 'session.list', 'session.switch', 'session.new', 'session.entries', 'session.history.page', 'session.history.index',
@@ -33,7 +32,7 @@ export const AGENT_METHODS = ['display.read', 'display.collections', 'display.fa
   'question.pending', 'question.resolve', 'question.settings.get', 'question.settings.set', 'capability.get', 'capability.update',
   'git.status', 'verification.discover', 'verification.list', 'verification.start', 'verification.cancel'] as const
 export type AgentMethod = typeof AGENT_METHODS[number]
-export interface AgentDomainParameters extends NativeHistoryParameters, NativeWorkspaceParameters, NativeConversationParameters, NativeReadingParameters, NativeAttachmentParameters, NativeReferenceParameters, NativeTextReferenceParameters, NativeGeneratedImageParameters {
+export interface AgentDomainParameters extends NativeHistoryParameters, NativeWorkspaceParameters, NativeConversationParameters, NativeReadingParameters, NativeAttachmentParameters, NativeReferenceParameters, NativeTextReferenceParameters {
   'project.add': { cwd: string }
   'project.remove': { cwd: string }
   'project.delete': ProjectDelete
@@ -82,7 +81,7 @@ export interface AgentResponseChunk { kind: 'response-chunk'; id: number; sequen
 export interface AgentEventChunk { kind: 'event-chunk'; eventSequence: number; sequence: number; done: boolean; data: string }
 /** Project-scoped refresh hint. Project contents stay on the business request path. */
 export interface CreationProjectChange {
-  projectId: string; revision: number
+  projectId: string; revision: number; canvasId?: string
   job?: { id: string; running: boolean; progress?: string }
 }
 export interface CreationRenderProgress { ticket: number; frame: number; total: number }
@@ -159,13 +158,12 @@ function parameterNumber(method: unknown, path: readonly string[], value: number
   return canonicalUnsigned(value, token)
 }
 
-/** Additional cached-source bits in pion:display-invalidated. Consumers reread
+/** Additional cached-source bits in oneiron:display-invalidated. Consumers reread
  * only the corresponding existing caches, without invoking mutations. */
 export const AGENT_CACHED_DISPLAY_DOMAINS: Readonly<Record<string, number>> = Object.freeze({
-  'pion:git-snapshot': 16,
-  'pion:verification-runs': 32,
-  'pion:native-generated-image': 64,
-  'pion:subagent-sessions': 128
+  'oneiron:git-snapshot': 16,
+  'oneiron:verification-runs': 32,
+  'oneiron:subagent-sessions': 128
 })
 
 /** The event never entered the transport output queue. Its capability owner may
@@ -214,8 +212,6 @@ function agentParameters(method: AgentMethod, p: unknown): unknown {
   switch (method) {
     case 'clipboard.ack': return validateNativeClipboardAck(p)
     case 'resources.preview': case 'resources.open': return validateNativeRemoteResourceParams(p, method === 'resources.open')
-    case 'generated.list': case 'generated.preview': case 'generated.reference':
-      return validateNativeGeneratedImageParams(method, p)
     case 'drafts.list': return validateNativeDraftListParams(p)
     case 'drafts.discardLocal': return validateNativeDraftParams(method, p)
     case 'drafts.load': case 'drafts.bind': case 'drafts.save': case 'drafts.clear': return selectedDraftParams(method, p)

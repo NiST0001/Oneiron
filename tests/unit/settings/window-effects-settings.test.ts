@@ -9,14 +9,14 @@ vi.mock('../../../src/main/atomic-json-file', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../src/main/atomic-json-file')>(), writeAtomicJson: paths.publish
 }))
 class AppSettings extends HostIndependentAppSettings {
-  constructor() { super(join(paths.userData, 'pion-settings.json')) }
+  constructor() { super(join(paths.userData, 'oneiron-settings.json')) }
 }
 let publishJson: typeof import('../../../src/main/atomic-json-file').writeAtomicJson
 beforeAll(async () => {
   ;({ writeAtomicJson: publishJson } = await vi.importActual<typeof import('../../../src/main/atomic-json-file')>('../../../src/main/atomic-json-file'))
 })
 beforeEach(async () => {
-  paths.userData = await mkdtemp(join(tmpdir(), 'pion-appearance-'))
+  paths.userData = await mkdtemp(join(tmpdir(), 'oneiron-appearance-'))
   paths.publish.mockReset().mockImplementation((file, value) => publishJson(file, value))
 })
 afterEach(async () => { await rm(paths.userData, { recursive: true, force: true }) })
@@ -31,7 +31,7 @@ it('keeps effects opt-in and persists them without discarding shell settings', a
   await restored.load()
   expect(restored.windowEffectsEnabled).toBe(true)
   expect(restored.completionNotificationsEnabled).toBe(false)
-  const persisted = JSON.parse(await readFile(join(paths.userData, 'pion-settings.json'), 'utf8'))
+  const persisted = JSON.parse(await readFile(join(paths.userData, 'oneiron-settings.json'), 'utf8'))
   expect(persisted.windowEffectsEnabled).toBe(true)
 })
 
@@ -99,12 +99,12 @@ it.each([
     expect(settings.completionNotificationsEnabled).toBe(false)
     expect(settings.getSessionModel('/project/session.jsonl')).toEqual({ provider: 'example', modelId: 'model' })
   }
-  const persisted = JSON.parse(await readFile(join(paths.userData, 'pion-settings.json'), 'utf8'))
+  const persisted = JSON.parse(await readFile(join(paths.userData, 'oneiron-settings.json'), 'utf8'))
   expect(persisted.usageBackgroundCollectionEnabled).toBe(expected)
 })
 
 it('preserves malformed collection preferences and rejects default replacement', async () => {
-  const path = join(paths.userData, 'pion-settings.json')
+  const path = join(paths.userData, 'oneiron-settings.json')
   const source = JSON.stringify({ usageBackgroundCollectionEnabled: 'false' })
   await writeFile(path, source)
   const store = new AppSettings()

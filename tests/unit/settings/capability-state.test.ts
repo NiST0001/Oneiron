@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { capabilityCommandFrom, setSdkThinkingLevel } from '../../../src/main/agent/capability-state'
 
 it('accepts the unique owned compiled Plan source and preserves the ordinary CLI source', () => {
-  const path = '/profile/runtime/pion-plan-mode-extension.ts'
+  const path = '/profile/runtime/oneiron-plan-mode-extension.ts'
   const command = { name: 'plan', source: 'extension' as const,
-    sourceInfo: { path: '<inline:pion-owned-plan-mode>', source: 'inline' as const, scope: 'temporary' as const, origin: 'top-level' as const } }
+    sourceInfo: { path: '<inline:oneiron-owned-plan-mode>', source: 'inline' as const, scope: 'temporary' as const, origin: 'top-level' as const } }
   expect(capabilityCommandFrom([command], 'plan', path)).toBe(true)
   expect(capabilityCommandFrom([command, command], 'plan', path)).toBe(false)
   expect(capabilityCommandFrom([{ ...command, sourceInfo: { ...command.sourceInfo, source: 'cli' } }], 'plan', path)).toBe(false)

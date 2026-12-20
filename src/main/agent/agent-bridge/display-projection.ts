@@ -65,7 +65,7 @@ export function projectAgentDisplay<T>(input: T, nativeDisplay = false): T {
       const text = messageText(value as WireMessage)
       const thinking = messageThinking(value as WireMessage)
       const lostCalls = nativeDisplay && messageToolCalls(value as WireMessage).length !== messageToolCalls(result as WireMessage).length
-      result._pionLiveTruncatedFields = [
+      result._oneironLiveTruncatedFields = [
         ...(lostCalls ? ['toolCalls'] : []),
         ...(text && text !== messageText(result as WireMessage) ? ['text'] : []),
         ...(thinking && thinking !== messageThinking(result as WireMessage) ? ['thinking'] : []),
@@ -77,7 +77,7 @@ export function projectAgentDisplay<T>(input: T, nativeDisplay = false): T {
   const event = input as Record<string, unknown> | null
   if (!event || typeof event !== 'object' || Array.isArray(event)) return input
   const result = { ...event }
-  delete result._pionSdkAssistantAppend
+  delete result._oneironSdkAssistantAppend
   if (event.type === 'tool_execution_end' && event.result) result.result = payload(event.result)
   if (event.type === 'tool_execution_update' && event.partialResult) result.partialResult = payload(event.partialResult)
   if (event.type === 'message' || event.type === 'message_start' || event.type === 'message_update' || event.type === 'message_end') {

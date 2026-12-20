@@ -208,7 +208,7 @@ pub(super) struct TailLift {
     pub(super) size: gpui::Size<Pixels>,
     pub(super) scale: f32,
     pub(super) last: Instant,
-    pub(super) spring: pion_ui::scroll::SmoothScroll,
+    pub(super) spring: oneiron_ui::scroll::SmoothScroll,
 }
 
 impl TailLift {

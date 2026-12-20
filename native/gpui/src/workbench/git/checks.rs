@@ -94,9 +94,9 @@ pub(super) fn mutation_receipt(operation: &str, args: &Value, value: &Value) -> 
             return None;
         }
         return match (outcome, value["worktree"].as_str()?, value["branchState"].as_str()?) {
-            ("completed", "unchanged", "renamed") => Some(format!("分支 {old} 已重命名为 {new}。")),
-            ("completed-review-unavailable", "unchanged", "renamed") => Some(format!("分支 {old} → {new} 写入成功；审查暂不可用。")),
-            ("unknown", "unknown", "unknown") => Some("重命名效果未知；请显式刷新，勿重复操作。".into()),
+            ("completed", "unchanged", "renamed") => Some(crate::tr_format!("分支 {old} 已重命名为 {new}。", "Renamed branch {old} to {new}.")),
+            ("completed-review-unavailable", "unchanged", "renamed") => Some(crate::tr_format!("分支 {old} → {new} 写入成功；审查暂不可用。", "Renamed branch {old} → {new}. Review unavailable.")),
+            ("unknown", "unknown", "unknown") => Some(crate::i18n::tr("重命名效果未知；请显式刷新，勿重复操作。").into()),
             _ => None,
         };
     }
@@ -130,12 +130,13 @@ pub(super) fn mutation_receipt(operation: &str, args: &Value, value: &Value) -> 
             && outcome == "completed"
             && value["registered"] != true
         {
-            "；新路径登记尚未核实"
+            crate::i18n::tr("；新路径登记尚未核实")
         } else {
             ""
         };
-        return Some(format!(
-            "{operation} · {outcome} · 路径 {cwd:?} · 分支 {branch:?} · 工作树 {worktree} · 分支 {branch_state}{registration}。请显式刷新，勿自动重试。"
+        return Some(crate::tr_format!(
+            "{operation} · {outcome} · 路径 {cwd:?} · 分支 {branch:?} · 工作树 {worktree} · 分支 {branch_state}{registration}。请显式刷新，勿自动重试。",
+            "{operation} · {outcome} · Path {cwd:?} · Branch {branch:?} · Worktree {worktree} · Branch {branch_state}{registration}. Refresh manually. Do not retry automatically."
         ));
     }
     if operation == "applySelection" && value["action"] != args["action"] {
@@ -146,11 +147,11 @@ pub(super) fn mutation_receipt(operation: &str, args: &Value, value: &Value) -> 
     }
     Some(
         match outcome {
-            "completed" => "写操作已完成。",
+            "completed" => crate::i18n::tr("写操作已完成。"),
             "completed-review-unavailable" => {
-                "写入已有成功凭证，后续审查暂不可用；请显式刷新，勿重复操作。"
+                crate::i18n::tr("写入已有成功凭证，后续审查暂不可用；请显式刷新，勿重复操作。")
             }
-            "unknown" => "写入效果未知；请显式刷新，勿重复操作。",
+            "unknown" => crate::i18n::tr("写入效果未知；请显式刷新，勿重复操作。"),
             _ => return None,
         }
         .into(),

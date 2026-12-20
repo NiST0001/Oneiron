@@ -152,7 +152,7 @@ async fn drain(owner: &Graphics, cx: &AsyncApp) {
         let handle = owner.borrow().window;
         if let Some(handle) = handle {
             let _ = cx.update(|cx| handle.update(cx, |_, window, _| {
-                window.set_window_title("Oneiron — 收尾未确认（详见日志）");
+                window.set_window_title(crate::i18n::tr("Oneiron — 收尾未确认（详见日志）"));
             }));
         }
         return;

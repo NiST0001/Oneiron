@@ -1,38 +1,6 @@
 # Electron 渲染性能采样（历史）
 
-以下命令和结果限切换前 Electron/React 快照，相关脚本已退出当前开发流程。GPUI 测量入口见[开发说明](development.md#渲染性能采样)，当前验收门见[切换台账](native/gpui-transition-ledger.md)。
-
-## 当时的入口与授权
-
-```bash
-# 从当前源码生成临时 production renderer，并启动独立 Electron 窗口
-node scripts/profile-renderer.mjs --label current --runs 3
-
-# 对照兼容当前 fixture 接口的已提交源码
-node scripts/profile-renderer.mjs --label baseline --baseline HEAD --runs 3
-
-# 重放之前保存的源码树，保留工作区改动
-node scripts/profile-renderer.mjs --label previous --source-tree /tmp/pion-render-profile-XXXXXX/tree --runs 3
-
-# 单独选择场景；支持重复参数或逗号分隔
-node scripts/profile-renderer.mjs --label focused --runs 3 --scenario tool-single-line,review-single-line
-
-# 离线汇总；--trace 追加中间轮 trace 和独立 CPU profile 的归属分析
-node scripts/renderer-profile/report.mjs /tmp/pion-render-profile-AAAAAA /tmp/pion-render-profile-BBBBBB
-node scripts/renderer-profile/report.mjs --trace /tmp/pion-render-profile-AAAAAA
-```
-
-执行构建和 GUI 采样须单独取得授权。该入口不安装应用、不改版本，不调用主应用入口；原有 Pion 实例保持运行。依赖沿当前 checkout 复用，采样前后保持依赖和 fixture 固定。
-
-每次运行在 `/tmp/pion-render-profile-*` 保存源码副本、构建、summary、原始 trace 和 CPU profile。`summary.source.digest` 标识源码树，`harness` 记录 runner、host、HTML 和 fixture 哈希，`dependencies` 记录相关依赖版本。临时结果保留用于复核，失败样本也保留。
-
-## 范围与隔离
-
-- 加载真实 `GitDiffView`、`DiffView`、`ToolCallItem`、`ReviewRevealText` 及共享 CSS，使用固定合成数据；不导入主应用 `App`、Agent、SDK 或 Pion IPC，不复制用户会话和凭证。
-- 独立 HOME、userData、cache、config 和 Agent 目录；子进程环境仅保留显示、语言及必要系统路径。窗口的 Node 集成、webview、权限请求、下载和外部导航关闭，CSP 与 session 请求门限定本地构建资源。CDP 使用本机调试通道。
-- 使用当前实际 Wayland 桌面，保留 GPU 默认配置，无 Xvfb/VM 或显式关闭 GPU 的参数。实际路由取 `gpuFeatureStatus`，`hardwareAccelerationEnabled` 仅记录配置。
-- Playwright 在 Linux 默认添加 `--no-sandbox`，实际 argv 记录在 summary。目录隔离和资源门属于应用级限制；OS 沙箱与 Electron 内部系统访问范围需独立验证。
-- 结束时记录所属 Electron 主进程的 exit 和 stdio close。Playwright 启动 API 返回后才可取得 ChildProcess；启动失败或缺少关闭事件时，相关字段保留 `state: unknown`，记录失败并交人工核查。超时保留诊断，不停止原有 Pion 或自动重跑未知进程。
+切换前使用独立 Electron 窗口和合成数据采样，隔离用户目录与业务进程。采样脚本已移除。下文保留输入、测量方法和结果，当前 GPUI 采样见[开发指南](development.md#渲染性能采样)。
 
 ## 场景与指标
 

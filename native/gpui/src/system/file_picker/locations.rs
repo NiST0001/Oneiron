@@ -17,7 +17,7 @@ impl Locations {
         let children = self.branches.get(path);
         let arrow = if children.is_some() { "▾" } else { "▸" };
         sheet.add(format!("{}{} {}", "　".repeat(indent), arrow, name(path)), Cmd::Tree(path.to_owned()));
-        sheet.add("进入", Cmd::Visit(path.to_owned()));
+        sheet.add(crate::i18n::tr("进入"), Cmd::Visit(path.to_owned()));
         if let Some(children) = children {
             for child in children { self.node(child, indent + 1, sheet); }
         }
@@ -29,7 +29,7 @@ impl Browser {
         self.picker.borrow().files.bin().as_ref() == Some(&self.dir.path)
     }
     fn tree_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut sheet = Sheet::new("目录树", self.locations.root.display().to_string());
+        let mut sheet = Sheet::new(crate::i18n::tr("目录树"), self.locations.root.display().to_string());
         if let Some(prev) = &self.manager.sheet { sheet.scroll = prev.scroll.clone(); }
         sheet.rows = Some(Rows::Tree);
         self.locations.node(&self.locations.root, 0, &mut sheet);
@@ -38,13 +38,13 @@ impl Browser {
     pub(super) fn location_command(&mut self, cmd: Cmd, value: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         match cmd {
             Cmd::Recent => {
-                let mut sheet = Sheet::new("最近访问", "");
+                let mut sheet = Sheet::new(crate::i18n::tr("最近访问"), "");
                 sheet.rows = Some(Rows::Recent);
                 for path in self.picker.borrow().files.recent() { sheet.add(path.display().to_string(), Cmd::Visit(path.clone())); }
                 self.present(sheet, window, cx);
             }
             Cmd::Bin => {
-                let bin = self.picker.borrow().files.bin().ok_or("回收站路径未配置")?;
+                let bin = self.picker.borrow().files.bin().ok_or(crate::i18n::tr("回收站路径未配置"))?;
                 self.dismiss(window, cx);
                 self.visit(bin, Visit::Open, window, cx);
             }
@@ -71,22 +71,22 @@ impl Browser {
             }
             Cmd::Locations => {
                 let home = self.home.clone();
-                let mut sheet = Sheet::new("位置与设备", "");
-                sheet.add("最近访问", Cmd::Recent);
-                sheet.add("回收站", Cmd::Bin);
-                sheet.add("目录树", Cmd::Tree(self.dir.path.clone()));
-                sheet.add("连接网络位置…", Cmd::Connect);
+                let mut sheet = Sheet::new(crate::i18n::tr("位置与设备"), "");
+                sheet.add(crate::i18n::tr("最近访问"), Cmd::Recent);
+                sheet.add(crate::i18n::tr("回收站"), Cmd::Bin);
+                sheet.add(crate::i18n::tr("目录树"), Cmd::Tree(self.dir.path.clone()));
+                sheet.add(crate::i18n::tr("连接网络位置…"), Cmd::Connect);
                 self.present(sheet, window, cx);
                 self.sheet_job(window, cx, move || (desktop::common(&home), desktop::volumes()), |this, (common, volumes), _, _| {
                     let Some(sheet) = this.manager.sheet.as_mut() else { return };
-                    for (label, path) in common { sheet.add(label, Cmd::Visit(path)); }
+                    for (label, path) in common { sheet.add(crate::i18n::tr(&label), Cmd::Visit(path)); }
                     match volumes {
                         Ok(volumes) => for v in volumes {
                             if let Some(mount) = v.mount {
                                 sheet.add(format!("{}　{}", v.label, mount.display()), Cmd::Visit(mount.clone()));
-                                if mount.parent().is_some() { sheet.add(format!("卸载 {}", v.device), Cmd::Device("unmount".into(), v.device)); }
+                                if mount.parent().is_some() { sheet.add(crate::tr_format!("卸载 {}", "Unmount {}", v.device), Cmd::Device("unmount".into(), v.device)); }
                             } else {
-                                sheet.add(format!("挂载 {}", v.label), Cmd::Device("mount".into(), v.device));
+                                sheet.add(crate::tr_format!("挂载 {}", "Mount {}", v.label), Cmd::Device("mount".into(), v.device));
                             }
                         }
                         Err(e) => sheet.error = Some(e),

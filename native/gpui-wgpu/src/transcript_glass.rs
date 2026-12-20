@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use gpui::{
     Bounds, Hsla, PaintQuad, Pixels, PrimitiveBatch, Quad, ScaledPixels, Scene, TransformationMatrix, Window, fill, px,
 };
-use pion_ui::replay_atlas::{ReplayAtlas, local_bytes};
+use oneiron_ui::replay_atlas::{ReplayAtlas, local_bytes};
 use std::rc::Rc;
 
 #[path = "transcript_replay.rs"]

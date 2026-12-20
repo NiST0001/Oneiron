@@ -91,7 +91,7 @@ it('uses provider/id for one SDK setter each, preserves the dirty hint and repor
   expect(h.bridge.sessionModelPreferences.setSessionModel).toHaveBeenCalledExactlyOnceWith(
     h.target.sessionPath, { provider: h.selection.provider, modelId: h.selection.id }, expect.any(Function))
   expect(h.publish).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({
-    entry: { type: 'model_change' }, _pionLive: h.backend.liveState.metadata(h.target.cwd, h.target.sessionPath)
+    entry: { type: 'model_change' }, _oneironLive: h.backend.liveState.metadata(h.target.cwd, h.target.sessionPath)
   }))
   await expect(lease.read()).resolves.toMatchObject({ selected: h.selection, thinking: 'xhigh' })
   expect(h.capability).not.toHaveProperty('quarantined')
@@ -120,7 +120,7 @@ it('reads and changes only selected A while Bridge has B active and other busine
   expect(a.bridge.sessionModelPreferences.setSessionModel).toHaveBeenCalledExactlyOnceWith(
     a.target.sessionPath, { provider: a.selection.provider, modelId: a.selection.id }, expect.any(Function))
   expect(a.publish).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({
-    _pionLive: a.backend.liveState.metadata(a.target.cwd, a.target.sessionPath)
+    _oneironLive: a.backend.liveState.metadata(a.target.cwd, a.target.sessionPath)
   }))
   expect(b.capability.applyPromise).toBe(otherWork)
   expect(a.capability).not.toHaveProperty('quarantined')
@@ -242,7 +242,7 @@ it('sends first Enter directly on the prepared backend while the SDK model write
 })
 
 it('waits for the model writer before replacing the runtime and fences leases during same-client replacement', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-model-runtime-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-model-runtime-'))
   try {
     const h = fixture(true, 'A', root)
     h.idle()

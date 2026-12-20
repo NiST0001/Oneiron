@@ -187,7 +187,7 @@ impl BackendModels {
         match display.notice {
             NOT_SENT | APPLY_NOT_SENT | APPLY_FAILED | READ_FAILED | THINKING_PARAMETER_NOT_APPLIED => Some(display.notice),
             _ if display.shown.as_ref().is_some_and(|p| p.backend.is_none()) => Some(NO_MODEL_RUNTIME),
-            _ if display.exact_parameter_consumed => Some("未确认目标思考等级，已保留命令。"),
+            _ if display.exact_parameter_consumed => Some(crate::i18n::tr("未确认目标思考等级，已保留命令。")),
             _ => None,
         }
     }
@@ -215,13 +215,13 @@ impl BackendModels {
         let display = self.display.as_ref()?;
         if display.folded || display.direct_thinking() || display.completed_search.is_some() { return None; }
         let title = match &display.navigation {
-            CommandNavigation::Model { .. } if display.shown.as_ref().is_some_and(|page| page.backend.is_none()) => "本地模型目录 · 只读",
-            CommandNavigation::Model { .. } => "选择会话模型",
-            CommandNavigation::Thinking { .. } => "选择思考等级",
+            CommandNavigation::Model { .. } if display.shown.as_ref().is_some_and(|page| page.backend.is_none()) => crate::i18n::tr("本地模型目录 · 只读"),
+            CommandNavigation::Model { .. } => crate::i18n::tr("选择会话模型"),
+            CommandNavigation::Thinking { .. } => crate::i18n::tr("选择思考等级"),
         };
         let problem = match display.notice {
-            MODEL_PARAMETER_NOT_APPLIED => Some("未找到唯一匹配的模型"),
-            THINKING_PARAMETER_NOT_APPLIED => Some("此思考等级不可用"),
+            MODEL_PARAMETER_NOT_APPLIED => Some(crate::i18n::tr("未找到唯一匹配的模型")),
+            THINKING_PARAMETER_NOT_APPLIED => Some(crate::i18n::tr("此思考等级不可用")),
             NOT_SENT | APPLY_NOT_SENT | READ_FAILED | APPLY_FAILED => Some(display.notice),
             _ => None,
         };
@@ -229,7 +229,7 @@ impl BackendModels {
         let mut add = |action, label| actions.push((self.token, action, label));
         add(ModelAction::Close, String::new());
         if matches!(display.navigation, CommandNavigation::Model { .. }) {
-            add(ModelAction::Refresh, "刷新".into());
+            add(ModelAction::Refresh, crate::i18n::tr("刷新").into());
         }
         if let Some((page, shown)) = display.page.as_ref().zip(display.shown.as_ref()) {
             match &display.navigation {
@@ -261,6 +261,7 @@ impl BackendModels {
             .and_then(|page| matches!(display.navigation, CommandNavigation::Model { .. })
                 .then_some(if page.catalog_total > 0 { CATALOG_ONLY } else { NO_MODEL_RUNTIME }));
         if let Some(detail) = problem.or(availability) {
+            let detail = crate::i18n::tr(detail);
             text.push('\n');
             text.push_str(detail);
         }

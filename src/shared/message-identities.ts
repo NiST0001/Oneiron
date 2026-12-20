@@ -1,4 +1,4 @@
-export const PION_MESSAGE_IDENTITY_TYPE = 'pion-message-identity'
+export const ONEIRON_MESSAGE_IDENTITY_TYPE = 'oneiron-message-identity'
 
 /** Display correlation only; these identifiers carry no authorization. */
 export interface MessageIdentity {

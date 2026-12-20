@@ -23,8 +23,8 @@ export const media = mediaCommand()
 type MediaTools = 'both' | 'ffmpeg' | 'system'
 
 export function useMediaTools(tools: MediaTools = 'both') {
-  vi.stubEnv('PION_CREATION_FFMPEG', tools === 'system' ? undefined : ffmpeg)
-  if (tools !== 'ffmpeg') vi.stubEnv('PION_CREATION_FFPROBE', tools === 'system' ? undefined : ffprobe)
+  vi.stubEnv('ONEIRON_CREATION_FFMPEG', tools === 'system' ? undefined : ffmpeg)
+  if (tools !== 'ffmpeg') vi.stubEnv('ONEIRON_CREATION_FFPROBE', tools === 'system' ? undefined : ffprobe)
 }
 
 export async function mediaRoot(prefix: string, tools: MediaTools = 'both') {

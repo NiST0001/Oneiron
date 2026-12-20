@@ -1,9 +1,9 @@
 //! Pure coordinator receipts; no process, filesystem or GUI.
 use super::*;
-use pion_native_dev::history_browser::HistoryRequest;
-use pion_native_dev::agent_client::HistoryReadResponse;
+use oneiron_native_dev::history_browser::HistoryRequest;
+use oneiron_native_dev::agent_client::HistoryReadResponse;
 use std::{cell::Cell, collections::VecDeque, future::{Future, poll_fn, ready}, task::{Context, Poll, Waker}};
-use pion_native_dev::chat_state::EntryId;
+use oneiron_native_dev::chat_state::EntryId;
 
 pub(super) type TestWire = Rc<RefCell<VecDeque<(Method, Value, u64)>>>;
 fn test_wire(chat: &mut BackendChat) -> TestWire {
@@ -15,7 +15,7 @@ fn test_wire(chat: &mut BackendChat) -> TestWire {
 fn take_read(wire: &TestWire) -> HistoryRequest {
     let (method, params, ticket) = wire.borrow_mut().pop_front().unwrap();
     assert_eq!(method, Method::HistoryPage);
-    pion_native_dev::agent_wire::validate_request(AgentMode::Interactive, method, &params).unwrap();
+    oneiron_native_dev::agent_wire::validate_request(AgentMode::Interactive, method, &params).unwrap();
     HistoryRequest { ticket, method, params }
 }
 fn drain(jobs: &Rc<RefCell<VecDeque<HistoryJob>>>) {
@@ -58,10 +58,10 @@ fn tool_disclosure_reads_one_result_without_replacing_the_window() {
     chat.start_initial_history();
     let initial = take_read(&wire);
     let mut result = json!({"type":"message","id":"result","message":{"role":"toolResult","toolName":"read",
-        "toolCallId":"call","content":[],"isError":false,"_pionToolSummary":"输出已省略（1 段文本）"}});
+        "toolCallId":"call","content":[],"isError":false,"_oneironToolSummary":"输出已省略（1 段文本）"}});
     let rows = json!([{"type":"message","id":"user","message":{"role":"user","content":"u"}},
         {"type":"message","id":"assistant","message":{"role":"assistant","content":[
-            {"type":"toolCall","id":"call","name":"read","_pionToolInput":{"version":1,"path":"src/main.rs",
+            {"type":"toolCall","id":"call","name":"read","_oneironToolInput":{"version":1,"path":"src/main.rs",
                 "parameters":"起始行 7 · 上限 20"}}],"stopReason":"toolUse"}},result]);
     chat.handle_event(OwnerEvent::Response(Response { connection_epoch: 1, id: 1, ticket: initial.ticket,
         method: Method::HistoryPage, result: Ok(json!({"target":initial.params["target"],"sourceRevision":"r1",
@@ -82,7 +82,7 @@ fn tool_disclosure_reads_one_result_without_replacing_the_window() {
     assert_eq!(request.params["sourceRevision"], "r1");
     assert_eq!(request.params["limit"], 1);
     assert!(!chat.history().unwrap().pending());
-    result["message"]["_pionToolOutput"] = json!({"version":1,"text":"real output","omitted":false});
+    result["message"]["_oneironToolOutput"] = json!({"version":1,"text":"real output","omitted":false});
     chat.handle_event(OwnerEvent::Response(Response { connection_epoch: 1, id: 2, ticket: request.ticket,
         method: Method::HistoryPage, result: Ok(json!({"sourceRevision":"r1","page":{"entries":[result]}})) }));
     chat.advance_history_load();
@@ -141,7 +141,7 @@ fn tool_disclosure_reads_one_result_without_replacing_the_window() {
             "retainedWindow":{"total":4,"leafId":"result"}})) }));
     drain(&jobs);
     chat.advance_history_load();
-    result["message"]["_pionToolOutput"]["text"] = json!("B only");
+    result["message"]["_oneironToolOutput"]["text"] = json!("B only");
     chat.handle_event(OwnerEvent::Response(Response { connection_epoch: 1, id: late.ticket, ticket: late.ticket,
         method: Method::HistoryPage, result: Ok(json!({"sourceRevision":"r1","page":{"entries":[result]}})) }));
     drain(&jobs);
@@ -518,12 +518,12 @@ fn terminal_work_rebases_structure_then_patches_latest_stream_text() {
     h.domain_state(1, 1, &json!({"sessionId":"a","sessionFile":"/sdk/a.jsonl","liveState":{
         "revision":0,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl","events":[]}})).unwrap();
     let push = |chat: &mut BackendChat, revision, mut event: Value| {
-        event["_pionLive"] = json!({"revision":revision,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
+        event["_oneironLive"] = json!({"revision":revision,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
         chat.history.get_mut("a").unwrap().domain_event(1, 1, &event).unwrap();
     };
     chat.handle_event(OwnerEvent::Response(chunk(&first, 0, 2)));
     execute(&jobs); // disk result ready; changes below have not been seen by the worker
-    push(&mut chat, 1, json!({"type":"message_start","message":{"role":"assistant","_pionLiveMessageId":"reply","content":"part"}}));
+    push(&mut chat, 1, json!({"type":"message_start","message":{"role":"assistant","_oneironLiveMessageId":"reply","content":"part"}}));
     let h = chat.history().unwrap();
     let live = h.entries()[0].id.clone();
     let key = h.render_key(&live);
@@ -531,7 +531,7 @@ fn terminal_work_rebases_structure_then_patches_latest_stream_text() {
     assert_eq!(chat.unread_history_ticket(0), Ok(Some(10)));
     assert!(chat.history().unwrap().pending());
     execute(&jobs); // structural rebase ready
-    push(&mut chat, 2, json!({"type":"message_update","_pionLiveMessageId":"reply",
+    push(&mut chat, 2, json!({"type":"message_update","_oneironLiveMessageId":"reply",
         "assistantMessageEvent":{"type":"text_delta","delta":" + latest"}}));
     assert!(matches!(chat.advance_history_load(),
         Some(BackendEvent::HistoryFinished { ticket: 10, accepted: true, current: true })));
@@ -552,15 +552,15 @@ fn state(revision: u64, events: Value) -> Value {
         "revision":revision,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl","events":events}})
 }
 fn start(id: &str, text: &str) -> Value {
-    json!({"type":"message_start","message":{"role":"assistant","_pionLiveMessageId":id,"content":text}})
+    json!({"type":"message_start","message":{"role":"assistant","_oneironLiveMessageId":id,"content":text}})
 }
 fn delta(id: &str, text: &str) -> Value {
-    json!({"type":"message_update","_pionLiveMessageId":id,"assistantMessageEvent":{"type":"text_delta","delta":text}})
+    json!({"type":"message_update","_oneironLiveMessageId":id,"assistantMessageEvent":{"type":"text_delta","delta":text}})
 }
 fn push(chat: &mut BackendChat, revision: u64, mut value: Value) {
-    value["_pionLive"] = json!({"revision":revision,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
+    value["_oneironLive"] = json!({"revision":revision,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
     assert!(matches!(chat.handle_event(OwnerEvent::Domain(Incoming::Event { connection_epoch:1,
-        channel:"pion:agent-event".into(), sequence:revision, value })), Some(BackendEvent::Changed)));
+        channel:"oneiron:agent-event".into(), sequence:revision, value })), Some(BackendEvent::Changed)));
 }
 
 #[test]
@@ -573,11 +573,11 @@ fn run_phase_follows_the_selected_live_revision_and_restores_without_replaying_s
     assert!(chat.hydrate(&snapshot, true));
     assert_eq!(chat.run_phase(), RunPhase::Thinking);
     let mut tool = json!({"type":"tool_execution_start","toolName":"read","toolCallId":"call",
-        "_pionLive":{"revision":4,"backendId":"live","cwd":"/work","sessionPath":"/sdk/other.jsonl",
+        "_oneironLive":{"revision":4,"backendId":"live","cwd":"/work","sessionPath":"/sdk/other.jsonl",
             "activity":{"kind":"tool","name":"read","count":1}}});
     assert!(!chat.live_event(&tool));
     assert_eq!(chat.run_phase(), RunPhase::Thinking);
-    tool["_pionLive"]["sessionPath"] = json!("/sdk/a.jsonl");
+    tool["_oneironLive"]["sessionPath"] = json!("/sdk/a.jsonl");
     assert!(chat.live_event(&tool));
     assert!(!chat.hydrate(&snapshot, true));
     assert_eq!(chat.run_phase(), RunPhase::Tool { name: "read".into(), count: 1 });
@@ -594,7 +594,7 @@ fn reply_meter_uses_only_accepted_live_text_from_the_selected_run() {
     assert!(chat.hydrate(&state(1, json!([start("reply", "snapshot")])), true));
     push(&mut chat, 2, delta("reply", ""));
     push(&mut chat, 3, delta("unowned", "wrong"));
-    push(&mut chat, 4, json!({"type":"message_update", "_pionLiveMessageId":"reply",
+    push(&mut chat, 4, json!({"type":"message_update", "_oneironLiveMessageId":"reply",
         "assistantMessageEvent":{"type":"thinking_delta", "delta":"thinking"}}));
     assert!(chat.last_reply_at().is_none());
     push(&mut chat, 5, delta("reply", "正文"));
@@ -817,7 +817,7 @@ fn private_page_local_failure_settles_projection_and_allows_explicit_retry() {
             assert!(worker.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready());
             if !loaded { assert!(matches!(chat.advance_history_load(), Some(BackendEvent::Changed))); }
             let mut latest = delta("reply", " + latest");
-            latest["_pionLive"] = json!({"revision":2,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
+            latest["_oneironLive"] = json!({"revision":2,"backendId":"live","cwd":"/work","sessionPath":"/sdk/a.jsonl"});
             chat.history.get_mut("a").unwrap().domain_event(1, 1, &latest).unwrap();
             let key = chat.history().unwrap().render_key(&EntryId::Sdk("entry-1".into()));
             assert!(key.is_some());

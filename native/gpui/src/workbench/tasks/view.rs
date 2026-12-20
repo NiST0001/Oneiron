@@ -8,9 +8,9 @@ impl RustTasksPanel {
 
     fn task_group(&self, history: bool, enabled: bool, cx: &Context<Self>) -> Div {
         let (title, tasks) = if history {
-            ("历史分支任务 · 只读", &self.history_display().persisted_tasks)
+            (crate::i18n::tr("历史分支任务 · 只读"), &self.history_display().persisted_tasks)
         } else {
-            ("实时任务 · 当前后端", &self.display.tasks)
+            (crate::i18n::tr("实时任务 · 当前后端"), &self.display.tasks)
         };
         let colors = self.palette.colors();
         let mut group = div().flex().flex_col().flex_shrink_0().gap_1().child(title);
@@ -83,7 +83,7 @@ impl Render for RustTasksPanel {
                 self.close_focus.focus(window, cx);
                 self.focus_child = false;
             }
-            let close = control("p4-close-child", "关闭只读查看", self.palette, true, false)
+            let close = control("p4-close-child", crate::i18n::tr("关闭只读查看"), self.palette, true, false)
                 .self_start()
                 .track_focus(&self.close_focus)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -95,17 +95,17 @@ impl Render for RustTasksPanel {
                 .child(if child.current(self.transport.scope(), now) {
                     child_session_view::read_only_body(child, &self.child_scroll, self.palette, cx)
                 } else {
-                    div().child("子会话保留期限已结束。")
+                    div().child(crate::i18n::tr("子会话保留期限已结束。"))
                 });
         }
         let enabled = self.transport.scope().active;
         let available = enabled && !self.transport.busy();
         if let Some(history) = &self.history {
             return root.child(div().flex().flex_wrap().gap_2().items_center()
-                .child(format!("任务历史 · {}", history.title))
-                .child(control("row-history-refresh", "刷新只读快照", self.palette, available, false)
+                .child(crate::tr_format!("任务历史 · {}", "Task history · {}", history.title))
+                .child(control("row-history-refresh", crate::i18n::tr("刷新只读快照"), self.palette, available, false)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_row_history(cx))))
-                .child(control("row-history-close", "返回任务与运行", self.palette, enabled, false)
+                .child(control("row-history-close", crate::i18n::tr("返回任务与运行"), self.palette, enabled, false)
                     .on_click(cx.listener(|this, _, _, cx| this.close_row_history(cx)))))
                 .when_some(self.notice, |d, notice| d.child(div().text_color(rgb(colors.warm)).child(notice)))
                 .child(div().flex_1().min_h_0().flex().gap_2()
@@ -121,7 +121,7 @@ impl Render for RustTasksPanel {
         }
         let refresh = control(
             "p4-tasks-refresh",
-            "刷新只读快照",
+            crate::i18n::tr("刷新只读快照"),
             self.palette,
             available,
             false,
@@ -142,7 +142,7 @@ impl Render for RustTasksPanel {
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child("运行 · 当前后端有限窗口")
+            .child(crate::i18n::tr("运行 · 当前后端有限窗口"))
             .when_some(self.display.run_window_note(), |d, note| d.child(note));
         for run in &self.display.runs {
             let id = run.id.clone();
@@ -172,7 +172,7 @@ impl Render for RustTasksPanel {
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child("子会话 · 临时只读");
+            .child(crate::i18n::tr("子会话 · 临时只读"));
         let listed: Vec<_> = self
             .display
             .children
@@ -181,10 +181,10 @@ impl Render for RustTasksPanel {
             .collect();
         if listed.is_empty() {
             if self.children_current {
-                children = children.child("暂无保留的子会话");
+                children = children.child(crate::i18n::tr("暂无保留的子会话"));
             }
         } else if !self.children_current {
-            children = children.child("既有快照");
+            children = children.child(crate::i18n::tr("既有快照"));
         }
         for child in listed {
             let child = child.clone();
@@ -223,7 +223,7 @@ impl Render for RustTasksPanel {
                 .flex_wrap()
                 .gap_2()
                 .items_center()
-                .child("任务与运行")
+                .child(crate::i18n::tr("任务与运行"))
                 .child(refresh),
         )
         .when_some(self.notice, |d, notice| {
@@ -254,11 +254,11 @@ impl RustTasksPanel {
             Some(Selection::Live(i) | Selection::History(i)) => {
                 let history = matches!(self.selection, Some(Selection::History(_)));
                 let (label, tasks) = if history {
-                    ("历史任务详情 · 分支快照", &self.history_display().persisted_tasks)
+                    (crate::i18n::tr("历史任务详情 · 分支快照"), &self.history_display().persisted_tasks)
                 } else if self.display.task_unknown {
-                    ("实时任务详情 · 既有快照", &self.display.tasks)
+                    (crate::i18n::tr("实时任务详情 · 既有快照"), &self.display.tasks)
                 } else {
-                    ("实时任务详情 · 当前后端", &self.display.tasks)
+                    (crate::i18n::tr("实时任务详情 · 当前后端"), &self.display.tasks)
                 };
                 if let Some(task) = tasks.as_ref().and_then(|t| t.get(*i)) {
                     return detail
@@ -278,19 +278,19 @@ impl RustTasksPanel {
                 if let Some(run) = self.display.runs.iter().find(|r| r.id == *id) {
                     return detail
                         .child(if self.display.runs_unknown {
-                            "运行详情 · 既有快照"
+                            crate::i18n::tr("运行详情 · 既有快照")
                         } else {
-                            "运行详情 · 当前后端有限窗口"
+                            crate::i18n::tr("运行详情 · 当前后端有限窗口")
                         })
                         .child(run.id.clone())
                         .child(run.state.clone())
                         .child(
                             run.total
-                                .map_or_else(|| "Token：待确认".into(), |n| format!("Token：{n}")),
+                                .map_or_else(|| crate::i18n::tr("Token：待确认").into(), |n| format!("Token：{n}")),
                         )
                         .children(
                             run.tools.iter().map(|t| {
-                                div().child(format!("工具记录 · {} · {}", crate::history_projection::display_tool_name(&t.name), t.state))
+                                div().child(crate::tr_format!("工具记录 · {} · {}", "Tool records · {} · {}", t.name, t.state))
                             }),
                         );
                 }

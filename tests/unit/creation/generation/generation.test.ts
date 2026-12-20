@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { importAssets } from '../../../../src/main/creation/assets'
-import { runCodex } from '../../../../src/main/creation/providers/codex'
 import { runVisual } from '../../../../src/main/creation/providers'
 import { runGeneration } from '../../../../src/main/creation/generation'
 import { CreationWorkspace } from '../../../../src/main/creation/workspace'
@@ -12,7 +11,6 @@ import { renderAnimatic } from '../../../../src/main/creation/render'
 import { applyTimelineEdit, selectVersion } from '../../../../src/main/creation/timeline'
 import type { OpenProject } from '../../../../src/shared/creation'
 
-vi.mock('../../../../src/main/creation/providers/codex', () => ({ runCodex: vi.fn() }))
 vi.mock('../../../../src/main/creation/providers', async original => ({
   ...await original<typeof import('../../../../src/main/creation/providers')>(), runVisual: vi.fn()
 }))
@@ -25,19 +23,18 @@ vi.mock('../../../../src/main/creation/media', () => ({
   }
 }))
 
-const codex = vi.mocked(runCodex), visual = vi.mocked(runVisual)
-const image = { provider: 'codex', kind: 'image', prompt: '白鹤', assetIds: [] }
-const dream = { ...image, provider: 'jimeng-novel', model: 'fixture' }
+const visual = vi.mocked(runVisual)
+const image = { provider: 'jimeng-novel', model: 'fixture', kind: 'image', prompt: '白鹤', assetIds: [] }
 let root: string, profile: string, work: string, open: OpenProject, projects: CreationProjects
 const call = async (op: string, args: Record<string, unknown>, origin = 'window') => {
-  open = await runGeneration(projects, open, `generate.${op}`, args, origin, join(root, 'sdk'), () => {})
+  open = await runGeneration(projects, open, `generate.${op}`, args, origin, () => {})
   return open.project
 }
 const persisted = () => new CreationProjects(profile).open(open.project.id)
-const saveImage = async (_view: OpenProject, job: { id: string; pendingPng?: string }) => {
-  const path = join(work, job.pendingPng ?? `assets/图像/输出/${job.id}.png`)
+const saveImage = async (_view: OpenProject, job: { id: string }) => {
+  const path = join(work, `${job.id}.png`)
   await writeFile(path, 'fixture')
-  return path
+  return { status: 'submitted' as const, file: path }
 }
 
 beforeEach(async () => {
@@ -47,9 +44,14 @@ beforeEach(async () => {
   projects = new CreationProjects(profile)
   open = await projects.create(root, '短片')
   work = dirname(open.entry.file)
-  codex.mockReset().mockImplementation(saveImage)
   visual.mockReset().mockImplementation(async (_view, job, action) => ({ status: 'submitted',
     remote: { ...job.remote, threadId: 'test', runId: job.id, ...(action === 'status' && { ready: 'true' }) } }))
+})
+
+it('拒绝已退出的生图服务，保留工程原件', async () => {
+  await expect(call('prepare', { inputs: [{ ...image, provider: 'codex' }] })).rejects.toThrow('当前生成服务')
+  expect(visual).not.toHaveBeenCalled()
+  expect((await persisted()).project.jobs).toEqual([])
 })
 
 it('图像页单次生成直接提交，保留原件、任务与结果，不写待确认草案', async () => {
@@ -57,12 +59,12 @@ it('图像页单次生成直接提交，保留原件、任务与结果，不写�
     p.assets.push({ id: 'ref', kind: 'image', name: '鹤', path: 'assets/ref.png', folder: '', tags: [], updatedAt: 1 })
     p.entities.push({ id: 'bird', typeId: 'character', name: '白鹤', description: '白羽', values: {}, assetIds: ['ref'], variants: [], updatedAt: 1 })
   })
-  const editor = new CreationWorkspace(profile, join(root, 'sdk'))
+  const editor = new CreationWorkspace(profile)
   const args = { projectId: open.entry.id, revision: open.project.revision,
-    image: { ...image, prompt: '@白鹤 飞过芦苇', size: '1024x1024', quality: 'high' } }
+    image: { ...image, prompt: '@白鹤 飞过芦苇', ratio: '1:1' } }
   await expect(call('confirm', args, 'session:one')).rejects.toThrow('窗口')
   const submit = () => editor.run({ op: 'generate.confirm', args }, () => {})
-  codex.mockImplementationOnce(async (view, job) => {
+  visual.mockImplementationOnce(async (view, job) => {
     expect(view.project.assets.map(a => a.id)).toEqual(['ref'])
     expect((await persisted()).project.jobs).toMatchObject([{ id: job.id, status: 'unknown' }])
     return saveImage(view, job)
@@ -72,18 +74,19 @@ it('图像页单次生成直接提交，保留原件、任务与结果，不写�
   expect(result).toMatchObject({ notice: '已生成图像并加入素材库', imageOutputId: project.jobs[0].outputId })
   expect(project.revision).toBe(args.revision + 2)
   expect(project.jobs).toMatchObject([{ status: 'done', origin: 'window', input: {
-    prompt: expect.stringContaining('白羽'), assetIds: ['ref'], size: '1024x1024', quality: 'high' } }])
+    prompt: expect.stringContaining('白羽'), assetIds: ['ref'], ratio: '1:1' } }])
   expect(project.assets.at(-1)).toMatchObject({ id: project.jobs[0].outputId, folderId: 'output:image' })
   await expect(submit()).rejects.toThrow('版本')
-  expect(codex).toHaveBeenCalledTimes(1)
+  expect(visual).toHaveBeenCalledTimes(1)
+  visual.mockClear()
 
   open = await persisted()
-  await expect(call('confirm', { image: { ...dream, prompt: '' } })).rejects.toThrow('描述')
+  await expect(call('confirm', { image: { ...image, prompt: '' } })).rejects.toThrow('描述')
   expect(visual).not.toHaveBeenCalled()
-  const remote = await call('confirm', { image: dream })
-  expect(remote.jobs.at(-1)).toMatchObject({ status: 'submitted', input: dream })
+  const remote = await call('confirm', { image })
+  expect(remote.jobs.at(-1)).toMatchObject({ status: 'submitted', input: image })
   visual.mockResolvedValueOnce({ status: 'draft', error: '上传失败' })
-  const failed = await call('confirm', { image: dream })
+  const failed = await call('confirm', { image })
   expect(failed.jobs.map(j => j.status)).toEqual(['done', 'submitted', 'failed'])
   expect(visual).toHaveBeenCalledTimes(2)
 })
@@ -99,23 +102,22 @@ it('本地固定实体、请求参数和原件；批量确认逐项收口，重�
   const { jobs } = await call('prepare', { inputs: [{ ...image, prompt: '@鹤·夜飞起' }, image, image] }, 'session:one')
   const [first, second, third] = jobs.map(job => job.id)
   const args = { ids: [first, first, second] }
-  expect(jobs[0]).toMatchObject({ origin: 'session:one', status: 'draft', input: { assetIds: ['cover'], model: 'gpt-image-2',
-    size: 'auto', quality: 'auto', entities: [{ entityId: 'actor', variantId: 'night' }] } })
+  expect(jobs[0]).toMatchObject({ origin: 'session:one', status: 'draft', input: { assetIds: ['cover'], model: 'fixture',
+    entities: [{ entityId: 'actor', variantId: 'night' }] } })
   expect(jobs[0].input.prompt).toContain('银色')
   await call('status', args, 'bot:two')
   await expect(call('confirm', args, 'session:one')).rejects.toThrow('窗口')
   await expect(call('cancel', args, 'bot:two')).rejects.toThrow('窗口')
-  expect(codex).not.toHaveBeenCalled()
   expect(visual).not.toHaveBeenCalled()
   open = await projects.edit(open.entry.id, open.project.revision, 'window', project => {
     project.assets[0].path = 'assets/relinked.png'
     project.entities[0].variants[0].description = '红色'
   })
-  codex.mockRejectedValueOnce(new Error('额度不足'))
+  visual.mockResolvedValueOnce({ status: 'failed', error: '额度不足' }).mockImplementationOnce(saveImage)
   const result = await call('confirm', args)
-  expect(codex).toHaveBeenCalledTimes(2)
-  expect(codex.mock.calls[0][0].project.assets[0].path).toBe(source.path)
-  expect(codex.mock.calls[0][1].input.prompt).toContain('银色')
+  expect(visual).toHaveBeenCalledTimes(2)
+  expect(visual.mock.calls[0][0].project.assets[0].path).toBe(source.path)
+  expect(visual.mock.calls[0][1].input.prompt).toContain('银色')
   expect(result.jobs[0]).toMatchObject({ status: 'failed', error: '额度不足' })
   expect(result.jobs[1]).toMatchObject({ status: 'done', outputId: result.assets[1].id })
   expect(result.assets[1]).toMatchObject({ path: `assets/图像/输出/${second}.png`, jobId: second, width: 120, height: 80, folderId: 'output:image' })
@@ -125,11 +127,11 @@ it('本地固定实体、请求参数和原件；批量确认逐项收口，重�
   open = await persisted()
   expect(open.project.jobs).toEqual(cancelled.jobs)
   await call('confirm', args)
-  expect(codex).toHaveBeenCalledTimes(2)
+  expect(visual).toHaveBeenCalledTimes(2)
 })
 
 it('提交回执落盘中断后保留未知状态，重开和重复确认都不会重发', async () => {
-  const { jobs: [draft] } = await call('prepare', { inputs: [dream] })
+  const { jobs: [draft] } = await call('prepare', { inputs: [image] })
   const args = { ids: [draft.id] }
   expect(visual).not.toHaveBeenCalled()
   const checkpoint = projects.checkpoint.bind(projects)
@@ -149,7 +151,7 @@ it('提交回执落盘中断后保留未知状态，重开和重复确认都不�
 })
 
 it('按原任务查询，查询时保持素材库，窗口确认后只取回一次', async () => {
-  const { jobs: [draft] } = await call('prepare', { inputs: [dream] })
+  const { jobs: [draft] } = await call('prepare', { inputs: [image] })
   const args = { ids: [draft.id] }
   await call('confirm', args)
   open = await persisted()
@@ -169,26 +171,10 @@ it('按原任务查询，查询时保持素材库，窗口确认后只取回一�
   expect(visual).toHaveBeenCalledTimes(3)
 })
 
-it('提交前写入失败时保留草案，Codex 已保存原图可按原路径恢复入库', async () => {
-  const { jobs: [draft] } = await call('prepare', { inputs: [image] })
-  const args = { ids: [draft.id] }
-  const checkpoint = projects.checkpoint.bind(projects)
-  const save = vi.spyOn(projects, 'checkpoint').mockRejectedValueOnce(new Error('未写入'))
-  await expect(call('confirm', args)).rejects.toThrow('未写入')
-  expect(codex).not.toHaveBeenCalled()
-  open = await persisted()
-  expect(open.project.jobs[0].status).toBe('draft')
-  save.mockImplementationOnce(checkpoint).mockRejectedValueOnce(new Error('中断'))
-  await expect(call('confirm', args)).rejects.toThrow('中断')
-  open = await persisted()
-  const { jobs, assets } = await call('status', args)
-  expect(jobs[0]).toMatchObject({ status: 'done', outputId: assets[0].id })
-  expect(codex).toHaveBeenCalledOnce()
-})
-
 it('批量提交在第二项派发前取消，保留首项结果和未发草案，副本只带已完成配方', async () => {
   const { jobs } = await call('prepare', { inputs: [image, image, image] })
   const ids = jobs.map(job => job.id)
+  visual.mockImplementationOnce(saveImage)
   const checkpoint = projects.checkpoint.bind(projects)
   let active = true
   vi.spyOn(projects, 'checkpoint').mockImplementation(async next => {
@@ -196,13 +182,13 @@ it('批量提交在第二项派发前取消，保留首项结果和未发草案�
     if (saved.project.jobs[1].status === 'unknown') active = false
     return saved
   })
-  await expect(runGeneration(projects, open, 'generate.confirm', { ids }, 'window', join(root, 'sdk'), () => {
+  await expect(runGeneration(projects, open, 'generate.confirm', { ids }, 'window', () => {
     if (!active) throw new Error('已取消')
   })).rejects.toThrow('已取消')
   projects = new CreationProjects(profile)
   open = await projects.open(open.entry.id)
   expect(open.project.jobs.map(job => job.status)).toEqual(['done', 'draft', 'draft'])
-  expect(codex).toHaveBeenCalledOnce()
+  expect(visual).toHaveBeenCalledOnce()
   const { project: copy } = await projects.copy(open.entry.id, root, '副本')
   expect(copy.jobs).toHaveLength(1)
   expect(copy.jobs[0].id).not.toBe(ids[0])
@@ -212,7 +198,7 @@ it('批量提交在第二项派发前取消，保留首项结果和未发草案�
 })
 
 it.each(['references', 'animatic'])('视频预览只编排当前修订，确认才提交一次并登记回执 · %s', async mode => {
-  const editor = new CreationWorkspace(profile, join(root, 'sdk'))
+  const editor = new CreationWorkspace(profile)
   const animation = vi.mocked(renderAnimatic).mockClear()
   applyTimelineEdit(open.project, 'sequences.save', { sequence: { id: 's', fps: 24, tracks: [
     { id: 'a', kind: 'video', generations: [{ id: 'g', kind: 'aiVideo', mode, model: 'fixture', start: 10, duration: 360,
@@ -271,7 +257,7 @@ it('预览给出参数问题，失效或非窗口确认没有实际提交', asyn
   ] } })
   open = await projects.checkpoint(open)
   const args = { projectId: open.entry.id, revision: open.project.revision, sequenceId: 's', trackId: 't', provider: 'jimeng-novel' }
-  const editor = new CreationWorkspace(profile, join(root, 'sdk'))
+  const editor = new CreationWorkspace(profile)
   expect(await editor.run({ op: 'generate.preview', args }, () => {})).toMatchObject({
     generationPreview: { input: { prompt: expect.stringContaining('晚霞') }, issue: expect.stringContaining('模型') }
   })
@@ -287,7 +273,7 @@ it('换轨后和撤销后分别收到版本，重做只移动原分镜和配对�
       shots: [{ id: 'mark', start: 0, prompt: '过桥' }] }] },
     { id: 'b', kind: 'video', generations: [{ id: 'other', kind: 'aiVideo', start: 400, duration: 120 }] }
   ] } })
-  const input = { ...dream, kind: 'video', sequenceId: 's', trackId: 'g' }
+  const input = { ...image, kind: 'video', sequenceId: 's', trackId: 'g' }
   const { jobs } = await call('prepare', { inputs: [input, input] })
   const ids = jobs.map(job => job.id)
   await call('confirm', { ids })
@@ -326,7 +312,7 @@ it('迟到的同轨结果只追加版本，保留人工选片、原声和分镜�
   for (const id of ['other', 's']) open.project.sequences.push({ id, name: id, fps: 24, fpsDen: 1, width: 1920, height: 1080,
     sampleRate: 48000, updatedAt: 1, tracks: [{ id: 't', name: '镜头', kind: 'aiVideo', model: 'fixture', clips: [], start: 0, duration: 360 }] })
   selectVersion(open.project, 's', 't', old.id)
-  const input = { ...dream, kind: 'video', sequenceId: 's', trackId: 't' }
+  const input = { ...image, kind: 'video', sequenceId: 's', trackId: 't' }
   await call('prepare', { inputs: [input] })
   open = await projects.edit(open.entry.id, open.project.revision, 'window', project => {
     selectVersion(project, 's', 't', chosen.id)
@@ -366,7 +352,7 @@ it('本地预演只做一次，一条多镜轨使用一个请求；原任务查�
   open.project.sequences.push({ id: 's', name: '雨', fps: 24, fpsDen: 1, width: 1920, height: 1080, sampleRate: 48000,
     updatedAt: 1, tracks: [{ id: 't', name: '第一轨', kind: 'aiVideo', model: 'fixture', mode: 'animatic', clips: [], start: 120,
       duration: 360, shots: [{ id: 'a', start: 0, prompt: '日出' }, { id: 'b', start: 120, prompt: '日落' }] }] })
-  const { jobs: [draft], assets } = await call('prepare', { inputs: [{ ...dream, kind: 'video', sequenceId: 's', trackId: 't' }] })
+  const { jobs: [draft], assets } = await call('prepare', { inputs: [{ ...image, kind: 'video', sequenceId: 's', trackId: 't' }] })
   expect(draft.input).toMatchObject({ duration: 15, ratio: '16:9', mode: 'animatic', assetIds: [assets[0].id] })
   expect(draft.input.prompt).toContain('日落')
   expect(visual).not.toHaveBeenCalled()
@@ -410,7 +396,7 @@ it('配音只关联对应的已确认音频，原件上轨后保留本地编排�
     updatedAt: 1, tracks: [{ id: 'voice', name: '独白', kind: 'aiAudio', mode: 'tts', clips: [], start: 24, duration: 240,
       cues: [{ id: 'line', at: 0, text: '远山', voice: '音色甲' }] }] })
   const { jobs: [speech, picture] } = await call('prepare', { inputs: [
-    { ...dream, provider: 'local', kind: 'audio', sequenceId: 'movie', trackId: 'voice' }, dream
+    { ...image, provider: 'local', kind: 'audio', sequenceId: 'movie', trackId: 'voice' }, image
   ] }, 'session:one')
   expect(speech.input).toMatchObject({ prompt: '远山', voice: '音色甲', cueSheet: expect.stringContaining('台词') })
   const path = join(root, 'voice.wav')

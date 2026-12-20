@@ -184,7 +184,7 @@ impl MeasuredRow {
                     window.prevent_default();
                     cx.stop_propagation();
                 } else {
-                    view.guard_row_press(&mouse_row, event, window, cx);
+                    view.guard_row_press(&mouse_row, origin.y, event, window, cx);
                 }
             })).on_click(window.listener_for(&owner, move |view, event, window, cx| {
                 view.activate_measured_row(&click_row, visible, event, window, cx);

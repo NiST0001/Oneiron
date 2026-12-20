@@ -7,7 +7,7 @@ import { projectAgentDisplay } from '../../../../src/main/agent/agent-bridge/dis
 const target = { cwd: '/work', sessionPath: '/sessions/a.jsonl' }
 const selection = { target, assertCurrent() {} }
 const scoped = (revision: number, fields: Record<string, unknown>, backendId = 'backend') => ({
-  toolCallId: 'call', toolName: 'read', _pionLive: { ...target, revision, backendId }, ...fields
+  toolCallId: 'call', toolName: 'read', _oneironLive: { ...target, revision, backendId }, ...fields
 })
 const start = (revision: number, fields: Record<string, unknown> = {}) => scoped(revision, { type: 'tool_execution_start', ...fields })
 const final = (revision: number, fields: Record<string, unknown> = {}) => scoped(revision, {
@@ -25,10 +25,10 @@ describe('native live tool summaries', () => {
       { type: 'text', text: 'public tail' }
     ] }
     const projected = projectAgentDisplay({ type: 'message_end', message }, true)
-    expect(projected.message).not.toHaveProperty('_pionLiveTruncatedFields')
+    expect(projected.message).not.toHaveProperty('_oneironLiveTruncatedFields')
     expect(wire(projected)).toMatchObject({ value: { message: { content: [
       { type: 'toolCall', id, name: 'read' }, { type: 'image', mimeType: 'image/png' },
-      { type: '_pion_omitted' }, { type: 'text', text: 'public tail' }
+      { type: '_oneiron_omitted' }, { type: 'text', text: 'public tail' }
     ] } } })
     const append = projectAgentDisplay({ type: 'entry_appended', entry: { type: 'message', message } }, true)
     expect(append.entry.message.content).toEqual(projected.message.content)
@@ -37,7 +37,7 @@ describe('native live tool summaries', () => {
   it('marks incomplete native tool evidence without marking complete assistant text', () => {
     const content = [{ type: 'text', text: 'body' }, ...Array(2100).fill({ type: 'toolCall', name: 'read', id: 'call' })]
     const event = projectAgentDisplay({ type: 'message_end', message: { role: 'assistant', content } }, true)
-    expect(event.message).toMatchObject({ _pionLiveTruncatedFields: ['toolCalls', 'error', 'diff', 'outputText', 'subagentBatch'] })
+    expect(event.message).toMatchObject({ _oneironLiveTruncatedFields: ['toolCalls', 'error', 'diff', 'outputText', 'subagentBatch'] })
   })
 
   it('uses one display tree budget for long keys and wide containers', () => {
@@ -45,28 +45,28 @@ describe('native live tool summaries', () => {
     const details = { [key]: Array(5000).fill(1), structuredContent: 'private' }
     const projected = projectAgentDisplay({ type: 'tool_execution_end', result: { details } })
     expect(projected.result.details).toEqual({ [key]: details[key] })
-    expect(projected.result).not.toHaveProperty('_pionLiveTruncatedFields')
+    expect(projected.result).not.toHaveProperty('_oneironLiveTruncatedFields')
   })
 
   it('attaches only the selected start’s public parameters and retains genuine text alongside images', () => {
     const tracker = createLiveToolSummaries()
     const begin = start(1, { toolName: 'grep', args: { path: 'src', pattern: 'Window', glob: '*.rs', context: 2,
-      env: { PRIVATE: 'drop-me' } }, _pionToolInput: { path: 'forged' } })
+      env: { PRIVATE: 'drop-me' } }, _oneironToolInput: { path: 'forged' } })
     tracker.observe(begin, selection)
-    expect(wire(begin)).toMatchObject({ value: { _pionToolInput: { version: 1, path: 'src',
+    expect(wire(begin)).toMatchObject({ value: { _oneironToolInput: { version: 1, path: 'src',
       parameters: '匹配 · Window · 文件 · *.rs · 上下文行数 2' } } })
     expect(JSON.stringify(wire(begin))).not.toMatch(/drop-me|forged|args/)
-    expect(JSON.stringify(wire({ ...begin }))).not.toContain('_pionToolInput')
+    expect(JSON.stringify(wire({ ...begin }))).not.toContain('_oneironToolInput')
     const end = final(2, { toolName: 'grep', result: { content: [
       { type: 'text', text: 'line 8' }, { type: 'image', data: 'drop-me' }
     ], details: { timing: 35 } } })
     tracker.observe(end, selection)
-    expect(wire(end)).toMatchObject({ value: { _pionToolOutput: { text: 'line 8', omitted: false } } })
+    expect(wire(end)).toMatchObject({ value: { _oneironToolOutput: { text: 'line 8', omitted: false } } })
     expect(JSON.stringify(wire(end))).not.toContain('drop-me')
     for (const [i, args] of [{ path: '.env' }, { path: 'hidden', private: true }, { path: 'redacted', redacted: true }].entries()) {
       const event = start(i + 3, { toolCallId: 'id' + i, args })
       tracker.observe(event, selection)
-      expect(JSON.stringify(wire(event))).not.toContain('_pionToolInput')
+      expect(JSON.stringify(wire(event))).not.toContain('_oneironToolInput')
     }
   })
 
@@ -77,16 +77,16 @@ describe('native live tool summaries', () => {
     const answer = 'Linux\n保留 **原文** 🙂'
     const begin = start(1, { toolName, args: { question: '  ' + question, options: ['未选项', '其他'] } })
     tracker.observe(begin, selection)
-    expect(wire(begin)).toMatchObject({ value: { _pionToolInput: { version: 1, parameters: question } } })
+    expect(wire(begin)).toMatchObject({ value: { _oneironToolInput: { version: 1, parameters: question } } })
     expect(JSON.stringify(wire(begin))).not.toContain('未选项')
     const end = final(2, { toolName, isError: false, result: {
       content: [{ type: 'text', text: JSON.stringify({ question, answer, truncated: false }) }],
       details: { question, status: 'answered', answer, truncated: false, internal: 'drop-me' }
     } })
     tracker.observe(end, selection)
-    expect(wire(end)).toMatchObject({ value: { _pionToolOutput: { version: 1, text: answer, omitted: false } } })
+    expect(wire(end)).toMatchObject({ value: { _oneironToolOutput: { version: 1, text: answer, omitted: false } } })
     expect(JSON.stringify(wire(end))).not.toMatch(/drop-me|details|要用哪个平台/)
-    expect(JSON.stringify(wire({ ...end }))).not.toContain('_pionToolOutput')
+    expect(JSON.stringify(wire({ ...end }))).not.toContain('_oneironToolOutput')
   })
 
   it('keeps cancelled, failed, private and unpaired questions free of answer text', () => {
@@ -99,7 +99,7 @@ describe('native live tool summaries', () => {
         details: { status: ['failed', 'private', 'unpaired'].includes(status) ? 'answered' : status, answer: 'hidden' }
       } })
       tracker.observe(end, selection)
-      expect(JSON.stringify(wire(end))).not.toMatch(/hidden|_pionToolOutput/)
+      expect(JSON.stringify(wire(end))).not.toMatch(/hidden|_oneironToolOutput/)
     }
   })
 
@@ -116,28 +116,28 @@ describe('native live tool summaries', () => {
     const event = final(2)
     tracker.observe(event, selection)
     expect(wire(event)).toMatchObject({ value: { type: 'tool_execution_end', toolCallId: 'call', toolName: 'read',
-      isError: true, result: { content: [] }, _pionToolSummary: '输出已省略（1 段文本）' } })
+      isError: true, result: { content: [] }, _oneironToolSummary: '输出已省略（1 段文本）' } })
     expect(JSON.stringify(wire(event))).toContain('credential-example')
-    expect(JSON.stringify(wire({ ...event, _pionToolSummary: 'forged' }))).not.toContain('_pionToolSummary')
-    expect(JSON.stringify(wire(final(3)))).not.toContain('_pionToolSummary')
+    expect(JSON.stringify(wire({ ...event, _oneironToolSummary: 'forged' }))).not.toContain('_oneironToolSummary')
+    expect(JSON.stringify(wire(final(3)))).not.toContain('_oneironToolSummary')
   })
 
   it('shows correlated shell text without an extra line ceiling, preserving the reported failure exit', () => {
     const tracker = createLiveToolSummaries()
     const begin = start(1, { toolName: 'bash', args: { command: 'npm test' } })
     tracker.observe(begin, selection)
-    expect(wire(begin)).toMatchObject({ value: { _pionToolInput: { parameters: '命令 · npm test' } } })
+    expect(wire(begin)).toMatchObject({ value: { _oneironToolInput: { parameters: '命令 · npm test' } } })
     const end = final(2, { toolName: 'bash', result: { content: [{ type: 'text',
       text: '\x1b[31mbuild failed\x1b[0m\r\n' + 'details\n'.repeat(50) + '\nCommand exited with code 2' }] } })
     tracker.observe(end, selection)
-    const projected = wire(end) as { value: { _pionToolOutput: { text: string; omitted: boolean } } }
-    const preview = projected.value._pionToolOutput
+    const projected = wire(end) as { value: { _oneironToolOutput: { text: string; omitted: boolean } } }
+    const preview = projected.value._oneironToolOutput
     expect(preview.omitted).toBe(false)
     expect(preview.text).toMatch(/^build failed\n/)
     expect(preview.text).toMatch(/Command exited with code 2$/)
     expect(preview.text.split('\n').length).toBeGreaterThan(24)
     expect(JSON.stringify(projected)).not.toContain('npm test')
-    expect(JSON.stringify(wire({ ...end, _pionToolOutput: preview }))).not.toContain('_pionToolOutput')
+    expect(JSON.stringify(wire({ ...end, _oneironToolOutput: preview }))).not.toContain('_oneironToolOutput')
   })
 
   it('keeps conflicts, private widgets, special tools and retired selections on fallback', () => {
@@ -149,30 +149,30 @@ describe('native live tool summaries', () => {
       [[start(1), start(2, { toolName: 'write' })], final(3)],
       [[start(1)], final(3, { result: { content: [{ type: 'text', text: 'private', widgetKey: 'private' }] } })],
       [[start(1, { toolName: 'oneiron_subagents' })], final(3, { toolName: 'oneiron_subagents' })],
-      [[start(1)], { ...final(3), _pionLive: { ...target, revision: 3, backendId: 'replacement' } }]
+      [[start(1)], { ...final(3), _oneironLive: { ...target, revision: 3, backendId: 'replacement' } }]
     ] as const
     for (const [starts, event] of cases) {
       const tracker = createLiveToolSummaries()
       for (const item of starts) tracker.observe(item, selection)
       tracker.observe(event, selection)
-      expect(JSON.stringify(wire(event))).not.toContain('_pionToolSummary')
+      expect(JSON.stringify(wire(event))).not.toContain('_oneironToolSummary')
     }
     const tracker = createLiveToolSummaries()
     tracker.observe(start(1), selection)
     const end = final(2)
     tracker.observe(end, { ...selection })
-    expect(JSON.stringify(wire(end))).not.toContain('_pionToolSummary')
+    expect(JSON.stringify(wire(end))).not.toContain('_oneironToolSummary')
   })
 
   it('distinguishes an explicit empty output from absent or incomplete results', () => {
     for (const [result, text] of [[{ content: [] }, '无输出'], [undefined, undefined],
-      [{ content: [], _pionLiveTruncatedFields: ['outputText'] }, '输出已省略']] as const) {
+      [{ content: [], _oneironLiveTruncatedFields: ['outputText'] }, '输出已省略']] as const) {
       const tracker = createLiveToolSummaries()
       tracker.observe(start(1), selection)
       const event = final(2, { result })
       tracker.observe(event, selection)
       const projected = wire(event) as { value: Record<string, unknown> }
-      expect(projected.value._pionToolSummary).toBe(text)
+      expect(projected.value._oneironToolSummary).toBe(text)
     }
   })
 })

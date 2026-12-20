@@ -48,7 +48,7 @@
 ## P6 · 终端、系统能力
 
 - [ ] **终端（源码已迁移）**：复用 `src/main/terminal-service.ts`、`src/host/native/business/terminal.ts`、私有 `node-pty` loader、`p6_terminal_state.rs` 与 `terminal_grid.rs`；Terminal 窗格已挂载常驻终端 Entity 和画布，衔接真实 cwd、增量/重置、输入和关闭。隐藏保进程，原 onExit 才收口终端活槽；缺私有 ABI 端口显示 unavailable，shell 权限独立于 Agent。[P6 待验矩阵](../history/gpui-p6-terminal-system.md#待验矩阵)
-- [ ] **系统（部分接线）**：保留当前 `system/file_picker.rs` 的窗口 owner；复用 `p6_system.rs`、`native_clipboard.rs`、`src/host/native/system/notifications.ts`，已接文本复制、PNG 剪贴板图片无覆盖保存后准备附件，以及通知开关、投递和关闭。逐平台验收窗口操作、焦点、取消、未知收尾、外观与无障碍回退。ComputerUse 默认关闭，沿[独立硬门](gpui-migration-plan.md#54-computeruse-迁移硬门)，不随 P6 打开。
+- [ ] **系统（部分接线）**：保留当前 `system/file_picker.rs` 的窗口 owner；复用 `p6_system.rs`、`native_clipboard.rs`、`src/host/native/system/notifications.ts`，已接文本复制、PNG 剪贴板图片无覆盖保存后准备附件，以及通知开关、投递和关闭。逐平台验收窗口操作、焦点、取消、未知收尾、外观与无障碍回退。
 
 ## P7 · 数据、布局、候选交付
 

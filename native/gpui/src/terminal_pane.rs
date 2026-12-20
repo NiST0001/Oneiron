@@ -4,7 +4,7 @@ use std::{cell::Cell, ops::Range, rc::Rc, time::Instant};
 use gpui::{prelude::*, Bounds, ClipboardEntry, ClipboardItem, ElementInputHandler, EntityInputHandler, FocusHandle,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Task,
     UTF16Selection, Window, canvas, div, px, rgb};
-use pion_native_dev::{agent_wire::{AgentMethod, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
+use oneiron_native_dev::{agent_wire::{AgentMethod, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 
 use crate::{backend_terminal::{Availability, TerminalModel}, controls::{StatusHint, content_glass},
     p4_models::panel_style, p6_terminal_state::key, theme::{NativePalette, SIGNAL_ORANGE}};
@@ -24,7 +24,7 @@ pub(crate) struct TerminalPane {
     clipboard_read: Option<Task<()>>,
     marked: String,
     wheel: f32,
-    travel: pion_native_dev::scroll::WheelAxis,
+    travel: oneiron_native_dev::scroll::WheelAxis,
 }
 
 fn terminal_text(item: ClipboardItem) -> Option<String> {
@@ -172,17 +172,17 @@ impl Render for TerminalPane {
         let session = cwd.and_then(|cwd| self.model.current(cwd));
         let failed = self.model.open_error.as_deref().is_some_and(|path| Some(path) == cwd);
         let status = match self.model.availability {
-            Availability::Unavailable => Some("当前工作区的终端服务不可用".to_owned()),
+            Availability::Unavailable => Some(crate::i18n::tr("当前工作区的终端服务不可用").to_owned()),
             Availability::Checking => None,
-            Availability::Failed => Some("终端服务未获确认".to_owned()),
-            Availability::Ready if cwd.is_none() => Some("请先选择项目或工作树".to_owned()),
+            Availability::Failed => Some(crate::i18n::tr("终端服务未获确认").to_owned()),
+            Availability::Ready if cwd.is_none() => Some(crate::i18n::tr("请先选择项目或工作树").to_owned()),
             Availability::Ready if failed =>
-                Some("终端打开失败 · 请检查工作目录、Shell 和 node-pty".to_owned()),
+                Some(crate::i18n::tr("终端打开失败 · 请检查工作目录、Shell 和 node-pty").to_owned()),
             Availability::Ready => session.and_then(|s| {
-                if s.vt.closed { Some("终端已关闭".to_owned()) }
-                else if let Some(notice) = s.notice { Some(notice.to_owned()) }
-                else if let Some(code) = s.vt.meta.exit_code { Some(format!("进程已退出 ({code})")) }
-                else { s.vt.lost.then(|| "部分输出已丢失 · 已重放可用内容".to_owned()) }
+                if s.vt.closed { Some(crate::i18n::tr("终端已关闭").to_owned()) }
+                else if let Some(notice) = s.notice { Some(crate::i18n::tr(notice).to_owned()) }
+                else if let Some(code) = s.vt.meta.exit_code { Some(crate::tr_format!("进程已退出 ({code})", "Process exited ({code})")) }
+                else { s.vt.lost.then(|| crate::i18n::tr("部分输出已丢失 · 已重放可用内容").to_owned()) }
             }),
         };
         let forced = self.forced;
@@ -207,8 +207,8 @@ impl Render for TerminalPane {
         let retry = failed || self.model.availability == Availability::Failed;
         if let Some(expected) = self.scope.clone() && (session.is_some() || retry) {
             let close = !retry && session.is_some_and(|s| !s.finished());
-            let (id, label) = if close { ("terminal-close", "结束终端") }
-                else if retry { ("terminal-retry", "重试") } else { ("terminal-open", "重新打开") };
+            let (id, label) = if close { ("terminal-close", crate::i18n::tr("结束终端")) }
+                else if retry { ("terminal-retry", crate::i18n::tr("重试")) } else { ("terminal-open", crate::i18n::tr("重新打开")) };
             let enabled = self.enabled && matches!(self.model.availability, Availability::Ready | Availability::Failed)
                 && (close || !self.model.opening()) && !session.is_some_and(|s| s.vt.close_requested);
             header = header.child(panel_style::action(id, label, enabled, expected.0, palette, window, cx).flex_none()
@@ -243,7 +243,7 @@ impl Render for TerminalPane {
             .child(div().id("terminal-grid").relative().flex_1().min_h_0().w_full().overflow_hidden()
                 .when(!forced, |el| el.rounded(px(16.)).bg(rgb(colors.background).opacity(0.56))
                     .child(content_glass::selection_card(16., 0., false)))
-                .when(self.enabled, |el| el.cursor(gpui::CursorStyle::IBeam).track_focus(&self.focus).key_context("PionTerminal")
+                .when(self.enabled, |el| el.cursor(gpui::CursorStyle::IBeam).track_focus(&self.focus).key_context("OneironTerminal")
                     .on_key_down(cx.listener(Self::key_down))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
                         if !this.enabled { return; }
@@ -344,7 +344,7 @@ fn terminal_activation_focuses_the_measured_grid_before_the_project_arrives() {
         win.update(cx, |pane, window, cx| {
             pane.set_scope(Some((1, "/fixture/project")), window, cx);
             assert!(pane.focus.is_focused(window));
-            assert!(window.context_stack().iter().any(|ctx| ctx.contains("PionTerminal")));
+            assert!(window.context_stack().iter().any(|ctx| ctx.contains("OneironTerminal")));
             assert!(pane.viewport.get().unwrap().size.rows > 1);
         }).unwrap();
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
@@ -353,7 +353,7 @@ fn terminal_activation_focuses_the_measured_grid_before_the_project_arrives() {
 
 #[test]
 fn terminal_startup_uses_the_interactive_service_with_or_without_a_private_addon() {
-    use pion_native_dev::agent_client::ReadOnlyPaths;
+    use oneiron_native_dev::agent_client::ReadOnlyPaths;
     use std::cell::RefCell;
 
     gpui_platform::headless().run(|cx| {

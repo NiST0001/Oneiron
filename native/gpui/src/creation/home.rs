@@ -1,8 +1,8 @@
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::controls::{StatusHint, primary_activation};
 use gpui::FontWeight;
-use pion_native_dev::row_band::{RowBand, RowGrid};
+use oneiron_native_dev::row_band::{RowBand, RowGrid};
 use std::cmp::Reverse;
 
 mod editor;
@@ -98,11 +98,12 @@ impl CreationPanel {
         let empty = entries.is_empty();
         let mut actions = style::actions();
         if !empty {
-            actions = actions.child(self.action("home-projects", "打开工程", window, cx, |this, _| {
+            actions = actions.child(self.action("home-projects", crate::i18n::tr("打开工程"), window, cx, |this, _| {
                 this.form["projectsOpen"] = json!(true);
             }));
         }
         for &(op, title) in START {
+            let title = crate::i18n::tr(title);
             actions = actions.child(self.action(format!("home-{op}"), title, window, cx, move |this, _| {
                 this.edit_project(None, Some(op));
             }).when(op == "create", |b| b.text_color(rgb(p.selection_ink()))));
@@ -111,30 +112,31 @@ impl CreationPanel {
         let limit = self.settings["recentLimit"].as_u64().map_or(entries.len(), |n| n as usize);
         if empty {
             page = page.child(style::settings_surface(p, cx).items_center().py(px(52.)).gap_4()
-                .child(div().text_size(type_px(16.)).text_color(rgb(p.selection_ink())).child("Oneiron  /  创作"))
-                .child(div().text_size(type_px(30.)).font_weight(FontWeight::SEMIBOLD).child("从第一个工程开始"))
-                .child(creation_hint("把角色、画面和分镜保存在同一个本机工程里。", p))
+                .child(div().text_size(type_px(16.)).text_color(rgb(p.selection_ink())).child(crate::i18n::tr("Oneiron  /  创作")))
+                .child(div().text_size(type_px(30.)).font_weight(FontWeight::SEMIBOLD).child(crate::i18n::tr("从第一个工程开始")))
+                .child(creation_hint(crate::i18n::tr("把角色、画面和分镜保存在同一个本机工程里。"), p))
                 .child(actions.justify_center()));
             return page.children(self.project_overlay(projects, limit, window, cx));
         }
-        page = page.child(style::settings_header("我的工程", "", p).child(actions));
+        page = page.child(style::settings_header(crate::i18n::tr("我的工程"), "", p).child(actions));
         let films = gallery_indices(rows(&self.data["recent"]), "video");
         let recent = project_list(entries, false, limit, "");
         if !films.is_empty() || recent.has_recent {
             // Matching flex bases and growth keep the preview twice as wide as the list up to the cap.
             let mut shelf = div().w_full().min_w_0().flex().flex_wrap().items_start().gap(px(COLUMN_GAP));
             if !films.is_empty() {
-                shelf = shelf.child(self.home_gallery("最近视频", CreationPage::Video, films, projects.clone(), window, cx)
+                shelf = shelf.child(self.home_gallery(crate::i18n::tr("最近视频"), CreationPage::Video, films, projects.clone(), window, cx)
                     .w(px(FILM_WIDTH / 2.)).max_w(px(FILM_WIDTH)).min_w_0().flex_grow(2.));
             }
             if recent.has_recent {
                 shelf = shelf.child(div().w(px(PROJECT_WIDTH / 2.)).max_w(px(PROJECT_WIDTH)).min_w_0().flex_grow(1.).flex().flex_col().gap_2()
-                    .child(style::settings_row("最近项目", "", p).min_h(px(HEADER_HEIGHT)))
+                    .child(style::settings_row(crate::i18n::tr("最近项目"), "", p).min_h(px(HEADER_HEIGHT)))
                     .child(self.recent_rows(recent.indices, projects.clone(), window, cx)));
             }
             page = page.child(shelf);
         }
         for &(kind, title, target) in GALLERIES {
+            let title = crate::i18n::tr(title);
             let items = gallery_indices(rows(&self.data["recent"]), kind);
             if !items.is_empty() { page = page.child(self.home_gallery(title, target, items, projects.clone(), window, cx)); }
         }
@@ -162,7 +164,7 @@ impl CreationPanel {
                             .when(current, |d| d.text_color(rgb(p.selection_ink())))
                             .child(if current { format!("✓  {title}") } else { title.clone() }))
                         .child(studio::caption(file, p).w_full().truncate());
-                    view.open_card(id, CreationPage::Assets, "", format!("打开工程 {title} · {file}\n{id}"), None, window, cx)
+                    view.open_card(id, CreationPage::Assets, "", crate::tr_format!("打开工程 {title} · {file}\n{id}", "Open project {title} · {file}\n{id}"), None, window, cx)
                         .flex_row().items_center().gap_3().px_3()
                         .child(cover).child(info)
                         .child(div().flex_none().text_size(px(20.)).text_color(rgb(p.colors().muted)).child("›"))
@@ -227,7 +229,7 @@ impl CreationPanel {
                 .text_size(type_px((width / 24.).clamp(22., 36.))).child(label(&item["name"]).to_owned()))
             .child(studio::caption(project, p).w_full().truncate().text_size(small))
             .child(div().w_full().truncate().mt(px(if compact { 4. } else { 16. }))
-                .text_size(small).text_color(rgb(p.selection_ink())).child("继续剪辑  ›"));
+                .text_size(small).text_color(rgb(p.selection_ink())).child(crate::i18n::tr("继续剪辑  ›")));
         card.flex_row().items_center().gap(px(gap)).child(preview).child(caption).with_images().into_any_element()
     }
 
@@ -248,11 +250,11 @@ impl CreationPanel {
             header = header.child(style::actions()
                 .child(self.action("home-film-prev", "‹", window, cx, move |this, _| {
                     this.form["film"] = prev.clone();
-                }).accessibility_label("上一个视频"))
+                }).accessibility_label(crate::i18n::tr("上一个视频")))
                 .child(format!("{} / {count}", index + 1))
                 .child(self.action("home-film-next", "›", window, cx, move |this, _| {
                     this.form["film"] = next.clone();
-                }).accessibility_label("下一个视频")));
+                }).accessibility_label(crate::i18n::tr("下一个视频"))));
             indices = vec![indices[index]];
         }
         let count = indices.len();

@@ -3,7 +3,7 @@
 use super::{App, DraftReceipt, Entity, MainView, Method, OwnerEvent, Window, Workspace, empty_draft};
 use crate::{backend_chat::Selection, draft_media::DraftMedia,
     p4_git::GitWorktreeSwitch, p4_sessions::{SessionOpenIntent, SessionOperationReceipt, takeover::SessionTakeover}};
-use pion_native_dev::{agent_wire::Response, business_wire::{BusinessRequest, BusinessScope}, conversation_state::ConversationTarget, draft_persistence::new_local_id};
+use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessRequest, BusinessScope}, conversation_state::ConversationTarget, draft_persistence::new_local_id};
 use serde_json::json;
 
 const SAFE: u64 = 9_007_199_254_740_991;
@@ -146,7 +146,7 @@ impl Workspace {
         if let Some(route) = self.chat.discovered_workbench_route(&event.target).map(str::to_owned) {
             self.retire_session_menu();
             self.select_intent(Some(&route), false, true, cx)
-        } else { self.workbench_notice("未找到该归档会话的确切身份；请刷新会话列表。"); false }
+        } else { self.workbench_notice(crate::i18n::tr("未找到该归档会话的确切身份；请刷新会话列表。")); false }
     }
 
     /// Confirm in the project picker. Capture the empty editor *before* moving
@@ -170,7 +170,7 @@ impl Workspace {
                 operation: Operation::Migrate { guard, scope, request }, retired: false });
             self.project_picker.notice = None;
         } else {
-            self.project_picker.notice = Some("迁移请求未提交，请重试。");
+            self.project_picker.notice = Some(crate::i18n::tr("迁移请求未提交，请重试。"));
         }
         self.dirty = true;
     }
@@ -321,7 +321,7 @@ impl Workspace {
                     .filter(|p| p["operation"] == "migrate");
                 let notice = match outcome {
                     Some(p) if p["phase"] == "accepted" && p["partial"] == true =>
-                        Some("会话文件已部分迁移，请核对两边的会话列表。"),
+                        Some(crate::i18n::tr("会话文件已部分迁移，请核对两边的会话列表。")),
                     Some(p) if p["phase"] == "accepted" => {
                         let current = !retired && p["displayCurrent"] == true
                             && p["effect"]["adoptedTarget"]["cwd"] == request.params["args"]["destinationCwd"];
@@ -329,8 +329,8 @@ impl Workspace {
                         if current && self.begin_take(&receipt, &scope, guard, content, cx).is_some() { None }
                         else { Some(MOVED) }
                     }
-                    Some(p) if p["phase"] == "pre-mutation-rejected" => Some("会话暂时无法迁移，请检查会话状态和目标目录。"),
-                    _ => Some("迁移结果未确认，请刷新项目核对。"),
+                    Some(p) if p["phase"] == "pre-mutation-rejected" => Some(crate::i18n::tr("会话暂时无法迁移，请检查会话状态和目标目录。")),
+                    _ => Some(crate::i18n::tr("迁移结果未确认，请刷新项目核对。")),
                 };
                 if notice.is_some() { self.refresh_project_catalog(); }
                 if let Some(notice) = notice && !retired {
@@ -377,7 +377,7 @@ impl Workspace {
                                 self.draft_debounce.remove(&guard.source.route);
                                 content.update(cx, |view, cx| view.discard_backend_draft_editor(&guard.source.route, window, cx));
                             }
-                            if event.payload["warning"].is_string() { self.workbench_notice("迁移已完成，用量采集失败。"); }
+                            if event.payload["warning"].is_string() { self.workbench_notice(crate::i18n::tr("迁移已完成，用量采集失败。")); }
                             self.project_picker.committed = self.project_picker.composer.is_some();
                             self.refresh_project_catalog();
                         }

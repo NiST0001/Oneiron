@@ -40,18 +40,18 @@ describe('NativeJpegPreviewWorker private process lifetime', () => {
   it('requires an explicit absolute executable and exact owner without PATH fallback', () => {
     mock.spawn.mockReset()
     const owner = {}
-    expect(() => new NativeJpegPreviewWorker(owner, 'pion')).toThrow('path')
+    expect(() => new NativeJpegPreviewWorker(owner, 'oneiron')).toThrow('path')
     expect(() => new NativeJpegPreviewWorker(owner).encode(owner, source, guard)).toThrow('unsupported')
-    expect(() => new NativeJpegPreviewWorker(owner, '/native/pion').encode({}, source, guard)).toThrow('owner')
+    expect(() => new NativeJpegPreviewWorker(owner, '/native/oneiron').encode({}, source, guard)).toThrow('owner')
     expect(mock.spawn).not.toHaveBeenCalled()
   })
   it('publishes only after actual child/stdio and all input callbacks close', async () => {
     const fixture = childFixture(); mock.spawn.mockReturnValue(fixture.child)
-    const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/pion')
+    const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/oneiron')
     const operation = helper.encode(owner, source, guard)
     let settled = false; void operation.then(() => { settled = true })
     await Promise.resolve()
-    expect(mock.spawn).toHaveBeenLastCalledWith('/native/pion', ['--jpeg-preview-worker'], expect.objectContaining({ env: {}, stdio: ['pipe', 'pipe', 'pipe'] }))
+    expect(mock.spawn).toHaveBeenLastCalledWith('/native/oneiron', ['--jpeg-preview-worker'], expect.objectContaining({ env: {}, stdio: ['pipe', 'pipe', 'pipe'] }))
     fixture.child.stderr.emit('data', Buffer.from('ordinary diagnostic'))
     expect(fixture.child.kill).not.toHaveBeenCalled()
     fixture.child.stdout.emit('data', receipt(source))
@@ -73,7 +73,7 @@ describe('NativeJpegPreviewWorker private process lifetime', () => {
   })
   it('retirement requests kill yet shutdown retains the real slot until close', async () => {
     const fixture = childFixture(); mock.spawn.mockReturnValue(fixture.child)
-    const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/pion')
+    const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/oneiron')
     const operation = helper.encode(owner, source, guard)
     const rejected = expect(operation).rejects.toThrow('failed')
     await Promise.resolve()
@@ -91,7 +91,7 @@ describe('NativeJpegPreviewWorker private process lifetime', () => {
     vi.useFakeTimers()
     try {
       const fixture = childFixture(); mock.spawn.mockReset().mockReturnValue(fixture.child)
-      const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/pion')
+      const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/oneiron')
       const operation = helper.encode(owner, source, guard)
       await Promise.resolve()
       fixture.child.stdout.emit('data', receipt(source, 1024 * 1024 + 21))

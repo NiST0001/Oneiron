@@ -23,7 +23,7 @@ impl RunPhase {
             Some("delegated") => Self::Delegated,
             Some("collecting") => Self::Collecting,
             Some("tool") => Self::Tool {
-                name: pion_native_dev::history_projection::display_tool_name(activity["name"].as_str().unwrap_or_default()).into(),
+                name: activity["name"].as_str().unwrap_or_default().into(),
                 count: activity["count"].as_u64().unwrap_or(1),
             },
             _ => Self::Working,
@@ -80,7 +80,7 @@ impl BackendChat {
             Some("agent_settled") => Some(false),
             _ => None,
         };
-        let metadata = &value["_pionLive"];
+        let metadata = &value["_oneironLive"];
         let Some(path) = metadata["sessionPath"].as_str().filter(|p| !p.contains('\0') && Path::new(p).is_absolute()) else { return false; };
         let Some(mut source) = live_source(metadata) else { return false; };
         source.lifecycle = lifecycle;
@@ -115,7 +115,7 @@ impl BackendChat {
             return true;
         }
         // A proactive Bot reply was appended while idle, outside a Send.
-        if event_type == Some("entry_appended") && value["entry"]["customType"] == "pion-bot-reflection" {
+        if event_type == Some("entry_appended") && value["entry"]["customType"] == "oneiron-bot-reflection" {
             let old = self.live.as_mut().unwrap();
             if source.revision <= old.revision { return false; }
             old.revision = source.revision;

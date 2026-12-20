@@ -4,8 +4,8 @@
 use std::{cell::Cell, collections::{BTreeMap, BTreeSet}, rc::Rc, time::Instant};
 use gpui::{div, prelude::*, px, rgb, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId, KeyboardButton, Keystroke, LayoutId, MouseButton, Pixels, SharedString, Window};
 use gpui_base::{Button, input::{InputBase, Textarea, TextareaState}};
-use pion_native_dev::{agent_wire::{validate_request, AgentMethod, AgentMode, Response}, theme::NativePalette};
-use pion_ui::animation::ScalarTransition;
+use oneiron_native_dev::{agent_wire::{validate_request, AgentMethod, AgentMode, Response}, theme::NativePalette};
+use oneiron_ui::animation::ScalarTransition;
 use crate::controls::content_glass::{surface as layer_surface, SurfaceLevel};
 use crate::p4_models::panel_style::Projected;
 use serde_json::{json, Value};
@@ -374,7 +374,7 @@ impl Model {
             }
             Settlement::NotDispatched => {
                 if let Some(card) = self.cards.get_mut(&p.key).filter(|card| card.incarnation == p.incarnation) {
-                    card.error = Some("请求未发出，可重试。");
+                    card.error = Some(crate::i18n::tr("请求未发出，可重试。"));
                 }
             }
             Settlement::Unknown => { self.unknown.insert(p.key); }
@@ -562,7 +562,7 @@ impl InteractionPanel {
             InteractionKind::Questions => json!({"requestId":key.id,"response":answer}),
         };
         if validate_request(AgentMode::Interactive, key.kind.method(), &params).is_err() {
-            self.model.cards.get_mut(key).unwrap().error = Some("答案超出提交限制，请修改后重试。");
+            self.model.cards.get_mut(key).unwrap().error = Some(crate::i18n::tr("答案超出提交限制，请修改后重试。"));
             cx.notify();
             return;
         }

@@ -1,15 +1,14 @@
 //! Image editor and the module generation inbox. Video reviews reuse the receipt display.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::controls::StatusHint;
-use pion_native_dev::row_band::RowBand;
+use oneiron_native_dev::row_band::RowBand;
 
 mod canvas;
 mod confirmation;
 mod layout;
 mod parameters;
 pub(super) use layout::Desk;
-pub(super) use parameters::CODEX_MODELS;
 mod redraft;
 
 pub(super) fn toggle(list: &mut Value, item: &Value) {
@@ -82,10 +81,10 @@ fn jimeng_submitted(job: &Value) -> bool {
 
 fn prompt_title(job: &Value) -> &'static str {
     if jimeng_submitted(job) {
-        if job["input"]["prompt"] == "" { "即梦 CLI · 未传 --prompt" } else { "实际提交的提示词 · --prompt" }
-    } else if job["input"]["mode"] == "tts" { "台词" }
-    else if job["status"] == "draft" { "待提交的提示词" }
-    else { "任务提示词" }
+        if job["input"]["prompt"] == "" { crate::i18n::tr("即梦 CLI · 未传 --prompt") } else { crate::i18n::tr("实际提交的提示词 · --prompt") }
+    } else if job["input"]["mode"] == "tts" { crate::i18n::tr("台词") }
+    else if job["status"] == "draft" { crate::i18n::tr("待提交的提示词") }
+    else { crate::i18n::tr("任务提示词") }
 }
 
 fn original_reference<'a>(job: &'a Value, index: usize, id: &Value, current: Option<&'a Value>) -> Option<&'a Value> {
@@ -106,19 +105,18 @@ fn reference_thumbnail<'a>(original: &'a Value, current: Option<&'a Value>, draf
 
 fn mode_title(mode: &str) -> &str {
     match mode {
-        "t2i" => "文生图", "i2i" => "参考图编辑", "t2v" => "文生视频", "i2v" => "首帧 / 首尾帧", "m2v" => "多模态参考视频",
-        "references" => "多帧参考", "animatic" => "分镜预演",
-        "music" => "配乐", "tts" => "配音", "sfx" => "音效草案", other => other,
+        "t2i" => crate::i18n::tr("文生图"), "i2i" => crate::i18n::tr("参考图编辑"), "t2v" => crate::i18n::tr("文生视频"), "i2v" => crate::i18n::tr("首帧 / 首尾帧"), "m2v" => crate::i18n::tr("多模态参考视频"),
+        "references" => crate::i18n::tr("多帧参考"), "animatic" => crate::i18n::tr("分镜预演"),
+        "music" => crate::i18n::tr("配乐"), "tts" => crate::i18n::tr("配音"), "sfx" => crate::i18n::tr("音效草案"), other => other,
     }
 }
 
 pub(super) fn media_title(kind: &str) -> &str {
-    match kind { "image" => "图像", "video" => "视频", "audio" => "音频", other => other }
+    match kind { "image" => crate::i18n::tr("图像"), "video" => crate::i18n::tr("视频"), "audio" => crate::i18n::tr("音频"), other => other }
 }
 
 pub(super) fn requested(job: &Value) -> String {
     let input = &job["input"];
-    let codex = input["provider"] == "codex";
     let mode = job["remote"]["mode"].as_str().unwrap_or_else(|| {
         let refs = !rows(&input["assetIds"]).is_empty();
         match label(&input["kind"]) {
@@ -131,15 +129,16 @@ pub(super) fn requested(job: &Value) -> String {
     let mut parts = vec![service.to_owned()];
     if !mode.is_empty() { parts.push(mode_title(mode).to_owned()); }
     if input["kind"] == "audio" {
-        if let Some(n) = input["duration"].as_f64() { parts.push(format!("本地编排 {n} 秒")); }
-        if let Some(voice) = input["voice"].as_str() { parts.push(format!("音色 {voice}")); }
+        if matches!(label(&input["provider"]), "elevenlabs" | "elevenlabs-cli") { parts.push(label(&input["model"]).to_owned()); }
+        else if let Some(n) = input["duration"].as_f64() { parts.push(crate::tr_format!("本地编排 {n} 秒", "Local arrangement {n} s")); }
+        if let Some(voice) = input["voice"].as_str() { parts.push(crate::tr_format!("音色 {voice}", "Voice {voice}")); }
     } else {
         if let Some(model) = job["remote"]["model"].as_str().or(input["model"].as_str()) {
             let name = match job["remote"]["requestedModel"].as_str() {
                 Some(alias) if alias != model => format!("{alias} → {model}"),
                 _ => model.to_owned(),
             };
-            parts.push(format!("请求模型 {name}"));
+            parts.push(crate::tr_format!("请求模型 {name}", "Requested model {name}"));
         }
         for key in ["size", "quality", "ratio", "resolution", "effort"] {
             if let Some(value) = input[key].as_str() { parts.push(format!("{} {value}", providers::option_name(key))); }
@@ -149,11 +148,11 @@ pub(super) fn requested(job: &Value) -> String {
                 parts.push(format!("{} {}", providers::option_name(key), providers::option_caption(label(value))));
             }
         }
-        if let Some(count) = job["remote"]["count"].as_str() { parts.push(format!("原件 {count} 份")); }
-        if let Some(value) = input["seed"].as_i64() { parts.push(format!("种子 {value}")); }
-        if let Some(value) = input["generateAudio"].as_bool() { parts.push(if value { "同步音频" } else { "静音" }.into()); }
-        if !codex && let Some(n) = input["duration"].as_f64() { parts.push(format!("请求时长 {n} 秒")); }
-        else if input["kind"] != "image" { parts.push("未指定请求时长".into()); }
+        if let Some(count) = job["remote"]["count"].as_str() { parts.push(crate::tr_format!("原件 {count} 份", "{count} originals")); }
+        if let Some(value) = input["seed"].as_i64() { parts.push(crate::tr_format!("种子 {value}", "Seed {value}")); }
+        if let Some(value) = input["generateAudio"].as_bool() { parts.push(if value { crate::i18n::tr("同步音频") } else { crate::i18n::tr("静音") }.into()); }
+        if let Some(n) = input["duration"].as_f64() { parts.push(crate::tr_format!("请求时长 {n} 秒", "Requested duration {n} s")); }
+        else if input["kind"] != "image" { parts.push(crate::i18n::tr("未指定请求时长").into()); }
     }
     parts.join(" · ")
 }
@@ -184,7 +183,7 @@ impl CreationPanel {
     // Keep the current inputs while visiting the project's references or entities.
     pub(super) fn park_image_editor(&mut self) {
         let mut values = json!({});
-        for key in ["image", "provider", "quality", "codexModel", "compareImage"] {
+        for key in ["image", "provider", "compareImage"] {
             values[key] = self.form[key].take();
         }
         let mut fields = std::mem::take(&mut self.fields);
@@ -195,7 +194,7 @@ impl CreationPanel {
     }
 
     fn reset_image_editor(&mut self) {
-        for key in ["image", "provider", "quality", "codexModel"] { self.form[key] = Value::Null; }
+        for key in ["image", "provider"] { self.form[key] = Value::Null; }
         self.fields.retain(|key, _| !key.starts_with("image."));
         self.bodies.remove("image.prompt");
     }
@@ -216,7 +215,7 @@ impl CreationPanel {
         let ids = references.as_slice();
         let entities = rows(&image["entities"]);
         let mut controls = style::actions();
-        for (key, title, count) in [("pickImages", "参考图", ids.len()), ("pickLooks", "引用实体", entities.len())] {
+        for (key, title, count) in [("pickImages", crate::i18n::tr("参考图"), ids.len()), ("pickLooks", crate::i18n::tr("引用实体"), entities.len())] {
             let open = image[key] == true;
             let mut text = format!("{} {title}", if open { "▾" } else { "＋" });
             if count > 0 { text.push_str(&format!(" · {count}")); }
@@ -224,8 +223,7 @@ impl CreationPanel {
                 move |this, _| this.form["image"][key] = json!(!open));
             controls = controls.child(studio::active(toggle, open, self.palette, window, cx));
         }
-        let toolbar = style::actions().justify_between().child(controls)
-            .when(self.form["provider"] == "codex", |d| d.child(studio::caption("PNG/JPEG 最多 5 张", self.palette)));
+        let toolbar = style::actions().justify_between().child(controls);
         let mut body = div().min_w_0().flex().flex_col().gap_2().child(toolbar);
         if image["pickImages"] == true || !ids.is_empty() {
             let items = rows(&project["assets"]).iter().enumerate().filter_map(|(i, a)|
@@ -235,17 +233,17 @@ impl CreationPanel {
                 .flex().flex_col().child(self.image_grid(items, None, cx)));
             for id in ids.iter().filter(|id| !rows(&project["assets"]).iter().any(|a| a["id"] == **id && a["kind"] == "image")) {
                 let id = id.clone();
-                body = body.child(self.action(format!("image-missing-{id}"), &format!("移除缺失的参考图 · {}", label(&id)),
+                body = body.child(self.action(format!("image-missing-{id}"), &crate::tr_format!("移除缺失的参考图 · {}", "Remove missing reference · {}", label(&id)),
                     window, cx, move |this, _| toggle(&mut this.form["image"]["assetIds"], &id)));
             }
             body = body.child(style::actions()
-                .child(self.action("image-assets", "打开素材库", window, cx, |this, cx| this.show(CreationPage::Assets, cx)))
-                .child(studio::caption(if prompt.contains("@【") { "删除描述里的 @ 素材标记可取消对应引用。" } else { "手选图片与实体图片一起提交。" }, self.palette)));
+                .child(self.action("image-assets", crate::i18n::tr("打开素材库"), window, cx, |this, cx| this.show(CreationPage::Assets, cx)))
+                .child(studio::caption(if prompt.contains("@【") { crate::i18n::tr("删除描述里的 @ 素材标记可取消对应引用。") } else { crate::i18n::tr("手选图片与实体图片一起提交。") }, self.palette)));
         }
         if image["pickLooks"] == true || !entities.is_empty() {
             body = body.child(div().id("image-looks").max_h(px(258.)).smooth_y(window, cx, None).flex().flex_col()
                 .child(self.look_picker(None, false, image["pickLooks"] == true, "", window, cx).flex_none()))
-                .child(self.action("image-entities", "管理实体", window, cx, |this, cx| this.show(CreationPage::Entities, cx)));
+                .child(self.action("image-entities", crate::i18n::tr("管理实体"), window, cx, |this, cx| this.show(CreationPage::Entities, cx)));
         }
         body
     }
@@ -265,7 +263,7 @@ impl CreationPanel {
             } else {
                 let item = item.clone();
                 let key = owner.map(str::to_owned);
-                buttons = buttons.child(self.action(format!("{owner:?}missing-{item}"), "移除失效引用", window, cx, move |this, cx| {
+                buttons = buttons.child(self.action(format!("{owner:?}missing-{item}"), crate::i18n::tr("移除失效引用"), window, cx, move |this, cx| {
                     let draft = match &key { Some(key) => &mut this.form[key]["draft"], None => &mut this.form["image"] };
                     if single { draft["entity"] = Value::Null; } else { toggle(&mut draft["entities"], &item); }
                     if key.is_some() { this.property_changed(cx); }
@@ -283,7 +281,7 @@ impl CreationPanel {
             let target = owner.map_or(LookTarget::Image, |scope| LookTarget::Director { scope: scope.to_owned(), single });
             buttons = buttons.child(self.look_action(look, target, checked, window, cx));
         }
-        if !found && open { body = body.child(creation_hint("暂无匹配实体。", self.palette)); }
+        if !found && open { body = body.child(creation_hint(crate::i18n::tr("暂无匹配实体。"), self.palette)); }
         body.child(buttons)
     }
 
@@ -291,8 +289,8 @@ impl CreationPanel {
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let reference = look.reference;
         let title = if selected { format!("✓ {}", look.title) } else { look.title };
-        let mut hint = format!("{title}\n实体：{}", label(&reference["entityId"]));
-        if let Some(id) = reference["variantId"].as_str() { hint.push_str(&format!("\n变体：{id}")); }
+        let mut hint = crate::tr_format!("{title}\n实体：{}", "{title}\nEntity: {}", label(&reference["entityId"]));
+        if let Some(id) = reference["variantId"].as_str() { hint.push_str(&crate::tr_format!("\n变体：{id}", "\nVariant: {id}")); }
         let hint = gpui::SharedString::from(hint);
         let tip = links::look_link(&self.data["project"], look.entity, look.variant);
         let key = match &target {
@@ -324,7 +322,7 @@ impl CreationPanel {
                     let mut title = format!("#{} · {}", items[i] + 1, label(&asset["name"]));
                     let (title, selected) = if let Some(current) = &current {
                         let pinned = asset["id"] == view.form["compareImage"];
-                        if pinned { title = format!("对照 {title}"); }
+                        if pinned { title = crate::tr_format!("对照 {title}", "Compare {title}"); }
                         (title, pinned || label(&asset["id"]) == current)
                     } else {
                         reference_tile(&view.form["image"], &prompt, &asset["id"], title)
@@ -381,7 +379,7 @@ impl CreationPanel {
         let mut actions = style::actions();
         if !rows(&job["input"]["entities"]).is_empty() {
             let refs = job["input"]["entities"].clone();
-            actions = actions.child(self.action(format!("reuse-looks-{source}-{id}"), "加入这些实体", window, cx, move |this, _| {
+            actions = actions.child(self.action(format!("reuse-looks-{source}-{id}"), crate::i18n::tr("加入这些实体"), window, cx, move |this, _| {
                 let selected = &mut this.form["image"]["entities"];
                 for reference in rows(&refs) {
                     if !rows(selected).contains(reference) { toggle(selected, reference); }
@@ -389,19 +387,15 @@ impl CreationPanel {
                 this.show_jobs(false);
             }));
         }
-        actions.child(self.action(format!("reuse-image-{source}-{id}"), "载入图像编辑器", window, cx, move |this, _| {
+        actions.child(self.action(format!("reuse-image-{source}-{id}"), crate::i18n::tr("载入图像编辑器"), window, cx, move |this, _| {
             let Some(job) = focused_job(&this.data["project"], &id) else { return; };
             let input = redraft::redraft_input(job);
             this.show_jobs(false);
             this.reset_image_editor();
             let service = label(&input["provider"]);
-            this.form["provider"] = if service == "dreamina" { Value::Null } else { input["provider"].clone() };
+            this.form["provider"] = if providers::visual(service).is_some() { input["provider"].clone() } else { Value::Null };
             for key in ["prompt", "assetIds", "entities"] { this.form["image"][key] = input[key].clone(); }
-            if service == "codex" {
-                this.form["codexModel"] = input["model"].clone();
-                this.form["quality"] = input["quality"].clone();
-                this.form["image"]["size"] = input["size"].clone();
-            } else if service != "dreamina" {
+            if this.form["provider"].is_string() {
                 for key in ["model", "ratio", "resolution", "effort", "size", "quality", "seed", "options"] {
                     this.form["image"][service][key] = input[key].clone();
                 }
@@ -426,7 +420,7 @@ impl CreationPanel {
 }
 
 pub(super) fn preview_cost(plan: &Value, service: &str) -> String {
-    confirmation::cost(plan).unwrap_or_else(|| format!("确认后将向 {service} 提交，可能立即计费。"))
+    confirmation::cost(plan).unwrap_or_else(|| crate::tr_format!("确认后将向 {service} 提交，可能立即计费。", "Confirm to submit to {service}. Charges may apply immediately."))
 }
 
 pub(super) fn job_page(job: &Value) -> CreationPage {
@@ -445,7 +439,7 @@ fn job_clip_title(project: &Value, job: &Value) -> String {
         .map_or("", |(_, c)| label(&c["name"]).trim());
     let name = match (current, saved) {
         ("", old) => old.to_owned(),
-        (now, old) if !old.is_empty() && now != old => format!("{now}（创建时：{old}）"),
+        (now, old) if !old.is_empty() && now != old => crate::tr_format!("{now}（创建时：{old}）", "{now} (original: {old})"),
         (now, _) => now.to_owned(),
     };
     if video.is_empty() || name.is_empty() { name } else { format!("{video} / {name}") }
@@ -465,11 +459,9 @@ fn stage(job: &Value) -> &'static str {
     let provider = label(&job["input"]["provider"]);
     match label(&job["status"]) {
         "done" | "failed" => "history",
-        _ if provider == "dreamina" => "legacy",
-        "draft" | "preview" => match provider {
-            "codex" => "submit", providers::JIMENG => providers::JIMENG, providers::EVO => providers::EVO,
-            "local" => "local", _ => "history",
-        },
+        _ if !matches!(provider, "local" | "elevenlabs" | "elevenlabs-cli") && providers::visual(provider).is_none() => "legacy",
+        "draft" | "preview" => providers::visual(provider).unwrap_or("local"),
+        "submitted" | "unknown" if matches!(provider, "elevenlabs" | "elevenlabs-cli") => "manual-audio",
         "submitted" if job["remote"]["ready"] == "true" => "retrieve",
         "submitted" | "unknown" => "query",
         _ => "history",
@@ -485,46 +477,45 @@ impl CreationPanel {
     fn provider_controls(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let services = &self.data["providers"];
-        let mut controls = style::actions().child(self.action("creation-check-services", "检查服务能力", window, cx,
+        let mut controls = style::actions().child(self.action("creation-check-services", crate::i18n::tr("检查服务能力"), window, cx,
             |this, cx| this.send("providers", json!({}), cx)));
         if !services.is_object() { return controls; }
-        controls = controls.child(self.action("creation-hide-services", "收起结果", window, cx,
+        controls = controls.child(self.action("creation-hide-services", crate::i18n::tr("收起结果"), window, cx,
             |this, _| this.data["providers"] = Value::Null));
-        let mut card = style::settings_surface(p, cx).child(controls)
-            .child(creation_hint("仅检查本机版本和配置。账号权限与可用额度以服务方为准。", p));
-        if self.page == CreationPage::Images {
-            let codex = &services["codex"];
-            let models = rows(&codex["models"]).iter().map(|m| {
-                let mark = if m["experimental"] == true { "（实验）" } else if m["id"] == codex["defaultModel"] { "（默认）" } else { "" };
-                format!("{}{mark}", label(&m["id"]))
-            }).collect::<Vec<_>>().join("、");
-            let quality = rows(&codex["qualities"]).iter().map(label).collect::<Vec<_>>().join(" / ");
-            let size = &codex["size"];
-            let refs = &codex["references"];
-            card = card.child(style::settings_row("Codex Images", &models, p))
-                .child(format!("描述上限 {} 字符 · 质量 {quality} · 尺寸 auto 或宽x高，边长为 {} 的倍数，最长 {} px，至多 {} 像素，长宽比上限 {}:1。",
-                    codex["maxPromptLength"], size["step"], size["maxEdge"], size["maxPixels"], size["maxRatio"]))
-                .child(format!("参考图至多 {} 张 PNG / JPEG，单张 {} MiB，合计 {} MiB、{} 像素。", refs["maxCount"],
-                    refs["maxBytes"].as_u64().unwrap_or_default() >> 20, refs["totalBytes"].as_u64().unwrap_or_default() >> 20,
-                    refs["totalPixels"]))
-                .child(creation_hint(label(&codex["notice"]), p));
+        let card = style::settings_surface(p, cx).child(controls)
+            .child(creation_hint(crate::i18n::tr("仅检查本机版本和配置。账号权限与可用额度以服务方为准。"), p));
+        let mut card = card;
+        for (id, name) in [(providers::JIMENG, crate::i18n::tr("即梦 CLI（外部工具）")), (providers::KLING, crate::i18n::tr("可灵 CLI（外部工具）"))] {
+            let cli = &services[id];
+            let status = cli["error"].as_str().map(str::to_owned).unwrap_or_else(|| format!("{id} {}", label(&cli["version"])));
+            card = card.child(style::settings_row(name, &status, p));
         }
-        let cli = &services[providers::JIMENG];
-        let status = if let Some(error) = cli["error"].as_str() { error.to_owned() }
-            else { format!("jimeng-novel {}", label(&cli["version"])) };
-        let key = if services[providers::EVO]["configured"] == true { "已配置 EVOLINK_API_KEY" }
-            else { "请设置 EVOLINK_API_KEY 并重启 Oneiron" };
-        card.child(style::settings_row("即梦 CLI（外部工具）", &status, p)).child(style::settings_row("EvoLink API", key, p))
+        let key = if services[providers::EVO]["configured"] == true { crate::i18n::tr("已配置 EVOLINK_API_KEY") }
+            else { crate::i18n::tr("请设置 EVOLINK_API_KEY 并重启 Oneiron") };
+        card = card.child(style::settings_row("EvoLink API", key, p));
+        for id in providers::VISUAL.iter().map(|s| s.0).chain(["elevenlabs", "elevenlabs-cli"]) {
+            if let Some(binary) = services[id]["binary"].as_str() {
+                let status = if services[id]["available"] == true { format!("已找到 {binary}") } else { format!("未找到 {binary}") };
+                card = card.child(style::settings_row(providers::title(id), &status, p));
+                continue;
+            }
+            let Some(variable) = services[id]["variable"].as_str() else { continue; };
+            let status = if services[id]["available"] == false { "未找到 vidu-cli".to_string() }
+                else if services[id]["configured"] == true { format!("已配置 {variable}") }
+                else { format!("请设置 {variable} 并重启 Oneiron") };
+            card = card.child(style::settings_row(providers::title(id), &status, p));
+        }
+        card
     }
 
     fn attachment_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> BTreeMap<String, Div> {
         let ids: Vec<_> = self.module_jobs().filter(|job|
-            matches!(stage(job), "local" | "retrieve") || (stage(job) == "query" && job["status"] == "unknown" && job["input"]["provider"] != "codex"))
+            matches!(stage(job), "local" | "retrieve" | "manual-audio") || (stage(job) == "query" && job["status"] == "unknown"))
             .map(|job| label(&job["id"]).to_owned()).collect();
         ids.into_iter().map(|id| {
             let key = format!("creation-original-{id}");
-            let path = self.field(&key, "本机原件的完整路径", "", window, cx).flex_1().min_w(px(200.));
-            let action = self.action(format!("creation-attach-{id}"), "关联本机原件", window, cx, {
+            let path = self.field(&key, crate::i18n::tr("本机原件的完整路径"), "", window, cx).flex_1().min_w(px(200.));
+            let action = self.action(format!("creation-attach-{id}"), crate::i18n::tr("关联本机原件"), window, cx, {
                 let id = id.clone();
                 move |this, cx| {
                     let path = this.value(&key, cx);
@@ -542,12 +533,12 @@ impl CreationPanel {
         let prompt = plan["submissionPrompt"].as_str().unwrap_or_else(|| label(&input["prompt"]));
         let description = div().whitespace_normal().child(self.reference_text("review-prompt".into(), prompt, cx));
         let mut body = div().w_full().min_w_0().flex_none().flex().flex_col().gap_2()
-            .child(self.section_on(layer, "review-text", "提交描述", true, description, window, cx))
-            .child(self.section_on(layer, "review-params", "生成参数", false,
+            .child(self.section_on(layer, "review-text", crate::i18n::tr("提交描述"), true, description, window, cx))
+            .child(self.section_on(layer, "review-params", crate::i18n::tr("生成参数"), false,
                 div().whitespace_normal().child(requested(plan)), window, cx));
         if !rows(&input["assetIds"]).is_empty() || !rows(&input["entities"]).is_empty() {
             let assets = rows(&project["assets"]).iter().map(|a| (label(&a["id"]), a)).collect();
-            body = body.child(self.section_on(layer, "review-files", "引用实体与原件", false,
+            body = body.child(self.section_on(layer, "review-files", crate::i18n::tr("引用实体与原件"), false,
                 self.job_references(plan, &assets, &looks(project), cx), window, cx));
         }
         body
@@ -556,11 +547,11 @@ impl CreationPanel {
     pub(super) fn upload_summary(plan: &Value) -> String {
         let input = &plan["input"];
         let files = rows(&input["assetIds"]).len();
-        let mut text = if files == 0 { "无需上传原件".to_owned() }
-            else { format!("上传 {files} 份原件（含元数据）") };
-        if input["mode"] == "animatic" { text.push_str(" · 含无声分镜视频"); }
+        let mut text = if files == 0 { crate::i18n::tr("无需上传原件").to_owned() }
+            else { crate::tr_format!("上传 {files} 份原件（含元数据）", "Upload {files} originals including metadata") };
+        if input["mode"] == "animatic" { text.push_str(crate::i18n::tr(" · 含无声分镜视频")); }
         let count = confirmation::image_count(input);
-        if input["kind"] == "image" && count > 1 { text.push_str(&format!(" · 预计 {count} 张，可能按张计费")); }
+        if input["kind"] == "image" && count > 1 { text.push_str(&crate::tr_format!(" · 预计 {count} 张，可能按张计费", " · Estimated {count} images, may be charged per image")); }
         text
     }
 
@@ -578,18 +569,18 @@ impl CreationPanel {
         let mut body = div().min_w_0().flex().flex_col().gap_1();
         let cli = jimeng_submitted(job);
         let ids = rows(&input["assetIds"]);
-        let submit = matches!(stage(job), "submit" | providers::JIMENG | providers::EVO);
-        let title = if submit { "将上传的原件（含元数据）" } else { "参考原件" };
-        let media = if input["mode"] == "animatic" { "首项为分镜视频 · 共 " } else { "" };
+        let submit = providers::visual(stage(job)).is_some();
+        let title = if submit { crate::i18n::tr("将上传的原件（含元数据）") } else { crate::i18n::tr("参考原件") };
+        let media = if input["mode"] == "animatic" { crate::i18n::tr("首项为分镜视频 · 共 ") } else { "" };
         if cli {
-            body = body.child(studio::heading(&format!("实际提交的参考文件 · {media}{} 项", ids.len())));
+            body = body.child(studio::heading(&crate::tr_format!("实际提交的参考文件 · {media}{} 项", "Submitted reference files · {media}{}", ids.len())));
         } else if !ids.is_empty() || submit {
-            body = body.child(format!("{title} · {media}{} 项", ids.len()));
+            body = body.child(crate::tr_format!("{title} · {media}{} 项", "{title} · {media}{} items", ids.len()));
         }
         for (index, id) in ids.iter().enumerate() {
             let mut line = style::actions().child(format!("{}.", index + 1));
             if index == 0 && input["mode"] == "animatic" && job["status"] == "preview" {
-                body = body.child(line.child("无声分镜视频 · 确认生成时在本机合成 MP4"));
+                body = body.child(line.child(crate::i18n::tr("无声分镜视频 · 确认生成时在本机合成 MP4")));
                 continue;
             }
             let current = assets.get(label(id)).copied();
@@ -607,22 +598,22 @@ impl CreationPanel {
                     continue;
                 }
                 match current {
-                    Some(a) if a["path"] != asset["path"] => line = line.child("已重新关联 · 复用时使用当前素材"),
-                    None => line = line.child("原素材已移除"),
+                    Some(a) if a["path"] != asset["path"] => line = line.child(crate::i18n::tr("已重新关联 · 复用时使用当前素材")),
+                    None => line = line.child(crate::i18n::tr("原素材已移除")),
                     _ => {}
                 }
-            } else { line = line.child(format!("缺少原件快照 · {}", label(id))); }
+            } else { line = line.child(crate::tr_format!("缺少原件快照 · {}", "Missing original snapshot · {}", label(id))); }
             body = body.child(line);
         }
         if !rows(&input["entities"]).is_empty() {
-            body = body.child(studio::caption("工程实体 · 当前名称", self.palette));
+            body = body.child(studio::caption(crate::i18n::tr("工程实体 · 当前名称"), self.palette));
         }
         for reference in rows(&input["entities"]) {
             if let Some(look) = entities.iter().find(|look| &look.reference == reference) {
                 body = body.child(self.linked(div().id(format!("cast-{}-{reference}", label(&job["id"])))
                     .underline().child(look.title.clone()),
                     links::look_link(&self.data["project"], look.entity, look.variant), cx));
-            } else { body = body.child(format!("实体已移除 · {reference}")); }
+            } else { body = body.child(crate::tr_format!("实体已移除 · {reference}", "Entity removed · {reference}")); }
         }
         body
     }
@@ -650,7 +641,7 @@ impl CreationPanel {
         let clip = job_clip_title(project, job);
         let title = if clip.is_empty() { label(&input["prompt"]).trim().lines().next().unwrap_or(media_title(kind)) } else { &clip };
         let failed = job["status"] == "failed";
-        let status = if failed { "失败" } else if job["remote"]["delivery"] == "manual" { "已关联" } else { "已完成" };
+        let status = if failed { crate::i18n::tr("失败") } else if job["remote"]["delivery"] == "manual" { crate::i18n::tr("已关联") } else { crate::i18n::tr("已完成") };
         let meta = format!("{} · {} · {status}", providers::title(label(&input["provider"])), media_title(kind));
         let output = job["outputId"].as_str().and_then(|id| studio::find(&project["assets"], id))
             .or_else(|| rows(&project["assets"]).iter().find(|a| is_job_result(job, a)));
@@ -685,7 +676,7 @@ impl CreationPanel {
 
     pub(super) fn jobs_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut attachments = self.attachment_controls(window, cx);
-        let search = self.search_input("job-history-search", "搜索片段、提示词、模型或任务编号", window, cx);
+        let search = self.search_input("job-history-search", crate::i18n::tr("搜索片段、提示词、模型或任务编号"), window, cx);
         let query = search.read(cx).value().trim().to_lowercase();
         let project = &self.data["project"];
         let selected = self.form["nodeJob"].as_str().unwrap_or(&self.selected);
@@ -693,40 +684,46 @@ impl CreationPanel {
         let jobs: Vec<_> = self.module_jobs().filter(|j| focus.is_none() || j["id"] == selected).collect();
         let p = self.palette;
         let back = match self.page {
-            CreationPage::Video => "← 返回剪辑", CreationPage::Nodes => "← 返回节点", _ => "← 返回图像创作",
+            CreationPage::Video => crate::i18n::tr("← 返回剪辑"), CreationPage::Nodes => crate::i18n::tr("← 返回节点"), _ => crate::i18n::tr("← 返回图像创作"),
         };
         let mut inbox = div().w_full().min_w_0().max_w(px(1040.)).self_center().flex().flex_col().gap_4()
             .child(style::actions().justify_between().child(studio::heading(match self.page {
-                CreationPage::Video => "视频任务", CreationPage::Nodes => "节点任务", _ => "图像任务",
+                CreationPage::Video => crate::i18n::tr("视频任务"), CreationPage::Nodes => crate::i18n::tr("节点任务"), _ => crate::i18n::tr("图像任务"),
             }))
                 .child(self.action("creation-jobs-back", back, window, cx, |this, _| this.show_jobs(false))));
         if focus.is_some() {
             inbox = inbox.child(style::actions()
-                .child(self.action("creation-jobs-all", "返回任务列表", window, cx, |this, _| {
+                .child(self.action("creation-jobs-all", crate::i18n::tr("返回任务列表"), window, cx, |this, _| {
                     this.show_jobs(true);
                 })));
         }
         if jobs.is_empty() {
             return inbox.child(style::settings_surface(p, cx).items_center().py_6()
-                .child(studio::caption("当前模块还没有生成任务。", p))).child(self.provider_controls(window, cx));
+                .child(studio::caption(crate::i18n::tr("当前模块还没有生成任务。"), p))).child(self.provider_controls(window, cx));
         }
         let assets: BTreeMap<_, _> = rows(&project["assets"]).iter().map(|a| (label(&a["id"]), a)).collect();
         let entities = looks(project);
         for (step, title, detail) in [
-            ("query", "进行中与待核对", ""),
-            (providers::JIMENG, "即梦 CLI · 待提交生成", "通过本机 CLI 发送描述和所列原件，可能立即消耗账号积分。请确认素材已获授权。无预报价。"),
-            (providers::EVO, "EvoLink · 待提交生成", "将原件上传至 EvoLink 文件服务，按所选 API 模型付费生成。参考素材可能另计费，无预报价。"),
-            ("submit", "Codex · 待提交生成", "一次确认后直接发送描述和所列原件。实际模型版本未报告，失败或中止也可能消耗额度。"),
-            ("retrieve", "原件已就绪", "取回原图或视频并保存到本工程。已另选版本的片段保留当前选择。"),
-            ("local", "本地声音草案", "可关联本机音频，加入素材库和片段版本。"),
-            ("legacy", "旧版即梦画布记录", "原任务留档，已停用画布服务。"),
-            ("history", "任务记录", ""),
-        ] {
+            ("query", crate::i18n::tr("进行中与待核对"), ""),
+            (providers::JIMENG, crate::i18n::tr("即梦 CLI · 待提交生成"), crate::i18n::tr("通过本机 CLI 发送描述和所列原件，可能立即消耗账号积分。请确认素材已获授权。无预报价。")),
+            (providers::KLING, crate::i18n::tr("可灵 CLI · 待提交生成"), crate::i18n::tr("通过本机 CLI 发送描述和所列原件，可能立即消耗账号积分。请确认素材已获授权。无预报价。")),
+            (providers::EVO, crate::i18n::tr("EvoLink · 待提交生成"), crate::i18n::tr("将原件上传至 EvoLink 文件服务，按所选 API 模型付费生成。参考素材可能另计费，无预报价。")),
+        ].into_iter().chain(providers::VISUAL.iter().filter_map(|&(id, name)| match id {
+            providers::JIMENG | providers::KLING | providers::EVO => None,
+            "comfyui" | "comfyui-cli" => Some((id, name, "运行已配置的 ComfyUI 工作流，发送描述与所选参考图。")),
+            _ => Some((id, name, "将描述和所选原件交给该服务生成，可能立即扣费。")),
+        })).chain([
+            ("retrieve", crate::i18n::tr("原件已就绪"), crate::i18n::tr("取回原图或视频并保存到本工程。已另选版本的片段保留当前选择。")),
+            ("manual-audio", "ElevenLabs · 核对音频", "请核对账号记录，已取得音频时可手动关联。"),
+            ("local", crate::i18n::tr("本地声音草案"), crate::i18n::tr("可关联本机音频，加入素材库和片段版本。")),
+            ("legacy", crate::i18n::tr("旧版生成记录"), crate::i18n::tr("原任务留档，生成服务已停用。")),
+            ("history", crate::i18n::tr("任务记录"), ""),
+        ]) {
             let mut group: Vec<_> = jobs.iter().copied().filter(|j| stage(j) == step).collect();
             if group.is_empty() { continue; }
             let heading = format!("{title} · {}", group.len());
             let failed = group.iter().filter(|job| job["status"] == "failed").count();
-            let title = if failed > 0 { format!("{heading} · {failed} 失败") } else { heading };
+            let title = if failed > 0 { crate::tr_format!("{heading} · {failed} 失败", "{heading} · {failed} failed") } else { heading };
             let (section, open) = if focus.is_some() {
                 (div().flex().flex_col().child(studio::heading(&title)), true)
             } else {
@@ -747,10 +744,10 @@ impl CreationPanel {
                     group.retain(|job| history_matches(job, &job_clip_title(project, job), &query));
                     let field = search.clone();
                     bar = bar.child(studio::caption(&format!("{} / {total}", group.len()), p))
-                        .child(style::action("clear-history-search", "清空", self.enabled, self.wire.scope().epoch, p, window, cx).text_size(type_px(16.))
+                        .child(style::action("clear-history-search", crate::i18n::tr("清空"), self.enabled, self.wire.scope().epoch, p, window, cx).text_size(type_px(16.))
                             .on_click(cx.listener(move |_, _, window, cx| field.update(cx, |s, cx| s.set_value("", window, cx)))));
                 }
-                for (list, title) in [(false, "卡片"), (true, "列表")] {
+                for (list, title) in [(false, crate::i18n::tr("卡片")), (true, crate::i18n::tr("列表"))] {
                     let button = self.action(format!("history-layout-{list}"), title, window, cx, move |this, _| {
                         this.form["historyList"] = json!(list);
                         this.form["deleteHistory"] = Value::Null;
@@ -758,7 +755,7 @@ impl CreationPanel {
                     bar = bar.child(studio::active(button, cards != list, p, window, cx));
                 }
                 card = card.child(bar);
-                if group.is_empty() { card = card.child(studio::caption("没有匹配的任务记录", p)); }
+                if group.is_empty() { card = card.child(studio::caption(crate::i18n::tr("没有匹配的任务记录"), p)); }
             }
             group.sort_by_key(|j| std::cmp::Reverse(j["createdAt"].as_u64()));
             if history && cards && !group.is_empty() {
@@ -766,30 +763,30 @@ impl CreationPanel {
                 inbox = inbox.child(section.children(motion::drawer(step, Some((1, card)), p, window, cx)));
                 continue;
             }
-            let batch = !matches!(step, "history" | "legacy") && group.len() > 1;
+            let batch = !matches!(step, "history" | "legacy" | "manual-audio") && group.len() > 1;
             let picks = rows(&self.form["jobBatch"][step]);
             let chosen = if batch { confirmation::selection(&group, picks) } else { Vec::new() };
             if batch {
                 let all = chosen.len() == group.len();
                 let ids: Vec<_> = group.iter().map(|j| j["id"].clone()).collect();
                 card = card.child(style::actions().child(self.action(format!("creation-batch-all-{step}"),
-                    if all { "取消全选" } else { "全选本组" }, window, cx, move |this, _| {
+                    if all { crate::i18n::tr("取消全选") } else { crate::i18n::tr("全选本组") }, window, cx, move |this, _| {
                         this.form["jobBatch"][step] = if all { json!([]) } else { json!(ids) };
-                    })).child(format!("已选 {} / {} 项", chosen.len(), group.len())));
+                    })).child(crate::tr_format!("已选 {} / {} 项", "Selected {} / {}", chosen.len(), group.len())));
             }
             for &job in &group {
                 let id = job["id"].clone();
                 let input = &job["input"];
                 let kind = media_title(label(&input["kind"]));
                 let state = match label(&job["status"]) {
-                    "draft" => "草案", "quoted" => "已报价", "unknown" => "结果未知",
-                    "submitted" if step == "retrieve" => "资源已就绪",
-                    "submitted" if job["error"].is_string() => "待核对",
-                    "submitted" => "生成中",
-                    "done" if job["remote"]["delivery"] == "manual" => "已手动关联原件",
-                    "done" => "已完成", "failed" => "失败", v => v,
+                    "draft" => crate::i18n::tr("草案"), "quoted" => crate::i18n::tr("已报价"), "unknown" => crate::i18n::tr("结果未知"),
+                    "submitted" if step == "retrieve" => crate::i18n::tr("资源已就绪"),
+                    "submitted" if job["error"].is_string() => crate::i18n::tr("待核对"),
+                    "submitted" => crate::i18n::tr("生成中"),
+                    "done" if job["remote"]["delivery"] == "manual" => crate::i18n::tr("已手动关联原件"),
+                    "done" => crate::i18n::tr("已完成"), "failed" => crate::i18n::tr("失败"), v => v,
                 };
-                let required = focus.is_some() || (matches!(step, "submit" | providers::JIMENG | providers::EVO)
+                let required = focus.is_some() || (providers::visual(step).is_some()
                     && (!batch || picks.contains(&id)));
                 let expanded = required || self.form["jobDetail"] == id;
                 let mut header = style::actions().w_full().py_2();
@@ -813,22 +810,22 @@ impl CreationPanel {
                     .when(!expanded, |d| d.children(job["error"].as_str().map(|err| studio::caption(err, p).truncate()))));
                 if !required {
                     let key = id.clone();
-                    header = header.child(self.action(format!("job-detail-{id}"), if expanded { "收起" } else { "详情" },
+                    header = header.child(self.action(format!("job-detail-{id}"), if expanded { crate::i18n::tr("收起") } else { crate::i18n::tr("详情") },
                         window, cx, move |this, _| this.form["jobDetail"] = if expanded { Value::Null } else { key.clone() }));
                 }
                 if batch {
                     let selected = picks.contains(&id);
                     let key = id.clone();
                     header = header.child(self.action(format!("creation-batch-{step}-{id}"),
-                        if selected { "✓ 已选" } else { "选择此项" }, window, cx,
+                        if selected { crate::i18n::tr("✓ 已选") } else { crate::i18n::tr("选择此项") }, window, cx,
                         move |this, _| toggle(&mut this.form["jobBatch"][step], &key)).selected(selected));
                 }
                 if matches!(job["status"].as_str(), Some("done" | "failed")) {
                     let args = json!({"id":id, "revision":project["revision"]});
                     let confirming = self.form["deleteHistory"] == args;
-                    let title = if !confirming { "删除记录…" } else if job["nodeId"].is_string() && job["status"] == "done" {
-                        "确认删除记录及全部输出文件"
-                    } else { "确认删除记录" };
+                    let title = if !confirming { crate::i18n::tr("删除记录…") } else if job["nodeId"].is_string() && job["status"] == "done" {
+                        crate::i18n::tr("确认删除记录及全部输出文件")
+                    } else { crate::i18n::tr("确认删除记录") };
                     header = header.child(self.action(format!("job-delete-{id}"), title, window, cx, move |this, cx| {
                         if confirming {
                             this.form["deleteHistory"] = Value::Null;
@@ -836,7 +833,7 @@ impl CreationPanel {
                         } else { this.form["deleteHistory"] = args.clone(); }
                     }));
                     if confirming {
-                        header = header.child(self.action(format!("job-keep-{id}"), "取消", window, cx,
+                        header = header.child(self.action(format!("job-keep-{id}"), crate::i18n::tr("取消"), window, cx,
                             |this, _| this.form["deleteHistory"] = Value::Null));
                     }
                 }
@@ -846,10 +843,10 @@ impl CreationPanel {
                 }
                 let mut item = div().min_w_0().flex().flex_col().gap_2().child(header)
                     .child(self.job_submission(job, &assets, &entities, cx))
-                    .child(studio::heading("生成参数与来源"))
+                    .child(studio::heading(crate::i18n::tr("生成参数与来源")))
                     .child(studio::caption(&format!("{} · {}", confirmation::origin(job), requested(job)), p));
                 if let Some(sheet) = input["cueSheet"].as_str() {
-                    item = item.child(creation_hint(&format!("本地时间表（仅供编排）\n{sheet}"), p));
+                    item = item.child(creation_hint(&crate::tr_format!("本地时间表（仅供编排）\n{sheet}", "Local schedule (planning only)\n{sheet}"), p));
                 }
                 let seq = input["sequenceId"].as_str().and_then(|key| rows(&project["sequences"]).iter().find(|s| s["id"] == key));
                 let key = label(&input["trackId"]);
@@ -861,21 +858,14 @@ impl CreationPanel {
                     item = item.child(format!("{name} / {lane}"));
                 }
                 if input["sequenceId"].is_string() && input["kind"] == "video" {
-                    item = item.child(creation_hint("每个片段提交一项；切镜与关键帧时刻仅作文字引导。", p));
-                }
-                if step == "submit" {
-                    let folder = job["nodeId"].as_str().map(|id| format!("output:node:{id}"))
-                        .unwrap_or_else(|| "output:image".into());
-                    let dir = self.data["assetDirectories"][&folder].as_str().unwrap_or("assets");
-                    item = item.child(format!("保存到：{} › {} › {}.png",
-                        assets::project_directory(&self.data), dir.replace('/', " › "), label(&id)));
+                    item = item.child(creation_hint(crate::i18n::tr("每个片段提交一项；切镜与关键帧时刻仅作文字引导。"), p));
                 }
                 if let Some(cost) = confirmation::cost(job) { item = item.child(cost); }
                 let remote = &job["remote"];
                 if let Some(task) = remote["taskId"].as_str() {
-                    item = item.child(format!("任务：{task}"));
+                    item = item.child(crate::tr_format!("任务：{task}", "Task: {task}"));
                 } else if let (Some(thread), Some(run)) = (remote["threadId"].as_str(), remote["runId"].as_str()) {
-                    item = item.child(format!("任务：{thread} / {run}"));
+                    item = item.child(crate::tr_format!("任务：{thread} / {run}", "Task: {thread} / {run}"));
                 }
                 if let Some(error) = job["error"].as_str() {
                     item = item.child(error.replace("请取消原卡片，重新创建生成草案", "请在编辑器中重新选择模型和参数。"));
@@ -886,10 +876,10 @@ impl CreationPanel {
                 if let Some(asset) = output {
                     if focus.is_some() && asset["kind"] == "image" {
                         let thumbnail = asset["thumbnail"].as_str().map(std::path::Path::new);
-                        let preview = self.image_preview(asset, thumbnail, "任务结果", Some(268.)).id(format!("result-preview-{id}"));
+                        let preview = self.image_preview(asset, thumbnail, crate::i18n::tr("任务结果"), Some(268.)).id(format!("result-preview-{id}"));
                         item = item.child(self.asset_source(preview, asset, cx));
                     }
-                    let result = div().id(format!("job-result-{id}")).child(format!("本地结果：{}", confirmation::original_details(asset)));
+                    let result = div().id(format!("job-result-{id}")).child(crate::tr_format!("本地结果：{}", "Local result: {}", confirmation::original_details(asset)));
                     item = item.child(self.asset_source(result, asset, cx));
                     if let Some(note) = redraft::duration_difference(input, asset) {
                         item = item.child(note);
@@ -899,6 +889,14 @@ impl CreationPanel {
                     }
                 } else if focus.is_some() && input["kind"] == "image" {
                     item = item.child("此任务暂无本地图像结果。");
+                }
+                if step == "local" && input["kind"] == "audio" && rows(&input["assetIds"]).is_empty() {
+                    for (service, title) in [("elevenlabs", "ElevenLabs API · 发送文字并付费生成音频"),
+                        ("elevenlabs-cli", "ElevenLabs CLI · 发送文字并付费生成音频")] {
+                        let request = json!({"ids":[id],"audioProvider":service,"revision":project["revision"]});
+                        item = item.child(self.action(format!("{service}-{id}"), title, window, cx,
+                            move |this, cx| this.send("generate.confirm", request.clone(), cx)));
+                    }
                 }
                 if let Some(controls) = attachments.remove(label(&id)) {
                     item = item.child(controls);
@@ -926,7 +924,7 @@ impl CreationPanel {
                 card = card.child(item);
             }
             let chosen = if batch { &chosen } else { &group };
-            if !chosen.is_empty() && !matches!(step, "history" | "legacy") {
+            if !chosen.is_empty() && !matches!(step, "history" | "legacy" | "manual-audio") {
                 if batch { card = card.child(confirmation::summary(step, chosen)); }
                 card = card.child(self.job_actions(step, chosen, window, cx));
             }
@@ -937,8 +935,9 @@ impl CreationPanel {
 
     fn job_actions(&self, step: &str, jobs: &[&Value], window: &mut Window, cx: &mut Context<Self>) -> Div {
         let title = match step {
-            "submit" => "确认提交生成", providers::JIMENG => "确认提交并消耗积分",
-            providers::EVO => "确认上传并付费生成", "retrieve" => "确认取回原件", _ => "核对原任务",
+            providers::JIMENG | providers::KLING => "确认提交并消耗积分",
+            "comfyui" | "comfyui-cli" => "运行 ComfyUI 工作流",
+            id if providers::visual(id).is_some() => "确认上传并付费生成", "retrieve" => "确认取回原件", _ => "核对原任务",
         };
         let ids: Vec<_> = jobs.iter().map(|j| &j["id"]).collect();
         let prefix = if jobs.len() > 1 { format!("合并 {} 项 · ", jobs.len()) } else { String::new() };
@@ -1095,7 +1094,7 @@ mod tests {
     fn only_the_current_service_and_step_can_be_confirmed() {
         let mut job = json!({"status":"draft", "input":{"kind":"video","provider":"dreamina"}});
         assert_eq!(stage(&job), "legacy");
-        for provider in [providers::JIMENG, providers::EVO] {
+        for &(provider, _) in providers::VISUAL {
             job["input"]["provider"] = json!(provider);
             job["status"] = json!("draft");
             job["remote"] = Value::Null;

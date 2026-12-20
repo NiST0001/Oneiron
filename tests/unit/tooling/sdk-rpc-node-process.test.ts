@@ -9,7 +9,7 @@ import { stopWithProcessExit } from '../../../src/main/process-exit'
 import { preparePatchedRpcFixture } from '../support/sdk-rpc-patch-fixture'
 
 it('uses the explicit Node executable for an isolated fixture and awaits process and stdio close', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-sdk-node-process-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-node-process-'))
   let client: RpcClient | undefined
   let releaseVerified = true
   try {
@@ -20,13 +20,13 @@ it('uses the explicit Node executable for an isolated fixture and awaits process
     await chmod(executable, 0o700)
     const receipt = join(root, 'child-receipt.json')
     const entry = join(root, 'fixture-entry.mjs')
-    await writeFile(entry, `import { writeFileSync } from 'node:fs';\nimport { Socket } from 'node:net';\nconst pipe = new Socket({ fd: 3, readable: true, writable: true });\npipe.on('data', () => pipe.write('pong'));\nwriteFileSync(process.env.PION_FIXTURE_RECEIPT, JSON.stringify({ executable: process.execPath, cwd: process.cwd(), args: process.argv.slice(2) }));\nprocess.stdin.resume();\n`)
+    await writeFile(entry, `import { writeFileSync } from 'node:fs';\nimport { Socket } from 'node:net';\nconst pipe = new Socket({ fd: 3, readable: true, writable: true });\npipe.on('data', () => pipe.write('pong'));\nwriteFileSync(process.env.ONEIRON_FIXTURE_RECEIPT, JSON.stringify({ executable: process.execPath, cwd: process.cwd(), args: process.argv.slice(2) }));\nprocess.stdin.resume();\n`)
     const moduleUrl = pathToFileURL(join(target, 'rpc-client.js')).href
     const { RpcClient: PatchedRpcClient } = await import(/* @vite-ignore */ moduleUrl) as {
       RpcClient: new (options: Record<string, unknown>) => RpcClient
     }
     const clearedEnv = Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined]))
-    const fixtureEnv = { ...clearedEnv, PION_FIXTURE_RECEIPT: receipt,
+    const fixtureEnv = { ...clearedEnv, ONEIRON_FIXTURE_RECEIPT: receipt,
       ...(process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) }
     let hostPipe: Duplex | undefined
     client = new PatchedRpcClient({ nodeExecutable: executable, cliPath: entry, cwd: root, args: ['--fixture'], env: fixtureEnv, onHostPipe: (stream: Duplex) => { hostPipe = stream } })

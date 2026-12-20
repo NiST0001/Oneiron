@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DEFAULT_QUESTION_SETTINGS, validateQuestionSettings, type QuestionSettings } from '../shared/question-settings'
 import { JsonSettingsStore, writeAtomicJson } from './atomic-json-file'
 
-export function questionSettingsFilePath(userData: string): string { return join(userData, 'pion-questions.json') }
+export function questionSettingsFilePath(userData: string): string { return join(userData, 'oneiron-questions.json') }
 
 /** Serialize actual disk operations and share only the current read. */
 export class QuestionSettingsStore extends JsonSettingsStore {

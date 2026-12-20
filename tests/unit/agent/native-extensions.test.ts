@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Type } from 'typebox'
 import { runToolCall } from '@earendil-works/pi-agent-core'
 import { DefaultResourceLoader, SettingsManager, type ExtensionAPI, type ExtensionToolContext, type ToolDefinition, type ToolResultEvent, type ToolResultEventResult, type ResourceLoader } from '@earendil-works/pi-coding-agent'
-import { createPionNativeExtensions, createPionNativeLoadoutBoundary } from '../../../src/main/agent/native-extensions'
+import { createOneironNativeExtensions, createOneironNativeLoadoutBoundary } from '../../../src/main/agent/native-extensions'
 import { loadAgentCapabilities } from '../../../src/main/agent/capabilities'
 import { DEFAULT_CAPABILITY_PREFERENCES, type CapabilityItem } from '../../../src/shared/capability-settings'
 
@@ -41,7 +41,7 @@ vi.mock('@earendil-works/pi-coding-agent', async (original) => {
 let root: string
 beforeEach(async () => {
   vi.clearAllMocks()
-  root = await mkdtemp(join(tmpdir(), 'pion-native-extensions-'))
+  root = await mkdtemp(join(tmpdir(), 'oneiron-native-extensions-'))
   mocks.agentDir = join(root, 'agent')
   vi.stubEnv('HOME', join(root, 'home'))
   await mkdir(join(root, '.git')) // bound trusted ancestor discovery to the fixture
@@ -57,8 +57,8 @@ beforeEach(async () => {
 afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }) })
 
 it('creates fresh named, replaceable CLI builtins for every backend with models explicitly enabled', () => {
-  const first = createPionNativeExtensions()
-  const second = createPionNativeExtensions()
+  const first = createOneironNativeExtensions()
+  const second = createOneironNativeExtensions()
   expect(first).toEqual([
     { name: 'codemode', builtin: true, replaceable: true, factory: expect.any(Function) },
     { name: 'tool-search', builtin: true, replaceable: true, factory: expect.any(Function) },
@@ -80,7 +80,7 @@ async function loader(settings: Parameters<typeof SettingsManager.inMemory>[0] =
   const overrides = vi.spyOn(settingsManager, 'applyOverrides')
   const resourceLoader = new DefaultResourceLoader({
     cwd: root, agentDir: mocks.agentDir, settingsManager,
-    extensionFactories: [...createPionNativeExtensions(), ...extra]
+    extensionFactories: [...createOneironNativeExtensions(), ...extra]
   })
   await resourceLoader.reload()
   return { settingsManager, resourceLoader, overrides }
@@ -108,7 +108,7 @@ it('honors disabled builtin settings and SDK noExtensions without host bypasses'
   expect(disabled.overrides).not.toHaveBeenCalled()
   const noExtensions = new DefaultResourceLoader({
     cwd: root, agentDir: mocks.agentDir, settingsManager: SettingsManager.inMemory({}),
-    extensionFactories: createPionNativeExtensions(), noExtensions: true
+    extensionFactories: createOneironNativeExtensions(), noExtensions: true
   })
   await noExtensions.reload()
   expect(noExtensions.getExtensions().extensions).toEqual([])
@@ -118,7 +118,7 @@ it('honors disabled builtin settings and SDK noExtensions without host bypasses'
 it('loads native builtins only after the SDK trust decision without granting project trust', async () => {
   const settingsManager = SettingsManager.inMemory({}, { projectTrusted: false })
   const resourceLoader = new DefaultResourceLoader({
-    cwd: root, agentDir: mocks.agentDir, settingsManager, extensionFactories: createPionNativeExtensions()
+    cwd: root, agentDir: mocks.agentDir, settingsManager, extensionFactories: createOneironNativeExtensions()
   })
   const resolveProjectTrust = vi.fn(async ({ extensionsResult }: { extensionsResult: ReturnType<ResourceLoader['getExtensions']> }) => {
     expect(extensionsResult.extensions.map((extension: { path: string }) => extension.path)).not.toContain('builtin:mcp')
@@ -464,7 +464,7 @@ it('keeps unknown usage explicit when real SDK sandbox abort returns before a fi
   const sdk = await vi.importActual<typeof import('@earendil-works/pi-coding-agent')>('@earendil-works/pi-coding-agent')
   mocks.codemode.mockImplementation(sdk.createCodemodeExtension)
   const registerTool = vi.fn<(tool: ToolDefinition) => void>()
-  const entry = createPionNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === 'codemode')!
+  const entry = createOneironNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === 'codemode')!
   if (typeof entry !== 'function') await entry.factory({ registerTool, on: () => () => {}, getPendingNamespaces: () => [], getAllTools: () => [] } as unknown as ExtensionAPI)
   const tool = registerTool.mock.calls[0][0]
   const usage = eventWith('codemode', []).usage!
@@ -525,7 +525,7 @@ it.each(['error', 'aborted'] as const)('preserves real SDK codemode usage for a 
   const sdk = await vi.importActual<typeof import('@earendil-works/pi-coding-agent')>('@earendil-works/pi-coding-agent')
   mocks.codemode.mockImplementation(sdk.createCodemodeExtension)
   const registerTool = vi.fn<(tool: ToolDefinition) => void>()
-  const entry = createPionNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === 'codemode')!
+  const entry = createOneironNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === 'codemode')!
   if (typeof entry !== 'function') await entry.factory({ registerTool, on: () => () => {}, getPendingNamespaces: () => [], getAllTools: () => [] } as unknown as ExtensionAPI)
   const tool = registerTool.mock.calls[0][0]
   const usage = eventWith('codemode', []).usage!
@@ -566,7 +566,7 @@ async function resultHandler(name: 'codemode' | 'mcp') {
     },
     registerTool: vi.fn(), registerCommand: vi.fn()
   } as unknown as ExtensionAPI
-  const entry = createPionNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === name)!
+  const entry = createOneironNativeExtensions().find((extension) => typeof extension !== 'function' && extension.name === name)!
   if (typeof entry !== 'function') await entry.factory(pi)
   return handlers[0]
 }
@@ -687,7 +687,7 @@ it('projects the codemode final result once and preserves full text/details', as
 })
 
 function boundaryHarness(selection: string[] | undefined, initial: string[]) {
-  const boundary = createPionNativeLoadoutBoundary(selection)
+  const boundary = createOneironNativeLoadoutBoundary(selection)
   const handlers = new Map<string, ((event: any) => unknown)[]>()
   let active = [...initial]
   const setActiveTools = vi.fn((names: string[]) => { active = [...names] })

@@ -78,7 +78,7 @@ impl CreationPanel {
     fn receive_models(&mut self, provider: &str, kind: &str, model: Option<String>, mut result: Value) {
         let catalog = result["modelCatalog"].take();
         let valid = catalog["provider"] == provider && catalog["kind"] == kind;
-        let error = result["error"].as_str().unwrap_or("读取模型失败，请刷新。");
+        let error = result["error"].as_str().unwrap_or(crate::i18n::tr("读取模型失败，请刷新。"));
         if let Some(model) = model {
             // A description belongs to the selected model, not to the whole list.
             if self.form["catalogRead"]["model"] == model && self.form["image"][provider]["model"] == model {

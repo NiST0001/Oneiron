@@ -28,13 +28,13 @@
       "inputPath": "hindsight-api-slim/hindsight_api/engine/providers/gemini_llm.py",
       "inputSha256": "bc60ecc26214f08c7c1021107f302e2892d2ea16e7e81eabb823cac36273f0c4",
       "patchPath": "vendor_patches.py",
-      "purpose": "Import the SAME original-name/default ContextVar from the fixed stdlib-only Pion module, so wrapper/provider token semantics remain identical. Does not enable, authenticate or fall back to Gemini."
+      "purpose": "Import the SAME original-name/default ContextVar from the fixed stdlib-only Oneiron module, so wrapper/provider token semantics remain identical. Does not enable, authenticate or fall back to Gemini."
     },
     {
       "inputPath": "hindsight-api-slim/hindsight_api/engine/providers/__init__.py",
       "inputSha256": "ba35543c65d3166834eb0b03ce20da749dc384793d7b64c1eaef3ff4458df41a",
       "replacementPath": "providers_lazy_init.py",
-      "purpose": "Keep the exact public provider exports lazy: the legacy _client type inspection must not import unrelated Google/Anthropic/etc SDKs. Actual provider construction is separately restricted to the owned Pion gateway port; no algorithm substitution."
+      "purpose": "Keep the exact public provider exports lazy: the legacy _client type inspection must not import unrelated Google/Anthropic/etc SDKs. Actual provider construction is separately restricted to the owned Oneiron gateway port; no algorithm substitution."
     },
     {
       "inputPath": "hindsight-api-slim/hindsight_api/extensions/__init__.py",

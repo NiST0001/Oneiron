@@ -16,13 +16,13 @@ export const P3_G3_MESSAGES = ['P3 G3 images', 'P3 G3 stream A', 'P3 G3 stream B
 
 export function createP3AgentProvider(recordImages?: (message: string, images: { data: string; mimeType: string }[]) => Promise<void>, g3 = false) {
   // Keep the existing P1 test identity so isolated SDK settings match exactly.
-  const core = createFauxCore({ api: 'pion-p1-fixture', provider: 'pion-p1-fixture',
-    models: [{ id: 'pion-p1-fixture', ...(recordImages ? { input: ['text', 'image'] as ('text' | 'image')[] } : {}) }], tokensPerSecond: 32, tokenSize: { min: 3, max: 3 } })
+  const core = createFauxCore({ api: 'oneiron-p1-fixture', provider: 'oneiron-p1-fixture',
+    models: [{ id: 'oneiron-p1-fixture', ...(recordImages ? { input: ['text', 'image'] as ('text' | 'image')[] } : {}) }], tokensPerSecond: 32, tokenSize: { min: 3, max: 3 } })
   const step = (message: string, reply: ReturnType<typeof fauxAssistantMessage>): FauxResponseStep => (context, _options, _state, model) => {
     const latest = context.messages.filter(value => value.role === 'user').at(-1)
     const text = latest?.role === 'user' ? (typeof latest.content === 'string' ? latest.content
       : latest.content.filter(block => block.type === 'text').map(block => block.text).join('')) : undefined
-    if (model.provider !== core.provider || model.id !== 'pion-p1-fixture' || model.api !== core.api || text !== message) {
+    if (model.provider !== core.provider || model.id !== 'oneiron-p1-fixture' || model.api !== core.api || text !== message) {
       throw new Error('P3 fixture requires the exact local model and synthetic scenario message')
     }
     return reply
@@ -33,7 +33,7 @@ export function createP3AgentProvider(recordImages?: (message: string, images: {
       const latest = context.messages.filter(value => value.role === 'user').at(-1)
       const text = latest && (typeof latest.content === 'string' ? latest.content
         : latest.content.filter(block => block.type === 'text').map(block => block.text).join(''))
-      if (model.provider !== core.provider || model.id !== 'pion-p1-fixture' || model.api !== core.api
+      if (model.provider !== core.provider || model.id !== 'oneiron-p1-fixture' || model.api !== core.api
         || (text !== P3_G3_REFERENCE_MESSAGE && !P3_G3_MESSAGES.some(message => message === text))) {
         throw new Error('G3 requires exact local model and synthetic scenario text')
       }

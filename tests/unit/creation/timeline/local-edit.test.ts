@@ -30,7 +30,7 @@ async function rushes(root: string) {
 
 it.runIf(hasMediaTools)('30000/1001 多轨：从原声裁头、成组复制后重开撤销，监视器、取帧和导出音画同帧', async () => {
   const root = await mediaRoot('oneiron-local-edit-')
-  const start = () => new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+  const start = () => new CreationWorkspace(join(root, 'profile'))
   let workspace = start(), target: { projectId: string; revision: number } | undefined
   const run = (op: string, args: CreationCommand['args'] = {}) => workspace.run({ op, args: { ...target, ...args } }, () => {})
   async function edit(op: string, args?: CreationCommand['args']) {

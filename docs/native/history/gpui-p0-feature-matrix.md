@@ -54,7 +54,7 @@
 | Agent 观察与历史图 egress | 开发开关独立；代码含精确模型/SSE gate、交图前 taint、真实 SDK append 后私有 ACK 与后续 egress 审批。已有文档记录真实模型接线验收进行中，尚未登录、请求或交图；认证方案待用户选择。 | `src/main/agent/computer-use.ts`、`src/main/agent/computer-use-bridge.ts`、`src/main/agent/computer-use-model-gate.ts` | 参考 `tests/unit/computer-use-model-gate.test.ts`；保实际 factory/client/run 来源与每次 provider 请求 gate，模型请求、认证源和真实图片外发均须单独授权，未知历史继续保守拒绝。 |
 | 虚拟输入与恢复 | 通用 Wayland 虚拟输入源码受独立开发门及单独显示/控制许可约束；Agent act 缺可信焦点、禁止目标和物理接管 guard 时 fail-closed。真实键鼠、模型控制闭环、跨进程崩溃恢复及打包发布仍待完成。 | `src/main/computer-use/input-policy.ts`、`src/main/computer-use/helper-client.ts`、`native/computer-use/src/virtual_input.rs` | 参考 `tests/unit/computer-use-input-policy.test.ts`；逐项核对几何、单用 fence、撤权、按键释放、线程/FD 和协调 marker 收口；协议提交或 mock 回归仅证明各自边界。 |
 
-ComputerUse 的详细历史与限制以 [功能约束](../../feature-contracts.md) 和 [实施说明](../../computer-use-implementation.md) 为准。原图和模型图由受控后端处理，模型外发需独立许可；新 UI 仅接收经预算校验的独立预览。系统账户协调 marker 保持原共享独占作用域，数据 profile 隔离须与之区分。
+ComputerUse [已退役](../../feature-contracts.md#computeruse-退役)。以下仅记录 P0 设计：原图和模型图由受控后端处理，模型外发需独立许可；新 UI 仅接收经预算校验的独立预览。系统账户协调 marker 保持原共享独占作用域，数据 profile 隔离须与之区分。
 
 ## P0 仍需完成与本次检查
 

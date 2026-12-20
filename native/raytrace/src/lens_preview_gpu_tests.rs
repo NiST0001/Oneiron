@@ -167,5 +167,5 @@ fn no_reflection(frame: &Frame, label: &str) {
 }
 fn linear_pixel(frame: &Frame, width: u32, x: u32, y: u32) -> [f32; 3] {
     let i = (4 * (y * width + x)) as usize;
-    std::array::from_fn(|c| pion_ui::color::srgb_to_linear(frame.rgba[i+c] as f32 / 255.0))
+    std::array::from_fn(|c| oneiron_ui::color::srgb_to_linear(frame.rgba[i+c] as f32 / 255.0))
 }

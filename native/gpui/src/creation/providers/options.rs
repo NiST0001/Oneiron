@@ -3,22 +3,22 @@ use super::*;
 
 pub(in crate::creation) fn option_name(key: &str) -> &str {
     match key {
-        "ratio" => "画面比例", "resolution" => "分辨率", "quality" => "质量", "size" => "尺寸", "effort" => "推理档位",
-        "duration" => "时长", "generateAudio" => "同步音频",
-        "background" => "背景", "output_format" => "输出格式", "speed" => "生成速度", "thinking_level" => "思考等级",
-        "dynamic_range" => "动态范围", "prompt_extend" => "扩写提示", "keep_original_sound" => "保留原声",
-        "n" => "请求张数", "prompt_priority" => "提示优化", "shot_type" => "镜头结构",
-        "draft" => "480p 付费草稿", other => other,
+        "ratio" => crate::i18n::tr("画面比例"), "resolution" => crate::i18n::tr("分辨率"), "quality" => crate::i18n::tr("质量"), "size" => crate::i18n::tr("尺寸"), "effort" => crate::i18n::tr("推理档位"),
+        "duration" => crate::i18n::tr("时长"), "generateAudio" => crate::i18n::tr("同步音频"),
+        "background" => crate::i18n::tr("背景"), "output_format" => crate::i18n::tr("输出格式"), "speed" => crate::i18n::tr("生成速度"), "thinking_level" => crate::i18n::tr("思考等级"),
+        "dynamic_range" => crate::i18n::tr("动态范围"), "prompt_extend" => crate::i18n::tr("扩写提示"), "keep_original_sound" | "keepOriginalSound" => crate::i18n::tr("保留原声"),
+        "mode" => crate::i18n::tr("模式"), "n" | "imageCount" | "image_count" => crate::i18n::tr("请求张数"), "prompt_priority" => crate::i18n::tr("提示优化"), "shot_type" => crate::i18n::tr("镜头结构"),
+        "draft" => crate::i18n::tr("480p 付费草稿"), other => other,
     }
 }
 
 pub(in crate::creation) fn option_caption(value: &str) -> &str {
     match value {
-        "true" => "开", "false" => "关", "transparent" => "透明", "opaque" => "不透明",
-        "adaptive" => "自适应", "auto" => "自动", "draft" => "草图", "fast" => "快速", "turbo" => "极速",
-        "standard" => "标准", "hd" => "高清", "min" => "最低", "low" => "低", "medium" => "中",
-        "single" => "单镜头", "multi" => "多镜头",
-        "high" => "高", "xhigh" => "超高", "max" => "最高", other => other,
+        "true" => crate::i18n::tr("开"), "false" => crate::i18n::tr("关"), "transparent" => crate::i18n::tr("透明"), "opaque" => crate::i18n::tr("不透明"),
+        "adaptive" => crate::i18n::tr("自适应"), "auto" => crate::i18n::tr("自动"), "draft" => crate::i18n::tr("草图"), "fast" => crate::i18n::tr("快速"), "turbo" => crate::i18n::tr("极速"),
+        "standard" => crate::i18n::tr("标准"), "hd" => crate::i18n::tr("高清"), "min" => crate::i18n::tr("最低"), "low" => crate::i18n::tr("低"), "medium" => crate::i18n::tr("中"),
+        "single" => crate::i18n::tr("单镜头"), "multi" => crate::i18n::tr("多镜头"),
+        "high" => crate::i18n::tr("高"), "xhigh" => crate::i18n::tr("超高"), "max" => crate::i18n::tr("最高"), other => other,
     }
 }
 
@@ -97,7 +97,7 @@ fn groups(spec: &Value, node: bool) -> impl Iterator<Item = (&str, &[Value], boo
 }
 
 fn caption(key: &str, value: &Value) -> String {
-    if key == "duration" { format!("{value} 秒") }
+    if key == "duration" { crate::tr_format!("{value} 秒", "{value} s") }
     else if let Some(b) = value.as_bool() { option_caption(if b { "true" } else { "false" }).into() }
     else { option_caption(label(value)).into() }
 }
@@ -108,7 +108,7 @@ impl CreationPanel {
         let mut controls = div().flex().flex_col().gap_2().flex_none();
         let video = self.page == CreationPage::Video;
         let node = self.page == CreationPage::Nodes;
-        let service = if spec["provider"] == EVO { EVO } else { JIMENG };
+        let service = visual(label(&spec["provider"])).unwrap_or(JIMENG);
         let counts = if (video || node) && rows(&spec["conflicts"]).iter().any(|c| label(&c[2]).ends_with("Count")) {
             reference_counts(state, rows(&self.data["project"]["assets"]))
         } else { (0, 0) };
@@ -167,7 +167,7 @@ impl CreationPanel {
                 .children(motion::drawer("node-option-values", details, self.palette, window, cx));
         }
         if self.page == CreationPage::Images && groups(spec, false).next().is_some() {
-            return self.section("image-options", "生成参数", true, controls, window, cx);
+            return self.section("image-options", crate::i18n::tr("生成参数"), true, controls, window, cx);
         }
         controls
     }

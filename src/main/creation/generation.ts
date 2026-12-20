@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readFile, unlink } from 'node:fs/promises'
-import { basename, dirname, join, relative } from 'node:path'
+import { unlink } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
 import type { Asset, CreationGuard, GenerationInput, GenerationJob, OpenProject, Track } from '../../shared/creation'
-import { resolveCodexImageRequestModel, resolveCodexImageRequestQuality, resolveCodexImageRequestSize,
-  validateImageReferencePaths } from '../../shared/image-generation'
-import { inspectGeneratedPng, validateImagePrompt } from '../agent/codex-image-transport'
 import { importAssets, original } from './assets'
-import { assetFolders, codexPath, defaultCanvas, resultFolder, videoFolder } from './folders'
-import { prepareVisual, runVisual } from './providers'
+import { assetFolders, defaultCanvas, resultFolder, videoFolder } from './folders'
+import { isVisualProvider, prepareVisual, runVisual } from './providers'
+import { comfyModels } from './providers/comfyui'
+import { elevenlabs } from './providers/elevenlabs'
+import { executeService, Request } from './providers/services'
 import { evoRequest } from './providers/evolink/request'
 import { resolveGenerationInput } from './entities'
 import type { CreationProjects } from './projects'
@@ -44,7 +44,7 @@ async function recipe(open: OpenProject, source: Source, preview = false): Promi
     request = compileTrack(project, sequenceId, trackId)
     if (provider !== request.provider || kind !== request.kind) throw new Error('生成服务或类型与生成片段不符')
   }
-  if (kind === 'audio' ? provider !== 'local' : !['codex', 'jimeng-novel', 'evolink'].includes(provider)) {
+  if (kind === 'audio' ? provider !== 'local' : !isVisualProvider(provider)) {
     throw new Error('图像和视频请选当前生成服务，声音仅支持本地编排')
   }
   const take = trackId ? sourceTrack(open, request) : undefined
@@ -85,15 +85,13 @@ async function recipe(open: OpenProject, source: Source, preview = false): Promi
     }
     if (track.selectedId || track.preview) job.selectionAtPrepare = { selectedId: track.selectedId, preview: track.preview }
   }
-  if (provider === 'codex') {
-    if (kind !== 'image') throw new Error('Codex Images 仅接受图像任务')
-    validateImagePrompt(input.prompt)
-    input.model = resolveCodexImageRequestModel(input.model)
-    input.size = resolveCodexImageRequestSize(input.size)
-    input.quality = resolveCodexImageRequestQuality(input.quality)
-    validateImageReferencePaths(references.map(asset => asset.path))
-  } else if (provider !== 'local') {
-    try { job.remote = { mode: prepareVisual(input, references, take?.track.modelSpec ?? source.modelSpec) } }
+  if (provider !== 'local') {
+    try {
+      const selected = (provider === 'comfyui' || provider === 'comfyui-cli') && input.kind !== 'audio'
+        ? (await comfyModels(input.kind, input.model, provider))[0] : take?.track.modelSpec ?? source.modelSpec
+      if ((provider === 'comfyui' || provider === 'comfyui-cli') && !selected) throw new Error('请按输出类型重新选择 ComfyUI 工作流')
+      job.remote = { mode: prepareVisual(input, references, selected) }
+    }
     catch (error) {
       if (!preview) throw error
       job.issue = (error as Error).message
@@ -110,48 +108,44 @@ async function prepare(open: OpenProject, source: Source, origin: string): Promi
 function videoSource({ project }: OpenProject, args: Record<string, unknown>): GenerationInput {
   const { sequenceId, trackId, provider } = args
   if (typeof sequenceId !== 'string' || typeof trackId !== 'string' || !sequenceId || !trackId
-    || provider !== 'jimeng-novel' && provider !== 'evolink') throw new Error('请选择视频生成片段和服务')
+    || !isVisualProvider(provider)) throw new Error('请选择视频生成片段和服务')
   const sequence = project.sequences.find(s => s.id === sequenceId)
   if (sequence && owner(sequence, trackId)?.locked) throw new Error('请先解锁生成片段所在轨道')
   return { sequenceId, trackId, provider, kind: 'video', prompt: '', assetIds: [] }
 }
 
-function nodeSource(open: OpenProject, id: unknown, audio = false): Source {
-  const node = findNode(open.project, id)
-  if ((node.kind === 'audio') !== audio) throw new Error('请选择对应类型的节点')
+function nodeSource(open: OpenProject, node: ReturnType<typeof findNode>): Source {
   const { provider, model, modelSpec, size, quality, duration, ratio, resolution, generateAudio, options, effort, mode } = node.settings
   return { kind: node.kind, provider, prompt: node.prompt, assetIds: nodeInputs(open.project, node).map(a => a.id),
     model, modelSpec, size, quality, duration, ratio, resolution, generateAudio, options, effort, mode }
 }
 
 function visualSource(open: OpenProject, args: Record<string, unknown>) {
-  return args.nodeId !== undefined ? nodeSource(open, args.nodeId) : videoSource(open, args)
+  if (args.nodeId === undefined) return videoSource(open, args)
+  const node = findNode(open.project, args.nodeId)
+  if (node.kind === 'audio') throw new Error('请选择对应类型的节点')
+  return nodeSource(open, node)
+}
+
+async function prepareNode(open: OpenProject, id: unknown, origin: string, direct: boolean) {
+  const node = findNode(open.project, id)
+  if (direct && node.kind === 'audio') throw new Error('直接生成仅支持图像和视频')
+  const job = await prepare(open, nodeSource(open, node), origin)
+  job.nodeId = node.id
+  job.canvasId = node.canvasId ?? defaultCanvas.id
+  return job
 }
 
 export async function previewGeneration(open: OpenProject, args: Record<string, unknown>) {
   const { input, references, remote, issue } = await recipe(open, visualSource(open, args), true)
   // Apply the same reference tags and prompt options as the upload route.
-  const submissionPrompt = !issue && input.provider === 'evolink'
+  const submissionPrompt = !issue && (input.provider === 'evolink' || input.provider === 'evolink-cli')
     ? evoRequest(input, references ?? [], dirname(open.entry.file)).body({}).prompt : input.prompt
   return { input, references, remote, issue, submissionPrompt }
 }
 
 function requestView(open: OpenProject, job: Job): OpenProject {
   return job.references ? { entry: open.entry, project: { ...open.project, assets: job.references } } : open
-}
-
-// Codex already published the PNG at the final, reviewed path. Index it in place, even
-// after an interruption between publishing the file and checkpointing the result.
-async function indexCodex(open: OpenProject, job: Job): Promise<Asset> {
-  const root = dirname(open.entry.file)
-  const path = job.pendingPng ?? codexPath(open.project, job)
-  const { describeMedia } = await import('./media')
-  const media = await describeMedia(root, path).catch(() => undefined)
-  const dimensions = media?.width && media.height ? media : inspectGeneratedPng(await readFile(join(root, path)))
-  const asset: Asset = { ...dimensions, id: randomUUID(), kind: 'image', name: basename(path), path,
-    tags: [], folder: '', updatedAt: Date.now() }
-  open.project.assets.push(asset)
-  return asset
 }
 
 function finish(open: OpenProject, job: Job, assets: Asset[]) {
@@ -209,24 +203,11 @@ async function importResult(open: OpenProject, job: Job, files: string[]) {
   finish(open, job, assets)
 }
 
-async function execute(open: OpenProject, job: Job, action: 'confirm' | 'status', agentDir: string, guard: CreationGuard) {
+async function execute(open: OpenProject, job: Job, action: 'confirm' | 'status', guard: CreationGuard) {
   const view = requestView(open, job)
-  if (job.input.provider === 'codex') {
-    if (action === 'confirm') {
-      const { runCodex } = await import('./providers/codex')
-      await runCodex(view, job, agentDir, guard)
-    }
-    try {
-      finish(open, job, [await indexCodex(open, job)])
-      delete job.pendingPng
-    }
-    catch {
-      job.status = 'unknown'
-      job.error = `请核对 ${job.pendingPng ?? codexPath(open.project, job)}，Codex 未提供远端进度查询；生成可能已消耗额度。`
-    }
-    return
-  }
-  const result = await runVisual(view, job, action, guard)
+  const result = job.input.provider === 'elevenlabs' || job.input.provider === 'elevenlabs-cli'
+    ? await executeService(elevenlabs, new Request(view, job, action, guard))
+    : await runVisual(view, job, action, guard)
   await applyVisual(open, job, result, action === 'confirm')
 }
 
@@ -277,15 +258,12 @@ export async function collectVisual(projects: CreationProjects, entry: OpenProje
 /** The caller owns the serialized project and revision. Checkpoints record facts outside
  * the undo stack. Commit each item separately so a later failure leaves earlier work intact. */
 export async function runGeneration(projects: CreationProjects, open: OpenProject, op: string, args: Record<string, unknown>,
-  origin: string, agentDir: string, guard: CreationGuard): Promise<OpenProject> {
+  origin: string, guard: CreationGuard): Promise<OpenProject> {
   guard()
   const { project } = open
   open = { ...open, project: { ...project, jobs: [...project.jobs], assets: [...project.assets], sequences: [...project.sequences] } }
   if (op === 'generate.prepare' && args.nodeId !== undefined) {
-    if (origin !== 'window') throw new Error('请在创作窗口编排音频节点')
-    const job = await prepare(open, nodeSource(open, args.nodeId, true), origin)
-    job.nodeId = String(args.nodeId)
-    job.canvasId = findNode(project, args.nodeId).canvasId ?? defaultCanvas.id
+    const job = await prepareNode(open, args.nodeId, origin, false)
     guard()
     open.project.jobs.push(job)
     return projects.checkpoint(open)
@@ -298,12 +276,13 @@ export async function runGeneration(projects: CreationProjects, open: OpenProjec
     }
     return projects.checkpoint(open)
   }
-  if (op !== 'generate.status' && origin !== 'window') throw new Error('请在创作窗口确认、取消任务或关联原件')
+  const assistant = op === 'generate.submit'
+  if (!assistant && op !== 'generate.status' && origin !== 'window') throw new Error('请在创作窗口确认、取消任务或关联原件')
   if (op === 'generate.attach') {
     const index = project.jobs.findIndex(job => job.id === args.id)
     const original = project.jobs[index]
     const local = original?.input.provider === 'local' && original.status === 'draft'
-    const visual = original?.input.provider === 'jimeng-novel' || original?.input.provider === 'evolink'
+    const visual = original && (isVisualProvider(original.input.provider) || original.input.provider === 'elevenlabs' || original.input.provider === 'elevenlabs-cli')
     const manual = visual && (original.status === 'unknown' || original.status === 'submitted' && original.remote?.ready === 'true')
     if (!local && !manual) throw new Error('请选择本地声音草案或先查询原任务')
     if (typeof args.path !== 'string' || !args.path.trim()) throw new Error('请填写本机原件路径')
@@ -312,17 +291,20 @@ export async function runGeneration(projects: CreationProjects, open: OpenProjec
     open.project.jobs[index] = job
     return projects.checkpoint(open)
   }
-  if (op !== 'generate.confirm' && op !== 'generate.cancel' && op !== 'generate.status') throw new Error('未知生成操作')
+  if (!assistant && op !== 'generate.confirm' && op !== 'generate.cancel' && op !== 'generate.status') throw new Error('未知生成操作')
   // Direct submissions first persist the pre-dispatch receipt, never an intermediate draft.
   const image = args.image as Source | undefined
-  const direct = op === 'generate.confirm' && (image !== undefined || args.trackId !== undefined || args.nodeId !== undefined)
+  const direct = assistant || (op === 'generate.confirm' && (image !== undefined || args.trackId !== undefined || args.nodeId !== undefined))
   let ids = args.ids
   if (direct) {
-    if (image !== undefined && image?.kind !== 'image') throw new Error('图像页只生成图片')
-    const job = await prepare(open, image ?? visualSource(open, args), origin)
+    let job: Job
     if (args.nodeId !== undefined) {
-      job.nodeId = String(args.nodeId)
-      job.canvasId = findNode(project, args.nodeId).canvasId ?? defaultCanvas.id
+      job = await prepareNode(open, args.nodeId, origin, true)
+    } else {
+      if (!assistant && image !== undefined && image?.kind !== 'image') throw new Error('图像页只生成图片')
+      const source = assistant ? args.input as Source : image ?? videoSource(open, args)
+      if (assistant && source?.kind !== 'image' && source?.kind !== 'video') throw new Error('直接生成仅支持图像和视频')
+      job = await prepare(open, source, origin)
     }
     open.project.jobs.push(job)
     ids = [job.id]
@@ -345,31 +327,36 @@ export async function runGeneration(projects: CreationProjects, open: OpenProjec
   for (const index of indices) {
     const job = { ...open.project.jobs[index] }
     const { provider } = job.input
-    if (provider === 'dreamina' || provider === 'local') continue
-    const codex = provider === 'codex'
+    const audio = op === 'generate.confirm' && (args.audioProvider === 'elevenlabs' || args.audioProvider === 'elevenlabs-cli') && indices.length === 1
+      && job.status === 'draft' && provider === 'local' && job.input.kind === 'audio'
+    if (audio) {
+      if (job.input.assetIds.length) throw new Error('ElevenLabs 仅发送文字，请移除参考原件')
+      job.input = { ...job.input, provider: args.audioProvider === 'elevenlabs-cli' ? 'elevenlabs-cli' : 'elevenlabs', model: job.input.mode === 'tts' ? 'eleven_multilingual_v2'
+        : job.input.mode === 'sfx' ? 'eleven_text_to_sound_v2' : 'music' }
+    } else if (!isVisualProvider(provider)) continue
     const submit = job.status === 'draft' && action === 'confirm'
-    const retrieve = !codex && job.status === 'submitted' && job.remote?.ready === 'true'
+    const retrieve = job.status === 'submitted' && job.remote?.ready === 'true'
     if (action === 'status' ? !['submitted', 'unknown'].includes(job.status) : !submit && !retrieve) continue
     guard()
     // A lost submit receipt must not turn the next click into a second paid request.
     if (submit) {
-      if (codex) job.pendingPng = codexPath(open.project, job)
       open.project.jobs[index] = { ...job, status: 'unknown', error: '提交结果待核对，请查询原任务' }
       open = await projects.checkpoint(open)
       try { guard() }
       catch (error) {
         // Nothing was dispatched. Only a previously saved draft can be restored.
         if (direct) open.project.jobs[index] = { ...job, status: 'failed', error: '提交已取消' }
-        else open.project.jobs[index] = job
+        else open.project.jobs[index] = audio ? project.jobs[index] : job
         await projects.checkpoint(open)
         throw error
       }
     }
-    try { await execute(open, job, action, agentDir, guard) }
-    catch (error) {
-      job.status = codex ? 'failed' : open.project.jobs[index].status
-      job.error = codex && error instanceof Error ? error.message : '生成操作中断，请核对原任务'
+    try { await execute(open, job, action, guard) }
+    catch {
+      job.status = open.project.jobs[index].status
+      job.error = '生成操作中断，请核对原任务'
     }
+    if (audio && job.status === 'draft') job.input = project.jobs[index].input
     if (direct && job.status === 'draft') job.status = 'failed'
     open.project.jobs[index] = job
     open = await projects.checkpoint(open)

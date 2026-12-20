@@ -10,9 +10,9 @@ afterEach(async () => {
 })
 
 async function fixture(): Promise<{ root: string; path: string; store: ProviderVisibilityStore }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-provider-visibility-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-provider-visibility-'))
   roots.push(root)
-  const path = join(root, 'pion-provider-visibility.json')
+  const path = join(root, 'oneiron-provider-visibility.json')
   return { root, path, store: new ProviderVisibilityStore(path) }
 }
 
@@ -181,7 +181,7 @@ it('preserves committed state after a rejected rename and permits an explicit re
   await expect(store.setEnabled('anthropic', false)).rejects.toThrow()
   expect(store.disabledProviderIds).toEqual(['openai'])
   expect(store.getRevision()).toBe(revision)
-  expect((await readdir(root)).sort()).toEqual(['backup', 'pion-provider-visibility.json', 'unrelated.tmp'])
+  expect((await readdir(root)).sort()).toEqual(['backup', 'oneiron-provider-visibility.json', 'unrelated.tmp'])
   expect(await readFile(backup, 'utf8')).toBe(original)
   expect(await readFile(unrelated, 'utf8')).toBe('keep')
   await rm(path, { recursive: true })
@@ -205,12 +205,12 @@ it('checks the publication owner without changing the cached revision on a retir
   expect(store.getRevision()).toBe(revision)
   expect(store.disabledProviderIds).toEqual(['openai'])
   expect(await readFile(path, 'utf8')).toBe(source)
-  expect(await readdir(root)).toEqual(['pion-provider-visibility.json'])
+  expect(await readdir(root)).toEqual(['oneiron-provider-visibility.json'])
   await store.setEnabled('anthropic', false)
   expect(store.disabledProviderIds).toEqual(['anthropic', 'openai'])
 })
 
-it('rejects non-file settings and changes only the explicitly supplied Pion file, not neighboring SDK fixtures', async () => {
+it('rejects non-file settings and changes only the explicitly supplied Oneiron file, not neighboring SDK fixtures', async () => {
   const { root, path, store } = await fixture()
   await mkdir(path)
   await expect(store.load()).rejects.toThrow()

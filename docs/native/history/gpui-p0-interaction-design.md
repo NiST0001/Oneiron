@@ -18,7 +18,7 @@
 
 ## 2. 当前字符串链路与迁移协议
 
-现有 [`TerminalService`](../../../src/main/terminal-service.ts) 以 node-pty 默认数据监听取得 JS 字符串，32 ms 聚合，`MAX_OUTPUT = 256 * 1024` 按 UTF-16 code unit 截取 `pending` 和快照后缀；前者截断设置 update 的 `reset`，快照后缀裁剪本身无完整性标记。[`TerminalPanel`](../../../src/renderer/src/features/terminal/TerminalPanel.tsx)先订阅后打开，快照携 sequence/output，延迟更新按 id/sequence 过滤；open 前 pending 仅留 128 条，reset 后继续写后缀；输入按 16 Ki code unit 分段并异步调用。现有实现语义见[终端协议类型](../../../src/shared/terminal.ts)与[功能约束](../../feature-contracts.md)。这些事实只描述当前代码，后缀回放无法证明屏幕完整或原始字节可逆。
+现有 [`TerminalService`](../../../src/main/terminal-service.ts) 以 node-pty 默认数据监听取得 JS 字符串，32 ms 聚合，`MAX_OUTPUT = 256 * 1024` 按 UTF-16 code unit 截取 `pending` 和快照后缀；前者截断设置 update 的 `reset`，快照后缀裁剪本身无完整性标记。`TerminalPanel`先订阅后打开，快照携 sequence/output，延迟更新按 id/sequence 过滤；open 前 pending 仅留 128 条，reset 后继续写后缀；输入按 16 Ki code unit 分段并异步调用。现有实现语义见[终端协议类型](../../../src/shared/terminal.ts)与[功能约束](../../feature-contracts.md)。这些事实只描述当前代码，后缀回放无法证明屏幕完整或原始字节可逆。
 
 **过渡字符串候选**：以终端 id、连接 incarnation、单调序号持有同一 parser。保序拼接 UTF-16 code units，跨片缓存尾随 high surrogate，遇到匹配 low surrogate 后转换 UTF-8；不匹配/流结束时以明示的替换或错误策略收口并报告损失。JSON/传输/Rust 字符串是否能无损承载孤立代理项须先验证；若传输要求合法 Unicode，应在 Node 端先做跨片转换，且截断或缺段时标记损失，杜绝静默归一化。这个方法仅保持**已解码字符串**的可表示内容：先前解码后的无效字节及被替换内容无法恢复，ANSI 控制序列可能跨任何事件边界。输入方向同样按 Unicode 标量安全边界分片，保留转义/粘贴序列的顺序；等待实际写入结果按协议建槽，避免并发调用乱序及对送达未知内容自动重发。
 

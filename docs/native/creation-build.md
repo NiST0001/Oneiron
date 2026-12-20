@@ -39,20 +39,20 @@ npm run install:local -- --without-creation  # 安装基础版，或移除创作
 
 ```bash
 ./dev.sh                                          # 默认含创作
-PION_NATIVE_DEV_CREATION=0 ./dev.sh                # 基础版，也适用于 npm run dev 和 npm start
+ONEIRON_NATIVE_DEV_CREATION=0 ./dev.sh                # 基础版，也适用于 npm run dev 和 npm start
 node scripts/dev-native.mjs --without-creation     # 直接指定基础版
 node scripts/dev-native.mjs --with-creation        # 直接指定含创作版
 ```
 
-- `./dev.sh`、`npm run dev` 和 `npm start` 用环境变量选择版本。`PION_NATIVE_DEV_CREATION=0` 只影响开发构建。命令行选装参数请直接传给 `scripts/dev-native.mjs`，优先于环境变量。
-- [共用构建脚本](../../scripts/native-dev-runtime.mjs)默认启用 Cargo feature `creation`，Lite 传 `--no-default-features`；Vite 将 `__PION_CREATION__` 替换为对应布尔值。开发构建只用 `agent-sidecar`、`agent-runtime`、`policy-client` 三入口，缓存键区分两版。生产另含 `profile-sidecar`、`diagnostic-sidecar` 和 `data-migration`。
+- `./dev.sh`、`npm run dev` 和 `npm start` 用环境变量选择版本。`ONEIRON_NATIVE_DEV_CREATION=0` 只影响开发构建。命令行选装参数请直接传给 `scripts/dev-native.mjs`，优先于环境变量。
+- [共用构建脚本](../../scripts/native-dev-runtime.mjs)默认启用 Cargo feature `creation`，Lite 传 `--no-default-features`；Vite 将 `__ONEIRON_CREATION__` 替换为对应布尔值。开发构建只用 `agent-sidecar`、`agent-runtime`、`policy-client` 三入口，缓存键区分两版。生产另含 `profile-sidecar`、`diagnostic-sidecar` 和 `data-migration`。
 - 开发和安装的 `--binary /绝对路径/oneiron` 原样复用二进制，脚本未检测其编译选项。使用 Lite 二进制时同时选 Lite 后端。显式提供业务入口时也需自行配对。
 
 ## Node 依赖与裁剪范围
 
 - 交互入口两版均接入[创作设置与路由](../../src/host/native/business/creation.ts)。基础版 `settings` 返回 `installed:false`、`enabled:false`，跳过已有创作偏好文件；开关、工程和预览请求提示安装。基础版 Node 入口无通往 `CreationWorkspace`、创作媒体模块或工具工厂的动态导入，视频壁纸和普通会话附件照常独立使用。
-- 内置工具沿 [ONEIRON_TOOLS](../../src/shared/capabilities.ts) 使用 `oneiron_*` 名称。两版都保留 `oneiron_creation` 标识，`pion_creation` 仅供历史与旧设置兼容。含创作版的[会话运行时](../../src/main/agent/runtime-host.ts)在允许扩展且模块开启时才动态加载[工具工厂](../../src/main/agent/creation-tool.ts)。注册工具和读取设置均跳过工程加载；首次工程操作才加载 [CreationWorkspace](../../src/main/creation/workspace.ts)，导入、预览、导出等操作再按需加载媒体实现。
-- 工具工厂静态引用 Pi SDK 和 `typebox`，Codex 适配器引用 SDK 的 `ModelRuntime`。Vite 保留 Node 内置模块及 `@earendil-works/pi-coding-agent`、`@earendil-works/pi-ai`、`typebox`、`node-pty` 的外部引用；两版其他功能仍需共享依赖。诊断、配置和 `policy-client` 的依赖图只允许 Node 内置模块及本地块。
+- 内置工具沿 [ONEIRON_TOOLS](../../src/shared/capabilities.ts) 使用 `oneiron_*` 名称。两版都保留 `oneiron_creation` 标识。含创作版的[会话运行时](../../src/main/agent/runtime-host.ts)在允许扩展且模块开启时才动态加载[工具工厂](../../src/main/agent/creation-tool.ts)。注册工具和读取设置均跳过工程加载；首次工程操作才加载 [CreationWorkspace](../../src/main/creation/workspace.ts)，导入、预览、导出等操作再按需加载媒体实现。
+- 工具工厂静态引用 Pi SDK 和 `typebox`。Vite 保留 Node 内置模块及 `@earendil-works/pi-coding-agent`、`@earendil-works/pi-ai`、`typebox`、`node-pty` 的外部引用；两版其他功能仍需共享依赖。诊断、配置和 `policy-client` 的依赖图只允许 Node 内置模块及本地块。
 - 两版安装都按 `package-lock.json` 复制本机生产包及嵌套依赖，跳过缺失的可选包。[智能体](../bots.md)打开数据库时才用 `createRequire` 解析 `pg`，本机安装时优先从当前工作树复制；缺少的 `pg` 及其生产依赖可从已选智能体资源根的 `node_modules` 取同一锁定版本。两版都随安装复制已准备的 PostgreSQL 和 Hindsight dev4。
 
 **安装前核对依赖。** 生产依赖须按锁文件备齐，`@types/pg` 用于类型检查。此前[两版隔离安装与开关](creation-verification.md#两版隔离安装与开关)的验证使用临时副本。
@@ -63,14 +63,14 @@ Windows 和 macOS 的打包入口见[桌面装配](../../scripts/desktop-package
 
 | 默认程序 | 路径变量 | 用途与缺失时的表现 |
 | --- | --- | --- |
-| `/usr/bin/ffprobe` | `PION_CREATION_FFPROBE` | 探测媒体流和监看文件。程序缺失时，导入可按已知扩展名分类，缺少时长、尺寸等信息，影响 LUT 识别和录音核对。 |
-| `/usr/bin/ffmpeg` | `PION_CREATION_FFMPEG` | 缩略图、波形、悬停预览、取帧、画面分析、代理、录音、混音、分镜预演、监看与导出。导入可缺省缩略图与波形，显式处理失败时报告错误。 |
-| `/usr/bin/ffplay` | `PION_CREATION_FFPLAY` | 仅在监看播放有音轨且未静音时启动。启动失败或异常退出时提示并静音，画面继续。 |
+| `/usr/bin/ffprobe` | `ONEIRON_CREATION_FFPROBE` | 探测媒体流和监看文件。程序缺失时，导入可按已知扩展名分类，缺少时长、尺寸等信息，影响 LUT 识别和录音核对。 |
+| `/usr/bin/ffmpeg` | `ONEIRON_CREATION_FFMPEG` | 缩略图、波形、悬停预览、取帧、画面分析、代理、录音、混音、分镜预演、监看与导出。导入可缺省缩略图与波形，显式处理失败时报告错误。 |
+| `/usr/bin/ffplay` | `ONEIRON_CREATION_FFPLAY` | 仅在监看播放有音轨且未静音时启动。启动失败或异常退出时提示并静音，画面继续。 |
 
 - [监看与导出](../../src/main/creation/render.ts)：直接播放分别输出 RGBA 画面和 PCM 混音，预渲染使用 H.264/AAC MP4。监看需 `colorspace`、`showinfo`。导出默认 `libx264`，另可选 `libx265`、`mpeg4`、`prores_ks`，需本机编码器与目标容器兼容。字幕烧录用 `drawtext` 和本机字体 `Noto Sans CJK SC`，[Hald LUT](creation-exchange.md) 用 `haldclut`。
 - [素材代理](../../src/main/creation/proxies.ts)：普通视频使用 H.264 MP4，透明视频使用 MOV 中的 RGBA PNG，各声流使用 AAC。带 Alpha 标记的 VP8/VP9 WebM 原件需对应的 `libvpx` 或 `libvpx-vp9` 解码器。旧工程缺解码提示时重新导入或重连，旧代理清除后重建。
 - [本机录音](../../src/main/creation/recording.ts)：仅在窗口点「开始录音」后调用 FFmpeg。Linux 取 `pulse` 默认输入，Windows 通过 WinRT 选择默认麦克风交给 DirectShow，macOS 使用 AVFoundation。需对应输入支持和麦克风访问权限。按视频采样率录制 PCM 16 位 WAV，到时自动停止，核对波形和时长后加入新音轨。
-- [生成服务](creation-providers.md)：即梦按 `PATH`、`~/.local/bin` 查找 `jimeng-novel`，EvoLink 从启动环境读取 `EVOLINK_API_KEY`，Codex 使用 SDK OAuth。安装程序无登录、上传或消费步骤。
+- [生成服务](creation-providers.md)：即梦按 `PATH`、`~/.local/bin` 查找 `jimeng-novel`，EvoLink 从启动环境读取 `EVOLINK_API_KEY`。安装程序无登录、上传或消费步骤。
 
 本机安装未捆绑 FFmpeg 工具链、即梦 CLI 或上述字幕字体。Oneiron 的 MIT 许可只覆盖相应项目代码。另行分发时按实际 FFmpeg 构建选项及链接库核对 LGPL/GPL、编解码专利、字体与素材权利；Node、Rust、SDK 和其他依赖仍需[随包许可审查](licenses/gpui-license-closure.md)。
 

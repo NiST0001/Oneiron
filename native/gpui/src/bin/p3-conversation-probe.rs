@@ -7,7 +7,7 @@ mod p3_probe;
 use p3_probe::{absolute, canonical, create_dir, root_identity, write_new, Identity};
 use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf},
     thread, time::{Duration, Instant}};
-use pion_native_dev::{agent_client::ReadOnlyPaths, agent_wire::{AgentMethod as M, Incoming, Response},
+use oneiron_native_dev::{agent_client::ReadOnlyPaths, agent_wire::{AgentMethod as M, Incoming, Response},
     chat_state::{ChatScope, ChatState, EntryId, Role}, history_browser::{HistoryAction, HistoryBrowser, HistoryTarget},
     live_projection::{LiveError, LiveProjection}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ const EPOCH: u64 = 71;
 const AUTH: &[u8] = b"{}\n";
 const MESSAGE: &str = "P3 isolated read write question";
 const ABORT_MESSAGE: &str = "P3 isolated abort stream";
-const SETTINGS: &[u8] = br#"{"defaultProvider":"pion-p1-fixture","defaultModel":"pion-p1-fixture","defaultTools":["read","write","oneiron_ask_user"],"enabledModels":["pion-p1-fixture/pion-p1-fixture"],"cacheWarming":"off"}"#;
+const SETTINGS: &[u8] = br#"{"defaultProvider":"oneiron-p1-fixture","defaultModel":"oneiron-p1-fixture","defaultTools":["read","write","oneiron_ask_user"],"enabledModels":["oneiron-p1-fixture/oneiron-p1-fixture"],"cacheWarming":"off"}"#;
 fn require(ok: bool, error: &'static str) -> Result<()> { if ok { Ok(()) } else { Err(error) } }
 #[derive(Debug)]
 struct Args { node: PathBuf, entry: PathBuf, runtime: PathBuf, root: PathBuf,
@@ -86,7 +86,7 @@ impl Probe {
                     else { require(self.replies.insert(r.ticket,r).is_none(),"duplicate response ticket")?; }
                 },
                 OwnerEvent::Domain(Incoming::Event{connection_epoch:EPOCH,channel,value,..})=>match channel.as_str() {
-                    "pion:agent-event"=> {
+                    "oneiron:agent-event"=> {
                         self.stream_events+=1;
                         if value["type"]=="agent_settled" { self.settled+=1; }
                         if value["type"]=="tool_execution_end" {
@@ -106,8 +106,8 @@ impl Probe {
                         require(self.events.len()<8192,"probe event observation budget")?;
                         self.events.push(value);
                     },
-                    "pion:tool-permission-requests"=>self.permissions=value.as_array().ok_or("permission array missing")?.clone(),
-                    "pion:extension-ui-requests"=>self.questions=value.as_array().ok_or("question array missing")?.clone(),
+                    "oneiron:tool-permission-requests"=>self.permissions=value.as_array().ok_or("permission array missing")?.clone(),
+                    "oneiron:extension-ui-requests"=>self.questions=value.as_array().ok_or("question array missing")?.clone(),
                     _=>{},
                 },
                 OwnerEvent::Domain(_)=>return Err("unexpected domain epoch"), _=>{},
@@ -182,7 +182,7 @@ impl Probe {
         for event in &self.events {
             // Startup/session replacement can legitimately publish another scope.
             // Admit only the exact backend UUID pinned by verified actual STATE.
-            let source=&event["_pionLive"];
+            let source=&event["_oneironLive"];
             if source["backendId"].as_str()!=Some(live.backend_id())
                 || source["cwd"].as_str()!=Some(scope.cwd.as_str())
                 || source["sessionPath"].as_str()!=Some(scope.session_path.as_str()) {continue;}
@@ -311,7 +311,7 @@ fn run()->Result<()> {
     close?;
     require(probe.owner.state()==OwnerState::Closed && !probe.owner.is_pending(),"clean owner close missing")?;
     require(fs::read(a.sdk.join("auth.json")).is_ok_and(|b|b==AUTH),"auth sentinel changed")?;
-    match fs::symlink_metadata(a.profile.join(".pion-profile-writer.lock")) {Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},_=>return Err("profile marker release missing")}
+    match fs::symlink_metadata(a.profile.join(".oneiron-profile-writer.lock")) {Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},_=>return Err("profile marker release missing")}
     let current=root_identity(&a.root).map_err(|_|"root missing")?;
     require(current==stamp,"root identity changed")?;
     result

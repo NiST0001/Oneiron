@@ -3,7 +3,7 @@
   "host": "x86_64-unknown-linux-gnu",
   "scope": "cargo tree --locked --offline --target TARGET -e normal,build",
   "lock_sha256": "88af565e549fd694d28b45b6f71dc7e2ce6edb3e4f5f0bac92c43f836740e4bd",
-  "root_excluded": "pion-gpui-p0-probe 0.1.0",
+  "root_excluded": "oneiron-gpui-p0-probe 0.1.0",
   "third_party_packages": 402,
   "license_declarations": {
     "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,

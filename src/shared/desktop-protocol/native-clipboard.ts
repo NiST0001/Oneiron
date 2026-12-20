@@ -2,7 +2,7 @@ import { parseDesktopDocument, parseDesktopJson } from './handshake'
 
 /** Complete text and its receipt travel in the actual G1 frame.
  * No display clipping is valid for this complete-text protocol. */
-export const NATIVE_CLIPBOARD_CHANNEL = 'pion:native-clipboard' as const
+export const NATIVE_CLIPBOARD_CHANNEL = 'oneiron:native-clipboard' as const
 export interface NativeClipboardReceipt {
   version: 1
   id: string

@@ -36,8 +36,8 @@ it('reads tasks from the selected ancestry, including before a compaction/window
 
 it('reads custom and legacy snapshots by selected ancestry, not physical file tail or current page', () => {
   const custom = (id: string, parentId: string, snapshot: unknown): SessionEntry => ({
-    id, parentId, type: 'custom', timestamp: '', customType: 'pion-task-state',
-    data: { native: 'pion', tasks: snapshot }
+    id, parentId, type: 'custom', timestamp: '', customType: 'oneiron-task-state',
+    data: { native: 'oneiron', tasks: snapshot }
   } as SessionEntry)
   const entries = [
     entry('legacy', null, { role: 'toolResult', toolName: 'todo', ...result }),

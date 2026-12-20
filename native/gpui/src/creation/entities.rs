@@ -1,6 +1,6 @@
 use super::*;
 use gpui_base::input::InputEvent;
-use pion_native_dev::{draft_persistence::new_local_id, row_band::RowBand};
+use oneiron_native_dev::{draft_persistence::new_local_id, row_band::RowBand};
 
 const FIELD_KINDS: [(&str, &str); 8] = [
     ("text", "文字"), ("longText", "长文本"), ("number", "数字"), ("choice", "枚举"),
@@ -8,7 +8,7 @@ const FIELD_KINDS: [(&str, &str); 8] = [
 ];
 
 fn kind_name(kind: &str) -> &str {
-    FIELD_KINDS.iter().find(|(key, _)| *key == kind).map_or(kind, |(_, title)| *title)
+    FIELD_KINDS.iter().find(|(key, _)| *key == kind).map_or(kind, |(_, title)| crate::i18n::tr(title))
 }
 
 fn entity_type<'a>(project: &'a Value, id: &Value) -> Option<&'a Value> {
@@ -68,24 +68,24 @@ impl CreationPanel {
         let text = |key| effective_text(entity, variant, key);
         let mut info = div().flex_1().min_w(px(160.)).flex().flex_col().gap_1().child(title.to_owned());
         let description = text("description");
-        info = info.child(format!("描述：{}", if description.is_empty() { "未设置" } else { description }));
+        info = info.child(crate::tr_format!("描述：{}", "Description: {}", if description.is_empty() { crate::i18n::tr("未设置") } else { description }));
         let assets = &self.data["project"]["assets"];
         let refs = variant.and_then(|v| v.get("assetIds")).unwrap_or(&entity["assetIds"]);
         for id in rows(refs) {
             if let Some(audio) = studio::find(assets, label(id)).filter(|a| a["kind"] == "audio") {
-                info = info.child(format!("参考音频：{}", label(&audio["name"])));
+                info = info.child(crate::tr_format!("参考音频：{}", "Reference audio: {}", label(&audio["name"])));
             }
         }
-        if !text("voice").is_empty() { info = info.child(format!("原配音设置：{}", text("voice"))); }
+        if !text("voice").is_empty() { info = info.child(crate::tr_format!("原配音设置：{}", "Original voice settings: {}", text("voice"))); }
         let mut row = style::actions();
         let cover = text("coverId");
-        let image = if cover.is_empty() { "未设置".to_owned() }
+        let image = if cover.is_empty() { crate::i18n::tr("未设置").to_owned() }
         else if let Some(asset) = rows(&self.data["project"]["assets"]).iter().find(|a| a["id"] == cover) {
             row = row.child(self.thumb(label(&asset["thumbnail"]), 108., 92.));
             format!("{} · {}", label(&asset["name"]), label(&asset["path"]))
-        } else { format!("素材缺失 · {cover}") };
+        } else { crate::tr_format!("素材缺失 · {cover}", "Missing asset · {cover}") };
         let link = links::look_link(&self.data["project"], entity, variant);
-        div().child(self.linked(row.id(format!("summary-{title}")).child(info.child(creation_hint(&format!("主参考图：{image}"), self.palette))), link, cx))
+        div().child(self.linked(row.id(format!("summary-{title}")).child(info.child(creation_hint(&crate::tr_format!("主参考图：{image}", "Primary reference: {image}"), self.palette))), link, cx))
     }
 
     pub(super) fn entities_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -97,10 +97,10 @@ impl CreationPanel {
         }
         if self.form["entity"].is_object() { return self.entity_editor(window, cx); }
 
-        let (query, keyword) = self.directory_search("entity-search", "搜索实体、变体或设定", window, cx);
+        let (query, keyword) = self.directory_search("entity-search", crate::i18n::tr("搜索实体、变体或设定"), window, cx);
         let project = &self.data["project"];
         let filter = &self.form["category"];
-        let mut types = style::actions().child(self.action("entity-all", "全部", window, cx,
+        let mut types = style::actions().child(self.action("entity-all", crate::i18n::tr("全部"), window, cx,
             |this, _| this.form["category"] = Value::Null).selected(filter.is_null()).when(filter.is_null(), |b| b.underline()));
         for ty in rows(&project["types"]) {
             let id = ty["id"].clone();
@@ -110,28 +110,28 @@ impl CreationPanel {
         }
         let mut actions = style::actions();
         if !rows(&project["types"]).is_empty() {
-            actions = actions.child(self.action("entity-new", "新建实体", window, cx, |this, _| {
+            actions = actions.child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| {
                 let type_id = this.form["category"].clone();
                 this.browse_entity("");
                 this.form["entity"] = json!({"typeId":type_id,"description":"","values":{},"assetIds":[],"variants":[]});
             }));
         }
-        actions = actions.child(self.action("entity-type-new", "新建类型", window, cx, |this, _| {
+        actions = actions.child(self.action("entity-type-new", crate::i18n::tr("新建类型"), window, cx, |this, _| {
             this.browse_entity("");
             this.form["type"] = json!({"fields":[]});
         }));
         if let Some(ty) = entity_type(project, filter) {
             let ty = ty.clone();
-            actions = actions.child(self.action("entity-type-edit", "编辑类型", window, cx, move |this, _| {
+            actions = actions.child(self.action("entity-type-edit", crate::i18n::tr("编辑类型"), window, cx, move |this, _| {
                 this.browse_entity("");
                 this.form["type"] = ty.clone();
             }));
         }
-        actions = actions.child(self.action("entity-assets", "管理素材", window, cx, |this, cx| this.show(CreationPage::Assets, cx)));
+        actions = actions.child(self.action("entity-assets", crate::i18n::tr("管理素材"), window, cx, |this, cx| this.show(CreationPage::Assets, cx)));
         let mut page = div().w_full().min_w_0().flex().flex_col().gap_3().child(actions).child(query);
         if !rows(&project["types"]).is_empty() {
-            let name = entity_type(project, filter).map_or("全部", |t| label(&t["name"]));
-            page = page.child(self.section("entity-filter", &format!("实体类型 · {name}"), true, types, window, cx));
+            let name = entity_type(project, filter).map_or(crate::i18n::tr("全部"), |t| label(&t["name"]));
+            page = page.child(self.section("entity-filter", &crate::tr_format!("实体类型 · {name}", "Entity type · {name}"), true, types, window, cx));
         }
         let mut matches = Vec::new();
         for (i, entity) in rows(&project["entities"]).iter().enumerate() {
@@ -141,7 +141,7 @@ impl CreationPanel {
                 || rows(&entity["variants"]).iter().any(|v| matches_look(v, &keyword)) { matches.push(i); }
         }
         if matches.is_empty() {
-            let empty = if keyword.is_empty() { "此分类暂无实体。" } else { "没有匹配的实体。" };
+            let empty = if keyword.is_empty() { crate::i18n::tr("此分类暂无实体。") } else { crate::i18n::tr("没有匹配的实体。") };
             return page.child(creation_hint(empty, self.palette));
         }
         page.child(self.entity_grid(matches, None, cx))
@@ -174,9 +174,9 @@ impl CreationPanel {
                         let entity = &project["entities"][indices[i]];
                         let count = rows(&entity["variants"]).len();
                         let ty = entity_type(project, &entity["typeId"]).map_or("", |t| label(&t["name"]));
-                        let mut detail = if count == 0 { ty.to_owned() } else { format!("{ty} · {count} 个变体") };
+                        let mut detail = if count == 0 { ty.to_owned() } else { crate::tr_format!("{ty} · {count} 个变体", "{ty} · {count} variants") };
                         let links = rows(&entity["links"]).len();
-                        if links > 0 { detail.push_str(&format!(" · ↗ {links} 个目录")); }
+                        if links > 0 { detail.push_str(&crate::tr_format!(" · ↗ {links} 个目录", " · ↗ {links} folders")); }
                         let path = featured_image(&project["assets"], entity, entity)
                             .map_or("", |a| label(&a["thumbnail"]));
                         (entity, path, detail)
@@ -241,33 +241,34 @@ impl CreationPanel {
     }
 
     fn entity_back(&self, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
-        self.action("entity-back", "返回列表", window, cx, |this, _| this.browse_entity(""))
+        self.action("entity-back", crate::i18n::tr("返回列表"), window, cx, |this, _| this.browse_entity(""))
     }
 
     fn entity_type_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ty = self.form["type"].clone();
         let mut page = style::settings_surface(self.palette, cx).child(style::actions().child(self.entity_back(window, cx)))
-            .child(self.field("entity-type-name", "类型名称", label(&ty["name"]), window, cx));
+            .child(self.field("entity-type-name", crate::i18n::tr("类型名称"), label(&ty["name"]), window, cx));
         // Keep each input at its original slot until save, including after another field is removed.
         for (index, field) in rows(&ty["fields"]).iter().enumerate().filter(|(_, f)| !f.is_null()) {
             let kind = label(&field["kind"]);
             page = page.child(style::actions().child(self.field(&format!("field-{index}"),
-                &format!("{}字段名", kind_name(kind)), label(&field["name"]), window, cx).flex_1())
-                .child(self.action(("remove-field", index), "移除字段", window, cx, move |this, _| {
+                &crate::tr_format!("{}字段名", "{} field name", kind_name(kind)), label(&field["name"]), window, cx).flex_1())
+                .child(self.action(("remove-field", index), crate::i18n::tr("移除字段"), window, cx, move |this, _| {
                     this.form["type"]["fields"][index] = Value::Null;
                 })));
             if kind == "choice" {
                 let options = rows(&field["options"]).iter().map(label).collect::<Vec<_>>().join("\n");
-                page = page.child(self.body_field(&format!("options-{index}"), "枚举选项（每行一项）", &options, window, cx));
+                page = page.child(self.body_field(&format!("options-{index}"), crate::i18n::tr("枚举选项（每行一项）"), &options, window, cx));
             }
         }
-        let mut add = style::actions().child("添加字段");
+        let mut add = style::actions().child(crate::i18n::tr("添加字段"));
         for (kind, title) in FIELD_KINDS {
+            let title = crate::i18n::tr(title);
             add = add.child(self.action(format!("add-field-{kind}"), title, window, cx, move |this, _| {
                 this.form["type"]["fields"].as_array_mut().unwrap().push(json!({"kind":kind}));
             }));
         }
-        page.child(add).child(style::actions().child(self.action("entity-type-save", "保存类型", window, cx, |this, cx| {
+        page.child(add).child(style::actions().child(self.action("entity-type-save", crate::i18n::tr("保存类型"), window, cx, |this, cx| {
             let mut ty = this.form["type"].clone();
             ty["name"] = json!(this.value("entity-type-name", cx).trim());
             let fields = ty["fields"].as_array_mut().unwrap();
@@ -311,11 +312,11 @@ impl CreationPanel {
                         }
                     })));
             }
-            return page.child(style::settings_header("选择实体类型", "", p).child(back)).child(choices);
+            return page.child(style::settings_header(crate::i18n::tr("选择实体类型"), "", p).child(back)).child(choices);
         };
         let fields = rows(&ty["fields"]).to_vec();
-        let title = format!("{}{}", if entity["id"].is_string() { "编辑" } else { "新建" }, label(&ty["name"]));
-        let save = self.action("entity-save", "保存实体", window, cx, |this, cx| {
+        let title = format!("{}{}", if entity["id"].is_string() { crate::i18n::tr("编辑") } else { crate::i18n::tr("新建") }, label(&ty["name"]));
+        let save = self.action("entity-save", crate::i18n::tr("保存实体"), window, cx, |this, cx| {
             match this.entity_payload(cx) {
                 Ok(entity) => this.send("entities.save", json!({"entity":entity}), cx),
                 Err(error) => this.error = Some(error),
@@ -324,44 +325,44 @@ impl CreationPanel {
         let header = style::settings_header(&title, "", p)
             .child(style::actions().child(back).child(studio::primary(save, p)));
         let variant = self.form["variant"].as_u64().map(|v| v as usize);
-        let base = self.action("entity-base", "基础设定", window, cx, |this, _| this.switch_look(Value::Null));
+        let base = self.action("entity-base", crate::i18n::tr("基础设定"), window, cx, |this, _| this.switch_look(Value::Null));
         let mut tabs = style::actions().child(studio::active(base, variant.is_none(), p, window, cx));
         for (i, v) in rows(&entity["variants"]).iter().enumerate() {
             let id = label(&v["id"]);
             let key = format!("{id}:name");
             let name = self.fields.get(&key).map(|_| self.value(&key, cx)).unwrap_or_else(|| label(&v["name"]).to_owned());
-            let title = if name.is_empty() { format!("变体 {}", i + 1) } else { format!("{} · {name}", i + 1) };
+            let title = if name.is_empty() { crate::tr_format!("变体 {}", "Variant {}", i + 1) } else { format!("{} · {name}", i + 1) };
             let tab = self.action(format!("variant-{id}"), &title, window, cx,
                 move |this, _| this.switch_look(json!(i))).max_w(px(220.)).truncate();
             tabs = tabs.child(studio::active(tab, variant == Some(i), p, window, cx));
         }
-        tabs = tabs.child(self.action("variant-new", "＋ 添加变体", window, cx, |this, _| {
-            let Some(id) = new_local_id() else { this.error = Some("生成变体编号失败".into()); return; };
+        tabs = tabs.child(self.action("variant-new", crate::i18n::tr("＋ 添加变体"), window, cx, |this, _| {
+            let Some(id) = new_local_id() else { this.error = Some(crate::i18n::tr("生成变体编号失败").into()); return; };
             let variants = this.form["entity"]["variants"].as_array_mut().unwrap();
             let i = variants.len();
             variants.push(json!({"id":id,"name":""}));
             this.switch_look(json!(i));
         }));
         if let Some(i) = variant {
-            tabs = tabs.child(self.action("variant-remove", "移除当前变体", window, cx, move |this, _| {
+            tabs = tabs.child(self.action("variant-remove", crate::i18n::tr("移除当前变体"), window, cx, move |this, _| {
                 this.form["entity"]["variants"].as_array_mut().unwrap().remove(i);
                 this.switch_look(Value::Null);
             }));
         }
         let look = variant.map_or(&entity, |i| &entity["variants"][i]);
         let key = label(&look["id"]);
-        let name_title = if variant.is_some() { "变体名称" } else { "实体名称" };
+        let name_title = if variant.is_some() { crate::i18n::tr("变体名称") } else { crate::i18n::tr("实体名称") };
         let preview = match featured_image(&self.data["project"]["assets"], &entity, look) {
             Some(asset) => {
                 let role = if look.get("coverId").unwrap_or(&entity["coverId"]) == &asset["id"] {
-                    "主参考图"
-                } else { "参考图预览" };
+                    crate::i18n::tr("主参考图")
+                } else { crate::i18n::tr("参考图预览") };
                 div().child(self.linked(self.asset_source(self.image_preview(asset, self.original_path(asset).as_deref(), role, Some(292.)).id("entity-cover-preview"), asset, cx), links::asset_link(asset), cx))
             }
             None => div().w_full().h(px(232.)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(studio::pixel_mark(false, p, 4))
-                .child(studio::heading("主参考图"))
-                .child(studio::caption("拖入图片，或在下方添加参考素材", p)),
+                .child(studio::heading(crate::i18n::tr("主参考图")))
+                .child(studio::caption(crate::i18n::tr("拖入图片，或在下方添加参考素材"), p)),
         };
         let preview = self.asset_receiver(preview, cx, |this, ids, _, _, cx| {
             for id in ids {
@@ -373,8 +374,8 @@ impl CreationPanel {
         });
         let details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
             .child(self.entity_live_input(&format!("{key}:name"), name_title, label(&look["name"]), false, window, cx))
-            .child(self.entity_live_input(&format!("{key}:description"), "描述", label(&look["description"]), true, window, cx))
-            .when(variant.is_some(), |d| d.child(creation_hint("留空的变体字段沿用基础设定。", self.palette)));
+            .child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx))
+            .when(variant.is_some(), |d| d.child(creation_hint(crate::i18n::tr("留空的变体字段沿用基础设定。"), self.palette)));
         let summary = div().w_full().flex().flex_wrap().gap_4()
             .child(style::settings_surface(p, cx).p_3().justify_center().flex_basis(px(320.)).flex_grow(2.).child(preview))
             .child(details);
@@ -390,7 +391,7 @@ impl CreationPanel {
             }).max_w_full().truncate();
             destinations = destinations.child(studio::active(button, active, p, window, cx));
         }
-        let link_title = format!("链接到目录 · {}", links.len());
+        let link_title = crate::tr_format!("链接到目录 · {}", "Link to folder · {}", links.len());
         let mut page = page.child(header)
             .child(self.section("entity-links", &link_title, true, destinations, window, cx))
             .child(tabs).child(summary)
@@ -403,16 +404,16 @@ impl CreationPanel {
                     .when(wide, |d| d.w_full())
                     .when(!wide, |d| d.flex_basis(px(270.)).flex_grow(1.)));
             }
-            let title = format!("自定义属性 · {}", fields.len());
+            let title = crate::tr_format!("自定义属性 · {}", "Custom attributes · {}", fields.len());
             page = page.child(style::settings_surface(p, cx)
                 .child(self.section("entity-fields", &title, true, traits, window, cx)));
         }
         if let Some(id) = entity["id"].as_str() {
             let manage = div().flex().flex_col().gap_2().child(self.transfer_row(json!({"entityIds":[id]}), window, cx))
-                .child(style::actions().child(self.action("entity-remove", "删除实体", window, cx, |this, cx| {
+                .child(style::actions().child(self.action("entity-remove", crate::i18n::tr("删除实体"), window, cx, |this, cx| {
                     this.send("entities.remove", json!({"id":this.selected}), cx);
                 })));
-            page = page.child(self.section("entity-manage", "发送与删除", false, manage, window, cx));
+            page = page.child(self.section("entity-manage", crate::i18n::tr("发送与删除"), false, manage, window, cx));
         }
         page
     }
@@ -457,7 +458,7 @@ impl CreationPanel {
             "longText" => self.body_field(&key, name, label(value), window, cx),
             "number" => {
                 let initial = if value.is_number() { value.to_string() } else { label(value).to_owned() };
-                self.field(&key, &format!("{name} · 数字"), &initial, window, cx)
+                self.field(&key, &crate::tr_format!("{name} · 数字", "{name} · Number"), &initial, window, cx)
             }
             "color" => {
                 let input = self.entity_live_input(&key, &format!("{name} · #RRGGBB"), label(value), false, window, cx);
@@ -474,9 +475,9 @@ impl CreationPanel {
         let multi = kind.is_empty();
         let open = self.form["media"] == name;
         let count = rows(look.get("assetIds").unwrap_or(&self.form["entity"]["assetIds"])).len();
-        let title = if multi { format!("参考素材 · {count}") } else { format!("{name} · {}", kind_name(kind)) };
+        let title = if multi { crate::tr_format!("参考素材 · {count}", "References · {count}") } else { format!("{name} · {}", kind_name(kind)) };
         let target = name.to_owned();
-        let library = self.action(format!("media-select-{name}"), if open { "收起素材库" } else { "从素材库选择" },
+        let library = self.action(format!("media-select-{name}"), if open { crate::i18n::tr("收起素材库") } else { crate::i18n::tr("从素材库选择") },
             window, cx, move |this, _| {
                 this.audition.stop();
                 this.form["media"] = if open { Value::Null } else { json!(target) };
@@ -488,14 +489,14 @@ impl CreationPanel {
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_3()
             .child(style::actions().justify_between().child(studio::heading(&title)).child(sources));
         if multi && self.form["variant"].is_number() && (look.get("assetIds").is_some() || look.get("coverId").is_some()) {
-            body = body.child(style::actions().child(self.action("entity-inherit-media", "恢复基础参考素材", window, cx, |this, _| {
+            body = body.child(style::actions().child(self.action("entity-inherit-media", crate::i18n::tr("恢复基础参考素材"), window, cx, |this, _| {
                 let look = current_look(&mut this.form);
                 remove_key(look, "assetIds");
                 remove_key(look, "coverId");
             })));
         }
         let query = if open {
-            let (search, query) = self.directory_search("entity-media-search", "搜索素材", window, cx);
+            let (search, query) = self.directory_search("entity-media-search", crate::i18n::tr("搜索素材"), window, cx);
             body = body.child(search);
             query
         } else { String::new() };
@@ -530,7 +531,7 @@ impl CreationPanel {
             if multi && asset["kind"] == "image" {
                 let primary = cover == id;
                 let image = id.clone();
-                let set_cover = self.action(format!("cover-{id}"), if primary { "✓ 主参考图" } else { "设为主参考图" }, window, cx,
+                let set_cover = self.action(format!("cover-{id}"), if primary { crate::i18n::tr("✓ 主参考图") } else { crate::i18n::tr("设为主参考图") }, window, cx,
                     move |this, _| {
                         let variant = this.form["variant"].is_number();
                         let look = current_look(&mut this.form);
@@ -541,7 +542,7 @@ impl CreationPanel {
                 row = row.child(studio::active(set_cover, primary, self.palette, window, cx));
             }
             let (property, id) = (name.to_owned(), id.clone());
-            body = body.child(row.child(self.action(format!("media-{name}-{id}"), "移除", window, cx, move |this, _| {
+            body = body.child(row.child(self.action(format!("media-{name}-{id}"), crate::i18n::tr("移除"), window, cx, move |this, _| {
                 if id.as_str() == this.audition.id.as_deref() { this.audition.stop(); }
                 if multi { edit_reference(&mut this.form, &id, false); }
                 else { remove_key(&mut current_look(&mut this.form)["values"], &property); }
@@ -558,7 +559,7 @@ impl CreationPanel {
             cx.notify();
         });
         if !open { return body; }
-        if choices.is_empty() { return body.child(creation_hint("暂无其他匹配素材。", self.palette)); }
+        if choices.is_empty() { return body.child(creation_hint(crate::i18n::tr("暂无其他匹配素材。"), self.palette)); }
         body.child(self.entity_grid(choices, Some(name.to_owned()), cx))
     }
 
@@ -589,7 +590,7 @@ impl CreationPanel {
                 if input.trim().is_empty() { remove_key(&mut look["values"], name); }
                 else if kind == "number" {
                     let number = input.trim().parse::<f64>().ok().and_then(serde_json::Number::from_f64)
-                        .ok_or_else(|| format!("「{}」的「{name}」请填写数字", label(&look["name"])))?;
+                        .ok_or_else(|| crate::tr_format!("「{}」的「{name}」请填写数字", "Enter a number for “{name}” in “{}”", label(&look["name"])))?;
                     look["values"][name] = Value::Number(number);
                 } else { look["values"][name] = json!(input); }
             }

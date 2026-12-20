@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{Context, Div, FocusHandle, KeyDownEvent, ScrollHandle, Stateful, Window, div, prelude::*, px, rgb};
 use gpui_base::Button;
-use pion_ui::{animation::ScalarTransition, sidebar::SidebarMode};
+use oneiron_ui::{animation::ScalarTransition, sidebar::SidebarMode};
 
 use super::{FooterLayout, SidebarView, pending_navigation::PendingRow, session_marker::UNREAD_INK};
 use crate::controls::{SmoothScrollHandle, content_glass, primary_activation};
@@ -149,11 +149,11 @@ impl SidebarView {
         let waiting = self.pending.rows.iter().filter(|row| row.unavailable.is_empty())
             .max_by_key(|row| row.group.token);
         let jump = waiting.and_then(|row| row.jump.clone());
-        let summary = latest.map(|(_, e)| e.preview.clone().unwrap_or_else(|| "会话已完成".into()))
+        let summary = latest.map(|(_, e)| e.preview.clone().unwrap_or_else(|| crate::i18n::tr("会话已完成").into()))
             .or_else(|| waiting.map(|row| gpui::SharedString::from(row.title.clone())))
-            .unwrap_or_else(|| "暂无新消息".into());
+            .unwrap_or_else(|| crate::i18n::tr("暂无新消息").into());
         let preview = super::footer_unread::opening_clause(&summary).unwrap_or_default();
-        let tip: gpui::SharedString = format!("未读 {unread}　待处理 {count} · {summary}").into();
+        let tip: gpui::SharedString = crate::tr_format!("未读 {unread}　待处理 {count} · {summary}", "Unread {unread} · Pending {count} · {summary}").into();
         let open = self.pending.open && !disabled;
         let now = self.now;
         let forced = self.forced_colors;
@@ -235,11 +235,11 @@ impl SidebarView {
                     })))
                 .child(visual(0, Button::new("pending-trigger").size_full().min_w_0().px(px(12.)).gap(px(8.)).rounded_full(), 20.).disabled(disabled)
                     .track_focus(&self.pending.trigger).aria_expanded(open)
-                    .accessibility_label(format!("{tip}，左键跳转，空消息时展开或收起，右键展开或收起消息"))
+                    .accessibility_label(crate::tr_format!("{tip}，左键跳转，空消息时展开或收起，右键展开或收起消息", "{tip}, click to jump, right-click to toggle messages"))
                     .text_size(px(14.)).text_color(ink).focus_visible(|s| s.border_2().border_color(rgb(0xffffff)))
-                    .child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { UNREAD_INK })).child(format!("未读 {unread}")))
+                    .child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { UNREAD_INK })).child(crate::tr_format!("未读 {unread}", "Unread {unread}")))
                     .child(div().flex_1().min_w_0().truncate().child(preview))
-                    .when(count > 0, |b| b.child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { 0xff6760 })).child(format!("待 {count}"))))
+                    .when(count > 0, |b| b.child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { 0xff6760 })).child(crate::tr_format!("待 {count}", "Pending {count}"))))
                     .child(if open { "⌄" } else { "⌃" })
                     .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(tip.clone(), forced)).into())
                     .map(crate::p4_models::panel_style::Projected)
@@ -269,8 +269,8 @@ impl SidebarView {
                 let generation = entry.generation;
                 let path = path.clone();
                 let title = key.as_ref().and_then(|k| self.tree.session(k)).map(|r| r.name.clone())
-                    .unwrap_or_else(|| "未读会话".into());
-                let text = entry.preview.clone().unwrap_or_else(|| "会话已完成".into());
+                    .unwrap_or_else(|| crate::i18n::tr("未读会话").into());
+                let text = entry.preview.clone().unwrap_or_else(|| crate::i18n::tr("会话已完成").into());
                 let hint: gpui::SharedString = format!("{title} · {text}").into();
                 let token = (1 << 63) | if generation == 0 { (1 << 62) | index as u64 } else { generation };
                 let available = open && key.is_some();
@@ -295,9 +295,9 @@ impl SidebarView {
                 let jump = row.jump.clone();
                 let available = open && jump.is_some() && row.unavailable.is_empty();
                 let meta = match (row.group.counts.permissions, row.group.counts.questions) {
-                    (0, q) => format!("等待回答 · {q}"),
-                    (p, 0) => format!("等待授权 · {p}"),
-                    (p, q) => format!("权限 {p} · 提问 {q}"),
+                    (0, q) => crate::tr_format!("等待回答 · {q}", "Awaiting answers · {q}"),
+                    (p, 0) => crate::tr_format!("等待授权 · {p}", "Awaiting permission · {p}"),
+                    (p, q) => crate::tr_format!("权限 {p} · 提问 {q}", "Permissions {p} · Questions {q}"),
                 };
                 let label = format!("{}，{}，{meta}", row.title, row.group.scope.cwd);
                 let body = footer_row(&row.title, &row.group.scope.cwd)
@@ -327,8 +327,8 @@ impl SidebarView {
                 .child(div().relative().w_full().h(px(full)).min_h_0().flex_none().flex().gap_1().p_2().rounded(px(16.))
                     .when(forced, |d| d.bg(rgb(0x000000)))
                     .when(!forced, |d| d.child(surface(16., footer_gain, true)))
-                    .child(column(format!("已完成 · {unread}"), UNREAD_INK, completed))
-                    .child(column(format!("待处理 · {count}"), 0xff6760, items))
+                    .child(column(crate::tr_format!("已完成 · {unread}", "Completed · {unread}"), UNREAD_INK, completed))
+                    .child(column(crate::tr_format!("待处理 · {count}", "Pending · {count}"), 0xff6760, items))
                     .map(crate::p4_models::panel_style::Projected)));
         }
         Some(region)
@@ -367,7 +367,7 @@ mod tests {
         use super::*;
         use gpui::{Bounds, MouseMoveEvent, PlatformInput, WindowBounds, WindowOptions, point, size};
         use content_glass::{Frame, SurfaceLevel, collect};
-        use pion_raytrace_lab::glass_surface::GlassPose;
+        use oneiron_raytrace_lab::glass_surface::GlassPose;
 
         struct Host(gpui::Entity<SidebarView>, Frame);
         impl gpui::Render for Host {

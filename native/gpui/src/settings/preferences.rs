@@ -97,8 +97,11 @@ pub struct AppearanceExtras {
 }
 
 const TOOL_START: usize = 3;
-const TOOLS: [(&str, &str); 6] = [
-    ("jimeng-novel", "即梦 CLI"), ("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe"),
+const TOOLS: [(&str, &str); 16] = [
+    ("jimeng-novel", "即梦 CLI"), ("kling", "可灵 CLI"), ("vidu-cli", "Vidu CLI"),
+    ("mmx", "MiniMax CLI"), ("bl", "百炼 CLI"), ("pixverse", "PixVerse CLI"), ("genmedia", "fal CLI"),
+    ("replicate", "Replicate CLI"), ("evolink", "EvoLink CLI"), ("comfy", "ComfyUI CLI"), ("elevenlabs", "ElevenLabs CLI"),
+    ("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe"),
     ("ffplay", "FFplay"), ("git", "Git"), ("python", "Python"),
 ];
 
@@ -134,6 +137,7 @@ pub struct PreferencesPanel {
     migration: Option<String>,
     migration_confirmation: bool,
     appearance_extra: Option<AppearanceExtras>,
+    language_error: Option<String>,
     preview_about: Option<(String, String)>,
 }
 impl EventEmitter<BusinessRequest> for PreferencesPanel {}
@@ -146,9 +150,9 @@ impl PreferencesPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let editors = [
-            "会话名称",
-            "历史导航条间距，1 至 16",
-            "历史导航最大条数，8 至 120",
+            crate::i18n::tr("会话名称"),
+            crate::i18n::tr("历史导航条间距，1 至 16"),
+            crate::i18n::tr("历史导航最大条数，8 至 120"),
         ]
         .into_iter()
         .chain(TOOLS.iter().map(|&(_, label)| label))
@@ -156,9 +160,9 @@ impl PreferencesPanel {
         .map(|(index, label)| {
             let input = cx.new(|cx| {
                 let mut state = InputState::new(window, cx);
-                if index >= TOOL_START { state = state.placeholder("自动查找，或填写程序绝对路径"); }
+                if index >= TOOL_START { state = state.placeholder(crate::i18n::placeholder("自动查找，或填写程序绝对路径", window, cx)); }
                 state.set_accessibility(
-                    InputAccessibility::new(Some(Role::TextInput)).with_label(Some(label.into())),
+                    InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr(label).into())),
                 );
                 state
             });
@@ -235,6 +239,7 @@ impl PreferencesPanel {
             migration: None,
             migration_confirmation: false,
             appearance_extra: None,
+            language_error: None,
             preview_about: None,
         }
     }
@@ -385,11 +390,11 @@ impl PreferencesPanel {
                 ))
         {
             if reply.error {
-                self.error = Some("操作失败，原有内容和编辑已保留；可重新操作。");
+                self.error = Some(crate::i18n::tr("操作失败，原有内容和编辑已保留；可重新操作。"));
             } else if reply.operation_completed() {
                 self.error = None;
             } else if !self.adopt(&reply.operation, reply.payload, pending.as_ref(), cx) {
-                self.error = Some("设置响应格式有误，原有内容已保留。");
+                self.error = Some(crate::i18n::tr("设置响应格式有误，原有内容已保留。"));
             } else {
                 self.error = None;
             }
@@ -516,7 +521,7 @@ impl PreferencesPanel {
         self.pending = None;
         self.state.rejected(ticket);
         if self.reads.settled() && current {
-            self.error = Some("请求未进入传输，编辑已保留。");
+            self.error = Some(crate::i18n::tr("请求未进入传输，编辑已保留。"));
         }
         self.pump(cx);
         cx.notify();

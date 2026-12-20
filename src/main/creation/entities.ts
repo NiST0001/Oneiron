@@ -271,7 +271,7 @@ export function resolveGenerationInput(project: CreationProject, input: Generati
   input.entities?.forEach(add)
   const descriptions: string[] = []
   const chosen = new Set(input.assetIds.map(id => asset(assets, id, input.kind === 'image' ? 'image' : undefined).id))
-  const materialTags = input.provider === 'evolink' && input.kind === 'video'
+  const materialTags = (input.provider === 'evolink' || input.provider === 'evolink-cli') && input.kind === 'video'
   const material = (item: Asset) => {
     asset(assets, item.id, input.kind === 'image' ? 'image' : undefined)
     chosen.add(item.id)

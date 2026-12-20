@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 const cliPath = join(getPackageDir(), 'dist', 'cli.js')
 // 未指定 cwd 时使用平台临时目录（Windows 上没有 /tmp）
-const cwd = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'pion-rpc-smoke-full-'))
+const cwd = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'oneiron-rpc-smoke-full-'))
 const cleanupCwd = !process.argv[2]
 console.log(`[smoke] cwd: ${cwd}`)
 

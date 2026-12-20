@@ -101,7 +101,7 @@ impl BackendChat {
         self.revision = revision;
         self.explicit_open = None;
         self.catalog_open = Some(CatalogOpen { epoch: self.epoch, ticket, source, next,
-            label: session_label(label).unwrap_or_else(|| "未命名会话".into()),
+            label: session_label(label).unwrap_or_else(|| crate::i18n::tr("未命名会话").into()),
             source_was_catalog, generation, resume, retired: false, source_missing: false });
         Ok(())
     }

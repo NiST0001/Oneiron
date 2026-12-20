@@ -2,7 +2,7 @@
 use super::*;
 use crate::controls::slider::{Edit, Rail, SliderInput, drag_value};
 use gpui::{PathBuilder, canvas, point, relative};
-use pion_ui::ValueRange;
+use oneiron_ui::ValueRange;
 
 fn frames(last: i64) -> ValueRange { ValueRange { min: 0., max: last.max(1) as f32, step: 1. } }
 
@@ -48,15 +48,15 @@ impl CreationPanel {
         use Shuttle::*;
         let p = self.palette;
         let playing = self.video.playback.playing() || self.video.playing.is_some();
-        let play = if playing { (Pause, "暂停 · 空格") } else { (Play, "播放 · 空格") };
+        let play = if playing { (Pause, crate::i18n::tr("暂停 · 空格")) } else { (Play, crate::i18n::tr("播放 · 空格")) };
         let focus = window.use_keyed_state("program-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let key_focus = focus.clone();
         let mut controls = style::actions().justify_center().gap_1().flex_none().track_focus(&focus)
             .on_key_down(cx.listener(move |this, event, window, cx| {
                 if focus.is_focused(window) { this.program_key(event, window, cx); }
             }));
-        for (i, (action, title)) in [(First, "首帧 · Home"), (Back, "上一帧 · ←"), play,
-            (Forward, "下一帧 · →"), (Last, "末帧 · End")].into_iter().enumerate() {
+        for (i, (action, title)) in [(First, crate::i18n::tr("首帧 · Home")), (Back, crate::i18n::tr("上一帧 · ←")), play,
+            (Forward, crate::i18n::tr("下一帧 · →")), (Last, crate::i18n::tr("末帧 · End"))].into_iter().enumerate() {
             let focus = key_focus.clone();
             let primary = matches!(action, Play | Pause);
             let ink = if primary { p.selection_ink() } else { p.colors().text };
@@ -107,7 +107,7 @@ impl CreationPanel {
         }
         let p = self.palette;
         let rail = &self.video.program_rail.as_ref().unwrap().1;
-        let mut slider = rail.render("节目播放头 · 帧", value, p, enabled, false,
+        let mut slider = rail.render(crate::i18n::tr("节目播放头 · 帧"), value, p, enabled, false,
             move |this: &Self| this.transport_ready().then_some(this.video.cursor.min(last) as f32),
             |this, edit, cx| {
                 match edit {

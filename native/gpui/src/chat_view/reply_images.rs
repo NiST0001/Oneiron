@@ -1,7 +1,7 @@
 //! Local previews from the same Markdown tree as the displayed reply.
 use gpui::{Div, ObjectFit, StyledImage, div, img, prelude::*, px, retain_all};
 use gpui_base::text::markdown_ast::Node;
-use pion_native_dev::image_attachment::image_attachment_mime;
+use oneiron_native_dev::image_attachment::image_attachment_mime;
 use std::{collections::HashMap, path::{Path, PathBuf}};
 use url::Url;
 
@@ -55,7 +55,7 @@ impl Images {
             let label = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             frame.image_cache(retain_all(format!("reply-image-{}", path.display())))
                 .child(img(path).id(("reply-picture", slot)).size_full().object_fit(ObjectFit::Contain)
-                    .with_fallback(move || div().child(format!("无法预览：{label}")).into_any_element()))
+                    .with_fallback(move || div().child(crate::tr_format!("无法预览：{label}", "Preview unavailable: {label}")).into_any_element()))
                 .into_any_element()
         }))
     }

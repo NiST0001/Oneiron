@@ -1,5 +1,5 @@
 //! The same shortcuts become a horizontal strip in a narrow picker.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::{PlaceEdit, browser::{Action, Browser}, directory::Visit, places::{Display, Favorite}};
 use crate::{controls::{RowBand, StatusHint, primary_activation}, glass_window::project_picker::popup_button,
     p4_models::panel_style as style, sidebar::{PlaceMark, place_icon}, theme::NativePalette};
@@ -56,7 +56,7 @@ impl Browser {
         let edit = path.clone();
         let active = path == self.dir.path;
         let group = if folder.group.is_empty() { String::new() } else { format!("{} / ", folder.group) };
-        let hint: SharedString = format!("{group}{} · 右键编辑收藏\n{}", folder.name, path.display()).into();
+        let hint: SharedString = crate::tr_format!("{group}{} · 右键编辑收藏\n{}", "{group}{} · Right-click to edit bookmark\n{}", folder.name, path.display()).into();
         let id = ElementId::from(Arc::<Path>::from(path.as_path()));
         let button = crate::workbench_controls::button(id.clone(), "", self.palette).size_full().rounded(px(12.))
             .cursor_pointer().text_size(px(17.)).aria_selected(active).accessibility_label(hint.clone()).px_1().text_color(rgb(ink));
@@ -89,10 +89,10 @@ impl Browser {
         let display = self.picker.borrow().places.display;
         let forced = self.palette == NativePalette::Contrast;
         let mut row = div().flex().flex_none().gap_1();
-        for (mode, label, hint) in [(Display::Both, "图文", "图标与文字"), (Display::Icons, "图标", "仅图标"), (Display::Text, "文字", "仅文字")] {
+        for (mode, label, hint) in [(Display::Both, crate::i18n::tr("图文"), crate::i18n::tr("图标与文字")), (Display::Icons, crate::i18n::tr("图标"), crate::i18n::tr("仅图标")), (Display::Text, crate::i18n::tr("文字"), crate::i18n::tr("仅文字"))] {
             if compact && mode != Display::Both { continue; }
             let selected = display == mode;
-            let tip: SharedString = format!("侧栏 · {hint}").into();
+            let tip: SharedString = crate::tr_format!("侧栏 · {hint}", "Sidebar · {hint}").into();
             row = row.child(popup_button(("file-places-display", mode as usize), if compact { "»" } else { label }, true, self.palette, window, cx)
                 .flex_none().px_0().w(px(if compact { COMPACT } else { 50. })).h(px(32.))
                 .text_size(px(if compact { 22. } else { 15. })).accessibility_label(tip.clone()).aria_selected(selected)
@@ -102,7 +102,7 @@ impl Browser {
                     if selected || !primary_activation(event) || !this.current() || this.composing(window, cx) { return; }
                     cx.stop_propagation();
                     this.issue = this.picker.borrow_mut().change_places(PlaceEdit::Display(mode)).err()
-                        .map(|err| format!("侧栏设置保存失败 · {err}"));
+                        .map(|err| crate::tr_format!("侧栏设置保存失败 · {err}", "Sidebar save failed · {err}"));
                     window.focus(&this.list, cx);
                     cx.notify();
                 })));
@@ -130,10 +130,10 @@ impl Browser {
         }
         let mut extras = div().flex().flex_none().gap_1().when(wide, |d| d.flex_col());
         for (i, (icon, title, cmd)) in [
-            ("⊞", "位置与设备", super::management::Cmd::Locations),
-            ("◷", "最近访问", super::management::Cmd::Recent),
-            ("⌘", "目录树", super::management::Cmd::Tree(self.dir.path.clone())),
-            ("♲", "回收站", super::management::Cmd::Bin)
+            ("⊞", crate::i18n::tr("位置与设备"), super::management::Cmd::Locations),
+            ("◷", crate::i18n::tr("最近访问"), super::management::Cmd::Recent),
+            ("⌘", crate::i18n::tr("目录树"), super::management::Cmd::Tree(self.dir.path.clone())),
+            ("♲", crate::i18n::tr("回收站"), super::management::Cmd::Bin)
         ].into_iter().enumerate() {
             let forced = self.palette == NativePalette::Contrast;
             extras = extras.child(popup_button(("file-location", i), "", !self.reading, self.palette, window, cx)

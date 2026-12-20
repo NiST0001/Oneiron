@@ -2,7 +2,7 @@
 use crate::{p4_models::panel_style, theme::NativePalette, workbench_controls::button};
 use gpui::{App, Context, Div, ElementId, FontWeight, Pixels, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, ElementExt};
-use pion_ui::animation::Disclosure;
+use oneiron_ui::animation::Disclosure;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 pub(crate) struct Section {

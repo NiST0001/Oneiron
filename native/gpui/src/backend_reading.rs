@@ -2,7 +2,7 @@
 //! gates, debounce timing, the shared owner pump and the shutdown barrier.
 use std::cell::Cell;
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode},
     read_only_owner::{OwnerEvent, ReadOnlyOwner},
 };
@@ -299,7 +299,7 @@ impl BackendReading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::agent_wire::Response;
+    use oneiron_native_dev::agent_wire::Response;
 
     fn target() -> ReadingTarget {
         ReadingTarget { cwd: "/work".into(), session_path: "/sdk/session".into(), selection_revision: 1 }

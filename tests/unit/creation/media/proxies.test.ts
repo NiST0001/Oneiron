@@ -66,7 +66,7 @@ local('视频代理保留帧数和多声流，只替换播放副本，原件离�
   await utimes(source, 10, 10)
   expect(await list()).toMatchObject({ bytes, items: [{ ready: false }, { ready: false }] })
   expect(await withProxies(open)).toEqual(open)
-  vi.stubEnv('PION_CREATION_FFMPEG', join(root, 'absent'))
+  vi.stubEnv('ONEIRON_CREATION_FFMPEG', join(root, 'absent'))
   await expect(proxyAction(open, 'proxies.build', { ids: ['a'] })).rejects.toThrow('FFmpeg')
   expect(await proxyAction(open, 'proxies.clear', { ids: ['b'] })).toMatchObject({ bytes })
   expect(await proxyAction(open, 'proxies.clear', {})).toMatchObject({ bytes: 0 })

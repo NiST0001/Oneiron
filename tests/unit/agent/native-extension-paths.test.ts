@@ -9,7 +9,7 @@ import { ToolPermissionStore } from '../../../src/main/tool-permissions'
 vi.mock('electron', () => { throw new Error('runtime extension paths must not load Electron') })
 
 it('materializes plan, task and permission extensions in each explicit host root', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-host-extensions-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-host-extensions-'))
   try {
     for (const folder of ['first', 'second', 'first']) {
       const profile = join(root, folder)
@@ -17,10 +17,10 @@ it('materializes plan, task and permission extensions in each explicit host root
       const tasks = await ensureNativeTaskExtension(profile)
       const permissions = new ToolPermissionStore(() => profile)
       const gate = await permissions.ensureExtension()
-      expect(plan).toBe(join(profile, 'runtime/pion-plan-mode-extension.ts'))
-      expect(tasks).toBe(join(profile, 'runtime/pion-native-task-extension.ts'))
-      expect(gate).toBe(join(profile, 'runtime/pion-tool-permission-extension.ts'))
-      expect(permissions.filePath).toBe(join(profile, 'pion-tool-permissions.json'))
+      expect(plan).toBe(join(profile, 'runtime/oneiron-plan-mode-extension.ts'))
+      expect(tasks).toBe(join(profile, 'runtime/oneiron-native-task-extension.ts'))
+      expect(gate).toBe(join(profile, 'runtime/oneiron-tool-permission-extension.ts'))
+      expect(permissions.filePath).toBe(join(profile, 'oneiron-tool-permissions.json'))
       expect(await readFile(plan, 'utf8')).toBe(nativePlanModeExtensionSource())
       expect(await readFile(tasks, 'utf8')).toBe(nativeTaskExtensionSource())
     }

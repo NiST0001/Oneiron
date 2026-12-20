@@ -6,7 +6,7 @@ import { constants } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { NATIVE_ENTRIES, RELEASE_BLOCKERS, requiredSdkFiles, sha256, validateNativeManifest } from '../../scripts/native-package.mjs'
+import { NATIVE_ENTRIES, requiredSdkFiles, sha256, validateNativeManifest } from '../../scripts/native-package.mjs'
 
 const options = { candidate: '/candidate', prefix: '/native', installationId: 'v1', legacyRoot: '/legacy', userData: '/profile', sdkAgentDir: '/sdk', actualHome: '/home/user', cwd: '/project', mode: 'read-only' }
 
@@ -28,8 +28,8 @@ test('authorization precedes config read', async () => {
 })
 test('CLI defaults to plan and preserves existing installations', async () => {
   const calls = []
-  const installer = { inspect: async value => { calls.push(value); return { release: 'blocked' } }, install: () => { throw new Error('unexpected write') } }
-  assert.deepEqual(await main(['--config', '/config.json'], { readFile: async () => JSON.stringify(options), installer }), { release: 'blocked' })
+  const installer = { inspect: async value => { calls.push(value); return { status: 'planned' } }, install: () => { throw new Error('unexpected write') } }
+  assert.deepEqual(await main(['--config', '/config.json'], { readFile: async () => JSON.stringify(options), installer }), { status: 'planned' })
   assert.deepEqual(calls, [options])
 })
 test('uninstall remains Linux-only and rejects unsupported platforms before IO', async () => {
@@ -167,7 +167,7 @@ async function syntheticPackage(root, sdkVersion) {
   }
   const manifest = { schemaVersion: 2, platform: 'linux', arch: 'x64', entries, files,
     node: { platform: 'linux', arch: 'x64', version: 'v24.1.0', modules: '137', sha256: files[1].sha256 },
-    sdk: { version: sdkVersion, hostPatchVersion: 1 }, pty: { status: 'unavailable' }, release: 'blocked', blockers: [...RELEASE_BLOCKERS] }
+    sdk: { version: sdkVersion, hostPatchVersion: 1 }, pty: { status: 'unavailable' } }
   await put(join(root, manifestName), JSON.stringify(manifest))
   return manifest
 }
@@ -196,7 +196,7 @@ async function prepareFixture({ output, files, ...manifest }) {
 
 const missing = path => assert.rejects(fs.lstat(path), { code: 'ENOENT' })
 async function isolatedFixture(t, { sdkVersion = '1.4.0', ...overrides } = {}) {
-  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'pion-native-maintenance-'))
+  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'oneiron-native-maintenance-'))
   t.after(() => fs.rm(root, { force: true, recursive: true }))
   const cfg = { ...options, candidate: join(root, 'candidate'), prefix: join(root, 'xdg-data', "native's prefix"),
     actualHome: join(root, 'home'), legacyRoot: join(root, 'legacy'), cwd: join(root, 'project'),
@@ -207,8 +207,8 @@ async function isolatedFixture(t, { sdkVersion = '1.4.0', ...overrides } = {}) {
     [join(cfg.sdkAgentDir, 'auth.json'), 'fixture credentials'],
     [join(cfg.sdkAgentDir, 'sessions', 'session.jsonl'), 'fixture session'],
     [join(cfg.legacyRoot, 'Partitions', 'guest', 'state'), 'fixture legacy data'],
-    [join(root, 'xdg-data', 'applications', 'pion.desktop'), 'fixture desktop entry'],
-    [join(cfg.actualHome, '.local', 'bin', 'pion'), 'fixture default launcher'],
+    [join(root, 'xdg-data', 'applications', 'oneiron.desktop'), 'fixture desktop entry'],
+    [join(cfg.actualHome, '.local', 'bin', 'oneiron'), 'fixture default launcher'],
     [join(cfg.prefix, 'bin', 'unrelated'), 'unrelated program']
   ])
   for (const [path, bytes] of preserved) await put(path, bytes)
@@ -219,7 +219,7 @@ async function isolatedFixture(t, { sdkVersion = '1.4.0', ...overrides } = {}) {
     await fs.writeFile(config, JSON.stringify(binding))
     return main([`--${action}`, ...(action === 'plan' ? [] : ['--authorize-local-maintenance']), '--config', config], { installer })
   }
-  return { cfg, manifest, preserved, cli, marker: join(cfg.userData, '.pion-profile-writer.lock'),
+  return { cfg, manifest, preserved, cli, marker: join(cfg.userData, '.oneiron-profile-writer.lock'),
     receipt: join(cfg.prefix, 'uninstalled-v1.json') }
 }
 
@@ -264,12 +264,12 @@ test('isolated CLI lifecycle removes only the chosen offline version and leaves 
   await fs.symlink(archived, cfg.candidate)
   const removed = await cli('uninstall')
   assert.equal(removed.status, 'uninstalled')
-  assert.equal(removed.release, 'blocked')
+  assert.ok(!Object.hasOwn(removed, 'release'))
   assert.equal(removed.scope, 'program-files-only')
   for (const path of [...ownFiles, original.version, join(cfg.prefix, '.native-maintenance.lock')]) await missing(path)
   assert.deepEqual(await fs.readFile(plan.inventory), inventory)
   assert.deepEqual(JSON.parse(await fs.readFile(receipt)), { schemaVersion: 1, installationId: 'v1',
-    inventoryHash: sha256(inventory), status: 'program-files-removed', release: 'blocked', profilePreserved: true })
+    inventoryHash: sha256(inventory), status: 'program-files-removed', profilePreserved: true })
   for (const [path, bytes] of preserved) assert.equal(await fs.readFile(path, 'utf8'), bytes, path)
   assert.deepEqual(await checkFixture(archived), { status: 'candidate-bytes-checked', manifest })
   await fs.unlink(cfg.candidate)

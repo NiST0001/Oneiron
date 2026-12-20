@@ -1039,7 +1039,7 @@ fn drawer_follows_private_turns_without_rail_and_retires_old_actions() {
         tool_group: Some(Rc::new(tool_group_view::Group::new(tool_group_view::Scope {
             epoch: 1, selection: 1, source: None, leaf: None,
         }, vec![tool_group_view::Call { id: Some(call.into()), name: "read".into(), path: None, parameters: None,
-            status: tool_group_view::Status::Success, detail: tool_group_view::Detail::Unavailable, images: None, image_source: None }])
+            status: tool_group_view::Status::Success, detail: tool_group_view::Detail::Unavailable, images: None }])
             .with_user_key(owner))), ..row(key, false, None)
     };
     let mut chat = ChatView::default();
@@ -1421,7 +1421,7 @@ fn code_blocks_preserve_toolbar_height_first_tail_and_upward_scroll() {
                     let inert = history.measure_row(6, ms.width, None, window, cx);
                     history.links = Some(Rc::new(crate::chat_view::MarkdownLinkScope { epoch: 1,
                         selection: crate::backend_chat::Selection { route: "a".into(), revision: 1,
-                            target: pion_native_dev::conversation_state::ConversationTarget::new_session("/w".into()) },
+                            target: oneiron_native_dev::conversation_state::ConversationTarget::new_session("/w".into()) },
                         history_revision: None, branch_leaf: None }));
                     let active = history.render_row(6, false, None, window, cx).layout_as_root(size(
                         gpui::AvailableSpace::Definite(ms.width), gpui::AvailableSpace::MinContent), window, cx);

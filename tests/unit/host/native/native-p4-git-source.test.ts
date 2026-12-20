@@ -28,16 +28,16 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(path => rm(path, { recursive: true, force: true })))
 })
 const gitPath = (path: string) => path.split(sep).join('/')
-const withFs = it.runIf(process.platform === 'linux' || process.env.PION_GIT_FS_HELPER)
+const withFs = it.runIf(process.platform === 'linux' || process.env.ONEIRON_GIT_FS_HELPER)
 // The Linux helper fixture exercises the same openat transaction and actual stdio
 // protocol as Darwin. Without the fixture Linux keeps its normal procfs path.
 function useHelper() {
-  if (process.platform === 'linux' && process.env.PION_GIT_FS_HELPER) {
+  if (process.platform === 'linux' && process.env.ONEIRON_GIT_FS_HELPER) {
     vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
   }
 }
 async function fixture(writes = false) {
-  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'pion-p4-git-source-')))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-p4-git-source-')))
   dirs.push(cwd)
   await mkdir(join(cwd, '.git'))
   await writeFile(join(cwd, '.git/index'), 'index')
@@ -101,7 +101,7 @@ async function fixture(writes = false) {
   const assertCurrent = vi.fn(() => {})
   const assertTrusted = vi.fn(() => {})
   const assertMutationReady = vi.fn(() => {})
-  const options = { runner, assertCurrent, gitFsHelper: process.env.PION_GIT_FS_HELPER, ...(writes ? { assertTrusted, assertMutationReady } : {}) }
+  const options = { runner, assertCurrent, gitFsHelper: process.env.ONEIRON_GIT_FS_HELPER, ...(writes ? { assertTrusted, assertMutationReady } : {}) }
   const source = createNativeP4GitSource({ ...options, git: selectionGit })
   const withConflict = (resolveConflict: GitService['resolveConflict']) => createNativeP4GitSource({ ...options, git: { ...git, resolveConflict } })
   return { cwd, source, git, withConflict, applySelection, runner, assertCurrent, assertTrusted, assertMutationReady,
@@ -213,7 +213,7 @@ describe('native P4 owner-guarded offline Git source (mock runner only)', () => 
     let moved: string | undefined
     f.assertTrusted.mockImplementation(() => {
       if (moved) return
-      const name = readdirSync(f.cwd).find(name => name.startsWith('.pion-merge-'))
+      const name = readdirSync(f.cwd).find(name => name.startsWith('.oneiron-merge-'))
       if (!name) return
       moved = join(f.cwd, name)
       renameSync(moved, join(f.cwd, 'original-temp'))
@@ -257,7 +257,7 @@ describe('native P4 owner-guarded offline Git source (mock runner only)', () => 
     await f.source.shutdown()
   })
   it('reads ordinary conflicts without procfs, refusing linked parents and unavailable helpers', async () => {
-    vi.stubEnv('PION_GIT_FS_HELPER', undefined)
+    vi.stubEnv('ONEIRON_GIT_FS_HELPER', undefined)
     const f = await fixture()
     if (process.platform === 'linux') vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
     const folder = join(f.cwd, 'folder')
@@ -311,7 +311,7 @@ describe('native P4 owner-guarded offline Git source (mock runner only)', () => 
     const args = { ...await source.captureSource(f.cwd), snapshotId: 'old', path: file, confirmed: true,
       sideEffectsConfirmed: true, strategy: 'content', content: '解决\0\n', reviewReceipt: 'issued' } as const
     f.assertTrusted.mockImplementation(() => {
-      if (readdirSync(join(f.cwd, 'sub')).some(name => name.startsWith('.pion-merge-'))) throw new Error('policy tightened')
+      if (readdirSync(join(f.cwd, 'sub')).some(name => name.startsWith('.oneiron-merge-'))) throw new Error('policy tightened')
     })
     await expect(source.mutateConflict!(f.cwd, { operation: 'resolveConflict', args }, () => {})).rejects.toThrow('policy tightened')
     expect(readdirSync(join(f.cwd, 'sub'))).toEqual(['文 件'])
@@ -437,7 +437,7 @@ describe('native P4 owner-guarded offline Git source (mock runner only)', () => 
   })
   it.each(['terminal', 'verification'] as const)('returns a pre-helper %s refusal for deletion and keeps Git usable', async gate => {
     const f = await fixture(true)
-    const target = join(f.cwd, '.pion-worktrees/topic')
+    const target = join(f.cwd, '.oneiron-worktrees/topic')
     f.registerTarget(target, 'topic')
     const busy = new Error(`${gate} still active`)
     const run = vi.fn<NativeWorktreeLifecyclePort['run']>()
@@ -507,7 +507,7 @@ describe('native P4 owner-guarded offline Git source (mock runner only)', () => 
   })
   it('preserves a positively removed worktree when a later original lifecycle action fails', async () => {
     const f = await fixture(true)
-    const target = join(f.cwd, '.pion-worktrees/topic')
+    const target = join(f.cwd, '.oneiron-worktrees/topic')
     f.registerTarget(target, 'topic')
     const scope = createNativeWorktreeHelperScope({ runner: f.runner, assertCurrent() {}, assertMutationReady() {},
       withMutation: async (_cwd, work) => work() })

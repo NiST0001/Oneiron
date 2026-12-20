@@ -81,7 +81,7 @@ impl MainView {
             _backend_picker_completion: backend_picker_completion,
             _slash_observer: slash_observer, slide: ScalarTransition::default(), hosted_page_motion: false, clock: MotionClock::default(),
             started: Instant::now(), progress: 0.0, section: None, settings_body: None, settings_preview: None,
-            appearance: pion_native_dev::p4_preferences::AppearanceExtras { wallpaper: wallpaper_editor.clone().into(), opening: None, graphics: None, scroll: gpui::ScrollHandle::new() },
+            appearance: oneiron_native_dev::p4_preferences::AppearanceExtras { wallpaper: wallpaper_editor.clone().into(), opening: None, graphics: None, scroll: gpui::ScrollHandle::new() },
             wallpaper_editor, forced_colors,
             settings: false, panel_open: false, restore_focus: false,
             chat: ChatView::default(), child: None, backend_panel: None, requests: Default::default(), chat_frame, chat_scratch: ChatFrameState::default(),
@@ -150,7 +150,7 @@ impl MainView {
             let style = oneiron::editor_style(enabled, view.forced_colors);
             view.editor.input.update(cx, |input, cx| {
                 input.set_editor_style(style);
-                input.set_placeholder(if home { "今天想一起做些什么？" } else { "写点什么" }, window, cx);
+                input.set_placeholder(if home { crate::i18n::tr("今天想一起做些什么？") } else { crate::i18n::tr("写点什么") }, window, cx);
             });
             cx.notify();
         });
@@ -160,7 +160,7 @@ impl MainView {
 
     /// Only local diagnostic settings create this panel; its transport stays inactive at epoch zero.
     fn prepare_settings_preview(&mut self, section: &str, inset: Pixels, window: &mut Window, cx: &mut Context<Self>) {
-        use pion_native_dev::p4_preferences::{PreferencesPage, PreferencesPanel};
+        use oneiron_native_dev::p4_preferences::{PreferencesPage, PreferencesPanel};
         let page = match section {
             "通用" => PreferencesPage::General,
             "外观" => PreferencesPage::Appearance,

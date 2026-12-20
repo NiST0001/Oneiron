@@ -1,5 +1,5 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import { parseTurnTiming, turnTimingFromEntry, turnTimingReceiptUser, PION_TURN_TIMING_TYPE,
+import { parseTurnTiming, turnTimingFromEntry, turnTimingReceiptUser, ONEIRON_TURN_TIMING_TYPE,
   type TurnTiming, type TurnTimingRecord } from '../../../shared/conversation-timing'
 
 // Match visible() on the original SDK message and content parts.
@@ -28,7 +28,7 @@ export function* scanHistoryBranch(branch: readonly SessionEntry[]): Generator<v
     const previous = positions.get(entry.id)
     if (previous !== undefined && !duplicateFirst.has(entry.id)) duplicateFirst.set(entry.id, previous)
     positions.set(entry.id, index)
-    if (entry.type === 'custom' && entry.customType === PION_TURN_TIMING_TYPE) receipts.push([index, entry])
+    if (entry.type === 'custom' && entry.customType === ONEIRON_TURN_TIMING_TYPE) receipts.push([index, entry])
     if (entry.type === 'context_edit') edited.add(entry.targetId)
     if (entry.type === 'message' && entry.message.role === 'toolResult') {
       const id = entry.message.toolCallId

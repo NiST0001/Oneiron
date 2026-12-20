@@ -1,8 +1,8 @@
 import { ONEIRON_TOOLS } from './capabilities'
 import { isTaskStatus, type SessionTask, type SessionTaskRun } from './types'
 
-export const TASK_TOOL_NAMES = [ONEIRON_TOOLS.task, 'pion_task'] as const
-export const PION_TASK_STATE_TYPE = 'pion-task-state'
+export const TASK_TOOL_NAMES = [ONEIRON_TOOLS.task] as const
+export const ONEIRON_TASK_STATE_TYPE = 'oneiron-task-state'
 export const LEGACY_TASK_TOOL_NAME = 'todo'
 
 export function isTaskToolName(name: unknown): name is string {
@@ -81,9 +81,9 @@ export function taskSnapshotFromResult(toolName: unknown, result: unknown): Sess
 export function taskSnapshotFromEntry(entry: unknown): SessionTask[] | undefined {
   if (!entry || typeof entry !== 'object') return undefined
   const record = entry as Record<string, unknown>
-  if (record.type !== 'custom' || record.customType !== PION_TASK_STATE_TYPE) return undefined
+  if (record.type !== 'custom' || record.customType !== ONEIRON_TASK_STATE_TYPE) return undefined
   const data = record.data
-  if (!data || typeof data !== 'object' || (data as Record<string, unknown>).native !== 'pion') return undefined
+  if (!data || typeof data !== 'object' || (data as Record<string, unknown>).native !== 'oneiron') return undefined
   return taskSnapshotFromResult(ONEIRON_TOOLS.task, { details: data })
 }
 
@@ -105,9 +105,9 @@ export function taskHistorySnapshotFromResult(toolName: unknown, result: unknown
 export function taskHistorySnapshotFromEntry(entry: unknown): SessionTaskHistorySnapshot | undefined {
   if (!entry || typeof entry !== 'object') return undefined
   const record = entry as Record<string, unknown>
-  if (record.type !== 'custom' || record.customType !== PION_TASK_STATE_TYPE) return undefined
+  if (record.type !== 'custom' || record.customType !== ONEIRON_TASK_STATE_TYPE) return undefined
   const data = record.data
-  if (!data || typeof data !== 'object' || (data as Record<string, unknown>).native !== 'pion') return undefined
+  if (!data || typeof data !== 'object' || (data as Record<string, unknown>).native !== 'oneiron') return undefined
   return taskHistorySnapshotFromResult(ONEIRON_TOOLS.task, { details: data })
 }
 

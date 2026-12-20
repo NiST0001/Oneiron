@@ -23,7 +23,7 @@ const user = (id = 'user', parentId: string | null = null, timestamp: unknown = 
   type: 'message', message: { role: 'user', timestamp, content: 'same' }
 })
 const receipt = (id = 'receipt', parentId = 'user', patch: Record<string, unknown> = {}) => entry(id, parentId, {
-  type: 'custom', customType: 'pion-turn-timing',
+  type: 'custom', customType: 'oneiron-turn-timing',
   data: { version: 1, userEntryId: 'user', inputId: 'source', ...timing, ...patch }
 })
 
@@ -117,7 +117,7 @@ describe('ordinary SDK history source', () => {
   it.each([1, 2])('shares the successful v%s migration snapshot and stays warm', async version => {
     const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
     const sync = await vi.importActual<typeof import('node:fs')>('node:fs')
-    const cwd = await mkdtemp(join(tmpdir(), 'pion-v1-history-'))
+    const cwd = await mkdtemp(join(tmpdir(), 'oneiron-v1-history-'))
     const file = join(cwd, 'session.jsonl')
     const timestamp = '2026-01-01T00:00:00.000Z'
     const open = vi.spyOn(SessionManager, 'open')
@@ -152,7 +152,7 @@ describe('ordinary SDK history source', () => {
 
   it('captures Pi context membership with the full branch before the real manager changes leaf', async () => {
     const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-    const cwd = await mkdtemp(join(tmpdir(), 'pion-compacted-history-'))
+    const cwd = await mkdtemp(join(tmpdir(), 'oneiron-compacted-history-'))
     const file = join(cwd, 'session.jsonl')
     const bridge = makeBridge()
     const bridgeCache = bridge as unknown as { sessionManagers: Map<string, SessionManager> }
@@ -246,7 +246,7 @@ describe('ordinary SDK history source', () => {
 
   it('releases the deleted archive membership while keeping unrelated membership warm', async () => {
     const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-    const cwd = await mkdtemp(join(tmpdir(), 'pion-deleted-history-'))
+    const cwd = await mkdtemp(join(tmpdir(), 'oneiron-deleted-history-'))
     const a = join(cwd, 'a.jsonl'), b = join(cwd, 'b.jsonl')
     const bridge = makeBridge()
     Object.assign(bridge, {
@@ -341,7 +341,7 @@ describe('main history timing projection', () => {
     const queue = { type: 'queue_update', followUpMessages: ['same', 'same'], followUpRunIds: ['first', 'second'],
       steeringMessages: ['steering'], futureSdkField: { preserved: true } }
     expect(projectAgentDisplay(queue)).toEqual(queue)
-    const message = { role: 'user', content: 'question', _pionLiveMessageId: 'actual-live-id', futureSdkField: 'kept' }
+    const message = { role: 'user', content: 'question', _oneironLiveMessageId: 'actual-live-id', futureSdkField: 'kept' }
     expect(projectAgentDisplay({ type: 'entry_appended', preserved: 'entry-field', entry: {
       type: 'message', id: 'actual-entry', parentId: 'actual-parent', message
     } })).toEqual({ type: 'entry_appended', preserved: 'entry-field', entry: {
@@ -382,9 +382,9 @@ describe('main history timing projection', () => {
       const h = harness([entry('assistant', null, { type: 'message', message: original })], 'assistant')
       for (const message of [(await h.bridge.getEntries())!.entries[0].message!,
         projectAgentDisplay({ type: 'message_end', message: original }).message]) {
-        expect(message._pionLiveTruncatedFields).toEqual([...lost, 'error', 'diff', 'outputText', 'subagentBatch'])
+        expect(message._oneironLiveTruncatedFields).toEqual([...lost, 'error', 'diff', 'outputText', 'subagentBatch'])
       }
-      expect(original).not.toHaveProperty('_pionLiveTruncatedFields')
+      expect(original).not.toHaveProperty('_oneironLiveTruncatedFields')
     }
   })
 
@@ -399,24 +399,24 @@ describe('main history timing projection', () => {
     const tree = [original, abandoned, abandonedReceipt, assistant, tool, selectedReceipt]
     const { bridge, getState } = harness(tree, selectedReceipt.id)
     const page = await bridge.getEntriesPage(1, 1)
-    expect(page?.entries[0].message?._pionTurnTiming).toEqual(timing)
+    expect(page?.entries[0].message?._oneironTurnTiming).toEqual(timing)
     const latest = await bridge.getEntriesPage(undefined, 10)
     expect(latest).toMatchObject({ start: 0, end: 4, total: 4 })
     expect(latest?.entries.map((value) => value.id)).toEqual(['user', 'assistant'])
-    expect(latest?.entries[0].message?._pionTurnTiming).toEqual(timing)
+    expect(latest?.entries[0].message?._oneironTurnTiming).toEqual(timing)
     expect(latest?.toolResults.map((value) => value.id)).toEqual(['tool'])
-    expect(latest?.toolResults[0].message?._pionTurnTiming).toBeUndefined()
+    expect(latest?.toolResults[0].message?._oneironTurnTiming).toBeUndefined()
     const full = await bridge.getEntries()
     expect(full?.entries.map((value) => value.id)).toEqual(tree.map((value) => value.id))
     expect(full?.leafId).toBe(selectedReceipt.id)
-    expect(full?.entries.find((value) => value.id === 'abandoned')?.message?._pionTurnTiming).toBeUndefined()
-    expect((original as unknown as { message: object }).message).not.toHaveProperty('_pionTurnTiming')
-    expect(toWireEntry(tool, timing).message?._pionTurnTiming).toBeUndefined()
+    expect(full?.entries.find((value) => value.id === 'abandoned')?.message?._oneironTurnTiming).toBeUndefined()
+    expect((original as unknown as { message: object }).message).not.toHaveProperty('_oneironTurnTiming')
+    expect(toWireEntry(tool, timing).message?._oneironTurnTiming).toBeUndefined()
     expect(getState).not.toHaveBeenCalled()
     const incomplete = await harness(tree, 'missing-leaf').bridge.getEntries()
     expect(incomplete?.leafId).toBe('missing-leaf')
     expect(incomplete?.entries.map((value) => value.id)).toEqual(tree.map((value) => value.id))
-    expect(incomplete?.entries[0].message?._pionTurnTiming).toBeUndefined()
+    expect(incomplete?.entries[0].message?._oneironTurnTiming).toBeUndefined()
   })
 
   it('uses only the selected ancestry, including branches with no receipt', () => {

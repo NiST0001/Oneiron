@@ -271,7 +271,7 @@ fn supervise(child:&mut Child,epoch:u64,pid:u32,commands:Receiver<CommandEntry>,
                 },
                 Ok(event@Incoming::Event {sequence,..})=>{
                     if sequence > display_sequence.saturating_add(1) {
-                        let hint=Incoming::Event {connection_epoch:epoch,sequence,channel:"pion:display-invalidated".into(),
+                        let hint=Incoming::Event {connection_epoch:epoch,sequence,channel:"oneiron:display-invalidated".into(),
                             value:serde_json::json!({"domains":127})};
                         if !publish(&events,ClientEvent::Domain(hint)){bad=true;}
                     }
@@ -281,7 +281,7 @@ fn supervise(child:&mut Child,epoch:u64,pid:u32,commands:Receiver<CommandEntry>,
                 Err("stale response" | "stale event" | "unknown response" | "unknown message" | "unknown channel") if wire.accepting_messages()=>{},
                 Err(_) if wire.accepting_messages()=>{
                     let hint=Incoming::Event {connection_epoch:epoch,sequence:display_sequence,
-                        channel:"pion:display-invalidated".into(),value:serde_json::json!({"domains":127})};
+                        channel:"oneiron:display-invalidated".into(),value:serde_json::json!({"domains":127})};
                     if !publish(&events,ClientEvent::Domain(hint)){bad=true;}
                 },
                 Err(_)=>{let _=publish(&events,ClientEvent::Fault {epoch,code:"protocol retired"});bad=true;},

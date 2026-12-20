@@ -138,6 +138,15 @@ impl BusinessWorkbench {
         self.creation.read(_cx).activity.clone().measure(_value, _cx);
     }
 
+    #[cfg(feature = "creation")]
+    pub(crate) fn creation_canvas(&self, id: &str, revision: u64, canvas: &str, cx: &mut App) {
+        for (page, panel) in self.creation_panes() {
+            if page == CreationPage::Nodes {
+                panel.update(cx, |pane, cx| pane.collaborator_canvas(id, revision, canvas, cx));
+            }
+        }
+    }
+
     pub(crate) fn creation_changed(&self, id: &str, revision: u64, _job: &serde_json::Value, cx: &mut App) {
         #[cfg(feature = "creation")]
         if _job.is_object() { self.creation.read(cx).activity.clone().job_changed(id, revision, _job, cx); }

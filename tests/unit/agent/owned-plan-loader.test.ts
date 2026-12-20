@@ -46,7 +46,7 @@ function bindRunner(loader: DefaultResourceLoader, manager: SessionManager, cwd:
 }
 
 async function isolatedResources(run: (cwd: string, agentDir: string) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-owned-plan-loader-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-owned-plan-loader-'))
   const cwd = join(root, 'workspace'), agentDir = join(root, 'agent')
   await Promise.all([mkdir(cwd), mkdir(agentDir)])
   try { await run(cwd, agentDir) } finally { await rm(root, { recursive: true, force: true }) }
@@ -69,15 +69,15 @@ it('SDK 1.4 loads exactly one compiled Plan source and restores/tree/reloads thr
     const facts: { mode: string | null; manager: unknown }[] = []
     const publish = vi.fn(async (mode: 'build' | 'plan' | null, actualManager: unknown) => { facts.push({ mode, manager: actualManager }) })
     const loader = resourceLoader(cwd, agentDir, {
-      extensionFactories: [{ name: 'pion-owned-plan-mode', factory: createNativePlanModeFactory(publish) }]
+      extensionFactories: [{ name: 'oneiron-owned-plan-mode', factory: createNativePlanModeFactory(publish) }]
     })
     await loader.reload()
     expect(loader.getExtensions().errors).toEqual([])
-    expect(loader.getExtensions().extensions.map(item => item.path)).toEqual(['<inline:pion-owned-plan-mode>'])
+    expect(loader.getExtensions().extensions.map(item => item.path)).toEqual(['<inline:oneiron-owned-plan-mode>'])
     const first = bindRunner(loader, manager, cwd)
     const commands = first.runner.getRegisteredCommands().filter(item => item.name === 'plan')
     expect(commands).toHaveLength(1)
-    expect(commands[0].sourceInfo.path).toBe('<inline:pion-owned-plan-mode>')
+    expect(commands[0].sourceInfo.path).toBe('<inline:oneiron-owned-plan-mode>')
     expect(first.runner.createContext().sessionManager).toBe(manager)
     await first.runner.emit({ type: 'session_start', reason: 'resume' })
     expect(first.active()).toEqual(['read'])
@@ -109,7 +109,7 @@ it('SDK 1.4 loads exactly one compiled Plan source and restores/tree/reloads thr
     await loader.reload()
     const next = bindRunner(loader, manager, cwd)
     expect(next.runner.getRegisteredCommands().filter(item => item.name === 'plan')).toHaveLength(1)
-    expect(next.runner.getCommand('plan')?.sourceInfo.path).toBe('<inline:pion-owned-plan-mode>')
+    expect(next.runner.getCommand('plan')?.sourceInfo.path).toBe('<inline:oneiron-owned-plan-mode>')
     await next.runner.emit({ type: 'session_start', reason: 'reload' })
     expect(next.active()).toEqual(['read'])
     expect(publish.mock.calls.at(-1)?.[1]).toBe(manager)

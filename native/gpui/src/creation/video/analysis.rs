@@ -35,8 +35,8 @@ fn scope_view(result: &Value, channel: &str, p: NativePalette, window: &mut Wind
         let pixels = scope_pixels(&result["scopes"][channel], chroma, contrast);
         Arc::new(RenderImage::new([image::Frame::new(pixels)]))
     }).read(cx).clone();
-    let title = if chroma { "色度 · Cb 向右，Cr 向上，中心为中性灰" }
-        else { "亮度 · 横向对齐画面，纵向 0–255，网格间隔 64" };
+    let title = if chroma { crate::i18n::tr("色度 · Cb 向右，Cr 向上，中心为中性灰") }
+        else { crate::i18n::tr("亮度 · 横向对齐画面，纵向 0–255，网格间隔 64") };
     div().flex().flex_col().items_center().w_full().min_w_0().flex_none().gap_1()
         .child(title).child(div().w_full().max_w(px(if chroma { 258. } else { 720. }))
             .when(chroma, |d| d.aspect_ratio(1.)).when(!chroma, |d| d.h(px(256.)))
@@ -45,8 +45,8 @@ fn scope_view(result: &Value, channel: &str, p: NativePalette, window: &mut Wind
 
 fn histogram(hist: &Value, p: NativePalette) -> Div {
     let mut chart = div().flex().flex_col().gap_1().min_w_0().w_full().flex_none();
-    for (channel, title, color) in [("luma", "亮度", p.colors().text), ("red", "红", 0xff7169),
-        ("green", "绿", 0x68de91), ("blue", "蓝", 0x72adff)] {
+    for (channel, title, color) in [("luma", crate::i18n::tr("亮度"), p.colors().text), ("red", crate::i18n::tr("红"), 0xff7169),
+        ("green", crate::i18n::tr("绿"), 0x68de91), ("blue", crate::i18n::tr("蓝"), 0x72adff)] {
         let color = if p == NativePalette::Contrast { p.colors().text } else { color };
         let bins: Vec<_> = rows(&hist[channel]).iter().map(frame).collect();
         let peak = bins.iter().copied().max().unwrap_or(0);
@@ -177,23 +177,23 @@ impl CreationPanel {
         let first = frame(&motion[0]["frame"]);
         let last = motion.last().unwrap();
         let max_error = motion.iter().filter_map(|m| m["error"].as_f64()).fold(0., f64::max);
-        let bar = style::actions().items_center().child(format!("{first}–{} 帧 · 末帧位移 ({}, {}) px · 最大平均色差 {max_error:.1}/255",
+        let bar = style::actions().items_center().child(crate::tr_format!("{first}–{} 帧 · 末帧位移 ({}, {}) px · 最大平均色差 {max_error:.1}/255", "Frames {first}–{} · Final offset ({}, {}) px · Max mean color error {max_error:.1}/255",
             last["frame"], last["x"], last["y"]));
         let Some((track, clip)) = find(&seq["tracks"], &self.video.track).filter(|t| !audio(t) && !ai(t))
             .and_then(|t| Some((t, clip_at(t, first)?))) else {
-            return bar.child("请选择跟踪起点处的视频或图片片段。");
+            return bar.child(crate::i18n::tr("请选择跟踪起点处的视频或图片片段。"));
         };
-        if track["locked"] == true { return bar.child("请先解锁目标轨道。"); }
+        if track["locked"] == true { return bar.child(crate::i18n::tr("请先解锁目标轨道。")); }
         let count = motion.partition_point(|m| frame(&m["frame"]) < end(clip));
-        if count < 2 { return bar.child("目标片段与跟踪区间仅重合一帧。"); }
-        let mut bar = bar.child(format!("目标：{} · 写入 {count} 帧", label(&track["name"])));
-        for (sign, title) in [(1., "叠加跟随"), (-1., "反向补偿")] {
+        if count < 2 { return bar.child(crate::i18n::tr("目标片段与跟踪区间仅重合一帧。")); }
+        let mut bar = bar.child(crate::tr_format!("目标：{} · 写入 {count} 帧", "Target: {} · Write {count} frames", label(&track["name"])));
+        for (sign, title) in [(1., crate::i18n::tr("叠加跟随")), (-1., crate::i18n::tr("反向补偿"))] {
             let target = id(clip).to_owned();
             bar = bar.child(self.action(format!("tracking-apply-{sign}"), title, window, cx, move |this, cx| {
                 let motion = rows(&this.data["analysisFrames"]["motion"])[..count].to_vec();
                 this.track_edit(cx, |track| {
                     editable(track)?;
-                    let clip = list(track, "clips").iter_mut().find(|c| id(c) == target).ok_or("请选择目标片段")?;
+                    let clip = list(track, "clips").iter_mut().find(|c| id(c) == target).ok_or(crate::i18n::tr("请选择目标片段"))?;
                     apply_motion(clip, &motion, sign);
                     Ok(())
                 });
@@ -204,11 +204,11 @@ impl CreationPanel {
 
     pub(super) fn analysis_controls(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let at = self.video.cursor;
-        let bar = style::actions().child(studio::heading("画面示波与运动跟踪"))
-            .child(self.action("analysis-still", "测当前帧示波", window, cx, |this, cx| {
+        let bar = style::actions().child(studio::heading(crate::i18n::tr("画面示波与运动跟踪")))
+            .child(self.action("analysis-still", crate::i18n::tr("测当前帧示波"), window, cx, |this, cx| {
             this.video.stop();
             this.send("frames.analyze", json!({"sequenceId":this.video.sequence, "frame":this.video.cursor, "scopes":true}), cx);
-        })).child(self.action("analysis-box", "取当前帧框选", window, cx, |this, cx| {
+        })).child(self.action("analysis-box", crate::i18n::tr("取当前帧框选"), window, cx, |this, cx| {
             this.video.stop();
             this.video.preview_revision = this.data["project"]["revision"].as_u64();
             this.send("preview", json!({"sequenceId":this.video.sequence, "frame":this.video.cursor}), cx);
@@ -220,27 +220,27 @@ impl CreationPanel {
         if current(preview) && preview["frame"] == at && let Some(file) = preview["file"].as_str() {
             let stored = &self.form["trackingBox"];
             let region = if stored["file"] == file { &stored["region"] } else { &Value::Null };
-            panel = panel.child(format!("第 {at} 帧 · 拖框选中有明显纹理的区域"))
+            panel = panel.child(crate::tr_format!("第 {at} 帧 · 拖框选中有明显纹理的区域", "Frame {at} · Drag to select a textured region"))
                 .child(self.tracking_picture(seq, file, region, window, cx));
             if region.is_object() {
                 let last = self.monitor_marks()["out"].as_i64().unwrap_or(at + fps(seq).round() as i64).min(extent(seq) - 1);
-                let mut run = style::actions().items_center().child(format!("左上 ({}, {}) · {}×{} px",
+                let mut run = style::actions().items_center().child(crate::tr_format!("左上 ({}, {}) · {}×{} px", "Top left ({}, {}) · {}×{} px",
                     region["x"], region["y"], region["width"], region["height"]));
                 if last > at {
                     let args = json!({"sequenceId":id(seq), "frame":at, "end":last + 1, "region":region, "scopes":true});
-                    run = run.child(self.action("analysis-track", &format!("向前跟踪到第 {last} 帧"), window, cx, move |this, cx| {
+                    run = run.child(self.action("analysis-track", &crate::tr_format!("向前跟踪到第 {last} 帧", "Track forward to frame {last}"), window, cx, move |this, cx| {
                         this.video.stop();
                         this.send("frames.analyze", args.clone(), cx);
                     }));
-                } else { run = run.child("请将出点设在当前帧之后。"); }
+                } else { run = run.child(crate::i18n::tr("请将出点设在当前帧之后。")); }
                 panel = panel.child(run);
             }
         }
         let result = &self.data["analysisFrames"];
         if current(result) {
             let selected = self.form["scopeView"].as_str().unwrap_or("histogram");
-            let mut views = style::actions().items_center().child(format!("第 {} 帧 · 对数像素数", result["frame"]));
-            for (key, title) in [("histogram", "直方图"), ("waveform", "亮度波形"), ("vectorscope", "矢量图")] {
+            let mut views = style::actions().items_center().child(crate::tr_format!("第 {} 帧 · 对数像素数", "Frame {} · Log pixel count", result["frame"]));
+            for (key, title) in [("histogram", crate::i18n::tr("直方图")), ("waveform", crate::i18n::tr("亮度波形")), ("vectorscope", crate::i18n::tr("矢量图"))] {
                 views = views.child(self.action(format!("analysis-{key}"), title, window, cx,
                     move |this, _| this.form["scopeView"] = json!(key)).selected(selected == key));
             }
@@ -252,7 +252,7 @@ impl CreationPanel {
             let motion = rows(&result["motion"]);
             if motion.len() > 1 { panel = panel.child(self.motion_actions(seq, motion, window, cx)); }
         }
-        panel.child(creation_hint("按已保存合成画面跟踪到监视器出点，未设出点取约一秒。压缩小样仅跟踪平移，快速运动、遮挡与缩放会引起偏差。应用后可在动画关键帧修改 X/Y，或撤销。", self.palette))
+        panel.child(creation_hint(crate::i18n::tr("按已保存合成画面跟踪到监视器出点，未设出点取约一秒。压缩小样仅跟踪平移，快速运动、遮挡与缩放会引起偏差。应用后可在动画关键帧修改 X/Y，或撤销。"), self.palette))
     }
 }
 

@@ -8,7 +8,7 @@ import coverage from '../../../vitest.coverage.config'
 
 describe('isolated coverage discovery', () => {
   it('discovers nested Node unit tests and excludes other runners and fixtures', () => {
-    const root = mkdtempSync(join(tmpdir(), 'pion-test-discovery-'))
+    const root = mkdtempSync(join(tmpdir(), 'oneiron-test-discovery-'))
     try {
       const paths = ['tests/unit/nested/a.test.ts', 'tests/unit/b.test.ts',
         'tests/unit/b.test.tsx', 'tests/native/a.test.mjs', 'tests/fixtures/a.test.ts',

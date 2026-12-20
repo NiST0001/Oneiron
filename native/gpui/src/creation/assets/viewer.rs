@@ -20,14 +20,14 @@ impl CreationPanel {
             (json!({"kind":"entity","name":look["name"],"description":description}), PathBuf::new())
         } else {
             let Some(asset) = studio::find(&self.data["project"]["assets"], id) else { return };
-            let Some(path) = self.original_path(asset) else { self.error = Some("素材缺失".into()); cx.notify(); return };
+            let Some(path) = self.original_path(asset) else { self.error = Some(crate::i18n::tr("素材缺失").into()); cx.notify(); return };
             (asset.clone(), path)
         };
         self.audition.stop();
         let display_id = window.display(cx).map(|d| d.id());
         let bounds = Bounds::centered(display_id, window.viewport_size(), cx);
         let options = WindowOptions { display_id, window_bounds: Some(WindowBounds::Fullscreen(bounds)),
-            app_id: Some("dev.pion.native".into()), ..Default::default() };
+            app_id: Some("dev.oneiron.native".into()), ..Default::default() };
         let parent = window.window_handle();
         cx.defer_in(window, move |this, _, cx| {
             let result = cx.open_window(options, move |w, cx| {
@@ -44,7 +44,7 @@ impl CreationPanel {
                 });
                 cx.new(|cx| gpui_base::Root::new(view, w, cx))
             });
-            if let Err(error) = result { this.error = Some(format!("打开全屏预览失败：{error}")); cx.notify(); }
+            if let Err(error) = result { this.error = Some(crate::tr_format!("打开全屏预览失败：{error}", "Fullscreen preview failed: {error}")); cx.notify(); }
         });
     }
 }
@@ -118,7 +118,7 @@ impl Render for Viewer {
                 .child(label(&self.asset["description"]).to_owned()));
         } else if image {
             screen = screen.child(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain)
-                    .with_fallback(|| div().child("原图读取失败").into_any_element()));
+                    .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()));
         } else if let Some(frame) = self.player.result_frame(&self.asset, &self.path, &mut self.error, window, cx) {
             screen = screen.child(img(frame).size_full().object_fit(ObjectFit::Contain));
         } else if self.asset["kind"] == "audio" {
@@ -130,12 +130,12 @@ impl Render for Viewer {
             .child(media_info(&self.asset));
         if !image {
             bar = bar.child(Button::new("original-play").cursor_pointer().p_2()
-                .child(if self.player.playing() { "停止" } else { "播放" })
+                .child(if self.player.playing() { crate::i18n::tr("停止") } else { crate::i18n::tr("播放") })
                 .on_click(cx.listener(|this, event, _, cx| {
                     if primary_activation(event) { this.toggle(cx); cx.stop_propagation(); }
                 })));
         }
         screen.children(self.error.clone()).child(bar.child(Button::new("original-close").p_2().cursor_pointer()
-            .child("退出全屏  Esc").on_click(|event, w, _| { if primary_activation(event) { w.remove_window(); } })))
+            .child(crate::i18n::tr("退出全屏  Esc")).on_click(|event, w, _| { if primary_activation(event) { w.remove_window(); } })))
     }
 }

@@ -64,11 +64,11 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
                     p.settings = json!({"installed":true,"enabled":true});
                     p.page = CreationPage::Nodes;
                     p.data = json!({"project":{"id":"project","name":"海","revision":1,"assets":[],"jobs":[],"nodes":[
-                        {"id":"i","kind":"image","x":0,"y":0,"inputs":[],"prompt":"","settings":{"provider":"codex"}},
+                        {"id":"i","kind":"image","x":0,"y":0,"inputs":[],"prompt":"","settings":{"provider":"jimeng-novel"}},
                         {"id":"v","kind":"video","x":290,"y":0,"inputs":[],"prompt":"",
                             "settings":{"provider":"evolink","model":"sample","resolution":"720p"}},
                         {"id":"a","kind":"audio","x":580,"y":0,"inputs":[],"prompt":"","settings":{"provider":"local","mode":"music"}}
-                    ]},"videoModels":{"evolink":{"models":[{"provider":"evolink","model":"sample","family":"Seedance",
+                    ]},"imageModels":{"jimeng-novel":{"models":[]}},"videoModels":{"evolink":{"models":[{"provider":"evolink","model":"sample","family":"Seedance",
                         "mode":"i2v","resolutions":["480p","720p"],"durations":[5,10],"generateAudio":true,
                         "options":{"draft":["true","false"]},"conflicts":[["draft","true","resolution","720p"]]}]}}});
                     p
@@ -279,7 +279,7 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
             project["nodes"][0]["prompt"] = json!("雨过天晴");
             finish(save, json!({"project":project}), cx);
             let confirm = take("generate.confirm");
-            assert_eq!(confirm.params["args"], json!({"projectId":"project","revision":5,"nodeId":"i","provider":"codex"}));
+            assert_eq!(confirm.params["args"], json!({"projectId":"project","revision":5,"nodeId":"i","provider":"jimeng-novel"}));
             finish(confirm, json!({"project":project}), cx);
             let first = draw(cx).pop().unwrap();
             wheel(first.center(), cx);
@@ -315,8 +315,13 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
             assert_eq!(panel.read(cx).selected_ids().collect::<Vec<_>>(), ["i", "v"]);
             assert_eq!(draw(cx), cards);
             assert!(cx.global::<Faces>().editor.get().is_none());
+            cx.set_global(motion::TestForeground);
             key("f", cx);
+            assert_eq!(draw(cx), cards, "focus starts at the displayed camera");
+            assert!(panel.read(cx).board.focus_target.is_some());
+            cx.remove_global::<motion::TestForeground>();
             let focused = draw(cx);
+            assert!(panel.read(cx).board.focus_target.is_none());
             let group = focused[0].union(&focused[1]);
             assert!((group.center().x - rect.center().x).abs() < px(1.));
             assert!((group.center().y - rect.center().y).abs() < px(1.));
@@ -466,9 +471,9 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
                     {"id":"outside","kind":"image","folderId":"image"}],"jobs":[],
                 "nodeCanvases":[{"id":"default","name":"原稿"},{"id":"b","name":"副本"}],
                 "nodeFolders":[{"id":"box","kind":"folder","canvasId":"b","name":"特写","x":0,"y":0}],
-                "nodes":[{"id":"first","kind":"image","inputs":[],"x":0,"y":0,"prompt":"","settings":{"provider":"codex"}},
+                "nodes":[{"id":"first","kind":"image","inputs":[],"x":0,"y":0,"prompt":"","settings":{"provider":"jimeng-novel"}},
                     {"id":"second","kind":"image","canvasId":"b","folderId":"box","inputs":[],"x":0,"y":0,
-                     "prompt":"","settings":{"provider":"codex"}}]});
+                     "prompt":"","settings":{"provider":"jimeng-novel"}}]});
             finish(delete, json!({"project":scene}), cx);
             panel.update(cx, |p, cx| {
                 p.locate_node("first", cx);
@@ -529,7 +534,7 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
             scene["jobs"] = json!([
                 {"id":"legacy","nodeId":"first","status":"done","createdAt":10,"input":{"kind":"image","prompt":"旧稿"}},
                 {"id":"pair","nodeId":"first","status":"done","createdAt":20,"outputId":"right","outputIds":["right","mid"],
-                    "input":{"kind":"image","prompt":"海","provider":"codex","model":"demo"}},
+                    "input":{"kind":"image","prompt":"海","provider":"jimeng-novel","model":"demo"}},
                 {"id":"other","nodeId":"second","status":"done","createdAt":30,"outputId":"mid"},
                 {"id":"rejected","nodeId":"first","status":"failed","createdAt":40,"outputId":"left"}
             ]);

@@ -18,7 +18,7 @@ const rows = Array.from({length: total}, (_, i) => {
     i % 3 === 1 ? {role: 'assistant', content: [{type: 'text', text: 'assistant ' + turn + payload},
       {type: 'toolCall', id: call, name: 'read', arguments: {path: '/fixture/source'}}]} :
       {role: 'toolResult', toolCallId: call, toolName: 'read', isError: false, content: [],
-        _pionToolOutput: {version: 1, text: i === total - 1 ? preview : 'small output ' + turn, omitted: false}};
+        _oneironToolOutput: {version: 1, text: i === total - 1 ? preview : 'small output ' + turn, omitted: false}};
   return {type: 'message', id: 'sdk-' + i, message};
 });
 stamp('rows-created');

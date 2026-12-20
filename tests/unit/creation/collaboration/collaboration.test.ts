@@ -10,16 +10,12 @@ import { createCreationDomain } from '../../../../src/host/native/business/creat
 import { createCreationPeople } from '../../../../src/host/native/business/creation-people'
 import { createNativeBusinessService } from '../../../../src/host/native/business/registry'
 import { attachPolicyOwnerPipe, connectPermissionRuntimeChannel } from '../../../../src/host/policy-pipe'
-import { createCodexImageGenerator, type CodexImageGenerator } from '../../../../src/main/agent/codex-image-transport'
 import { createCreationTool } from '../../../../src/main/agent/creation-tool'
 import { runVisual } from '../../../../src/main/creation/providers'
 import { permissionExecutionCategories, ToolPermissionStore } from '../../../../src/main/tool-permissions'
 import { PACKAGE_EXT, type CreationActor, type CreationCommand, type CreationProject, type OpenProject } from '../../../../src/shared/creation'
 import { makeStaticPng } from '../../../fixtures/static-png'
 
-vi.mock('../../../../src/main/agent/codex-image-transport', async original => ({
-  ...await original<typeof import('../../../../src/main/agent/codex-image-transport')>(), createCodexImageGenerator: vi.fn()
-}))
 vi.mock('../../../../src/main/creation/providers', async original => ({
   ...await original<typeof import('../../../../src/main/creation/providers')>(), runVisual: vi.fn()
 }))
@@ -41,7 +37,7 @@ function editor(userData: string) {
       botIdForSession: path => path === sources.bot.sessionPath ? 'artist' : undefined }
   })
   const committed = vi.fn()
-  const domain = createCreationDomain({ userData, agentDir, ...people, committed, changed() {} })
+  const domain = createCreationDomain({ userData, ...people, committed, changed() {} })
   const service = createNativeBusinessService({ domains: [domain], ownerId: 1, assertCurrent() {}, assertTarget() {} })
   onTestFinished(service.shutdown)
   let intentRevision = 0
@@ -83,6 +79,35 @@ async function connect({ domain, sources }: ReturnType<typeof editor>, kind: Cre
   }
 }
 
+it('直接生成按工程和调用人单独开启，撤回后立即失效', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-direct-'))
+  onTestFinished(async () => { vi.mocked(runVisual).mockReset(); await rm(root, { recursive: true, force: true }) })
+  const host = editor(root)
+  const store = new ToolPermissionStore(() => root)
+  onTestFinished(() => store.shutdown())
+  const session = await connect(host, 'session', store), bot = await connect(host, 'bot', store)
+  const { people } = await host.send<{ people: CreationActor[] }>('people')
+  const { project: a } = await host.send('create', { directory: root, name: '甲' })
+  const { project: b } = await host.send('create', { directory: root, name: '乙' })
+  for (const p of [a, b]) await host.send('grants.set', { ...target(p), grants: people })
+  const input = { provider: 'jimeng-novel', model: 'fixture', kind: 'image', prompt: '海面', assetIds: [] }
+  expect(await session('open', target(a))).toMatchObject({ directGeneration: false })
+  await expect(session('generate.submit', { ...target(a), input, directGeneration: true })).rejects.toThrow('允许直接生成')
+  await host.send('grants.set', { ...target(a), grants: people.map(p => ({ ...p, directGeneration: p.kind === 'session' })) })
+  expect(await session('open', target(a))).toMatchObject({ directGeneration: true })
+  await expect(bot('generate.submit', { ...target(a), input })).rejects.toThrow('允许直接生成')
+  await expect(session('generate.submit', { ...target(b), input })).rejects.toThrow('允许直接生成')
+  await expect(session('generate.submit', { ...target(a), input: { kind: 'audio' } })).rejects.toThrow('仅支持图像和视频')
+  expect(runVisual).not.toHaveBeenCalled()
+  vi.mocked(runVisual).mockResolvedValue({ status: 'submitted' })
+  const image = await session('generate.submit', { ...target(a), input })
+  const video = await session('generate.submit', { ...target(image), input: { ...input, kind: 'video', duration: 5 } })
+  expect(video.jobs.map(j => [j.input.kind, j.status])).toEqual([['image', 'submitted'], ['video', 'submitted']])
+  await host.send('grants.set', { ...target(video), grants: people })
+  await expect(session('generate.submit', { ...target(video), input })).rejects.toThrow('允许直接生成')
+  expect(runVisual).toHaveBeenCalledTimes(2)
+})
+
 local('会话和智能体接力生图：仅发送最终图到已有工程，关闭后保留两端数据，异地仅凭工程包还原整条引用链', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-协作-'))
   const directory = join(root, '片场'), profile = join(root, '本机')
@@ -120,15 +145,17 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
   const restored = await session('redo', target(undone))
   expect(restored.entities).toEqual(cast.entities)
 
-  const codex = vi.fn<CodexImageGenerator>().mockResolvedValue({ bytes: png(64), width: 64, height: 32 })
-  vi.mocked(createCodexImageGenerator).mockReturnValue(codex)
   const first = await session('generate.prepare', { ...target(restored), inputs: [
-    { provider: 'codex', kind: 'image', prompt: '@小满·春装 手持 @提灯', assetIds: [] }
+    { provider: 'jimeng-novel', model: 'fixture', kind: 'image', prompt: '@小满·春装 手持 @提灯', assetIds: [] }
   ] })
-  expect(codex).not.toHaveBeenCalled()
+  expect(runVisual).not.toHaveBeenCalled()
+  const sketchFile = join(directory, '草图.png')
+  await writeFile(sketchFile, png(64))
+  vi.mocked(runVisual).mockResolvedValueOnce({ status: 'submitted', file: sketchFile })
   const { project: sketch } = await send('generate.confirm', { ...target(first), ids: [first.jobs[0].id] })
   expect(sketch.jobs[0]).toMatchObject({ status: 'done', origin: '会话 · 绘本 · 编剧', input: { prompt: expect.stringContaining('青衫') } })
-  expect(codex.mock.calls[0][0].images?.map(image => Buffer.from(image.bytes))).toEqual([png(40), png(42)])
+  expect(vi.mocked(runVisual).mock.calls[0][0].project.assets.map(a => a.id)).toEqual(sketch.jobs[0].input.assetIds)
+  vi.mocked(runVisual).mockClear()
   const shared = await bot('open', { projectId: a.id })
   expect(shared.jobs[0].outputId).toEqual(expect.any(String))
   expect(shared.jobs[0]).not.toHaveProperty('references')
@@ -193,7 +220,7 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
   const bytes = (path: string) => readFile(join(dirname(unpacked.entry.file), path))
   const byId = (id?: string) => assets.find(asset => asset.id === id)!
   expect(await bytes(byId(prop.coverId).path)).toEqual(png(43))
-  const base = jobs.find(job => job.input.provider === 'codex')!, final = jobs.find(job => job.input.provider === 'evolink')!
+  const base = jobs.find(job => job.input.provider === 'jimeng-novel')!, final = jobs.find(job => job.input.provider === 'evolink')!
   for (const [i, job] of [base, final].entries()) {
     const look = hero.variants[i], output = byId(job.outputId)
     expect(output).toMatchObject({ jobId: job.id, width: i ? 96 : 64, height: 32 })
@@ -207,6 +234,5 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
     expect(job).not.toHaveProperty('origin')
   }
   expect(final.references![0].jobId).toBe(base.id)
-  expect(codex).toHaveBeenCalledOnce()
   expect(vi.mocked(runVisual).mock.calls.map(call => call[2])).toEqual(['confirm', 'status', 'confirm'])
 })

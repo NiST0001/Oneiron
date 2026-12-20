@@ -1,5 +1,5 @@
 use super::*;
-use pion_native_dev::agent_wire::Response;
+use oneiron_native_dev::agent_wire::Response;
 
 #[derive(Default)]
 struct Recording(Vec<Value>);
@@ -199,7 +199,7 @@ fn large_escaped_paste_frames_preserve_bytes_and_one_write_flight() {
         let params = &wire.0[index];
         assert_eq!(params["operation"], "write");
         let frame = json!({"kind":"request","id":index as u64 + 1,"method":"business.request","params":params});
-        assert!(pion_native_dev::agent_wire::encode(&frame).is_ok());
+        assert!(oneiron_native_dev::agent_wire::encode(&frame).is_ok());
         sent.push_str(params["args"]["data"].as_str().unwrap());
         wire.drive(&mut terminal, true, Some((CWD, size)));
         assert_eq!(wire.0.len(), index + 1);

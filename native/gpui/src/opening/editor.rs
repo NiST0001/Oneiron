@@ -15,7 +15,7 @@ use gpui::{
     prelude::*, px, rgb, size,
 };
 use gpui_base::Button;
-use pion_ui::ValueRange;
+use oneiron_ui::ValueRange;
 use std::time::Instant;
 
 const SPEED: ValueRange = ValueRange { min: MIN_SPEED, max: MAX_SPEED, step: 0.05 };
@@ -131,9 +131,9 @@ impl Editor {
         self.notice = Some(match result {
             Ok(()) => {
                 self.saved = self.draft;
-                if persisted { "已保存，下次启动生效".into() } else { "已应用到本窗口".into() }
+                if persisted { crate::i18n::tr("已保存，下次启动生效").into() } else { crate::i18n::tr("已应用到本窗口").into() }
             }
-            Err(message) => format!("保存失败：{message}"),
+            Err(message) => crate::tr_format!("保存失败：{message}", "Save failed: {message}"),
         });
         cx.notify();
     }
@@ -232,12 +232,12 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let summary = match (self.draft == self.saved, self.saved.enabled) {
-            (false, _) => "有未保存的更改",
-            (true, true) => "已开启",
-            (true, false) => "已关闭",
+            (false, _) => crate::i18n::tr("有未保存的更改"),
+            (true, true) => crate::i18n::tr("已开启"),
+            (true, false) => crate::i18n::tr("已关闭"),
         };
         let body = self.section.visible().then(|| self.controls(window, cx));
-        self.section.render("appearance-opening", "启动动画", summary.into(), self.enabled, self.palette, body,
+        self.section.render("appearance-opening", crate::i18n::tr("启动动画"), summary.into(), self.enabled, self.palette, body,
             |view, _, cx| {
                 view.section.toggle(cx);
                 if !view.section.open() { view.slide(SliderInput::Cancel, cx); }
@@ -259,10 +259,10 @@ impl Editor {
             .items_center()
             .justify_between()
             .gap_2()
-            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("播放与预览"))
+            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child(crate::i18n::tr("播放与预览")))
             .child(self.chip(
                 "opening-enabled",
-                if self.draft.enabled { "启动时播放 · 开" } else { "启动时播放 · 关" },
+                if self.draft.enabled { crate::i18n::tr("启动时播放 · 开") } else { crate::i18n::tr("启动时播放 · 关") },
                 self.draft.enabled,
                 true,
                 |view, cx| {
@@ -277,7 +277,7 @@ impl Editor {
             .justify_center()
             .child(self.chip(
                 "opening-all",
-                "组合预览",
+                crate::i18n::tr("组合预览"),
                 !self.single,
                 motion,
                 |view, cx| view.play(None, cx),
@@ -286,7 +286,7 @@ impl Editor {
             ))
             .child(self.chip(
                 "opening-repeat",
-                "单段循环",
+                crate::i18n::tr("单段循环"),
                 self.single,
                 motion,
                 |view, cx| view.play(Some(view.stage), cx),
@@ -295,7 +295,7 @@ impl Editor {
             ))
             .child(self.chip(
                 "opening-pause",
-                if self.paused { "继续" } else { "暂停" },
+                if self.paused { crate::i18n::tr("继续") } else { crate::i18n::tr("暂停") },
                 false,
                 motion,
                 |view, cx| {
@@ -379,9 +379,9 @@ impl Editor {
         let mut speed = div().flex().flex_col().gap_2();
         for duration in [true, false] {
             let (rail, id, label, value, reset) = if duration {
-                (&self.duration, "opening-duration", "持续时间", clip.seconds as f32, Config::default().clips[stage as usize].seconds as f32)
+                (&self.duration, "opening-duration", crate::i18n::tr("持续时间"), clip.seconds as f32, Config::default().clips[stage as usize].seconds as f32)
             } else {
-                (&self.rail, "opening-speed", "速度", clip.speed, 1.)
+                (&self.rail, "opening-speed", crate::i18n::tr("速度"), clip.speed, 1.)
             };
             let bar = rail.render(label, value, p, self.enabled, true,
                 move |view: &Self| (view.enabled && stage == view.stage).then_some(value),
@@ -394,7 +394,7 @@ impl Editor {
                     Edit::Reset => view.adjust(duration, reset, cx),
                 }, window, cx);
             let readout = if duration { format!("{value:.2} s") }
-                else { format!("{value:.2}×   ·   实际 {:.2} s", stage.duration(self.draft)) };
+                else { crate::tr_format!("{value:.2}×   ·   实际 {:.2} s", "{value:.2}×   ·   Actual {:.2} s", stage.duration(self.draft)) };
             speed = speed.child(div().flex().justify_between().flex_wrap().text_size(px(18.))
                 .child(format!("{}{label}", stage.title()))
                 .child(div().text_color(rgb(p.selection_ink())).font_weight(FontWeight::SEMIBOLD).child(readout)))
@@ -416,7 +416,7 @@ impl Editor {
                     .justify_end()
                     .child(self.chip(
                         "opening-defaults",
-                        "恢复默认",
+                        crate::i18n::tr("恢复默认"),
                         false,
                         self.draft != Config::default(),
                         |view, cx| {
@@ -430,7 +430,7 @@ impl Editor {
                     .child(
                         self.chip(
                             "opening-save",
-                            "保存开场",
+                            crate::i18n::tr("保存开场"),
                             false,
                             self.draft != self.saved,
                             |view, cx| cx.emit(view.draft),

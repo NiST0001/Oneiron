@@ -23,28 +23,28 @@ impl Occupancy {
     fn fraction(self) -> Option<f32> { Some(self.used? as f32 / self.capacity? as f32) }
 
     fn detail(self) -> String {
-        if self.pending { return "上下文已变化，等待下一次模型用量".into(); }
+        if self.pending { return crate::i18n::tr("上下文已变化，等待下一次模型用量").into(); }
         match (self.used, self.capacity) {
-            (Some(n), Some(max)) => format!("上下文 {} / {} Tokens · 剩余 {}", grouped(n), grouped(max), grouped(max.saturating_sub(n))),
-            (Some(n), _) => format!("最近一次请求占用 {} Tokens", grouped(n)),
-            (None, Some(max)) => format!("模型窗口 {} Tokens · 暂无用量", grouped(max)),
-            _ => "暂无上下文用量".into(),
+            (Some(n), Some(max)) => crate::tr_format!("上下文 {} / {} Tokens · 剩余 {}", "Context {} / {} tokens · {} remaining", grouped(n), grouped(max), grouped(max.saturating_sub(n))),
+            (Some(n), _) => crate::tr_format!("最近一次请求占用 {} Tokens", "Last request used {} tokens", grouped(n)),
+            (None, Some(max)) => crate::tr_format!("模型窗口 {} Tokens · 暂无用量", "Model window {} tokens · No usage yet", grouped(max)),
+            _ => crate::i18n::tr("暂无上下文用量").into(),
         }
     }
 
     fn hint(self) -> String {
         let usage = match self.fraction() {
-            Some(f) => format!("上下文占用 {:.1}% · {}", f * 100., self.detail()),
+            Some(f) => crate::tr_format!("上下文占用 {:.1}% · {}", "Context usage {:.1}% · {}", f * 100., self.detail()),
             None => self.detail(),
         };
-        if self.compacting_since.is_some() { format!("压缩中 · {usage}") } else { usage }
+        if self.compacting_since.is_some() { crate::tr_format!("压缩中 · {usage}", "Compacting · {usage}") } else { usage }
     }
 
     pub fn meter(self, p: NativePalette, compact: bool) -> Div {
         let fraction = self.fraction();
         let high = fraction.is_some_and(|v| v >= 0.8);
         let colors = p.slider_colors();
-        let label = fraction.map_or_else(|| if self.pending { "待更新".into() } else { "—".into() },
+        let label = fraction.map_or_else(|| if self.pending { crate::i18n::tr("待更新").into() } else { "—".into() },
             |v| grouped(format_args!("{:.0}%", v * 100.)));
         let height = if compact { 5. } else { 8. };
         let signal = self.compacting_since.filter(|_| p != NativePalette::Contrast);
@@ -58,7 +58,7 @@ impl Occupancy {
             .aria_min_numeric_value(0.).aria_max_numeric_value(100.)
             .when_some(fraction, |d, n| d.aria_numeric_value(f64::from(n.clamp(0., 1.)) * 100.));
         if compact {
-            let caption = if self.compacting_since.is_some() { "压缩中" } else { "上下文" };
+            let caption = if self.compacting_since.is_some() { crate::i18n::tr("压缩中") } else { crate::i18n::tr("上下文") };
             return div().flex_1().min_w_0().max_w(px(172.)).mx(px(4.)).overflow_hidden()
                 .child(div().id("context-hint").w_full().h(px(26.)).flex().items_center().gap_1()
                     .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
@@ -119,12 +119,12 @@ pub(crate) fn live_second(sample: &Value) -> Option<u64> {
 
 fn durations(sample: &Value, now: u64) -> (String, String) {
     let elapsed = |field: &str| now.checked_sub(sample[field].as_u64()?);
-    let label = |ms: u64| grouped(pion_native_dev::conversation_time::duration_label(ms as f64));
+    let label = |ms: u64| grouped(oneiron_native_dev::conversation_time::duration_label(ms as f64));
     let current = elapsed("runningSince").or_else(|| sample["durationMs"].as_u64()).map_or_else(|| "—".into(), label);
     let total = match (sample["timedCount"].as_u64(), sample["finishedDurationMs"].as_u64()) {
         (Some(n), Some(ms)) if n > 0 => {
             let time = label(ms + elapsed("totalRunningSince").unwrap_or_default());
-            if Some(n) == sample["count"].as_u64() { time } else { format!("{time}（已知部分）") }
+            if Some(n) == sample["count"].as_u64() { time } else { crate::tr_format!("{time}（已知部分）", "{time} (partial)") }
         }
         _ => "—".into(),
     };
@@ -134,34 +134,34 @@ fn durations(sample: &Value, now: u64) -> (String, String) {
 impl Summary {
     pub fn render(&self, window: &mut gpui::Window, cx: &mut App) -> AnyElement {
         let p = self.palette;
-        let title = if self.context.compacting_since.is_some() { "上下文压缩中" } else { "上下文占用" };
+        let title = if self.context.compacting_since.is_some() { crate::i18n::tr("上下文压缩中") } else { crate::i18n::tr("上下文占用") };
         let mut body = style::settings_page(p).flex_none()
-            .child(style::settings_header("运行统计", "当前会话 · 上下文取最近一次模型请求，用量按运行记录累计。", p))
+            .child(style::settings_header(crate::i18n::tr("运行统计"), crate::i18n::tr("当前会话 · 上下文取最近一次模型请求，用量按运行记录累计。"), p))
             .child(style::settings_card(title, &self.context.detail(), p, cx).child(self.context.meter(p, false)));
         if let Some(m) = &self.sample {
             let state = match m["state"].as_str() {
-                Some("running") => "运行中", Some("ending") => "收尾中", Some("dispatching") => "发送中",
-                Some("completed") => "已完成", Some("aborted") => "已中止", Some("failed") => "失败",
-                Some("interrupted") => "中断", Some("discarded") => "已忽略", _ => "最近运行",
+                Some("running") => crate::i18n::tr("运行中"), Some("ending") => crate::i18n::tr("收尾中"), Some("dispatching") => crate::i18n::tr("发送中"),
+                Some("completed") => crate::i18n::tr("已完成"), Some("aborted") => crate::i18n::tr("已中止"), Some("failed") => crate::i18n::tr("失败"),
+                Some("interrupted") => crate::i18n::tr("中断"), Some("discarded") => crate::i18n::tr("已忽略"), _ => crate::i18n::tr("最近运行"),
             };
-            let mut detail = format!("{state} · 工具 {} 次 · 压缩 {} 次", count(&m["tools"]), count(&m["compactions"]));
-            let mut cumulative = format!("{} 次运行", count(&m["count"]));
+            let mut detail = crate::tr_format!("{state} · 工具 {} 次 · 压缩 {} 次", "{state} · {} tool calls · {} compactions", count(&m["tools"]), count(&m["compactions"]));
+            let mut cumulative = crate::tr_format!("{} 次运行", "{} runs", count(&m["count"]));
             if self.duration {
                 let (current, total) = durations(m, now_ms());
-                detail.push_str(&format!(" · 运行时间 {current}"));
-                cumulative.push_str(&format!(" · 累计运行时间 {total}"));
+                detail.push_str(&crate::tr_format!(" · 运行时间 {current}", " · Run time {current}"));
+                cumulative.push_str(&crate::tr_format!(" · 累计运行时间 {total}", " · Total run time {total}"));
             }
-            cumulative.push_str(" · 排除未派发的队列消息");
+            cumulative.push_str(crate::i18n::tr(" · 排除未派发的队列消息"));
             let mut samples = div().w_full().min_w_0().flex().flex_wrap().items_start().gap_3();
-            for (id, title, description, data) in [("run-tokens", "当前轮次", detail, &m["current"]),
-                ("retained-tokens", "已保留运行累计", cumulative, &m["total"])] {
+            for (id, title, description, data) in [("run-tokens", crate::i18n::tr("当前轮次"), detail, &m["current"]),
+                ("retained-tokens", crate::i18n::tr("已保留运行累计"), cumulative, &m["total"])] {
                 let cost = data["costUsd"].as_f64().filter(|_| self.cost)
                     .map(|cost| format!("${}", grouped(format_args!("{cost:.5}"))));
                 samples = samples.child(style::settings_card(title, &description, p, cx).flex_basis(px(400.)).flex_grow(1.)
                     .child(charts::token_summary(id, data, cost, p)));
             }
             body = body.child(samples);
-        } else { body = body.child(style::settings_hint("当前会话暂无运行记录。", p)); }
+        } else { body = body.child(style::settings_hint(crate::i18n::tr("当前会话暂无运行记录。"), p)); }
         let scroll = window.use_state(cx, |_, _| crate::controls::SmoothScrollHandle::default());
         style::scroll_viewport("session-metrics", scroll.read(cx), p, cx)
             .size_full().flex().flex_col().child(body).into_any_element()
@@ -186,7 +186,7 @@ mod tests {
     fn compaction_lights_follow_measured_usage_in_both_meters() {
         use crate::controls::content_glass;
         use gpui::{AnyWindowHandle, Context, Window};
-        use pion_raytrace_lab::ui_material::UiLightShape;
+        use oneiron_raytrace_lab::ui_material::UiLightShape;
 
         struct Probe(content_glass::Frame, Occupancy, NativePalette);
         impl Render for Probe {
@@ -217,7 +217,7 @@ mod tests {
                 let lit = draw(active, p, true, window, cx);
                 assert_eq!(lit.len(), 2);
                 assert_eq!(lit, draw(active, p, true, window, cx));
-                let length = |l: &pion_raytrace_lab::ui_material::UiLight| {
+                let length = |l: &oneiron_raytrace_lab::ui_material::UiLight| {
                     let UiLightShape::Segment { end, stroke } = l.shape else { unreachable!() };
                     assert_eq!(l.color, ember::RUNNING_LIGHT);
                     assert!((0.015..=0.07).contains(&l.power));

@@ -26,17 +26,17 @@ impl Strip {
 
 pub(super) fn render(key: u64, strip: &Strip, foreground: Rgba, forced: bool) -> impl gpui::IntoElement {
     let outline = forced.then(|| rgb(0xffffff));
-    div().id(("history-image-strip", key)).role(Role::Group).aria_label("消息中的图像")
+    div().id(("history-image-strip", key)).role(Role::Group).aria_label(crate::i18n::tr("消息中的图像"))
         .flex().flex_wrap().items_start().min_w(px(0.)).gap(px(7.))
         .children(strip.slots.iter().enumerate().map(|(index, (part, image))| {
             tile(*part, index + 1, image.as_ref(), foreground, outline)
         }))
         .when(strip.omitted > 0, |d| d.child(div().w_full().text_size(px(12.)).line_height(px(16.))
-            .text_color(foreground).child(format!("另有 {} 张图像未显示", strip.omitted))))
+            .text_color(foreground).child(crate::tr_format!("另有 {} 张图像未显示", "{} more images hidden", strip.omitted))))
 }
 
 fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, foreground: Rgba, outline: Option<Rgba>) -> impl gpui::IntoElement {
-    let alt = format!("消息图像 {number}");
+    let alt = crate::tr_format!("消息图像 {number}", "Message image {number}");
     let tile = preview_frame(outline).id(("history-image", part)).role(Role::Image).flex_none();
     if let Some(image) = image {
         // Size from the accepted preview before prepaint. The GPUI image
@@ -47,7 +47,7 @@ fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, foreground: 
         tile.aria_label(alt).w(px(width)).aspect_ratio(w / h)
             .child(preview_image(image))
     } else {
-        let label = format!("{alt}不可用");
+        let label = crate::tr_format!("{alt}不可用", "{alt} unavailable");
         tile.aria_label(label.clone()).w(px(134.)).h(px(42.))
             .flex().items_center().justify_center().px(px(5.))
             .child(div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(foreground).child(label))
@@ -65,8 +65,8 @@ fn preview_image(image: &Arc<RenderImage>) -> impl IntoElement + use<> {
 }
 
 /// Adapt the worker's already decoded bounded pixels to a GPUI atlas source.
-pub(crate) fn render_thumbnail(preview: &pion_native_dev::private_preview::MediaPreview) -> Option<Arc<RenderImage>> {
-    let pixels = pion_native_dev::private_preview::MediaPreview {
+pub(crate) fn render_thumbnail(preview: &oneiron_native_dev::private_preview::MediaPreview) -> Option<Arc<RenderImage>> {
+    let pixels = oneiron_native_dev::private_preview::MediaPreview {
         width: preview.width, height: preview.height, rgba: preview.rgba.clone(),
     }.into_bgra()?;
     Some(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
@@ -101,7 +101,7 @@ impl ToolStrip {
                 (size.width.0 as u64, size.height.0 as u64)
             });
             ToolSlot { part_index: item.part_index, dimensions, thumbnail: item.thumbnail.clone(), pending: false }
-        }), (images.omitted > 0).then(|| format!("另有 {} 张图像未显示", images.omitted)))?;
+        }), (images.omitted > 0).then(|| crate::tr_format!("另有 {} 张图像未显示", "{} more images hidden", images.omitted)))?;
         strip.inline_result = Some((assistant.to_owned(), result.to_owned()));
         Some(strip)
     }
@@ -114,7 +114,7 @@ impl ToolStrip {
         let outline = forced.then(|| rgb(0xffffff));
         let mut grid = div().w_full().min_w_0().flex().flex_wrap().items_start().gap(px(10.));
         for (index, slot) in self.slots.iter().enumerate() {
-            let alt = format!("工具结果预览 {}", index + 1);
+            let alt = crate::tr_format!("工具结果预览 {}", "Tool result preview {}", index + 1);
             let frame = preview_frame(outline).w_full().h(px(200.)).id("frame")
                 .when(forced, |frame| frame.bg(rgb(0x000000)))
                 .when(!forced && (slot.thumbnail.is_some() || !slot.pending || self.inline_result.is_some()),
@@ -125,20 +125,20 @@ impl ToolStrip {
             } else if slot.pending && self.inline_result.is_none() {
                 frame.role(Role::Image).aria_label(alt)
             } else {
-                let status = if self.inline_result.is_some() { format!("{alt}不可用") }
-                    else { "预览加载失败，请查看工具输出中的原图路径。".into() };
+                let status = if self.inline_result.is_some() { crate::tr_format!("{alt}不可用", "{alt} unavailable") }
+                    else { crate::i18n::tr("预览加载失败，请查看工具输出中的原图路径。").into() };
                 frame.flex().items_center().justify_center().px(px(12.))
                     .child(div().min_w_0().text_center().text_size(px(12.)).child(status))
             };
             let caption = div().mt(px(5.)).h(px(18.)).line_height(px(18.)).text_size(px(11.))
-                .when_some(slot.dimensions, |d, (w, h)| d.child(format!("{w} × {h} · 预览")));
+                .when_some(slot.dimensions, |d, (w, h)| d.child(crate::tr_format!("{w} × {h} · 预览", "{w} × {h} · Preview")));
             // The fixed frame participates in the same measured layout for
             // pending, failed and ready slots; pixels never supply geometry.
             grid = grid.child(div().id(("tool-result-image", slot.part_index))
                 .w(px(224.)).min_w_0().max_w(relative(1.)).flex_grow(1.).flex().flex_col()
                 .child(frame).child(caption));
         }
-        div().id(id).role(Role::Group).aria_label("工具结果图片预览")
+        div().id(id).role(Role::Group).aria_label(crate::i18n::tr("工具结果图片预览"))
             .w_full().min_w_0().mt(px(8.)).mb(px(4.)).text_color(foreground)
             .when(!self.slots.is_empty(), |d| d.child(grid))
             .when_some(self.notice.clone(), |d, notice| d.child(div().mt(px(6.))

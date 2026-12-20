@@ -12,7 +12,7 @@ pub(super) struct Request {
 fn query<'a>(argument: &'a str, draft: &DraftReceipt) -> Result<&'a str, &'static str> {
     if argument.is_empty() || draft.text.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
         || !draft.attachment_ids.is_empty() || !draft.reference_ids.is_empty() {
-        return Err("用法：/keyword 关键词（单行，无附件）。草稿已保留。");
+        return Err(crate::i18n::tr("用法：/keyword 关键词（单行，无附件）。草稿已保留。"));
     }
     Ok(argument)
 }
@@ -61,7 +61,7 @@ impl Workspace {
         let action = match self.chat.history() {
             Some(h) if h.pending() => return false,
             Some(h) if h.error().is_some() || h.needs_source_refresh() || !h.loaded() => {
-                self.command_notice = Some("会话历史尚未完整载入，请重试搜索。".into());
+                self.command_notice = Some(crate::i18n::tr("会话历史尚未完整载入，请重试搜索。").into());
                 return self.cancel_keyword();
             }
             // Windowed reads merge adjacent physical pages, including previously
@@ -76,7 +76,7 @@ impl Workspace {
                 request.ready = false;
             }
             Err(_) => {
-                self.command_notice = Some("会话历史读取失败，请重试搜索。".into());
+                self.command_notice = Some(crate::i18n::tr("会话历史读取失败，请重试搜索。").into());
                 self.cancel_keyword();
             }
         }

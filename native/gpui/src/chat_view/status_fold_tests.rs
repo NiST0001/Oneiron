@@ -1,7 +1,7 @@
 use super::*;
 use crate::composer_view::{ComposerBounds, composer_shell};
 use gpui::{AnyWindowHandle, Context, Entity, Render, WindowBounds, WindowOptions, point, size};
-use pion_raytrace_lab::ui_material::UiLightShape;
+use oneiron_raytrace_lab::ui_material::UiLightShape;
 
 struct FoldLayout {
     chat: ChatView,
@@ -277,7 +277,7 @@ fn assert_drawer(
 
 #[test]
 fn long_activity_drawer_preserves_scroll_extent_during_disclosure() {
-    use pion_native_dev::chat_state::{ThinkingSummary, ThinkingSummarySource};
+    use oneiron_native_dev::chat_state::{ThinkingSummary, ThinkingSummarySource};
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut chat = ChatView::default();
@@ -461,7 +461,7 @@ fn ordinary_activity_drawer_keeps_the_editor_and_list_position() {
                 assert_eq!(empty.max_offset().y, px(0.));
 
                 redraw(&view, window, cx, |layout| {
-                    assert!(layout.chat.set_route(false, "10:/demo/pion/demo/sessions/glass"));
+                    assert!(layout.chat.set_route(false, "10:/demo/oneiron/demo/sessions/glass"));
                     assert!(layout.chat.advance_status(0., true, false, None).1);
                 });
                 assert_drawer(&frame, &shell, &footer, height, 0., true);
@@ -566,7 +566,7 @@ fn ordinary_activity_drawer_keeps_the_editor_and_list_position() {
                     }
                 }
                 redraw(&view, window, cx, |layout| {
-                    assert!(layout.chat.observe_session_picker("10:/demo/pion/demo/sessions/glass", (1, PickerPhase::Waiting)));
+                    assert!(layout.chat.observe_session_picker("10:/demo/oneiron/demo/sessions/glass", (1, PickerPhase::Waiting)));
                     assert!(!layout.chat.advance_status(0.32, true, false, None).1);
                 });
                 assert_drawer(&frame, &shell, &footer, height, 0., false);

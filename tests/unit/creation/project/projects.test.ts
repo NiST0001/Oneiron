@@ -158,7 +158,7 @@ it('旧工程只读打开，首轮混排换轨、保存、重开和撤销都保�
   for (const asset of project.assets) await writeFile(join(dirname(entry.file), asset.path), asset.id)
   let revision = 0
   const run = async (op: string, args = {}) => {
-    const workspace = new CreationWorkspace(userData, join(root, 'sdk'))
+    const workspace = new CreationWorkspace(userData)
     const view = await workspace.run({ op, args: { projectId: project.id, revision, ...args } }, () => {}) as OpenProject
     revision = view.project.revision
     return view.project.sequences[0].tracks

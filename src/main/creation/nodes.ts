@@ -109,7 +109,7 @@ function editCanvas(project: CreationProject, { op, id, name, from }: Edit, item
 }
 
 const defaults: Record<MediaKind, CreationNode['settings']> = {
-  image: { provider: 'codex' }, video: { provider: 'evolink' }, audio: { provider: 'local', mode: 'music' }
+  image: { provider: 'jimeng-novel' }, video: { provider: 'evolink' }, audio: { provider: 'local', mode: 'music' }
 }
 
 // One gesture, including any committed text preceding it, is one project edit.
@@ -176,6 +176,10 @@ export function editNodes(project: CreationProject, edits: unknown) {
         if (edit.name !== undefined) node.name = displayName(edit.name)
         if (edit.folderId !== undefined) place(node, edit.folderId, items)
         if (node.kind === 'folder') break
+        if (edit.inputs !== undefined) {
+          node.inputs = []
+          for (const from of edit.inputs) connect(nodes, node, findNode(project, from))
+        }
         if (edit.prompt !== undefined) node.prompt = edit.prompt
         if (edit.settings) node.settings = edit.settings
         if (edit.assetId !== undefined) {

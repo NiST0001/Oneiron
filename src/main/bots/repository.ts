@@ -43,12 +43,12 @@ export class BotRepository {
   constructor(readonly paths: BotPaths, readonly identity: Identity, readonly pg: PostgresRuntime) {}
 
   async read(): Promise<Bot> {
-    const data = await this.pg.use('pion_core', async db => {
+    const data = await this.pg.use('oneiron_core', async db => {
       const { rows: [row] } = await db.query(`SELECT b.name,b.description,b.instructions,b.tools,b.status,b.model,b.settings,
         c.session_id AS "sessionId",c.session_path AS "sessionPath",c.workspace_binding_id AS "workspaceBindingId"
-        FROM pion.bots b JOIN pion.bot_conversations c ON c.bot_id=b.id WHERE b.id=$1`, [this.identity.botId])
-      const projects = await db.query(`SELECT w.canonical_cwd AS cwd FROM pion.bot_workspace_bindings b
-        JOIN pion.workspace_bindings w ON w.id=b.workspace_binding_id
+        FROM oneiron.bots b JOIN oneiron.bot_conversations c ON c.bot_id=b.id WHERE b.id=$1`, [this.identity.botId])
+      const projects = await db.query(`SELECT w.canonical_cwd AS cwd FROM oneiron.bot_workspace_bindings b
+        JOIN oneiron.workspace_bindings w ON w.id=b.workspace_binding_id
         WHERE b.bot_id=$1 AND b.position>0 ORDER BY b.position`, [this.identity.botId])
       return { ...row, projects: projects.rows.map(item => item.cwd) }
     })
@@ -106,32 +106,32 @@ export class BotRepository {
   async save(draft: BotDraft, create = false) {
     const { botId: id, organizationId: org } = this.identity
     const { paths } = this
-    const direct = await this.pg.use('pion_core', db => transaction(db, async () => {
-      const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM pion.bots WHERE id=$1`, [id])).rows[0].mode
+    const direct = await this.pg.use('oneiron_core', db => transaction(db, async () => {
+      const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM oneiron.bots WHERE id=$1`, [id])).rows[0].mode
       const { contextTurns, contextTokens, mainThinkingLevel } = draft.settings
-      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens } : { ...draft.settings, mode }
+      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
       const args = [id, org, draft.name, draft.description, draft.instructions, draft.model, JSON.stringify(draft.tools), settings]
       if (create) {
         const workspace = randomUUID()
-        await db.query(`INSERT INTO pion.bots VALUES($1,$2,'active',$3,$4,$5,$6,$7,$8)`, args)
-        await db.query('INSERT INTO pion.workspace_bindings VALUES($1,$2,$3)', [workspace, org, paths.files])
-        await db.query('INSERT INTO pion.bot_workspace_bindings VALUES($1,$2,0)', [id, workspace])
-        await db.query('INSERT INTO pion.bot_conversations(bot_id,workspace_binding_id) VALUES($1,$2)', [id, workspace])
+        await db.query(`INSERT INTO oneiron.bots VALUES($1,$2,'active',$3,$4,$5,$6,$7,$8)`, args)
+        await db.query('INSERT INTO oneiron.workspace_bindings VALUES($1,$2,$3)', [workspace, org, paths.files])
+        await db.query('INSERT INTO oneiron.bot_workspace_bindings VALUES($1,$2,0)', [id, workspace])
+        await db.query('INSERT INTO oneiron.bot_conversations(bot_id,workspace_binding_id) VALUES($1,$2)', [id, workspace])
       } else {
-        await db.query(`UPDATE pion.bots SET name=$3,description=$4,instructions=$5,model=$6,tools=$7,settings=$8
+        await db.query(`UPDATE oneiron.bots SET name=$3,description=$4,instructions=$5,model=$6,tools=$7,settings=$8
           WHERE id=$1 AND organization_id=$2`, args)
       }
       // Position zero belongs to Home. Unlinking leaves the workspace and its memory references intact.
       if (!create && draft.projects) {
-        await db.query('DELETE FROM pion.bot_workspace_bindings WHERE bot_id=$1 AND position>0', [id])
+        await db.query('DELETE FROM oneiron.bot_workspace_bindings WHERE bot_id=$1 AND position>0', [id])
         const projects = new Set(draft.projects)
         projects.delete(paths.files)
         let position = 0
         for (const cwd of projects) {
-          const existing = await db.query('SELECT id FROM pion.workspace_bindings WHERE organization_id=$1 AND canonical_cwd=$2', [org, cwd])
+          const existing = await db.query('SELECT id FROM oneiron.workspace_bindings WHERE organization_id=$1 AND canonical_cwd=$2', [org, cwd])
           const workspace = existing.rows[0]?.id ?? randomUUID()
-          if (!existing.rowCount) await db.query('INSERT INTO pion.workspace_bindings VALUES($1,$2,$3)', [workspace, org, cwd])
-          await db.query('INSERT INTO pion.bot_workspace_bindings VALUES($1,$2,$3)', [id, workspace, ++position])
+          if (!existing.rowCount) await db.query('INSERT INTO oneiron.workspace_bindings VALUES($1,$2,$3)', [workspace, org, cwd])
+          await db.query('INSERT INTO oneiron.bot_workspace_bindings VALUES($1,$2,$3)', [id, workspace, ++position])
         }
       }
       return mode === 'direct'
@@ -156,7 +156,7 @@ export class BotRepository {
   }
 
   async archive(archived: boolean) {
-    await this.pg.use('pion_core', db => db.query('UPDATE pion.bots SET status=$1 WHERE id=$2',
+    await this.pg.use('oneiron_core', db => db.query('UPDATE oneiron.bots SET status=$1 WHERE id=$2',
       [archived ? 'archived' : 'active', this.identity.botId]))
     return this.summary()
   }
@@ -186,9 +186,9 @@ export class BotRepository {
         await writeFile(staged, [JSON.stringify({ ...header, cwd: bot.cwd }), body], { flag: 'wx' })
         await rename(staged, path)
       }
-      await this.pg.use('pion_core', db => transaction(db, async () => {
-        await db.query('UPDATE pion.workspace_bindings SET canonical_cwd=$1 WHERE id=$2', [bot.cwd, bot.workspaceBindingId])
-        await db.query('UPDATE pion.bot_conversations SET session_path=$1 WHERE bot_id=$2', [path, bot.botId])
+      await this.pg.use('oneiron_core', db => transaction(db, async () => {
+        await db.query('UPDATE oneiron.workspace_bindings SET canonical_cwd=$1 WHERE id=$2', [bot.cwd, bot.workspaceBindingId])
+        await db.query('UPDATE oneiron.bot_conversations SET session_path=$1 WHERE bot_id=$2', [path, bot.botId])
       }))
       bot.sessionPath = path
     } else if (!bot.sessionPath) {
@@ -197,7 +197,7 @@ export class BotRepository {
       bot.sessionPath = manager.getSessionFile()!
       bot.sessionId = manager.getSessionId()
       await writeFile(bot.sessionPath, JSON.stringify(manager.getHeader()) + '\n')
-      await this.pg.use('pion_core', db => db.query(`UPDATE pion.bot_conversations SET session_id=$1,session_path=$2
+      await this.pg.use('oneiron_core', db => db.query(`UPDATE oneiron.bot_conversations SET session_id=$1,session_path=$2
         WHERE bot_id=$3`, [bot.sessionId, bot.sessionPath, bot.botId]))
     }
     return bot

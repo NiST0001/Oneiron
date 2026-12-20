@@ -8,8 +8,8 @@ import { DEFAULT_QUESTION_SETTINGS, QUESTION_WAIT_WIDGET_KEY, parseQuestionWaitM
 // Shared across SDK replacements; actual disk I/O retains its slot.
 let settingsRead: Promise<QuestionSettings> | undefined
 export async function readRuntimeQuestionSettings(): Promise<QuestionSettings> {
-  if (process.env.PION_POLICY_OWNER_REQUIRED === '1') throw new Error('AI 提问设置所属 owner 端口尚未接线')
-  const path = process.env.PION_QUESTION_SETTINGS_FILE
+  if (process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1') throw new Error('AI 提问设置所属 owner 端口尚未接线')
+  const path = process.env.ONEIRON_QUESTION_SETTINGS_FILE
   if (!path) return { ...DEFAULT_QUESTION_SETTINGS }
   if (settingsRead) return settingsRead.then(value => ({ ...value }))
   const pending = (async () => {
@@ -57,7 +57,7 @@ export function createAskUserTool(readSettings: () => Promise<QuestionSettings> 
     const settings = validateQuestionSettings(await readSettings())
     if (signal?.aborted) return stop('aborted')
     const deadline = settings.timeoutMinutes === null ? null : performance.now() + settings.timeoutMinutes * 60_000
-    const nonce = process.env.PION_QUESTION_UI_NONCE
+    const nonce = process.env.ONEIRON_QUESTION_UI_NONCE
     const dialog = async <T>(request: (opts: { signal?: AbortSignal; timeout?: number }) => Promise<T>): Promise<T> => {
       const timeoutMs = deadline === null ? null : Math.max(1, Math.ceil(deadline - performance.now()))
       const publish = (phase: QuestionWaitMetadata['phase']) => {

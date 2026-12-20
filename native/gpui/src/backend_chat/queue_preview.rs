@@ -1,7 +1,7 @@
 //! The drawer reads one private derivative at a time. It never holds an edit or send token.
 use super::{BackendChat, BTreeMap, Method, OwnerEvent, QueueRemoveTarget, json};
 use gpui::RenderImage;
-use pion_native_dev::private_preview::decode_thumbnail;
+use oneiron_native_dev::private_preview::decode_thumbnail;
 use std::sync::Arc;
 
 #[derive(Default)]

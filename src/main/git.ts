@@ -2,7 +2,7 @@
  * Git worktree / 分支操作。
  *
  * 独立于 AgentBridge 的纯 Git 逻辑：列出项目全部分支 worktree、
- * 创建新分支 worktree（位于主项目内 .pion-worktrees/ 目录）。
+ * 创建新分支 worktree（位于主项目内 .oneiron-worktrees/ 目录）。
  */
 import { gitExecutable } from './external-tools'
 import { execFile } from 'node:child_process'
@@ -180,7 +180,7 @@ export async function renameGitBranch(cwd: string, oldBranchName: string, newBra
     ?? { name: newName, cwd: requestedCwd, gitBranch: newName, isMain: false }
 }
 
-const PROJECT_WORKTREE_DIRECTORY = '.pion-worktrees'
+const PROJECT_WORKTREE_DIRECTORY = '.oneiron-worktrees'
 
 async function excludeWorktreeDirectory(root: string, hooks?: NativeWorktreeHooks): Promise<void> {
   const excludePath = resolve(root, (await runGit(root, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'], { trim: false })).replace(gitPathLineEnding, ''))
@@ -288,7 +288,7 @@ export function worktreeDirectoryName(name: string): string {
   return /^(?:\.{1,2}|\.git)$/i.test(folder) ? 'branch' : folder
 }
 
-/** Create a new branch and its worktree under <primary-project>/.pion-worktrees/. */
+/** Create a new branch and its worktree under <primary-project>/.oneiron-worktrees/. */
 export async function createWorktreeBranch(cwd: string, branchName: string, hooks?: NativeWorktreeHooks): Promise<BranchInfo> {
   const name = branchName.trim()
   if (!name) throw new Error('分支名称不能为空')

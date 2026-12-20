@@ -121,7 +121,7 @@ it.runIf(hasFFmpeg)('视频卡片取开场实际画面，优先封面；按素�
           frames: [{ id: 'k', at: 1, prompt: '', submit: false, assetId: 'img' }] }
       ] }] })
   })
-  const workspace = new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+  const workspace = new CreationWorkspace(join(root, 'profile'))
   const poster = async (sequenceId: string, revision = 2) => {
     const reply = await workspace.run({ op: 'preview', args: { projectId: entry.id, revision, sequenceId, poster: true } }, () => {})
     if (!('poster' in reply)) throw new Error('missing card response')

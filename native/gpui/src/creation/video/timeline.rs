@@ -264,7 +264,8 @@ impl CreationPanel {
 
     fn generation_choices(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut add = style::actions().gap_1();
-        for &(mode, name) in [("aiVideo", "视频分镜")].iter().chain(inspector::AUDIO_MODES) {
+        for &(mode, name) in [("aiVideo", crate::i18n::tr("视频分镜"))].iter().chain(inspector::AUDIO_MODES) {
+            let name = crate::i18n::tr(name);
             add = add.child(self.action(format!("video-add-{mode}"), &format!("＋ {name}"), window, cx,
                 move |this, cx| this.add_generation(mode, cx)).px_2().text_size(type_px(15.)));
         }
@@ -287,11 +288,11 @@ impl CreationPanel {
         let empty = rows(&seq["tracks"]).is_empty();
         let current = self.video.desk.timeline;
         let focus = window.use_keyed_state("video-timeline-keys", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
-        let mut edit = style::actions().gap_1().child(studio::heading("时间线").mr_2());
+        let mut edit = style::actions().gap_1().child(studio::heading(crate::i18n::tr("时间线")).mr_2());
         for (tool, label, hint) in [
-            (Pointer::Select, "V 选择", "左右移时，上下换轨，拖到轨道边缘新建同类轨，拖两端裁减；Ctrl+单击加选"),
-            (Pointer::Cut, "C 裁减", "单击片段切分或切镜，拖两端裁减"),
-            (Pointer::Ripple, "X 波纹", "拖动普通片段的前半或后半，波纹裁减对应一端，后续片段同步移动"),
+            (Pointer::Select, crate::i18n::tr("V 选择"), crate::i18n::tr("左右移时，上下换轨，拖到轨道边缘新建同类轨，拖两端裁减；Ctrl+单击加选")),
+            (Pointer::Cut, crate::i18n::tr("C 裁减"), crate::i18n::tr("单击片段切分或切镜，拖两端裁减")),
+            (Pointer::Ripple, crate::i18n::tr("X 波纹"), crate::i18n::tr("拖动普通片段的前半或后半，波纹裁减对应一端，后续片段同步移动")),
         ] {
             let focus = focus.clone();
             let button = self.action(("video-pointer", tool as usize), label, window, cx,
@@ -304,8 +305,8 @@ impl CreationPanel {
                 });
             edit = edit.child(studio::active(button, self.video.desk.pointer == tool, p, window, cx));
         }
-        for (tool, title) in [(Controls::Tracks, "＋ 轨道"), (Controls::Generate, "＋ 生成片段"), (Controls::Seek, "片段与时间码定位"),
-            (Controls::Drag, "拖动选项")] {
+        for (tool, title) in [(Controls::Tracks, crate::i18n::tr("＋ 轨道")), (Controls::Generate, crate::i18n::tr("＋ 生成片段")), (Controls::Seek, crate::i18n::tr("片段与时间码定位")),
+            (Controls::Drag, crate::i18n::tr("拖动选项"))] {
             if tool == Controls::Tracks && empty { continue; }
             let open = current == Some(tool);
             let button = self.action(("timeline-tools", tool as usize), title, window, cx, move |this, _| {
@@ -314,12 +315,12 @@ impl CreationPanel {
             edit = edit.child(studio::active(button, open, p, window, cx));
         }
         let mut tools = style::actions().gap_1();
-        for (key, title, zoom) in [("-1", "缩小", Zoom::Step(-1)), ("1", "放大", Zoom::Step(1)),
-            ("0", "全片", Zoom::Fit), ("frame", "单帧", Zoom::Frame)] {
+        for (key, title, zoom) in [("-1", crate::i18n::tr("缩小"), Zoom::Step(-1)), ("1", crate::i18n::tr("放大"), Zoom::Step(1)),
+            ("0", crate::i18n::tr("全片"), Zoom::Fit), ("frame", crate::i18n::tr("单帧"), Zoom::Frame)] {
             tools = tools.child(self.action(format!("video-zoom-{key}"), title, window, cx,
                 move |this, _| this.timeline_zoom(zoom, None)).px_2());
         }
-        for (dir, title) in [(-1, "←"), (0, "播放头"), (1, "→")] {
+        for (dir, title) in [(-1, "←"), (0, crate::i18n::tr("播放头")), (1, "→")] {
             tools = tools.child(self.action(format!("video-pan-{dir}"), title, window, cx, move |this, _| {
                 let width = this.video.timeline.bounds().size.width.as_f32();
                 let x = if dir == 0 {
@@ -337,7 +338,7 @@ impl CreationPanel {
                 let mut actions = self.track_choices(window, cx);
                 if let Some(lane) = owner(&seq, &self.video.track) {
                     if lane["locked"] != true {
-                        actions = actions.child(self.prop(lane, "name", "轨道名称", window, cx).w(px(144.)));
+                        actions = actions.child(self.prop(lane, "name", crate::i18n::tr("轨道名称"), window, cx).w(px(144.)));
                     }
                     actions = actions.child(self.track_actions(lane, window, cx));
                 }
@@ -346,9 +347,9 @@ impl CreationPanel {
             Some(Controls::Generate) => Some(self.generation_choices(window, cx)),
             Some(Controls::Seek) => Some(self.timecode_controls(&seq, window, cx)),
             Some(Controls::Drag) => Some(style::actions()
-                .child(self.action("video-scale", if self.video.scale { "AI 时长 · 等比缩放" } else { "AI 时长 · 保留时点" }, window, cx,
+                .child(self.action("video-scale", if self.video.scale { crate::i18n::tr("AI 时长 · 等比缩放") } else { crate::i18n::tr("AI 时长 · 保留时点") }, window, cx,
                     |this, _| this.video.scale = !this.video.scale).selected(self.video.scale))
-                .child(self.action("video-snap", if self.video.snap { "✓ 吸附切点 · AI 模型时长" } else { "素材逐帧 · AI 整秒" }, window, cx,
+                .child(self.action("video-snap", if self.video.snap { crate::i18n::tr("✓ 吸附切点 · AI 模型时长") } else { crate::i18n::tr("素材逐帧 · AI 整秒") }, window, cx,
                     |this, _| this.video.snap = !this.video.snap).selected(self.video.snap))),
             _ => None,
         };

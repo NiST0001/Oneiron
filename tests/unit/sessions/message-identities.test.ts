@@ -4,7 +4,7 @@ import type { AgentSession, AgentSessionEvent, ExtensionAPI, ExtensionContext, S
 import { createMessageIdentities } from '../../../src/main/agent/message-identities'
 import { createConversationTiming } from '../../../src/main/agent/conversation-timing'
 import { getDisplaySource } from '../../../src/main/agent/message-display-source'
-import { parseMessageIdentity, PION_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
+import { parseMessageIdentity, ONEIRON_MESSAGE_IDENTITY_TYPE } from '../../../src/shared/message-identities'
 
 const record = { version: 1, runtimeId: 'runtime', inputId: 'runtime:message:1', entryId: 'sdk-0', role: 'assistant',
   cwd: '/project', sessionId: 'session', sessionPath: '/sessions/session.jsonl' }
@@ -84,9 +84,9 @@ describe('actual SDK append identity receipts', () => {
     h.persist(source)
     expect(h.append).not.toHaveBeenCalled()
     h.fire('agent_settled')
-    expect(h.append).toHaveBeenCalledExactlyOnceWith(PION_MESSAGE_IDENTITY_TYPE, { ...record, role })
+    expect(h.append).toHaveBeenCalledExactlyOnceWith(ONEIRON_MESSAGE_IDENTITY_TYPE, { ...record, role })
     for (const event of events.slice(0, 2)) {
-      expect(event).toMatchObject({ message: { ...source, _pionEntryInputId: 'runtime:message:1' } })
+      expect(event).toMatchObject({ message: { ...source, _oneironEntryInputId: 'runtime:message:1' } })
       expect((event as any).message).not.toBe(source)
     }
     expect(source).toEqual({ role, content: 'identical content', timestamp: 7 })
@@ -110,8 +110,8 @@ describe('actual SDK append identity receipts', () => {
     h.event('tool_execution_start', {})
     await Promise.resolve()
     expect(events.map(event => event.type)).toEqual(['message_end', 'message_start', 'message_end', 'tool_execution_start'])
-    expect(events[0]).not.toHaveProperty('_pionSdkAssistantAppend')
-    expect(events[2]).toMatchObject({ _pionSdkAssistantAppend: { entryId: 'sdk-1', role: 'assistant' } })
+    expect(events[0]).not.toHaveProperty('_oneironSdkAssistantAppend')
+    expect(events[2]).toMatchObject({ _oneironSdkAssistantAppend: { entryId: 'sdk-1', role: 'assistant' } })
     expect(h.append).not.toHaveBeenCalled()
   })
 
@@ -122,9 +122,9 @@ describe('actual SDK append identity receipts', () => {
     const result = { role: 'toolResult', toolCallId: 'call-sdk', isError: true,
       content: [{ type: 'text', text: 'original error' }, { type: 'image', data: 'private-bytes' }], usage: { total: 1 } }
     h.event('message_end', assistant); h.event('message_end', result)
-    expect(events.every(event => !event._pionSdkToolEntry)).toBe(true)
+    expect(events.every(event => !event._oneironSdkToolEntry)).toBe(true)
     h.persist(assistant); h.persist(result); h.fire('agent_settled')
-    const receipts = events.filter(event => event._pionSdkToolEntry).map(event => event._pionSdkToolEntry)
+    const receipts = events.filter(event => event._oneironSdkToolEntry).map(event => event._oneironSdkToolEntry)
     expect(receipts).toEqual([
       { id: 'sdk-0', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-sdk', name: 'write' }] } },
       { id: 'sdk-1', message: { role: 'toolResult', toolCallId: 'call-sdk', isError: true, content: [{ type: 'text', text: 'original error' }] } }
@@ -132,13 +132,13 @@ describe('actual SDK append identity receipts', () => {
     expect(JSON.stringify(receipts)).not.toMatch(/arguments|secret|private-bytes|usage/)
     expect(result.usage.total).toBe(1)
     h.fire('agent_settled')
-    expect(events.filter(event => event._pionSdkToolEntry)).toHaveLength(2)
+    expect(events.filter(event => event._oneironSdkToolEntry)).toHaveLength(2)
   })
 
   it('preserves the earliest tool receipt in a large turn and retires it after delivery', () => {
     const h = harness(), ids: string[] = []
     h.session.subscribe(event => {
-      const tool = (event as { _pionSdkToolEntry?: { id: string } })._pionSdkToolEntry
+      const tool = (event as { _oneironSdkToolEntry?: { id: string } })._oneironSdkToolEntry
       if (tool) ids.push(tool.id)
     })
     h.persist({ role: 'toolResult', toolCallId: 'early', content: 'result' })
@@ -221,17 +221,17 @@ describe('actual SDK append identity receipts', () => {
     h.session.subscribe(event => events.push(event))
     h.event('message_start', source); h.event('message_end', source); h.persist(source)
     h.fire('agent_settled')
-    expect(events[0]).toMatchObject({ message: { _pionEntryInputId: 'runtime:message:1', _pionTurnInputId: 'runtime:1' } })
+    expect(events[0]).toMatchObject({ message: { _oneironEntryInputId: 'runtime:message:1', _oneironTurnInputId: 'runtime:1' } })
     expect(h.append.mock.calls.map(([kind]) => kind)).toEqual(order === true
-      ? [PION_MESSAGE_IDENTITY_TYPE, 'pion-turn-timing'] : ['pion-turn-timing', PION_MESSAGE_IDENTITY_TYPE])
-    expect(h.append.mock.calls.find(([kind]) => kind === 'pion-turn-timing')?.[1])
+      ? [ONEIRON_MESSAGE_IDENTITY_TYPE, 'oneiron-turn-timing'] : ['oneiron-turn-timing', ONEIRON_MESSAGE_IDENTITY_TYPE])
+    expect(h.append.mock.calls.find(([kind]) => kind === 'oneiron-turn-timing')?.[1])
       .toMatchObject({ userEntryId: 'sdk-0', inputId: 'runtime:1', startedAt: 7 })
     expect(getDisplaySource((events[0] as any).message)).toBe(source)
     expect(h.appendMessage.mock.calls[0][0]).toBe(source)
     expect(h.appendMessage.mock.contexts[0]).toBe(h.manager)
     expect(h.subscribe.mock.contexts[0]).toBe(h.session)
-    expect(source).not.toHaveProperty('_pionEntryInputId')
-    expect(source).not.toHaveProperty('_pionTurnInputId')
+    expect(source).not.toHaveProperty('_oneironEntryInputId')
+    expect(source).not.toHaveProperty('_oneironTurnInputId')
     h.session.dispose()
     expect(h.session.subscribe).toBe(h.subscribe)
     expect(h.manager.appendMessage).toBe(h.appendMessage)
@@ -244,14 +244,14 @@ describe('actual SDK append identity receipts', () => {
     h.session.subscribe(event => events.push(event))
     h.event('message_start', source)
     const display = (events[0] as any).message
-    const sdkClone = Object.freeze({ ...display, source, _pionDisplaySource: source, displaySource: source })
+    const sdkClone = Object.freeze({ ...display, source, _oneironDisplaySource: source, displaySource: source })
     expect(getDisplaySource(sdkClone)).toBe(sdkClone)
     h.event('message_end', sdkClone)
-    expect((events[1] as any).message._pionEntryInputId).toBe('runtime:message:2')
+    expect((events[1] as any).message._oneironEntryInputId).toBe('runtime:message:2')
     // A copied turn token remains an untrusted field; only the original object has a timing receipt.
     h.persist(sdkClone)
     h.fire('agent_settled')
-    expect(h.append.mock.calls.map(([kind]) => kind)).toEqual([PION_MESSAGE_IDENTITY_TYPE])
+    expect(h.append.mock.calls.map(([kind]) => kind)).toEqual([ONEIRON_MESSAGE_IDENTITY_TYPE])
     expect(h.append.mock.calls[0][1]).toMatchObject({ inputId: 'runtime:message:2', entryId: 'sdk-0' })
     expect(h.appendMessage.mock.calls[0][0]).toBe(sdkClone)
     expect((h.branch[0] as any).message).toBe(sdkClone)

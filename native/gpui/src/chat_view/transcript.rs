@@ -182,7 +182,7 @@ impl ChatView {
         // Bot retains its local sample inside either shell. The diagnostics
         // notice belongs only to the ordinary non-backend transcript.
         messages = if bot {
-            messages.child(div().text_size(px(14.)).text_color(ink(forced, MUTED)).child("本地对话示例"))
+            messages.child(div().text_size(px(14.)).text_color(ink(forced, MUTED)).child(crate::i18n::tr("本地对话示例")))
         } else { messages.child(diagnostic_transcript_heading(forced)) };
         for (index, (user, text)) in [(true, sample.prompt), (false, sample.reply),
             (true, sample.follow_up), (false, sample.closing)].into_iter().enumerate() {

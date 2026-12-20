@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Type } from 'typebox'
 import {
   createAgentSessionFromServices, DefaultResourceLoader, ExtensionRunner, SessionManager, SettingsManager,
-  type AgentSession, type ExtensionAPI, type ExtensionCommandContext, type InlineExtension,
+  AgentSession, type ExtensionAPI, type ExtensionCommandContext, type InlineExtension,
   type McpExtensionOptions, type ModelRuntime, type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
 import {
@@ -17,10 +17,11 @@ import {
   capabilityResourceSettings, capabilityRuntimeDescription,
   createCapabilityPolicy, expandCapabilityDefaultTools, immutableCapabilityPreferences
 } from '../../../src/main/agent/capability-policy'
-import { createPionNativeExtensions, createPionNativeLoadoutBoundary, createPionNativeMcpCloseBarrier } from '../../../src/main/agent/native-extensions'
+import { createOneironNativeExtensions, createOneironNativeLoadoutBoundary, createOneironNativeMcpCloseBarrier } from '../../../src/main/agent/native-extensions'
 import { createMcpStatusObserver } from '../../../src/main/agent/mcp-status-observer'
 import { readMcpStatusNotice } from '../../../src/shared/mcp'
-import { createSubagentControl } from '../../../src/main/agent/subagents'
+import { installPermissionExecutionBoundary } from '../../../src/main/agent/permission-runtime'
+import { createSubagentRunner, createSubagentControl, emptyUsage } from '../../../src/main/agent/subagents'
 
 const sessions: AgentSession[] = []
 const roots: string[] = []
@@ -44,11 +45,11 @@ const tool = (name: string, extra: Partial<ToolDefinition> = {}): ToolDefinition
 async function fixture(prefs: CapabilityPreferences, options: {
   defaultTools?: string[]; extensions?: InlineExtension[]; customTools?: ToolDefinition[]
 } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-capability-policy-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-capability-policy-'))
   roots.push(root)
   const settings = SettingsManager.inMemory({ cacheWarming: 'off',
     ...(options.defaultTools !== undefined ? { defaultTools: options.defaultTools } : {}) })
-  const loadout = createPionNativeLoadoutBoundary(options.defaultTools)
+  const loadout = createOneironNativeLoadoutBoundary(options.defaultTools)
   const policy = createCapabilityPolicy({ preferences: prefs, cwd: root, runtimeId: 'runtime-fixture', loadout,
     defaultTools: options.defaultTools, items: [], notices: [], getSessionPath: () => undefined,
     getSubagentsEnabled: () => false, getMcpItems: () => [] })
@@ -72,10 +73,77 @@ async function fixture(prefs: CapabilityPreferences, options: {
     sessionManager: SessionManager.inMemory(root), model, thinkingLevel: 'off', customTools, ...selection })
   sessions.push(session)
   await session.bindExtensions({})
-  return { root, settings, policy, loader, session, provider, selection }
+  return { root, settings, policy, loader, session, provider, selection, models }
 }
 const receipt = (host: Awaited<ReturnType<typeof fixture>>): CapabilityRuntimeNotice =>
   JSON.parse(host.session.extensionRunner!.getCommand(CAPABILITY_RUNTIME_COMMAND)!.description!)
+
+it('applies Bot restrictions before registering tools, without changing global settings', async () => {
+  const global = preferences({}, { 'tool:write': false, 'tool:codemode': true })
+  const local = immutableCapabilityPreferences(global, ['tool:codemode', 'tool:mcp__test__hidden'])
+  const { session } = await fixture(local, { extensions: [pi => {
+    pi.registerTool(tool('codemode'))
+    pi.registerTool(tool('mcp__test__hidden', { exposure: 'deferred' }))
+    pi.registerTool(tool('mcp__test__visible', { exposure: 'deferred' }))
+  }] })
+  expect(session.getCallableToolNames()).toContain('mcp__test__visible')
+  for (const name of ['codemode', 'write', 'mcp__test__hidden']) expect(session.getToolDefinition(name)).toBeUndefined()
+  expect(global.overrides).toEqual({ 'tool:write': false, 'tool:codemode': true })
+})
+
+it('scopes tool search, scripts and final Skills to the managed Bot worker', async () => {
+  const { root, session, models, loader, provider } = await fixture(preferences(), { extensions: [pi => {
+    for (const name of ['oneiron_sessions', 'oneiron_subagents', 'codemode', 'tool_search']) pi.registerTool(tool(name))
+    pi.registerTool(tool('mcp__test__lookup', { exposure: 'deferred' }))
+  }] })
+  const beginExecution = vi.fn(async () => ({ leaseId: 'fixture' }))
+  const boundary = installPermissionExecutionBoundary(session, { beginExecution, endExecution: vi.fn(),
+    retire() {}, shutdown: vi.fn(), getQuestionSettings: vi.fn() }, { cwd: root })
+  const run = createSubagentRunner(() => session, () => models, root, join(root, 'agent'), undefined, () => boundary)
+  const skills = loader.getSkills()
+  skills.skills.push({ name: 'visible', description: 'fixture', filePath: join(root, 'SKILL.md'),
+    baseDir: root, disableModelInvocation: false, sourceInfo: { source: 'local', scope: 'user', origin: 'top-level', path: root } })
+  vi.spyOn(loader, 'getSkills').mockReturnValue(skills)
+  const calls: string[][] = []
+  const prompt = vi.spyOn(AgentSession.prototype, 'prompt').mockImplementation(async function(this: AgentSession) {
+    calls.push(this.getAllTools().map(t => t.name))
+    if (calls.length !== 1) return
+    expect(this.resourceLoader.getSkills().skills.map(s => s.name)).toEqual(['visible'])
+    expect(this.getCallableToolNames()).toContain('mcp__test__lookup')
+    expect(this.getActiveToolNames()).not.toContain('mcp__test__lookup')
+    this.agent.state.messages = [{ role: 'assistant', content: [], api: 'openai-completions', provider: 'fixture',
+      model: 'inert', usage: emptyUsage(), stopReason: 'toolUse', timestamp: 1 }]
+    const ctx = this.extensionRunner!.createToolContext('script', undefined)
+    const nested = await ctx.executeTool('mcp__test__lookup', {})
+    expect(nested.result.content).toEqual([{ type: 'text', text: 'fixture' }])
+    expect(beginExecution).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'mcp__test__lookup' }))
+    session.sessionManager.appendCustomEntry('plan-mode-state', { version: 1, enabled: true })
+    const blocked = await ctx.executeTool('mcp__test__lookup', {})
+    expect(blocked.isError).toBe(true)
+    expect(beginExecution).toHaveBeenCalledTimes(1)
+    session.sessionManager.appendCustomEntry('plan-mode-state', { version: 1, enabled: false })
+    const search = this.agent.state.tools.find(t => t.name === 'tool_search')!
+    await search.execute('lookup', { query: 'lookup' })
+    expect(this.getActiveToolNames()).toContain('mcp__test__lookup')
+    expect(session.getActiveToolNames()).not.toContain('mcp__test__lookup')
+  })
+  try {
+    const task = { name: 'worker', task: 'lookup' }
+    const worker = await run({ ...task, workerSession: SessionManager.inMemory(root) }, new AbortController().signal, () => {})
+    expect(worker.status, worker.text).toBe('completed')
+    await run(task, new AbortController().signal, () => {})
+    await run({ ...task, botStage: { read: true, memory: false, systemPrompt: 'understanding' } }, new AbortController().signal, () => {})
+    await run({ ...task, botStage: { read: false, memory: false, systemPrompt: 'decision' } }, new AbortController().signal, () => {})
+    expect(calls[2]).toEqual(['read'])
+    expect(calls[3]).toEqual([])
+    expect(calls[0]).toEqual(expect.arrayContaining(['codemode', 'tool_search', 'mcp__test__lookup']))
+    expect(calls[0]).not.toContain('oneiron_sessions')
+    expect(calls[0]).not.toContain('oneiron_subagents')
+    expect(calls[1]).not.toContain('tool_search')
+    expect(beginExecution).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'tool_search' }))
+    expect(provider).not.toHaveBeenCalled()
+  } finally { prompt.mockRestore() }
+})
 
 it('captures immutable preferences without aliasing the next revision', () => {
   const original = preferences({ tool: false }, { 'tool:read': true })
@@ -105,9 +173,9 @@ it('strips only public resource lists and binds other settings methods to their 
 })
 
 it('resource parsing never installs configured packages or loads unselected entry points', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-capability-resources-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-capability-resources-'))
   roots.push(root)
-  const settings = SettingsManager.inMemory({ packages: ['npm:pion-must-not-install'], extensions: ['missing-extension.ts'] })
+  const settings = SettingsManager.inMemory({ packages: ['npm:oneiron-must-not-install'], extensions: ['missing-extension.ts'] })
   const npm = vi.spyOn(settings, 'getNpmCommand').mockImplementation(() => { throw new Error('No package-manager command in this test') })
   const loader = new DefaultResourceLoader({ cwd: root, agentDir: join(root, 'agent'), settingsManager: capabilityResourceSettings(settings),
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true })
@@ -115,11 +183,11 @@ it('resource parsing never installs configured packages or loads unselected entr
   expect(loader.getExtensions().extensions).toEqual([])
   expect(loader.getExtensions().errors).toEqual([])
   expect(npm).not.toHaveBeenCalled()
-  expect(settings.getGlobalSettings().packages).toEqual(['npm:pion-must-not-install'])
+  expect(settings.getGlobalSettings().packages).toEqual(['npm:oneiron-must-not-install'])
 })
 
 it('loads a catalogue-selected builtin despite its original SDK resource switch, without changing that setting', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-capability-builtin-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-capability-builtin-'))
   roots.push(root)
   const settings = SettingsManager.inMemory({ extensions: ['-builtin:codemode'] })
   const factory = vi.fn((pi: ExtensionAPI) => { pi.registerTool(tool('codemode', { defaultActive: false })) })
@@ -141,7 +209,7 @@ it('minimal keeps only real Pi core sources, rejects impersonation and defaults 
   const overrides = Object.fromEntries(PI_CORE_TOOL_NAMES.map((name) => [`tool:${name}`, true]))
   const host = await fixture(preferences({ tool: false, extension: false, mcp: false, skill: false }, overrides), {
     extensions: [(api) => { pi = api; api.registerTool(tool('read')); api.registerTool(tool('codemode')); api.registerTool(tool('oneiron_task')); api.on('session_start', restoreHistory) }],
-    customTools: ['oneiron_ask_user', 'oneiron_subagents', 'oneiron_generate_image', 'pion_computer_observe', 'pion_computer_act'].map((name) => tool(name))
+    customTools: ['oneiron_ask_user', 'oneiron_subagents', 'oneiron_computer_observe', 'oneiron_computer_act'].map((name) => tool(name))
   })
   expect(host.session.getActiveToolNames().sort()).toEqual([...PI_CORE_TOOL_NAMES].sort())
   expect(restoreHistory).toHaveBeenCalledOnce()
@@ -207,21 +275,21 @@ it.each([
 
 it('applies saved SDK inclusions and exclusions to the registered tool names', async () => {
   const host = await fixture(preferences(), {
-    defaultTools: ['pion_*', '-pion_ask_user'],
+    defaultTools: ['oneiron_*', '-oneiron_ask_user'],
     customTools: ['oneiron_task', 'oneiron_ask_user', 'oneiron_other'].map(name => tool(name, { defaultActive: false }))
   })
-  expect(host.session.getActiveToolNames()).toEqual(['oneiron_task'])
-  expect(host.session.getAllTools().map(tool => tool.name)).not.toContain('pion_task')
+  expect(host.session.getActiveToolNames()).toEqual(['oneiron_task', 'oneiron_other'])
+  expect(host.session.getAllTools().map(tool => tool.name)).not.toContain('oneiron_ask_user')
   expect(host.provider).not.toHaveBeenCalled()
 })
 
-it('keeps legacy SDK selections and wildcard exclusions scoped to renamed tools', () => {
+it('applies exact SDK selections and wildcard exclusions to the same names', () => {
   const names = ['oneiron_task', 'oneiron_subagents', 'oneiron_other']
-  expect([...expandCapabilityDefaultTools(['pion_task'], names)]).toEqual(['oneiron_task'])
-  expect([...expandCapabilityDefaultTools(['pion_*'], names)]).toEqual(names.slice(0, 2))
-  const boundary = createPionNativeLoadoutBoundary(['*', '-pion_*', '+oneiron_task'])
+  expect([...expandCapabilityDefaultTools(['oneiron_task'], names)]).toEqual(['oneiron_task'])
+  expect([...expandCapabilityDefaultTools(['oneiron_*'], names)]).toEqual(names)
+  const boundary = createOneironNativeLoadoutBoundary(['*', '-oneiron_*', '+oneiron_task'])
   boundary.initialize(names)
-  expect(names.filter(boundary.allowed)).toEqual(['oneiron_task', 'oneiron_other'])
+  expect(names.filter(boundary.allowed)).toEqual(['oneiron_task'])
 })
 
 it('shares SDK star matching with the execution ceiling, treating other metacharacters literally', () => {
@@ -237,7 +305,7 @@ it('shares SDK star matching with the execution ceiling, treating other metachar
 })
 
 it('keeps complete registrations in the execution ceiling beyond display capacity', () => {
-  const loadout = createPionNativeLoadoutBoundary(['*'])
+  const loadout = createOneironNativeLoadoutBoundary(['*'])
   const policy = createCapabilityPolicy({ preferences: preferences(), cwd: '/fixture', runtimeId: 'large-fixture',
     loadout, defaultTools: ['*'], items: [], notices: [], getSessionPath: () => undefined,
     getSubagentsEnabled: () => false, getMcpItems: () => [] })
@@ -347,7 +415,7 @@ it('keeps inherit activation and reapplies selected-branch plan state independen
 })
 
 it('automatically receipts post-session_start resources_discover skills and consumes disabled/unknown skill commands', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-capability-skills-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-capability-skills-'))
   roots.push(root)
   const selected = join(root, 'selected.md')
   const disabled = join(root, 'disabled.md')
@@ -453,8 +521,8 @@ it('keeps real SDK MCP active through genuine command-context getters and duplic
   expect(Object.getOwnPropertyDescriptor(ctx, 'mode')?.get).toEqual(expect.any(Function))
   expect(Object.getOwnPropertyDescriptor(ctx, 'ui')?.get).toEqual(expect.any(Function))
   const observer = createMcpStatusObserver({ createContext: () => ctx })
-  const barrier = createPionNativeMcpCloseBarrier()
-  const entry = createPionNativeExtensions(observer, { loadConfig, registrations, closeBarrier: barrier })[2]
+  const barrier = createOneironNativeMcpCloseBarrier()
+  const entry = createOneironNativeExtensions(observer, { loadConfig, registrations, closeBarrier: barrier })[2]
   const pi = { on: (name: string, handler: (...args: unknown[]) => unknown) => {
     handlers.set(name, [...(handlers.get(name) ?? []), handler]); return () => undefined
   }, getMcpServers: () => [{ name: 'blocked', extensionPath: '/private/extension', config: { command: 'must-not-spawn', enabled: true } }],
@@ -506,7 +574,7 @@ async function mockNativeMcpLifecycle() {
   }))
   try {
     const native = await import('../../../src/main/agent/native-extensions')
-    const closeBarrier = native.createPionNativeMcpCloseBarrier()
+    const closeBarrier = native.createOneironNativeMcpCloseBarrier()
     const loadConfig = vi.fn(() => ({ servers: [], errors: [] }))
     const registrations = vi.fn((entries: ReturnType<ExtensionAPI['getMcpServers']>) => entries)
     return { start, close, loadConfig, registrations, closeBarrier, async instance() {
@@ -514,7 +582,7 @@ async function mockNativeMcpLifecycle() {
       const pi = { on: (name: string, handler: (...args: unknown[]) => unknown) => {
         handlers.set(name, handler); return () => handlers.delete(name)
       }, getMcpServers: () => [] } as unknown as ExtensionAPI
-      const entry = native.createPionNativeExtensions(undefined, { loadConfig, registrations, closeBarrier })[2]
+      const entry = native.createOneironNativeExtensions(undefined, { loadConfig, registrations, closeBarrier })[2]
       if (typeof entry === 'function') throw new Error('Expected builtin MCP entry')
       await entry.factory(pi)
       const emit = (type: string) => handlers.get(type)!({ type }, {}) as Promise<unknown>
@@ -597,7 +665,7 @@ it.each(['closed', 'failed'] as const)('next factory cannot start while original
 })
 
 it('keeps a real native close pending and permits replacement after returned failure', async () => {
-  const barrier = createPionNativeMcpCloseBarrier()
+  const barrier = createOneironNativeMcpCloseBarrier()
   await barrier.start()
   await expect(barrier.assertClosed()).rejects.toThrow('尚无收尾回执')
   let release!: () => void
@@ -619,7 +687,7 @@ it('keeps a real native close pending and permits replacement after returned fai
 })
 
 it('waits for every original MCP shutdown when another shutdown has already rejected', async () => {
-  const barrier = createPionNativeMcpCloseBarrier()
+  const barrier = createOneironNativeMcpCloseBarrier()
   await barrier.start()
   const shutdown = mcpDeferred()
   const failed = barrier.close(() => Promise.reject(new Error('closed failure')))
@@ -638,10 +706,10 @@ it('waits for every original MCP shutdown when another shutdown has already reje
 it('a globally disabled subagent cannot be reenabled by its local command or directly executed', async () => {
   const control = createSubagentControl(vi.fn(), undefined, undefined, undefined, () => false)
   const host = await fixture(preferences({ tool: true }, { 'tool:oneiron_subagents': false }), {
-    extensions: [{ name: 'pion-subagents', factory: control.extension }], customTools: [control.tool] })
+    extensions: [{ name: 'oneiron-subagents', factory: control.extension }], customTools: [control.tool] })
   expect(control.isEnabled()).toBe(false)
-  const command = host.session.extensionRunner!.getCommand('pion-subagents')!
-  expect(command.sourceInfo).toMatchObject({ path: '<inline:pion-subagents>', source: 'inline', scope: 'temporary', origin: 'top-level' })
+  const command = host.session.extensionRunner!.getCommand('oneiron-subagents')!
+  expect(command.sourceInfo).toMatchObject({ path: '<inline:oneiron-subagents>', source: 'inline', scope: 'temporary', origin: 'top-level' })
   await expect(command.handler('on', host.session.extensionRunner!.createCommandContext())).rejects.toThrow('设置中关闭')
   await expect(control.tool.execute('direct', { tasks: [{ name: 'must-not-run', task: 'no model' }] }, undefined, undefined, {} as never)).rejects.toThrow('子代理已关闭')
   expect(host.provider).not.toHaveBeenCalled()

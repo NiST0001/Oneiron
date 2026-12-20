@@ -68,7 +68,7 @@ async function runtimeNotice(preferences: CapabilityPreferences, items: Capabili
 beforeEach(async () => {
   vi.resetModules()
   forbidden.mockClear()
-  root = await mkdtemp(join(tmpdir(), 'pion-capability-catalogue-'))
+  root = await mkdtemp(join(tmpdir(), 'oneiron-capability-catalogue-'))
   home = join(root, 'home')
   agentDir = join(home, '.pi', 'agent')
   cwd = join(root, 'repo', 'nested', 'workspace')
@@ -118,11 +118,11 @@ it('lists globals and every fixed slot without cwd or implicit project trust', a
   expect(result.items.filter((item) => item.kind === 'skill').map((item) => item.name).sort()).toEqual(['global-skill', 'user-agents-skill'])
   expect(result.skillPaths).toEqual(expect.arrayContaining([globalSkill, agentsSkill]))
   for (const name of PI_CORE_TOOL_NAMES) expect(result.items.find((item) => item.id === `tool:${name}`)).toMatchObject({ kind: 'tool', origin: 'pi' })
-  for (const name of ['oneiron_task', 'oneiron_ask_user', 'oneiron_generate_image', 'codemode', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
+  for (const name of ['oneiron_task', 'oneiron_ask_user', 'codemode', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
     expect(result.items.some((item) => item.id === `tool:${name}`)).toBe(true)
   }
   expect(result.items.filter((item) => item.id === 'tool:oneiron_subagents')).toMatchObject([{ kind: 'subagent' }])
-  expect(result.items.some(item => item.name.startsWith('pion_computer_'))).toBe(false)
+  expect(result.items.some(item => item.name.startsWith('oneiron_computer_'))).toBe(false)
   expect(result.items.find((item) => item.id === 'tool:read')?.enabled).toBe(true)
   expect(result.items.find((item) => item.id === 'tool:bash')?.enabled).toBe(false)
   expect(result.items.find((item) => item.id === 'tool:codemode')?.enabled).toBe(false)
@@ -346,7 +346,7 @@ it('keeps source revisions stable across real OFF notices and retains dynamic Sk
   const discovered = await skill(join(root, 'runtime-discovered', 'SKILL.md'), 'runtime-discovered')
   const skillId = capabilityResourceId('skill', discovered)
   const runtime: CapabilityItem = { id: 'tool:late_tool', kind: 'tool', name: 'late_tool', label: 'Late tool', description: 'Existing runtime metadata', origin: 'extension', enabled: true, available: true }
-  const subagent: CapabilityItem = { ...runtime, id: 'tool:oneiron_subagents', kind: 'subagent', name: 'oneiron_subagents', origin: 'pion' }
+  const subagent: CapabilityItem = { ...runtime, id: 'tool:oneiron_subagents', kind: 'subagent', name: 'oneiron_subagents', origin: 'oneiron' }
   const extension: CapabilityItem = { ...runtime, id: capabilityResourceId('extension', '<inline:fixture>', 'temporary', entry), kind: 'extension', name: 'dynamic-entry' }
   const on = await runtimeNotice(prefs(), [runtime, subagent, extension], discovered)
   const first = await scan(prefs(), true, on.items)

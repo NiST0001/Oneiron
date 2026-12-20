@@ -7,6 +7,10 @@ use super::{
     SessionKey, SessionSort, SiblingOrder, Tree, DRAFT_PREFIX,
 };
 
+fn session_order(rank: Option<u64>, slots: Option<&super::DraftSlots>, route: &str) -> SiblingOrder {
+    rank.map(SiblingOrder::Ranked).or_else(|| slots?.routes.get(route).copied()).unwrap_or(SiblingOrder::Natural)
+}
+
 impl Tree {
     #[cfg(test)]
     pub fn rows(&self) -> Vec<Row> {
@@ -91,6 +95,46 @@ impl Tree {
         }
     }
 
+    // Persist the same manual root order even when a filter, fold or another
+    // sort mode hides siblings. Only a confirmed session list can supply it.
+    pub(in crate::sidebar) fn new_session_orders(&mut self, catalog: &crate::project_catalog::CatalogReader)
+        -> Vec<crate::sidebar::organizer::SidebarPatch>
+    {
+        use crate::{p4_sessions::Item, sidebar::organizer::SidebarPatch};
+        let mut patches = Vec::new();
+        for (cwd, slots) in &mut self.draft_slots {
+            if slots.submitted.len() == slots.routes.len() { continue; }
+            let rows = catalog.rows(cwd);
+            let projection = self.display_organizers.get(cwd.as_ref());
+            let layout = projection.map(|p| &p.layout);
+            let mut insert = false;
+            for row in rows.iter().filter(|r| r.registered) {
+                let Some((route, _)) = slots.routes.get_key_value(row.route.as_str()) else { continue; };
+                if !slots.submitted.insert(route.clone()) { continue; }
+                let path = row.target.session_path.as_deref().unwrap();
+                insert |= !projection.is_some_and(|p| p.archived_paths.contains(path)
+                    || p.layout.placements.get(path).is_some_and(|p| p.folder.is_some() || p.order.is_some()));
+            }
+            if !insert { continue; }
+            let mut siblings = Vec::new();
+            for row in rows.iter().filter(|r| r.registered) {
+                let path = row.target.session_path.as_deref().unwrap();
+                if projection.is_some_and(|p| p.archived_paths.contains(path)) { continue; }
+                let placement = layout.and_then(|l| l.placements.get(path));
+                if placement.is_some_and(|p| p.folder.is_some()) { continue; }
+                let order = session_order(placement.and_then(|p| p.order), Some(slots), &row.route);
+                siblings.push((order, Item::Session(path.to_owned())));
+            }
+            for folder in layout.into_iter().flat_map(|l| &l.folders).filter(|f| f.parent.is_none()) {
+                siblings.push((folder.order.map_or(SiblingOrder::Natural, SiblingOrder::Ranked), Item::Folder(folder.id.clone())));
+            }
+            siblings.sort_by_key(|(order, _)| *order);
+            let items: Vec<_> = siblings.into_iter().map(|(_, item)| item).collect();
+            patches.push(SidebarPatch { cwd: cwd.to_string(), change: Item::reorder(cwd, None, &items) });
+        }
+        patches
+    }
+
     pub(super) fn append_backend_children(&self, rows: &mut Vec<DisplayRow>, cwd: &Rc<str>, branch: Option<&CatalogWorktree>,
         depth: usize, in_target: bool, query: &str,
     ) {
@@ -118,11 +162,11 @@ impl Tree {
         for session in sessions {
             let placement = self.display_path(&session.key).and_then(|path| layout.placements.get(path));
             let parent = placement.and_then(|p| p.folder.as_deref()).filter(|id| ids.contains(id));
-            let order = match (&session.key, parent, placement.and_then(|p| p.order)) {
-                (_, _, Some(rank)) => SiblingOrder::Ranked(rank),
-                (SessionKey::Backend { route, .. }, None, None) if route.starts_with(DRAFT_PREFIX) =>
-                    slots.and_then(|s| s.routes.get(route)).copied().unwrap_or(SiblingOrder::Natural),
-                _ => SiblingOrder::Natural,
+            let rank = placement.and_then(|p| p.order);
+            let order = match &session.key {
+                SessionKey::Backend { route, .. } if parent.is_none() && route.starts_with(DRAFT_PREFIX) =>
+                    session_order(rank, slots, route),
+                _ => rank.map_or(SiblingOrder::Natural, SiblingOrder::Ranked),
             };
             groups.entry(parent).or_default().push((order, Child::Session(session)));
         }
@@ -204,7 +248,7 @@ impl Tree {
             if !self.children.is_empty() && let Some(target) = self.catalog_target(&session.key)
                 && let Some(children) = self.children.get(target) {
                 let key = NodeKey::Subagents(Rc::new(children[0].key.parent.clone()));
-                self.append_group(rows, key, format!("子代理 · {}", children.len()).into(), depth + 1, in_target, "",
+                self.append_group(rows, key, crate::tr_format!("子代理 · {}", "Subagents · {}", children.len()).into(), depth + 1, in_target, "",
                     |rows, in_target| {
                         for label in children {
                             rows.push(DisplayRow { row: Row::Child { label: label.clone(), depth: depth + 2 },

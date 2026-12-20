@@ -1,7 +1,7 @@
 //! Explicit sidebar intent and publication of catalog opens.
 use super::{App, Entity, MainView, OwnerEvent, OwnerState, Selection, Window, Workspace};
 use crate::bots::BotOpen;
-use pion_native_dev::conversation_state::ConversationTarget;
+use oneiron_native_dev::conversation_state::ConversationTarget;
 
 const BLOCKED: &str = "当前界面暂不可操作，未切换会话。原草稿已保留。";
 const SOURCE: &str = "当前会话选择尚未确认，暂未切换。原草稿已保留。";
@@ -102,7 +102,7 @@ impl Workspace {
         if let SidebarOpen::Route { route, target, .. } = &intent
             && (self.local_draft_discarded(&target.cwd, route) || self.drafts.discarding(&target.cwd, route))
         {
-            return Err("草稿已删除或正在删除。");
+            return Err(crate::i18n::tr("草稿已删除或正在删除。"));
         }
         self.retire_session_menu();
         // A source discard can invalidate the existing reservation.
@@ -401,7 +401,7 @@ mod tests {
 
     use crate::{backend_interactions::InteractionPanel, media_dialog::MediaDialog};
     use gpui::{AppContext, WindowOptions};
-    use pion_native_dev::{agent_client::ReadOnlyPaths, agent_wire::AgentMethod as Method,
+    use oneiron_native_dev::{agent_client::ReadOnlyPaths, agent_wire::AgentMethod as Method,
         conversation_state::DraftReceipt, read_only_owner::ReadOnlyOwner};
     use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, thread, time::{Duration, Instant, SystemTime}};
 
@@ -499,7 +499,7 @@ for (;;) {
           child = {id:'child', name:'Reader', backendId:'b', runtimeId:'r', parentToolCallId:'call',
             cwd:p.target.cwd, parentSessionPath:'/logs/local.jsonl', parentSessionId:'local',
             status:'running', truncated:false, revision:1};
-          write({kind:'event', sequence:1, channel:'pion:subagent-sessions', value:null});
+          write({kind:'event', sequence:1, channel:'oneiron:subagent-sessions', value:null});
           break;
         case 'business.request': {
           assert.equal(p.target, null);
@@ -579,10 +579,10 @@ for (;;) {
     }
 
     #[test]
-    #[ignore = "requires explicit PION_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
+    #[ignore = "requires explicit ONEIRON_WIRE_TEST_NODE; uses a synthetic stdio peer, no SDK"]
     fn select_and_editor_busy_preserve_last_click_across_partial_catalog_and_superseded_ack() {
-        let node = PathBuf::from(std::env::var_os("PION_WIRE_TEST_NODE").expect("explicit Node"));
-        let root = std::env::temp_dir().join(format!("pion-catalog-open-{}-{}", std::process::id(),
+        let node = PathBuf::from(std::env::var_os("ONEIRON_WIRE_TEST_NODE").expect("explicit Node"));
+        let root = std::env::temp_dir().join(format!("oneiron-catalog-open-{}-{}", std::process::id(),
             SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&root).unwrap();
         let entry = root.join("peer.cjs");

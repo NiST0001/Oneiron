@@ -92,7 +92,7 @@ local('同一分镜的逐帧监看、带声成片、有序原图与无声预演�
   }
 
   const input = { sequenceId, trackId, provider: 'jimeng-novel', kind: 'video', assetIds: [], prompt: '' }
-  const prepare = (source: OpenProject) => runGeneration(projects, source, 'generate.prepare', { inputs: [input] }, 'window', join(root, 'sdk'), () => {})
+  const prepare = (source: OpenProject) => runGeneration(projects, source, 'generate.prepare', { inputs: [input] }, 'window', () => {})
   const direct = await prepare(open)
   applyTimelineEdit(direct.project, 'timeline.edit', { sequenceId, edits: [{ op: 'track.set', args: { trackId, mode: 'animatic' } }] })
   const both = await prepare(direct)

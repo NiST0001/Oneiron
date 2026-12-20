@@ -14,7 +14,7 @@ const entry = `import asyncio, sys
 from pathlib import Path
 
 async def run(*args):
-    from pion_rpc import echo
+    from oneiron_rpc import echo
     echo()
 
 def main():
@@ -85,10 +85,10 @@ function fixture(t, platform) {
   put(hindsight, 'python-packages/hindsight_api/__init__.py')
   put(hindsight, 'python-packages/hindsight_api/alembic/env.py')
   put(hindsight, `python-packages/asyncpg/module.${windows ? 'pyd' : 'so'}`, bytes)
-  put(hindsight, 'service/pion-hindsight.py', entry)
-  put(hindsight, 'service/pion_rpc.py', rpc)
-  put(hindsight, 'service/pion_migrations.py', migrations)
-  put(hindsight, 'service/pion_runtime.py')
+  put(hindsight, 'service/oneiron-hindsight.py', entry)
+  put(hindsight, 'service/oneiron_rpc.py', rpc)
+  put(hindsight, 'service/oneiron_migrations.py', migrations)
+  put(hindsight, 'service/oneiron_runtime.py')
   put(hindsight, 'licenses/dependency-notices.json', '{}')
   put(hindsight, 'home/settings.json', '{}')
   return { root, stage, runtime, postgres, hindsight, bytes }
@@ -100,7 +100,7 @@ test('Windows CLI collects only explicitly selected PostgreSQL assets, leaving d
   for (const name of ['pg_trgm', 'btree_gin']) rmSync(join(postgres, 'lib', name + '.dll'))
   const cli = fileURLToPath(new URL('../../scripts/desktop-runtime/prepare.mjs', import.meta.url))
   const output = execFileSync(process.execPath, [cli, '--runtime', runtime, '--postgres', postgres], {
-    cwd: root, encoding: 'utf8', env: { HOME: root, USERPROFILE: root, PION_BOT_RUNTIME_ROOT: root,
+    cwd: root, encoding: 'utf8', env: { HOME: root, USERPROFILE: root, ONEIRON_BOT_RUNTIME_ROOT: root,
       ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }) }
   })
   assert.match(output, /win32-x64/)
@@ -122,27 +122,27 @@ test('macOS preserves versioned PostgreSQL paths, relative links and the bundled
   assert.ok(existsSync(join(stage, 'postgres/share/postgresql@18/extension/btree_gin--1.0--1.1.sql')))
   const dev4 = join(stage, 'hindsight-facts-v1-dev4')
   assert.deepEqual(readFileSync(join(dev4, 'python/bin/python3')), bytes)
-  for (const path of ['python-packages/hindsight_api/__init__.py', 'service/pion-hindsight.py', 'licenses/dependency-notices.json']) {
+  for (const path of ['python-packages/hindsight_api/__init__.py', 'service/oneiron-hindsight.py', 'licenses/dependency-notices.json']) {
     assert.ok(existsSync(join(dev4, path)), path)
   }
   assert.ok(!existsSync(join(dev4, 'home')))
-  assert.doesNotMatch(readFileSync(join(dev4, 'desktop/pion-hindsight.py'), 'utf8'), /import resource/)
-  assert.ok(!existsSync(join(dev4, 'desktop/pion_rpc.py')))
+  assert.doesNotMatch(readFileSync(join(dev4, 'desktop/oneiron-hindsight.py'), 'utf8'), /import resource/)
+  assert.ok(!existsSync(join(dev4, 'desktop/oneiron_rpc.py')))
 })
 
 test('Windows generates a separate dev4 overlay and preserves the original package', t => {
   const options = fixture(t, 'win32')
   stageDesktopRuntime(options)
   const bundle = join(options.stage, 'hindsight-facts-v1-dev4')
-  for (const [file, original] of [['pion-hindsight.py', entry], ['pion_rpc.py', rpc], ['pion_migrations.py', migrations]]) {
+  for (const [file, original] of [['oneiron-hindsight.py', entry], ['oneiron_rpc.py', rpc], ['oneiron_migrations.py', migrations]]) {
     for (const root of [options.hindsight, bundle]) assert.equal(readFileSync(join(root, 'service', file), 'utf8'), original)
   }
   const overlay = name => readFileSync(join(bundle, 'desktop', name), 'utf8')
-  const main = overlay('pion-hindsight.py')
+  const main = overlay('oneiron-hindsight.py')
   assert.doesNotMatch(main, /import resource|setrlimit/)
   assert.match(main, /runner\.get_loop\(\)\s+sys\.addaudithook\(audit\)/)
-  assert.match(overlay('pion_rpc.py'), /msvcrt\.setmode\(fd, os\.O_BINARY\)/)
-  const migration = overlay('pion_migrations.py')
+  assert.match(overlay('oneiron_rpc.py'), /msvcrt\.setmode\(fd, os\.O_BINARY\)/)
+  const migration = overlay('oneiron_migrations.py')
   assert.match(migration, /path\.parts/)
   assert.match(migration, /path\.relative_to\(root\)\.as_posix\(\)/)
   assert.doesNotMatch(migration, /O_NOFOLLOW|O_NONBLOCK/)
@@ -152,7 +152,7 @@ test('the host Python fixture round-trips binary bytes through inherited descrip
   const windows = process.platform === 'win32'
   const options = fixture(t, windows ? 'win32' : 'darwin')
   const { stage } = stageDesktopRuntime(options)
-  const file = join(stage, 'hindsight-facts-v1-dev4/desktop/pion-hindsight.py')
+  const file = join(stage, 'hindsight-facts-v1-dev4/desktop/oneiron-hindsight.py')
   const child = spawn(windows ? 'python.exe' : 'python3', ['-I', '-S', '-B', file], {
     cwd: options.root, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true,
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: options.root, USERPROFILE: options.root }
@@ -174,7 +174,7 @@ test('missing install files and wrong target binaries identify the offending com
     [options.postgres, 'share/extension/vector.control', /vector\.control/],
     [options.postgres, 'share/extension/pg_trgm--1.0.sql', /pg_trgm--/],
     [options.postgres, 'lib/btree_gin.dll', /btree_gin\.dll/],
-    [options.hindsight, 'service/pion-hindsight.py', /pion-hindsight\.py/]
+    [options.hindsight, 'service/oneiron-hindsight.py', /oneiron-hindsight\.py/]
   ]) {
     const path = join(dir, file), original = readFileSync(path)
     rmSync(path)

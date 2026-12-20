@@ -41,14 +41,15 @@ export function configureCapabilitySettings(bridge: CapabilitiesPort, store: Cap
   })
 }
 
-/** Host composition hook after a package mutation or creation module toggle.
+/** Host composition hook after a package, creation module or Bot capability change.
  * Registers existing runtimes only; the normal capability gate owns reloads. */
-export function notifyPluginResourcesChanged(bridge: CapabilitiesPort, _source?: 'creation'): void {
+export function notifyPluginResourcesChanged(bridge: CapabilitiesPort, source?: 'creation' | { sessionPath: string }): void {
   if (bridge.stopping) return
   const preferences = bridge.capabilitySettings?.getSnapshot()
   if (!preferences) return
   for (const backend of bridge.backendPool.values()) {
     if (backend.phase !== 'running' && backend.phase !== 'starting') continue
+    if (typeof source === 'object' && backend.sessionPath !== source.sessionPath) continue
     const state = backend.capability ??= newBackendCapabilityState(preferences.revision)
     markCapabilityResourcesChanged(state)
   }
@@ -127,7 +128,7 @@ export async function readCapabilityCommands(
     rememberCapabilityRuntimeItems(state, client, notice, trust)
     // Only these three command receipts are needed across a replacement.
     // Never cache arbitrary extension descriptions or private source metadata.
-    const receipts = commands.filter(command => [CAPABILITY_RUNTIME_COMMAND, 'plan', 'pion-subagents'].includes(command.name))
+    const receipts = commands.filter(command => [CAPABILITY_RUNTIME_COMMAND, 'plan', 'oneiron-subagents'].includes(command.name))
     state.commands = receipts.map(command => ({ name: command.name, source: command.source,
       description: command.description,
       sourceInfo: { path: command.sourceInfo.path, source: command.sourceInfo.source,
@@ -428,10 +429,11 @@ export async function applyCapabilitySettings(
     assertOwned()
     backend.modePrimed = mode
     const restoreSubagents = preference && capabilityEnabled(store.getSnapshot()!, SUBAGENT_CAPABILITY_ID, 'subagent')
+      && acknowledged.items.find(item => item.id === SUBAGENT_CAPABILITY_ID)?.available !== false
     if (restoreSubagents !== acknowledged.subagentsEnabled) {
       // Named native factory source; an arbitrary same-name plugin is not sufficient.
-      if (!capabilityCommandFrom(commands, 'pion-subagents', '<inline:pion-subagents>')) throw new Error('Oneiron 子代理命令来源未确认')
-      if (await client.prompt(restoreSubagents ? '/pion-subagents on' : '/pion-subagents off') !== 'handled') throw new Error('Oneiron 子代理偏好未恢复')
+      if (!capabilityCommandFrom(commands, 'oneiron-subagents', '<inline:oneiron-subagents>')) throw new Error('Oneiron 子代理命令来源未确认')
+      if (await client.prompt(restoreSubagents ? '/oneiron-subagents on' : '/oneiron-subagents off') !== 'handled') throw new Error('Oneiron 子代理偏好未恢复')
       assertOwned()
     }
     backend.subagentsEnabled = preference // Effective global off is NOT the user's session preference.

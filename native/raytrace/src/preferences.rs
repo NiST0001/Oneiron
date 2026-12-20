@@ -16,8 +16,8 @@ impl Preferences {
             }
         }
         Ok(Self {
-            reduced_motion: flag("PION_NATIVE_REDUCED_MOTION")?,
-            forced_colors: flag("PION_NATIVE_FORCED_COLORS")?,
+            reduced_motion: flag("ONEIRON_NATIVE_REDUCED_MOTION")?,
+            forced_colors: flag("ONEIRON_NATIVE_FORCED_COLORS")?,
         })
     }
 }

@@ -9,16 +9,12 @@ impl BackendChat {
     pub(crate) fn handle_event_with_sidebar_open(&mut self, event: OwnerEvent, sidebar_open_waiting: bool) -> Option<BackendEvent> {
         let retry_select = matches!(&event, OwnerEvent::Ready { .. } | OwnerEvent::Rejected { .. })
             || matches!(&event, OwnerEvent::Response(reply) if reply.result.as_ref().err().is_none_or(|error| error != "operation-busy"));
-        let output = match self.tool_image_owner_event(&event) {
-            Some(output) => output,
-            None => self.handle_owner_event(event, sidebar_open_waiting),
-        };
+        let output = self.handle_owner_event(event, sidebar_open_waiting);
         // Ready and drained request events may free admission for the latest
         // local selection. This lane never replays a conversation mutation.
         if retry_select { self.advance_deferred_selection(); }
         self.advance_display_recovery();
-        let images_changed = self.sync_tool_images();
-        output.or_else(|| images_changed.then_some(BackendEvent::Changed))
+        output
     }
 
     #[cfg(test)]
@@ -44,7 +40,6 @@ impl BackendChat {
             OwnerEvent::Closed { epoch } if epoch == self.epoch => {
                 self.closing = true;
                 self.retire_display();
-                self.tool_images.closed();
                 self.outputs = Default::default();
                 let retired = self.history.values_mut().map(|browser| browser.take_closed(epoch)).collect::<Vec<_>>();
                 self.admission.owner_closed(epoch);
@@ -103,15 +98,15 @@ impl BackendChat {
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, sequence, value }) => {
                 if connection_epoch != self.epoch { return None; }
                 match channel.as_str() {
-                    "pion:display-invalidated" => {
-                        if pion_native_dev::agent_wire::display_invalidated_domains(&value).is_some_and(|bits| bits & 1 != 0)
+                    "oneiron:display-invalidated" => {
+                        if oneiron_native_dev::agent_wire::display_invalidated_domains(&value).is_some_and(|bits| bits & 1 != 0)
                             && !self.closing {
                             self.display_dirty_again = true;
                         }
                         None
                     }
-                    "pion:agent-run-telemetry" => self.accept_metrics(&value).then_some(BackendEvent::Changed),
-                    "pion:agent-state" => {
+                    "oneiron:agent-run-telemetry" => self.accept_metrics(&value).then_some(BackendEvent::Changed),
+                    "oneiron:agent-state" => {
                         // A push may be legacy/cached. Use only an exact target's
                         // metadata changes as a hint for a current scoped State GET.
                         let scope = self.selection().filter(|s| self.selected_on_host()
@@ -153,14 +148,14 @@ impl BackendChat {
                         }
                         Some(BackendEvent::Changed)
                     }
-                    "pion:agent-event" if value["type"] == "session_info_changed" => {
+                    "oneiron:agent-event" if value["type"] == "session_info_changed" => {
                         self.session_name_changed(&value).then_some(BackendEvent::Changed)
                     }
-                    "pion:agent-event" => {
+                    "oneiron:agent-event" => {
                         let queue_changed = self.project_queue_event(&value);
                         (self.live_event(&value) || queue_changed).then_some(BackendEvent::Changed)
                     }
-                    "pion:agent-running-sessions" => {
+                    "oneiron:agent-running-sessions" => {
                         if !self.ready() { return None; }
                         // Complete owner-wide replacement; absence before a valid snapshot is unknown.
                         let paths = value.as_array()?.iter().map(|item| {
@@ -176,7 +171,7 @@ impl BackendChat {
                         if stopped_running && !self.waiting_send() { self.refresh_state_now(); }
                         Some(BackendEvent::Changed)
                     }
-                    "pion:agent-sessions" => self.accept_session_push(&value, sidebar_open_waiting),
+                    "oneiron:agent-sessions" => self.accept_session_push(&value, sidebar_open_waiting),
                     // Pending card pushes are owner-wide arrays. Panel filters their
                     // exact cwd/path and fences each resolution/refresh itself.
                     _ => Some(BackendEvent::Owner(OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, sequence, value }))),
@@ -236,7 +231,7 @@ impl BackendChat {
             Method::Status if !self.closing && self.startup_project => {
                 let cwd = response.result.ok().and_then(|value| {
                     let cwd = value["startupCwd"].as_str()?;
-                    pion_native_dev::native_paths::normalize_cwd(cwd).filter(|normalized| normalized == cwd)
+                    oneiron_native_dev::native_paths::normalize_cwd(cwd).filter(|normalized| normalized == cwd)
                 });
                 if let Some(cwd) = cwd {
                     self.cwd = cwd;

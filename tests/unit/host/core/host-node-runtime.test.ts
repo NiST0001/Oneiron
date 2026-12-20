@@ -13,7 +13,7 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   RpcClient: class {
-    static pionHostVersion: number | undefined = 1
+    static oneironHostVersion: number | undefined = 1
     constructor(options: unknown) { mock.options = options }
     async start() { mock.starts++ }
     async stop() { mock.stops++ }
@@ -23,10 +23,10 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
 import { RpcClient } from '@earendil-works/pi-coding-agent'
 import { createNodeAgentRuntime } from '../../../../src/host/agent-runtime'
 
-beforeEach(() => { mock.starts = 0; mock.stops = 0; mock.hashStream = undefined; (RpcClient as typeof RpcClient & { pionHostVersion?: number }).pionHostVersion = 1 })
+beforeEach(() => { mock.starts = 0; mock.stops = 0; mock.hashStream = undefined; (RpcClient as typeof RpcClient & { oneironHostVersion?: number }).oneironHostVersion = 1 })
 
 it('defers filesystem checks to start, binds selected paths and forwards the private pipe', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pion-node-runtime-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-node-runtime-'))
   try {
     const entry = join(dir, 'entry.mjs')
     let selections = 0
@@ -103,10 +103,10 @@ it('retires during asynchronous hash preflight without spawning and preserves th
 })
 
 it('rejects unpatched SDK, relative paths and non-files before spawning', async () => {
-  const marker = RpcClient as unknown as { pionHostVersion: number | undefined }
-  marker.pionHostVersion = undefined
+  const marker = RpcClient as unknown as { oneironHostVersion: number | undefined }
+  marker.oneironHostVersion = undefined
   await expect(createNodeAgentRuntime({ nodeExecutable: process.execPath, cliPath: process.execPath }).createClient({}).start()).rejects.toThrow('capability')
-  marker.pionHostVersion = 1
+  marker.oneironHostVersion = 1
   for (const paths of [
     { nodeExecutable: 'node', cliPath: process.execPath },
     { nodeExecutable: process.execPath, cliPath: '/invalid\0entry' },

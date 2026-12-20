@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { botThinkingLevel, type Bot, type BotChannel, type BotDraft, type BotRun, type RoleProfile } from '../../shared/bots'
+import { botThinkingLevel, type Bot, type BotChannel, type BotDraft, type BotRun } from '../../shared/bots'
 import { writeAtomicJson } from '../atomic-json-file'
 import { PostgresRuntime } from '../postgres/runtime'
 import { BotRepository, readJson, type BotSummary, type Identity } from './repository'
 import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-layout'
-import { readMood } from './reflection'
+import type { CognitionPage } from './cognition/store'
+import { mindOf } from '../../shared/bots'
+import { readMood, reviews } from './reflection'
 import { BotMemory } from '../memory/bot-memory'
 
 type Entry = { paths: BotPaths; identity: Identity }
@@ -100,7 +102,7 @@ export class BotCollection {
 
   private readonly activity = new Map<BotRepository, Map<string, BotRun>>()
 
-  async status(repo: BotRepository) {
+  async status(repo: BotRepository, page?: CognitionPage) {
     const bot = await repo.read(), settings = bot.settings
     const meta = (name: string) => readJson(join(repo.paths.runtime, name + '.json'), null)
     const cognitive = settings.mode === 'cognition'
@@ -114,11 +116,13 @@ export class BotCollection {
       return { ...common, daily: (await repo.memorySettings()).progress, soul: { enabled, state, lastDay },
         collection: ['retain', 'daily'].map(role => runs?.get(role)).filter(Boolean) }
     }
-    const saved = await readJson<Record<string, RoleProfile & { ended?: boolean; runId?: string }>>(join(repo.paths.runtime, 'work-sessions.json'), {})
-    const workers = Object.entries(saved).map(([session, w]) => ({ session, model: w.model, thinkingLevel: w.thinkingLevel,
+    const state = await this.memories(repo).cognition.status(bot, page)
+    const workers = state.workers.map(({ session, worker: w }) => ({ session, model: w.model, thinkingLevel: w.thinkingLevel,
       closed: w.ended, runId: w.runId, run: runs?.get(session) }))
-    return { ...common, workers, emotion: await readMood(repo.paths.runtime), reflection: await meta('reflection'),
-      personality: await meta('personality'), cognition: await meta('cognition') }
+    const mind = mindOf(settings)
+    return { ...common, ...state, workers, mind, persona: settings.persona, reflecting: !!(settings.reflection && reviews(mind, settings.reflection === 'proactive') && bot.embedding),
+      emotion: mind.mood ? await readMood(repo.paths.runtime) : null, reflection: await meta('reflection'),
+      cognition: await meta('cognition') }
   }
 
   channel(sessionPath?: string, pipe?: NodeJS.EventEmitter): BotChannel | undefined {

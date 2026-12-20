@@ -4,8 +4,8 @@ import { parseNativePluginInput } from '../../../../src/shared/desktop-protocol/
 
 function importedDisplay() {
   return projectRendererDisplay({ version: 1, origin: 'isolated-import', entries: [
-    { version: 1, kind: 'display', key: 'pion:metrics:show-cost', value: 'true' },
-    { version: 1, kind: 'display', key: 'pion:history-nav-gap', value: '7' }
+    { version: 1, kind: 'display', key: 'oneiron:metrics:show-cost', value: 'true' },
+    { version: 1, kind: 'display', key: 'oneiron:history-nav-gap', value: '7' }
   ] }).display
 }
 

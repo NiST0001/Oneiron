@@ -12,7 +12,7 @@ interface WorktreeRecord {
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const LEGACY_ROLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const LEGACY_CANDIDATE_BRANCH = /^pion\/[0-9a-f]{8}\/candidate$/i
+const LEGACY_CANDIDATE_BRANCH = /^oneiron\/[0-9a-f]{8}\/candidate$/i
 function fail(message: string): never { throw new Error(message) }
 
 function isHistoricalRoleWorktree(target: string, branch: string): boolean {
@@ -20,7 +20,7 @@ function isHistoricalRoleWorktree(target: string, branch: string): boolean {
   // both layouts and the candidate ref even if its worktree was moved.
   const parts = target.split(sep).map((part) => part.toLowerCase())
   return LEGACY_CANDIDATE_BRANCH.test(branch) || parts.some((part, index) =>
-    part === '.pion-workflow-worktrees' || (part === 'workflow-worktrees'
+    part === '.oneiron-workflow-worktrees' || (part === 'workflow-worktrees'
       && (index === parts.length - 1 || LEGACY_ROLE_ID.test(parts[index + 1]))))
 }
 

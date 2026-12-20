@@ -27,7 +27,7 @@ fn preview_tool_groups_use_sdk_context_then_yield_to_the_full_branch() {
         "message":{"role":"assistant","content":parts,"stopReason":"toolUse"}});
     let result = |id, call, name| json!({"type":"message","id":id,
         "message":{"role":"toolResult","toolCallId":call,"toolName":name,"isError":false,
-            "_pionToolSummary":"无输出"}});
+            "_oneironToolSummary":"无输出"}});
     let entries = vec![
         result("orphan", "cut-call", "read"),
         json!({"type":"branch_summary","id":"branch-summary","parentId":"earlier",
@@ -87,15 +87,15 @@ fn text_delta_reuses_persisted_bodies_and_only_revises_changed_display() {
                 "total":1,"leafId":"leaf","mode":"build"}})) };
     assert!(h.receive_preserving(response, None));
     let event = |revision, mut value: Value| {
-        value["_pionLive"] = json!({"revision":revision,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl"});
+        value["_oneironLive"] = json!({"revision":revision,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl"});
         value
     };
     h.domain_event(1, 1, &event(1, json!({"type":"message_start","message":{
-        "role":"assistant","content":[],"_pionLiveMessageId":"actual"}}))).unwrap();
+        "role":"assistant","content":[],"_oneironLiveMessageId":"actual"}}))).unwrap();
     let persisted = h.entries()[0].text.as_ptr();
     let render_key = h.render_key(&h.entries()[1].id);
     let before = h.display_revision();
-    h.domain_event(1, 1, &event(2, json!({"type":"message_update","_pionLiveMessageId":"actual",
+    h.domain_event(1, 1, &event(2, json!({"type":"message_update","_oneironLiveMessageId":"actual",
         "assistantMessageEvent":{"type":"text_delta","delta":"hello"}}))).unwrap();
     assert_eq!(h.entries()[0].text.as_ptr(), persisted);
     assert_eq!(h.entries()[1].text, "hello");
@@ -103,13 +103,13 @@ fn text_delta_reuses_persisted_bodies_and_only_revises_changed_display() {
     assert!(h.display_revision() > before);
     assert_eq!(h.assistant_delta(before), Some((render_key.unwrap(), "hello")));
     let before = h.display_revision();
-    h.domain_event(1, 1, &event(3, json!({"type":"message_update","_pionLiveMessageId":"actual",
+    h.domain_event(1, 1, &event(3, json!({"type":"message_update","_oneironLiveMessageId":"actual",
         "assistantMessageEvent":{"type":"text_delta","delta":""}}))).unwrap();
     assert_eq!(h.display_revision(), before);
     assert_eq!(h.entries()[0].text.as_ptr(), persisted);
     // Unknown producer identity follows structural publication and preserves
     // display revision when that publication has no visible change.
-    h.domain_event(1, 1, &event(4, json!({"type":"message_update","_pionLiveMessageId":"unknown",
+    h.domain_event(1, 1, &event(4, json!({"type":"message_update","_oneironLiveMessageId":"unknown",
         "assistantMessageEvent":{"type":"text_delta","delta":"unowned"}}))).unwrap();
     assert_eq!(h.display_revision(), before);
     assert_eq!(h.entries()[1].text, "hello");
@@ -127,7 +127,7 @@ fn turn_file_key_tracks_receipt_and_settlement_independently_of_display_revision
         json!({"type":"message","id":"assistant","message":{"role":"assistant","stopReason":"toolUse",
             "content":[{"type":"toolCall","id":"call","name":"edit"}]}}),
         json!({"type":"message","id":"result","message":{"role":"toolResult","toolCallId":"call",
-            "isError":false,"content":[],"_pionFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
+            "isError":false,"content":[],"_oneironFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
                 "kind":"edit","additions":1,"deletions":0,"diff":diff,"omittedLines":0}}}),
         json!({"type":"message","id":"answer","message":{"role":"assistant","content":"Edited.","stopReason":"stop"}}),
     ]);
@@ -144,9 +144,9 @@ fn turn_file_key_tracks_receipt_and_settlement_independently_of_display_revision
     assert_eq!(h.turn_file_changes(true)[0].files[0].operations[0].preview.as_deref(), Some("+1 after"));
 
     // An empty live assistant changes the exact turn tail even at the same receipt.
-    h.domain_event(1, 1, &json!({"type":"message_start","_pionLive":{
+    h.domain_event(1, 1, &json!({"type":"message_start","_oneironLive":{
         "revision":1,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl"},
-        "message":{"role":"assistant","content":[],"_pionLiveMessageId":"late"}})).unwrap();
+        "message":{"role":"assistant","content":[],"_oneironLiveMessageId":"late"}})).unwrap();
     assert_eq!(key(&h), Some((2, true)));
     assert!(h.display_revision() > display);
     assert!(h.turn_file_changes(true).is_empty());
@@ -190,12 +190,12 @@ fn image_rows() -> Vec<Value> {
     let mut row = user("u0");
     let thumbnail = json!({"mimeType":"image/png","width":1,"height":1,
         "data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNIOSH3HwAFKAJKziYU3QAAAABJRU5ErkJggg=="});
-    row["message"]["_pionUserImages"] = json!({"version":1,"omitted":0,"items":[
+    row["message"]["_oneironUserImages"] = json!({"version":1,"omitted":0,"items":[
         {"partIndex":1,"thumbnail":thumbnail}]});
     let call = json!({"type":"message","id":"assistant","message":{"role":"assistant",
         "stopReason":"toolUse","content":[{"type":"toolCall","id":"call","name":"read"}]}});
     let result = json!({"type":"message","id":"result","message":{"role":"toolResult",
-        "toolCallId":"call","toolName":"read","isError":false,"content":[],"_pionToolImages":{
+        "toolCallId":"call","toolName":"read","isError":false,"content":[],"_oneironToolImages":{
             "version":1,"kind":"inline","assistantEntryId":"assistant","omitted":0,
             "items":[{"partIndex":0,"thumbnail":thumbnail}]}}});
     vec![row, call, result]

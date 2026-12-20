@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ProfileWriter } from '../../../../src/host/profile-writer'
 
 const roots: string[] = []
-async function root() { const dir = await mkdtemp(join(tmpdir(), 'pion-writer-')); roots.push(dir); return dir }
+async function root() { const dir = await mkdtemp(join(tmpdir(), 'oneiron-writer-')); roots.push(dir); return dir }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
 
 it('refuses the same directory and its alias until actual drain and marker close', async () => {

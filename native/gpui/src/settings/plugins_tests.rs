@@ -1,6 +1,6 @@
 //! In-memory plugin state only; no GUI, sidecar, SDK or package manager.
 use super::*;
-use pion_native_dev::agent_wire::{AgentMethod, Response};
+use oneiron_native_dev::agent_wire::{AgentMethod, Response};
 
 const SOURCE: &str = "npm:@mock/plugin@1.2.3";
 fn state() -> PluginState {

@@ -21,6 +21,10 @@ pub(crate) fn overlay(picker: Picker, project: Option<&str>, popup: DialogPopup,
         .backdrop(DialogBackdrop::new().size_full().child(scrim)).popup(popup).into_any_element())
 }
 
+pub(super) fn hover_layer(layer: &dyn Fn(f32, f32) -> AnyElement, lift: f32) -> AnyElement {
+    div().absolute().inset_0().opacity(lift).child(layer(10., lift)).into_any_element()
+}
+
 pub(super) fn name(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().replace(char::is_control, " ")
 }
@@ -34,29 +38,29 @@ impl Browser {
         use Action::*;
         let d = &self.dir;
         let (title, hint, enabled) = match action {
-            Home => ("主目录", "主目录", true),
-            Project => ("当前项目", "当前项目", self.project.is_some()),
-            Root => ("根目录", "根目录", true),
-            Back => ("‹", "后退 · Alt+←", !d.back.is_empty()),
-            Forward => ("›", "前进 · Alt+→", !d.forward.is_empty()),
-            Up => ("↑", "上一级 · Alt+↑", d.path.parent().is_some()),
-            Refresh => ("↻", "刷新 · F5", !d.path.as_os_str().is_empty()),
-            Hidden => ("隐藏项", "显示隐藏项 · Ctrl+H", true),
-            Bookmark => (if self.bookmarked() { "编辑收藏" } else { "收藏当前" }, "收藏当前目录或编辑收藏 · Ctrl+D", !self.reading && !d.path.as_os_str().is_empty()),
-            ListView => ("列表", "列表 · Ctrl+1", true),
-            GridView => ("网格", "网格 · Ctrl+2", true),
-            ColumnView => ("分栏", "分栏 · Ctrl+3", true),
-            Details => ("详情", "详细信息 · Ctrl+4", true),
-            Filters => (if self.recursive { "含子目录" } else { "筛选" }, "搜索范围、排序、分组和筛选 · Ctrl+Shift+F", !self.reading),
-            Manage => ("管理", "文件操作 · Shift+F10", !self.reading && !d.path.as_os_str().is_empty()),
-            Smaller => ("−", "缩小 · Ctrl+−", self.views.scale > -2),
-            Larger => ("＋", "放大 · Ctrl+＋", self.views.scale < 6),
-            Zoom => (if self.views.enlarged { "返回" } else { "预览" }, "切换图片预览 · F3", !self.reading && !self.edited(cx)),
-            Go => ("→", "前往路径 · 回车", !self.address.read(cx).value().is_empty()),
-            Cancel => ("取消", "取消", true),
+            Home => (crate::i18n::tr("主目录"), crate::i18n::tr("主目录"), true),
+            Project => (crate::i18n::tr("当前项目"), crate::i18n::tr("当前项目"), self.project.is_some()),
+            Root => (crate::i18n::tr("根目录"), crate::i18n::tr("根目录"), true),
+            Back => ("‹", crate::i18n::tr("后退 · Alt+←"), !d.back.is_empty()),
+            Forward => ("›", crate::i18n::tr("前进 · Alt+→"), !d.forward.is_empty()),
+            Up => ("↑", crate::i18n::tr("上一级 · Alt+↑"), d.path.parent().is_some()),
+            Refresh => ("↻", crate::i18n::tr("刷新 · F5"), !d.path.as_os_str().is_empty()),
+            Hidden => (crate::i18n::tr("隐藏项"), crate::i18n::tr("显示隐藏项 · Ctrl+H"), true),
+            Bookmark => (if self.bookmarked() { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏当前") }, crate::i18n::tr("收藏当前目录或编辑收藏 · Ctrl+D"), !self.reading && !d.path.as_os_str().is_empty()),
+            ListView => (crate::i18n::tr("列表"), crate::i18n::tr("列表 · Ctrl+1"), true),
+            GridView => (crate::i18n::tr("网格"), crate::i18n::tr("网格 · Ctrl+2"), true),
+            ColumnView => (crate::i18n::tr("分栏"), crate::i18n::tr("分栏 · Ctrl+3"), true),
+            Details => (crate::i18n::tr("详情"), crate::i18n::tr("详细信息 · Ctrl+4"), true),
+            Filters => (if self.recursive { crate::i18n::tr("含子目录") } else { crate::i18n::tr("筛选") }, crate::i18n::tr("搜索范围、排序、分组和筛选 · Ctrl+Shift+F"), !self.reading),
+            Manage => (crate::i18n::tr("管理"), crate::i18n::tr("文件操作 · Shift+F10"), !self.reading && !d.path.as_os_str().is_empty()),
+            Smaller => ("−", crate::i18n::tr("缩小 · Ctrl+−"), self.views.scale > -2),
+            Larger => ("＋", crate::i18n::tr("放大 · Ctrl+＋"), self.views.scale < 6),
+            Zoom => (if self.views.enlarged { crate::i18n::tr("返回") } else { crate::i18n::tr("预览") }, crate::i18n::tr("切换图片预览 · F3"), !self.reading && !self.edited(cx)),
+            Go => ("→", crate::i18n::tr("前往路径 · 回车"), !self.address.read(cx).value().is_empty()),
+            Cancel => (crate::i18n::tr("取消"), crate::i18n::tr("取消"), true),
             Confirm => {
                 let folder = self.open_folder().is_some();
-                let label = if d.mode == Mode::Directory { "选择目录" } else if folder { "进入目录" } else { "打开" };
+                let label = if d.mode == Mode::Directory { crate::i18n::tr("选择目录") } else if folder { crate::i18n::tr("进入目录") } else { crate::i18n::tr("打开") };
                 (label, label, !self.reading && !self.edited(cx) && (folder || d.choice().is_some()))
             }
         };
@@ -107,15 +111,16 @@ impl Browser {
         let key = ElementId::from((if preview { "path-candidate" } else { "file-row" }, row));
         let path = entry.path.clone();
         let id = self.generation;
-        let title = if entry.folder { format!("文件夹 · {label}") } else { label.clone() };
+        let title = if entry.folder { crate::tr_format!("文件夹 · {label}", "Folder · {label}") } else { label.clone() };
         let button = style::selection_card(Button::new(key.clone()).focusable(false).role(Role::ListBoxOption)
             .aria_selected(selected || preview && cursor).accessibility_label(title)
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into()), selected, p)
             .rounded(px(10.)).p_2().items_center().justify_start().gap_2()
             .when(!grid, |b| b.py_0().flex_row())
             .when(!self.reading || columns, |b| b.cursor_pointer());
-        let button = style::glass_feedback(button, key, id, !self.reading || columns, selected || cursor || grid && !forced, p,
-            |lift| layer(10., lift), window, cx);
+        let persistent = selected || cursor || grid && !forced;
+        let button = style::glass_feedback(button, key, id, !self.reading || columns, persistent, p,
+            |lift| if persistent { layer(10., lift) } else { hover_layer(layer, lift) }, window, cx);
         let ink = if selected || preview && cursor { p.selection_ink() } else { p.colors().text };
         let art = self.entry_art(entry, grid, window, cx);
         let text = div().min_w_0().flex_1().truncate().text_size(px((if grid || columns { 15. } else { 17. }) * zoom.sqrt()))
@@ -132,7 +137,7 @@ impl Browser {
                     use super::directory::Sort;
                     let modified = entry.modified.map(|t| chrono::DateTime::<chrono::Local>::from(t)
                         .format(if window.viewport_size().width < px(640.) { "%Y-%m-%d" } else { "%Y-%m-%d %H:%M" }).to_string()).unwrap_or_default();
-                    for (sort, value) in [(Sort::Kind, entry.kind.to_uppercase()),
+                    for (sort, value) in [(Sort::Kind, crate::i18n::tr(&entry.kind).to_uppercase()),
                         (Sort::Size, if entry.folder { "—".into() } else { super::management::bytes(entry.bytes) }), (Sort::Modified, modified)] {
                         b = b.child(div().w(px(super::query::column_width(sort, window))).flex_none().truncate()
                             .text_size(px(14.)).text_center().text_color(rgb(p.colors().muted)).child(value));
@@ -166,12 +171,12 @@ impl Browser {
     pub(super) fn listing(&self, parent: Option<usize>, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (id, scroll, count, label, empty, reading) = if let Some(i) = parent {
             let col = &self.views.parents[i];
-            ("file-ancestor", &col.scroll, col.rows.len(), "上级目录", "此目录为空", false)
+            ("file-ancestor", &col.scroll, col.rows.len(), crate::i18n::tr("上级目录"), crate::i18n::tr("此目录为空"), false)
         } else if let Some(p) = &self.preview {
-            ("file-path-preview", &self.preview_scroll, p.rows.len(), "路径候选", "没有匹配的路径", p.loading)
+            ("file-path-preview", &self.preview_scroll, p.rows.len(), crate::i18n::tr("路径候选"), crate::i18n::tr("没有匹配的路径"), p.loading)
         } else {
-            ("file-browser-list", &self.scroll, self.dir.len(), "目录内容",
-                if self.search.read(cx).value().is_empty() { "此目录为空" } else { "没有匹配的项目" }, self.reading)
+            ("file-browser-list", &self.scroll, self.dir.len(), crate::i18n::tr("目录内容"),
+                if self.search.read(cx).value().is_empty() { crate::i18n::tr("此目录为空") } else { crate::i18n::tr("没有匹配的项目") }, self.reading)
         };
         let owner = cx.weak_entity();
         let layer = crate::controls::content_glass::picker_option(window);
@@ -202,7 +207,7 @@ impl Browser {
             .when(count > 0 && !grouped, |d| d.child(band(0, count)))
             .when(grouped, |d| d.children(self.dir.rows.sections.iter().map(|section| {
                 div().flex_none().w_full().flex().flex_col().child(div().text_color(rgb(self.palette.selection_ink()))
-                    .text_size(px(15.)).h(px(30.)).truncate().child(format!("{}　{}", section.label, section.len)))
+                    .text_size(px(15.)).h(px(30.)).truncate().child(format!("{}　{}", crate::i18n::tr(&section.label), section.len)))
                     .child(band(section.first, section.len))
             })))
             .when(count == 0 && !reading && self.issue.is_none(), |d| d.flex().justify_center().items_center()
@@ -213,16 +218,16 @@ impl Browser {
     fn summary(&self) -> String {
         if let Some(p) = &self.preview {
             return match p.suggestion() {
-                Some(path) if path == p.address => format!("回车定位 · {path}"),
-                Some(path) => format!("Tab 补全 · {path}"),
+                Some(path) if path == p.address => crate::tr_format!("回车定位 · {path}", "Enter to locate · {path}"),
+                Some(path) => crate::tr_format!("Tab 补全 · {path}", "Tab to complete · {path}"),
                 None => String::new(),
             };
         }
-        if self.dir.count() > 1 { return format!("已选 {} 项 · 共 {} 项", self.dir.count(), self.dir.len()); }
+        if self.dir.count() > 1 { return crate::tr_format!("已选 {} 项 · 共 {} 项", "{} selected · {} total", self.dir.count(), self.dir.len()); }
         match self.dir.choice() {
-            Some(path) if self.dir.count() == 0 => format!("当前目录 · {}", name(path)),
+            Some(path) if self.dir.count() == 0 => crate::tr_format!("当前目录 · {}", "Current folder · {}", name(path)),
             Some(path) => name(path),
-            None => format!("{} 项", self.dir.len()),
+            None => crate::tr_format!("{} 项", "{} items", self.dir.len()),
         }
     }
 }
@@ -239,7 +244,7 @@ impl Render for Browser {
         let viewport = window.viewport_size();
         let wide = viewport.width >= px(680.) && viewport.height >= px(420.);
         let title = match self.dir.mode {
-            Mode::Files if wide => "选择文件 · 可多选", Mode::Directory => "选择目录", _ => "选择文件",
+            Mode::Files if wide => crate::i18n::tr("选择文件 · 可多选"), Mode::Directory => crate::i18n::tr("选择目录"), _ => crate::i18n::tr("选择文件"),
         };
         let line = || div().flex().flex_none().items_center().gap_2().w_full();
         let views = |window: &mut Window, cx: &mut Context<Self>| div().flex().flex_none().gap_1()
@@ -274,7 +279,7 @@ impl Render for Browser {
                     .child(self.listing(None, window, cx)))
             };
         }
-        let summary = self.issue.clone().or_else(|| self.manager.message.clone()).unwrap_or_else(|| self.summary());
+        let summary = self.issue.as_ref().or(self.manager.message.as_ref()).map(|s| crate::i18n::tr(s).to_owned()).unwrap_or_else(|| self.summary());
         let hint: SharedString = summary.clone().into();
         let footer = line().child(div().id("file-summary").min_w_0().flex_1().truncate()
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), p == NativePalette::Contrast)).into())

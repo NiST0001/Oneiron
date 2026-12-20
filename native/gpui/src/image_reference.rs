@@ -1,6 +1,4 @@
-//! Draft-image numbering only. Text-reference chips and generated artifacts have
-//! separate identities; a generated image requires a future private receipt
-//! adapter before it can participate here. No path, bytes or model operations.
+//! Draft-image numbering only. Text-reference chips have separate identities.
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

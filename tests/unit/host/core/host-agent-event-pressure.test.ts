@@ -104,12 +104,12 @@ it('holds one in-flight hint and coalesces all seven domain bits into one fixed-
       for (const channel of Object.keys(AGENT_CACHED_DISPLAY_DOMAINS)) f.publish(channel, oversize)
     }
     expect(Math.max(...f.bytes)).toBeLessThanOrEqual(512)
-    f.publish('pion:native-clipboard', { typed: 'fixture-ack' })
+    f.publish('oneiron:native-clipboard', { typed: 'fixture-ack' })
     f.publish(IPC_EVENTS.AgentEvent, { type: 'message_end' })
     f.output.uncork()
     expect(await f.peer.next()).toEqual({ kind: 'event', sequence: 1, channel: NATIVE_DISPLAY_INVALIDATED, value: { domains: 1 } })
     expect(await f.peer.next()).toEqual({ kind: 'event', sequence: 2, channel: NATIVE_DISPLAY_INVALIDATED, value: { domains: 254 } })
-    expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 3, channel: 'pion:native-clipboard' })
+    expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 3, channel: 'oneiron:native-clipboard' })
     expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 4, channel: IPC_EVENTS.AgentEvent })
     expect(f.service.request).not.toHaveBeenCalled()
     expect(f.service.retire).not.toHaveBeenCalled()
@@ -123,7 +123,7 @@ it('keeps a critical event and every earlier queued display fact at their origin
     for (let index = 0; index < 70; index++) f.publish(IPC_EVENTS.AgentEvent, { type: 'message_update', text: 'x'.repeat(64_000) })
     expect(Math.max(...f.bytes)).toBeGreaterThan(3_900_000)
     const criticalValue = { text: 'c'.repeat(64_000) }
-    f.publish('pion:native-clipboard', criticalValue)
+    f.publish('oneiron:native-clipboard', criticalValue)
     expect(f.service.retire).not.toHaveBeenCalled()
     expect(Math.max(...f.bytes)).toBeGreaterThan(4 * AGENT_FRAME_BYTES)
     f.output.uncork()
@@ -135,7 +135,7 @@ it('keeps a critical event and every earlier queued display fact at their origin
       expect(frame.sequence).toBe(++sequence)
       if (frame.channel === NATIVE_DISPLAY_INVALIDATED) invalidated = true
       if (frame.channel === IPC_EVENTS.AgentEvent) preserved++
-      if (frame.channel === 'pion:native-clipboard') {
+      if (frame.channel === 'oneiron:native-clipboard') {
         expect(frame.value).toEqual(criticalValue)
         critical = true
       }
@@ -155,7 +155,7 @@ it('keeps state controls and replay omission metadata on oversize event projecti
       backendId: 'owned', revision: 80, events: ['x'.repeat(AGENT_FRAME_BYTES)]
     } })
     expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 1, channel: IPC_EVENTS.AgentState,
-      value: { nativeControls: { active: true }, liveState: { revision: 80, events: [], _pionReplayOmitted: true } } })
+      value: { nativeControls: { active: true }, liveState: { revision: 80, events: [], _oneironReplayOmitted: true } } })
     expect(f.service.retire).not.toHaveBeenCalled()
   } finally { await f.close() }
 })
@@ -217,7 +217,7 @@ it.each(['service-error', 'projection-error'] as const)('settles consecutive Sta
   } finally { await f.close() }
 })
 
-it.each([IPC_EVENTS.GitSnapshot, IPC_EVENTS.VerificationRuns, 'pion:native-generated-image'])(
+it.each([IPC_EVENTS.GitSnapshot, IPC_EVENTS.VerificationRuns])(
   'keeps rereadable metadata publication failure local: %s', async channel => {
     const f = await fixture()
     try {
@@ -234,7 +234,7 @@ it.each([IPC_EVENTS.GitSnapshot, IPC_EVENTS.VerificationRuns, 'pion:native-gener
 it('reports an unqueued clipboard event to its capability without retiring the pipe', async () => {
   const f = await fixture()
   try {
-    expect(() => f.publish('pion:native-clipboard', 'x'.repeat(AGENT_FRAME_BYTES))).toThrow(AgentEventNotDispatchedError)
+    expect(() => f.publish('oneiron:native-clipboard', 'x'.repeat(AGENT_FRAME_BYTES))).toThrow(AgentEventNotDispatchedError)
     await f.peer.send({ kind: 'request', id: 1, method: 'control.status', params: null })
     expect(await f.peer.next()).toMatchObject({ kind: 'response', id: 1, ok: true })
     expect(f.service.retire).not.toHaveBeenCalled()
@@ -243,9 +243,9 @@ it('reports an unqueued clipboard event to its capability without retiring the p
 
 it('keeps cached Git, Verification, image and child hint bits within the byte mask', () => {
   expect(AGENT_CACHED_DISPLAY_DOMAINS).toEqual({
-    [IPC_EVENTS.GitSnapshot]: 16, [IPC_EVENTS.VerificationRuns]: 32, 'pion:native-generated-image': 64, [IPC_EVENTS.SubagentSessions]: 128
+    [IPC_EVENTS.GitSnapshot]: 16, [IPC_EVENTS.VerificationRuns]: 32, [IPC_EVENTS.SubagentSessions]: 128
   })
-  expect(Object.values(AGENT_CACHED_DISPLAY_DOMAINS).reduce((mask, bit) => mask | bit, 15)).toBe(255)
+  expect(Object.values(AGENT_CACHED_DISPLAY_DOMAINS).reduce((mask, bit) => mask | bit, 15)).toBe(191)
 })
 
 it('maps only fixed trusted live channels to recovery domains', () => {
@@ -256,7 +256,7 @@ it('maps only fixed trusted live channels to recovery domains', () => {
   expect(nativeDisplayInvalidationDomains(IPC_EVENTS.ToolPermissionRequests)).toBe(2)
   expect(nativeDisplayInvalidationDomains(IPC_EVENTS.ExtensionUiRequests)).toBe(4)
   expect(nativeDisplayInvalidationDomains(IPC_EVENTS.ModelProviderAuthState)).toBe(8)
-  for (const channel of ['pion:native-clipboard', 'pion:native-generated-image', 'permission.pending', NATIVE_DISPLAY_INVALIDATED,
+  for (const channel of ['oneiron:native-clipboard', 'permission.pending', NATIVE_DISPLAY_INVALIDATED,
     IPC_EVENTS.AgentRunCheckpoint, IPC_EVENTS.GitSnapshot, IPC_EVENTS.VerificationRuns, IPC_EVENTS.VerificationLog]) {
     expect(nativeDisplayInvalidationDomains(channel)).toBe(0)
   }

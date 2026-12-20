@@ -39,7 +39,7 @@ import type { NativeBusinessRequest } from '../../../../src/shared/desktop-proto
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function open(readOnly = false) {
-  const root = await mkdtemp(join(tmpdir(), 'pion-p4-integration-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-p4-integration-')); roots.push(root)
   const paths = { userData: join(root, 'profile'), sdkAgentDir: join(root, 'unopened-sdk'),
     nodeExecutable: join(root, 'absent-node'), runtimeEntry: join(root, 'absent-runtime'), readOnly }
   // Every exercised Git/verification execution is a mock; unexpected process dispatch fails.
@@ -159,8 +159,8 @@ async function openModelRuntime(kind: 'saved' | 'prepared') {
 async function prepareSwitches(h: Awaited<ReturnType<typeof openModelRuntime>>) {
   Object.assign(h.bridge, { activeKey: h.backend.key, activeCwd: h.actual.cwd, activeSessionPath: h.actual.sessionPath })
   const prompt = vi.fn(async () => 'handled')
-  Object.assign(h.client, { prompt, getCommands: async () => [{ name: 'pion-subagents', source: 'extension',
-    sourceInfo: { path: '<inline:pion-subagents>', source: 'inline', scope: 'temporary', origin: 'top-level' } }] })
+  Object.assign(h.client, { prompt, getCommands: async () => [{ name: 'oneiron-subagents', source: 'extension',
+    sourceInfo: { path: '<inline:oneiron-subagents>', source: 'inline', scope: 'temporary', origin: 'top-level' } }] })
   vi.mocked(AgentBridge.prototype.setYoloMode).mockRestore()
   await h.bridge.toSessionInfo(h.backend)
   return prompt
@@ -179,7 +179,7 @@ it('uses the prepared draft backend for both switches and keeps YOLO on through 
       .resolves.toMatchObject({ target: h.target, payload: { ...initial, yolo: true } })
     await expect(h.modes('subagents.set', { expectedBackendId, enabled: true }))
       .resolves.toMatchObject({ target: h.target, payload: { ...initial, yolo: true, subagents: true } })
-    expect(prompt).toHaveBeenCalledExactlyOnceWith('/pion-subagents on')
+    expect(prompt).toHaveBeenCalledExactlyOnceWith('/oneiron-subagents on')
     h.sendReceipt.resolve()
     await expect(h.send()).resolves.toMatchObject({ phase: 'accepted', target: h.actual })
     await expect(h.modes('mode.get', {}, h.actual)).resolves.toMatchObject({ payload: { ...initial, yolo: true, subagents: true } })
@@ -304,7 +304,7 @@ it.each(['A→B→A', 'view epoch', 'view ABA', 'client'] as const)('rejects a l
 
 it('forwards the saved period and collection time when another usage writer is active', async () => {
   const { paths, service } = await open()
-  const path = join(paths.userData, 'pion-usage-ledger.json')
+  const path = join(paths.userData, 'oneiron-usage-ledger.json')
   const collectedAt = Date.parse('2026-06-01T10:00:00Z')
   try {
     await mkdir(paths.userData, { recursive: true })
@@ -321,10 +321,10 @@ it('forwards the saved period and collection time when another usage writer is a
 })
 
 it.each([true, false])('applies the persisted interactive background preference %s after successful startup', async enabled => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-p4-usage-startup-')); roots.push(root)
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-p4-usage-startup-')); roots.push(root)
   const userData = join(root, 'profile')
   await mkdir(userData)
-  await writeFile(join(userData, 'pion-settings.json'), JSON.stringify({ usageBackgroundCollectionEnabled: enabled, usageBillingStartDay: 23 }))
+  await writeFile(join(userData, 'oneiron-settings.json'), JSON.stringify({ usageBackgroundCollectionEnabled: enabled, usageBillingStartDay: 23 }))
   const background = vi.spyOn(UsageLedger.prototype, 'setBackgroundCollectionEnabled')
   const overview = vi.spyOn(UsageLedger.prototype, 'getOverview')
   const service = await openAgentService({ userData, sdkAgentDir: join(root, 'sdk'),
@@ -336,12 +336,12 @@ it.each([true, false])('applies the persisted interactive background preference 
     await expect(service.request(wire({ domain: 'usage', operation: 'settings', target: null, args: {}, intentRevision: 1 })))
       .resolves.toMatchObject({ payload: { backgroundCollectionEnabled: enabled, startDay: 23 } })
     await service.request(wire({ domain: 'usage', operation: 'setStartDay', target: null, args: { startDay: 31 }, intentRevision: 2 }))
-    expect(JSON.parse(await readFile(join(userData, 'pion-settings.json'), 'utf8'))).toMatchObject({
+    expect(JSON.parse(await readFile(join(userData, 'oneiron-settings.json'), 'utf8'))).toMatchObject({
       usageBackgroundCollectionEnabled: enabled, usageBillingStartDay: 31 })
     await service.request(wire({ domain: 'usage', operation: 'setBackgroundCollection', target: null,
       args: { enabled: !enabled }, intentRevision: 3 }))
     expect(background).toHaveBeenLastCalledWith(!enabled)
-    expect(JSON.parse(await readFile(join(userData, 'pion-settings.json'), 'utf8'))).toMatchObject({
+    expect(JSON.parse(await readFile(join(userData, 'oneiron-settings.json'), 'utf8'))).toMatchObject({
       usageBackgroundCollectionEnabled: !enabled, usageBillingStartDay: 31 })
   } finally { await service.shutdown() }
 })
@@ -357,7 +357,7 @@ it('leaves startup background collection disabled for readonly and failed settin
   expect(catalogPorts.read).not.toHaveBeenCalled()
 })
 
-const localBotProvider = { id: 'pion-lmstudio-local', visible: true, configured: 'unknown' }
+const localBotProvider = { id: 'oneiron-lmstudio-local', visible: true, configured: 'unknown' }
 
 it('shares one complete catalog snapshot across provider and subagent ports and pages without rereading', async () => {
   const metadata: NativeModelCatalogMetadata = { source: 'fixed-sdk-builtin-and-models-json',
@@ -379,7 +379,7 @@ it('shares one complete catalog snapshot across provider and subagent ports and 
     expect(catalogPorts.read).toHaveBeenCalledOnce()
     await expect(request('setProviderVisible', { provider: 'new-provider', visible: false }, 3))
       .resolves.toMatchObject({ payload: { providers: [{ id: 'new-provider', visible: false }, localBotProvider], subagentModels: [{ provider: 'new-provider', id: 'new-model' }] } })
-    expect(JSON.parse(await readFile(join(h.paths.userData, 'pion-provider-visibility.json'), 'utf8')))
+    expect(JSON.parse(await readFile(join(h.paths.userData, 'oneiron-provider-visibility.json'), 'utf8')))
       .toEqual({ version: 1, disabledProviderIds: ['new-provider'] })
   } finally { await h.service.shutdown() }
 })
@@ -404,7 +404,7 @@ it('retires catalog publication and waits for the actual metadata read and catal
     await vi.waitFor(() => expect(catalogPorts.shutdown).toHaveBeenCalledOnce())
     expect(closed).toBe(false)
     catalogClose.resolve(); await closing
-    await expect(lstat(join(h.paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(h.paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally { metadata.resolve({ source: 'fixed-sdk-builtin-and-models-json', providers: [], models: [] }); catalogClose.resolve(); await h.service.shutdown() }
 })
 
@@ -514,7 +514,7 @@ it('materializes public model metadata and persists visibility through the real 
     expect(result).toMatchObject({ payload: { models: [{ provider: 'fixture', id: 'exact', visible: false }], providersAvailability: 'available',
       providers: [{ id: 'fixture', name: 'Fixture display', configured: 'unknown', visible: false }, localBotProvider],
       subagentModels: [{ provider: 'fixture', id: 'exact' }] } })
-    expect(JSON.parse(await readFile(join(h.paths.userData, 'pion-provider-visibility.json'), 'utf8'))).toEqual({ version: 1, disabledProviderIds: ['fixture'] })
+    expect(JSON.parse(await readFile(join(h.paths.userData, 'oneiron-provider-visibility.json'), 'utf8'))).toEqual({ version: 1, disabledProviderIds: ['fixture'] })
     expect(read).toHaveBeenCalledTimes(1)
     expect(cacheReads).toEqual([true])
     for (const spy of [providers, submodels, setModel, setThinking]) expect(spy).not.toHaveBeenCalled()
@@ -550,7 +550,7 @@ it('holds business requests, domain shutdown and both explicit stores before pro
     expect(closed).toBe(false)
     organizationClose.resolve(); subagentClose.resolve()
     await closing
-    await expect(lstat(join(h.paths.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(h.paths.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(query).toHaveBeenCalledOnce()
   } finally { pending.resolve({ timeoutMinutes: 10 }); organizationClose.resolve(); subagentClose.resolve(); await h.service.shutdown() }
 })

@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(d => rm(d, { recursive: true, force: true })))
 })
 async function fixture(path = 'file') {
-  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-discard-')))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-discard-')))
   dirs.push(cwd)
   await mkdir(join(cwd, '.git')); await writeFile(join(cwd, '.git', 'index'), 'index')
   const git = {
@@ -35,14 +35,14 @@ async function fixture(path = 'file') {
     return { exitCode: 0, durationMs: 0, cancelled: false, timedOut: false,
       closeReceipt: { version: 1 as const, boundary: 'child-and-stdio-closed' as const } }
   }) }
-  const source = createNativeP4GitSource({ git, runner, gitFsHelper: process.env.PION_GIT_FS_HELPER,
+  const source = createNativeP4GitSource({ git, runner, gitFsHelper: process.env.ONEIRON_GIT_FS_HELPER,
     assertCurrent() {}, assertTrusted() {}, assertMutationReady() {} })
   return { cwd, git, source, path, async args() { return { ...await source.captureSource(cwd), snapshotId: 's', paths: [path],
     message: null, confirmed: true as const, sideEffectsConfirmed: true as const } } }
 }
 describe('native untracked discard actual FS transaction, mock Git runner', () => {
-  it.runIf(process.platform === 'linux' || process.env.PION_GIT_FS_HELPER)('awaits unlink and preserves completed effect after follow-up rejection', async () => {
-    if (process.platform === 'linux' && process.env.PION_GIT_FS_HELPER) vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
+  it.runIf(process.platform === 'linux' || process.env.ONEIRON_GIT_FS_HELPER)('awaits unlink and preserves completed effect after follow-up rejection', async () => {
+    if (process.platform === 'linux' && process.env.ONEIRON_GIT_FS_HELPER) vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
     const f = await fixture(); await writeFile(join(f.cwd, f.path), 'contents')
     const args = await f.args()
     await expect(f.source.mutate!('discard', args, () => {})).resolves.toMatchObject({ operation: 'discard',
@@ -51,7 +51,7 @@ describe('native untracked discard actual FS transaction, mock Git runner', () =
     await f.source.shutdown()
   })
   it('keeps untracked files when handle-relative unlink is unavailable', async () => {
-    vi.stubEnv('PION_GIT_FS_HELPER', undefined)
+    vi.stubEnv('ONEIRON_GIT_FS_HELPER', undefined)
     const f = await fixture()
     await writeFile(join(f.cwd, f.path), 'contents')
     const args = await f.args()
@@ -62,7 +62,7 @@ describe('native untracked discard actual FS transaction, mock Git runner', () =
   })
   it('refuses symlink ancestors without reading or deleting the outside target', async () => {
     const f = await fixture('linked/file')
-    const outside = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-discard-outside-'))); dirs.push(outside)
+    const outside = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-discard-outside-'))); dirs.push(outside)
     await writeFile(join(outside, 'file'), 'outside'); await symlink(outside, join(f.cwd, 'linked'), 'junction')
     await expect(f.source.mutate!('discard', await f.args(), () => {})).rejects.toThrow('symlink ancestor')
     expect(await readFile(join(outside, 'file'), 'utf8')).toBe('outside')

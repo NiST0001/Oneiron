@@ -4,12 +4,11 @@ import {
   type ToolResultEvent, type ToolResultEventResult,
   type InlineExtension, type McpExtensionOptions
 } from '@earendil-works/pi-coding-agent'
-import { RENAMED_TOOLS } from '../../shared/capabilities'
 import { collectToolImages } from '../../shared/tool-images'
 import type { createMcpStatusObserver } from './mcp-status-observer'
 
 const MODEL_CALL_METHODS = new Set(['classify', 'generateImages', 'complete', 'stream', 'streamSimple'])
-const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
+export const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
 
 /** Bound model/display content, leaving the SDK's programmatic result intact.
  * Arbitrary base64 embedded in text/store/arguments is not detected. */
@@ -161,14 +160,11 @@ function guardedNativeFactory(factory: ExtensionFactory, toolName: 'codemode' | 
 
 /** SDK 1.4's internal createToolNameMatcher: only * is special; all other
  * characters are literal. Shared by selection expansion and execution ceilings. */
-export function createPionToolNameMatcher(entries: readonly string[]): (name: string) => boolean {
+export function createOneironToolNameMatcher(entries: readonly string[]): (name: string) => boolean {
   const names = new Set(entries.filter((entry) => !entry.includes('*')))
   const patterns = entries.filter((entry) => entry.includes('*')).map((entry) => new RegExp(`^${entry
     .split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`))
-  const matches = (name: string) => names.has(name) || patterns.some((pattern) => pattern.test(name))
-  // Old defaultTools selections and exclusions apply only to the corresponding built-ins.
-  for (const [old, current] of RENAMED_TOOLS) if (matches(old)) names.add(current)
-  return matches
+  return (name: string) => names.has(name) || patterns.some((pattern) => pattern.test(name))
 }
 
 /** Initialize before MCP's session_start, and filter declarations after it.
@@ -176,7 +172,7 @@ export function createPionToolNameMatcher(entries: readonly string[]): (name: st
  * Pass the raw effective settings without altering Pi's native activation defaults.
  * SDK getDefaultTools() resolves modifiers away, including negative wildcard entries.
  */
-export function createPionNativeLoadoutBoundary(entries: readonly string[] | undefined): {
+export function createOneironNativeLoadoutBoundary(entries: readonly string[] | undefined): {
   capture: ExtensionFactory; declarations: ExtensionFactory; initialize: (tools: readonly string[]) => void
   allowed: (name: string) => boolean
 } {
@@ -190,7 +186,7 @@ export function createPionNativeLoadoutBoundary(entries: readonly string[] | und
   const expressions = ordered.map((entry) => {
     const remove = entry.startsWith('-')
     const pattern = entry.startsWith('+') || remove ? entry.slice(1) : entry
-    return { remove, pattern, match: createPionToolNameMatcher([pattern]) }
+    return { remove, pattern, match: createOneironToolNameMatcher([pattern]) }
   })
   let initial: Set<string> | undefined
   const allowed = (name: string): boolean => {
@@ -244,7 +240,7 @@ export function createPionNativeLoadoutBoundary(entries: readonly string[] | und
 
 /** Retain original shutdown Promises outside SDK dispatch until all have settled.
  * A returned failure ends that shutdown attempt and remains visible to its caller. */
-export function createPionNativeMcpCloseBarrier() {
+export function createOneironNativeMcpCloseBarrier() {
   let started = false
   let closing = false
   const operations: Promise<void>[] = []
@@ -276,14 +272,14 @@ export function createPionNativeMcpCloseBarrier() {
   }
 }
 
-type NativeMcpCloseBarrier = ReturnType<typeof createPionNativeMcpCloseBarrier>
-export interface PionNativeMcpPolicy {
+type NativeMcpCloseBarrier = ReturnType<typeof createOneironNativeMcpCloseBarrier>
+export interface OneironNativeMcpPolicy {
   loadConfig: NonNullable<McpExtensionOptions['loadConfig']>
   registrations: (entries: ReturnType<ExtensionAPI['getMcpServers']>) => ReturnType<ExtensionAPI['getMcpServers']>
   closeBarrier: NativeMcpCloseBarrier
 }
 
-function policyMcpFactory(factory: ExtensionFactory, policy: PionNativeMcpPolicy): ExtensionFactory {
+function policyMcpFactory(factory: ExtensionFactory, policy: OneironNativeMcpPolicy): ExtensionFactory {
   return (pi) => {
     // SDK 1.4 replacement and its RPC caller both bind the same new runtime.
     // Memoize only this factory instance; a reload still needs the close fence.
@@ -312,16 +308,22 @@ function policyMcpFactory(factory: ExtensionFactory, policy: PionNativeMcpPolicy
   }
 }
 
+export function nativeScriptExtensions(): Exclude<InlineExtension, ExtensionFactory>[] {
+  return [
+    { name: 'codemode', builtin: true, replaceable: true, factory: guardedNativeFactory(createCodemodeExtension({ models: true }), 'codemode') },
+    { name: 'tool-search', builtin: true, replaceable: true, factory: createToolSearchExtension() }
+  ]
+}
+
 /** Match CLI builtin identity/replacement rules; never share session-scoped MCP state. */
-export function createPionNativeExtensions(
+export function createOneironNativeExtensions(
   observer?: Pick<ReturnType<typeof createMcpStatusObserver>, 'wrapNative'>,
-  policy?: PionNativeMcpPolicy
+  policy?: OneironNativeMcpPolicy
 ): InlineExtension[] {
   const native = policy ? createMcpExtension({ loadConfig: policy.loadConfig }) : createMcpExtension()
   const mcp = policy ? policyMcpFactory(native, policy) : native
   return [
-    { name: 'codemode', builtin: true, replaceable: true, factory: guardedNativeFactory(createCodemodeExtension({ models: true }), 'codemode') },
-    { name: 'tool-search', builtin: true, replaceable: true, factory: createToolSearchExtension() },
+    ...nativeScriptExtensions(),
     { name: 'mcp', builtin: true, replaceable: true, factory: guardedNativeFactory(observer ? observer.wrapNative(mcp) : mcp, 'mcp') }
   ]
 }

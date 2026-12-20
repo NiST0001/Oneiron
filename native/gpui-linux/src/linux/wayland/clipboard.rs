@@ -1,4 +1,4 @@
-// Pion modification: expose the current Wayland offer to the scoped Composer reader.
+// Oneiron modification: expose the current Wayland offer to the scoped Composer reader.
 use std::{
     fs::File,
     io::{ErrorKind, Read, Write},

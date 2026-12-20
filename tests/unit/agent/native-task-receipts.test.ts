@@ -59,11 +59,11 @@ describe('owned native task producer', () => {
 
   it.each(['session_start', 'session_tree', 'session_compact'])('keeps legacy tool history readable but unknown through %s and list/get', async event => {
     const tasks = [{ id: 1, subject: 'Historical task', status: 'pending', blockedBy: [2] }]
-    const details = { native: 'pion', action: 'create', tasks, nextId: 2,
+    const details = { native: 'oneiron', action: 'create', tasks, nextId: 2,
       planId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }
     const h = await fixture([
-      { id: 'old-custom', type: 'custom', customType: 'pion-task-state', data: details },
-      { id: 'old-tool', type: 'message', message: { role: 'toolResult', toolName: 'pion_task', details } }
+      { id: 'old-custom', type: 'custom', customType: 'oneiron-task-state', data: details },
+      { id: 'old-tool', type: 'message', message: { role: 'toolResult', toolName: 'oneiron_task', details } }
     ])
     await h.handlers.get(event)!({}, { sessionManager: h.manager })
     for (const params of [{ action: 'list' }, { action: 'get', id: 1 }]) {
@@ -183,8 +183,8 @@ describe('owned native task producer', () => {
   })
 
   it('keeps historical continuity when even unknown-cache publication fails', async () => {
-    const details = { native: 'pion', tasks: [{ id: 1, subject: 'Historical', status: 'pending' }], nextId: 2 }
-    const h = await fixture([{ id: 'history', type: 'custom', customType: 'pion-task-state', data: details }])
+    const details = { native: 'oneiron', tasks: [{ id: 1, subject: 'Historical', status: 'pending' }], nextId: 2 }
+    const h = await fixture([{ id: 'history', type: 'custom', customType: 'oneiron-task-state', data: details }])
     h.publishNativeTasks.mockRejectedValue(new Error('pipe closed'))
     await h.handlers.get('session_start')!({}, { sessionManager: h.manager })
     const list = await h.tool.execute('list', { action: 'list' }, undefined, undefined, { sessionManager: h.manager })

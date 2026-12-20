@@ -15,7 +15,7 @@
     {
       "id": "v1-explicit-reordered",
       "source": {
-        "storageKey": "pion:dock-layout-v1",
+        "storageKey": "oneiron:dock-layout-v1",
         "value": {
           "version": 1,
           "slots": { "projects": "right", "chat": "center", "review": "left", "terminal": "bottom" },
@@ -45,7 +45,7 @@
     {
       "id": "v1-unversioned-chat-bottom",
       "source": {
-        "storageKey": "pion:dock-layout-v1",
+        "storageKey": "oneiron:dock-layout-v1",
         "value": {
           "slots": { "projects": "left", "chat": "bottom", "review": "center", "terminal": "right" },
           "left": 320, "right": 480, "bottom": 200
@@ -70,7 +70,7 @@
     {
       "id": "v2-no-browser-no-commit-tree",
       "source": {
-        "storageKey": "pion:dock-layout-v2",
+        "storageKey": "oneiron:dock-layout-v2",
         "value": {
           "version": 2,
           "root": {
@@ -103,7 +103,7 @@
     {
       "id": "v2-browser-present-no-commit-tree",
       "source": {
-        "storageKey": "pion:dock-layout-v2",
+        "storageKey": "oneiron:dock-layout-v2",
         "value": {
           "version": 2,
           "root": {
@@ -136,7 +136,7 @@
     {
       "id": "v2-nested-browser-first-existing-commit-tree",
       "source": {
-        "storageKey": "pion:dock-layout-v2",
+        "storageKey": "oneiron:dock-layout-v2",
         "value": {
           "version": 2,
           "root": {
@@ -168,27 +168,27 @@
     },
     {
       "id": "invalid-v1-duplicate-slot",
-      "source": { "storageKey": "pion:dock-layout-v1", "value": { "version": 1, "slots": { "projects": "left", "chat": "center", "review": "right", "terminal": "right" } } },
+      "source": { "storageKey": "oneiron:dock-layout-v1", "value": { "version": 1, "slots": { "projects": "left", "chat": "center", "review": "right", "terminal": "right" } } },
       "expected": { "outcome": "preserve-source-error", "preserveSource": true, "reason": "duplicate-slot" }
     },
     {
       "id": "invalid-v2-duplicate-leaf",
-      "source": { "storageKey": "pion:dock-layout-v2", "value": { "version": 2, "root": { "type": "split", "axis": "x", "ratio": 0.5, "first": { "type": "panel", "panel": "chat" }, "second": { "type": "panel", "panel": "chat" } } } },
+      "source": { "storageKey": "oneiron:dock-layout-v2", "value": { "version": 2, "root": { "type": "split", "axis": "x", "ratio": 0.5, "first": { "type": "panel", "panel": "chat" }, "second": { "type": "panel", "panel": "chat" } } } },
       "expected": { "outcome": "preserve-source-error", "preserveSource": true, "reason": "duplicate-leaf-and-missing-required-panels" }
     },
     {
       "id": "invalid-v2-ratio-type",
-      "source": { "storageKey": "pion:dock-layout-v2", "value": { "version": 2, "root": { "type": "split", "axis": "x", "ratio": "0.5", "first": { "type": "panel", "panel": "projects" }, "second": { "type": "split", "axis": "x", "ratio": 0.5, "first": { "type": "panel", "panel": "chat" }, "second": { "type": "split", "axis": "y", "ratio": 0.5, "first": { "type": "panel", "panel": "review" }, "second": { "type": "panel", "panel": "terminal" } } } } } },
+      "source": { "storageKey": "oneiron:dock-layout-v2", "value": { "version": 2, "root": { "type": "split", "axis": "x", "ratio": "0.5", "first": { "type": "panel", "panel": "projects" }, "second": { "type": "split", "axis": "x", "ratio": 0.5, "first": { "type": "panel", "panel": "chat" }, "second": { "type": "split", "axis": "y", "ratio": 0.5, "first": { "type": "panel", "panel": "review" }, "second": { "type": "panel", "panel": "terminal" } } } } } },
       "expected": { "outcome": "preserve-source-error", "preserveSource": true, "reason": "invalid-ratio-type" }
     },
     {
       "id": "invalid-unknown-version",
-      "source": { "storageKey": "pion:dock-layout-v2", "value": { "version": 99, "slots": { "projects": "left", "chat": "center", "review": "right", "terminal": "bottom" } } },
+      "source": { "storageKey": "oneiron:dock-layout-v2", "value": { "version": 99, "slots": { "projects": "left", "chat": "center", "review": "right", "terminal": "bottom" } } },
       "expected": { "outcome": "preserve-source-error", "preserveSource": true, "reason": "unknown-version" }
     },
     {
       "id": "invalid-json",
-      "source": { "storageKey": "pion:dock-layout-v2", "rawValue": "{broken" },
+      "source": { "storageKey": "oneiron:dock-layout-v2", "rawValue": "{broken" },
       "expected": { "outcome": "preserve-source-error", "preserveSource": true, "reason": "json-parse-error" }
     }
   ]

@@ -7,12 +7,12 @@ export type AgentBridge = Pick<BridgeRuntime,
   // subagent sessions
   | 'getSubagentSessions' | 'getSubagentSession' | 'disposeSubagentSessions'
   // receipts
-  | 'configureToolReceiptArchive' | 'captureNativeGeneratedImageClaim'
+  | 'configureToolReceiptArchive'
   // worktrees
   | 'withNativeGitMutation' | 'withProjectWritersStopped' | 'withProjectRename' | 'deleteProjectSession'
   | 'deleteBranch' | 'listBranches' | 'createBranch' | 'renameBranch'
   // runtime
-  | 'configureQuestionSettings' | 'configureNativeGeneratedImageObserver' | 'attachOwnedPolicyPipe'
+  | 'configureQuestionSettings' | 'attachOwnedPolicyPipe'
   | 'configureUsageLedger' | 'assertWorktreeMutationAvailable' | 'assertNativeGitMutationReady'
   | 'withSessionOperation' | 'bind' | 'unbind' | 'getStatus' | 'retire' | 'shutdownServices'
   // capabilities

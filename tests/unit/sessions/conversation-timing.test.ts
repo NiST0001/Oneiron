@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSession, AgentSessionEvent, ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent'
 import { createConversationTiming } from '../../../src/main/agent/conversation-timing'
-import { PION_TURN_TIMING_TYPE, parseTurnTiming, turnTimingFromEntry } from '../../../src/shared/conversation-timing'
+import { ONEIRON_TURN_TIMING_TYPE, parseTurnTiming, turnTimingFromEntry } from '../../../src/shared/conversation-timing'
 
 function user(timestamp?: number): { role: 'user'; content: string; timestamp: number }
 function user(timestamp: unknown): { role: 'user'; content: string; timestamp: unknown }
 function user(timestamp: unknown = 1000) { return { role: 'user' as const, content: 'same text', timestamp } }
 const assistant = (stopReason = 'stop') => ({ role: 'assistant', stopReason, timestamp: 1234 })
-const custom = (data: unknown) => ({ type: 'custom', customType: PION_TURN_TIMING_TYPE, data })
+const custom = (data: unknown) => ({ type: 'custom', customType: ONEIRON_TURN_TIMING_TYPE, data })
 const record = { version: 1, userEntryId: 'sdk-user', inputId: 'runtime:1', startedAt: 1000, finishedAt: 5000, durationMs: 4000, outcome: 'completed' }
 
 afterEach(() => vi.restoreAllMocks())
@@ -118,15 +118,15 @@ describe('SDK settled timing receipts', () => {
     expect(h.append).not.toHaveBeenCalled()
     vi.spyOn(Date, 'now').mockReturnValue(9000)
     await h.settle()
-    expect(h.append).toHaveBeenCalledExactlyOnceWith(PION_TURN_TIMING_TYPE, { ...record, userEntryId: 'sdk-real-user', finishedAt: 9000, durationMs: 8000 })
+    expect(h.append).toHaveBeenCalledExactlyOnceWith(ONEIRON_TURN_TIMING_TYPE, { ...record, userEntryId: 'sdk-real-user', finishedAt: 9000, durationMs: 8000 })
     const messageEvents = events.filter(event => event.type === 'message_start' || event.type === 'message_end')
     expect(messageEvents).toHaveLength(2)
     for (const event of messageEvents) {
       if (event.type !== 'message_start' && event.type !== 'message_end') continue
-      expect(event.message).toEqual({ ...source, _pionTurnInputId: 'runtime:1' })
+      expect(event.message).toEqual({ ...source, _oneironTurnInputId: 'runtime:1' })
       expect(event.message).not.toBe(source)
     }
-    expect(source).not.toHaveProperty('_pionTurnInputId')
+    expect(source).not.toHaveProperty('_oneironTurnInputId')
     expect(h.branch[0]).toMatchObject({ message: source })
     expect((h.branch[0] as { message: unknown }).message).toBe(source)
     expect(h.subscribe.mock.contexts[0]).toBe(h.session)

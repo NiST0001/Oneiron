@@ -9,7 +9,7 @@ const paths = {
 
 describe('native JPEG preview path admission', () => {
   it('rejects relative, empty and NUL executable paths before opening the service', async () => {
-    for (const previewExecutable of ['pion', '', '/fixture/pion\0suffix']) {
+    for (const previewExecutable of ['oneiron', '', '/fixture/oneiron\0suffix']) {
       await expect(openAgentService({ ...paths, previewExecutable }, () => {}))
         .rejects.toThrow('Explicit absolute host path required')
     }

@@ -1,18 +1,47 @@
 # Oneiron 创作服务核对
 
-[图像和视频](creation.md#图像与视频工作区)与[节点画布](creation.md#节点画布)共用「生成任务」。图像页和画布上的图像、视频节点点「生成」就会发送描述和参考原件，**无需二次确认**。剪辑台先在本机预览，点「确认生成」后发送。协作工具只建本地草案，由你在任务卡确认提交。上述服务**可能立即扣费，无预报价**。第一次可先用[三镜六帧示例](creation-quickstart.md)在本机排片。即梦画布通道已移除，旧任务和已有素材留在工程里。
+[图像和视频](creation.md#图像与视频工作区)与[节点画布](creation.md#节点画布)共用「生成任务」。图像页和画布上的图像、视频节点点「生成」就会发送描述和参考原件，**无需二次确认**。剪辑台先在本机预览，点「确认生成」后发送。协作工具默认建本地草案，开启「允许直接生成」后可直接提交图像和视频。上述服务**可能立即扣费，无预报价**。第一次可先用[三镜六帧示例](creation-quickstart.md)在本机排片。即梦画布通道已移除，旧任务和已有素材留在工程里。
+
+## 选择 CLI 或 API
+
+同一平台的 CLI 与 API 分开选择。先按官方说明安装并登录对应命令，在「设置 → 通用 → 外部工具」检查路径和版本，改路径后重启。服务检查只报告本机程序是否可用。账号、地区、额度和网页版会员权益请向各服务核对。提交后按原通道和任务编号接续；换账号前先取回原件。
+
+| 服务与工程标识 | 官方命令 | 已接入范围 |
+| --- | --- | --- |
+| 海螺 `minimax-cli` | [mmx](https://github.com/MiniMax-AI/cli) | Hailuo 2.3 文生视频、首帧；沿用 6 秒默认时长和服务默认分辨率 |
+| 百炼 `wan-cli` | [bl](https://github.com/modelstudioai/cli) | 万相 2.6 文生视频、首帧；音频随服务默认设置 |
+| PixVerse `pixverse-cli` | [pixverse](https://github.com/PixVerseAI/cli) | V6 文生视频 |
+| fal `fal-cli` | [genmedia](https://github.com/fal-ai-community/genmedia-cli) | FLUX Schnell 文生图，按官方安装说明获取命令 |
+| Replicate `replicate-cli` | [replicate](https://github.com/replicate/cli) | FLUX Schnell 文生图 |
+| EvoLink `evolink-cli` | [evolink](https://evolink.ai/docs/en/cli/setup) | 共用本机图像、视频目录和参考映射，实际支持以 CLI 账号为准；按现有确认直接提交（`--skip-estimate`），按实际用量计费 |
+| ComfyUI `comfyui-cli` | [comfy](https://docs.comfy.org/comfy-cli/reference) | 本机工作流；CLI 提交，参考上传、查询和下载走同一台本机服务 |
+| ElevenLabs `elevenlabs-cli` | [elevenlabs](https://github.com/elevenlabs/cli) | 在无参考原件的本地声音草案中选择 CLI 或 API，逐项确认配音、配乐、音效 |
+
+即梦、可灵和 Vidu 沿用原 CLI。Runway 保留 API。下表的密钥配置适用于对应 API 或明确标注的 CLI。
 
 ## 按生成类型看支持范围
 
 | 类型 | 已接输入与请求 | 缺口或条件 |
 | --- | --- | --- |
-| Codex 文生图 | 无参考图，走 `images/generations`，单张新 PNG | 无视频、音频、批量候选或远端任务查询 |
-| Codex 参考图编辑 | 按任务卡顺序取工程 PNG/JPEG 原件，走 `images/edits` | 至多 5 张，单张至多 8 MiB，合计至多 16 MiB、1600 万像素；无 URL、遮罩、`input_fidelity` 或原地覆盖 |
 | 即梦图像 | `jimeng-novel generate-image --no-canvas`，可加有序参考图、画幅比例、分辨率和推理档位 | 使用当前 CLI 账号的模型 ID 和该模型接受的参数 |
 | 即梦视频 | `generate-video --no-canvas`，支持文字、图片、视频、音频参考，另可指定整数秒、同步音频和随机种子 | 单图、双图均按普通参考传递；具体能力随模型而定 |
+| 可灵 CLI 图像 | `text_to_image`、`image_to_image` | 文字或有序参考图，按账号目录选比例、清晰度和张数 |
+| 可灵 CLI 视频 | `text_to_video`、`image_to_video`、`omni_ref_video` | 首尾帧按首图、尾图排列；混合参考及预演 MP4 选支持视频的全能参考型号 |
 | EvoLink 图像 | GPT Image、Midjourney、Nano Banana、Seedream、Wan、MiniMax、Grok、Qwen、Krea、Z-Image | 具体版本、比例、参考数量与质量按[模型家族](#模型家族与可选项)切换。Midjourney 多图一起取回 |
 | EvoLink 视频 | Seedance、Wan、HappyWan、Kling、HappyHorse、MiniMax、Hailuo、PixVerse、Magi、Gemini Omni、Veo、Grok | 文生、首尾帧与多素材参考按模型 ID 或输入组合区分。预演 MP4 选择接受视频的模型 |
-| 配音、配乐、音效 | `local` 本地编排，可关联本机原件或选择已导入版本 | 无远端音频生成。视频里的「同步音频」开关独立 |
+| [Vidu CLI](https://github.com/shengshu-ai/vidu-cli) | 3.1 文生图、单图参考生图、文生视频、首帧和首尾帧视频 | 独立安装 `vidu-cli`，设置 `VIDU_TOKEN`、`VIDU_BASE_URL`（国内 `https://service.vidu.cn`），外部工具可指定路径 |
+| [fal](https://fal.ai/models/fal-ai/flux/schnell/api) | FLUX Schnell 文生图，队列 HTTP API | `FAL_KEY` |
+| [Replicate](https://replicate.com/black-forest-labs/flux-schnell) | FLUX Schnell 文生图 | `REPLICATE_API_TOKEN` |
+| [Runway](https://docs.dev.runwayml.com/api/) | Gen-4.5 文生视频、首帧视频 | `RUNWAYML_API_SECRET` |
+| [海螺](https://platform.minimaxi.com/docs/api-reference/video-generation-t2v) | MiniMax-Hailuo-2.3 文生视频、首帧视频 | 国内 API，`MINIMAX_API_KEY` |
+| [通义万相](https://help.aliyun.com/zh/model-studio/) | Wan 2.6 文生视频、首帧视频 | 北京地域，`DASHSCOPE_API_KEY` |
+| [PixVerse](https://docs.platform.pixverse.ai/text-to-video-13016634e0) | V6 文生视频 | `PIXVERSE_API_KEY` |
+| [ComfyUI 本地工作流](comfyui.md) | API 格式 JSON，文字或单图输入，图像或视频输出 | `ONEIRON_COMFYUI_DIR`，服务缺省 `http://127.0.0.1:8188` |
+| [ElevenLabs](https://elevenlabs.io/docs/api-reference/introduction) | 配音、配乐、音效，本地草案详情逐项发送文字 | `ELEVENLABS_API_KEY`；配音用该稿的音色 ID，缺省用 `ELEVENLABS_VOICE_ID` |
+
+以上环境变量由启动 Oneiron 的进程提供，配置后重启。「生成任务 → 检查服务能力」仅展示本机检测结果。新接云端型号按表内范围提供，开通情况与计费以账号为准。图像和视频任务按原始编号查询，不保存云端密钥与临时下载地址。
+
+音频沿用本地编排和手动关联。视频或音频节点创建声音草案后，在生成任务中展开无参考原件的单项，点「ElevenLabs · 发送文字并付费生成音频」才发送，可能立即扣费。配音按台词正文和音色 ID 提交，舞台提示单留本机。服务同步返回 MP3，沿工程导入并关联版本。中断时先核对账号；这条同步接口没有可轮询的任务编号。视频里的「同步音频」独立。
 
 ### 模型家族与可选项
 
@@ -25,7 +54,7 @@
 | [Seedance](../../src/main/creation/providers/evolink/families/seedance.ts) | 2.5、2.5 Flash、2.0、2.0 Fast、2.0 Mini | 2.5 系列 4–30 秒，首尾帧比例仅 `adaptive`。2.5 标准版可开「480p 付费草稿」，分辨率留空或选 480p。2.0 系列 4–15 秒。Flash、Fast 和 Mini 提供 480p、720p |
 | [Wan、HappyWan](../../src/main/creation/providers/evolink/families/wan.ts) | Wan 2.5 图片，2.5／2.6／2.7／3.0 视频，HappyWan 1.0 视频，含 3.0 和 HappyWan 的 Prime | Wan 2.5 文生图按像素选择。2.6 支持单镜头和多镜头，文生、图生时须保留提示扩写。Wan 2.7 参考视频有视频输入时最长 10 秒；3.0 为 2–30 秒，支持种子 0。HappyWan 2–45 秒，独立选择音轨和 MP4／MOV，省略种子 |
 | [Kling](../../src/main/creation/providers/evolink/families/kling.ts) | V4.5 Preview、V4、V4 Flash、V3、V3 Turbo、O3、O1 | V4 的 HDR 需 1080p 或 4K，参考视频可保留原声。V3、O3 文生和首尾帧将同步音频转换为 `sound: on/off` |
-| [GPT Image](../../src/main/creation/providers/evolink/families/gpt-image.ts) | 1.5、2、2.5 和 2.6 的 Flare／Sunburst | 2 系列的质量与分辨率分开，透明背景搭配 PNG／WebP。这里的版本是 EvoLink 请求 ID，Codex 订阅选项独立 |
+| [GPT Image](../../src/main/creation/providers/evolink/families/gpt-image.ts) | 1.5、2、2.5 和 2.6 的 Flare／Sunburst | 2 系列的质量与分辨率分开，透明背景搭配 PNG／WebP。这里的版本是 EvoLink 请求 ID |
 | [Midjourney](../../src/main/creation/providers/evolink/families/midjourney.ts) | V7、V8.1、V8.2 | 参考链接放提示词开头。比例通过 `--ar` 指定一次。V8 草图和 HD 互斥；草图一次可返回 24 张，其余通常 4 张 |
 | [Nano Banana](../../src/main/creation/providers/evolink/families/nano-banana.ts) | Beta、Pro、2、2 Lite、2.1、3 | 各版本独立提供分辨率和思考档，3 另支持 8K 和透明背景 |
 | 其他[图像](../../src/main/creation/providers/evolink/families/images.ts)与[视频](../../src/main/creation/providers/evolink/families/video.ts) | Seedream、MiniMax H3、Grok Imagine、Qwen Image、Krea、Z-Image、HappyHorse、Hailuo、PixVerse、Magi、Gemini Omni、Veo | 同名图像、视频分开。Hailuo 02 的 512p 需单张首帧，1080p 只可选 6 秒 |
@@ -68,17 +97,17 @@ EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图
 
 「＋ 生成片段」→「＋ 配音」可直接写整段台词。添加「＋ 台词」后，按片段内起帧顺序逐行拼接非空台词；`@名称`、`@名称·变体` 用于选声，朗读时去掉。时间、语速、情绪、停顿及无台词的备注保留在本地时间表，静默标记不参与选声。
 
-每条依次取「指定音色」、该条选定的实体音色、「配音者」或「角色」字段中的 `@` 引用、台词中的角色音色，最后沿用片段选声。片段只选了一个造型时，该角色的裸名可沿用此造型。**每段配音选一种音色**；需要多音色时可在同轨添加多个配音片段。音色和提示只用于本地编排。关联录音时请核对时长与对应片段。
+每条依次取「指定音色」、该条选定的实体音色、「配音者」或「角色」字段中的 `@` 引用、台词中的角色音色，最后沿用片段选声。片段只选了一个造型时，该角色的裸名可沿用此造型。**每段配音选一种音色**；需要多音色时可在同轨添加多个配音片段。默认保留本地编排；手动选择 ElevenLabs 时请将音色填为可用的 Voice ID。关联录音时请核对时长与对应片段。
 
 ## 授权与能力发现
 
 **工程授权、账号登录、材料外发和消费确认分开。** 手动操作无需授权聊天会话。需要协作时：
 
-1. 打开目标工程的[「协作授权」](../../native/gpui/src/creation/permissions.rs)，在「可授权」按名称或 ID 找到已保存的普通会话或启用中的智能体，点「选择授权」→「应用所选」。同名时核对身份；新会话先保存再「刷新名单」。授权按工程分别保存在本机，切换聊天不会改选工程。撤回可用「选择撤回」→「应用所选」，或「立即撤回」。
+1. 打开目标工程的[「协作授权」](../../native/gpui/src/creation/permissions.rs)，在「可授权」按名称或 ID 找到已保存的普通会话或启用中的智能体，点「授权」立即提交。同名时核对身份；新会话先保存再「刷新名单」。授权按工程分别保存在本机，切换聊天不会改选工程。点击橙色「已授权」即可撤回。
 2. [工具 `oneiron_creation`](../../src/main/agent/creation-tool.ts) 仍受模块开关、[工具与能力](../feature-contracts.md#工具与能力开关)、模式和执行权限限制，计划模式下停用。`home` 只列已授权工程；`open` 取工程 ID、修订和内容。授权对象可编辑工程、导入素材和导出成片，跨工程复制需两边都获授权。工程文字、素材信息、任务描述等可进入工具回复和模型上下文。
-3. `generate.prepare` 只在本机建稿；`generate.status` 可联网核对已有任务。生成请求与原件（含元数据）只在用户点[图像页「生成」](../../native/gpui/src/creation/images/canvas.rs)、确认片段或节点、提交已有草案时外发。窗口会自动取回已受理的即梦和 EvoLink 结果，手动关联原件和取消本地草案由用户操作。取消本地草案只移除本地记录。
+3. `generate.prepare` 只在本机建稿；`generate.status` 可联网核对已有任务。在「已授权」中为指定对象开启「允许直接生成」后，`open` 返回 `directGeneration: true`，助手可用 `generate.submit {input}` 直接发送一项图片或视频请求，上传提示词与参考原件（含元数据），可能立即扣费。此项默认关闭，撤回工程授权时一并清除。协作工具对音频仅支持建稿。窗口会自动取回各服务已受理的异步结果，手动关联原件和取消本地草案由用户操作。取消本地草案只移除本地记录。
 
-- **Codex**：先在「设置 → 提供商」完成 `openai-codex` OAuth 登录。创作工程复用[生图文件事务](../feature-contracts.md#生图与参考文件事务)，检查目标、请求参数和参考图后才经 `ModelRuntime` 取凭据；无需聊天会话，无 API key 或付费 API 回退。默认请求 `gpt-image-2`，用户明确选择时可请求实验性 `gpt-image-2.5-flare` 或 `gpt-image-2.5-sunburst`。实际版本未报告，订阅权益待验。尺寸和质量默认 `auto`，仅为请求值。
+- **可灵**：按[官方指引](https://klingai.com/app/mcp/guide)独立安装国内版 `npm i -g @klingai/cli-cn`，运行 `kling login`。重启 Oneiron，或在「设置 → 通用 → 外部工具」指定 `kling` 的绝对路径后重启。检查服务只读 `--version`。选择可灵及实际提交时通过 `who_am_i` 联网读取账号目录。协作工具使用 `provider: "kling"` 和目录原值 `命令:模型ID`；同名模型按生成方式分别列出。上传由 CLI 处理，按当前可灵账号消耗灵感值。
 - **即梦**：在本机安装并登录 `jimeng-novel`。Oneiron 按 `PATH`、`~/.local/bin` 查找命令。「检查服务能力」只读本机版本。图像页和视频属性栏自动联网读取账号目录，调用 `model list --type image|video`，按原始 `modelId` 选取。图像页默认选中目录首个型号，选中型号后缺少参数时自动调用 `model describe --model-id <ID>` 补充比例、分辨率和推理档。按网页参数名称、默认值和可用组合点选，省去未提供的项目。目录可见性、账号权益与余额需分别核实。
 - **EvoLink**：在启动 Oneiron 的环境中设置 `EVOLINK_API_KEY`，然后重启。「检查服务能力」只显示是否已配置。图像页和视频属性栏自动读取[本地目录](../../src/main/creation/providers/evolink/catalog.ts)，无需密钥或联网。按 [EvoLink 官方手册](https://evolink.ai/docs/)与账号实际可用范围选择。密钥只用于服务请求，工程中省去密钥和临时下载链接。
 
@@ -91,13 +120,11 @@ EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图
 
 ## 确认、恢复和取回
 
-**Codex**：图像页点「生成」直接发送描述与参考原图；已有草案在任务卡点「确认提交生成」。两种操作都可能消耗额度，无预报价。图像页写入 `assets/图像/输出/<任务 ID>.png`，节点写入 `assets/画布/<画布名>/输出/<节点名>/<任务 ID>.png`。中断后按提交时的路径查找原件。遇到同名文件保留原件；完整暂存文件发布失败时按报错中的恢复路径检查。中断、额度错误或保存失败均可能已消耗额度，先核对文件和账号记录，避免自动重发、降档、换路径或切换服务。
+**图像与视频**：图像页点「生成」直接提交，剪辑台点「确认生成」提交当前视频片段。已有草案在「生成任务」确认。同一服务有多项待提交时，先点「选择此项」或「全选本组」，再用组底按钮确认。[确认区](../../native/gpui/src/creation/images/confirmation.rs)汇总所选上传份数、请求时长和多图预计张数。Seedance 的付费草稿在提交后按 480p 视频计费，本机建稿免费。
 
-**即梦和 EvoLink**：图像页点「生成」直接提交，剪辑台点「确认生成」提交当前视频片段。已有草案在「生成任务」确认。同一服务有多项待提交时，先点「选择此项」或「全选本组」，再用组底按钮确认。[确认区](../../native/gpui/src/creation/images/confirmation.rs)汇总所选上传份数、请求时长和 EvoLink 多图预计张数。Seedance 的付费草稿在提交后按 480p 视频计费，本机建稿免费。
-
-1. **提交已有草案**：即梦点「确认提交并消耗积分」，EvoLink 点「确认上传并付费生成」。按项保存提交状态、执行一次。服务受理后记录原任务编号，状态为 `submitted`。
-2. **核对原任务**：即梦按 `thread_id`、`run_id` 和已返回的空间执行 `query-result --no-canvas`；EvoLink 用任务 ID 查 `GET /v1/tasks/{id}`，有进度时显示百分比。窗口每隔 5 秒核对已受理的任务，就绪后自动下载。协作工具查询只更新状态。
-3. **取回**：自动取回失败时可点「确认取回原件」。即梦按原编号加 `--out`；EvoLink 重查原任务后下载结果，下载地址无需 API 密钥。图像和视频先进入工程 `Cache/` 下的独立目录，再按媒体类型导入。EvoLink 重复地址只下载一次。同一任务取回的图片按原件字节去重，保留首次出现的顺序，全部关联同一任务，`outputId` 指向首张，`outputIds` 保留全部。服务链接可能过期，请尽快保存。
+1. **提交已有草案**：即梦和可灵点「确认提交并消耗积分」，EvoLink 点「确认上传并付费生成」。按项保存提交状态、执行一次。服务受理后记录原任务编号，状态为 `submitted`。
+2. **核对原任务**：即梦按 `thread_id`、`run_id` 和已返回的空间执行 `query-result --no-canvas`；可灵按 `generationId` 执行 `query_tasks`；EvoLink 用任务 ID 查 `GET /v1/tasks/{id}`，有进度时显示百分比。窗口每隔 5 秒核对已受理的任务，就绪后自动下载。协作工具查询只更新状态。
+3. **取回**：自动取回失败时可点「确认取回原件」。即梦按原编号加 `--out`；可灵用 `query_tasks <generationId> --output <目录>`；EvoLink 重查原任务后下载结果，下载地址无需 API 密钥。图像和视频先进入工程 `Cache/` 下的独立目录，再按媒体类型导入。EvoLink 重复地址只下载一次。同一任务取回的图片按原件字节去重，保留首次出现的顺序，全部关联同一任务，`outputId` 指向首张，`outputIds` 保留全部。服务链接可能过期，请尽快保存。
 4. **手动关联**：已就绪或结果未知的直出任务，以及本地声音草案，可填写本机文件的完整路径并点「关联本机原件」。请核对文件与任务是否对应。
 5. **入库与选版**：[生成服务](../../src/main/creation/generation.ts)入库后才记为 `done`。换轨后仍按原片段 ID 回填。所在轨道可编辑且选版和预演状态与建稿时相同时，尝试切到新版；已改选时只追加版本。片段已移除或所在轨道锁定时，结果保留在素材库。已探测的文件时长与请求值有差异时卡片提示，配音只对照建稿时的本地编排。
 
@@ -113,4 +140,4 @@ EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图
 
 ## 本地样例与验证边界
 
-[即梦](../../tests/unit/creation/generation/jimeng.test.ts)、[EvoLink](../../tests/unit/creation/generation/evolink.test.ts)与 [Codex](../../tests/unit/creation/generation/codex.test.ts)使用本地模拟回执。[模型家族](../../tests/unit/creation/generation/model-families.test.ts)核对各路由的请求字段、类型和互斥选项。[分镜](../../tests/unit/creation/generation/storyboard.test.ts)与[选角和请求对照](../../tests/unit/creation/generation/request-parity.test.ts)核对片段编排和参考顺序。真实账号的目录、上传、生成效果、扣费、任务恢复及交付需另行授权核验。
+[扩展服务](../../tests/unit/creation/generation/services.test.ts)、[即梦](../../tests/unit/creation/generation/jimeng.test.ts)、[可灵](../../tests/unit/creation/generation/kling.test.ts)、[EvoLink](../../tests/unit/creation/generation/evolink.test.ts)使用本地模拟回执。[模型家族](../../tests/unit/creation/generation/model-families.test.ts)核对各路由的请求字段、类型和互斥选项。[分镜](../../tests/unit/creation/generation/storyboard.test.ts)与[选角和请求对照](../../tests/unit/creation/generation/request-parity.test.ts)核对片段编排和参考顺序。真实账号的目录、上传、生成效果、扣费、任务恢复及交付需另行授权核验。

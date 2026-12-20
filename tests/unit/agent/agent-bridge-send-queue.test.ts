@@ -14,7 +14,7 @@ import { PendingRequestStore } from '../../../src/main/agent/pending-requests'
 import { TOOL_PERMISSION_MARKER } from '../../../src/main/tool-permissions'
 import { SUBAGENT_SESSION_WIDGET_KEY } from '../../../src/shared/subagent-sessions'
 
-const nativeEventChannel = 'pion:agent-event'
+const nativeEventChannel = 'oneiron:agent-event'
 
 function messageOf(event: WireEventInput): WireMessage {
   if (event.type !== 'message_start' && event.type !== 'message_end') throw new Error('Expected a message lifecycle event')
@@ -56,7 +56,7 @@ afterEach(async () => {
 })
 
 async function harness() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-send-queue-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-send-queue-'))
   roots.push(root)
   const runStore = new RunStore(join(root, 'runs.json'))
   await runStore.load()
@@ -1046,7 +1046,7 @@ describe('AgentBridge latest history window', () => {
       ], timestamp: 2 } },
       ...metadataTail(),
       { customType: 'plan-mode-state', data: { enabled: true } },
-      { customType: 'pion-task-state', data: { native: 'pion', tasks: [
+      { customType: 'oneiron-task-state', data: { native: 'oneiron', tasks: [
         { id: 1, subject: 'selected task', status: 'pending' }
       ], nextId: 2 } }
     ]
@@ -1133,11 +1133,11 @@ describe('AgentBridge live session state', () => {
     const events = h.wireSend.mock.calls.filter(call => call[0] === nativeEventChannel).map(call => call[1])
     expect(events.map(event => event.type)).toEqual(['message_start', 'message_update', 'message_end', 'agent_end', 'agent_settled'])
     const scope = h.backend.liveState!.metadata(h.backend.cwd, h.backend.sessionPath)
-    for (const event of events) expect(event._pionLive).toMatchObject({ backendId: scope.backendId,
+    for (const event of events) expect(event._oneironLive).toMatchObject({ backendId: scope.backendId,
       cwd: h.backend.cwd, sessionPath: h.backend.sessionPath })
-    expect(events.map(event => event._pionLive.revision)).toEqual([2, 3, 4, 5, 6])
-    expect(events[0].message._pionLiveMessageId).toBe(`${scope.backendId}:1`)
-    expect(events[2].message._pionLiveMessageId).toBe(events[0].message._pionLiveMessageId)
+    expect(events.map(event => event._oneironLive.revision)).toEqual([2, 3, 4, 5, 6])
+    expect(events[0].message._oneironLiveMessageId).toBe(`${scope.backendId}:1`)
+    expect(events[2].message._oneironLiveMessageId).toBe(events[0].message._oneironLiveMessageId)
     expect(events[1].assistantMessageEvent.delta).toBe('A delta')
     expect(h.runs()[0].state).toBe('aborted')
     expect(h.bridge.activeKey).toBe('backend-B')
@@ -1212,17 +1212,17 @@ describe('AgentBridge live session state', () => {
       event.type === 'message_start' || event.type === 'message_end')
     const id = `${h.backend.liveState!.backendId}:1`
     expect(forwarded).toHaveLength(2)
-    expect(forwarded[0]).toMatchObject({ preserved: 'root-field', message: { _pionLiveMessageId: id } })
-    expect(forwarded[1]).toMatchObject({ message: { _pionLiveMessageId: id } })
-    expect(h.backend.liveState!.snapshot(h.backend.cwd).events.every((event) => messageOf(event)._pionLiveMessageId === id)).toBe(true)
+    expect(forwarded[0]).toMatchObject({ preserved: 'root-field', message: { _oneironLiveMessageId: id } })
+    expect(forwarded[1]).toMatchObject({ message: { _oneironLiveMessageId: id } })
+    expect(h.backend.liveState!.snapshot(h.backend.cwd).events.every((event) => messageOf(event)._oneironLiveMessageId === id)).toBe(true)
     const entry = { type: 'message', id: 'disk-user', parentId: 'actual-parent', timestamp: 'date', message }
     h.emit('entry_appended', { entry, preserved: 'entry-field' })
     const forwardedEntry = h.wireSend.mock.calls.map((call) => call[1]).find((event) => event.type === 'entry_appended')
     expect(forwardedEntry).toMatchObject({ preserved: 'entry-field', entry: { parentId: 'actual-parent', message: {
-      _pionLiveMessageId: id, _pionLiveEntryId: 'disk-user'
+      _oneironLiveMessageId: id, _oneironLiveEntryId: 'disk-user'
     } } })
-    expect(entry.message).not.toHaveProperty('_pionLiveEntryId')
-    expect(message).not.toHaveProperty('_pionLiveMessageId')
+    expect(entry.message).not.toHaveProperty('_oneironLiveEntryId')
+    expect(message).not.toHaveProperty('_oneironLiveMessageId')
     expect(h.prompt).toHaveBeenCalledTimes(1)
     expect(h.steer).not.toHaveBeenCalled()
   })
@@ -1237,7 +1237,7 @@ describe('AgentBridge live session state', () => {
     h.bridge.activeKey = h.backend.key
     h.emit('message_end', { message: { role: 'user', timestamp: 1, content: 'background' } })
     const forwarded = h.wireSend.mock.calls.map((call) => call[1]).find((event) => event.type === 'message_end')
-    expect(forwarded).toMatchObject({ message: { _pionLiveMessageId: id } })
+    expect(forwarded).toMatchObject({ message: { _oneironLiveMessageId: id } })
     expect(JSON.stringify(h.backend.liveState!.snapshot(h.backend.cwd))).not.toContain('nested')
     expect(h.prompt).not.toHaveBeenCalled()
   })
@@ -1348,7 +1348,7 @@ describe('AgentBridge live session state', () => {
     expect(scheduleSession).toHaveBeenCalledExactlyOnceWith(sessionPath)
     expect(invalidate).toHaveBeenCalledExactlyOnceWith(h.backend.cwd)
     expect(h.wireSend).toHaveBeenLastCalledWith(nativeEventChannel, {
-      type: 'session_info_changed', name: '侧栏会话归档', _pionLive: h.backend.liveState!.metadata(h.backend.cwd, sessionPath)
+      type: 'session_info_changed', name: '侧栏会话归档', _oneironLive: h.backend.liveState!.metadata(h.backend.cwd, sessionPath)
     })
     expect(h.bridge.activeKey).toBe('backend-B')
     expect(h.prompt).not.toHaveBeenCalled()
@@ -1475,7 +1475,7 @@ describe('AgentBridge live session state', () => {
     expect(JSON.stringify(info?.liveState?.events)).toContain('background')
     h.emit('message_update', { assistantMessageEvent: { type: 'text_delta', delta: 'active' } })
     expect(h.wireSend.mock.calls.at(-1)?.[1]).toMatchObject({
-      _pionLive: { backendId: info?.liveState?.backendId, revision: 3, cwd: h.backend.cwd }
+      _oneironLive: { backendId: info?.liveState?.backendId, revision: 3, cwd: h.backend.cwd }
     })
   })
 
@@ -1868,8 +1868,8 @@ describe('AgentBridge send and local queue', () => {
       await dispatchGap()
       h.emit('agent_start')
       // Task snapshots are display state, not queue completion evidence or gates.
-      h.emit('entry_appended', { entry: { type: 'custom', customType: 'pion-task-state', data: {
-        native: 'pion', tasks: [{ id: 1, subject: 'unfinished task', status: 'pending' }], nextId: 2
+      h.emit('entry_appended', { entry: { type: 'custom', customType: 'oneiron-task-state', data: {
+        native: 'oneiron', tasks: [{ id: 1, subject: 'unfinished task', status: 'pending' }], nextId: 2
       } } })
       h.emit('agent_end', { messages: [{ role: 'assistant', stopReason: 'stop' }] })
       h.emit('agent_settled')

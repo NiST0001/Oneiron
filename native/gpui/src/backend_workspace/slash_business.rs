@@ -2,7 +2,7 @@
 use super::{App, DraftReceipt, Entity, MainView, OwnerEvent, Window, Workspace};
 use crate::backend_chat::Selection;
 use crate::backend_commands::{CommandAdmission, CommandOutcome, CommandPane, CommandSubmission};
-use pion_native_dev::{conversation_state::desktop_command_name, read_only_owner::OwnerState};
+use oneiron_native_dev::{conversation_state::desktop_command_name, read_only_owner::OwnerState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::backend_workspace) struct CommandView(pub gpui::WindowId, pub gpui::EntityId);
@@ -14,7 +14,7 @@ impl CommandView {
 
 pub(super) enum CommandOrigin {
     Composer,
-    Settings(pion_native_dev::business_wire::BusinessScope),
+    Settings(oneiron_native_dev::business_wire::BusinessScope),
 }
 
 pub(super) struct CommandIntent {
@@ -47,9 +47,9 @@ impl Workspace {
         }
         let space = |c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace());
         let notice = if draft.text.trim_matches(space).contains(space) {
-            Some("此命令无需参数，草稿已保留。")
+            Some(crate::i18n::tr("此命令无需参数，草稿已保留。"))
         } else if !draft.attachment_ids.is_empty() || !draft.reference_ids.is_empty() {
-            Some("此命令无需附件或引用，草稿已保留。")
+            Some(crate::i18n::tr("此命令无需附件或引用，草稿已保留。"))
         } else { None };
         self.command_notice = notice.map(str::to_owned);
         self.dirty = true;

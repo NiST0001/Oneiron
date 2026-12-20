@@ -2,7 +2,7 @@
 use super::Workspace;
 use crate::backend_chat::{Selection, TrustStatus};
 use crate::backend_commands::{CommandOutcome, SessionStats};
-use pion_native_dev::conversation_state::ConversationMode;
+use oneiron_native_dev::conversation_state::ConversationMode;
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -27,6 +27,22 @@ pub(super) const HOTKEYS: &str = concat!(
     "Esc：关闭",
 );
 
+pub(super) fn hotkeys() -> &'static str {
+    match crate::i18n::current() {
+        crate::i18n::Language::Chinese => HOTKEYS,
+        crate::i18n::Language::English => concat!(
+            "Message box\nEnter: Send or run an exact command\nShift+Enter: New line\n",
+            "Tab: Complete command\n↑ / ↓: Navigate commands\n",
+            "Enter in menu: Run a fully typed command or complete it\nEsc: Close menu\n",
+            "Text composition pauses sending and commands.\n\nWorkspace\n",
+            "Ctrl+Tab: Switch agent and standard chats\nCtrl+1–9: Switch tabs when active\n",
+            "Ctrl+Shift+F9: Minimize\nCtrl+Shift+F10: Toggle maximize\n",
+            "Window shortcuts are disabled in dialogs and Appearance.\n",
+            "F12: Toggle Appearance outside dialogs\n\nThis dialog\nEsc: Close",
+        ),
+    }
+}
+
 fn metadata(text: &str) -> String {
     // Keep the complete label on one line, including long session and export paths.
     text.chars().map(|c| {
@@ -37,18 +53,15 @@ fn metadata(text: &str) -> String {
 
 pub(super) fn session_text(selection: &Selection, stats: &SessionStats) -> String {
     let name = metadata(stats.name.as_deref().unwrap_or_default());
-    let name = if name.trim().is_empty() { "未命名" } else { &name };
+    let name = if name.trim().is_empty() { crate::i18n::tr("未命名") } else { &name };
     let target = &selection.target;
     let id = metadata(target.session_id.as_deref().unwrap_or("—"));
     let cwd = metadata(&target.cwd);
     let path = metadata(target.session_path.as_deref().unwrap_or("—"));
     let tokens = &stats.tokens;
-    format!(concat!(
-        "名称：{}\n会话 ID：{}\n项目：{}\n会话文件：{}\n\n",
-        "用户消息：{}\n助手消息：{}\n工具调用：{}\n工具结果：{}\n消息合计：{}\n\n",
-        "输入：{} tokens\n输出：{} tokens\n缓存读取：{} tokens\n缓存写入：{} tokens\n累计：{} tokens\n",
-        "SDK 报告费用：${:.6}\n\n统计范围：此 Pi 会话的全部条目，含其他分支和压缩前历史。账单以服务商记录为准。",
-    ), name, id, cwd, path, stats.user_messages, stats.assistant_messages, stats.tool_calls,
+    crate::tr_format!(
+        "名称：{}\n会话 ID：{}\n项目：{}\n会话文件：{}\n\n用户消息：{}\n助手消息：{}\n工具调用：{}\n工具结果：{}\n消息合计：{}\n\n输入：{} tokens\n输出：{} tokens\n缓存读取：{} tokens\n缓存写入：{} tokens\n累计：{} tokens\nSDK 报告费用：${:.6}\n\n统计范围：此 Pi 会话的全部条目，含其他分支和压缩前历史。账单以服务商记录为准。",
+        "Name: {}\nSession ID: {}\nProject: {}\nSession file: {}\n\nUser messages: {}\nAssistant messages: {}\nTool calls: {}\nTool results: {}\nTotal messages: {}\n\nInput: {} tokens\nOutput: {} tokens\nCache read: {} tokens\nCache write: {} tokens\nTotal: {} tokens\nSDK reported cost: ${:.6}\n\nAll entries in this Pi session, including other branches and pre-compaction history. Provider billing takes precedence.", name, id, cwd, path, stats.user_messages, stats.assistant_messages, stats.tool_calls,
         stats.tool_results, stats.total_messages, tokens.input, tokens.output, tokens.cache_read,
         tokens.cache_write, tokens.total, stats.cost)
 }
@@ -56,11 +69,11 @@ pub(super) fn session_text(selection: &Selection, stats: &SessionStats) -> Strin
 /// Only a settled command can publish a result or recovery suggestion.
 pub(super) fn outcome_notice(outcome: &CommandOutcome) -> Option<String> {
     Some(match outcome {
-        CommandOutcome::Name(name) => format!("会话名称：{}", metadata(name)),
-        CommandOutcome::Exported(path) => format!("已导出到：{}", metadata(path)),
-        CommandOutcome::NotSent => "无法执行此命令。".into(),
-        CommandOutcome::Unknown => "请检查实际结果后再执行此命令。".into(),
-        CommandOutcome::Unavailable => "此命令暂不可用。".into(),
+        CommandOutcome::Name(name) => crate::tr_format!("会话名称：{}", "Chat name: {}", metadata(name)),
+        CommandOutcome::Exported(path) => crate::tr_format!("已导出到：{}", "Exported to: {}", metadata(path)),
+        CommandOutcome::NotSent => crate::i18n::tr("无法执行此命令。").into(),
+        CommandOutcome::Unknown => crate::i18n::tr("请检查实际结果后再执行此命令。").into(),
+        CommandOutcome::Unavailable => crate::i18n::tr("此命令暂不可用。").into(),
         CommandOutcome::Renamed | CommandOutcome::Compacted => return None,
         _ => outcome.notice()?.into(),
     })
@@ -78,19 +91,19 @@ pub(crate) fn diagnostics_text(payload: &Value) -> Option<String> {
     if !exact(payload, &["runtime", "activity", "recent"])
         || !exact(runtime, &["status", "stderr"]) || !exact(stderr, &["status", "truncated", "entries"]) { return None; }
     let activity = match payload["activity"].as_str()? {
-        "idle" => "暂无发送或继续操作",
-        "preparing-send" => "正在准备发送",
-        "preparing-resume" => "正在准备继续会话",
-        "dispatching" => "已调用发送接口，等待回执",
+        "idle" => crate::i18n::tr("暂无发送或继续操作"),
+        "preparing-send" => crate::i18n::tr("正在准备发送"),
+        "preparing-resume" => crate::i18n::tr("正在准备继续会话"),
+        "dispatching" => crate::i18n::tr("已调用发送接口，等待回执"),
         _ => return None,
     };
     let runtime_state = match runtime["status"].as_str()? {
-        "no-runtime" => "当前目标没有已登记的运行时",
-        "unverified" => "运行时归属或状态待核验",
-        "starting" => "观察到目标路径正在启动，等待会话身份核验",
-        "running" => "已核验的运行时就绪",
-        "failed" => "所属运行时失败",
-        "stopping" => "所属运行时正在收尾",
+        "no-runtime" => crate::i18n::tr("当前目标没有已登记的运行时"),
+        "unverified" => crate::i18n::tr("运行时归属或状态待核验"),
+        "starting" => crate::i18n::tr("观察到目标路径正在启动，等待会话身份核验"),
+        "running" => crate::i18n::tr("已核验的运行时就绪"),
+        "failed" => crate::i18n::tr("所属运行时失败"),
+        "stopping" => crate::i18n::tr("所属运行时正在收尾"),
         _ => return None,
     };
     let entries = stderr["entries"].as_array()?;
@@ -98,42 +111,42 @@ pub(crate) fn diagnostics_text(payload: &Value) -> Option<String> {
     let truncated = stderr["truncated"].as_bool()?;
     if entries.len() > 6 || recent.len() > 6 { return None; }
     let stderr_status = match stderr["status"].as_str()? {
-        "unavailable" if entries.is_empty() && !truncated => "不可用：当前运行时没有已核验的读取来源",
-        "empty" if entries.is_empty() && !truncated => "空：所属进程暂无 stderr",
-        "filtered" if entries.is_empty() => "有输出，本次范围内没有可安全展示的片段",
-        "available" if !entries.is_empty() => "最近识别到的安全片段（最新在前）",
+        "unavailable" if entries.is_empty() && !truncated => crate::i18n::tr("不可用：当前运行时没有已核验的读取来源"),
+        "empty" if entries.is_empty() && !truncated => crate::i18n::tr("空：所属进程暂无 stderr"),
+        "filtered" if entries.is_empty() => crate::i18n::tr("有输出，本次范围内没有可安全展示的片段"),
+        "available" if !entries.is_empty() => crate::i18n::tr("最近识别到的安全片段（最新在前）"),
         _ => return None,
     };
     if runtime["status"] != "running" && stderr["status"] != "unavailable" { return None; }
-    let mut text = format!("宿主会话操作：{activity}\nPi RPC 运行时：{runtime_state}\n\nPi RPC 子进程 stderr（仅白名单片段）：{stderr_status}");
-    if truncated { text.push_str("\n已截断：仅读取输出尾部，最多显示最近 6 条匹配。"); }
+    let mut text = crate::tr_format!("宿主会话操作：{activity}\nPi RPC 运行时：{runtime_state}\n\nPi RPC 子进程 stderr（仅白名单片段）：{stderr_status}", "Host session action: {activity}\nPi RPC runtime: {runtime_state}\n\nPi RPC stderr (approved excerpts only): {stderr_status}");
+    if truncated { text.push_str(crate::i18n::tr("\n已截断：仅读取输出尾部，最多显示最近 6 条匹配。")); }
     for entry in entries {
         let excerpt = match entry.as_str()? {
-            "startup" => "[oneiron runtime] Startup failed: …　启动失败；检查 SDK 构件与运行时配置。",
-            "cleanup" => "[oneiron runtime] Runtime cleanup failed.　收尾失败；先确认原操作结束。",
-            "missingModule" => "Error [ERR_MODULE_NOT_FOUND]: …　模块加载；检查依赖与运行时入口。",
-            "network" => "Error: connect ECONNREFUSED …　连接被拒；检查目标服务或代理。",
-            "address" => "Error: getaddrinfo ENOTFOUND …　地址解析；检查 DNS 与服务配置。",
+            "startup" => crate::i18n::tr("[oneiron runtime] Startup failed: …　启动失败；检查 SDK 构件与运行时配置。"),
+            "cleanup" => crate::i18n::tr("[oneiron runtime] Runtime cleanup failed.　收尾失败；先确认原操作结束。"),
+            "missingModule" => crate::i18n::tr("Error [ERR_MODULE_NOT_FOUND]: …　模块加载；检查依赖与运行时入口。"),
+            "network" => crate::i18n::tr("Error: connect ECONNREFUSED …　连接被拒；检查目标服务或代理。"),
+            "address" => crate::i18n::tr("Error: getaddrinfo ENOTFOUND …　地址解析；检查 DNS 与服务配置。"),
             _ => return None,
         };
         write!(text, "\n• {excerpt}").ok()?;
     }
-    text.push_str("\n\n最近会话操作异常（Oneiron 宿主，当前选择，UTC）：");
-    if recent.is_empty() { text.push_str("暂无记录"); }
+    text.push_str(crate::i18n::tr("\n\n最近会话操作异常（Oneiron 宿主，当前选择，UTC）："));
+    if recent.is_empty() { text.push_str(crate::i18n::tr("暂无记录")); }
     for event in recent {
         if !exact(event, &["operation", "outcome", "category", "at"]) { return None; }
-        let operation = match event["operation"].as_str()? { "send" => "发送", "resume" => "继续会话", _ => return None };
-        let outcome = match event["outcome"].as_str()? { "not-sent" => "未派发", "unknown" => "结果待确认", _ => return None };
+        let operation = match event["operation"].as_str()? { "send" => crate::i18n::tr("发送"), "resume" => crate::i18n::tr("继续会话"), _ => return None };
+        let outcome = match event["outcome"].as_str()? { "not-sent" => crate::i18n::tr("未派发"), "unknown" => crate::i18n::tr("结果待确认"), _ => return None };
         let category = match (event["outcome"].as_str()?, event["category"].as_str()?) {
-            ("unknown", "resume-unknown") if operation == "继续会话" => "继续调用后未获确认；先核实会话状态。",
-            ("unknown", "dispatch-unknown") if operation == "发送" => "派发后未获确认；先核实会话与队列，避免重复发送。",
-            ("not-sent", "preparation-failed") => "准备失败；检查运行时配置与会话可读性。",
-            ("not-sent", "sdk-host-patch-required") => "SDK 宿主补丁缺失；检查锁定版本及构件。",
-            ("not-sent", "project-untrusted") => "项目未获信任；请在信任面板核对。",
-            ("not-sent", "model-unavailable") => "暂无模型；请在模型面板选择。",
-            ("not-sent", "scope-unverified") => "作用域未核验；检查选择及所属会话状态。",
-            ("not-sent", "backend-quarantined") => "后端隔离；先核实原操作的收口状态。",
-            ("not-sent", "operation-pending") => "已有操作在途；请等待原回执。",
+            ("unknown", "resume-unknown") if event["operation"] == "resume" => crate::i18n::tr("继续调用后未获确认；先核实会话状态。"),
+            ("unknown", "dispatch-unknown") if event["operation"] == "send" => crate::i18n::tr("派发后未获确认；先核实会话与队列，避免重复发送。"),
+            ("not-sent", "preparation-failed") => crate::i18n::tr("准备失败；检查运行时配置与会话可读性。"),
+            ("not-sent", "sdk-host-patch-required") => crate::i18n::tr("SDK 宿主补丁缺失；检查锁定版本及构件。"),
+            ("not-sent", "project-untrusted") => crate::i18n::tr("项目未获信任；请在信任面板核对。"),
+            ("not-sent", "model-unavailable") => crate::i18n::tr("暂无模型；请在模型面板选择。"),
+            ("not-sent", "scope-unverified") => crate::i18n::tr("作用域未核验；检查选择及所属会话状态。"),
+            ("not-sent", "backend-quarantined") => crate::i18n::tr("后端隔离；先核实原操作的收口状态。"),
+            ("not-sent", "operation-pending") => crate::i18n::tr("已有操作在途；请等待原回执。"),
             _ => return None,
         };
         let at = event["at"].as_str()?;
@@ -157,30 +170,29 @@ fn slash_result_copy_distinguishes_output_from_recovery() {
 
 impl Workspace {
     pub(super) fn command_diagnostics(&self, selection: &Selection, report: Option<&str>) -> String {
-        let sdk = if selection.target.session_path.is_none() { "新会话草稿，尚未落盘" }
-            else if self.chat.slash_mode_backend().is_some() { "已有会话运行时快照" }
-            else { "暂无已核验的运行时快照" };
+        let sdk = if selection.target.session_path.is_none() { crate::i18n::tr("新会话草稿，尚未落盘") }
+            else if self.chat.slash_mode_backend().is_some() { crate::i18n::tr("已有会话运行时快照") }
+            else { crate::i18n::tr("暂无已核验的运行时快照") };
         let mode = match self.chat.current_mode() {
-            Some(ConversationMode::Build) => "构建",
-            Some(ConversationMode::Plan) => "计划",
-            None => "未确认",
+            Some(ConversationMode::Build) => crate::i18n::tr("构建"),
+            Some(ConversationMode::Plan) => crate::i18n::tr("计划"),
+            None => crate::i18n::tr("未确认"),
         };
         let trust = match self.chat.trust_status() {
-            TrustStatus::Trusted => "已信任",
-            TrustStatus::Untrusted => "未信任",
-            TrustStatus::Unavailable => "未确认",
+            TrustStatus::Trusted => crate::i18n::tr("已信任"),
+            TrustStatus::Untrusted => crate::i18n::tr("未信任"),
+            TrustStatus::Unavailable => crate::i18n::tr("未确认"),
         };
-        let status = if self.drafts.send_unconfirmed(selection) { "发送结果未确认，请核对会话历史" }
-            else if self.chat.busy() { "观察到会话运行中" }
-            else if self.chat.can_resume() { "可从侧栏点选会话续聊" }
-            else { "暂无运行中标记" };
-        let policy = if self.chat.policy_ready() { "已核验" } else { "未确认" };
-        let mut error = metadata(self.chat.error().unwrap_or("暂无错误记录"));
-        if let Some(failure) = self.slash_modes.failure(selection) { error.push_str(&format!("\n模式请求：{failure}")); }
-        format!(concat!(
-            "GPUI 连接：就绪\n选择修订：{}\n会话：{}\n模式：{}\n项目信任：{}\n策略快照：{}\n会话状态：{}\n本地错误：{}\n\n",
-            "{}\n\n可重新执行 /debug 刷新；此操作不会启动 SDK。",
-        ), selection.revision, sdk, mode, trust, policy, status, error,
-            report.unwrap_or("宿主诊断：不可用。请确认选择与连接就绪后重试。"))
+        let status = if self.drafts.send_unconfirmed(selection) { crate::i18n::tr("发送结果未确认，请核对会话历史") }
+            else if self.chat.busy() { crate::i18n::tr("观察到会话运行中") }
+            else if self.chat.can_resume() { crate::i18n::tr("可从侧栏点选会话续聊") }
+            else { crate::i18n::tr("暂无运行中标记") };
+        let policy = if self.chat.policy_ready() { crate::i18n::tr("已核验") } else { crate::i18n::tr("未确认") };
+        let mut error = metadata(self.chat.error().unwrap_or(crate::i18n::tr("暂无错误记录")));
+        if let Some(failure) = self.slash_modes.failure(selection) { error.push_str(&crate::tr_format!("\n模式请求：{failure}", "\nMode request: {failure}")); }
+        crate::tr_format!(
+        "GPUI 连接：就绪\n选择修订：{}\n会话：{}\n模式：{}\n项目信任：{}\n策略快照：{}\n会话状态：{}\n本地错误：{}\n\n{}\n\n可重新执行 /debug 刷新；此操作不会启动 SDK。",
+        "GPUI connection: ready\nSelection revision: {}\nSession: {}\nMode: {}\nProject trust: {}\nPolicy snapshot: {}\nSession status: {}\nLocal error: {}\n\n{}\n\nRun /debug again to refresh without starting the SDK.", selection.revision, sdk, mode, trust, policy, status, error,
+            report.unwrap_or(crate::i18n::tr("宿主诊断：不可用。请确认选择与连接就绪后重试。")))
     }
 }

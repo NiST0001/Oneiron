@@ -1,7 +1,7 @@
 use gpui::{AnyElement, Bounds, Context, Div, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, Role, Stateful, Window, div, point, prelude::*, px, rgb, rgba};
 use gpui_base::Button;
-use pion_native_dev::conversation_state::ConversationTarget;
-use pion_ui::animation::ScalarTransition;
+use oneiron_native_dev::conversation_state::ConversationTarget;
+use oneiron_ui::animation::ScalarTransition;
 
 use crate::{chat_view::{OverlayGlass, overlay_glass_layer}, controls::primary_activation,
     glass_window::{RootView, RowTaskHistory}};
@@ -26,26 +26,26 @@ enum Action { Open, History, Sort(bool), Project(super::ProjectAction), Folder(F
 impl Action {
     fn label(self) -> &'static str {
         match self {
-            Self::Open => "打开会话",
+            Self::Open => crate::i18n::tr("打开会话"),
             Self::Project(action) => action.title(),
-            Self::Folder(FolderAction::Create) => "新建子文件夹…",
-            Self::Folder(FolderAction::Rename) => "重命名文件夹…",
-            Self::Folder(FolderAction::Move) => "移动文件夹…",
-            Self::Folder(FolderAction::Delete) => "删除文件夹…",
-            Self::Sort(true) => "开启排序模式",
-            Self::Sort(false) => "退出排序模式",
-            Self::Session(SessionMenuOperation::Favorite(false)) => "取消收藏",
-            Self::Session(SessionMenuOperation::Favorite(true)) => "收藏会话",
-            Self::History => "历史任务",
-            Self::Session(SessionMenuOperation::DiscardLocalDraft) => "删除草稿",
-            Self::Session(SessionMenuOperation::Archive) => "归档会话",
+            Self::Folder(FolderAction::Create) => crate::i18n::tr("新建子文件夹…"),
+            Self::Folder(FolderAction::Rename) => crate::i18n::tr("重命名文件夹…"),
+            Self::Folder(FolderAction::Move) => crate::i18n::tr("移动文件夹…"),
+            Self::Folder(FolderAction::Delete) => crate::i18n::tr("删除文件夹…"),
+            Self::Sort(true) => crate::i18n::tr("开启排序模式"),
+            Self::Sort(false) => crate::i18n::tr("退出排序模式"),
+            Self::Session(SessionMenuOperation::Favorite(false)) => crate::i18n::tr("取消收藏"),
+            Self::Session(SessionMenuOperation::Favorite(true)) => crate::i18n::tr("收藏会话"),
+            Self::History => crate::i18n::tr("历史任务"),
+            Self::Session(SessionMenuOperation::DiscardLocalDraft) => crate::i18n::tr("删除草稿"),
+            Self::Session(SessionMenuOperation::Archive) => crate::i18n::tr("归档会话"),
             Self::Session(SessionMenuOperation::Organize(action)) => match action {
-                RowOrganizerAction::Move => "移到文件夹…",
-                RowOrganizerAction::Rename => "重命名会话…",
-                RowOrganizerAction::Copy => "从会话复制…",
-                RowOrganizerAction::Fork => "从消息分叉…",
-                RowOrganizerAction::Rewind => "查看撤销状态",
-                RowOrganizerAction::Delete => "删除会话…",
+                RowOrganizerAction::Move => crate::i18n::tr("移到文件夹…"),
+                RowOrganizerAction::Rename => crate::i18n::tr("重命名会话…"),
+                RowOrganizerAction::Copy => crate::i18n::tr("从会话复制…"),
+                RowOrganizerAction::Fork => crate::i18n::tr("从消息分叉…"),
+                RowOrganizerAction::Rewind => crate::i18n::tr("查看撤销状态"),
+                RowOrganizerAction::Delete => crate::i18n::tr("删除会话…"),
             },
         }
     }
@@ -260,7 +260,7 @@ impl SidebarView {
     pub(crate) fn row_menu_open(&self) -> bool { self.row_menu.is_some() }
 
     pub(crate) fn row_menu_frame(name: &str, bounds: Bounds<Pixels>, forced: bool, glass: &OverlayGlass) -> Stateful<Div> {
-        let frame = div().id("session-row-menu").role(Role::Menu).aria_label(format!("{name}，会话操作"))
+        let frame = div().id("session-row-menu").role(Role::Menu).aria_label(crate::tr_format!("{name}，会话操作", "{name}, chat actions"))
             .absolute().left(bounds.left()).top(bounds.top()).w(bounds.size.width).h(bounds.size.height)
             .rounded(px(CORNER)).overflow_hidden()
             // Exclude the underlying editor from the scroll hit test, even
@@ -313,7 +313,7 @@ impl SidebarView {
             if item.hover.active(self.now) { window.request_animation_frame(); }
             let hover_owner = identity.clone();
             let click_owner = identity.clone();
-            let label = item.action.label();
+            let label = crate::i18n::tr(item.action.label());
             contents = contents.child(Button::new(("session-row-menu-item", index))
                 .when(!preserve_focus, |button| button.track_focus(&item.focus))
                 .when(preserve_focus, |button| button.capture_any_mouse_down(|_, window, _| window.prevent_default()))

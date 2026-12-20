@@ -31,8 +31,16 @@ fn origin(n: &Value) -> Pos {
     pos(n["x"].as_f64().unwrap_or_default() as f32, n["y"].as_f64().unwrap_or_default() as f32)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Camera { pub(super) scale: f32, pan: Pos }
+
+impl gpui_base::motion::Interpolate for Camera {
+    fn interpolate(&self, target: &Self, t: f32) -> Self {
+        if t >= 1. { return *target; }
+        Self { scale: self.scale + (target.scale - self.scale) * t,
+            pan: self.pan + scaled(target.pan - self.pan, t) }
+    }
+}
 
 impl Default for Camera {
     fn default() -> Self { Self { scale: ACTUAL_SIZE, pan: pos(42., 48.) } }
@@ -107,6 +115,16 @@ fn near(a: Pos, b: Pos) -> bool {
 }
 
 impl Board {
+    // Sample once before laying out the zoom readout, wires, cards and floating editor.
+    pub(super) fn advance_camera(&mut self, palette: NativePalette, window: &mut Window, cx: &mut App) {
+        let x = &mut self.camera.pan.x;
+        if let Some(next) = self.wheel.advance(x.as_f32(), false, window) { *x = px(next); }
+        let target = self.focus_target.unwrap_or(self.camera);
+        let ms = if self.focus_target.is_some() { 280 } else { 0 };
+        self.camera = gpui_base::motion::transition("node-focus-camera", target, motion::timing(ms, palette, window, cx), window, cx);
+        if self.camera == target { self.focus_target = None; }
+    }
+
     fn center(&self) -> Pos { self.rect.get().center() - self.rect.get().origin }
 
     fn placement(&self, node: &Value, drag: Option<&Drag>) -> Rect {
@@ -232,6 +250,8 @@ impl CreationPanel {
     }
 
     pub(super) fn fit_nodes(&mut self) {
+        self.board.focus_target = None;
+        self.board.wheel.cancel();
         self.board.frame_all = false;
         let area = self.board.rect.get().size;
         let camera = Camera::fit(self.visible_items().map(|(_, n)| item_rect(n)), area, 36., ACTUAL_SIZE);
@@ -246,7 +266,8 @@ impl CreationPanel {
         let selected = self.visible_items().filter(|(_, n)| self.picked(id(n)));
         let camera = Camera::fit(selected.map(|(_, n)| self.board.placement(n, None)), area, 30., ACTUAL_SIZE * 1.65);
         self.board.frame_all = false;
-        self.board.camera = camera;
+        self.board.wheel.cancel();
+        self.board.focus_target = Some(camera);
     }
 
     // A scaled overview of the root folder. No previews, jobs or editor entities are opened.
@@ -254,14 +275,14 @@ impl CreationPanel {
         let project = &self.data["project"];
         let nodes = members(&project["nodes"], key).count();
         let folders = members(&project["nodeFolders"], key).count();
-        let caption = format!("{nodes} 节点  ·  {folders} 文件夹");
+        let caption = crate::tr_format!("{nodes} 节点  ·  {folders} 文件夹", "{nodes} nodes · {folders} folders");
         let p = self.palette;
         let preview = studio::media_well().h(px(110.)).flex_none();
         let root = items(project, key, "");
         let cards: BTreeMap<_, _> = root.clone().map(|(_, n)|
             (id(n), (item_rect(n), tone(n, p), kind(n) == "folder"))).collect();
         if cards.is_empty() {
-            return (preview.child(studio::caption("空白画布", p)), caption.clone(), caption);
+            return (preview.child(studio::caption(crate::i18n::tr("空白画布"), p)), caption.clone(), caption);
         }
         let mut lines = vec![];
         for (_, n) in root {
@@ -290,6 +311,7 @@ impl CreationPanel {
 
     pub(super) fn zoom_board(&mut self, factor: f32) {
         self.board.wheel.cancel();
+        self.board.focus_target = None;
         self.board.camera.zoom(self.board.center(), factor);
     }
 
@@ -297,6 +319,7 @@ impl CreationPanel {
         window.prevent_default();
         cx.stop_propagation();
         if !self.enabled || self.board.drag.is_some() { return; }
+        self.board.focus_target = None;
         let d = event.delta.pixel_delta(window.line_height());
         if event.modifiers.shift || d.x.abs() > d.y.abs() {
             let delta = if d.x == px(0.) { d.y } else { d.x };
@@ -411,8 +434,6 @@ impl CreationPanel {
     }
 
     pub(super) fn node_board(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let x = &mut self.board.camera.pan.x;
-        if let Some(next) = self.board.wheel.advance(x.as_f32(), false, window) { *x = px(next); }
         let p = self.palette;
         let owner = cx.weak_entity();
         let rect = self.board.rect.clone();
@@ -431,7 +452,7 @@ impl CreationPanel {
         let keys = focus.clone();
         let mut graph = div().id("node-canvas").relative().flex_1().min_w_0().min_h_0().overflow_hidden()
             .rounded(px(16.)).bg(gpui::rgba(if p == NativePalette::Contrast { 0x000000ff } else { 0x101216ad }))
-            .track_focus(&focus).tab_stop(true).role(gpui::Role::Group).aria_label("节点画布")
+            .track_focus(&focus).tab_stop(true).role(gpui::Role::Group).aria_label(crate::i18n::tr("节点画布"))
             .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if this.board.loose_wire() {
                     let input = if e.button == MouseButton::Left { SliderInput::Release(e.position.x) } else { SliderInput::Cancel };
@@ -440,6 +461,7 @@ impl CreationPanel {
                     return;
                 }
                 if !this.ready() || this.board.drag.is_some() { return; }
+                this.board.focus_target = None;
                 if this.board.menu.is_some() { this.close_node_menu(); }
                 if e.button == MouseButton::Right {
                     if this.settings_composing(window, cx) { return; }
@@ -465,7 +487,7 @@ impl CreationPanel {
                 if this.board.loose_wire() { this.board_input(SliderInput::Cancel, e.position, cx); }
             })).on_scroll(cx.listener(Self::board_scroll))
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                let event = &pion_native_dev::shortcuts::local_event(event);
+                let event = &oneiron_native_dev::shortcuts::local_event(event);
                 let mods = event.keystroke.modifiers;
                 if !keys.is_focused(window) || !this.ready() || event.prefer_character_input || mods.function || mods.alt { return; }
                 let command = (mods.control ^ mods.platform) && !event.is_held;
@@ -489,8 +511,8 @@ impl CreationPanel {
             })).child(surface);
         if self.visible_items().next().is_none() {
             return graph.flex().flex_col().items_center().justify_center().gap_2()
-                .child(studio::heading("从一个节点开始"))
-                .child(studio::caption("右键添加节点或文件夹", p));
+                .child(studio::heading(crate::i18n::tr("从一个节点开始")))
+                .child(studio::caption(crate::i18n::tr("右键添加节点或文件夹"), p));
         }
         let assets: BTreeMap<_, _> = rows(&self.data["project"]["assets"]).iter().map(|a| (id(a), a)).collect();
         let clip = Bounds::new(Pos::default(), self.board.rect.get().size);
@@ -526,7 +548,7 @@ impl CreationPanel {
             .text_color(style::hover_ink(p, color, lift)).font_weight(FontWeight::SEMIBOLD)
             .child(div().min_w_0().truncate().child(title));
         let folder = kind(n) == "folder";
-        let service = if folder { "文件夹" } else if n["assetId"].is_string() { "素材" }
+        let service = if folder { crate::i18n::tr("文件夹") } else if n["assetId"].is_string() { crate::i18n::tr("素材") }
             else { providers::title(label(&n["settings"]["provider"])) };
         let head = head.when(b.size.width >= px(166. * k), |d| d.child(div().text_size(type_px(13.) * k).text_color(style::hover_ink(p, p.colors().muted, lift)).child(service.to_owned())));
         let footer = b.size.height >= px(96.);
@@ -536,9 +558,9 @@ impl CreationPanel {
         let preview = if folder {
             let count = items(&self.data["project"], &self.board.canvas, key).count();
             preview.gap_1().child(crate::sidebar::entry_icon(true))
-                .when(k >= 0.55, |d| d.text_size(type_px(15.) * k).child(format!("{count} 项")))
+                .when(k >= 0.55, |d| d.text_size(type_px(15.) * k).child(crate::tr_format!("{count} 项", "{count} items")))
         } else if let Some(dots) = self.node_generation(key, cx) {
-            preview.child(dots)
+            preview.bg(gpui::transparent_black()).child(dots)
         } else if let Some(a) = asset && kind(n) == "video" && self.board.drag.is_none() && self.board.history.is_none() {
             let slot = Bounds::new(self.board.rect.get().origin + b.origin, b.size);
             preview.child(self.hover_thumb(a, slot, w, h, window, cx))
@@ -549,9 +571,9 @@ impl CreationPanel {
             if samples.is_empty() { preview.text_color(rgb(color)).text_size(px(28. * k)).child("♪") }
             else { preview.px_2().child(assets::waveform(samples, color, h * 0.75)) }
         } else if k >= 0.5 { preview.child(studio::media_mark(kind(n) == "video", p)) } else { preview };
-        let text = if folder { Some("双击打开") } else { asset.map(|a| label(&a["name"])) }
+        let text = if folder { Some(crate::i18n::tr("双击打开")) } else { asset.map(|a| label(&a["name"])) }
             .or_else(|| self.board.drafts.get(key).map(String::as_str))
-            .unwrap_or_else(|| label(&n["prompt"])).lines().next().unwrap_or("待创作");
+            .unwrap_or_else(|| label(&n["prompt"])).lines().next().unwrap_or(crate::i18n::tr("待创作"));
         let foot = div().w_full().min_w_0().truncate().text_size(type_px(14.) * k).line_height(px(19. * k)).child(text.to_owned());
         let target = key.to_owned();
         let card = card.text_color(style::hover_ink(p, p.colors().text, lift))
@@ -575,7 +597,7 @@ impl CreationPanel {
         if folder { return box_; }
         if let Some(rect) = history_button(b) {
             let node = key.to_owned();
-            let button = style::action_on(None, format!("history-{key}"), "历史".to_owned(), self.ready(),
+            let button = style::action_on(None, format!("history-{key}"), crate::i18n::tr("历史").to_owned(), self.ready(),
                 self.wire.scope().epoch, p, window, cx).w_full().h_full().px_1().text_size(type_px(14.))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_node(&node);

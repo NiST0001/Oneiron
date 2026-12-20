@@ -35,7 +35,7 @@ const independent = (id: string, count = 10, parentId: string | null = null) => 
 })
 const dirs: string[] = []
 async function file(entries: unknown[], suffix = '\n'): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'pion-session-token-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-session-token-'))
   dirs.push(dir)
   const path = join(dir, 'fixture.jsonl')
   await writeFile(path, entries.map(entry => JSON.stringify(entry)).join('\n') + suffix)
@@ -66,7 +66,7 @@ describe('persisted whole-file session token projection', () => {
       header, assistant('root', 10), assistant('old-branch', 20, 'root'), assistant('new-branch', 30, 'root'),
       independent('warm', 40, 'new-branch'),
       { ...base('message', 'children', 'warm'), message: {
-        role: 'toolResult', toolCallId: 'batch-call', toolName: 'pion_subagents', timestamp: 2,
+        role: 'toolResult', toolCallId: 'batch-call', toolName: 'oneiron_subagents', timestamp: 2,
         isError: false, content: [], usage: usage(50), details: { results: [{ usage: usage(999) }] }
       } },
       { ...base('compaction', 'compact', 'children'), summary: 'summary', firstKeptEntryId: 'new-branch', tokensBefore: 999, usage: usage(60) },
@@ -221,7 +221,7 @@ describe('persisted whole-file session token projection', () => {
     const first = assistant('first', 10, null, 'response-1')
     const duplicateResponse = { ...first, id: 'second', parentId: 'first' }
     const tool = { ...base('message', 'tool', 'second'), message: {
-      role: 'toolResult', toolCallId: 'call', toolName: 'pion_subagents', timestamp: 2,
+      role: 'toolResult', toolCallId: 'call', toolName: 'oneiron_subagents', timestamp: 2,
       content: [], isError: false, usage: usage(20)
     } }
     const path = await file([header, first, first, duplicateResponse, tool, { ...tool, id: 'tool-copy', parentId: 'tool' }])

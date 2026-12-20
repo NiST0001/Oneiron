@@ -70,7 +70,7 @@ impl CreationPanel {
             let active = selected == Some(color);
             let icon = if p == NativePalette::Contrast { name } else { "" };
             let button = self.floating_action(format!("asset-color-{color}"), icon, true, layer, window, cx)
-                .accessibility_label(format!("{name}色 #{color:06X}")).selected(active)
+                .accessibility_label(crate::tr_format!("{name}色 #{color:06X}", "{name} color #{color:06X}")).selected(active)
                 .size(px(36.)).px_0().relative().items_center().justify_center()
                 .when(p != NativePalette::Contrast, |b| b.child(div().absolute().size(px(22.)).rounded_full()
                     .bg(rgb(color)).flex().items_center().justify_center()
@@ -87,7 +87,7 @@ impl CreationPanel {
             .child(style::input_with(input, p, None).flex_1().min_w_0())
             .when_some(selected, |d, color| d.child(div().size(px(22.)).rounded_full().bg(rgb(color))));
         div().flex().flex_col().gap_2().child(colors).child(hex)
-            .when(selected.is_none(), |d| d.child(studio::caption("请输入六位色值，例如 #7DB8FF", p)))
+            .when(selected.is_none(), |d| d.child(studio::caption(crate::i18n::tr("请输入六位色值，例如 #7DB8FF"), p)))
     }
 
     pub(in crate::creation::assets) fn library_tags(&self) -> BTreeSet<&str> {
@@ -117,7 +117,7 @@ impl CreationPanel {
 
     pub(in crate::creation::assets) fn tag_editor(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let count = self.selected_assets().len();
-        let mut line = style::actions().child(studio::heading("标签"));
+        let mut line = style::actions().child(studio::heading(crate::i18n::tr("标签")));
         for (tag, used) in self.tag_counts() {
             let name = tag.to_owned();
             let title = marked(tag, used, count);
@@ -126,7 +126,7 @@ impl CreationPanel {
             });
             line = line.child(studio::active(button, used == count, self.palette, window, cx).gap_2().child(self.tag_dot(tag)));
         }
-        let button = self.menu_item("organize-tag-new".into(), "＋ 新建标签".into(), window, cx).w(px(144.));
+        let button = self.menu_item("organize-tag-new".into(), crate::i18n::tr("＋ 新建标签").into(), window, cx).w(px(144.));
         line.child(button.on_click(cx.listener(|this, event, window, cx| {
             if !primary_activation(event) || !this.ready() { return; }
             let trigger = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
@@ -157,18 +157,18 @@ impl CreationPanel {
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(menu) = &mut this.asset_menu { menu.tags.manage = None; cx.notify(); }
                 })))
-                .child(self.menu_item("tag-rename".into(), "修改标签…".into(), window, cx)
+                .child(self.menu_item("tag-rename".into(), crate::i18n::tr("修改标签…").into(), window, cx)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.asset_command(Command::Edit(Edit::RenameTag), window, cx);
                         cx.notify();
                     })))
-                .child(self.menu_item("tag-delete".into(), "从整个工程删除标签".into(), window, cx)
+                .child(self.menu_item("tag-delete".into(), crate::i18n::tr("从整个工程删除标签").into(), window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(menu) = &mut this.asset_menu { menu.tags.deleting = true; }
                         this.change_tag("delete", &name, None, cx);
                     })));
         } else {
-            list = list.child(self.menu_item("tag-new".into(), "＋ 新建标签…".into(), window, cx)
+            list = list.child(self.menu_item("tag-new".into(), crate::i18n::tr("＋ 新建标签…").into(), window, cx)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.asset_command(Command::Edit(Edit::NewTag), window, cx);
                     cx.notify();

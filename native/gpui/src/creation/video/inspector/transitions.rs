@@ -44,17 +44,17 @@ fn covered(tracks: &[Value], first: i64, last: i64) -> i64 {
 }
 
 fn range_hint(clip: &Value, draft: &Value, frames: i64, lower: &[Value]) -> String {
-    if frames < 1 { return "转场时长须为正整数帧".into(); }
+    if frames < 1 { return crate::i18n::tr("转场时长须为正整数帧").into(); }
     let original = &clip["transition"];
     let elapsed = if duration(original) == frames && kind(original) == kind(draft) { frame(&draft["elapsed"]) } else { 0 };
     let n = (frames - elapsed).min(duration(clip));
-    if n <= 0 { return "入场已结束，修改时长可从本段开头重新开始。".into(); }
+    if n <= 0 { return crate::i18n::tr("入场已结束，修改时长可从本段开头重新开始。").into(); }
     let at = start(clip);
-    let mut text = format!("第 {at}–{} 帧 · 实际 {n} 帧", at + n - 1);
-    if elapsed > 0 { text.push_str(&format!(" · 已过 {elapsed} 帧")); }
-    if frames - elapsed > n { text.push_str(" · 到片尾截断"); }
+    let mut text = crate::tr_format!("第 {at}–{} 帧 · 实际 {n} 帧", "Frames {at}–{} · {n} frames", at + n - 1);
+    if elapsed > 0 { text.push_str(&crate::tr_format!(" · 已过 {elapsed} 帧", " · {elapsed} frames elapsed")); }
+    if frames - elapsed > n { text.push_str(crate::i18n::tr(" · 到片尾截断")); }
     let gaps = n - covered(lower, at, at + n);
-    if gaps > 0 { text.push_str(&format!("。下层有 {gaps} 帧空白，转场会露出黑底。")); }
+    if gaps > 0 { text.push_str(&crate::tr_format!("。下层有 {gaps} 帧空白，转场会露出黑底。", ". {gaps} blank frames below. Black will appear during the transition.")); }
     text
 }
 
@@ -69,7 +69,7 @@ impl CreationPanel {
         } else {
             if let Some(field) = self.fields.get(&scope) {
                 let frames = field.read(cx).value().trim().parse::<i64>().ok().filter(|&n| n > 0)
-                    .ok_or("转场时长须为正整数帧")?;
+                    .ok_or(crate::i18n::tr("转场时长须为正整数帧"))?;
                 draft["duration"] = json!(frames);
             }
             clip["transition"] = draft;
@@ -90,9 +90,9 @@ impl CreationPanel {
         let open = !add && state["open"] == true;
         let bypass = draft["enabled"] == false;
         let symbol = if add { "＋" } else if open { "▾" } else { "▸" };
-        let mut title = format!("{symbol} 入场转场");
+        let mut title = crate::tr_format!("{symbol} 入场转场", "{symbol} Entrance transition");
         if let Some((_, name)) = KINDS.iter().find(|(k, _)| *k == kind(&draft)) { title.push_str(&format!(" · {name}")); }
-        if bypass { title.push_str(" · 旁路"); }
+        if bypass { title.push_str(crate::i18n::tr(" · 旁路")); }
         let owner = scope.clone();
         let length = duration(clip);
         let toggle = self.property_action(format!("{scope}toggle"), &title, window, cx, move |this, _| {
@@ -107,6 +107,7 @@ impl CreationPanel {
 
         let mut choices = style::actions().gap_1();
         for &(mode, title) in KINDS {
+            let title = crate::i18n::tr(title);
             let owner = scope.clone();
             let selected = kind(&draft) == mode;
             choices = choices.child(self.property_action(format!("{scope}{mode}"), title, window, cx,
@@ -114,13 +115,13 @@ impl CreationPanel {
                 .px_2().text_size(type_px(15.)).selected(selected).when(selected, |b| b.underline()));
         }
         let owner = scope.clone();
-        let field = self.live_field(&scope, "转场时长（帧）", &draft["duration"].to_string(), window, cx);
+        let field = self.live_field(&scope, crate::i18n::tr("转场时长（帧）"), &draft["duration"].to_string(), window, cx);
         let frames = self.value(&scope, cx).trim().parse().unwrap_or(0);
         let controls = style::actions().gap_1().items_end()
             .child(field.w(px(104.)).flex_grow(1.))
-            .child(self.property_action(format!("{scope}bypass"), if bypass { "启用" } else { "旁路" }, window, cx,
+            .child(self.property_action(format!("{scope}bypass"), if bypass { crate::i18n::tr("启用") } else { crate::i18n::tr("旁路") }, window, cx,
                 move |this, _| this.form[&owner]["draft"]["enabled"] = json!(bypass)).px_2())
-            .child(self.property_action(format!("{scope}remove"), "移除", window, cx, move |this, _| {
+            .child(self.property_action(format!("{scope}remove"), crate::i18n::tr("移除"), window, cx, move |this, _| {
                 this.fields.remove(&scope);
                 this.form[&scope]["draft"] = Value::Null;
             }).px_2());

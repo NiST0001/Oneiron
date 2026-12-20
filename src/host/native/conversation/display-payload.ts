@@ -1,3 +1,4 @@
+import { userDisplayParts } from '../../../shared/user-image-hints'
 import { objectRecord } from './object-record'
 import { isAbsolute } from 'node:path'
 import { ASSISTANT_ERROR, historyAssistantErrors, LIVE_ASSISTANT_ERROR } from './assistant-error'
@@ -13,7 +14,6 @@ import type { historyToolSummary } from './tool-summary'
 import type { WireEntry } from '../../../shared/types'
 import { NATIVE_TOOL_IMAGES } from '../../../shared/desktop-protocol/native-tool-images'
 import { NATIVE_USER_IMAGES } from '../../../shared/desktop-protocol/native-user-images'
-import { nativeConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
 import { validateNativeRemoteResourceParams } from '../../../shared/desktop-protocol/native-remote-resources'
 import { validateNativeQueuePreviewParams } from '../../../shared/desktop-protocol/native-queue'
 import { validateNativeAttachmentPreviewParams } from '../../../shared/desktop-protocol/native-attachment-preview'
@@ -32,15 +32,15 @@ export function assistantCostUsage(message: unknown): { cost: { total: number } 
   return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? { cost: { total } } : undefined
 }
 
-export const NATIVE_DISPLAY_TRUNCATION = '_pionDisplayTruncation'
-export const NATIVE_QUEUE_DISPLAY_TRUNCATION = '_pionQueueDisplayTruncation'
+export const NATIVE_DISPLAY_TRUNCATION = '_oneironDisplayTruncation'
+export const NATIVE_QUEUE_DISPLAY_TRUNCATION = '_oneironQueueDisplayTruncation'
 const QUEUE_SUMMARY_POINTS = 160 // Match the Rust queue summary before the ellipsis.
 const ELLIPSIS = '…'
 const privateReasoningTypes = /^(?:thinking(?:_(?:start|delta|end))?|redacted_thinking|analysis|reasoning(?:_text)?|summary_text|response\.reasoning(?:_.*)?)$/
 const privateReasoningKeys = new Set(['thinking', 'thinkingSignature', 'textSignature', 'signature', 'analysis', 'reasoning', 'reasoning_content', 'encrypted_content', 'redacted_thinking'])
 const fail = (): never => { throw new Error('Invalid native display payload') }
 
-type PreviewMethod = 'attachments.preview' | 'queue.preview' | 'generated.preview' | 'resources.preview'
+type PreviewMethod = 'attachments.preview' | 'queue.preview' | 'resources.preview'
 /** The second argument comes only from the actual successful request dispatch,
  * never from an event, response value, or any flag carried by the payload. */
 export type NativeDisplaySuccessMethod = PreviewMethod | 'session.history.page' | 'session.state' | 'session.list' | 'business.git.readConflict'
@@ -68,7 +68,7 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
     || value.kind === 'event' && value.channel === IPC_EVENTS.AgentSessions) && Array.isArray(value.value)) {
     value = { ...value, value: value.value.map(sessionListRow) }
   }
-  const preview = successfulMethod === 'attachments.preview' || successfulMethod === 'queue.preview' || successfulMethod === 'generated.preview'
+  const preview = successfulMethod === 'attachments.preview' || successfulMethod === 'queue.preview'
     || successfulMethod === 'resources.preview' ? successfulMethod : undefined
   if (preview) validatePreviewResponse(value, preview)
   const page = !preview && objectRecord(value) && value.kind === 'response' && value.ok === true
@@ -89,8 +89,8 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
     const message = event.message
     if (event.type !== 'message_end' || event.parentToolCallId != null || privateWidget(event)
       || !objectRecord(message) || message.role !== 'assistant' || message.stopReason !== 'error'
-      || typeof message._pionLiveMessageId !== 'string'
-      || !message._pionLiveMessageId.startsWith(`${scope.backendId}:`)
+      || typeof message._oneironLiveMessageId !== 'string'
+      || !message._oneironLiveMessageId.startsWith(`${scope.backendId}:`)
       || message.parentToolCallId != null || privateWidget(message)
       || (Array.isArray(message.content) && message.content.some(part => objectRecord(part) && privateWidget(part)))) return
     const kind = (message as Record<PropertyKey, unknown>)[LIVE_ASSISTANT_ERROR]
@@ -124,11 +124,11 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
       addLiveError(event, scope)
     }
   }
-  if (liveEvent?.type === 'message_end' && liveEvent.parentToolCallId == null && validLiveScope(liveEvent._pionLive)) {
-    const scope = liveEvent._pionLive
+  if (liveEvent?.type === 'message_end' && liveEvent.parentToolCallId == null && validLiveScope(liveEvent._oneironLive)) {
+    const scope = liveEvent._oneironLive
     addThinking(liveEvent.message, message => messageId(message, scope) ? snapshotThinkingSummary(message.content) : undefined)
     if (objectRecord(liveEvent.message) && messageId(liveEvent.message, scope)) addCost(liveEvent.message)
-    addLiveError(liveEvent, liveEvent._pionLive)
+    addLiveError(liveEvent, liveEvent._oneironLive)
   }
   const visit = (input: unknown, queueSnapshot = false, onQueueClip?: () => void, messageContent = false): unknown => {
     if (input === null || typeof input === 'string' || typeof input === 'boolean'
@@ -150,7 +150,7 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
         }
         if (messageContent && (!objectRecord(item) || item.redacted === true
           || (item.type !== 'text' && item.type !== 'image' && item.type !== 'toolCall'))) {
-          return { type: '_pion_omitted' }
+          return { type: '_oneiron_omitted' }
         }
         return visit(item ?? null)
       })
@@ -161,7 +161,7 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
     if (Object.hasOwn(raw, NATIVE_DISPLAY_TRUNCATION) || Object.hasOwn(raw, NATIVE_QUEUE_DISPLAY_TRUNCATION)) return fail()
     // Drop the whole opaque image payload, including nested/unknown properties.
     const object = raw.type === 'compaction_start' || raw.type === 'compaction_end' ? compactionEventDisplay(raw)
-      : typeof raw.type === 'string' && privateReasoningTypes.test(raw.type) ? { type: '_pion_omitted' }
+      : typeof raw.type === 'string' && privateReasoningTypes.test(raw.type) ? { type: '_oneiron_omitted' }
       : raw.type === 'image' ? imageSlot(raw.mimeType)
       : raw.type === 'toolCall' ? { type: 'toolCall', id: stringField(raw.id), name: stringField(raw.name) }
         : raw.role === 'toolResult' ? toolResultDisplay(raw)
@@ -183,12 +183,13 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
         || key === NATIVE_FILE_CHANGE || key === NATIVE_USER_IMAGES || key === NATIVE_TOOL_SUMMARY || key === NATIVE_TOOL_OUTPUT
         || key === NATIVE_TOOL_IMAGES || key === NATIVE_TOOL_INPUT || key === NATIVE_THINKING_SUMMARY
         || (message || raw.type === 'text') && privateReasoningKeys.has(key)
-        || key === '_pionTurnInputId' && (raw.role === 'user' || raw.role === 'assistant')) continue
+        || key === '_oneironTurnInputId' && (raw.role === 'user' || raw.role === 'assistant')) continue
       // New cost metadata has one public scalar; older token-only wire shapes
       // retain their existing treatment for compatibility.
       const costUsage = message && key === 'usage' && objectRecord(item) && Object.hasOwn(item, 'cost')
       if (costUsage && !costs.has(raw)) continue
-      const projected = costUsage ? costs.get(raw) : item
+      const projected = costUsage ? costs.get(raw)
+        : raw.role === 'user' && key === 'content' && Array.isArray(item) ? userDisplayParts(item) : item
       let queueClipped = false
       const queueClip = isQueue && (key === 'steering' || key === 'followUp') ? () => { queueClipped = true } : undefined
       Object.defineProperty(output, key, {
@@ -227,7 +228,7 @@ function projectDisplay(value: unknown, successfulMethod?: NativeDisplaySuccessM
 
 
 const messageId = (value: Record<string, unknown>, scope: Record<string, unknown>) =>
-  typeof value._pionLiveMessageId === 'string' && value._pionLiveMessageId.startsWith(`${scope.backendId}:`)
+  typeof value._oneironLiveMessageId === 'string' && value._oneironLiveMessageId.startsWith(`${scope.backendId}:`)
 const validLiveScope = (value: unknown): value is Record<string, unknown> => objectRecord(value)
   && typeof value.backendId === 'string' && !!value.backendId && Number.isSafeInteger(value.revision) && (value.revision as number) >= 0
   && typeof value.cwd === 'string' && isAbsolute(value.cwd) && typeof value.sessionPath === 'string' && isAbsolute(value.sessionPath)
@@ -239,7 +240,7 @@ const privateWidget = (raw: Record<string, unknown>) => Object.hasOwn(raw, 'widg
 
 function compactionEventDisplay(raw: Record<string, unknown>): Record<string, unknown> {
   const { type, reason } = raw
-  return { type, _pionLive: raw._pionLive,
+  return { type, _oneironLive: raw._oneironLive,
     reason: reason === 'manual' || reason === 'threshold' || reason === 'overflow' ? reason : undefined,
     aborted: booleanField(raw.aborted), willRetry: booleanField(raw.willRetry) }
 }
@@ -260,7 +261,7 @@ function historySlotDisplay(raw: Record<string, unknown>): Record<string, unknow
   const { type, id, parentId, timestamp } = raw
   const boundary = type === 'compaction' || type === 'branch_summary'
   if (typeof id !== 'string' || !Object.hasOwn(raw, 'parentId') || typeof timestamp !== 'string') {
-    return boundary ? { type: '_pion_omitted' } : raw
+    return boundary ? { type: '_oneiron_omitted' } : raw
   }
   const slot = { type, id, parentId: parentId === null ? null : stringField(parentId), timestamp }
   if (boundary) return slot
@@ -280,16 +281,16 @@ function toolResultDisplay(raw: Record<string, unknown>): Record<string, unknown
   // output. Account for dropped array slots without traversing private values.
   return { role: raw.role === 'toolResult' ? raw.role : undefined,
     toolCallId: stringField(raw.toolCallId), toolName: stringField(raw.toolName), isError: booleanField(raw.isError), timestamp: numberField(raw.timestamp),
-    _pionLiveMessageId: stringField(raw._pionLiveMessageId), _pionLiveEntryId: stringField(raw._pionLiveEntryId),
-    _pionNativeEntryId: stringField(raw._pionNativeEntryId), _pionEntryInputId: stringField(raw._pionEntryInputId),
-    _pionLiveTruncatedFields: raw._pionLiveTruncatedFields,
+    _oneironLiveMessageId: stringField(raw._oneironLiveMessageId), _oneironLiveEntryId: stringField(raw._oneironLiveEntryId),
+    _oneironNativeEntryId: stringField(raw._oneironNativeEntryId), _oneironEntryInputId: stringField(raw._oneironEntryInputId),
+    _oneironLiveTruncatedFields: raw._oneironLiveTruncatedFields,
     content: raw.parentToolCallId != null || privateWidget(raw) ? undefined
       : typeof raw.content === 'string' || Array.isArray(raw.content) ? [] : undefined }
 }
 
 function toolExecutionDisplay(raw: Record<string, unknown>): Record<string, unknown> {
   const output = { type: raw.type, toolCallId: stringField(raw.toolCallId), toolName: stringField(raw.toolName),
-    parentToolCallId: stringField(raw.parentToolCallId), _pionLive: raw._pionLive }
+    parentToolCallId: stringField(raw.parentToolCallId), _oneironLive: raw._oneironLive }
   const payload = (value: unknown) => objectRecord(value) && raw.parentToolCallId == null && !privateWidget(raw)
     ? toolResultDisplay(value) : undefined
   if (raw.type === 'tool_execution_end') return { ...output, isError: booleanField(raw.isError), result: payload(raw.result) }
@@ -315,12 +316,9 @@ function validatePreviewResponse(value: unknown, method: PreviewMethod): void {
     || !Number.isSafeInteger(thumbnail.height) || (thumbnail.width as number) < 1
     || (thumbnail.height as number) < 1 || typeof thumbnail.data !== 'string'
     || !/^[A-Za-z0-9+/]*={0,2}$/.test(thumbnail.data)) return fail()
-  if (method === 'generated.preview' && (typeof result.id !== 'string'
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(result.id))) return fail()
   const { target } = method === 'queue.preview' ? validateNativeQueuePreviewParams(result)
     : method === 'resources.preview' ? validateNativeRemoteResourceParams(result)
-      : method === 'attachments.preview' ? validateNativeAttachmentPreviewParams(result)
-        : { target: nativeConversationTarget(result.target) }
+      : validateNativeAttachmentPreviewParams(result)
   if (!isAbsolute(target.cwd) || (target.sessionPath !== null && !isAbsolute(target.sessionPath))) return fail()
 }
 

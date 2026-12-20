@@ -8,7 +8,7 @@ const HISTORY_STOP_WAIT_MS = 5_000
 type BackendStopPort = Pick<BridgeRuntime,
   | 'activeCwd' | 'activeKey' | 'activeSessionPath' | 'assertHistoryAvailable'
   | 'backendKeysBySessionPath' | 'backendPool' | 'cancelModelProviderAuth'
-  | 'clearBackendExtensionUiRequests' | 'clearBackendToolPermissionRequests' | 'generatedImageBranchReads'
+  | 'clearBackendExtensionUiRequests' | 'clearBackendToolPermissionRequests'
   | 'historyStopStatusErrors' | 'hostServicesClosing' | 'interruptBackendRuns' | 'markSubagentBackendGone'
   | 'pendingRequests' | 'pendingWriterOperations' | 'policyPipes' | 'processStopClient'
   | 'processStopClients' | 'pushRunCheckpoint' | 'pushRunningSessionPaths' | 'releaseStoppedBackend'
@@ -92,8 +92,7 @@ export function pendingWriterOperations(bridge: BackendStopPort, backend: Backen
   return [backend.promptDispatch?.promise, backend.localQueueDispatchPromise,
     ...(backend.steeringDispatchPromises ?? []), ...(backend.controlDispatchPromises ?? []),
     ...(backend.modelControlPromises ?? []), backend.runCompletionPromise, backend.checkpointCreatePromise, backend.checkpointRefreshPromise,
-    backend.capability?.commandsPromise, backend.capability?.applyPromise, bridge.sessionInfoQueries?.get(backend)?.promise,
-    ...(bridge.generatedImageBranchReads?.get(backend) ?? [])]
+    backend.capability?.commandsPromise, backend.capability?.applyPromise, bridge.sessionInfoQueries?.get(backend)?.promise]
     .filter((pending): pending is NonNullable<typeof pending> => !!pending)
 }
 

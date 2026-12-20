@@ -64,15 +64,15 @@ describe('NativeNotificationService (injected shared runner only)', () => {
     expect(first).toMatchObject({ executable: 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
       cwd: 'D:\\Windows\\System32', inheritEnv: false, captureOutput: false,
       args: ['-NoProfile', '-NonInteractive', '-Command', expect.stringContaining('CreateToastNotifier')],
-      env: { SystemRoot: 'D:\\Windows', PION_NOTIFICATION_TITLE: 'Oneiron · 输出完成',
-        PION_NOTIFICATION_BODY: expect.stringContaining(`回复 '$(value)' <tag> & 🌅`) } })
-    expect(first.env?.PION_NOTIFICATION_BODY).toContain('项目/工作树：开发 项目')
+      env: { SystemRoot: 'D:\\Windows', ONEIRON_NOTIFICATION_TITLE: 'Oneiron · 输出完成',
+        ONEIRON_NOTIFICATION_BODY: expect.stringContaining(`回复 '$(value)' <tag> & 🌅`) } })
+    expect(first.env?.ONEIRON_NOTIFICATION_BODY).toContain('项目/工作树：开发 项目')
     expect(first.args.join(' ')).not.toContain('$(value)')
     expect(first.args[3]).toContain('Oneiron.lnk')
-    expect(first.args[3]).toContain('dev.pion.native')
+    expect(first.args[3]).toContain('dev.oneiron.native')
     expect(second.args).toEqual(first.args)
-    expect(second.env?.PION_NOTIFICATION_BODY).toContain('echo <hello>')
-    expect(second.env?.PION_NOTIFICATION_BODY).not.toContain('点击')
+    expect(second.env?.ONEIRON_NOTIFICATION_BODY).toContain('echo <hello>')
+    expect(second.env?.ONEIRON_NOTIFICATION_BODY).not.toContain('点击')
     await service.shutdown()
   })
 

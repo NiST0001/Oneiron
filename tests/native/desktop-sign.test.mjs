@@ -43,7 +43,7 @@ test('Windows signs only staged first-party PE files and the separately selected
   assert.equal(calls.length, 0)
   const flags = ['--identity', 'Example', '--timestamp', 'https://tsa.invalid', '--execute']
   const result = invoke([...target, ...flags])
-  assert.equal(result.release, 'blocked')
+  assert.ok(!Object.hasOwn(result, 'release'))
   assert.deepEqual(calls, result.commands)
   assert.deepEqual(calls.filter(c => c[1] === 'sign').map(c => c.at(-1)).sort(), [app, dll].sort())
   invoke(['--media', media, ...flags])

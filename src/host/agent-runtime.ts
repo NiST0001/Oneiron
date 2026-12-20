@@ -76,7 +76,7 @@ export function createNodeAgentRuntime(pathsOrGetter: NodeAgentRuntimePaths | ((
       client.stop = async () => { retired = true; await stop() }
       client.start = async () => {
         if (retired) throw new Error('Agent runtime retired before start')
-        if ((RpcClient as typeof RpcClient & { pionHostVersion?: number }).pionHostVersion !== 1) {
+        if ((RpcClient as typeof RpcClient & { oneironHostVersion?: number }).oneironHostVersion !== 1) {
           throw new SdkHostPatchError()
         }
         validateFile(nodeExecutable, 'Node executable', true)

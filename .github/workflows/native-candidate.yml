@@ -1,4 +1,4 @@
-name: Native candidate quality (manual, release blocked)
+name: Native candidate quality (manual)
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           echo 'Source quality only. No native artifact supplied means candidate audit skipped.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'G4/G5/G6 UI, licenses/fonts/assets, actual platforms/ABI, auth/cost, import/performance, install/default-client and G7 release remain blocked.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This workflow checks candidate quality only. See the individual job results.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Windows/macOS GPUI Rust target support is unavailable in the current Linux Wayland configuration.' >> "$GITHUB_STEP_SUMMARY"
 
   source-quality:

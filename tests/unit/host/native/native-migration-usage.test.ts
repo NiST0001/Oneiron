@@ -25,7 +25,7 @@ beforeEach(() => {
 describe('trusted offline usage capture owner', () => {
   it('constructs without IO and binds only the explicit ledger and sessions roots', async () => {
     const port = createMigrationUsageCapture(options)
-    expect(mocks.constructor).toHaveBeenCalledWith({ ledgerPath: '/migration/source/pion-usage-ledger.json', sessionRoot: '/history/sessions' })
+    expect(mocks.constructor).toHaveBeenCalledWith({ ledgerPath: '/migration/source/oneiron-usage-ledger.json', sessionRoot: '/history/sessions' })
     expect(mocks.realpath).not.toHaveBeenCalled()
     expect(mocks.capture).not.toHaveBeenCalled()
     const assertCurrent = vi.fn(async () => undefined)
@@ -119,7 +119,7 @@ describe('UsageLedger durable migration API', () => {
       return { data, value: result.value }
     })
     try {
-      const ledger = new UsageLedger({ ledgerPath: '/migration/source/pion-usage-ledger.json', sessionRoot: '/history/sessions' })
+      const ledger = new UsageLedger({ ledgerPath: '/migration/source/oneiron-usage-ledger.json', sessionRoot: '/history/sessions' })
       await expect(ledger.captureAllForMigration(async () => undefined)).resolves.toEqual({ captured: true })
       expect(dirty).toBe(false)
       expect(data).toEqual({ version: 1, revision: 7, collectedAt: 123, sessions: [], future: { preserved: true } })
@@ -136,7 +136,7 @@ describe('UsageLedger durable migration API', () => {
     })
     mocks.lstat.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
     try {
-      const ledger = new UsageLedger({ ledgerPath: '/migration/source/pion-usage-ledger.json', sessionRoot: '/history/sessions' })
+      const ledger = new UsageLedger({ ledgerPath: '/migration/source/oneiron-usage-ledger.json', sessionRoot: '/history/sessions' })
       await expect(ledger.captureAllForMigration(async () => undefined)).rejects.toMatchObject({ code: 'ENOENT' })
       expect(mocks.opendir).not.toHaveBeenCalled()
     } finally { transaction.mockRestore() }
@@ -144,7 +144,7 @@ describe('UsageLedger durable migration API', () => {
 
   it('requires full foreground required collection and waits for actual flush', async () => {
     const { UsageLedger } = await vi.importActual<typeof import('../../../../src/main/usage-ledger')>('../../../../src/main/usage-ledger')
-    const ledger = new UsageLedger({ ledgerPath: '/migration/source/pion-usage-ledger.json', sessionRoot: '/history/sessions' })
+    const ledger = new UsageLedger({ ledgerPath: '/migration/source/oneiron-usage-ledger.json', sessionRoot: '/history/sessions' })
     const calls: string[] = []
     const internal = ledger as unknown as { collect: (...args: unknown[]) => Promise<unknown> }
     const collect = vi.spyOn(internal, 'collect').mockImplementation(async () => { calls.push('collect') })
@@ -158,7 +158,7 @@ describe('UsageLedger durable migration API', () => {
 
   it('propagates required collection errors without producing a capture receipt', async () => {
     const { UsageLedger } = await vi.importActual<typeof import('../../../../src/main/usage-ledger')>('../../../../src/main/usage-ledger')
-    const ledger = new UsageLedger({ ledgerPath: '/migration/source/pion-usage-ledger.json', sessionRoot: '/history/sessions' })
+    const ledger = new UsageLedger({ ledgerPath: '/migration/source/oneiron-usage-ledger.json', sessionRoot: '/history/sessions' })
     const error = Object.assign(new Error('unknown close'), { closeUnknown: true })
     const internal = ledger as unknown as { collect: (...args: unknown[]) => Promise<unknown> }
     const collect = vi.spyOn(internal, 'collect').mockRejectedValue(error)

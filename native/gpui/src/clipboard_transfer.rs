@@ -87,7 +87,7 @@ mod platform {
         pub(crate) fn create(profile: &Path, window: &str) -> Result<Self, &'static str> {
             let root = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
                 .open(fs::canonicalize(profile).map_err(|_| UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
-            let name = CString::new(format!(".pion-clipboard-{window}")).map_err(|_| UNAVAILABLE)?;
+            let name = CString::new(format!(".oneiron-clipboard-{window}")).map_err(|_| UNAVAILABLE)?;
             if unsafe { libc::mkdirat(root.as_raw_fd(), name.as_ptr(), 0o700) } != 0 { return Err(UNAVAILABLE); }
             let directory = open_at(&root, &name, libc::O_RDONLY | libc::O_DIRECTORY).map_err(|_| UNKNOWN)?;
             let stat = directory.metadata().map_err(|_| UNKNOWN)?;
@@ -179,7 +179,7 @@ mod platform {
         pub(crate) fn create(profile: &Path, window: &str) -> Result<Self, &'static str> {
             let profile = fs::canonicalize(profile).map_err(|_| UNAVAILABLE)?;
             let root = directory(&profile, 0).map_err(|_| UNAVAILABLE)?;
-            let path = profile.join(format!(".pion-clipboard-{window}"));
+            let path = profile.join(format!(".oneiron-clipboard-{window}"));
             fs::create_dir(&path).map_err(|_| UNAVAILABLE)?; // Inherit the profile's ACL.
             let directory = directory(&path, DELETE).map_err(|_| UNKNOWN)?;
             Ok(Self { _root: root, path, directory })
@@ -211,14 +211,14 @@ mod tests {
 
     #[test]
     fn stages_once_in_owned_namespace_and_never_cleans_up_a_substitute() {
-        let root = std::env::temp_dir().join(format!("pion-transfer-test-{}", nonce().unwrap()));
+        let root = std::env::temp_dir().join(format!("oneiron-transfer-test-{}", nonce().unwrap()));
         fs::create_dir(&root).unwrap();
         let window = nonce().unwrap();
         let namespace = Namespace::create(&root, &window).unwrap();
         assert_eq!(Namespace::create(&root, &window).err(), Some(UNAVAILABLE));
         let original = b"original bytes";
         let (file, metadata) = namespace.stage(1, "image/png", original).unwrap();
-        let path = root.join(format!(".pion-clipboard-{window}")).join(&file.nonce);
+        let path = root.join(format!(".oneiron-clipboard-{window}")).join(&file.nonce);
         assert_eq!(fs::read(&path).unwrap(), original);
         assert!(fs::metadata(&path).unwrap().permissions().readonly());
         #[cfg(unix)]

@@ -1,45 +1,63 @@
-import {
-  CODEX_IMAGE_MODEL_OPTIONS, CODEX_IMAGE_QUALITIES, CODEX_IMAGE_REQUEST_ALIAS, MAX_IMAGE_REFERENCES,
-  MAX_IMAGE_REFERENCE_BYTES, MAX_IMAGE_REFERENCE_TOTAL_BYTES, MAX_IMAGE_REFERENCE_TOTAL_PIXELS,
-  MAX_IMAGE_REQUEST_DIMENSION, MAX_IMAGE_REQUEST_PIXELS
-} from '../../../shared/image-generation'
-import { MAX_IMAGE_PROMPT_LENGTH } from '../../agent/codex-image-transport'
-import type { Asset, CreationGuard, GenerationInput, GenerationJob, OpenProject, VisualModelSpec } from '../../../shared/creation'
+import type { Asset, CreationGuard, GenerationInput, GenerationJob, OpenProject, VisualModelSpec, VisualProvider } from '../../../shared/creation'
 import { jimengCapabilities, jimengModels, runJimeng } from './jimeng'
+import { klingCapabilities, klingModels, prepareKling, runKling } from './kling'
 import { evoModels, resolveEvoModel } from './evolink/catalog'
 import { runEvoLink } from './evolink'
 import type { Result } from './mapping'
 import { checkOptions } from './options'
+import { globalModels, vidu, fal, runway, replicate } from './global'
+import { chinaModels, minimax, wan, pixverse } from './china'
+import { comfyModels, comfyui } from './comfyui'
+import { executeService, keys, Request, validate } from './services'
+import { localProgram } from '../programs'
+
+import { bailian, binaries, evoCli, genmedia, mmx, pixverseCli, replicateCli } from './commands'
+
+const services = { vidu, fal, runway, replicate, minimax, wan, pixverse, comfyui,
+  'minimax-cli': mmx, 'wan-cli': bailian, 'pixverse-cli': pixverseCli, 'fal-cli': genmedia,
+  'replicate-cli': replicateCli, 'evolink-cli': evoCli, 'comfyui-cli': comfyui }
+const catalog = [...globalModels, ...chinaModels]
+for (const spec of catalog.slice()) {
+  if (spec.provider === 'fal' || spec.provider === 'replicate' || spec.provider === 'pixverse') {
+    catalog.push({ ...spec, provider: `${spec.provider}-cli` })
+  }
+}
+
+export function isVisualProvider(value: unknown): value is VisualProvider {
+  return value === 'jimeng-novel' || value === 'kling' || value === 'evolink' || typeof value === 'string' && Object.hasOwn(services, value)
+}
 
 // Request options only. This route never instantiates a model runtime or reads an account.
 export async function providerCapabilities() {
   return {
-    codex: {
-      modes: { image: ['t2i', 'i2i'] }, output: 'PNG', count: 1, maxPromptLength: MAX_IMAGE_PROMPT_LENGTH,
-      models: CODEX_IMAGE_MODEL_OPTIONS, defaultModel: CODEX_IMAGE_REQUEST_ALIAS,
-      qualities: CODEX_IMAGE_QUALITIES, defaultQuality: 'auto',
-      size: { default: 'auto', step: 16, maxEdge: MAX_IMAGE_REQUEST_DIMENSION, maxPixels: MAX_IMAGE_REQUEST_PIXELS, maxRatio: 3 },
-      references: { formats: ['PNG', 'JPEG'], maxCount: MAX_IMAGE_REFERENCES, maxBytes: MAX_IMAGE_REFERENCE_BYTES,
-        totalBytes: MAX_IMAGE_REFERENCE_TOTAL_BYTES, totalPixels: MAX_IMAGE_REFERENCE_TOTAL_PIXELS },
-      notice: '仅支持文生图和参考图编辑，单张新 PNG。未接遮罩、输入保真度和远端进度查询。实际模型版本未报告，2.5 订阅兼容性待验。'
-    },
+    ...Object.fromEntries(await Promise.all(Object.entries(binaries).map(async ([name, binary]) =>
+      [name, { binary, available: Boolean(await localProgram(binary)) }]))),
+    ...Object.fromEntries(Object.entries(keys).map(([name, variable]) => [name, { configured: !!process.env[variable]?.trim(), variable }])),
+    vidu: { configured: !!process.env.VIDU_TOKEN?.trim(), variable: keys.vidu, available: Boolean(await localProgram('vidu-cli')) },
+    comfyui: { configured: !!process.env.ONEIRON_COMFYUI_DIR, variable: 'ONEIRON_COMFYUI_DIR' },
     'jimeng-novel': await jimengCapabilities(),
+    kling: await klingCapabilities(),
     evolink: { configured: !!process.env.EVOLINK_API_KEY?.trim(), models: evoModels }
   }
 }
 
 export async function providerModels(provider: unknown, kind: unknown, guard: CreationGuard, model?: unknown) {
   if (kind !== 'image' && kind !== 'video') throw new Error('请选择图像或视频')
+  if (provider === 'kling') return { provider, kind, models: await klingModels(kind, guard, typeof model === 'string' ? model : undefined) }
+  if (provider === 'evolink-cli') return { provider, kind, models: evoModels[kind].map(s => ({ ...s, provider })) }
   if (provider === 'evolink') return { provider, kind, models: evoModels[kind] }
   if (provider === 'jimeng-novel' || provider == null) {
     return { provider: 'jimeng-novel', kind, models: await jimengModels(kind, guard, undefined, typeof model === 'string' ? model : undefined) }
   }
-  throw new Error('请选择即梦或 EvoLink')
+  if (provider === 'comfyui' || provider === 'comfyui-cli') return { provider, kind, models: await comfyModels(kind, typeof model === 'string' ? model : undefined, provider) }
+  if (isVisualProvider(provider)) return { provider, kind, models: catalog.filter(s => s.provider === provider
+    && s.mode.endsWith(kind === 'image' ? '2i' : '2v') && (!model || s.model === model)) }
+  throw new Error('请选择生成服务')
 }
 
 export function prepareVisual(input: GenerationInput, assets: Asset[], selected?: VisualModelSpec) {
   const { kind, provider, model, duration, mode, seed, generateAudio, effort } = input
-  if (kind !== 'image' && kind !== 'video' || provider !== 'jimeng-novel' && provider !== 'evolink') {
+  if (kind !== 'image' && kind !== 'video' || !isVisualProvider(provider)) {
     throw new Error('请选择图像或视频生成服务')
   }
   if (!model?.trim()) throw new Error('请先选择或填写生成模型')
@@ -60,7 +78,13 @@ export function prepareVisual(input: GenerationInput, assets: Asset[], selected?
   if (provider === 'jimeng-novel' && selected?.provider === provider && selected.model === model && selected.mode === kind) {
     checkOptions(input, selected, assets)
   }
-  if (provider === 'evolink') {
+  const comfy = provider === 'comfyui' || provider === 'comfyui-cli'
+  if (comfy && selected) return validate(input, assets, selected)
+  if (!comfy && provider !== 'evolink-cli' && Object.hasOwn(services, provider)) {
+    return validate(input, assets, catalog.find(s => s.provider === provider && s.model === model))
+  }
+  if (provider === 'kling') return prepareKling(input, assets, selected)
+  if (provider === 'evolink' || provider === 'evolink-cli') {
     const route = resolveEvoModel(input, assets)
     if (kind === 'video') return route.mode === 'video' ? (assets.length ? 'i2v' : 't2v') : route.mode
   }
@@ -69,6 +93,11 @@ export function prepareVisual(input: GenerationInput, assets: Asset[], selected?
 
 export function runVisual(open: OpenProject, job: GenerationJob, action: 'confirm' | 'status', guard: CreationGuard): Promise<Result> {
   if (job.input.provider === 'jimeng-novel') return runJimeng(open, job, action, guard)
+  if (job.input.provider === 'kling') return runKling(open, job, action, guard)
   if (job.input.provider === 'evolink') return runEvoLink(open, job, action, guard)
-  throw new Error('请选择即梦或 EvoLink')
+  const provider = job.input.provider
+  if (!isVisualProvider(provider)) throw new Error('请选择生成服务')
+  const request = new Request(open, job, action, guard)
+  if (request.submit) prepareVisual(job.input, request.assets)
+  return executeService(services[provider], request)
 }

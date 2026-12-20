@@ -23,7 +23,7 @@
  }
  export type RpcEventListener = (event: JsonAgentSessionEvent) => void;
  export declare class RpcClient {
-+    static readonly pionHostVersion = 1;
++    static readonly oneironHostVersion = 1;
      private process;
      private stopReadingStdout;
      private eventListeners;
@@ -33,7 +33,7 @@
  // RPC Client
  // ============================================================================
  export class RpcClient {
-+    static pionHostVersion = 1;
++    static oneironHostVersion = 1;
      process = null;
      stopReadingStdout = null;
      eventListeners = [];

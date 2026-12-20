@@ -2,11 +2,11 @@
 //! retirement never releases an admitted wire ticket.
 use gpui::{App, Entity, Window};
 use serde_json::{Value, json};
-use pion_native_dev::{agent_wire::{CREATION_PROJECT_CHANGED, CREATION_RENDER_PROGRESS}, business_wire::{BusinessRequest, BusinessScope}, p4_capabilities::ModeChanged};
+use oneiron_native_dev::{agent_wire::{CREATION_PROJECT_CHANGED, CREATION_RENDER_PROGRESS}, business_wire::{BusinessRequest, BusinessScope}, p4_capabilities::ModeChanged};
 
 use super::{AgentMode, Incoming, MainView, Method, OwnerEvent, OwnerState, Workspace};
 use crate::{backend_chat::Selection, business_workbench::{BusinessWorkbench, Destination, global_request}};
-use pion_native_dev::conversation_state::ConversationTarget;
+use oneiron_native_dev::conversation_state::ConversationTarget;
 
 #[path = "rewind_recovery.rs"]
 mod rewind_recovery;
@@ -35,7 +35,7 @@ impl WorkbenchHost {
     }
 }
 
-pub(super) fn session_payload<'a>(request: &BusinessRequest, response: &'a pion_native_dev::agent_wire::Response) -> Option<&'a Value> {
+pub(super) fn session_payload<'a>(request: &BusinessRequest, response: &'a oneiron_native_dev::agent_wire::Response) -> Option<&'a Value> {
     let value = response.result.as_ref().ok()?;
     let envelope = value.as_object().filter(|v| v.len() == 5)?;
     let payload = envelope.get("payload")?.as_object()?;
@@ -65,7 +65,7 @@ fn request_target_current(scope: &BusinessScope, request: &BusinessRequest) -> b
 #[cfg(test)]
 mod settings_host_tests {
     use super::*;
-    use pion_native_dev::business_wire::BusinessPanelState;
+    use oneiron_native_dev::business_wire::BusinessPanelState;
     use std::{cell::Cell, rc::Rc};
 
     #[test]
@@ -290,12 +290,12 @@ impl Workspace {
         self.recovery_owner_event(event, exposed, content, window, cx);
         match event {
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
-                if *connection_epoch == self.chat.epoch() && channel == "pion:agent-event"
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:agent-event"
                     && (value["type"] == "agent_settled" || (value["type"] == "tool_execution_end"
-                        && matches!(value["toolName"].as_str(), Some("oneiron_task" | "pion_task" | "codemode"))))
+                        && matches!(value["toolName"].as_str(), Some("oneiron_task" | "codemode"))))
                     && view.read(cx).scope().target.as_ref().is_some_and(|target|
-                        value["_pionLive"]["cwd"] == target.cwd
-                            && value["_pionLive"]["sessionPath"].as_str() == target.session_path.as_deref()) =>
+                        value["_oneironLive"]["cwd"] == target.cwd
+                            && value["_oneironLive"]["sessionPath"].as_str() == target.session_path.as_deref()) =>
             {
                 view.read(cx).tasks().update(cx, |pane, cx| pane.refresh_dock(cx));
             }
@@ -306,17 +306,24 @@ impl Workspace {
                 if channel == CREATION_RENDER_PROGRESS {
                     view.update(cx, |view, cx| view.creation_progress(value, cx));
                 } else if let (Some(id), Some(revision)) = (value["projectId"].as_str(), value["revision"].as_u64()) {
-                    view.update(cx, |view, cx| view.creation_changed(id, revision, &value["job"], cx));
+                    view.update(cx, |view, cx| {
+                        #[cfg(feature = "creation")]
+                        if let Some(canvas) = value["canvasId"].as_str() {
+                            view.creation_canvas(id, revision, canvas, cx);
+                            return;
+                        }
+                        view.creation_changed(id, revision, &value["job"], cx);
+                    });
                 }
             }
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
-                if *connection_epoch == self.chat.epoch() && channel == "pion:git-snapshot"
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:git-snapshot"
                     && value["snapshot"]["root"].as_str() == view.read(cx).scope().target.as_ref().map(|t| t.cwd.as_str()) =>
             {
                 view.read(cx).git().update(cx, |pane, _| pane.display_invalidated(*connection_epoch));
             }
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
-                if *connection_epoch == self.chat.epoch() && channel == "pion:verification-runs" =>
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:verification-runs" =>
             {
                 view.update(cx, |workbench, cx| workbench.verification_runs(*connection_epoch, value, cx));
             }
@@ -373,9 +380,9 @@ impl Workspace {
         if !self.active || !self.auth_ready() { return; }
         // Use the existing chat controls; the slash route never approves trust.
         self.notice = Some(match self.chat.trust_status() {
-            super::TrustStatus::Trusted => "当前目录已获得信任。",
-            super::TrustStatus::Untrusted => "当前目录尚未获得信任；请在对话操作区核对目录后确认。",
-            _ => "当前目录信任状态待核验；可在对话操作区显式重读。",
+            super::TrustStatus::Trusted => crate::i18n::tr("当前目录已获得信任。"),
+            super::TrustStatus::Untrusted => crate::i18n::tr("当前目录尚未获得信任；请在对话操作区核对目录后确认。"),
+            _ => crate::i18n::tr("当前目录信任状态待核验；可在对话操作区显式重读。"),
         });
         self.dirty = true;
     }
@@ -387,7 +394,7 @@ impl Workspace {
         if !self.auth_surface || !self.auth_ready() { return; }
         self.retire_auth_display(cx);
         self.auth_notice = if !self.auth.visible() && self.auth.open().is_err() {
-            Some("暂时无法打开提供商登录管理。")
+            Some(crate::i18n::tr("暂时无法打开提供商登录管理。"))
         } else { None };
         // A provider argument is advisory; this route never calls login.
         self.workbench.auth_provider_hint = provider.map(str::to_owned);

@@ -174,7 +174,7 @@ export function toWireEntry(entry: SessionEntry, timing?: TurnTiming): WireEntry
   if (entry.type === 'message') {
     const message = record.message as WireMessage
     const safeTiming = message.role === 'user' ? parseTurnTiming(timing) : undefined
-    wire.message = safeTiming ? { ...message, _pionTurnTiming: safeTiming } : message
+    wire.message = safeTiming ? { ...message, _oneironTurnTiming: safeTiming } : message
   } else if (entry.type === 'compaction') {
     wire.summary = record.summary as string
     if (typeof record.firstKeptEntryId === 'string') wire.firstKeptEntryId = record.firstKeptEntryId

@@ -1,10 +1,10 @@
 //! Subtitle positions are sequence frames. Keep the editor on its chosen cue while scrubbing.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 
 fn number(input: &str, minimum: i64) -> Result<i64, String> {
     input.trim().parse().ok().filter(|&n| n >= minimum)
-        .ok_or_else(|| "起帧请填非负整数，时长和字号请填正整数".into())
+        .ok_or_else(|| crate::i18n::tr("起帧请填非负整数，时长和字号请填正整数").into())
 }
 
 fn caption_style(value: impl Fn(&str) -> String) -> Result<Value, String> {
@@ -15,7 +15,7 @@ fn caption_style(value: impl Fn(&str) -> String) -> Result<Value, String> {
     let color = color.trim();
     if !color.is_empty() {
         if !color.strip_prefix('#').is_some_and(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit())) {
-            return Err("字幕颜色请用 #RRGGBB，例如 #FFFFFF".into());
+            return Err(crate::i18n::tr("字幕颜色请用 #RRGGBB，例如 #FFFFFF").into());
         }
         style["color"] = json!(color);
     }
@@ -34,9 +34,9 @@ fn caption_templates(seq: &Value, sequences: &Value) -> Value {
     let edge = frame(&seq["width"]).min(frame(&seq["height"]));
     let size = |lines: i64| ((edge + lines / 2) / lines).max(1);
     let presets = [
-        ("默认对白", json!({})), ("双语小字", json!({"size":size(26)})),
-        ("旁白蓝", json!({"size":size(22), "color":"#ACE4FF"})),
-        ("强调金", json!({"size":size(16), "color":"#FFD45C"})),
+        (crate::i18n::tr("默认对白"), json!({})), (crate::i18n::tr("双语小字"), json!({"size":size(26)})),
+        (crate::i18n::tr("旁白蓝"), json!({"size":size(22), "color":"#ACE4FF"})),
+        (crate::i18n::tr("强调金"), json!({"size":size(16), "color":"#FFD45C"})),
     ];
     let mut templates = json!(presets);
     let mut used = BTreeMap::new();
@@ -47,8 +47,8 @@ fn caption_templates(seq: &Value, sequences: &Value) -> Value {
         let mut style = json!({});
         apply_style(&mut style, cue);
         if presets.iter().any(|(_, preset)| preset == &style) { continue; }
-        let size = size.map_or_else(|| "自动".to_owned(), |n| format!("{n} px"));
-        let title = format!("{size} · {}", color.unwrap_or("默认白"));
+        let size = size.map_or_else(|| crate::i18n::tr("自动").to_owned(), |n| format!("{n} px"));
+        let title = format!("{size} · {}", color.unwrap_or(crate::i18n::tr("默认白")));
         templates.as_array_mut().unwrap().push(json!([title, style]));
     }
     templates
@@ -56,7 +56,7 @@ fn caption_templates(seq: &Value, sequences: &Value) -> Value {
 
 fn edited_caption(mut cue: Value, value: impl Fn(&str) -> String) -> Result<Value, String> {
     let text = value("text");
-    if text.trim().is_empty() { return Err("请填写字幕正文".into()); }
+    if text.trim().is_empty() { return Err(crate::i18n::tr("请填写字幕正文").into()); }
     cue["text"] = json!(text);
     cue["start"] = json!(number(&value("start"), 0)?);
     cue["duration"] = json!(number(&value("duration"), 1)?);
@@ -82,7 +82,7 @@ impl Fill {
             Self::Fit(start, duration) => (*start, *duration),
             Self::Style(style) => return Ok(["size", "color"].map(|key| (key, field_text(&style[key])))),
         };
-        if duration < 1 { return Err("字幕出点须晚于入点".into()); }
+        if duration < 1 { return Err(crate::i18n::tr("字幕出点须晚于入点").into()); }
         Ok([("start", start.to_string()), ("duration", duration.to_string())])
     }
 }
@@ -92,18 +92,18 @@ fn edit_texts(cues: &mut [Value], edit: impl Fn(&Value) -> Option<String>) -> Re
     for (i, cue) in cues.iter_mut().enumerate() {
         let Some(updated) = edit(cue) else { continue };
         if updated == label(&cue["text"]) { continue; }
-        if updated.trim().is_empty() { return Err(format!("第 {} 条字幕正文为空", i + 1)); }
+        if updated.trim().is_empty() { return Err(crate::tr_format!("第 {} 条字幕正文为空", "Caption {} is empty", i + 1)); }
         cue["text"] = json!(updated);
         changed = true;
     }
-    if !changed { return Err("没有改动的字幕正文".into()); }
+    if !changed { return Err(crate::i18n::tr("没有改动的字幕正文").into()); }
     Ok(())
 }
 
 fn shift_all(cues: &mut [Value], delta: i64) -> Result<(), String> {
     for cue in cues {
         let at = start(cue) + delta;
-        if at < 0 { return Err("整体前移超出视频起点".into()); }
+        if at < 0 { return Err(crate::i18n::tr("整体前移超出视频起点").into()); }
         cue["start"] = json!(at);
     }
     Ok(())
@@ -112,19 +112,19 @@ fn shift_all(cues: &mut [Value], delta: i64) -> Result<(), String> {
 impl CreationPanel {
     fn caption_tools(&self, scope: &str, prefix: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let clipboard = format!("{scope}/style");
-        let mut fills = vec![("移到播放头", Fill::Move), ("入点对齐播放头", Fill::In), ("出点对齐播放头", Fill::Out)];
+        let mut fills = vec![(crate::i18n::tr("移到播放头"), Fill::Move), (crate::i18n::tr("入点对齐播放头"), Fill::In), (crate::i18n::tr("出点对齐播放头"), Fill::Out)];
         let seq = self.sequence();
         if let Some(track) = seq.and_then(|seq| subject(seq, &self.video.track)) {
             let local = self.video.cursor - start(track);
             if let Some(clip) = clip_at(track, self.video.cursor) {
-                fills.push(("对齐片段", Fill::Fit(start(clip), duration(clip))));
+                fills.push((crate::i18n::tr("对齐片段"), Fill::Fit(start(clip), duration(clip))));
             } else if contains(track, self.video.cursor) && let Some(shot) = shot_at(track, local) {
                 let out = rows(&track["shots"]).iter().map(start).filter(|&n| n > local).min()
                     .unwrap_or(duration(track)).min(duration(track));
-                fills.push(("对齐镜头", Fill::Fit(start(track) + start(shot), out - start(shot))));
+                fills.push((crate::i18n::tr("对齐镜头"), Fill::Fit(start(track) + start(shot), out - start(shot))));
             }
         }
-        if self.form[&clipboard].is_object() { fills.push(("粘贴样式", Fill::Style(self.form[&clipboard].clone()))); }
+        if self.form[&clipboard].is_object() { fills.push((crate::i18n::tr("粘贴样式"), Fill::Style(self.form[&clipboard].clone()))); }
         let fill_button = |title: &str, fill: Fill, window: &mut Window, cx: &mut Context<Self>| {
             let prefix = prefix.to_owned();
             style::action(format!("{prefix}/{title}"), title.to_owned(), self.ready(), self.wire.scope().epoch,
@@ -146,7 +146,7 @@ impl CreationPanel {
         };
         let mut tools = style::actions().gap_1();
         for (title, fill) in fills { tools = tools.child(fill_button(title, fill, window, cx)); }
-        for (all, title) in [(false, "复制样式"), (true, "应用样式到全部字幕")] {
+        for (all, title) in [(false, crate::i18n::tr("复制样式")), (true, crate::i18n::tr("应用样式到全部字幕"))] {
             if all && seq.is_none_or(|seq| rows(&seq["captions"]).is_empty()) { continue; }
             let prefix = prefix.to_owned();
             let clipboard = clipboard.clone();
@@ -164,7 +164,7 @@ impl CreationPanel {
         let key = format!("{scope}/templates");
         let templates = rows(&self.form[&key]);
         let expanded = !templates.is_empty();
-        tools = tools.child(self.action(format!("{prefix}/templates"), "样式模板", window, cx, move |this, _| {
+        tools = tools.child(self.action(format!("{prefix}/templates"), crate::i18n::tr("样式模板"), window, cx, move |this, _| {
             this.form[&key] = if expanded { Value::Null } else {
                 caption_templates(this.sequence().unwrap(), &this.data["project"]["sequences"])
             };
@@ -190,12 +190,12 @@ impl CreationPanel {
         let to = format!("{scope}/replace");
         let delta = format!("{scope}/delta");
         let replace = style::actions().items_end()
-            .child(self.body_field(&from, "查找 · 已保存字幕", "", window, cx).min_w(px(175.)).flex_1())
-            .child(self.body_field(&to, "替换为", "", window, cx).min_w(px(175.)).flex_1())
-            .child(self.action(format!("{scope}/replace-all"), "全部替换", window, cx, move |this, cx| {
+            .child(self.body_field(&from, crate::i18n::tr("查找 · 已保存字幕"), "", window, cx).min_w(px(175.)).flex_1())
+            .child(self.body_field(&to, crate::i18n::tr("替换为"), "", window, cx).min_w(px(175.)).flex_1())
+            .child(self.action(format!("{scope}/replace-all"), crate::i18n::tr("全部替换"), window, cx, move |this, cx| {
                 let from = this.value(&from, cx);
                 let to = this.value(&to, cx);
-                if from.is_empty() { this.error = Some("请填写查找内容".into()); return; }
+                if from.is_empty() { this.error = Some(crate::i18n::tr("请填写查找内容").into()); return; }
                 this.video_edit(cx, |seq| edit_texts(list(seq, "captions"), |cue| {
                     let text = label(&cue["text"]);
                     text.contains(&from).then(|| text.replace(&from, &to))
@@ -203,7 +203,7 @@ impl CreationPanel {
             }));
         // Switching rows keeps each textarea. Commit their text in one revision, leaving pending timing and style alone.
         let group = scope.to_owned();
-        let save = self.action(format!("{scope}/save-texts"), "保存逐条修改的正文", window, cx, move |this, cx| {
+        let save = self.action(format!("{scope}/save-texts"), crate::i18n::tr("保存逐条修改的正文"), window, cx, move |this, cx| {
             let Some(mut seq) = this.sequence().cloned() else { return };
             let result = edit_texts(list(&mut seq, "captions"), |cue| this.caption_text_draft(&group, cue, cx));
             match result {
@@ -212,11 +212,11 @@ impl CreationPanel {
             }
         });
         let shift = style::actions().items_end().child(save)
-            .child(self.field(&delta, "整体偏移（帧）· 负数提前", "+1", window, cx).w(px(218.)))
-            .child(self.action(format!("{scope}/shift"), "平移全部字幕", window, cx, move |this, cx| {
+            .child(self.field(&delta, crate::i18n::tr("整体偏移（帧）· 负数提前"), "+1", window, cx).w(px(218.)))
+            .child(self.action(format!("{scope}/shift"), crate::i18n::tr("平移全部字幕"), window, cx, move |this, cx| {
                 match this.value(&delta, cx).trim().parse::<i64>() {
                     Ok(delta) => this.video_edit(cx, |seq| shift_all(list(seq, "captions"), delta)),
-                    Err(_) => this.error = Some("请填写整数帧数".into()),
+                    Err(_) => this.error = Some(crate::i18n::tr("请填写整数帧数").into()),
                 }
             }));
         div().flex().flex_col().gap_2().child(replace).child(shift)
@@ -227,8 +227,8 @@ impl CreationPanel {
         let prefix = format!("{scope}/{key}");
         let mut editor = div().flex().flex_col().gap_2().w(px(460.)).flex_grow(2.).min_w_0();
         let mut params = style::actions();
-        for (field, title) in [("text", "字幕正文"), ("start", "起帧"), ("duration", "时长（帧）"),
-            ("size", "字号 px · 自动"), ("color", "颜色 #RRGGBB")] {
+        for (field, title) in [("text", crate::i18n::tr("字幕正文")), ("start", crate::i18n::tr("起帧")), ("duration", crate::i18n::tr("时长（帧）")),
+            ("size", crate::i18n::tr("字号 px · 自动")), ("color", crate::i18n::tr("颜色 #RRGGBB"))] {
             let name = format!("{prefix}/{field}");
             let initial = field_text(&cue[field]);
             if self.video.originals.get(&name) != Some(&initial) {
@@ -244,7 +244,7 @@ impl CreationPanel {
         }
         let tools = self.caption_tools(scope, &prefix, window, cx);
         let cue = cue.clone();
-        let save = self.action(format!("{prefix}/save"), "保存字幕", window, cx, move |this, cx| {
+        let save = self.action(format!("{prefix}/save"), crate::i18n::tr("保存字幕"), window, cx, move |this, cx| {
             let updated = match edited_caption(cue.clone(), |field| this.value(&format!("{prefix}/{field}"), cx)) {
                 Ok(updated) => updated,
                 Err(error) => { this.error = Some(error); return; }
@@ -253,7 +253,7 @@ impl CreationPanel {
             this.video_edit(cx, |seq| {
                 let cues = list(seq, "captions");
                 if saved {
-                    let current = cues.iter_mut().find(|c| id(c) == id(&updated)).ok_or("字幕已移除")?;
+                    let current = cues.iter_mut().find(|c| id(c) == id(&updated)).ok_or(crate::i18n::tr("字幕已移除"))?;
                     *current = updated;
                 } else { cues.push(updated); }
                 cues.sort_by_key(start);
@@ -261,7 +261,7 @@ impl CreationPanel {
             });
         });
         let scope = scope.to_owned();
-        let remove = self.action(format!("caption-remove-{key}"), if saved { "删除字幕" } else { "取消新增" }, window, cx,
+        let remove = self.action(format!("caption-remove-{key}"), if saved { crate::i18n::tr("删除字幕") } else { crate::i18n::tr("取消新增") }, window, cx,
             move |this, cx| {
                 if saved {
                     this.video_edit(cx, |seq| { list(seq, "captions").retain(|c| id(c) != key); Ok(()) });
@@ -277,12 +277,12 @@ impl CreationPanel {
         let length = seconds_to_frames(seq, 2.).max(1);
         let draft = scope.clone();
         let mut bar = style::actions().items_end()
-            .child(self.action(format!("{scope}/new"), "＋ 在播放头加字幕", window, cx, move |this, _| {
+            .child(self.action(format!("{scope}/new"), crate::i18n::tr("＋ 在播放头加字幕"), window, cx, move |this, _| {
                 this.video.stop();
                 this.form[&draft] = json!({"id":uid(), "start":this.video.cursor, "duration":length, "text":""});
             }))
-            .child(self.field(&file, "字幕路径 · .srt / .vtt", "", window, cx).min_w(px(190.)).flex_1());
-        for (op, title) in [("captions.import", "导入并替换字幕"), ("captions.export", "导出字幕")] {
+            .child(self.field(&file, crate::i18n::tr("字幕路径 · .srt / .vtt"), "", window, cx).min_w(px(190.)).flex_1());
+        for (op, title) in [("captions.import", crate::i18n::tr("导入并替换字幕")), ("captions.export", crate::i18n::tr("导出字幕"))] {
             let file = file.clone();
             bar = bar.child(self.action(format!("{scope}/{op}"), title, window, cx, move |this, cx| {
                 this.send(op, json!({"sequenceId":this.video.sequence, "file":this.value(&file, cx)}), cx);
@@ -291,7 +291,7 @@ impl CreationPanel {
         let batch = format!("{scope}/batch");
         let expanded = !cues.is_empty() && self.form[&batch] == true;
         if !cues.is_empty() {
-            bar = bar.child(self.action(format!("{scope}/toggle-batch"), if expanded { "收起批量编辑" } else { "批量编辑" },
+            bar = bar.child(self.action(format!("{scope}/toggle-batch"), if expanded { crate::i18n::tr("收起批量编辑") } else { crate::i18n::tr("批量编辑") },
                 window, cx, move |this, _| this.form[&batch] = json!(!expanded)).selected(expanded));
         }
         let mut panel = pane(self.palette, cx).child(bar);

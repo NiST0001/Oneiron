@@ -58,7 +58,7 @@ fn row(value: &Value, target: &ConversationTarget) -> Option<Row> {
         let label = text(&entry["label"])?;
         let phase = text(&entry["state"])?;
         stages.push(format!("{label} · {phase}"));
-        if let Some(code) = entry["exitCode"].as_i64() { stages.push(format!("退出码 · {code}")); }
+        if let Some(code) = entry["exitCode"].as_i64() { stages.push(crate::tr_format!("退出码 · {code}", "Exit code · {code}")); }
         if let Some(error) = entry.get("error") { stages.push(text(error)?); }
         if let Some(tail) = entry["outputTail"].as_str() {
             output.push(Output { label, tail: tail.chars().filter(|c| !c.is_control() || matches!(*c, '\n' | '\t')).collect(),
@@ -141,14 +141,14 @@ impl VerificationPanel {
         if !self.confirmation.as_ref().is_some_and(|intent| Rc::ptr_eq(intent, shown)) { return; }
         self.confirmation = None;
         if shown.scope != *self.state.scope() || !self.source_matches(shown.operation, &shown.args) {
-            self.notice = "原记录已变化，请重新选择并确认".into(); cx.notify(); return;
+            self.notice = crate::i18n::tr("原记录已变化，请重新选择并确认").into(); cx.notify(); return;
         }
         self.request(shown.operation, shown.args.clone(), cx);
     }
     pub fn receive(&mut self, response: &Response, cx: &mut Context<Self>) {
         let Some(reply) = self.state.receive(response).or_else(|| self.control.receive(response)) else { return; };
         if !reply.current { cx.notify(); return; }
-        if reply.error { self.notice = "请求失败；保留原记录，执行与收尾状态须重新核对".into(); cx.notify(); return; }
+        if reply.error { self.notice = crate::i18n::tr("请求失败；保留原记录，执行与收尾状态须重新核对").into(); cx.notify(); return; }
         if reply.operation_completed() { self.notice.clear(); cx.notify(); return; }
         let Some(target) = self.state.scope().target.clone() else { return; };
         let payload = reply.payload;
@@ -170,7 +170,7 @@ impl VerificationPanel {
             } else { false },
             "verification.repair" => {
                 if let Some(id) = text(&payload["repairRunId"]).filter(|id| !id.trim().is_empty()) {
-                    self.notice = format!("已提交修复请求 · {id}；会话保留实际运行状态，可在对话中停止");
+                    self.notice = crate::tr_format!("已提交修复请求 · {id}；会话保留实际运行状态，可在对话中停止", "Repair requested · {id}. Check or stop the run in chat.");
                     cx.notify(); return;
                 }
                 false
@@ -178,10 +178,10 @@ impl VerificationPanel {
             _ => false,
         };
         if valid { self.notice.clear(); }
-        else { self.notice = "记录校验失败；保留原显示".into(); }
+        else { self.notice = crate::i18n::tr("记录校验失败；保留原显示").into(); }
         cx.notify();
     }
-    pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) { self.state.rejected(ticket); self.control.rejected(ticket); self.notice = "传输未准入；原记录保留".into(); cx.notify(); }
+    pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) { self.state.rejected(ticket); self.control.rejected(ticket); self.notice = crate::i18n::tr("传输未准入；原记录保留").into(); cx.notify(); }
     pub fn closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
         self.state.owner_closed(epoch); self.control.owner_closed(epoch);
         if self.state.scope().epoch == epoch { self.display_dirty = false; }
@@ -190,7 +190,7 @@ impl VerificationPanel {
             scope.active = false;
             scope.epoch = 0;
             self.set_scope(scope, cx);
-            self.notice = "所属连接已关闭".into();
+            self.notice = crate::i18n::tr("所属连接已关闭").into();
         }
         cx.notify();
     }
@@ -211,7 +211,7 @@ fn project_plan(plan: &Value, cwd: &str) -> Option<Vec<String>> {
     let mut lines: Vec<_> = steps.iter().map(|step| text(&step["label"])).collect::<Option<_>>()?;
     if let Some(warnings) = plan.get("warnings") {
         let warnings = warnings.as_array()?;
-        for warning in warnings { lines.push(format!("提示 · {}", text(warning)?)); }
+        for warning in warnings { lines.push(crate::tr_format!("提示 · {}", "Hint · {}", text(warning)?)); }
     }
     Some(lines)
 }
@@ -260,7 +260,7 @@ impl Render for VerificationPanel {
         let mut panel = div().id(if self.confirmation.is_some() { "p4-verification-confirmation" }
             else { "p4-verification-section" }).flex().flex_col().gap_2().p_3().size_full().min_h_0().smooth_y(window, cx, None)
             .text_color(rgb(c.text)).text_size(px(13.))
-            .child("项目验证")
+            .child(crate::i18n::tr("项目验证"))
             .when_some(self.state.scope().target.as_ref(), |p, t| p.child(t.cwd.clone()))
             .when(!self.notice.is_empty(), |p| p.child(div().text_color(rgb(c.muted)).child(self.notice.clone())));
         if let Some(intent) = self.confirmation.clone() {
@@ -269,43 +269,43 @@ impl Render for VerificationPanel {
             let stale = !self.source_matches(intent.operation, &intent.args);
             return panel.child(div().p_3().flex().flex_col().gap_2()
                 .when(high_contrast, |d| d.border_1().border_color(rgb(c.warm)))
-                .child(div().text_color(rgb(c.warm)).child(format!("确认：{}", intent.label)))
-                .when(stale, |v| v.child("原记录已更新，请返回后重新选择"))
-                .child(format!("项目：{}", intent.args["confirmedCwd"].as_str().unwrap_or("")))
-                .when_some(intent.scope.target.as_ref().and_then(|t| t.session_path.clone()), |v, path| v.child(format!("会话：{path}")))
-                .when_some(intent.args["id"].as_str(), |v, id| v.child(format!("目标：{id} · r{}", intent.args["expectedRevision"])))
-                .when(intent.operation == "verification.policy.set", |v| v.child(format!("自动验证：{} · 自动修复：{} · 次数上限：{} · 检查项：{}",
-                    intent.args.get("autoRun").map(Value::to_string).unwrap_or_else(|| "保持".into()),
-                    intent.args.get("autoRepair").map(Value::to_string).unwrap_or_else(|| "保持".into()),
-                    intent.args.get("maxRepairAttempts").map(Value::to_string).unwrap_or_else(|| "保持".into()),
-                    intent.args.get("selectedKinds").map(Value::to_string).unwrap_or_else(|| "保持".into()))))
+                .child(div().text_color(rgb(c.warm)).child(crate::tr_format!("确认：{}", "Confirm: {}", intent.label)))
+                .when(stale, |v| v.child(crate::i18n::tr("原记录已更新，请返回后重新选择")))
+                .child(crate::tr_format!("项目：{}", "Project: {}", intent.args["confirmedCwd"].as_str().unwrap_or("")))
+                .when_some(intent.scope.target.as_ref().and_then(|t| t.session_path.clone()), |v, path| v.child(crate::tr_format!("会话：{path}", "Chat: {path}")))
+                .when_some(intent.args["id"].as_str(), |v, id| v.child(crate::tr_format!("目标：{id} · r{}", "Target: {id} · r{}", intent.args["expectedRevision"])))
+                .when(intent.operation == "verification.policy.set", |v| v.child(crate::tr_format!("自动验证：{} · 自动修复：{} · 次数上限：{} · 检查项：{}", "Auto-verify: {} · Auto-repair: {} · Limit: {} · Checks: {}",
+                    intent.args.get("autoRun").map(Value::to_string).unwrap_or_else(|| crate::i18n::tr("保持").into()),
+                    intent.args.get("autoRepair").map(Value::to_string).unwrap_or_else(|| crate::i18n::tr("保持").into()),
+                    intent.args.get("maxRepairAttempts").map(Value::to_string).unwrap_or_else(|| crate::i18n::tr("保持").into()),
+                    intent.args.get("selectedKinds").map(Value::to_string).unwrap_or_else(|| crate::i18n::tr("保持").into()))))
                 .when_some(self.runs.iter().find(|r| intent.operation == "verification.repair" && intent.args["id"].as_str() == Some(r.id.as_str())
                     && intent.args["expectedRevision"].as_u64() == Some(r.revision)).and_then(|r| r.repair_prompt.clone()), |v, prompt| {
-                    v.child("将向此会话发送以下修复请求：").child(prompt)
+                    v.child(crate::i18n::tr("将向此会话发送以下修复请求：")).child(prompt)
                 })
                 .child(div().flex().gap_2()
-                    .child(glass_button("p4-verification-dismiss", "返回", self.palette).on_click(cx.listener(move |this, _, _, cx| {
+                    .child(glass_button("p4-verification-dismiss", crate::i18n::tr("返回"), self.palette).on_click(cx.listener(move |this, _, _, cx| {
                         if this.confirmation.as_ref().is_some_and(|current| Rc::ptr_eq(current, &dismiss)) { this.confirmation = None; cx.notify(); }
                     })))
-                    .child(glass_button("p4-verification-confirm", "确认执行", self.palette).disabled(stale || !ready || self.lane(intent.operation).busy()).on_click(cx.listener(move |this, _, _, cx| this.confirm(&shown, cx))))));
+                    .child(glass_button("p4-verification-confirm", crate::i18n::tr("确认执行"), self.palette).disabled(stale || !ready || self.lane(intent.operation).busy()).on_click(cx.listener(move |this, _, _, cx| this.confirm(&shown, cx))))));
         }
         panel = panel.child(div().flex().flex_wrap().gap_2()
-            .child(glass_button("p4-discover", "发现验证计划", self.palette).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.request("verification.discover", json!({}), cx))))
-            .child(glass_button("p4-runs", "读取验证记录", self.palette).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.request("verification.list", json!({}), cx)))));
-        panel = panel.child(glass_button("verification-policy", "读取项目自动验证设置", self.palette).disabled(busy)
+            .child(glass_button("p4-discover", crate::i18n::tr("发现验证计划"), self.palette).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.request("verification.discover", json!({}), cx))))
+            .child(glass_button("p4-runs", crate::i18n::tr("读取验证记录"), self.palette).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.request("verification.list", json!({}), cx)))));
+        panel = panel.child(glass_button("verification-policy", crate::i18n::tr("读取项目自动验证设置"), self.palette).disabled(busy)
             .on_click(cx.listener(|this, _, _, cx| this.request("verification.policy.get", json!({}), cx))));
         if let Some(policy) = &self.policy {
             let auto_run = !policy.auto_run;
             let auto_repair = !policy.auto_repair;
             let mut controls = div().flex().flex_wrap().gap_2()
-                .child(glass_button("auto-run", if auto_run { "自动验证：关" } else { "自动验证：开" }, self.palette).disabled(busy)
-                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.policy.set", json!({"autoRun":auto_run}), "修改轮次结束后的自动验证", cx))))
-                .child(glass_button("auto-repair", if auto_repair { "自动修复：关" } else { "自动修复：开" }, self.palette).disabled(busy)
-                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.policy.set", json!({"autoRepair":auto_repair}), "修改验证失败后的自动修复，可发送模型请求", cx))));
+                .child(glass_button("auto-run", if auto_run { crate::i18n::tr("自动验证：关") } else { crate::i18n::tr("自动验证：开") }, self.palette).disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.policy.set", json!({"autoRun":auto_run}), crate::i18n::tr("修改轮次结束后的自动验证"), cx))))
+                .child(glass_button("auto-repair", if auto_repair { crate::i18n::tr("自动修复：关") } else { crate::i18n::tr("自动修复：开") }, self.palette).disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.policy.set", json!({"autoRepair":auto_repair}), crate::i18n::tr("修改验证失败后的自动修复，可发送模型请求"), cx))));
             for limit in 0_u64..=3 {
-                controls = controls.child(glass_button(("repair-limit", limit as usize), format!("修复上限 {limit}"), self.palette)
+                controls = controls.child(glass_button(("repair-limit", limit as usize), crate::tr_format!("修复上限 {limit}", "Repair limit {limit}"), self.palette)
                     .disabled(busy || limit == policy.max_attempts).on_click(cx.listener(move |this, _, _, cx| {
-                        this.stage("verification.policy.set", json!({"maxRepairAttempts":limit}), "修改自动修复次数上限", cx)
+                        this.stage("verification.policy.set", json!({"maxRepairAttempts":limit}), crate::i18n::tr("修改自动修复次数上限"), cx)
                     })));
             }
             for (index, kind) in KINDS.into_iter().enumerate() {
@@ -314,18 +314,18 @@ impl Render for VerificationPanel {
                 if enabled { next.retain(|k| k != kind); } else { next.push(kind.into()); }
                 controls = controls.child(glass_button(("auto-kind", index), format!("{} {kind}", if enabled { "✓" } else { "○" }), self.palette)
                     .disabled(busy || next.is_empty()).on_click(cx.listener(move |this, _, _, cx| {
-                        this.stage("verification.policy.set", json!({"selectedKinds":next}), "修改自动验证检查项", cx)
+                        this.stage("verification.policy.set", json!({"selectedKinds":next}), crate::i18n::tr("修改自动验证检查项"), cx)
                     })));
             }
-            panel = panel.child(format!("项目策略 · 自动修复上限 {} · 检查项至少保留一项", policy.max_attempts)).child(controls);
+            panel = panel.child(crate::tr_format!("项目策略 · 自动修复上限 {} · 检查项至少保留一项", "Project policy · Up to {} repairs · Keep at least one check", policy.max_attempts)).child(controls);
         }
-        for label in &self.plan { panel = panel.child(format!("计划 · {label}")); }
+        for label in &self.plan { panel = panel.child(crate::tr_format!("计划 · {label}", "Plan · {label}")); }
         let mut kinds = div().flex().flex_wrap().gap_2();
-        for (index, (kind, label)) in [("typecheck", "执行类型检查"), ("lint", "执行 lint"), ("test", "执行测试"), ("build", "执行构建")].into_iter().enumerate() {
+        for (index, (kind, label)) in [("typecheck", crate::i18n::tr("执行类型检查")), ("lint", crate::i18n::tr("执行 lint")), ("test", crate::i18n::tr("执行测试")), ("build", crate::i18n::tr("执行构建"))].into_iter().enumerate() {
             kinds = kinds.child(glass_button(("p4-verify-kind", index), label, self.palette).disabled(busy)
                 .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.start", json!({"kinds":[kind]}), label, cx))));
         }
-        panel = panel.child(kinds).child(format!("验证记录 · {} 条", self.runs.len()));
+        panel = panel.child(kinds).child(crate::tr_format!("验证记录 · {} 条", "Verification records · {}", self.runs.len()));
         for r in &self.runs {
             let args = json!({"id":r.id,"expectedRevision":r.revision});
             let detail_args = args.clone();
@@ -334,26 +334,26 @@ impl Render for VerificationPanel {
             let mut card = div().id(SharedString::from(format!("verification:{}", r.id))).p_2().flex().flex_col().gap_1()
                 .when(high_contrast, |d| d.border_1().border_color(rgb(c.border)))
                 .child(format!("{} · {} · r{}", r.id, r.state, r.revision))
-                .child(glass_button("detail", if showing { "刷新此运行的输出" } else { "查看此运行的输出" }, self.palette).disabled(busy)
+                .child(glass_button("detail", if showing { crate::i18n::tr("刷新此运行的输出") } else { crate::i18n::tr("查看此运行的输出") }, self.palette).disabled(busy)
                     .on_click(cx.listener(move |this, _, _, cx| this.request("verification.detail", detail_args.clone(), cx))));
             for stage in &r.stages { card = card.child(stage.clone()); }
             if let Some(error) = &r.error { card = card.child(div().text_color(rgb(c.warm)).child(error.clone())); }
-            card = card.child(glass_button("cancel", "取消所选运行…", self.palette).disabled(!ready || self.control.busy() || !r.cancellable())
-                .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.cancel", args.clone(), "取消所选运行；等待实际收尾", cx))));
+            card = card.child(glass_button("cancel", crate::i18n::tr("取消所选运行…"), self.palette).disabled(!ready || self.control.busy() || !r.cancellable())
+                .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.cancel", args.clone(), crate::i18n::tr("取消所选运行；等待实际收尾"), cx))));
             if r.state == "failed" && r.repair_prompt.is_some() {
-                card = card.child(glass_button("repair", "请求 Agent 修复…", self.palette)
+                card = card.child(glass_button("repair", crate::i18n::tr("请求 Agent 修复…"), self.palette)
                     .disabled(busy || !self.source_matches("verification.repair", &repair_args))
-                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.repair", repair_args.clone(), "向所属会话发送修复请求", cx))));
+                    .on_click(cx.listener(move |this, _, _, cx| this.stage("verification.repair", repair_args.clone(), crate::i18n::tr("向所属会话发送修复请求"), cx))));
             }
             if showing {
-                card = card.child(glass_button("hide-output", "收起输出", self.palette).on_click(cx.listener(|this, _, _, cx| {
+                card = card.child(glass_button("hide-output", crate::i18n::tr("收起输出"), self.palette).on_click(cx.listener(|this, _, _, cx| {
                     this.output_run = None; cx.notify();
                 })));
                 for output in &r.output {
                     card = card.child(div().flex().flex_col().gap_1().p_1()
                         .when(high_contrast, |d| d.border_1().border_color(rgb(c.border)))
-                        .child(format!("{} · {}", output.label, if output.truncated { "输出末尾（已截断）" } else { "命令输出" }))
-                        .child(if output.tail.is_empty() { "暂无捕获输出".into() } else { output.tail.clone() }));
+                        .child(format!("{} · {}", output.label, if output.truncated { crate::i18n::tr("输出末尾（已截断）") } else { crate::i18n::tr("命令输出") }))
+                        .child(if output.tail.is_empty() { crate::i18n::tr("暂无捕获输出").into() } else { output.tail.clone() }));
                 }
             }
             panel = panel.child(card);

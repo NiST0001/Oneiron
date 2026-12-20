@@ -10,7 +10,7 @@ const upload = 'https://files-api.evolink.ai/api/v1/files/upload/stream'
 
 interface Task { id: string; status: string; type?: string; progress?: number; results?: string[]; error?: { code?: string } }
 
-async function download(directory: string, job: GenerationJob, url: string, index: number) {
+export async function download(directory: string, job: GenerationJob, url: string, index: number) {
   // The temporary result URL carries its own access; only the two API hosts receive the key.
   const response = await fetch(url)
   if (!response.ok || !response.body) throw new Error(`下载失败：HTTP ${response.status}`)

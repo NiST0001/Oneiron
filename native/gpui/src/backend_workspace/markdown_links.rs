@@ -1,6 +1,6 @@
 use super::{App, Entity, MainView, Method, OwnerEvent, Window, Workspace};
 use crate::chat_view::{MarkdownLinkIntent, MarkdownLinkScope};
-use pion_native_dev::chat_state::{EntryId, Role};
+use oneiron_native_dev::chat_state::{EntryId, Role};
 use serde_json::{Value, json};
 
 pub(super) struct Flight {
@@ -50,7 +50,7 @@ impl Workspace {
         if !content.read(cx).markdown_click_current(intent) || !self.markdown_source_current(intent)
             || self.queue_input_unavailable(content, window, cx) { return; }
         if self.markdown_flight.is_some() {
-            self.markdown_link_notice(intent, "上一条外链仍在处理");
+            self.markdown_link_notice(intent, crate::i18n::tr("上一条外链仍在处理"));
             return;
         }
         let tickets = self.chat.tickets();
@@ -60,7 +60,7 @@ impl Workspace {
         let result = self.owner.borrow_mut().request(Method::RemoteOpen,
             json!({"target": target(intent), "url": url}), ticket);
         if result.is_err() {
-            self.markdown_link_notice(intent, "系统外链未打开");
+            self.markdown_link_notice(intent, crate::i18n::tr("系统外链未打开"));
         } else {
             self.markdown_flight = Some(Flight { ticket, intent: intent.clone(), publish: true });
             self.markdown_notice = None;
@@ -93,7 +93,7 @@ impl Workspace {
         };
         let Some(flight) = self.markdown_flight.take() else { return; };
         if flight.publish && self.markdown_source_current(&flight.intent) {
-            if !opened { self.markdown_link_notice(&flight.intent, "系统外链未打开"); }
+            if !opened { self.markdown_link_notice(&flight.intent, crate::i18n::tr("系统外链未打开")); }
             else { self.markdown_notice = None; self.dirty = true; }
         }
     }

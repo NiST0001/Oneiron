@@ -8,7 +8,7 @@ export type P1FixtureCall =
 
 /** One SDK tool call per model turn followed by a deterministic final reply. */
 export function createP1AgentProvider(calls: readonly P1FixtureCall[]) {
-  const fixture = createFauxCore({ api: 'pion-p1-fixture', provider: 'pion-p1-fixture', models: [{ id: 'pion-p1-fixture' }] })
+  const fixture = createFauxCore({ api: 'oneiron-p1-fixture', provider: 'oneiron-p1-fixture', models: [{ id: 'oneiron-p1-fixture' }] })
   const blocks = calls.map((call, index) => {
     switch (call.name) {
       case 'read': return fauxToolCall('read', { path: call.path }, { id: `p1-fixture-${index}` })

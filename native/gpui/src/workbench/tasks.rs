@@ -58,7 +58,7 @@ impl Task {
             label.push_str(&format!("，{reason}"));
         }
         for (index, dep) in self.dependencies.iter().enumerate() {
-            label.push_str(if index == 0 { "，依赖 #" } else { "、#" });
+            label.push_str(if index == 0 { crate::i18n::tr("，依赖 #") } else { "、#" });
             label.push_str(&dep.id);
             if let Some(state) = &dep.state {
                 label.push_str(&format!("（{}）", task_status(state)));
@@ -71,7 +71,7 @@ impl Task {
         if self.dependencies.is_empty() { return None; }
         Some(div().flex().flex_wrap().items_center().gap_x(px(10.)).gap_y(px(4.))
             .text_size(px(15.)).line_height(px(22.)).text_color(rgb(palette.colors().muted))
-            .child("依赖")
+            .child(crate::i18n::tr("依赖"))
             .children(self.dependencies.iter().map(|dep| {
                 div().flex().flex_none().items_center().gap(px(3.))
                     .when_some(dep.state.as_deref(), |d, state| d.child(icons::mark(state, palette, 18.)))
@@ -320,7 +320,7 @@ impl RustTasksPanel {
                     self.selection = None;
                     self.snapshot_queued = true;
                 } else {
-                    self.notice = Some("任务操作失败，请检查会话、任务工具和运行模式。");
+                    self.notice = Some(crate::i18n::tr("任务操作失败，请检查会话、任务工具和运行模式。"));
                 }
             }
             self.start_queued_read(cx);
@@ -340,7 +340,7 @@ impl RustTasksPanel {
                     self.selection = None;
                     self.notice = None;
                 } else {
-                    self.notice = Some("历史分支快照未确认；可重试。");
+                    self.notice = Some(crate::i18n::tr("历史分支快照未确认；可重试。"));
                 }
             }
             cx.notify();
@@ -352,7 +352,7 @@ impl RustTasksPanel {
             return;
         }
         if reply.error {
-            self.notice = Some("读取未确认，保留已知快照；可重试。");
+            self.notice = Some(crate::i18n::tr("读取未确认，保留已知快照；可重试。"));
             cx.notify();
             return;
         }
@@ -368,7 +368,7 @@ impl RustTasksPanel {
                 }
                 _ => {}
             }
-            self.notice = Some("所选来源当前不可用；保留已知快照。");
+            self.notice = Some(crate::i18n::tr("所选来源当前不可用；保留已知快照。"));
             cx.notify();
             return;
         }
@@ -410,7 +410,7 @@ impl RustTasksPanel {
                     child.deadline = Some(child.deadline.map_or(limit, |d| d.min(limit)));
                     if !child.current(&scope, now) {
                         self.display.detail = None;
-                        self.notice = Some("子会话保留期限已结束。");
+                        self.notice = Some(crate::i18n::tr("子会话保留期限已结束。"));
                         cx.notify();
                         return;
                     }
@@ -426,7 +426,7 @@ impl RustTasksPanel {
                 }
             }
         };
-        self.notice = (!accepted).then_some("快照归属或格式未确认，保留已知内容。");
+        self.notice = (!accepted).then_some(crate::i18n::tr("快照归属或格式未确认，保留已知内容。"));
         self.arm_expiry(cx);
         cx.notify();
     }
@@ -438,7 +438,7 @@ impl RustTasksPanel {
             .is_some_and(|p| !p.current(self.transport.scope(), now))
         {
             self.dismiss_child(cx);
-            self.notice = Some("子会话保留期限已结束。");
+            self.notice = Some(crate::i18n::tr("子会话保留期限已结束。"));
         }
         self.expiry = self
             .display
@@ -470,7 +470,7 @@ impl RustTasksPanel {
                         h.target == target && Rc::ptr_eq(&h.generation, &generation)),
                     _ => self.history.is_none(),
                 };
-                if current { self.notice = Some(if editing { "任务操作未送出，可重试。" } else { "读取未送出，可重试。" }); }
+                if current { self.notice = Some(if editing { crate::i18n::tr("任务操作未送出，可重试。") } else { crate::i18n::tr("读取未送出，可重试。") }); }
                 self.start_queued_read(cx);
             }
             cx.notify();
@@ -510,13 +510,13 @@ impl RustTasksPanel {
 
 fn task_status(state: &str) -> &'static str {
     match state {
-        "pending" => "待处理",
-        "in_progress" => "进行中",
-        "blocked" => "受阻",
-        "waiting" => "等待确认",
-        "cancelled" => "已取消",
-        "completed" => "已完成",
-        _ => "已删除",
+        "pending" => crate::i18n::tr("待处理"),
+        "in_progress" => crate::i18n::tr("进行中"),
+        "blocked" => crate::i18n::tr("受阻"),
+        "waiting" => crate::i18n::tr("等待确认"),
+        "cancelled" => crate::i18n::tr("已取消"),
+        "completed" => crate::i18n::tr("已完成"),
+        _ => crate::i18n::tr("已删除"),
     }
 }
 

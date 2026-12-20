@@ -19,7 +19,7 @@
 
 1. **选择域并导出。** 新建私有 bundle 路径。只填你明确选择的应用配置文件（[允许名单](../history/gpui-p7-data-migration.md#文件schema-与预算)；本流程排除 usage ledger）。Electron 会话设置页的迁移快照面板已移除。如有此前保存的可信显示快照，可选将其 JSON 对象作为 `rendererSnapshot` 字段放入 export intent，以迁移其中的布局、阅读位置、收藏、排序和显示偏好；没有快照就省略该字段，继续迁移所选配置文件。已有 bundle 可直接进入只读预览，无需重新导出。普通会话 HTML/JSONL 导出保持原样。
    ```json
-   {"operation":"export","requestId":"export_1","sourceProfile":"/explicit/old-profile","bundlePath":"/explicit/exports/data.json","files":["pion-theme.json","pion-questions.json"]}
+   {"operation":"export","requestId":"export_1","sourceProfile":"/explicit/old-profile","bundlePath":"/explicit/exports/data.json","files":["oneiron-theme.json","oneiron-questions.json"]}
    ```
    只使用可信导出，妥善保管 bundle 与目标内的精确备份。允许域的原始 JSON（含未知扩展字段）按契约保留；请勿将凭据或会话正文手工塞入这些字段。
 2. **只读预览。** 输出列出源、目标、bundle、排除范围及各计划写入域（名称、字节数和 SHA-256）。预览不建目标、不取写者标记，故预览成功后仍要复核实际准入。域集合由明确选择的 bundle 决定；修改选择请重新导出并预览。

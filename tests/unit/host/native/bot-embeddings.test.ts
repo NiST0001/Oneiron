@@ -86,7 +86,7 @@ it('uses the selected SDK provider for a manual ID and relays only private ordin
   })
   try {
     await writeFile(join(root, 'models.json'), JSON.stringify({ providers: { [provider]: {
-      baseUrl: 'https://provider.invalid/v1/', api: 'openai-completions', apiKey: 'pion-local',
+      baseUrl: 'https://provider.invalid/v1/', api: 'openai-completions', apiKey: 'oneiron-local',
       models: [{ id: 'chat', name: 'Chat' }]
     } } }))
     await writeFile(join(root, 'auth.json'), JSON.stringify({ [provider]: { type: 'api_key', key: 'fixture-key' } }))
@@ -119,7 +119,7 @@ it('uses the selected SDK provider for a manual ID and relays only private ordin
 })
 
 // Opt-in, real local pgvector + synthetic vectors. No model or user profile access.
-it.runIf(process.env.PION_BOT_RUNTIME_ROOT)('refines only the sampled memories and keeps merged rows browsable', async () => {
+it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memories and keeps merged rows browsable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-review-'))
   const bots = new BotCollection(root, root)
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response(768))
@@ -161,7 +161,7 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT)('refines only the sampled memories a
   }
 })
 
-it.runIf(process.env.PION_BOT_RUNTIME_ROOT)('stores and recalls arbitrary native widths with no extra embedding requests for reflection', async () => {
+it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary native widths with no extra embedding requests for reflection', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-vectors-'))
   const bots = new BotCollection(root, root)
   let width = 768
@@ -189,8 +189,8 @@ it.runIf(process.env.PION_BOT_RUNTIME_ROOT)('stores and recalls arbitrary native
     await add('wide')
     expect(await recall()).toMatchObject([{ content: 'wide' }])
     expect(await memory.execute({ ...bot, embedding: { ...encoder, modelRevision: 'v2' } }, { action: 'recall', query: 'test' })).toEqual([])
-    expect(await repo.pg.use('pion_cognition', async db => (await db.query(
-      'SELECT dimensions, pion_vector.vector_dims(embedding) AS actual FROM pion_cognition_memory.facts ORDER BY dimensions')).rows))
+    expect(await repo.pg.use('oneiron_cognition', async db => (await db.query(
+      'SELECT dimensions, oneiron_vector.vector_dims(embedding) AS actual FROM oneiron_cognition_memory.facts ORDER BY dimensions')).rows))
       .toEqual([768, 768, 768, 2560].map(dimensions => ({ dimensions, actual: dimensions })))
     expect(invokeHindsight).not.toHaveBeenCalled()
   } finally {

@@ -67,7 +67,7 @@ impl CreationPanel {
             let mut plan = payload["generationPreview"].take();
             plan["status"] = json!("preview");
             plan
-        } else { json!({"issue":payload["error"].as_str().unwrap_or("预览失败，请重新打开预览。")}) };
+        } else { json!({"issue":payload["error"].as_str().unwrap_or(crate::i18n::tr("预览失败，请重新打开预览。"))}) };
     }
 
     fn dismiss_review(&mut self, focus: &FocusHandle, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,10 +98,10 @@ impl CreationPanel {
 
     pub(in crate::creation) fn preview_button(&self, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let enabled = self.ready() || self.saving_properties();
-        let button = style::action_on(None, "video-request-preview", "预览", enabled, self.wire.scope().epoch, self.palette, window, cx);
+        let button = style::action_on(None, "video-request-preview", crate::i18n::tr("预览"), enabled, self.wire.scope().epoch, self.palette, window, cx);
         studio::accent(button, self.palette, window, cx)
             .h(px(32.)).px_3().flex_none().text_size(type_px(16.))
-            .accessibility_label("预览生成请求")
+            .accessibility_label(crate::i18n::tr("预览生成请求"))
             .on_click(cx.listener(|this, event, window, cx| {
                 if primary_activation(event) && (this.ready() || this.saving_properties()) {
                     this.open_review(window, cx);
@@ -137,7 +137,7 @@ impl CreationPanel {
                 }))
         };
         let service = providers::title(label(&args["provider"]));
-        let title = "视频生成预览";
+        let title = crate::i18n::tr("视频生成预览");
         let head = style::actions().justify_between().flex_none().child(studio::heading(title))
             .child(studio::caption(service, p));
         let mut content = pane_scroll("generation-preview-body", window, cx, None).gap_3().text_size(type_px(16.)).line_height(px(23.));
@@ -146,8 +146,8 @@ impl CreationPanel {
         }
         if plan["input"].is_object() { content = content.child(self.preview_details(plan, option.as_ref(), window, cx)); }
         let footer = style::actions().justify_end().flex_none()
-            .child(button("video-review-back", "返回编辑", true, false, window, cx))
-            .child(button("video-review-submit", "确认生成", ready, true, window, cx));
+            .child(button("video-review-back", crate::i18n::tr("返回编辑"), true, false, window, cx))
+            .child(button("video-review-submit", crate::i18n::tr("确认生成"), ready, true, window, cx));
         let outside = review.focus.clone();
         let body = panel.w(w).h(h).track_focus(&review.focus).child(head).child(content)
             .when(plan["input"].is_object(), |d| d.child(studio::caption(&Self::upload_summary(plan), p).flex_none()))

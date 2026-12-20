@@ -27,7 +27,7 @@ use crate::{
 };
 use gpui::{Context, Entity, EntityInputHandler, EventEmitter, Focusable, Window, div, prelude::*, px, rgb};
 use gpui_base::input::{InputEvent, InputState};
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::Response,
     business_wire::{BusinessPanelState, BusinessReply, BusinessRequest, BusinessScope, PanelReadQueue},
     conversation_state::ConversationTarget,
@@ -79,7 +79,7 @@ const INVALID_MUTATION_RECEIPT: &str = "会话变更回执无效；结果未确�
 
 fn reply_error<'a>(reply: &BusinessReply, response: &'a Response) -> Option<&'a str> {
     (reply.current && reply.error).then(|| response.result.as_ref().err()
-        .map_or("会话操作回执无效。", String::as_str))
+        .map_or(crate::i18n::tr("会话操作回执无效。"), String::as_str))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,9 +98,9 @@ impl MutationPhase {
     fn notice(self, payload: &Value) -> Option<&str> {
         match self {
             Self::Accepted => None,
-            Self::Partial => Some("会话文件已部分变更；后续元数据或 FD 收尾已隔离，请勿重复操作。"),
-            Self::Unknown => Some("实际调用结果未知；操作已隔离，请勿重试。"),
-            Self::Rejected => Some(payload["warning"].as_str().unwrap_or("变更前拒绝；原会话与草稿保留。")),
+            Self::Partial => Some(crate::i18n::tr("会话文件已部分变更；后续元数据或 FD 收尾已隔离，请勿重复操作。")),
+            Self::Unknown => Some(crate::i18n::tr("实际调用结果未知；操作已隔离，请勿重试。")),
+            Self::Rejected => Some(payload["warning"].as_str().unwrap_or(crate::i18n::tr("变更前拒绝；原会话与草稿保留。"))),
         }
     }
 }
@@ -181,7 +181,7 @@ impl RustSessionsPanel {
     pub fn can_dispatch(&self, request: &BusinessRequest) -> bool { self.state.can_dispatch(request) }
     pub fn new(tickets: Rc<Cell<u64>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
 
-        let archive_query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索已归档会话的名称或路径"));
+        let archive_query = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索已归档会话的名称或路径", window, cx)));
         let subscription = cx.subscribe(&archive_query, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.archive_search = input.read(cx).value().trim().to_lowercase();
@@ -191,7 +191,7 @@ impl RustSessionsPanel {
             }
         });
         Self { state: BusinessPanelState::new("sessions", tickets), palette: NativePalette::default(), snapshots: BTreeMap::new(), input: None,
-            scroll: gpui::ScrollHandle::new(), browser: Default::default(), archive_name: cx.new(|cx| InputState::new(window, cx).placeholder("文件夹名称")),
+            scroll: gpui::ScrollHandle::new(), browser: Default::default(), archive_name: cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("文件夹名称", window, cx))),
             archive_query, archive_search: String::new(), _archive_subscription: subscription,
             writable: false, action: None, result: None, open_pending: false, slash_clone: None, clone_flight: None, rewind: None,
             confirmation: None, show_archived: false, notice: None,
@@ -248,7 +248,7 @@ impl RustSessionsPanel {
         }
         if self.owns_explicit_open(event) {
             self.open_pending = false;
-            self.notice = Some("新会话已保留。请先处理当前输入，再点击打开。".into()); cx.notify();
+            self.notice = Some(crate::i18n::tr("新会话已保留。请先处理当前输入，再点击打开。").into()); cx.notify();
         }
     }
     pub(crate) fn set_rewind_display(&mut self, display: Option<RewindDisplay>, cx: &mut Context<Self>) {
@@ -278,13 +278,13 @@ impl RustSessionsPanel {
         let request = self.pending.as_ref().filter(|r| r.ticket == ticket && r.params["operation"] == "delete")?;
         let target = self.state.scope().target.as_ref()?;
         if request.params["target"] != target.wire(self.state.scope().selection) { return None; }
-        let Some(response) = response else { return Some("删除未提交，请重试。"); };
+        let Some(response) = response else { return Some(crate::i18n::tr("删除未提交，请重试。")); };
         let payload = response.result.as_ref().map_or(&Value::Null, |r| &r["payload"]);
         match payload["phase"].as_str() {
-            Some("accepted") if payload["partial"] == true => Some("会话已删除，部分清理未完成。"),
+            Some("accepted") if payload["partial"] == true => Some(crate::i18n::tr("会话已删除，部分清理未完成。")),
             Some("accepted") => None,
-            Some("pre-mutation-rejected") => Some("会话删除未执行，请检查运行状态后重试。"),
-            _ => Some("未确认删除结果，请刷新会话列表后重试。"),
+            Some("pre-mutation-rejected") => Some(crate::i18n::tr("会话删除未执行，请检查运行状态后重试。")),
+            _ => Some(crate::i18n::tr("未确认删除结果，请刷新会话列表后重试。")),
         }
     }
 
@@ -342,7 +342,7 @@ impl RustSessionsPanel {
         if reply.operation == "forkPoints" {
             self.fork_points = ForkPoints::parse(&reply.payload);
             self.selected_entry = None;
-            if self.fork_points.is_none() { self.notice = Some("分叉点读取失败，请重试。".into()); }
+            if self.fork_points.is_none() { self.notice = Some(crate::i18n::tr("分叉点读取失败，请重试。").into()); }
             else { self.notice = None; }
             return;
         }
@@ -363,7 +363,7 @@ impl RustSessionsPanel {
                     } else { self.prepare_action(cx); }
                 }
             },
-            _ if reply.current => self.notice = Some("会话操作回执无效；原列表保留。".into()),
+            _ if reply.current => self.notice = Some(crate::i18n::tr("会话操作回执无效；原列表保留。").into()),
             _ => {}
         }
     }
@@ -373,14 +373,14 @@ impl RustSessionsPanel {
             self.clone_flight = None;
             self.state.rejected(ticket);
             if let Some(clone) = &mut self.slash_clone {
-                clone.phase = ClonePhase::Notice("请求未提交；原会话与草稿保留。".into());
+                clone.phase = ClonePhase::Notice(crate::i18n::tr("请求未提交；原会话与草稿保留。").into());
             }
         } else {
             let Some(request) = self.pending.take_if(|r| r.ticket == ticket) else { return; };
             let current = self.state.can_dispatch(&request);
             self.state.rejected(ticket);
             let planned = request.params["operation"] != "snapshot" || self.reads.settled();
-            if current && planned { self.notice = Some("请求未提交；原列表保留。".into()); }
+            if current && planned { self.notice = Some(crate::i18n::tr("请求未提交；原列表保留。").into()); }
         }
         self.pump_reads(cx);
         cx.notify();

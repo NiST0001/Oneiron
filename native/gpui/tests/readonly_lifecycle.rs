@@ -1,9 +1,9 @@
-//! Real OS processes, explicitly ignored. Supply absolute PION_READONLY_FAULT_NODE,
-//! PION_READONLY_FAULT_ENTRY (tests/fixtures/p3-readonly-fault-peer.mjs), and an
-//! existing private PION_READONLY_FAULT_ROOT. Each mode creates a fresh child root.
+//! Real OS processes, explicitly ignored. Supply absolute ONEIRON_READONLY_FAULT_NODE,
+//! ONEIRON_READONLY_FAULT_ENTRY (tests/fixtures/p3-readonly-fault-peer.mjs), and an
+//! existing private ONEIRON_READONLY_FAULT_ROOT. Each mode creates a fresh child root.
 //! Failed/unknown close retains that root for diagnosis; no kill/retry/lock repair.
 use std::{env, fs, path::{Path, PathBuf}, thread, time::{Duration, Instant}};
-use pion_native_dev::{agent_client::{ClientEvent, CloseFailure, CloseReceipt, ReadOnlyClient, ReadOnlyPaths},
+use oneiron_native_dev::{agent_client::{ClientEvent, CloseFailure, CloseReceipt, ReadOnlyClient, ReadOnlyPaths},
     agent_wire::ReadMethod};
 use serde_json::{Value, json};
 
@@ -19,9 +19,9 @@ fn explicit(name: &str) -> PathBuf {
 }
 fn start(mode: &str) -> Case {
     // Resolve every required setting before creating anything or spawning Node.
-    let node = explicit("PION_READONLY_FAULT_NODE");
-    let entry = explicit("PION_READONLY_FAULT_ENTRY");
-    let base = explicit("PION_READONLY_FAULT_ROOT");
+    let node = explicit("ONEIRON_READONLY_FAULT_NODE");
+    let entry = explicit("ONEIRON_READONLY_FAULT_ENTRY");
+    let base = explicit("ONEIRON_READONLY_FAULT_ROOT");
     assert!(node.is_file() && entry.is_file(), "explicit Node/fixture files required");
     assert_eq!(entry.file_name().unwrap(), "p3-readonly-fault-peer.mjs");
     assert!(base.is_dir(), "caller must provide an existing private root");
@@ -85,7 +85,7 @@ fn success(case: Case, receipt: CloseReceipt, pid: u32) {
 }
 
 #[test]
-#[ignore = "requires explicit private PION_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
+#[ignore = "requires explicit private ONEIRON_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
 fn retiring_spawned_child_waits_for_gated_readonly_ready_then_closes_cleanly() {
     let mut case = start("gated-ready");
     let ClientEvent::Started { epoch, pid } = case.client.next_timeout(LIMIT).expect("actual child spawn")
@@ -112,7 +112,7 @@ fn retiring_spawned_child_waits_for_gated_readonly_ready_then_closes_cleanly() {
 }
 
 #[test]
-#[ignore = "requires explicit private PION_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
+#[ignore = "requires explicit private ONEIRON_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
 fn legacy_ready_never_downgrades_read_only_admission() {
     let mut case = start("old-ready");
     assert!(closed(&mut case.client, true).is_err(), "legacy ready produced a clean receipt");
@@ -127,7 +127,7 @@ fn legacy_ready_never_downgrades_read_only_admission() {
 }
 
 #[test]
-#[ignore = "requires explicit private PION_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
+#[ignore = "requires explicit private ONEIRON_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
 fn truncated_stdout_after_stopped_has_no_close_receipt() {
     let mut case = start("truncated-eof");
     ready(&case.client);
@@ -138,7 +138,7 @@ fn truncated_stdout_after_stopped_has_no_close_receipt() {
 }
 
 #[test]
-#[ignore = "requires explicit private PION_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
+#[ignore = "requires explicit private ONEIRON_READONLY_FAULT_NODE/ENTRY/ROOT; real Node processes"]
 fn ending_an_event_wait_preserves_the_original_request() {
     let mut case = start("delayed-response");
     let pid = ready(&case.client);
@@ -159,7 +159,7 @@ fn ending_an_event_wait_preserves_the_original_request() {
 }
 
 #[test]
-#[ignore = "requires explicit private PION_READONLY_FAULT_NODE/ENTRY/ROOT; self-created stderr descendant"]
+#[ignore = "requires explicit private ONEIRON_READONLY_FAULT_NODE/ENTRY/ROOT; self-created stderr descendant"]
 fn exited_child_waits_for_inherited_stderr_eof() {
     let mut case = start("inherited-stderr");
     let pid = ready(&case.client);

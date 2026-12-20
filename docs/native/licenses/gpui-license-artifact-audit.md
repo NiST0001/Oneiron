@@ -13,7 +13,7 @@
 
 ## 随包门禁与精确交接
 
-`native-license.mjs` 共用候选字节校验，`native-notice-audit.mjs` 对已声明的特定组件拒绝缺失或错配的通知摘要。WLR 文件项写 `attributions: [{path,sha256}]`，实际文件仍列 `licenses/`；它不代替所选 SPDX 分支的 notices。Microsoft 与 MCP 通知用 `supplemental:true`，对应 Apache/MIT 或根 MIT 都须携带。Pion 本地 path crate 和 WGPU fork 可用 `ecosystem: project`；发布 precursor 的 registry checksum 不应用于 fork。门禁依赖实际组件身份；遗漏生产清单行仍须用真实编译/链接图发现，所有成功路径保持 `release: blocked`。
+`native-license.mjs` 共用候选字节校验，`native-notice-audit.mjs` 对已声明的特定组件拒绝缺失或错配的通知摘要。WLR 文件项写 `attributions: [{path,sha256}]`，实际文件仍列 `licenses/`；它不代替所选 SPDX 分支的 notices。Microsoft 与 MCP 通知用 `supplemental:true`，对应 Apache/MIT 或根 MIT 都须携带。Pion 本地 path crate 和 WGPU fork 可用 `ecosystem: project`；发布 precursor 的 registry checksum 不应用于 fork。门禁依赖实际组件身份；遗漏生产清单行仍须用真实编译/链接图发现，成功结果仅描述核对范围。
 
 交接所缺：
 

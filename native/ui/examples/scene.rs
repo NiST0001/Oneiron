@@ -1,6 +1,6 @@
 //! Pure composition example: no window, GPU, timers or preset dependency.
 use std::sync::Arc;
-use pion_ui::{BackgroundScene, effects::{
+use oneiron_ui::{BackgroundScene, effects::{
     appearance::Appearance, curve::{Curve, CurveLayer, CurveTrack}, geometry::{DesignSize, Point},
     fog::{FogCloud, FogLayer}, light::LightSource, motion::{Cycle, Orbit},
     particle::{Particle, ParticleMotion, ParticleSystem}, scene::{LayerContent, SceneLayer},

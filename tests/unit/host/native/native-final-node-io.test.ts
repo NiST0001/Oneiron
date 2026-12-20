@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { constants } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
-import { readImageInputFile, readImageReferences, type ImageInputFileSystem } from '../../../../src/main/agent/image-inputs'
+import { readImageInputFile, type ImageInputFileSystem } from '../../../../src/main/agent/image-inputs'
 import { NativeSystemHelperRunner } from '../../../../src/host/native/system/helper-runner'
 import { NativeSystemUrlOpener } from '../../../../src/host/native/system/system-url'
 import { NativeRemoteResourceService } from '../../../../src/host/native/media/remote-resources'
@@ -10,7 +10,6 @@ import { isAllowedExternalLink } from '../../../../src/shared/external-link'
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
-vi.mock('../../../../src/shared/tool-images', () => ({ inspectRasterImage: () => ({ width: 1, height: 1 }) }))
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 const tick = async () => { for (let n = 0; n < 6; n++) await Promise.resolve() }
 function child() {
@@ -37,21 +36,6 @@ it('uses one ordinary realpath/open/stat/read-to-EOF with no nofollow or stamp p
   expect(h.handle.stat).toHaveBeenCalledOnce()
   expect(h.handle.close).toHaveBeenCalledOnce()
   expect(h.handle.read.mock.calls.every(([, , length]) => length === 64 * 1024)).toBe(true)
-})
-
-it('keeps independent image reference reads available during an original FD close', async () => {
-  const first = filesFor('image-a'), next = filesFor('image-b')
-  let close!: () => void
-  first.handle.close.mockImplementationOnce(() => new Promise(resolve => { close = resolve }))
-  const root = { cwd: '/fixture', root: '/fixture', rootIdentity: { dev: 1, ino: 1 } }
-  const original = readImageReferences(root, ['a.png'], new AbortController().signal, { files: first.files })
-  await tick()
-  expect(first.handle.close).toHaveBeenCalledOnce()
-  const other = await readImageReferences(root, ['b.png'], new AbortController().signal, { files: next.files })
-  expect(other).toHaveLength(1)
-  expect(next.handle.close).toHaveBeenCalledOnce()
-  close()
-  expect(await original).toHaveLength(1)
 })
 
 it('ends a returned close failure locally and permits another explicit read', async () => {

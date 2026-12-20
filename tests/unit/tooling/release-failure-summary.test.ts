@@ -17,7 +17,7 @@ const report = {
 }
 
 function run(input: string | undefined, outcome = 'failure', details: string | null = JSON.stringify({ version: 1, failures: [] })) {
-  const dir = mkdtempSync(join(tmpdir(), 'pion-summary-'))
+  const dir = mkdtempSync(join(tmpdir(), 'oneiron-summary-'))
   try {
     const path = join(dir, 'report.json')
     const summary = join(dir, 'summary.md')
@@ -65,7 +65,7 @@ describe('Windows Vitest public failure summary', () => {
   })
 
   it('reports every nested suite, file and unhandled error from the task reporter', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pion-reporter-'))
+    const dir = mkdtempSync(join(tmpdir(), 'oneiron-reporter-'))
     try {
       const source = `import Reporter from ${JSON.stringify(reporterUrl)};
         await new Reporter().onTestRunEnd([{task: {type:'suite', name:'file', filepath:'a.test.ts', result:{state:'fail', errors:[{message:'file one'}, {message:'file two'}]}, tasks:[

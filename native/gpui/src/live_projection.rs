@@ -1,4 +1,4 @@
-//! UI-independent projection of source-verified G1 `pion:agent-event` and
+//! UI-independent projection of source-verified G1 `oneiron:agent-event` and
 //! `SessionInfo.liveState`. No I/O, SDK startup, clock synthesis or execution.
 //!
 //! The caller pins the actual backend UUID at construction and supplies its
@@ -17,7 +17,7 @@ use crate::agent_wire::SAFE_INTEGER;
 
 /// Separate, display-only append receipts. The native host annotation is minted
 /// only after the real SDK append object/manager/branch check. Local live row IDs
-/// and legacy `_pionLiveEntryId` associations never enter this collection.
+/// and legacy `_oneironLiveEntryId` associations never enter this collection.
 #[derive(Clone, Debug)]
 pub struct LiveToolReceipts {
     connection: u64, selection: u64, cwd: String, path: String,
@@ -48,7 +48,7 @@ impl LiveToolReceipts {
         staged.revision = next.revision; *self = staged; Ok(())
     }
     pub fn accept_event(&mut self, connection: u64, selection: u64, event: &Value) -> Result<()> {
-        let source = &event["_pionLive"];
+        let source = &event["_oneironLive"];
         if !self.matches(connection, selection, &self.cwd, &self.path)
             || source["backendId"].as_str() != Some(self.backend_id.as_str())
             || source["cwd"].as_str() != Some(self.cwd.as_str())
@@ -64,8 +64,8 @@ impl LiveToolReceipts {
             || event.get("parentToolCallId").is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
             || event["type"].as_str() != Some("entry_appended")
             || event["entry"]["type"].as_str() != Some("custom")
-            || event["entry"]["customType"].as_str() != Some("pion-message-identity") { return Ok(()); }
-        let Some(entry) = event.get("_pionSdkToolEntry") else { return Ok(()); };
+            || event["entry"]["customType"].as_str() != Some("oneiron-message-identity") { return Ok(()); }
+        let Some(entry) = event.get("_oneironSdkToolEntry") else { return Ok(()); };
         let id = identity(&entry["id"]).ok_or(LiveError::InvalidEvent)?;
         if event["entry"]["data"]["entryId"].as_str() != Some(id) { return Err(LiveError::IdentityConflict); }
         let message = &entry["message"];
@@ -80,7 +80,7 @@ impl LiveToolReceipts {
             Some("toolResult") => {
                 let Some(call) = tool_id(&message["toolCallId"]) else { return Ok(()); };
                 let mut narrow = serde_json::json!({"role":"toolResult","toolCallId":call,
-                    "isError":message["isError"].as_bool(),"_pionToolSummary":tool_summary(message).0});
+                    "isError":message["isError"].as_bool(),"_oneironToolSummary":tool_summary(message).0});
                 if let Some(name) = message.get("toolName") { narrow["toolName"] = serde_json::json!(tool_id(name)); }
                 narrow
             },
@@ -242,7 +242,7 @@ impl LiveProjection {
     /// and the new selection binding still run on every State receipt.
     pub fn replay_applied(&self, scope: &ChatScope, state: &Value) -> bool {
         (scope.connection, scope.backend, scope.branch) == (self.scope.connection, self.scope.backend, self.scope.branch)
-            && state["backendId"].as_str() == Some(&self.backend_id) && state.get("_pionReplayOmitted").is_none()
+            && state["backendId"].as_str() == Some(&self.backend_id) && state.get("_oneironReplayOmitted").is_none()
             && self.hydrated_revision == Some(self.revision) && revision(&state["revision"]) == Some(self.revision)
     }
     pub fn identities(&self) -> impl Iterator<Item = &LiveIdentity> {
@@ -302,7 +302,7 @@ impl LiveProjection {
             } else {
                 call.status = if execution.ended { ToolStatus::from_result(execution.is_error) } else { ToolStatus::Running };
                 if !execution.ended && execution.updates > 0 {
-                    call.summary = Some(format!("已收到 {} 次进度更新", execution.updates));
+                    call.summary = Some(crate::tr_format!("已收到 {} 次进度更新", "Received {} progress updates", execution.updates));
                 } else {
                     call.summary.clone_from(&execution.summary);
                 }
@@ -396,10 +396,10 @@ impl LiveProjection {
         let out = staged.accept_session_state(scope, display, info)?;
         *self = staged; Ok(out)
     }
-    /// Accept one actual root event with `_pionLive` metadata. Older/equal
+    /// Accept one actual root event with `_oneironLive` metadata. Older/equal
     /// revisions are rejected atomically; unknown events still advance ordering.
     pub fn accept_event(&mut self, scope: &ChatScope, display: &mut ChatState, event: &Value) -> Result<LiveOutcome> {
-        let version = self.source(scope, display, &event["_pionLive"])?;
+        let version = self.source(scope, display, &event["_oneironLive"])?;
         if version <= self.revision { return Err(LiveError::Stale); }
         validate_display_receipts(event)?;
         let mut staged = self.clone(); let mut chat = display.clone();
@@ -418,7 +418,7 @@ impl LiveProjection {
         let version = self.source(scope, display, state)?;
         if info["sessionFile"].as_str() != Some(self.scope.session_path.as_str()) { return Err(LiveError::InvalidSource); }
         if version < self.revision { return Err(LiveError::Stale); }
-        let omitted = state.get("_pionReplayOmitted");
+        let omitted = state.get("_oneironReplayOmitted");
         if omitted.is_none() && self.hydrated_revision == Some(version) { return Ok(LiveOutcome::default()); }
         validate_display_receipts(info)?;
         let events = state["events"].as_array().ok_or(LiveError::InvalidEvent)?;
@@ -503,9 +503,9 @@ impl LiveProjection {
             if event.get("widgetKey").is_none() && event.get("widgetLines").is_none()
                 && event["type"].as_str() == Some("entry_appended")
                 && entry["type"].as_str() == Some("custom")
-                && entry["customType"].as_str() == Some("pion-message-identity")
+                && entry["customType"].as_str() == Some("oneiron-message-identity")
                 && !event.get("parentToolCallId").is_some_and(|v| !v.is_null() && v.as_str() != Some("")) {
-                let receipt = &event["_pionSdkToolEntry"];
+                let receipt = &event["_oneironSdkToolEntry"];
                 if receipt["message"]["role"].as_str() == Some("assistant") {
                     if let (Some(input), Some(sdk)) = (identity(&entry["data"]["inputId"]), identity(&receipt["id"])) {
                         if entry["data"]["entryId"].as_str() == Some(sdk) {
@@ -522,14 +522,14 @@ impl LiveProjection {
             if event.get("widgetKey").is_none() && event.get("widgetLines").is_none()
                 && event["type"].as_str() == Some("entry_appended")
                 && entry["type"].as_str() == Some("custom")
-                && entry["customType"].as_str() == Some("pion-turn-timing")
+                && entry["customType"].as_str() == Some("oneiron-turn-timing")
                 && !event.get("parentToolCallId").is_some_and(|v| !v.is_null() && v.as_str() != Some("")) {
-                if let Some(source) = identity(&entry["_pionLiveMessageId"]) {
+                if let Some(source) = identity(&entry["_oneironLiveMessageId"]) {
                     let key = RowKey::Message(source.to_owned());
                     if let Some(row) = self.rows.get(&key).filter(|row| row.role == Role::User) {
                         let timestamp = row.time.timestamp;
                         let data = &entry["data"];
-                        let turn = if entry["_pionTurnTimingRejected"].as_bool() == Some(true) {
+                        let turn = if entry["_oneironTurnTimingRejected"].as_bool() == Some(true) {
                             None
                         } else {
                             let receipt = identity(&data["userEntryId"]).and_then(|sdk| {
@@ -582,17 +582,17 @@ impl LiveProjection {
                     Some("assistant") => Role::Assistant, Some("toolResult") => Role::Tool,
                     _ => { out.unsupported += 1; return Ok(()); } };
                 let source = if role == Role::Tool { identity(&message["toolCallId"]) }
-                    else { identity(&message["_pionLiveMessageId"]) };
+                    else { identity(&message["_oneironLiveMessageId"]) };
                 let Some(source) = source else { out.unsupported += 1; return Ok(()); };
                 let key = if role == Role::Tool { RowKey::Tool(source.to_owned()) } else { RowKey::Message(source.to_owned()) };
                 self.create(&key, role)?;
                 if self.rows[&key].role != role { return Err(LiveError::IdentityConflict); }
-                if let Some(input) = identity(&message["_pionEntryInputId"]) {
+                if let Some(input) = identity(&message["_oneironEntryInputId"]) {
                     let row = self.rows.get_mut(&key).unwrap();
                     if row.entry_input_id.as_deref().is_some_and(|old| old != input) { return Err(LiveError::IdentityConflict); }
                     row.entry_input_id = Some(input.into());
                 }
-                let sdk = identity(&message["_pionLiveEntryId"]);
+                let sdk = identity(&message["_oneironLiveEntryId"]);
                 if let Some(sdk) = sdk { self.bind(display, &key, sdk)?; }
                 let row = self.rows.get_mut(&key).unwrap();
                 if role == Role::User {
@@ -648,8 +648,8 @@ impl LiveProjection {
             },
             Some("message_update") => {
                 let message = &event["message"];
-                let event_id = event.get("_pionLiveMessageId");
-                let message_id = message.get("_pionLiveMessageId");
+                let event_id = event.get("_oneironLiveMessageId");
+                let message_id = message.get("_oneironLiveMessageId");
                 if event_id.zip(message_id).is_some_and(|(a, b)| a != b) {
                     out.unsupported += 1; return Ok(());
                 }
@@ -687,7 +687,7 @@ impl LiveProjection {
                 let key = if role == Role::Tool {
                     identity(&message["toolCallId"]).map(|s| RowKey::Tool(s.to_owned()))
                 } else {
-                    identity(&message["_pionLiveMessageId"]).map(|s| RowKey::Message(s.to_owned()))
+                    identity(&message["_oneironLiveMessageId"]).map(|s| RowKey::Message(s.to_owned()))
                 }.unwrap_or_else(|| RowKey::Persisted(sdk.to_owned()));
                 if self.rows.contains_key(&key) {
                     if self.rows[&key].role != role { return Err(LiveError::IdentityConflict); }

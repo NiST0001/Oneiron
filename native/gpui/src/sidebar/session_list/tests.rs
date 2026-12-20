@@ -8,6 +8,7 @@ struct Measurements {
     header: Pixels,
     clip: Bounds<Pixels>,
     built: Vec<SessionKey>,
+    dragged_top: Option<Pixels>,
     candidates: usize,
     record_slots: bool,
     heading_size: Pixels,
@@ -34,6 +35,7 @@ pub(super) fn measure_slots(rows: impl Iterator<Item = Bounds<Pixels>>, clip: Bo
     if cx.has_global::<Measurements>() {
         let m = cx.global_mut::<Measurements>();
         m.built.clear();
+        m.dragged_top = None;
         m.candidates = 0;
         if m.record_slots { m.rows = rows.collect(); }
         m.clip = clip;
@@ -44,7 +46,10 @@ pub(super) fn record_candidates(count: usize, cx: &mut App) {
     if cx.has_global::<Measurements>() { cx.global_mut::<Measurements>().candidates = count; }
 }
 
-pub(super) fn record_row(row: &Row, cx: &mut App) {
+pub(super) fn record_row(row: &Row, dragged_top: Option<Pixels>, cx: &mut App) {
+    if dragged_top.is_some() && cx.has_global::<Measurements>() {
+        cx.global_mut::<Measurements>().dragged_top = dragged_top;
+    }
     if let Row::Session { key, .. } = row && cx.has_global::<Measurements>() {
         cx.global_mut::<Measurements>().built.push(key.clone());
     }
@@ -115,12 +120,12 @@ fn session_slots_reserve_real_gap_without_changing_group_faces() {
             assert_eq!(row_height(&row.row), face_height(&row.row));
         }
     }
-    tree.toggle_disclosure(NodeKey::Branch("/demo/pion-feature"), false);
+    tree.toggle_disclosure(NodeKey::Branch("/demo/oneiron-feature"), false);
     tree.advance_disclosures(0.0675, false);
     let rows = tree.display_rows();
     let heights = occupied_heights(&rows);
     assert!(rows.iter().zip(heights).any(|(row, height)|
-        matches!(&row.row, Row::Session { key: SessionKey::Local { cwd: "/demo/pion-feature", .. }, .. })
+        matches!(&row.row, Row::Session { key: SessionKey::Local { cwd: "/demo/oneiron-feature", .. }, .. })
             && (height - 26.).abs() < 0.001));
 }
 
@@ -190,7 +195,7 @@ fn settled_session_list_clips_and_scrolls_above_the_measured_footer() {
                         view.advance(win, true, false, false, cx);
                         if partial {
                             view.tree.toggle_disclosure(
-                                NodeKey::Branch("/demo/pion-feature"),
+                                NodeKey::Branch("/demo/oneiron-feature"),
                                 false,
                             );
                             // Half of the 135 ms opening travel: a 35 px session-slot aperture.
@@ -259,26 +264,26 @@ fn settled_session_list_clips_and_scrolls_above_the_measured_footer() {
                     if partial {
                         view.tree.advance_disclosures(0., true);
                     } else {
-                        view.tree.toggle(NodeKey::Branch("/demo/pion-feature"));
+                        view.tree.toggle(NodeKey::Branch("/demo/oneiron-feature"));
                     }
                     let key = view
                         .tree
                         .rows()
                         .into_iter()
                         .find_map(|row| match row {
-                            Row::Session { key: key @ SessionKey::Local { cwd: "/demo/pion-feature", .. }, .. } => {
+                            Row::Session { key: key @ SessionKey::Local { cwd: "/demo/oneiron-feature", .. }, .. } => {
                                 Some(key)
                             }
                             _ => None,
                         })
                         .unwrap();
                     view.select_session_row(&key);
-                    let project = NodeKey::Project("/demo/pion");
+                    let project = NodeKey::Project("/demo/oneiron");
                     view.tree.toggle(project.clone());
                     assert_eq!(view.session_row_count(), 2);
                     assert_eq!(
                         view.preview_chat_route(),
-                        (false, "18:/demo/pion-feature/demo/sessions/sidebar".into())
+                        (false, "18:/demo/oneiron-feature/demo/sessions/sidebar".into())
                     );
                     view.tree.toggle(project);
                     assert_eq!(view.tree.selected(), Some(&key));
@@ -300,7 +305,7 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
     use crate::controls::content_glass::{Frame, collect};
     use crate::sidebar::{footer_unread::UnreadSessions, pending_navigation::{PendingCounts, PendingGroup, PendingRow, PendingScope}};
     const PATH: &str = "/fixture/session.jsonl";
-    use pion_raytrace_lab::ui_material::UiLightShape;
+    use oneiron_raytrace_lab::ui_material::UiLightShape;
     struct Host(gpui::Entity<SidebarView>, Frame);
     impl gpui::Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -583,6 +588,36 @@ fn expanded_catalog_builds_only_visible_rows_and_reuses_projection_on_scroll() {
         assert_eq!(handle.read(cx).unwrap().active_session().as_deref(), Some("/fixture/session-0002"));
         click(above.center(), cx);
         assert_eq!(handle.read(cx).unwrap().active_session(), Some(format!("/fixture/session-{index:04}")));
+
+        // Keep the grabbed point still while the source leaves the virtual band.
+        handle.update(cx, |view, win, cx| {
+            view.set_backend_sessions("/fixture", (0..COUNT).map(|i|
+                (format!("session:/fixture/{i}.jsonl\0sdk-{i}"), format!("Saved {i}"))).collect());
+            view.set_backend_interactive(true);
+            view.set_sorting(true, cx);
+            win.refresh();
+        }).unwrap();
+        let draw = |cx: &mut App| cx.update_window(handle.into(), |_, win, cx| {
+            win.refresh();
+            win.draw(cx).clear(cx);
+        }).unwrap();
+        scroll.set_offset(point(px(0.), px(0.)));
+        draw(cx);
+        let source = cx.global::<Measurements>().rows[4];
+        let position = point(source.center().x, source.top() + px(11.));
+        handle.update(cx, |view, win, cx| {
+            let row = view.tree.row_plan("", 1.).rows()[4].row.clone();
+            view.row_press = Some((row, position));
+            view.begin_row_hold(source.top(), win, cx);
+            view.row_drag.as_mut().unwrap().start -= crate::topbar::HOLD;
+        }).unwrap();
+        for y in [0., 52., 2600., 26.] {
+            scroll.set_offset(point(px(0.), px(-y)));
+            draw(cx);
+            let m = cx.global::<Measurements>();
+            assert_eq!(m.dragged_top, Some(source.top()));
+            assert!(m.built.len() <= m.candidates + 1);
+        }
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }
@@ -591,7 +626,7 @@ fn expanded_catalog_builds_only_visible_rows_and_reuses_projection_on_scroll() {
 fn ordinary_selection_and_equal_directory_receipts_keep_scrolled_row_geometry() {
     use crate::project_catalog::{CatalogBranch, CatalogProject, CatalogSession, ProjectCatalog};
     use gpui::{WindowBounds, WindowOptions, point, size};
-    use pion_native_dev::conversation_state::ConversationTarget;
+    use oneiron_native_dev::conversation_state::ConversationTarget;
     use std::{collections::BTreeMap, rc::Rc};
     use super::super::organizer::{OrganizerFolder, OrganizerLayout, OrganizerPlacement, SidebarOrganizerProjection};
     const CWD: &str = "/fixture/worktree";
@@ -692,7 +727,7 @@ fn mouse_routes_surviving_and_partly_revealed_rows_but_rejects_a_hidden_or_repla
         cwd: CWD.into(), name: "Project".into(), topology_unavailable: false,
         branches: vec![CatalogBranch { cwd: CWD.into(), name: "main".into(), git_branch: true,
             unavailable: false, sessions: vec![crate::project_catalog::CatalogSession {
-                target: pion_native_dev::conversation_state::ConversationTarget { cwd: CWD.into(),
+                target: oneiron_native_dev::conversation_state::ConversationTarget { cwd: CWD.into(),
                     session_path: Some("/fixture/saved.jsonl".into()), session_id: Some("sdk".into()) },
                 route: ROUTE.into(), registered: true, label: "Saved".into(), mtime: None, tokens: None,
             }] }],
@@ -965,10 +1000,10 @@ fn mouse_routes_surviving_and_partly_revealed_rows_but_rejects_a_hidden_or_repla
 #[test]
 fn nested_close_retains_extent_and_reversal_keeps_the_displayed_clip() {
     let mut tree = super::super::tree::Tree::demo();
-    let project = NodeKey::Project("/demo/pion");
-    let branch = NodeKey::Branch("/demo/pion");
+    let project = NodeKey::Project("/demo/oneiron");
+    let branch = NodeKey::Branch("/demo/oneiron");
     let folder = NodeKey::Folder {
-        cwd: "/demo/pion",
+        cwd: "/demo/oneiron",
         id: "design",
     };
     tree.toggle(folder.clone());

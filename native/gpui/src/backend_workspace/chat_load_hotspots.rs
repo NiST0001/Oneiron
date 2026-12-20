@@ -1,7 +1,7 @@
 //! Explicit CPU-only synthetic load probe: no SDK, profile, window or GPU.
 use super::*;
 use crate::chat_view::ChatView;
-use pion_native_dev::tool_activity::{ToolActivityCall, ToolActivitySummary};
+use oneiron_native_dev::tool_activity::{ToolActivityCall, ToolActivitySummary};
 use std::{cell::Cell, collections::BTreeMap, time::Instant};
 
 #[test]
@@ -30,7 +30,7 @@ fn synthetic_chat_load_hotspots() {
     let image_calls = Cell::new(0);
     let start = Instant::now();
     let tools = project_tool_groups(&groups, scope, &Default::default(), None, |_, _| {
-        image_calls.set(image_calls.get() + 1); (None, None)
+        image_calls.set(image_calls.get() + 1); None
     });
     let tool_us = start.elapsed().as_micros();
     assert_eq!(image_calls.get(), ROWS / 2);
@@ -39,7 +39,7 @@ fn synthetic_chat_load_hotspots() {
     let project = |show_cost, tools: &[_]| project_timed_chat_rows(&entries, true, false, true, |id| {
         key_calls.set(key_calls.get() + 1); keys.get(id).copied()
     }, |_| None, tools, |_| None, show_cost, |_| {
-        cost_calls.set(cost_calls.get() + 1); Some(pion_native_dev::chat_state::MessageCost(0.0001))
+        cost_calls.set(cost_calls.get() + 1); Some(oneiron_native_dev::chat_state::MessageCost(0.0001))
     });
     let start = Instant::now();
     let without_cost = project(false, &tools);
@@ -73,7 +73,7 @@ fn synthetic_chat_load_hotspots() {
     drop(without_cost);
     let fresh_tools = project_tool_groups(&groups,
         tool_group_view::Scope { epoch: 1, selection: 1, source: None, leaf: None },
-        &Default::default(), None, |_, _| (None, None));
+        &Default::default(), None, |_, _| None);
     let fresh_rows = project(false, &fresh_tools);
     let start = Instant::now();
     assert!(chat.set_backend_chat(false, "synthetic", fresh_rows, BackendHistory::Ready, String::new(), false));

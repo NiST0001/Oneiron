@@ -286,7 +286,7 @@ impl ChatView {
         }
     }
 
-    pub(crate) fn set_history_prefs(&mut self, preferences: &pion_native_dev::p7_display::Preferences) -> bool {
+    pub(crate) fn set_history_prefs(&mut self, preferences: &oneiron_native_dev::p7_display::Preferences) -> bool {
         self.history_rail_state.borrow_mut().set_preferences(preferences)
     }
 

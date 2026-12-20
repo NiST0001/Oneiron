@@ -350,7 +350,7 @@ fn startup_project_receipt_sets_first_workspace_without_opening_a_runtime() {
 
 #[test]
 fn p4_hidden_plan_receipt_adopts_mode_and_fences_old_samples_without_extra_state() {
-    use pion_native_dev::business_wire::{BusinessPanelState, BusinessScope};
+    use oneiron_native_dev::business_wire::{BusinessPanelState, BusinessScope};
     let (mut chat, scope) = p4_plan_chat();
     let mut panel = BusinessPanelState::new("capabilities", chat.tickets());
     let view = BusinessScope { target: Some(scope.target.clone()), epoch: 1, selection: scope.revision, active: true };
@@ -516,7 +516,7 @@ fn send_failure_requires_exact_negative_receipt_or_local_rejection() {
         chat.pending.insert(1, Pending { method: Method::ConversationSend, scope: Some(scope.clone()),
             visibility: 0, anchor: None, explicit_history: false, history_retired: false, runtime_changed: false });
     };
-    let mut wire = pion_native_dev::agent_wire::Session::new_interactive(1).unwrap();
+    let mut wire = oneiron_native_dev::agent_wire::Session::new_interactive(1).unwrap();
     let hello = wire.hello().unwrap();
     wire.receive(&hello[4..]).unwrap();
     wire.receive(br#"{"kind":"desktop-selected","major":1,"minor":0,"families":["agent","control"]}"#).unwrap();

@@ -166,5 +166,5 @@ export function verifyNativeLicenseEvidence(plan, snapshots, { sha256, packagePa
     const owner = packages.find(pkg => file.path.startsWith(pkg.prefix))
     if (!owner || !owner.component.files.includes(file.path)) fail(`SDK file owner mismatch: ${file.path}`)
   }
-  return { status: 'license-evidence-checked', release: 'blocked', uncovered: ['actual dependency/link closure', 'source provenance and rights chain', 'legal review', 'signatures', 'target release acceptance'] }
+  return { status: 'license-evidence-checked', uncovered: ['actual dependency/link closure', 'source provenance and rights chain', 'legal review', 'signatures', 'target release acceptance'] }
 }

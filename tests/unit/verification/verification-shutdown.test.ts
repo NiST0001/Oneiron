@@ -9,7 +9,7 @@ import type { VerificationPlan } from '../../../src/shared/operations'
 const roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-verification-close-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-verification-close-'))
   roots.push(root)
   const runner = new CommandRunner()
   const run = vi.spyOn(runner, 'run')

@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { describeProfilePaths } from '../../../../src/host/profile-paths'
 
 const filenames = {
-  appSettings: 'pion-settings.json',
-  themeSettings: 'pion-theme.json',
-  subagentSettings: 'pion-subagents.json',
-  questionSettings: 'pion-questions.json',
-  sessionOrganization: 'pion-session-organization.json'
+  appSettings: 'oneiron-settings.json',
+  themeSettings: 'oneiron-theme.json',
+  subagentSettings: 'oneiron-subagents.json',
+  questionSettings: 'oneiron-questions.json',
+  sessionOrganization: 'oneiron-session-organization.json'
 } as const
 
 describe('host profile path descriptions', () => {
@@ -47,7 +47,7 @@ describe('host profile path descriptions', () => {
       const root = join(process.platform === 'win32' ? 'C:\\' : '/', name)
       const paths = describeProfilePaths(root)
       expect(paths.userData).toBe(root)
-      expect(paths.appSettings).toBe(join(root, 'pion-settings.json'))
+      expect(paths.appSettings).toBe(join(root, 'oneiron-settings.json'))
     }
   })
 })

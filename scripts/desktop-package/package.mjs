@@ -14,7 +14,7 @@ import { desktopPaths } from './launch.mjs'
 const project = resolve(import.meta.dirname, '../..')
 const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const usage = `node scripts/desktop-package/package.mjs --runtime TARGET_ROOT --output NEW_DIR
-  [--binary GPUI_RELEASE] [--main out/main] [--modules node_modules] [--lite LITE_PION_DIR] [--edition lite|creation] [--installer]
+  [--binary GPUI_RELEASE] [--main out/main] [--modules node_modules] [--lite LITE_ONEIRON_DIR] [--edition lite|creation] [--installer]
 默认复用 npm run build 的 release/oneiron[.exe] 和 out/main。
 目标取 TARGET_ROOT/metadata/node-probe.json。默认只装配；--installer 在目标系统调用 ISCC.exe 或 hdiutil。`
 
@@ -183,7 +183,7 @@ ${['lite', 'oneiron'].map(dir => {
 Source: "${dir}\service\*.mjs"; DestDir: "{app}\service"; Tasks: ${when}; Flags: ignoreversion`
   }).join('\n')}`)
   const iss = String.raw`[Setup]
-AppId=dev.pion.native
+AppId=dev.oneiron.native
 AppName=Oneiron
 AppVersion=${version}
 VersionInfoVersion=${version.split(/[+-]/)[0]}.0
@@ -201,7 +201,7 @@ UninstallDisplayIcon={app}\Oneiron.ico
 ${files.join('\n')}
 
 [Icons]
-Name: "{userprograms}\Oneiron"; Filename: "{sys}\wscript.exe"; Parameters: "//nologo //E:JScript ""{app}\oneiron.js"""; WorkingDir: "{app}"; AppUserModelID: "dev.pion.native"; IconFilename: "{app}\Oneiron.ico"
+Name: "{userprograms}\Oneiron"; Filename: "{sys}\wscript.exe"; Parameters: "//nologo //E:JScript ""{app}\oneiron.js"""; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"; IconFilename: "{app}\Oneiron.ico"
 `
   writeFileSync(join(output, 'Oneiron.iss'), (tasks.length ? '\uFEFF' + iss : iss).replaceAll('\n', '\r\n'))
   return { tool: 'ISCC.exe', args: ['Oneiron.iss'], file: `${name}.exe` }
@@ -214,7 +214,7 @@ function macPackage(root, version, arch, icon, edition) {
   writeFileSync(join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.pion.native</string>
+  <key>CFBundleIdentifier</key><string>dev.oneiron.native</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Oneiron</string>
   <key>CFBundleDisplayName</key><string>Oneiron</string>
@@ -289,7 +289,7 @@ export async function stageDesktop({ binary, runtime, output, main, modules, lit
   }
   const installer = windows ? windowsPackage(output, root, app.version, node.arch, icon, lite)
     : macPackage(root, app.version, node.arch, icon, edition)
-  return { root, platform: node.platform, arch: node.arch, version: app.version, installer, release: 'blocked' }
+  return { root, platform: node.platform, arch: node.arch, version: app.version, installer }
 }
 
 // Emit the smaller image before adding the prepared runtime to the same app.

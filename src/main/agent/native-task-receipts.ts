@@ -41,7 +41,7 @@ export function createNativeTaskReceipts(options: {
         const entry = leafId === null ? undefined : manager.getEntry(leafId)
         const data = entry?.type === 'custom' ? entry.data as { tasks?: unknown } | undefined : undefined
         if (!ownedEntry || entry !== ownedEntry || entry?.type !== 'custom'
-          || entry.customType !== 'pion-task-state' || data?.tasks !== input
+          || entry.customType !== 'oneiron-task-state' || data?.tasks !== input
           || leafId !== entry.id) throw new Error('Native task branch source changed')
         const tasks = normalizeSessionTasks(input)
         if (!tasks) throw new Error('Native task full snapshot unavailable')

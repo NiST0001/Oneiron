@@ -1,6 +1,6 @@
 import { IPC_EVENTS } from '../ipc'
 
-export const NATIVE_DISPLAY_INVALIDATED = 'pion:display-invalidated'
+export const NATIVE_DISPLAY_INVALIDATED = 'oneiron:display-invalidated'
 
 /** Fixed host event sources only; payload content never grants a recovery domain. */
 export function nativeDisplayInvalidationDomains(channel: string): number {

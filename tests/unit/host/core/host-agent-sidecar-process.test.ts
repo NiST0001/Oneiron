@@ -13,7 +13,7 @@ import { FrameDecoder, encodeFrame } from '../../../../src/host/frame-codec'
 const AGENT_FRAME_BYTES = 1024 * 1024
 
 type Message = Record<string, any>
-const fixtureModel = { provider: 'pion-p1-fixture', id: 'pion-p1-fixture', transport: 'pion-p1-fixture' }
+const fixtureModel = { provider: 'oneiron-p1-fixture', id: 'oneiron-p1-fixture', transport: 'oneiron-p1-fixture' }
 
 // One reader preserves asynchronous events while independently matching RPC replies.
 class AgentPeer {
@@ -91,20 +91,20 @@ class AgentPeer {
   }
 }
 
-const botCases = process.env.PION_BOT_RUNTIME_ROOT ? ['direct', 'cognition'] as const : []
+const botCases = process.env.ONEIRON_BOT_RUNTIME_ROOT ? ['direct', 'cognition'] as const : []
 it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidecar and SDK child across restart (%s)', async (kind) => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'pion-agent-g1-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'oneiron-agent-g1-'))
   const children: { child: ChildProcessWithoutNullStreams; closed: Promise<number | null>; isClosed: () => boolean; stderr: () => string }[] = []
   let failed = true
   const project = join(root, 'project'), sdk = join(root, 'sdk'), profile = join(root, 'profile')
-  const auth = '{"pion-sentinel":{"type":"api_key","key":"synthetic-fixture-only"}}\n'
+  const auth = '{"oneiron-sentinel":{"type":"api_key","key":"synthetic-fixture-only"}}\n'
   const start = (userData = profile) => {
     const child = spawn(process.execPath, [join(root, 'agent-sidecar.mjs'), '--user-data', userData, '--sdk-agent-dir', sdk,
       '--node', process.execPath, '--runtime-entry', join(root, 'p1-agent-runtime.mjs')], {
       stdio: ['pipe', 'pipe', 'pipe'], detached: true,
       // Both runs inherit no real HOME, provider keys, shell hooks or Node overrides.
       cwd: project, env: { HOME: root, TMPDIR: root, PATH: '/usr/bin:/bin',
-        PION_BOT_RUNTIME_ROOT: process.env.PION_BOT_RUNTIME_ROOT }
+        ONEIRON_BOT_RUNTIME_ROOT: process.env.ONEIRON_BOT_RUNTIME_ROOT }
     })
     let stderr = ''
     child.stderr.on('data', chunk => { stderr += String(chunk).slice(0, Math.max(0, 64 * 1024 - stderr.length)) })
@@ -120,7 +120,7 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
     await sidecar.peer.wire.send({ kind: 'shutdown' })
     await sidecar.peer.take(m => m.kind === 'stopped', label)
     expect(await sidecar.closed).toBe(0)
-    await expect(lstat(join(sidecar.userData, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(sidecar.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(sdk, 'auth.json'), 'utf8')).toBe(auth)
   }
   try {
@@ -128,9 +128,9 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
     await symlink(await realpath(resolve('node_modules')), join(root, 'node_modules'), 'dir')
     await writeFile(join(project, 'fixture.txt'), 'P1 fixture input\n')
     await writeFile(join(sdk, 'auth.json'), auth)
-    await writeFile(join(sdk, 'settings.json'), JSON.stringify({ defaultProvider: 'pion-p1-fixture', defaultModel: 'pion-p1-fixture',
-      defaultTools: ['read', 'write', 'bash'], enabledModels: ['pion-p1-fixture/pion-p1-fixture'], cacheWarming: 'off' }))
-    await build({ define: { __PION_APP_VERSION__: JSON.stringify(JSON.parse(await readFile('package.json', 'utf8')).version) },
+    await writeFile(join(sdk, 'settings.json'), JSON.stringify({ defaultProvider: 'oneiron-p1-fixture', defaultModel: 'oneiron-p1-fixture',
+      defaultTools: ['read', 'write', 'bash'], enabledModels: ['oneiron-p1-fixture/oneiron-p1-fixture'], cacheWarming: 'off' }))
+    await build({ define: { __ONEIRON_APP_VERSION__: JSON.stringify(JSON.parse(await readFile('package.json', 'utf8')).version) },
       entryPoints: { 'agent-sidecar': resolve('src/host/agent-sidecar.ts'), 'p1-agent-runtime': resolve('tests/fixtures/p1-agent-runtime.ts'),
       'policy-client': resolve('src/host/policy-client.ts') }, outdir: root, outExtension: { '.js': '.mjs' }, splitting: true,
       bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', logLevel: 'silent' })
@@ -176,7 +176,7 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
       if (kind === 'direct') {
         const sent = await sidecar.peer.request('conversation.send', { target, message: 'Reply to the migrated Bot.', kind: 'send', mode: 'build' })
         expect(sent).toMatchObject({ phase: 'accepted', target })
-        await sidecar.peer.event('pion:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
+        await sidecar.peer.event('oneiron:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
           && JSON.stringify(value.message.content).includes('P1 fixture complete'), 'Bot reply')
       }
       await stop(sidecar, 'stopped after Bot resume')
@@ -248,7 +248,7 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
     const tools: Message[] = []
     for (const name of ['read', 'write', 'bash']) {
       if (name !== 'read') {
-        await toolEvent('pion:tool-permission-requests', value => Array.isArray(value) && value.some((r: Message) => r.toolName === name), `${name} permission event`)
+        await toolEvent('oneiron:tool-permission-requests', value => Array.isArray(value) && value.some((r: Message) => r.toolName === name), `${name} permission event`)
         const pending = await peer.request('permission.pending', null) as Message[]
         const request = pending.find(r => r.toolName === name)
         expect(request).toMatchObject({ cwd: project, toolName: name })
@@ -283,7 +283,7 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
           await peer.request('permission.resolve', { requestId: request!.id, resolution: 'allow-once' })
         }
       }
-      const end = await toolEvent('pion:agent-event', value => value?.type === 'tool_execution_end' && value.toolName === name, `${name} end`)
+      const end = await toolEvent('oneiron:agent-event', value => value?.type === 'tool_execution_end' && value.toolName === name, `${name} end`)
       expect(end.value).toMatchObject({ toolName: name, isError: false })
       tools.push(end.value)
     }
@@ -298,9 +298,9 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
       })
       await expect(peer.request('drafts.clear', { ...clear, expectedRevision: recovered.revision + 1 })).rejects.toThrow('operation-failed')
     }
-    await peer.event('pion:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
+    await peer.event('oneiron:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
       && JSON.stringify(value.message.content).includes('P1 fixture complete'), 'final assistant')
-    await peer.event('pion:agent-event', value => value?.type === 'agent_settled', 'settled')
+    await peer.event('oneiron:agent-event', value => value?.type === 'agent_settled', 'settled')
     expect(tools[0].result).toMatchObject({ content: [] })
     expect(tools[2].result).toMatchObject({ content: [] })
     expect(await readFile(join(project, 'result.txt'), 'utf8')).toBe('P1 fixture result\n')

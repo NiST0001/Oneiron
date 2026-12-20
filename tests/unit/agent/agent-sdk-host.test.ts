@@ -19,7 +19,7 @@ type Internals = {
 }
 
 it('keeps explicit SDK roots separate from userData and stable per bridge without initializing auth', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-sdk-host-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-host-'))
   const createRuntime = vi.spyOn(ModelRuntime, 'create').mockRejectedValue(new Error('unexpected authentication runtime'))
   const environmentRoot = process.env.PI_CODING_AGENT_DIR
   const cwd = join(root, 'project')

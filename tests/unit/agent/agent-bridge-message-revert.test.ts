@@ -116,7 +116,7 @@ function transcript(root: string, name = 'project', nativeRewind = false) {
   const oldReply = appendAssistant(manager, 'abandoned reply', [{ id: 'same-read-id', name: 'read' }])
   // Reused call ids make an accidental whole-file tool-result lookup observable.
   const oldResult = appendResult(manager, 'same-read-id', 'read', 'abandoned output')
-  const oldTasks = appendResult(manager, 'old-task-call', 'pion_task', 'abandoned plan', [
+  const oldTasks = appendResult(manager, 'old-task-call', 'oneiron_task', 'abandoned plan', [
     { id: 2, subject: 'Abandoned task', status: 'in_progress' }
   ])
   const later = manager.appendMessage({ role: 'user', content: 'later abandoned prompt', timestamp: 5 })
@@ -196,7 +196,7 @@ function runtime(key: string, cwd: string, path: string) {
 }
 
 async function fixture(nativeRewind = false) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pion-bridge-revert-')))
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oneiron-bridge-revert-')))
   roots.push(root)
   // SDK writers and asynchronous sidebar discovery share a fixed fixture root;
   // late scans retain it after the environment stub is restored during cleanup.
@@ -546,7 +546,7 @@ describe('AgentBridge conversation-only message revert', () => {
     expect(reopened.getEntries().slice(0, -1)).toEqual(oldEntries)
     expect(reopened.getBranch(h.request.expectedLeafId!)).toEqual(oldEntries)
     expect(reopened.getBranch().map((entry) => entry.id)).toEqual([...h.prefixIds, result.leafId])
-    expect(reopened.getEntry(result.leafId)).toMatchObject({ type: 'custom', customType: 'pion-message-revert',
+    expect(reopened.getEntry(result.leafId)).toMatchObject({ type: 'custom', customType: 'oneiron-message-revert',
       parentId: h.parentId, data: { version: 1, entryId: h.selected, previousLeafId: h.request.expectedLeafId } })
     expect(h.internals.activeSessionPath).toBe(h.request.sessionPath)
     expect(h.internals.activeKey).toBe(h.backend.key)
@@ -591,7 +591,7 @@ describe('AgentBridge conversation-only message revert', () => {
     stopped.resolve()
     h.child.exit()
     expect(await result).toMatchObject({ ok: true, value: { text: h.text, images: h.images } })
-    expect(append).toHaveBeenCalledWith('pion-message-revert', expect.objectContaining({ entryId: h.selected }))
+    expect(append).toHaveBeenCalledWith('oneiron-message-revert', expect.objectContaining({ entryId: h.selected }))
     await finishRestart(h)
   })
 

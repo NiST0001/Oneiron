@@ -1,5 +1,5 @@
 //! Filter drafts stay in the sheet until Apply. Sort header clicks act immediately.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::{browser::Browser, directory::{Group, Query, Sort, Visit}, management::{Cmd, Sheet}, panel::name};
 use crate::{controls::primary_activation, glass_window::project_picker::popup_button};
 use chrono::{DateTime, Local, NaiveDate};
@@ -8,9 +8,9 @@ use std::time::SystemTime;
 
 fn date(s: &str, end: bool) -> Result<Option<SystemTime>, String> {
     if s.trim().is_empty() { return Ok(None); }
-    let d = NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| "日期格式：年-月-日")?;
-    let d = if end { d.succ_opt().ok_or("日期超出范围")? } else { d };
-    d.and_hms_opt(0,0,0).and_then(|d| d.and_local_timezone(Local).earliest()).map(|v| Some(v.into())).ok_or("日期无效".into())
+    let d = NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| crate::i18n::tr("日期格式：年-月-日"))?;
+    let d = if end { d.succ_opt().ok_or(crate::i18n::tr("日期超出范围"))? } else { d };
+    d.and_hms_opt(0,0,0).and_then(|d| d.and_local_timezone(Local).earliest()).map(|v| Some(v.into())).ok_or(crate::i18n::tr("日期无效").into())
 }
 fn format_date(t: Option<SystemTime>, end: bool) -> String {
     t.map(|t| {
@@ -24,25 +24,25 @@ fn size(s: &str) -> Result<Option<u64>, String> {
     let (n, suffix) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
     let factor = match suffix.trim() {
         "" | "b" => 1, "k" | "kb" | "kib" => 1024, "m" | "mb" | "mib" => 1 << 20,
-        "g" | "gb" | "gib" => 1 << 30, _ => return Err("大小单位：B、K、M、G".into()),
+        "g" | "gb" | "gib" => 1 << 30, _ => return Err(crate::i18n::tr("大小单位：B、K、M、G").into()),
     };
-    n.parse::<u64>().ok().and_then(|n| n.checked_mul(factor)).map(Some).ok_or("请输入有效大小".into())
+    n.parse::<u64>().ok().and_then(|n| n.checked_mul(factor)).map(Some).ok_or(crate::i18n::tr("请输入有效大小").into())
 }
 
 const SORTS: [(Sort, &str); 4] = [(Sort::Name,"名称"), (Sort::Kind,"类型"), (Sort::Size,"大小"), (Sort::Modified,"修改时间")];
 fn choices(sheet: &mut Sheet, q: &Query, recursive: bool) {
     sheet.choices.clear();
     let mut add = |on, label: &str, cmd| sheet.add(if on { format!("✓ {label}") } else { label.to_owned() }, cmd);
-    add(recursive, "搜索子目录", Cmd::Recursive);
-    for (kind, title) in [(None, "全部"), (Some(true), "仅文件夹"), (Some(false), "仅文件")] {
+    add(recursive, crate::i18n::tr("搜索子目录"), Cmd::Recursive);
+    for (kind, title) in [(None, crate::i18n::tr("全部")), (Some(true), crate::i18n::tr("仅文件夹")), (Some(false), crate::i18n::tr("仅文件"))] {
         add(q.folders == kind, title, Cmd::Kind(kind));
     }
-    for (sort, title) in SORTS { add(q.sort == sort, &format!("按{title}"), Cmd::Sort(sort)); }
-    add(q.reverse, "降序", Cmd::Reverse);
-    for (group, title) in [(Group::None,"取消分组"), (Group::Kind,"类型分组"), (Group::Day,"日期分组"), (Group::Size,"大小分组"), (Group::Initial,"首字母分组")] {
+    for (sort, title) in SORTS { let title = crate::i18n::tr(title); add(q.sort == sort, &crate::tr_format!("按{title}", "By {title}"), Cmd::Sort(sort)); }
+    add(q.reverse, crate::i18n::tr("降序"), Cmd::Reverse);
+    for (group, title) in [(Group::None,crate::i18n::tr("取消分组")), (Group::Kind,crate::i18n::tr("类型分组")), (Group::Day,crate::i18n::tr("日期分组")), (Group::Size,crate::i18n::tr("大小分组")), (Group::Initial,crate::i18n::tr("首字母分组"))] {
         add(q.group == group, title, Cmd::Group(group));
     }
-    sheet.add("重置筛选和排序", Cmd::Reset);
+    sheet.add(crate::i18n::tr("重置筛选和排序"), Cmd::Reset);
     sheet.query = Some((q.clone(), recursive));
 }
 
@@ -52,11 +52,11 @@ impl Browser {
         let (mut q, mut recursive) = draft.clone().unwrap_or_else(|| (self.dir.query.clone(), self.recursive));
         match cmd {
             Cmd::Filters if !applying => {
-                let mut sheet = Sheet::new("搜索范围、筛选与排序", "");
-                for (label, value) in [("扩展名 · 使用空格或逗号分隔", q.extensions.join(" ")),
-                    ("最小大小 · 如 500K", q.min_size.map(|v| v.to_string()).unwrap_or_default()),
-                    ("最大大小 · 如 2G", q.max_size.map(|v| v.to_string()).unwrap_or_default()),
-                    ("修改起日 · YYYY-MM-DD", format_date(q.since, false)), ("修改止日 · YYYY-MM-DD", format_date(q.until, true))] {
+                let mut sheet = Sheet::new(crate::i18n::tr("搜索范围、筛选与排序"), "");
+                for (label, value) in [(crate::i18n::tr("扩展名 · 使用空格或逗号分隔"), q.extensions.join(" ")),
+                    (crate::i18n::tr("最小大小 · 如 500K"), q.min_size.map(|v| v.to_string()).unwrap_or_default()),
+                    (crate::i18n::tr("最大大小 · 如 2G"), q.max_size.map(|v| v.to_string()).unwrap_or_default()),
+                    (crate::i18n::tr("修改起日 · YYYY-MM-DD"), format_date(q.since, false)), (crate::i18n::tr("修改止日 · YYYY-MM-DD"), format_date(q.until, true))] {
                     sheet.field(label, value, window, cx);
                 }
                 choices(&mut sheet, &q, recursive);
@@ -70,7 +70,7 @@ impl Browser {
                 q.min_size = size(&fields[1])?; q.max_size = size(&fields[2])?;
                 q.since = date(&fields[3], false)?; q.until = date(&fields[4], true)?;
                 if q.min_size.zip(q.max_size).is_some_and(|(a,b)| a > b) || q.since.zip(q.until).is_some_and(|(a,b)| a >= b) {
-                    return Err("请检查大小或日期范围".into());
+                    return Err(crate::i18n::tr("请检查大小或日期范围").into());
                 }
             }
             Cmd::Kind(kind) => q.folders = kind,
@@ -103,6 +103,7 @@ impl Browser {
     pub(super) fn detail_head(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut head = div().flex().w_full().flex_none().gap_2().px_2();
         for (sort, title) in SORTS {
+            let title = crate::i18n::tr(title);
             let active = self.dir.query.sort == sort;
             let label = if active { format!("{title} {}", if self.dir.query.reverse { "↓" } else { "↑" }) } else { title.to_string() };
             head = head.child(popup_button(("file-sort", sort as usize), label, true, self.palette, window, cx)

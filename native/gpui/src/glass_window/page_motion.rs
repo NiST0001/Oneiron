@@ -2,7 +2,7 @@
 //! Only the admitted destination mounts: departing controls retire with their
 //! original route, while the retained destination's real layout moves as a unit.
 use gpui::{AnyElement, Div, div, prelude::*, px};
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 use crate::{business_workbench::Destination, topbar::TabId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

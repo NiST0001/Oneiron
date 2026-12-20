@@ -18,7 +18,7 @@ async function fixture(start: number) {
     '-f', 'lavfi', '-i', `sine=f=440:r=44100:d=1.001,aeval='val(0)*(lt(n,${sample(1)})+between(n,${sample(11)},${sample(12) - 1}))',pan=stereo|c0=c0|c1=0*c0`,
     '-f', 'lavfi', '-i', `sine=f=880:r=44100:d=1.001,aeval='val(0)*gte(n,${sample(29)})',pan=stereo|c0=0*c0|c1=c0`,
     '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'pcm_s16le', file)
-  const workspace = new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+  const workspace = new CreationWorkspace(join(root, 'profile'))
   const sequenceId = 'cut'
   let target: { projectId: string; revision: number } | undefined
   async function run(op: string, args: CreationCommand['args'] = {}) {

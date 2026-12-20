@@ -3,11 +3,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { settleJsonQueue, writeAtomicJson } from './atomic-json-file'
-import {
-  CODEX_IMAGE_MODEL_OPTIONS, CODEX_IMAGE_QUALITIES, CODEX_IMAGE_REQUEST_ALIAS, IMAGE_GENERATION_TOOL_NAME,
-  MAX_IMAGE_REFERENCES, MAX_IMAGE_REFERENCE_PATH_LENGTH, MAX_IMAGE_REFERENCE_PATHS_LENGTH,
-  MAX_IMAGE_REQUEST_DIMENSION, MAX_IMAGE_REQUEST_PIXELS
-} from '../shared/image-generation'
 import type {
   ProjectToolPermissionPolicy,
   ToolPermissionCategory,
@@ -18,10 +13,10 @@ import type {
 import { TOOL_PERMISSION_CATEGORIES as CATEGORIES } from '../shared/types'
 import type { NativeP4PolicySnapshot } from '../shared/desktop-protocol/native-p4-capabilities'
 
-export const TOOL_PERMISSION_MARKER = '__PION_TOOL_PERMISSION__:'
+export const TOOL_PERMISSION_MARKER = '__ONEIRON_TOOL_PERMISSION__:'
 /** Marker for the silent checkpoint gate: the extension asks the main process
     to create the run checkpoint before the first write-capable tool runs. */
-export const RUN_CHECKPOINT_MARKER = '__PION_RUN_CHECKPOINT__'
+export const RUN_CHECKPOINT_MARKER = '__ONEIRON_RUN_CHECKPOINT__'
 
 export const DEFAULT_TOOL_PERMISSION_RULES: ToolPermissionRules = {
   read: 'allow',
@@ -52,12 +47,8 @@ export function permissionExecutionCategories(toolName: string, value: unknown, 
     if (input.op === 'home' || input.op === 'open' || input.op === 'providers' || input.op === 'proxies.list'
       || input.op === 'frames.analyze' || input.op === 'mix.analyze' || input.op === 'compare') return ['read', 'external']
     if (input.op === 'providers.models') return ['network', 'read', 'external']
-    if (input.op === 'generate.status') return ['network', 'read', 'write', 'external']
+    if (input.op === 'generate.status' || input.op === 'generate.submit') return ['network', 'read', 'write', 'external']
     return ['write', 'read', 'external']
-  }
-  if (toolName === 'oneiron_generate_image') {
-    const refs = input.referenced_image_paths
-    return refs === undefined || (Array.isArray(refs) && refs.length === 0) ? ['network', 'write'] : ['network', 'write', 'read']
   }
   if (['read', 'grep', 'find', 'ls'].includes(toolName)) return ['read']
   if (['write', 'edit'].includes(toolName)) return ['write']
@@ -88,7 +79,7 @@ function worktreePolicyRoot(
   io: Pick<typeof import('node:fs'), 'closeSync' | 'constants' | 'existsSync' | 'fstatSync' | 'lstatSync' | 'openSync' | 'readSync' | 'realpathSync'>
     & Pick<typeof import('node:path'), 'basename' | 'dirname' | 'resolve' | 'sep'>
 ): string {
-  const marker = io.sep + '.pion-worktrees' + io.sep
+  const marker = io.sep + '.oneiron-worktrees' + io.sep
   const index = canonicalPath.indexOf(marker)
   if (index < 0) return canonicalPath
   const prefix = canonicalPath.slice(0, index) || io.sep
@@ -96,7 +87,7 @@ function worktreePolicyRoot(
   if (io.existsSync(io.resolve(prefix, '.git'))) return prefix
   const parts = canonicalPath.slice(index + marker.length).split(io.sep)
   if (!parts[0]) return canonicalPath
-  const worktree = io.resolve(prefix, '.pion-worktrees', parts[0])
+  const worktree = io.resolve(prefix, '.oneiron-worktrees', parts[0])
   const gitfile = io.resolve(worktree, '.git')
   let hasGitfile = false
   try {
@@ -248,11 +239,11 @@ export class ToolPermissionStore {
   private notifyChanged(): void { for (const listener of this.changed) { try { listener() } catch { /* Policy remains authoritative. */ } } }
 
   get filePath(): string {
-    return join(this.userData(), 'pion-tool-permissions.json')
+    return join(this.userData(), 'oneiron-tool-permissions.json')
   }
 
   private get extensionPath(): string {
-    return join(this.userData(), 'runtime', 'pion-tool-permission-extension.ts')
+    return join(this.userData(), 'runtime', 'oneiron-tool-permission-extension.ts')
   }
 
   private admit<T>(operation: () => Promise<T>): Promise<T> {
@@ -494,17 +485,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const IMAGE_GENERATION_TOOL_NAME = ${JSON.stringify(IMAGE_GENERATION_TOOL_NAME)};
-const IMAGE_REQUEST_ALIAS = ${JSON.stringify(CODEX_IMAGE_REQUEST_ALIAS)};
-const IMAGE_MODEL_OPTIONS = ${JSON.stringify(CODEX_IMAGE_MODEL_OPTIONS)};
-const IMAGE_QUALITIES = ${JSON.stringify(CODEX_IMAGE_QUALITIES)};
-const MAX_IMAGE_REFERENCES = ${MAX_IMAGE_REFERENCES};
-const MAX_IMAGE_REFERENCE_PATH_LENGTH = ${MAX_IMAGE_REFERENCE_PATH_LENGTH};
-const MAX_IMAGE_REFERENCE_PATHS_LENGTH = ${MAX_IMAGE_REFERENCE_PATHS_LENGTH};
-const MAX_IMAGE_REQUEST_DIMENSION = ${MAX_IMAGE_REQUEST_DIMENSION};
-const MAX_IMAGE_REQUEST_PIXELS = ${MAX_IMAGE_REQUEST_PIXELS};
-const MARKER = "__PION_TOOL_PERMISSION__:";
-const CHECKPOINT_MARKER = "__PION_RUN_CHECKPOINT__";
+const MARKER = "__ONEIRON_TOOL_PERMISSION__:";
+const CHECKPOINT_MARKER = "__ONEIRON_RUN_CHECKPOINT__";
 const CHECKPOINT_READ_ONLY = new Set(["read", "grep", "find", "ls", "oneiron_task", "oneiron_ask_user"]);
 const DEFAULTS = ${JSON.stringify(DEFAULT_TOOL_PERMISSION_RULES)};
 const DENIED = ${JSON.stringify(DENIED_TOOL_PERMISSION_RULES)};
@@ -554,7 +536,7 @@ function projectRootOf(cwd) {
 }
 
 function readPolicy(cwd) {
-  const file = process.env.PION_TOOL_PERMISSION_CONFIG;
+  const file = process.env.ONEIRON_TOOL_PERMISSION_CONFIG;
   if (!file) return { ...DEFAULTS };
   try {
     const { projects } = parsePermissionFile(JSON.parse(readFileSync(file, "utf8")));
@@ -570,80 +552,9 @@ function safeJson(value) {
   try { return JSON.stringify(value, null, 2); } catch { return String(value ?? ""); }
 }
 
-// Self-contained, bounded equivalent of shared validateImageReferencePaths:
-// this materialized CLI extension cannot import application module paths or
-// depend on serialized functions' bundler-renamed closure bindings.
-function validateImageReferencePaths(value) {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("invalid references");
-  const count = value.length;
-  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_IMAGE_REFERENCES) throw new Error("invalid references");
-  let totalLength = 0;
-  const paths = [];
-  for (let index = 0; index < count && index < MAX_IMAGE_REFERENCES; index++) {
-    const path = value[index];
-    if (typeof path !== "string" || !path || path.length > MAX_IMAGE_REFERENCE_PATH_LENGTH
-      || path !== path.trim() || /[\\\x00-\x1f\x7f:<>"|?*]/.test(path)) throw new Error("invalid reference path");
-    totalLength += path.length;
-    if (totalLength > MAX_IMAGE_REFERENCE_PATHS_LENGTH) throw new Error("reference path budget");
-    const normalized = path.startsWith("./") ? path.slice(2) : path;
-    const parts = normalized.split("/");
-    if (parts.length > 32 || !/\.(?:png|jpe?g)$/i.test(parts.at(-1) || "") || parts.some((part) => {
-      if (!part || part === "." || part === ".." || /[. ]$/.test(part)
-        || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)) return true;
-      let bytes = 0;
-      for (const character of part) {
-        const code = character.codePointAt(0);
-        if (code >= 0xd800 && code <= 0xdfff) return true;
-        bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-      }
-      return bytes > 255;
-    })) throw new Error("unsafe reference path");
-    paths.push(parts.join("/"));
-  }
-  return paths;
-}
-
-function imageReferenceInfo(input) {
-  if (!("referenced_image_paths" in input)) return { valid: true, needsRead: false, paths: [], riskPaths: [] };
-  const value = input.referenced_image_paths;
-  let paths = [];
-  let valid = false;
-  try {
-    // Optional undefined is equivalent to omission, like execution admission.
-    paths = validateImageReferencePaths(value); valid = true;
-  } catch { /* Never serialize unknown/malformed image inputs. */ }
-  // Invalid paths may still be risky (e.g. a traversal in the second slot).
-  // Inspect only up to five bounded strings; never walk oversized arrays,
-  // arbitrary objects or their image payloads, and never read image bytes.
-  const riskPaths = [];
-  if (Array.isArray(value) && value.length <= MAX_IMAGE_REFERENCES) {
-    const count = value.length;
-    for (let index = 0; index < count && index < MAX_IMAGE_REFERENCES; index++) {
-      const path = value[index];
-      if (typeof path === "string" && path.length > 0 && path.length <= MAX_IMAGE_REFERENCE_PATH_LENGTH) riskPaths.push(path);
-    }
-  }
-  return { valid, needsRead: !valid || paths.length > 0, paths, riskPaths };
-}
-
-function imageSizeLabel(value) {
-  if (value === undefined || value === "auto") return "auto";
-  if (typeof value !== "string" || !/^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(value)) return "参数无效，执行将拒绝";
-  const [width, height] = value.split("x").map(Number);
-  return width % 16 === 0 && height % 16 === 0
-    && width <= MAX_IMAGE_REQUEST_DIMENSION && height <= MAX_IMAGE_REQUEST_DIMENSION
-    && width * height <= MAX_IMAGE_REQUEST_PIXELS && Math.max(width, height) <= 3 * Math.min(width, height)
-    ? value : "参数无效，执行将拒绝";
-}
-
-function imageQualityLabel(value) {
-  return value === undefined ? "auto" : IMAGE_QUALITIES.includes(value) ? value : "参数无效，执行将拒绝";
-}
-
 // Mirrors the locked SDK 1.4.0 utils/paths.js and tools/path-utils.js.
 // Keep local: importing SDK internals would couple this standalone gate to
-// packaged module locations. Image filenames deliberately skip this syntax.
+// packaged module locations.
 function sdkNormalizePath(input, toolInput = false) {
   let path = toolInput ? input.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/^@/, "") : input;
   if (process.platform === "win32" && path.startsWith("/") && !path.startsWith("//") && !path.includes("\\")) {
@@ -670,8 +581,6 @@ function sdkToolPath(path, cwd, read) {
 
 function toolPath(input, cwd, toolName) {
   const supplied = input && typeof input.path === "string" ? input.path : "";
-  // Image paths are literal, with a bounded destination for permission metadata.
-  if (toolName === IMAGE_GENERATION_TOOL_NAME) return supplied && supplied.length <= 1024 ? resolve(cwd, supplied) : undefined;
   if (!supplied) return undefined;
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) return sdkToolPath(supplied, cwd, toolName === "read");
   return resolve(cwd, supplied.replace(/^@/, ""));
@@ -684,7 +593,7 @@ function isWithin(root, target) {
 function isSensitivePath(path) {
   if (!path) return false;
   const canonicalPath = canonical(path);
-  const controlFile = process.env.PION_TOOL_PERMISSION_CONFIG;
+  const controlFile = process.env.ONEIRON_TOOL_PERMISSION_CONFIG;
   if (controlFile && isWithin(canonical(resolve(controlFile, "..")), canonicalPath)) return true;
   const normalized = canonicalPath.split(sep).join("/").toLowerCase();
   const name = basename(normalized);
@@ -695,7 +604,6 @@ function classify(event, ctx) {
   const toolName = event.toolName;
   const input = event.input && typeof event.input === "object" ? event.input : {};
   const command = SHELL_TOOLS.has(toolName) && typeof input.command === "string" ? input.command : "";
-  const references = toolName === IMAGE_GENERATION_TOOL_NAME ? imageReferenceInfo(input) : undefined;
   const opaque = isOpaqueTool(toolName);
   const nativeResource = MCP_RESOURCE_TOOLS.has(toolName) && isNativeTool(toolName);
   const nativeSearch = toolName === "tool_search" && isNativeTool(toolName);
@@ -708,7 +616,6 @@ function classify(event, ctx) {
   const path = privateInput ? undefined : toolPath(input, toolCwd, toolName);
   const risks = [];
   const paths = path ? [path] : [];
-  if (references) paths.push(...references.riskPaths.map((reference) => resolve(root, reference)));
   if (toolName === "oneiron_creation") {
     const files = input.op === "assets.import" ? input.args?.paths
       : input.op === "proxies.relink" && Array.isArray(input.args?.links) ? input.args.links.map(link => link?.path)
@@ -718,8 +625,6 @@ function classify(event, ctx) {
   }
   for (const candidate of paths) {
     const canonicalPath = canonical(candidate);
-    // Retain the policy's worktree boundary; the image reader separately
-    // enforces the actual current root and must not inherit this wider rule.
     if (!isWithin(root, canonicalPath) && !isWithin(projectRoot, canonicalPath)
       && !risks.includes("outside-workspace")) risks.push("outside-workspace");
     if (isSensitivePath(canonicalPath) && !risks.includes("sensitive-path")) risks.push("sensitive-path");
@@ -727,27 +632,7 @@ function classify(event, ctx) {
   const category = categories.includes("network") ? "network" : categories[0];
   let summary;
   let detail;
-  if (toolName === IMAGE_GENERATION_TOOL_NAME) {
-    // Only describe the side effects: never serialize prompts, image data or credentials.
-    const requestedModel = input.model === undefined ? IMAGE_REQUEST_ALIAS : input.model;
-    const option = IMAGE_MODEL_OPTIONS.find((item) => item.id === requestedModel);
-    const modelLabel = option ? option.label : "不支持的请求型号";
-    const operation = references.needsRead ? "编辑图片" : "生成图片";
-    summary = operation + " · " + modelLabel + " → " + (path || "未指定目标路径");
-    // Show every reference with its role, without repeating the absolute cwd.
-    const output = !path ? "未指定或参数无效，执行将拒绝"
-      : path.length <= 1200 ? path : input.path + "（项目相对）";
-    const referenceLines = !references.valid ? ["参考输入：参数无效，执行将拒绝"]
-      : references.paths.length ? references.paths.map((reference, index) => "参考输入 " + (index + 1) + "（读取·项目相对）：" + reference)
-      : ["输入：文字（无参考图片）"];
-    detail = "目标路径：" + output + "（新建 PNG）\n" + referenceLines.join("\n")
-      + (references.needsRead ? "\n将上传完整原图及文件元数据。读取仍仅限当前项目实际目录。" : "")
-      + "\n请求型号：" + (option ? option.id : "参数无效，执行将拒绝")
-      + (option?.experimental ? "（实验性，订阅支持和账号权益待确认）" : "")
-      + "\n请求尺寸：" + imageSizeLabel(input.size) + "；请求质量：" + imageQualityLabel(input.quality)
-      + "。实际版本未报告，输出规格可能有差异。"
-      + "\n联网使用 Codex 图片额度，失败或取消也可能扣减。无自动重试、降级或付费 API 回退。";
-  } else if (privateInput) {
+  if (privateInput) {
     summary = "运行工具 " + toolName;
     detail = nativeSearch
       ? "只加载工具说明，不执行发现的工具。"
@@ -778,26 +663,26 @@ async function checkpointGate(event, ctx) {
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;
   if (!ctx.hasUI) return;
   try {
-    await ctx.ui.select(CHECKPOINT_MARKER, ["ready"], { signal: event.input?.[Symbol.for("pion.subagent.abort")] ?? ctx.signal });
+    await ctx.ui.select(CHECKPOINT_MARKER, ["ready"], { signal: event.input?.[Symbol.for("oneiron.subagent.abort")] ?? ctx.signal });
   } catch {
     // A checkpoint failure must never block the tool call itself.
   }
 }
 
 async function gate(event, ctx) {
-  const subagentSignal = event.input?.[Symbol.for("pion.subagent.abort")];
+  const subagentSignal = event.input?.[Symbol.for("oneiron.subagent.abort")];
   const signal = subagentSignal ?? ctx.signal;
   const abortReason = subagentSignal ? "子代理已中止" : "工具调用已中止";
   if (signal?.aborted) return { block: true, reason: abortReason };
   const internal = ONEIRON_INTERNAL_TOOLS.has(event.toolName);
   const request = internal ? undefined : classify(event, ctx);
-  if (process.env.PION_POLICY_OWNER_REQUIRED === "1") {
+  if (process.env.ONEIRON_POLICY_OWNER_REQUIRED === "1") {
     // The actual execute wrapper consumes this first-party intent. Approval
     // and the lease are acquired together from the live parent policy owner.
     await checkpointGate(event, ctx);
     if (signal?.aborted) return { block: true, reason: abortReason };
     try {
-      const entry = process.env.PION_POLICY_CLIENT_ENTRY;
+      const entry = process.env.ONEIRON_POLICY_CLIENT_ENTRY;
       if (!entry || !isAbsolute(entry)) throw new Error("Missing policy client entry");
       const { pathToFileURL } = await import("node:url");
       const { recordPermissionIntent } = await import(pathToFileURL(entry).href);
@@ -864,17 +749,17 @@ async function gate(event, ctx) {
 export default function (pi) {
   getToolInfo = (name) => pi.getAllTools().find((tool) => tool.name === name);
   pi.on("tool_call", gate);
-  if (process.env.PION_TOOL_PERMISSION_TEST === "1") {
-    pi.registerCommand("pion-permission-test", {
+  if (process.env.ONEIRON_TOOL_PERMISSION_TEST === "1") {
+    pi.registerCommand("oneiron-permission-test", {
       description: "Oneiron UI permission protocol test",
       handler: async (_args, ctx) => {
-        await gate({ toolName: "write", input: { path: "pion-permission-test.txt" } }, ctx);
+        await gate({ toolName: "write", input: { path: "oneiron-permission-test.txt" } }, ctx);
       }
     });
-    pi.registerCommand("pion-permission-risk-test", {
+    pi.registerCommand("oneiron-permission-risk-test", {
       description: "Oneiron high-risk permission protocol test",
       handler: async (_args, ctx) => {
-        await gate({ toolName: "bash", input: { command: "rm -rf ./pion-permission-risk-test" } }, ctx);
+        await gate({ toolName: "bash", input: { command: "rm -rf ./oneiron-permission-risk-test" } }, ctx);
       }
     });
   }

@@ -42,7 +42,7 @@ F12 → 渲染 → 清晰度与采样 →「模糊质量」提供 1／2／3（�
 
 F12 → 玻璃 → 材质提供「色散强度」0–1，缺省 1.00，偏好键 `glass_dispersion`，沿原 RGB 屏幕采样偏移控制色散。全局／局部覆盖、Delete、默认值、取消与确认保存复用现有材质偏好链。
 
-GPUI 的 `PION_NATIVE_UI_LIGHTS`、`PION_NATIVE_GLASS_REFLECTIONS` 缺省均为 `1`，`0`／`1`显式选择，非法环境值回缺省。前者关闭时宿主停采灯表、角灯及灯专属状态帧，renderer 持空灯表和零附件发光；后者关闭 Screen 的屏幕反射近似。F12 → 渲染 → 效果在全局目标提供「动态灯光」和「玻璃反射」，沿原布尔控件即时切换并确认保存；偏好键 `ui_lights`、`glass_reflections` 只接受全局 `0`／`1`。已存显式值优先，缺键才取环境初值；未编辑开关保持稀疏，全局 Defaults 回本次启动初值并清显式键，局部 Defaults 保全局值。环境变量自身不写偏好，开关独立于强制色彩。切换沿唯一 Screen 配方，保原 resolve、设备、队列和帧图像，所属绑定随切换退休；重开灯等待新预绘快照。材质 RGB、不透明度、反射强度、粗糙度、模糊、色散及原局部／全局继承保持；`RenderOptions` 自身和 probe 的灯与反光初值保持开启。
+GPUI 的 `ONEIRON_NATIVE_UI_LIGHTS`、`ONEIRON_NATIVE_GLASS_REFLECTIONS` 缺省均为 `1`，`0`／`1`显式选择，非法环境值回缺省。前者关闭时宿主停采灯表、角灯及灯专属状态帧，renderer 持空灯表和零附件发光；后者关闭 Screen 的屏幕反射近似。F12 → 渲染 → 效果在全局目标提供「动态灯光」和「玻璃反射」，沿原布尔控件即时切换并确认保存；偏好键 `ui_lights`、`glass_reflections` 只接受全局 `0`／`1`。已存显式值优先，缺键才取环境初值；未编辑开关保持稀疏，全局 Defaults 回本次启动初值并清显式键，局部 Defaults 保全局值。环境变量自身不写偏好，开关独立于强制色彩。切换沿唯一 Screen 配方，保原 resolve、设备、队列和帧图像，所属绑定随切换退休；重开灯等待新预绘快照。材质 RGB、不透明度、反射强度、粗糙度、模糊、色散及原局部／全局继承保持；`RenderOptions` 自身和 probe 的灯与反光初值保持开启。
 
 无背景 Bloom、玻璃/UI 全屏 Bloom、跨帧玻璃历史或预热；历史像素读回各归所属快照。
 
@@ -145,7 +145,7 @@ CPU 场景 BVH 使用 median 分割，leaf 至多 4 个 primitive，校验最大
 
 独立 Wayland 实验窗口、旧面板绘制及窗口截图入口已移除。像素读回与 PPM 辅助函数仅供离屏测试。
 
-`PION_NATIVE_REDUCED_MOTION`与`PION_NATIVE_FORCED_COLORS`以0/1显式选择，非法值回默认；减少动效冻结，强制色彩采用黑底高对比 UI。设置文字沿 GPUI 字形路径。`cosmic-text` 使用本机字体，GPUI 可指定本机字体文件，另内置 Noto Color Emoji（OFL-1.1），无上传或联网；依赖许可与最终构件沿 G7 审查。
+`ONEIRON_NATIVE_REDUCED_MOTION`与`ONEIRON_NATIVE_FORCED_COLORS`以0/1显式选择，非法值回默认；减少动效冻结，强制色彩采用黑底高对比 UI。设置文字沿 GPUI 字形路径。`cosmic-text` 使用本机字体，GPUI 可指定本机字体文件，另内置 Noto Color Emoji（OFL-1.1），无上传或联网；依赖许可与最终构件沿 G7 审查。
 
 GPU profile 按原视口、动静、pass mask、反射及动态灯开关分组，无 Screen／物理或磨砂档位分组及 `post_frost` 阶段；保原背景、Frost、lens、resolve 阶段。这些区间只覆盖所属 GPU pass，整窗帧率与呈现另测。
 

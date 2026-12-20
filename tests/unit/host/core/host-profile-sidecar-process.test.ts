@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import { ProfilePipePeer } from '../../support/profile-pipe-peer'
 
 it('runs the SDK-free entry over real child pipes with contention, persistent settings and actual close receipts', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-profile-process-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-profile-process-'))
   type Fixture = { child: ChildProcessWithoutNullStreams; closed: Promise<number | null>; peer: ProfilePipePeer; stderr(): string }
   const processes: Fixture[] = []
   function start(entry: string, profile: string): Fixture {

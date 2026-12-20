@@ -11,20 +11,19 @@ const GROUPS: [(&str, &str); 5] = [
 
 fn tool_summary(id: &str) -> Option<&'static str> {
     Some(match id {
-        "tool:read" => "读取文件与图片",
-        "tool:bash" => "运行 Bash 命令",
-        "tool:powershell" => "运行 PowerShell 命令",
-        "tool:edit" => "精确替换文件内容",
-        "tool:write" => "创建或重写文件",
-        "tool:grep" => "搜索文件内容",
-        "tool:find" => "按名称或路径查找文件",
-        "tool:ls" => "列出目录内容",
-        "tool:codemode" => "用 JavaScript 组合工具调用",
-        "tool:tool_search" => "查找按需加载的工具",
-        "tool:oneiron_task" => "管理任务与进度",
-        "tool:oneiron_ask_user" => "向用户提问并等待回答",
-        "tool:oneiron_generate_image" => "使用 Codex 订阅生成或编辑图片",
-        "tool:oneiron_subagents" => "分派可并行处理的任务",
+        "tool:read" => crate::i18n::tr("读取文件与图片"),
+        "tool:bash" => crate::i18n::tr("运行 Bash 命令"),
+        "tool:powershell" => crate::i18n::tr("运行 PowerShell 命令"),
+        "tool:edit" => crate::i18n::tr("精确替换文件内容"),
+        "tool:write" => crate::i18n::tr("创建或重写文件"),
+        "tool:grep" => crate::i18n::tr("搜索文件内容"),
+        "tool:find" => crate::i18n::tr("按名称或路径查找文件"),
+        "tool:ls" => crate::i18n::tr("列出目录内容"),
+        "tool:codemode" => crate::i18n::tr("用 JavaScript 组合工具调用"),
+        "tool:tool_search" => crate::i18n::tr("查找按需加载的工具"),
+        "tool:oneiron_task" => crate::i18n::tr("管理任务与进度"),
+        "tool:oneiron_ask_user" => crate::i18n::tr("向用户提问并等待回答"),
+        "tool:oneiron_subagents" => crate::i18n::tr("分派可并行处理的任务"),
         _ => return None,
     })
 }
@@ -52,14 +51,14 @@ impl CapabilitiesPanel {
         let summary = div().flex().flex_wrap().items_center().justify_between().gap_2()
             .child(div().flex().items_center().gap_2()
                 .child(div().text_size(px(27.)).font_weight(FontWeight::SEMIBOLD).child(on.to_string()))
-                .child(panel_style::settings_hint(&format!("/ {total} 项已开启"), palette)))
+                .child(panel_style::settings_hint(&crate::tr_format!("/ {total} 项已开启", "/ {total} enabled"), palette)))
             .child(div().flex().items_center().gap_2().text_size(px(16.))
                 .child(div().size(px(6.)).rounded_full().bg(rgb(accent)))
-                .child(if self.caps_fresh { snapshot.application.clone() } else { "上次读取的配置".into() }));
+                .child(if self.caps_fresh { snapshot.application.clone() } else { crate::i18n::tr("上次读取的配置").into() }));
         let mut presets = div().w_full().flex().flex_wrap().gap(px(8.));
         for (preset, label, detail) in [
-            ("minimal", "极简", "仅核心编码工具"), ("standard", "标准", "开启全部能力"),
-            ("no-skills", "关闭技能", "保留其他开关"),
+            ("minimal", crate::i18n::tr("极简"), crate::i18n::tr("仅核心编码工具")), ("standard", crate::i18n::tr("标准"), crate::i18n::tr("开启全部能力")),
+            ("no-skills", crate::i18n::tr("关闭技能"), crate::i18n::tr("保留其他开关")),
         ] {
             let id = ElementId::from(format!("caps-{preset}"));
             let applying = self.state.pending_args("update").is_some_and(|args| args["change"]["preset"] == preset);
@@ -67,12 +66,13 @@ impl CapabilitiesPanel {
                 .text_color(panel_style::selection_text(id.clone(), applying, palette, window, cx))
                 .disabled(!enabled).flex_grow(1.).min_w_0().h(px(44.)).rounded(px(11.))
                 .flex().items_center().justify_center().text_size(px(17.))
-                .font_weight(FontWeight::SEMIBOLD).accessibility_label(format!("{label}，{detail}，立即批量保存"));
+                .font_weight(FontWeight::SEMIBOLD).accessibility_label(crate::tr_format!("{label}，{detail}，立即批量保存", "{label}, {detail}, save all now"));
             presets = presets.child(div().relative().flex_grow(1.).w(px(200.)).max_w(relative(1.)).rounded(px(11.))
                 .flex().child(panel_style::selection_feedback(button, id, stamp, enabled, 11., palette, window, cx)));
         }
         page = page.child(panel_style::settings_surface(palette, cx).child(summary).child(presets));
         for (kind, title) in GROUPS {
+            let title = crate::i18n::tr(title);
             let items = snapshot.items.iter().filter(|item| item.group == kind);
             let count = items.clone().count();
             if count == 0 { continue; }
@@ -84,7 +84,7 @@ impl CapabilitiesPanel {
                 let toggle = controls::button(id.clone(), title, palette)
                     .w_full().h(px(60.)).px_5().text_size(px(21.)).font_weight(FontWeight::SEMIBOLD)
                     .aria_expanded(open).cursor_pointer().gap_3()
-                    .child(panel_style::settings_hint(&format!("已开启 {checked} / {count}"), palette).flex_1().text_right())
+                    .child(panel_style::settings_hint(&crate::tr_format!("已开启 {checked} / {count}", "Enabled {checked} / {count}"), palette).flex_1().text_right())
                     .child(if open { "▾" } else { "›" })
                     .on_click(cx.listener(|panel, _, _, cx| {
                         panel.mcp.toggle(cx.reduce_motion() || panel.palette == NativePalette::Contrast);
@@ -98,7 +98,7 @@ impl CapabilitiesPanel {
                     let mut servers: Vec<_> = items.filter(|i| i.id.starts_with("mcp:")).collect();
                     servers.sort_by_key(|s| std::cmp::Reverse(s.label.len()));
                     for server in servers.into_iter().map(Some).chain([None]) {
-                        let name = server.map_or("其他 MCP 工具", |s| s.label.as_str());
+                        let name = server.map_or(crate::i18n::tr("其他 MCP 工具"), |s| s.label.as_str());
                         let prefix = format!("tool:mcp__{}__", name.replace('-', "_"));
                         let mut children = Vec::new();
                         remaining.retain(|item| {
@@ -114,7 +114,7 @@ impl CapabilitiesPanel {
                         let toggle = controls::button(id.clone(), format!("{}  {name}   {count} / {}", if expanded { "▾" } else { "›" }, children.len()), palette)
                             .h(px(44.)).flex_1().min_w_0().text_size(px(19.)).justify_start().aria_expanded(expanded)
                             .on_click(cx.listener(move |panel, _, _, cx| {
-                                panel.servers.entry(key.clone()).or_insert_with(|| pion_ui::animation::Disclosure::new(false))
+                                panel.servers.entry(key.clone()).or_insert_with(|| oneiron_ui::animation::Disclosure::new(false))
                                     .toggle(cx.reduce_motion() || panel.palette == NativePalette::Contrast);
                                 panel.mcp_frame = Some(cx.background_executor().now());
                                 cx.notify();
@@ -123,7 +123,7 @@ impl CapabilitiesPanel {
                             .child(panel_style::panel_feedback(toggle, id, stamp, true, false, palette, window, cx));
                         if let Some(service) = server {
                             let mut button = service.clone();
-                            button.label = if self.tool_checked(service) { "服务已开启" } else { "服务已关闭" }.into();
+                            button.label = if self.tool_checked(service) { crate::i18n::tr("服务已开启") } else { crate::i18n::tr("服务已关闭") }.into();
                             line = line.child(self.tool_button(&button, enabled, window, cx));
                         }
                         let mut group = panel_style::settings_surface(palette, cx).child(line);
@@ -144,7 +144,7 @@ impl CapabilitiesPanel {
             }
             let heading = div().flex().items_center().justify_between().flex_wrap().gap_2()
                 .child(div().text_size(px(21.)).font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(panel_style::settings_hint(&format!("已开启 {checked} / {count}"), palette));
+                .child(panel_style::settings_hint(&crate::tr_format!("已开启 {checked} / {count}", "Enabled {checked} / {count}"), palette));
             let grid = div().w_full().min_w_0().flex().flex_wrap().gap(px(6.))
                 .children(items.map(|item| self.tool_button(item, enabled, window, cx)));
             #[cfg(all(test, target_os = "linux"))]
@@ -170,7 +170,7 @@ impl CapabilitiesPanel {
                 .font_weight(if checked { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                 .text_color(rgb(c.muted).blend(rgb(active).opacity(gain)))
                 .when(contrast && checked, |d| d.child("✓ ")).child(item.label.clone()))
-            .when_some(if item.available { tool_summary(&item.id) } else { Some("当前不可用") }, |d, text|
+            .when_some(if item.available { tool_summary(&item.id) } else { Some(crate::i18n::tr("当前不可用")) }, |d, text|
                 d.child(div().text_size(px(16.)).line_height(px(21.)).text_color(rgb(c.muted)).child(text)));
         let stamp = self.stamp.clone();
         let generation = Rc::as_ptr(&stamp) as usize as u64;
@@ -183,7 +183,7 @@ impl CapabilitiesPanel {
                 panel.request("update", args, cx);
             }))
             .disabled(!enabled).aria_toggled(if checked { gpui::Toggled::True } else { gpui::Toggled::False })
-            .accessibility_label(format!("{}，{}", item.label, if item.available { "可用" } else { "当前不可用" }))
+            .accessibility_label(format!("{}，{}", item.label, if item.available { crate::i18n::tr("可用") } else { crate::i18n::tr("当前不可用") }))
             .w(px(222.)).max_w(relative(1.)).min_w_0().h_auto().min_h(px(52.))
             .flex().items_center().text_left().rounded(px(10.)).px_3().py_2()
             .when(enabled, |d| d.cursor_pointer()).focus_visible(|s| s.underline()).child(label);
@@ -259,7 +259,7 @@ fn tool_grid_wraps_and_button_uses_the_rendered_snapshot() {
                 window.draw(cx).clear(cx);
                 assert_eq!(cx.global::<ToolLayout>().0.take().len(), 2);
                 view.as_ref().unwrap().update(cx, |panel, cx| {
-                    panel.servers.insert(format!("mcp:{}", "a".repeat(64)), pion_ui::animation::Disclosure::new(true));
+                    panel.servers.insert(format!("mcp:{}", "a".repeat(64)), oneiron_ui::animation::Disclosure::new(true));
                     cx.notify();
                 });
                 window.refresh();

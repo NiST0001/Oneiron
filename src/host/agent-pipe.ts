@@ -73,7 +73,7 @@ function stateWithoutReplay(value: unknown) {
   // Keep the verified source and controls, but leave this revision eligible
   // for replay. Conversation start/resume/send nest the same State in info;
   // retain their actual phase and target, including accepted send receipts.
-  const metadata = { ...info, liveState: { ...live, events: [], truncated: true, _pionReplayOmitted: true } }
+  const metadata = { ...info, liveState: { ...live, events: [], truncated: true, _oneironReplayOmitted: true } }
   return { ...response, value: result?.info ? { ...result, info: metadata } : metadata }
 }
 
@@ -360,7 +360,7 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
         } catch { /* Recover from the cached source below. */ }
       }
     }
-    if (channel === 'pion:native-clipboard') throw new AgentEventNotDispatchedError('Clipboard event was not queued')
+    if (channel === 'oneiron:native-clipboard') throw new AgentEventNotDispatchedError('Clipboard event was not queued')
     if (!domains) return false
     dirtyDomains |= domains
     flushDirty()
@@ -450,7 +450,7 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
             : service!.request(request))()
           void result.then(
             value => (state === 'ready' || state === 'stopping' && request.method === 'clipboard.ack') && alive ? enqueue({ kind: 'response', id: request.id, ok: true, value: value ?? null },
-              conflictRead ? 'business.git.readConflict' : request.method === 'attachments.preview' || request.method === 'queue.preview' || request.method === 'generated.preview' || request.method === 'resources.preview'
+              conflictRead ? 'business.git.readConflict' : request.method === 'attachments.preview' || request.method === 'queue.preview' || request.method === 'resources.preview'
                 || request.method === 'session.history.page' || request.method === 'session.history.index'
                 || request.method === 'session.state' || request.method === 'session.list'
                 ? request.method : undefined,

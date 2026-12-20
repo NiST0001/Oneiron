@@ -2,7 +2,7 @@
 //! opening a created copy uses the separate workbench destination transaction.
 use super::{App, DraftReceipt, Entity, MainView, Window, Workspace, WorkspaceAction, WorkspaceRequest, desktop_command_name};
 use crate::{business_workbench::Destination, p4_sessions::CloneChoice};
-use pion_native_dev::business_wire::BusinessScope;
+use oneiron_native_dev::business_wire::BusinessScope;
 
 pub(super) struct DrawerLease { scope: BusinessScope, generation: u64 }
 
@@ -26,14 +26,14 @@ impl Workspace {
             || scope.target.as_ref() != Some(&source.selection.target) { return Some(false); }
         let target = &source.selection.target;
         let notice = if has_clone_argument(&draft.text) {
-            Some("用法：/clone（无需参数）。草稿已保留。")
+            Some(crate::i18n::tr("用法：/clone（无需参数）。草稿已保留。"))
         } else if !draft.attachment_ids.is_empty() || !draft.reference_ids.is_empty() {
-            Some("此命令无需附件或引用，草稿已保留。")
+            Some(crate::i18n::tr("此命令无需附件或引用，草稿已保留。"))
         } else if target.session_path.is_none() || target.session_id.is_none() {
-            Some("当前会话尚未持久化，草稿已保留。")
+            Some(crate::i18n::tr("当前会话尚未持久化，草稿已保留。"))
         } else if self.workbench_destination_pending() || self.clone_drawer_current(cx)
             || self.workbench().is_none_or(|view| !view.read(cx).clone_available(cx)) {
-            Some("当前有会话操作，或复制暂不可用；草稿已保留。")
+            Some(crate::i18n::tr("当前有会话操作，或复制暂不可用；草稿已保留。"))
         } else { None };
         self.command_notice = notice.map(str::to_owned);
         self.dirty = true;
@@ -89,7 +89,7 @@ impl Workspace {
                     self.workbench_request(&request, true, cx);
                 }
             }
-            CloneChoice::Confirm => self.workbench_notice("请在会话切换完成后确认复制。"),
+            CloneChoice::Confirm => self.workbench_notice(crate::i18n::tr("请在会话切换完成后确认复制。")),
             CloneChoice::Open => {
                 let Some(receipt) = view.update(cx, |view, cx| view.clone_open(token, cx)) else { return; };
                 let scope = view.read(cx).scope().clone();

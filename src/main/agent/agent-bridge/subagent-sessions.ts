@@ -5,7 +5,7 @@ import type { BackendRecord } from '../types'
 import type { BridgeRuntime } from './runtime'
 
 type SubagentSessionsPort = Pick<BridgeRuntime,
-  | 'deletedSubagentParentPaths' | 'generatedImageRuntimeGenerations' | 'hiddenSubagentBackends'
+  | 'deletedSubagentParentPaths' | 'hiddenSubagentBackends'
   | 'nativeStderrSources' | 'pendingWriterOperations' | 'policyPipes' | 'retireToolReceiptScope'
   | 'subagentRuntimeSources' | 'subagentSessionStore' | 'subagentVisibilityRevision' | 'toolReceiptScopes'
   | 'win'
@@ -80,9 +80,7 @@ export function retireRuntimeSources(bridge: SubagentSessionsPort, backend: Back
   }
   if (!confirmed) return
   // A replacement can reuse both the RpcClient and the session file.
-  ;(bridge.generatedImageRuntimeGenerations ??= new WeakMap()).set(backend, {})
   bridge.subagentRuntimeSources?.delete(backend)
-
 
   bridge.retireToolReceiptScope(backend)
   bridge.toolReceiptScopes?.delete(backend)

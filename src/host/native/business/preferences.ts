@@ -76,7 +76,7 @@ export function createNativePreferencesDomain(ports: PreferencesPorts): NativeBu
         if (count !== 1 || args.confirmed !== true || (migration !== 'ready' && migration !== 'failed')) {
           throw new Error('Profile migration requires confirmation and the default profile')
         }
-        await writeAtomicJson(join(ports.about.profileDir, '.migrate-pion.json'), { confirmed: true }, context.assertCurrent)
+        await writeAtomicJson(join(ports.about.profileDir, '.migrate-legacy-profile.json'), { confirmed: true }, context.assertCurrent)
         migration = 'pending'
         return { migration }
       }

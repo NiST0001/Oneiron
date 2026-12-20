@@ -3,7 +3,7 @@
 use std::{cell::{Cell, RefCell}, collections::BTreeSet, rc::Rc, time::{Duration, Instant}};
 
 use gpui::{App, Bounds, Entity, Pixels, Point, px};
-use pion_native_dev::{agent_wire::AgentMode, history_browser::HistoryAction, history_projection::HistoryCursor,
+use oneiron_native_dev::{agent_wire::AgentMode, history_browser::HistoryAction, history_projection::HistoryCursor,
     read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 
 use crate::{backend_chat::BackendChat,
@@ -17,7 +17,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(280);
 type Identity = (String, String, String); // exact cwd, path and persisted session ID
 type Viewport = (Bounds<Pixels>, Point<Pixels>);
 
-fn permits_placement(browser: &pion_native_dev::history_browser::HistoryBrowser) -> bool {
+fn permits_placement(browser: &oneiron_native_dev::history_browser::HistoryBrowser) -> bool {
     browser.error().is_none() && (!browser.pending() || browser.is_context_preview())
 }
 
@@ -359,7 +359,7 @@ impl ReadingSession {
                     }
                     None
                 } else if let Some(id) = position.entry_id.clone() {
-                    use pion_native_dev::chat_state::{EntryId, Role};
+                    use oneiron_native_dev::chat_state::{EntryId, Role};
                     let present = browser.context_user_anchor(&id) || browser.entries().iter().any(|entry| entry.role == Role::User
                         && matches!(&entry.id, EntryId::Sdk(entry_id) if entry_id == &id));
                     // A real current-context user can restore immediately;
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn context_placement_keeps_the_complete_read_in_flight() {
-        use pion_native_dev::{agent_wire::{AgentMethod as Method, Response}, history_browser::{HistoryBrowser, HistoryTarget}};
+        use oneiron_native_dev::{agent_wire::{AgentMethod as Method, Response}, history_browser::{HistoryBrowser, HistoryTarget}};
         use serde_json::json;
         let mut browser = HistoryBrowser::new_complete(HistoryTarget { cwd: "/work".into(),
             session_path: "/sdk/session".into(), session_id: "session".into() }, 7, 1).unwrap();

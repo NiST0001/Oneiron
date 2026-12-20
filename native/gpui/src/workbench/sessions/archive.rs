@@ -17,14 +17,14 @@ impl RustSessionsPanel {
         let p = self.palette;
         let scope = self.state.scope();
         let available = scope.active && !self.state.busy();
-        let refresh = panel_style::action("sessions-refresh", "刷新", available, scope.selection, p, window, cx)
+        let refresh = panel_style::action("sessions-refresh", crate::i18n::tr("刷新"), available, scope.selection, p, window, cx)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let back = panel_style::action("archive-back", "返回对话", scope.active, scope.selection, p, window, cx)
+        let back = panel_style::action("archive-back", crate::i18n::tr("返回对话"), scope.active, scope.selection, p, window, cx)
             .on_click(|click, window, cx| {
                 if primary_activation(click) { crate::glass_window::RootView::return_from_archive(window, cx); }
             });
         let mut page = panel_style::settings_page(p)
-            .child(panel_style::settings_header("已归档", "当前工作树的已归档会话", p)
+            .child(panel_style::settings_header(crate::i18n::tr("已归档"), crate::i18n::tr("当前工作树的已归档会话"), p)
                 .child(panel_style::actions().child(refresh).child(back)))
             .when_some(self.notice.as_ref(), |page, text| page.child(div().text_color(rgb(p.colors().warm)).child(text.clone())));
         let Some(snapshot) = self.current().cloned() else { return page; };
@@ -35,7 +35,7 @@ impl RustSessionsPanel {
         let browsing = moving || self.archive_search.is_empty();
         if browsing && let Some(current) = folder.and_then(|id| snapshot.archive_folders.get(id)) {
             let parent = current.parent.clone();
-            let up = panel_style::action("archive-parent", "上一级", available && (moving || browser.action.is_none()),
+            let up = panel_style::action("archive-parent", crate::i18n::tr("上一级"), available && (moving || browser.action.is_none()),
                 snapshot.revision, p, window, cx).on_click(cx.listener(move |this, _, _, cx| this.visit(parent.clone(), cx)));
             page = page.child(panel_style::actions().child(up)
                 .child(panel_style::settings_hint(&snapshot.archive_location(folder), p).min_w_0()));
@@ -49,7 +49,7 @@ impl RustSessionsPanel {
                 let id = child.id.clone();
                 let action = panel_style::action(format!("archive-folder-{id}"), format!("▸  {}", child.name),
                     available && (moving || browser.action.is_none()), snapshot.revision, p, window, cx)
-                    .w_full().justify_start().accessibility_label(format!("打开文件夹，{}", child.name))
+                    .w_full().justify_start().accessibility_label(crate::tr_format!("打开文件夹，{}", "Open folder, {}", child.name))
                     .on_click(cx.listener(move |this, _, _, cx| this.visit(Some(id.clone()), cx)));
                 page = page.child(action);
             }
@@ -58,7 +58,7 @@ impl RustSessionsPanel {
         let indices = snapshot.archive_rows(folder, &self.archive_search);
         if indices.is_empty() {
             if !empty { return page; }
-            let text = if !browsing { "没有匹配的已归档会话" } else if folder.is_some() { "空文件夹" } else { "暂无已归档会话" };
+            let text = if !browsing { crate::i18n::tr("没有匹配的已归档会话") } else if folder.is_some() { crate::i18n::tr("空文件夹") } else { crate::i18n::tr("暂无已归档会话") };
             return page.child(panel_style::settings_hint(text, p));
         }
         let owner = cx.weak_entity();
@@ -81,11 +81,11 @@ impl RustSessionsPanel {
             let label = match action {
                 Action::Create | Action::Rename => {
                     bar = bar.child(panel_style::input(&self.archive_name, p, cx).flex_1().min_w(px(128.)));
-                    if *action == Action::Create { "创建" } else { "保存" }
+                    if *action == Action::Create { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") }
                 }
                 Action::Delete => {
-                    bar = bar.child("删除文件夹后，内容将移至上一级。");
-                    "确认删除"
+                    bar = bar.child(crate::i18n::tr("删除文件夹后，内容将移至上一级。"));
+                    crate::i18n::tr("确认删除")
                 }
                 Action::Move(item) => {
                     enabled &= s.archive_parent(item) != b.folder;
@@ -93,13 +93,13 @@ impl RustSessionsPanel {
                         Item::Session(path) => s.session(path).map(Session::archive_title),
                         Item::Folder(id) => s.archive_folders.get(id).map(|f| f.name.as_str()),
                     };
-                    bar = bar.child(div().min_w_0().truncate().child(format!("移动「{}」", name.unwrap_or_default())));
-                    "移到这里"
+                    bar = bar.child(div().min_w_0().truncate().child(crate::tr_format!("移动「{}」", "Move “{}”", name.unwrap_or_default())));
+                    crate::i18n::tr("移到这里")
                 }
             };
             return bar.child(panel_style::action("archive-save", label, enabled, s.revision, p, window, cx)
                 .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))))
-                .child(panel_style::action("archive-cancel", "取消", !self.state.busy(), s.revision, p, window, cx)
+                .child(panel_style::action("archive-cancel", crate::i18n::tr("取消"), !self.state.busy(), s.revision, p, window, cx)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if !this.archive_composing(window, cx) { this.browser.action = None; cx.notify(); }
                     })));
@@ -109,14 +109,14 @@ impl RustSessionsPanel {
                 .on_click(cx.listener(move |this, _, window, cx| this.start_edit(action.clone(), window, cx)))
         };
         if self.archive_search.is_empty() {
-            bar = bar.child(edit("archive-create", "新建文件夹", Action::Create));
+            bar = bar.child(edit("archive-create", crate::i18n::tr("新建文件夹"), Action::Create));
             if b.managing && let Some(id) = &b.folder {
-                bar = bar.child(edit("archive-rename", "改名", Action::Rename))
-                    .child(edit("archive-move", "移动文件夹", Action::Move(Item::Folder(id.clone()))))
-                    .child(edit("archive-delete", "删除文件夹", Action::Delete));
+                bar = bar.child(edit("archive-rename", crate::i18n::tr("改名"), Action::Rename))
+                    .child(edit("archive-move", crate::i18n::tr("移动文件夹"), Action::Move(Item::Folder(id.clone()))))
+                    .child(edit("archive-delete", crate::i18n::tr("删除文件夹"), Action::Delete));
             }
         }
-        bar.child(panel_style::action("archive-manage", if b.managing { "完成整理" } else { "整理" },
+        bar.child(panel_style::action("archive-manage", if b.managing { crate::i18n::tr("完成整理") } else { crate::i18n::tr("整理") },
             editable, s.revision, p, window, cx).on_click(cx.listener(|this, _, _, cx| {
                 this.browser.managing = !this.browser.managing;
                 this.confirmation = None;
@@ -147,7 +147,7 @@ impl RustSessionsPanel {
             let intent = SessionOpenIntent { scope: scope.clone(), target: ConversationTarget {
                 cwd: snapshot.cwd.clone(), session_path: Some(path.clone()), session_id: Some(id.clone()),
             } };
-            button = button.accessibility_label(format!("打开归档，{title}"))
+            button = button.accessibility_label(crate::tr_format!("打开归档，{title}", "Open archive, {title}"))
                 .on_click(cx.listener(move |this, click, _, cx| {
                     if primary_activation(click) && this.show_archived && this.state.scope() == &intent.scope && !this.state.busy()
                         && this.current().and_then(|s| s.session(intent.target.session_path.as_deref()?)).and_then(Session::archive_id)
@@ -168,7 +168,7 @@ impl RustSessionsPanel {
         let restore = Confirmation { scope: scope.clone(), revision: snapshot.revision,
             change: session.restore_change(&snapshot.cwd) };
         let confirming = self.confirmation.as_ref() == Some(&restore);
-        let label = if confirming { "确认恢复" } else { "恢复" };
+        let label = if confirming { crate::i18n::tr("确认恢复") } else { crate::i18n::tr("恢复") };
         let action = panel_style::action(format!("sessions-archived-restore-{path}"), label, editable,
             snapshot.revision, p, window, cx).accessibility_label(format!("{label}，{title}"))
             .when(confirming, |b| b.text_color(rgb(p.selection_ink())))
@@ -176,12 +176,12 @@ impl RustSessionsPanel {
                 if primary_activation(click) { this.restore_archive(&restore, confirming, cx); }
             }));
         if confirming {
-            return row.child(action).child(panel_style::action("sessions-cancel", "取消", true, snapshot.revision, p, window, cx)
+            return row.child(action).child(panel_style::action("sessions-cancel", crate::i18n::tr("取消"), true, snapshot.revision, p, window, cx)
                 .on_click(cx.listener(|this, _, _, cx| { this.confirmation = None; cx.notify(); })));
         }
         let item = Item::Session(path.clone());
         row.when(!snapshot.archive_folders.is_empty(), |d| d.child(panel_style::action(format!("archive-move-{path}"),
-            "移动", editable, snapshot.revision, p, window, cx).on_click(cx.listener(move |this, _, window, cx| {
+            crate::i18n::tr("移动"), editable, snapshot.revision, p, window, cx).on_click(cx.listener(move |this, _, window, cx| {
                 this.start_edit(Action::Move(item.clone()), window, cx);
             })))).child(action)
     }

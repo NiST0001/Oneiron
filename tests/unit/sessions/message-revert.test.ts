@@ -20,7 +20,7 @@ const images: ImageContent[] = [
 ]
 
 function createSession(metadata = false) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pion-message-revert-')))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oneiron-message-revert-')))
   roots.push(root)
   const project = join(root, 'project')
   mkdirSync(project)
@@ -28,7 +28,7 @@ function createSession(metadata = false) {
   if (metadata) {
     manager.appendModelChange('anthropic', 'fixture-model')
     manager.appendThinkingLevelChange('high')
-    manager.appendCustomEntry('pion-mode', { mode: 'plan' })
+    manager.appendCustomEntry('oneiron-mode', { mode: 'plan' })
     manager.appendSessionInfo('Keep this name')
   }
   return { manager, project }
@@ -107,7 +107,7 @@ describe('SDK-only message revert', () => {
     expect(reopened.getEntries().slice(0, -1)).toEqual(oldEntries)
     expect(reopened.getBranch(target.expectedLeafId!)).toEqual(oldEntries)
     expect(reopened.getBranch().map((entry) => entry.id)).toEqual([first, reply, parentId, result.leafId])
-    expect(reopened.getEntry(result.leafId)).toMatchObject({ type: 'custom', customType: 'pion-message-revert', parentId,
+    expect(reopened.getEntry(result.leafId)).toMatchObject({ type: 'custom', customType: 'oneiron-message-revert', parentId,
       data: { version: 1, entryId: selected, previousLeafId: target.expectedLeafId } })
     expect(reopened.buildSessionContext().messages.map((message) => message.role)).toEqual(['user', 'assistant'])
     expect(readFileSync(projectFile, 'utf8')).toBe('changes made after the selected prompt')
@@ -137,7 +137,7 @@ describe('SDK-only message revert', () => {
     if (metadata) {
       expect(reopened.buildSessionContext()).toMatchObject({ thinkingLevel: 'high', model: { provider: 'anthropic', modelId: 'fixture-model' } })
       expect(reopened.getSessionName()).toBe('Keep this name')
-      expect(reopened.getBranch().some((entry) => entry.type === 'custom' && entry.customType === 'pion-mode')).toBe(true)
+      expect(reopened.getBranch().some((entry) => entry.type === 'custom' && entry.customType === 'oneiron-mode')).toBe(true)
     } else {
       expect(reopened.getBranch().map((entry) => entry.id)).toEqual([result.leafId])
       expect(reopened.getTree()).toHaveLength(2)

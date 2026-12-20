@@ -110,10 +110,10 @@ describe('Git process actual close', () => {
     expect(spawn).not.toHaveBeenCalled()
 
     const child = mockChild()
-    const ordinary = runGitBuffer('/ordinary', ['status'], { env: { PION_GIT_TEST: 'scoped' } })
+    const ordinary = runGitBuffer('/ordinary', ['status'], { env: { ONEIRON_GIT_TEST: 'scoped' } })
     expect(spawn).toHaveBeenCalledExactlyOnceWith('git', ['status'], {
       cwd: '/ordinary', shell: false, stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, PION_GIT_TEST: 'scoped' }
+      env: { ...process.env, ONEIRON_GIT_TEST: 'scoped' }
     })
     child.emit('close', 0)
     await ordinary

@@ -39,6 +39,7 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
 
   const video = track.kind === 'aiVideo'
   const provider: GenerationInput['provider'] = video ? track.provider ?? 'jimeng-novel' : 'local'
+  const evo = provider === 'evolink' || provider === 'evolink-cli'
   const mode = track.mode ?? (video ? 'references' : 'music')
   const time = (frame: number) => {
     const seconds = framesToSeconds(sequence, frame)
@@ -63,7 +64,7 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
     const kind = assets.get(assetId) ?? 'image'
     const label = kind === 'audio' ? '参考音频' : kind === 'video' ? '参考视频' : '参考图'
     const index = ++counts[kind]
-    const title = mode === 'animatic' ? '参考视频画面' : provider === 'evolink' ? `@${kind}${index}` : `${label} ${index}`
+    const title = mode === 'animatic' ? '参考视频画面' : evo ? `@${kind}${index}` : `${label} ${index}`
     selected.set(assetId, title)
     return title
   }
@@ -79,14 +80,14 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
         const index = extras.filter(id => assets.get(id) === item.kind).indexOf(item.id)
         if (index < 0) throw new Error(`请在预演视频的另附原件中选择「${item.name}」`)
         const n = index + (item.kind === 'video' ? 2 : 1)
-        return provider === 'evolink' ? `@${item.kind}${n}` : `另附素材 ${extras.indexOf(item.id) + 1}`
+        return evo ? `@${item.kind}${n}` : `另附素材 ${extras.indexOf(item.id) + 1}`
       })
     }
     // Resolve each name against the nearest cast before joining the shots.
     if (video) {
       const parents = [shot?.entities, director.entities]
       for (const [i, text] of parts.entries()) {
-        parts[i] = mentions(project, { prompt: text, entities, parents, materialTags: provider === 'evolink' }, entityRef, ref => `@${entityRef(ref).name}`)
+        parts[i] = mentions(project, { prompt: text, entities, parents, materialTags: evo }, entityRef, ref => `@${entityRef(ref).name}`)
       }
     }
     for (const ref of entities) {
@@ -117,7 +118,7 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
       }
     })
     const aspect = aspectRatio(sequence.width, sequence.height)
-    const ratio = track.ratio ?? (provider === 'evolink' ? videoRatio(track.model, aspect, track.resolution)
+    const ratio = track.ratio ?? (evo ? videoRatio(track.model, aspect, track.resolution)
       : inheritedRatio(track.modelSpec?.ratios, aspect))
     return { ...base(), kind: 'video', model: track.model, ratio,
       resolution: track.resolution, seed: track.seed, generateAudio: track.generateAudio, options: track.options }
@@ -167,7 +168,7 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
     const detail = [notes, !noteOnly && effective.length ? `音色：${effective.join('、')}` : ''].filter(Boolean).join('；')
     lines.push(`${noteOnly ? '备注' : label} [${time(cue.at)}${end}]：${detail}`)
   }
-  // A saved music model stays on the track when switching modes. SFX is a local draft only.
+  // A saved music model stays on the track when switching modes. SFX starts as a local draft.
   if (mode === 'sfx') return { ...base(), kind: 'audio' }
   if (mode !== 'tts') return { ...base(), kind: 'audio', model: track.model }
   // TTS reads the prompt verbatim. Keep the timing and stage directions only on the local cue sheet.

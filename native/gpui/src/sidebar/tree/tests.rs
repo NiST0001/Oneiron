@@ -210,35 +210,35 @@ fn recovered_drafts_append_only_and_preserve_selection_and_fold() {
 #[test]
 fn project_folds_without_resetting_worktree_expansion() {
     let mut tree = Tree::demo();
-    let project = NodeKey::Project("/demo/pion");
+    let project = NodeKey::Project("/demo/oneiron");
     assert!(matches!(tree.rows().as_slice(), [
-        Row::Group { key: NodeKey::Project("/demo/pion"), name: Cow::Borrowed("旅行手账"), depth: 0, expanded: true },
-        Row::Group { key: NodeKey::Branch("/demo/pion"), name: Cow::Borrowed("main"), depth: 1, expanded: true },
-        Row::Group { key: NodeKey::Folder { cwd: "/demo/pion", id: "design" }, depth: 2, .. },
-        Row::Session { key: SessionKey::Local { cwd: "/demo/pion", path }, depth: 2, .. },
-        Row::Group { key: NodeKey::Branch("/demo/pion-feature"), name: Cow::Borrowed("feature/sidebar"), depth: 1, expanded: false },
+        Row::Group { key: NodeKey::Project("/demo/oneiron"), name: Cow::Borrowed("旅行手账"), depth: 0, expanded: true },
+        Row::Group { key: NodeKey::Branch("/demo/oneiron"), name: Cow::Borrowed("main"), depth: 1, expanded: true },
+        Row::Group { key: NodeKey::Folder { cwd: "/demo/oneiron", id: "design" }, depth: 2, .. },
+        Row::Session { key: SessionKey::Local { cwd: "/demo/oneiron", path }, depth: 2, .. },
+        Row::Group { key: NodeKey::Branch("/demo/oneiron-feature"), name: Cow::Borrowed("feature/sidebar"), depth: 1, expanded: false },
     ] if path.as_ref() == "/demo/sessions/welcome"));
 
-    tree.toggle(NodeKey::Branch("/demo/pion"));
-    tree.toggle(NodeKey::Branch("/demo/pion-feature"));
+    tree.toggle(NodeKey::Branch("/demo/oneiron"));
+    tree.toggle(NodeKey::Branch("/demo/oneiron-feature"));
     tree.toggle(project.clone());
     assert!(matches!(tree.rows().as_slice(), [Row::Group { key, expanded: false, .. }] if key == &project));
     tree.toggle(project);
     assert!(matches!(tree.rows().as_slice(), [
-        Row::Group { key: NodeKey::Project("/demo/pion"), expanded: true, .. },
-        Row::Group { key: NodeKey::Branch("/demo/pion"), expanded: false, .. },
-        Row::Group { key: NodeKey::Branch("/demo/pion-feature"), expanded: true, .. },
-        Row::Session { key: SessionKey::Local { cwd: "/demo/pion-feature", path }, depth: 2, .. },
+        Row::Group { key: NodeKey::Project("/demo/oneiron"), expanded: true, .. },
+        Row::Group { key: NodeKey::Branch("/demo/oneiron"), expanded: false, .. },
+        Row::Group { key: NodeKey::Branch("/demo/oneiron-feature"), expanded: true, .. },
+        Row::Session { key: SessionKey::Local { cwd: "/demo/oneiron-feature", path }, depth: 2, .. },
     ] if path.as_ref() == "/demo/sessions/sidebar"));
 }
 
 #[test]
 fn nesting_and_selection_survive_independent_collapses() {
     let mut tree = Tree::demo();
-    let design = NodeKey::Folder { cwd: "/demo/pion", id: "design" };
-    let motion = NodeKey::Folder { cwd: "/demo/pion", id: "motion" };
+    let design = NodeKey::Folder { cwd: "/demo/oneiron", id: "design" };
+    let motion = NodeKey::Folder { cwd: "/demo/oneiron", id: "motion" };
     tree.toggle(design.clone()); tree.toggle(motion.clone());
-    let key = SessionKey::Local { cwd: "/demo/pion", path: "/demo/sessions/motion".into() };
+    let key = SessionKey::Local { cwd: "/demo/oneiron", path: "/demo/sessions/motion".into() };
     tree.select(key.clone());
     assert_eq!(tree.selected(), Some(&key));
     assert!(tree.rows().iter().any(|r| matches!(r, Row::Session { key: k, depth: 4, .. } if k == &key)));
@@ -271,10 +271,10 @@ fn search_reveals_matching_ancestors_without_changing_folds() {
 #[test]
 fn unknown_selection_does_not_replace_existing_selection() {
     let mut tree = Tree::demo();
-    let good = SessionKey::Local { cwd: "/demo/pion", path: "/demo/sessions/welcome".into() };
+    let good = SessionKey::Local { cwd: "/demo/oneiron", path: "/demo/sessions/welcome".into() };
     tree.select(good.clone());
-    tree.select(SessionKey::Local { cwd: "/demo/pion", path: "/unknown".into() });
-    tree.select(SessionKey::Local { cwd: "/demo/pion-feature", path: "/demo/sessions/welcome".into() });
+    tree.select(SessionKey::Local { cwd: "/demo/oneiron", path: "/unknown".into() });
+    tree.select(SessionKey::Local { cwd: "/demo/oneiron-feature", path: "/demo/sessions/welcome".into() });
     assert_eq!(tree.selected(), Some(&good));
     assert!(tree.rows().iter().any(|r| matches!(r, Row::Session { key, .. } if key == &good)));
 }

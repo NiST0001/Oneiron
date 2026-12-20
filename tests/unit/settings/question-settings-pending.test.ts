@@ -28,16 +28,16 @@ it('propagates path-provider ENOENT without accessing a fallback', async () => {
 })
 
 it('requires the live question owner in managed runtime mode without reading an old file', async () => {
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/isolated/old-questions.json')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/isolated/old-questions.json')
   await expect(readRuntimeQuestionSettings()).rejects.toThrow('所属 owner 端口尚未接线')
   expect(io.readFile).not.toHaveBeenCalled()
   expect(io.open).not.toHaveBeenCalled()
 })
 
 it('uses defaults when the settings file is missing', async () => {
-  const path = '/isolated/pion-questions.json'
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', path)
+  const path = '/isolated/oneiron-questions.json'
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', path)
   io.readFile.mockRejectedValue(Object.assign(new Error('missing file'), { code: 'ENOENT' }))
   const store = new QuestionSettingsStore(() => path)
   await expect(store.get()).resolves.toEqual({ timeoutMinutes: 10 })
@@ -58,7 +58,7 @@ it.each(['EIO', 'EACCES'] as const)('propagates a %s read failure without stagin
 })
 
 it.each(['EIO', 'EACCES'] as const)('runtime reports the settings error for %s', async code => {
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/settings')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/settings')
   io.readFile.mockRejectedValue(Object.assign(new Error('read failed'), { code }))
   await expect(readRuntimeQuestionSettings()).rejects.toThrow('无法读取 AI 提问设置')
   expect(io.readFile).toHaveBeenCalledOnce()
@@ -98,7 +98,7 @@ it('serializes an admitted read, save and following read through shutdown', asyn
 
 it.each(['store', 'runtime'])('shares a slow %s read until real settlement, then reads again', async source => {
   vi.useFakeTimers()
-  vi.stubEnv('PION_QUESTION_SETTINGS_FILE', '/settings')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/settings')
   const store = new QuestionSettingsStore(() => '/settings')
   const read = source === 'store' ? () => store.get() : readRuntimeQuestionSettings
   const pending = deferred<string>()

@@ -79,6 +79,8 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     panel.enabled = true;
                     panel.settings = json!({"installed":true, "enabled":true});
                     panel.page = CreationPage::Images;
+                    panel.form["catalogRead"] = json!({"provider":"jimeng-novel","model":"fixture"});
+                    panel.form["image"]["jimeng-novel"]["model"] = json!("fixture");
                     panel.data = json!({"project":{"id":"p","name":"雨停了","revision":1,
                         "assets":[],
                         "sequences":[{"id":"s","name":"片段","fps":30,"fpsDen":1,"width":1920,"height":1080,"sampleRate":48000,"tracks":[]}]}});
@@ -138,8 +140,8 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                 assert!(requests.borrow().is_empty());
                 assert_eq!(req.params["operation"], "generate.confirm");
                 assert_eq!(req.params["args"], json!({"projectId":"p", "revision":1, "image":{
-                    "kind":"image","provider":"codex","prompt":"落日","assetIds":["image"],"entities":[],
-                    "size":"auto","quality":"auto","model":"gpt-image-2"}}));
+                    "kind":"image","provider":"jimeng-novel","prompt":"落日","assetIds":["image"],"entities":[],
+                    "model":"fixture"}}));
                 assert!(!panel.read(cx).ready() && !panel.read(cx).jobs_visible());
                 win.update(cx, |_, window, cx| {
                     window.refresh();
@@ -258,7 +260,7 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                 if width == 1260. && height == 1100. {
                     panel.update(cx, |p, _| {
                         p.data["project"]["jobs"] = json!([{"id":"record","status":"done",
-                            "input":{"kind":"image","prompt":"落日","provider":"codex"}}]);
+                            "input":{"kind":"image","prompt":"落日","provider":"jimeng-novel"}}]);
                     });
                     cx.global::<Plates>().section.set(None);
                     draw(window, cx);

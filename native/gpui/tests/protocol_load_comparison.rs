@@ -1,5 +1,5 @@
 //! Synthetic wire-only timings; no process, filesystem profile, SDK, GUI or network.
-use pion_native_dev::agent_wire::{Incoming, ReadMethod, Session};
+use oneiron_native_dev::agent_wire::{Incoming, ReadMethod, Session};
 use serde_json::json;
 use std::time::Instant;
 
@@ -22,7 +22,7 @@ fn logical_response_waits_for_final_fragment_and_settles_exact_original_ticket()
                 "done":sequence + 1 == pieces.len(),"data":std::str::from_utf8(piece).unwrap()})).unwrap()
         }).collect();
         // A pending logical event permits unrelated responses between fragments.
-        let event = r#"{"kind":"event","sequence":1,"channel":"pion:agent-status","value":{"ready":true}}"#;
+        let event = r#"{"kind":"event","sequence":1,"channel":"oneiron:agent-status","value":{"ready":true}}"#;
         let split = event.len() / 2;
         assert_eq!(wire.receive(&serde_json::to_vec(&json!({"kind":"event-chunk","eventSequence":1,
             "sequence":0,"done":false,"data":&event[..split]})).unwrap()).unwrap(), Incoming::EventChunk);

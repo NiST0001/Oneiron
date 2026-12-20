@@ -9,7 +9,7 @@ import {
 } from '../shared/session-organization'
 
 export function sessionOrganizationFilePath(userData: string): string {
-  return join(userData, 'pion-session-organization.json')
+  return join(userData, 'oneiron-session-organization.json')
 }
 
 /** One serial queue covers reads, publication and temporary-file cleanup.

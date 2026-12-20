@@ -220,6 +220,7 @@ fn chooser_opens_once_and_escape_returns_the_original_request() {
             }).unwrap());
             assert_eq!(picker.borrow().child, Some(child));
             cx.update(|cx| child.update(cx, |_, w, cx| {
+                assert_eq!(super::window_palette(w, cx), Some(crate::theme::NativePalette::DivisionDark));
                 w.refresh(); w.draw(cx).clear(cx);
                 w.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
                     keystroke: Keystroke::parse("escape").unwrap(), is_held: false, prefer_character_input: false,

@@ -68,9 +68,9 @@ def memory(target):
         path.write_bytes(data)
     service = BOT / 'service'
     service.mkdir()
-    for file in [*SERVICE.glob('pion_*.py'), SERVICE / 'vendor_patches.py', SERVICE / 'vendor-patches.json']:
+    for file in [*SERVICE.glob('oneiron_*.py'), SERVICE / 'vendor_patches.py', SERVICE / 'vendor-patches.json']:
         shutil.copy2(file, service)
-    shutil.copy2(service / 'pion_entry.py', service / 'pion-hindsight.py')
+    shutil.copy2(service / 'oneiron_entry.py', service / 'oneiron-hindsight.py')
     if MAC:
         # Some wheels (notably toktok-rs) ship universal Mach-O files.
         arch = os.uname().machine

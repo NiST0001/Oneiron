@@ -28,7 +28,7 @@ it.each([
   { toolName: 'bash', risks: ['destructive-command'] as ToolPermissionRisk[], canRemember: false }
 ])('preserves actual $toolName permission classification', async ({ toolName, risks, canRemember }) => {
   const { recordPermissionIntent, takePermissionIntent } = await import('../../../../src/host/policy-client')
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
   try {
     const input = { path: 'note.txt' }, cwd = '/fixture'
     recordPermissionIntent({ toolName, toolCallId: 'call', input }, { cwd }, {
@@ -53,14 +53,14 @@ it('preserves the generated gate API at the actual configured policy-client entr
 })
 
 it('enforces owner policy deny on the actual private framed channel before tool execution', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-policy-entry-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-entry-'))
   const store = new ToolPermissionStore(() => root)
   const [ownerStream, runtimeStream] = duplexPair()
   const authorize = vi.fn(async () => () => {})
   const owner = attachPolicyOwnerPipe(ownerStream, { cwd: root, store,
     questions: async () => ({ timeoutMinutes: null }), authorize, assertCurrent: () => {} })
   const runtime = connectPermissionRuntimeChannel(runtimeStream)
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
   try {
     await Promise.all([owner.ready, runtime.ready])
     const { recordPermissionIntent } = await import('../../../../src/host/policy-client')

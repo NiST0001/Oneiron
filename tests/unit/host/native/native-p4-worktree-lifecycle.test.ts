@@ -10,12 +10,12 @@ describe('native worktree/discard intent and original lifecycle adapter', () => 
       expect(() => parseNativeP4GitArgs('discard', { ...snapshot, paths, message: null })).toThrow()
     }
     expect(() => parseNativeP4GitArgs('createWorktree', { ...snapshot, branch: 'topic', cwd: '/guessed' })).toThrow()
-    expect(() => parseNativeP4GitArgs('deleteWorktree', { ...snapshot, branch: 'topic', cwd: '/project/.pion-worktrees/topic' })).not.toThrow()
+    expect(() => parseNativeP4GitArgs('deleteWorktree', { ...snapshot, branch: 'topic', cwd: '/project/.oneiron-worktrees/topic' })).not.toThrow()
   })
   it('preserves removed-worktree/retained-branch partial state and explicit disabled PTY', async () => {
     const assertCurrent = vi.fn()
     const receipt = { operation: 'deleteWorktree' as const, outcome: 'partial' as const,
-      cwd: '/project/.pion-worktrees/topic', branch: 'topic', worktree: 'removed' as const,
+      cwd: '/project/.oneiron-worktrees/topic', branch: 'topic', worktree: 'removed' as const,
       branchState: 'unchanged' as const, refreshRequired: true as const, closeReceipt: 'fs-and-child-stdio-closed' as const }
     const port: NativeWorktreeLifecyclePort = { terminal: { kind: 'disabled' }, assertReady: vi.fn(), run: vi.fn(async request => {
       await request.beforeFirstWrite(); request.assertCurrent(); return receipt

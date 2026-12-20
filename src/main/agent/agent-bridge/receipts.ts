@@ -1,10 +1,6 @@
 import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 import { randomUUID } from 'node:crypto'
-import type { NativeGeneratedImageClaimer } from '../../../host/native/media/generated-images'
-import { type GeneratedImageBranchReader, type GeneratedImageScope } from '../generated-image-bridge-receipt'
-import type { NativeConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
 import { QUESTION_WAIT_WIDGET_KEY, parseQuestionWaitMetadata } from '../../../shared/question-settings'
-import { RpcClient } from '@earendil-works/pi-coding-agent'
 import { LiveSessionProjection } from '../live-session-state'
 import { reclaimCompletedToolReceipts } from '../completed-tool-receipts'
 import type { ToolReceiptArchive } from '../tool-receipt-archive'
@@ -14,9 +10,8 @@ import type { BackendRecord } from '../types'
 import type { BridgeRuntime } from './runtime'
 
 type ReceiptsPort = Pick<BridgeRuntime,
-  | 'assertHistoryAvailable' | 'capturePendingScope' | 'existingNativeBackend'
-  | 'generatedImageBranchReads' | 'generatedImages' | 'historyRevision' | 'host' | 'policyPipes'
-  | 'pushMcpStatus' | 'questionWaitStages' | 'runStore' | 'sessionSelectionGeneration'
+  | 'capturePendingScope'
+  | 'pushMcpStatus' | 'questionWaitStages' | 'runStore'
   | 'subagentRuntimeSources' | 'subagentSessions' | 'toolReceiptArchive'
   | 'toolReceiptArchiveErrorReported' | 'toolReceiptScopes'
 >
@@ -115,55 +110,4 @@ export function consumePrivateWidget(bridge: ReceiptsPort, backend: BackendRecor
     if (cacheMcpStatusWidget(backend, event)) bridge.pushMcpStatus(backend)
   }
   return true
-}
-
-/** The host guard owns native selection (it may differ from the Bridge's
- * foreground session). The captured runtime checks image membership on FD3. */
-export function captureGeneratedImageBranch(
-  bridge: ReceiptsPort,
-  backend: BackendRecord,
-  client: RpcClient,
-  scope: GeneratedImageScope
-): GeneratedImageBranchReader {
-  const read: GeneratedImageBranchReader = async (target, assertCurrent, binding) => {
-    const selection = bridge.sessionSelectionGeneration, history = bridge.historyRevision
-    const projection = backend.liveState, revision = projection?.revision
-    if (!projection) throw new Error('Generated image branch unavailable')
-    const check = () => {
-      assertCurrent()
-      bridge.assertHistoryAvailable()
-      if (bridge.existingNativeBackend(target) !== backend || backend.client !== client
-        || bridge.sessionSelectionGeneration !== selection || bridge.historyRevision !== history
-        || backend.liveState !== projection || projection.revision !== revision) throw new Error('Generated image branch changed')
-    }
-    check()
-    const pipe = bridge.policyPipes.get(client)
-    if (!pipe) throw new Error('Generated image branch unavailable')
-    const result = await pipe.runDesktop({ name: 'image-on-branch', argument: '', binding,
-      sessionId: scope.sessionId, sessionPath: scope.sessionPath, leafId: null })
-    check()
-    return { present: result === 'present', assertCurrent: check }
-  }
-  return (target, assertCurrent, binding) => {
-    let reads = bridge.generatedImageBranchReads.get(backend)
-    if (!reads) bridge.generatedImageBranchReads.set(backend, reads = new Set())
-    const pending = reads
-    // Register before dispatch; stopping waits for the actual read to settle.
-    const operation = Promise.resolve().then(() => read(target, assertCurrent, binding))
-    pending.add(operation)
-    const release = () => { pending.delete(operation) }
-    void operation.then(release, release)
-    return operation
-  }
-}
-
-/** Private one-shot claim. The Store receives only the captured FD3 source. */
-export function captureNativeGeneratedImageClaim(
-  bridge: ReceiptsPort,
-  target: NativeConversationTarget,
-  assertCurrent: () => void
-): NativeGeneratedImageClaimer | null {
-  assertCurrent()
-  if (bridge.host?.nativeScopedEvents !== true) return null
-  return bridge.generatedImages.claimer(target, assertCurrent)
 }

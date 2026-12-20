@@ -7,7 +7,6 @@ import type { PendingRequestStore } from '../../../src/main/agent/pending-reques
 import type { ProviderAuthUi } from '../../../src/main/agent/provider-auth-ui'
 import { RunStore } from '../../../src/main/run-store'
 import { DEFAULT_TOOL_PERMISSION_RULES, RUN_CHECKPOINT_MARKER, TOOL_PERMISSION_MARKER, ToolPermissionStore } from '../../../src/main/tool-permissions'
-import { IMAGE_GENERATION_TOOL_NAME } from '../../../src/shared/image-generation'
 import { QUESTION_WAIT_WIDGET_KEY } from '../../../src/shared/question-settings'
 import { QUESTION_CUSTOM_ANSWER_OPTION, encodeQuestionCustomAnswer } from '../../../src/shared/question-answer'
 import type { ExtensionUiRequest, ExtensionUiResponse, RunOperation } from '../../../src/shared/types'
@@ -32,7 +31,7 @@ async function fixture(): Promise<{
   emit(event: unknown): void
   prepareQuestion(): void
 }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-extension-ui-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-extension-ui-'))
   roots.push(root)
   const runStore = new RunStore(join(root, 'runs.json'))
   await runStore.load()
@@ -376,7 +375,7 @@ describe('AgentBridge extension UI requests', () => {
     expect(JSON.parse(h.writes[0])).toMatchObject({ id: 'single-use', value: 'allow-once' })
   })
 
-  it('answers a stale image project grant with deny when a requested category is now denied', async () => {
+  it('answers a stale project grant with deny when a requested category is now denied', async () => {
     const value = await fixture()
     const store = (value.bridge as unknown as { toolPermissionStore: ToolPermissionStore }).toolPermissionStore
     const policy = {
@@ -389,11 +388,11 @@ describe('AgentBridge extension UI requests', () => {
       return policy
     })
     value.handle({
-      type: 'extension_ui_request', id: 'pi-image-permission-denied', method: 'select',
+      type: 'extension_ui_request', id: 'pi-upload-permission-denied', method: 'select',
       title: `${TOOL_PERMISSION_MARKER}${JSON.stringify({
-        cwd: value.backend.cwd, toolName: IMAGE_GENERATION_TOOL_NAME,
+        cwd: value.backend.cwd, toolName: 'external_upload',
         category: 'network', policyCategories: ['network', 'write'],
-        summary: '生成图片', detail: '写入新图片并使用 Codex 图片额度', risks: [], canRemember: true
+        summary: '同步文件', detail: '上传和写入文件', risks: [], canRemember: true
       })}`
     })
     const request = value.bridge.getPendingToolPermissionRequests()[0]
@@ -401,7 +400,7 @@ describe('AgentBridge extension UI requests', () => {
     expect(grant).toHaveBeenCalledWith(value.backend.cwd, ['network', 'write'], expect.any(Function))
     expect(value.bridge.getPendingToolPermissionRequests()).toEqual([])
     expect(JSON.parse(value.writes[0])).toEqual({
-      type: 'extension_ui_response', id: 'pi-image-permission-denied', value: 'deny'
+      type: 'extension_ui_response', id: 'pi-upload-permission-denied', value: 'deny'
     })
   })
 

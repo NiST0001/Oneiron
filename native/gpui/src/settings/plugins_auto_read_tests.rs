@@ -1,6 +1,6 @@
 //! Local-only page reads, independent lanes and exact pagination. No GUI or SDK.
 use super::*;
-use pion_native_dev::agent_wire::{AgentMethod, Response};
+use oneiron_native_dev::agent_wire::{AgentMethod, Response};
 
 fn active() -> BusinessScope { BusinessScope { target: None, selection: 1, active: true, epoch: 7 } }
 fn take(state: &mut PluginState, op: &str) -> BusinessRequest {

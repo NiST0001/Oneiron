@@ -1,6 +1,6 @@
 //! Explicit same-device integration of the production Screen renderer and GPUI replay.
 use super::*;
-use pion_raytrace_lab::{
+use oneiron_raytrace_lab::{
     glass_surface::{ChatGlassSurface, GlassSurface},
     panel::{Control, PanelEdit},
     renderer::{RenderOptions, Renderer},

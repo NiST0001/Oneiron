@@ -191,8 +191,8 @@ impl CreationPanel {
     fn video_divider(&self, split: Option<Split>, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         use studio::DividerInput::*;
         let (side, axis, title) = match split {
-            Some(s) => (s.side, Axis::X, if s.side == 0 { "左右调整素材栏宽度" } else { "左右调整属性栏宽度" }),
-            None => (2, Axis::Y, "上下调整时间线高度，双击恢复自动布局"),
+            Some(s) => (s.side, Axis::X, if s.side == 0 { crate::i18n::tr("左右调整素材栏宽度") } else { crate::i18n::tr("左右调整属性栏宽度") }),
+            None => (2, Axis::Y, crate::i18n::tr("上下调整时间线高度，双击恢复自动布局")),
         };
         self.studio_divider(("video-divider", side).into(), axis, title, move |this, input| {
             let desk = &mut this.video.desk;
@@ -211,10 +211,10 @@ impl CreationPanel {
         // Keep the tool tabs in the same place when the side toggles leave.
         let mut bar = style::actions().gap_1().w(px(164.)).max_w_full().justify_end();
         if !large && desk.tool == Tool::Edit {
-            for (side, label) in ["素材栏", "属性栏"].into_iter().enumerate() {
+            for (side, label) in [crate::i18n::tr("素材栏"), crate::i18n::tr("属性栏")].into_iter().enumerate() {
                 let folded = desk.folded[side];
-                let title = format!("{}{label}", if folded { "展开" } else { "收起" });
-                let button = self.action(("video-fold", side), if side == 0 { "素材" } else { "属性" }, window, cx,
+                let title = format!("{}{label}", if folded { crate::i18n::tr("展开") } else { crate::i18n::tr("收起") });
+                let button = self.action(("video-fold", side), if side == 0 { crate::i18n::tr("素材") } else { crate::i18n::tr("属性") }, window, cx,
                     move |this, _| this.video.desk.folded[side] ^= true)
                     .accessibility_label(title).px_2().text_size(type_px(15.))
                     .on_any_mouse_down(|_, window, _| window.prevent_default());
@@ -223,9 +223,9 @@ impl CreationPanel {
                     .when(!folded, |b| b.underline()));
             }
         }
-        let toggle = self.action("video-enlarge", if large { "还原" } else { "放大" }, window, cx,
+        let toggle = self.action("video-enlarge", if large { crate::i18n::tr("还原") } else { crate::i18n::tr("放大") }, window, cx,
             |this, _| this.video.desk.large = !this.video.desk.large)
-            .accessibility_label(if large { "还原节目监视器" } else { "放大节目监视器" }).px_2().text_size(type_px(15.))
+            .accessibility_label(if large { crate::i18n::tr("还原节目监视器") } else { crate::i18n::tr("放大节目监视器") }).px_2().text_size(type_px(15.))
             .on_any_mouse_down(|_, window, _| window.prevent_default());
         bar.child(studio::active(toggle, large, self.palette, window, cx))
     }
@@ -294,8 +294,8 @@ impl CreationPanel {
         let current = self.video.desk.tool;
         let mut modes = style::actions().relative().min_w_0().gap_1();
         let marker = motion::Marker::default();
-        for (tool, title) in [(Edit, "剪辑"), (Captions, "字幕"), (Recording, "录音"), (Mix, "混音"),
-            (Cameras, "多机位"), (Scopes, "示波与跟踪"), (Exchange, "交换与发送"), (Export, "导出成片")] {
+        for (tool, title) in [(Edit, crate::i18n::tr("剪辑")), (Captions, crate::i18n::tr("字幕")), (Recording, crate::i18n::tr("录音")), (Mix, crate::i18n::tr("混音")),
+            (Cameras, crate::i18n::tr("多机位")), (Scopes, crate::i18n::tr("示波与跟踪")), (Exchange, crate::i18n::tr("交换与发送")), (Export, crate::i18n::tr("导出成片"))] {
             let count = match tool {
                 Captions => rows(&seq["captions"]).len(),
                 Cameras => rows(&seq["compositions"]).len(),

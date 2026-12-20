@@ -138,7 +138,7 @@ pub enum AgentMethod {
     Start, Stop, Send, Abort, SwitchSession, NewSession, TrustGet, TrustSet, PolicyGet, PolicySet,
     PermissionResolve, QuestionResolve, CapabilityGet, CapabilityUpdate,
     ProjectList, ProjectWorktrees, ProjectCatalog, ProjectAdd, ProjectRemove, ProjectDelete, ProjectRename, ProjectSelect, ConversationSelect, ConversationStart, ConversationResume, ConversationSend, ConversationAbort, ReadingGet, ReadingSet,
-    GeneratedList, GeneratedPreview, GeneratedReference, RemotePreview, RemoteOpen,
+    RemotePreview, RemoteOpen,
     AttachmentsPrepare, AttachmentsRecall, AttachmentsImportClipboard, AttachmentsRelease, AttachmentsPreview, QueuePreview, QueueRemove, QueueEdit, QueueSend, QueueMove, ReferencesList, ReferencesPrepare, ReferencesRelease, ReferencesPreview,
 }
 pub type ReadMethod = AgentMethod;
@@ -179,7 +179,6 @@ impl AgentMethod {
             Self::QueueRemove => "queue.remove", Self::QueueEdit => "queue.edit", Self::QueueSend => "queue.send", Self::QueueMove => "queue.move",
             Self::ReferencesList => "references.list", Self::ReferencesPrepare => "references.prepare",
             Self::ReferencesRelease => "references.release", Self::ReferencesPreview => "references.preview", Self::AttachmentsPreview => "attachments.preview",
-            Self::GeneratedList => "generated.list", Self::GeneratedPreview => "generated.preview", Self::GeneratedReference => "generated.reference",
             Self::RemotePreview => "resources.preview", Self::RemoteOpen => "resources.open",
         }
     }
@@ -399,7 +398,7 @@ pub fn validate_request(mode: AgentMode, method: AgentMethod, p: &Value) -> Wire
                 if p.get("clipboard").is_some() { keys.push("clipboard"); }
                 exact(p, &keys) && p.get("clipboard").is_none_or(|c| {
                     exact(c, &["ownerEpoch", "documentId", "requestId"]) && id(&c["ownerEpoch"]).is_ok()
-                        && id(&c["requestId"]).is_ok() && c["documentId"].as_str().is_some_and(generated_image_id)
+                        && id(&c["requestId"]).is_ok() && c["documentId"].as_str().is_some_and(uuid_v4)
                         && p["kind"] == "send" && p["message"].as_str().is_some_and(|s| s.trim() == "/copy")
                 }) && p.get("attachmentIds").is_none_or(attachment_ids)
                     && p.get("referenceIds").is_none_or(reference_ids)
@@ -421,19 +420,6 @@ pub fn validate_request(mode: AgentMode, method: AgentMethod, p: &Value) -> Wire
             && p["url"].as_str().is_some_and(if method == AgentMethod::RemoteOpen {
                 crate::history_projection::external_url
             } else { crate::history_projection::resource_url }),
-        AgentMethod::GeneratedList | AgentMethod::GeneratedPreview | AgentMethod::GeneratedReference => {
-            let bound = p.get("binding").is_some();
-            let keys: &[&str] = match (method, bound) {
-                (AgentMethod::GeneratedList, false) => &["target"],
-                (AgentMethod::GeneratedList, true) => &["target", "binding"],
-                (AgentMethod::GeneratedPreview, true) => &["target", "id", "binding"],
-                (AgentMethod::GeneratedReference, true) => return Err("invalid method parameters"),
-                _ => &["target", "id"],
-            };
-            exact(p, keys) && conversation_target(&p["target"], false)
-                && (method == AgentMethod::GeneratedList || p["id"].as_str().is_some_and(generated_image_id))
-                && (!bound || GeneratedImageBinding::parse(&p["binding"]).is_some())
-        },
         AgentMethod::ReferencesPreview => exact(p, &["target", "id"]) && conversation_target(&p["target"], true)
             && reference_ids(&json!([p["id"]])),
         AgentMethod::AttachmentsPreview => exact(p, &["target", "id"]) && conversation_target(&p["target"], true)
@@ -709,42 +695,6 @@ pub(crate) fn opaque_ids(value: &Value, prefix: &str) -> bool {
 fn id(value: &Value) -> WireResult<u64> {
     value.as_u64().filter(|v| *v > 0 && *v <= SAFE_INTEGER).ok_or("unsafe identity")
 }
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct GeneratedImageBinding {
-    assistant: Option<String>,
-    call: String,
-    result: String,
-}
-impl GeneratedImageBinding {
-    pub fn new(assistant: Option<&str>, call: &str, result: &str) -> Option<Self> {
-        fn valid(id: &str) -> bool {
-            !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic())
-        }
-        if !valid(call) || !valid(result) || assistant.is_some_and(|id| !valid(id) || id == result) {
-            return None;
-        }
-        Some(Self { assistant: assistant.map(str::to_owned), call: call.into(), result: result.into() })
-    }
-
-    pub fn parse(value: &Value) -> Option<Self> {
-        let assistant = if value.get("assistantEntryId").is_some() {
-            if !closed(value, &["assistantEntryId", "toolCallId", "resultEntryId"]) { return None; }
-            Some(value["assistantEntryId"].as_str()?)
-        } else {
-            if !closed(value, &["toolCallId", "resultEntryId"]) { return None; }
-            None
-        };
-        Self::new(assistant, value["toolCallId"].as_str()?, value["resultEntryId"].as_str()?)
-    }
-
-    pub fn wire(&self) -> Value {
-        let mut binding = json!({"toolCallId": self.call, "resultEntryId": self.result});
-        if let Some(assistant) = &self.assistant { binding["assistantEntryId"] = json!(assistant); }
-        binding
-    }
-}
-
-pub use uuid_v4 as generated_image_id;
 pub fn uuid_v4(id: &str) -> bool {
     let b = id.as_bytes();
     b.len() == 36 && b.iter().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { *c == b'-' }
@@ -757,16 +707,16 @@ pub fn uuid_v4(id: &str) -> bool {
 pub fn display_invalidated_domains(value: &Value) -> Option<u8> {
     value["domains"].as_u64().filter(|domains| (1..=255).contains(domains)).map(|domains| domains as u8)
 }
-pub const CREATION_PROJECT_CHANGED: &str = "pion:creation-project-changed";
-pub const CREATION_RENDER_PROGRESS: &str = "pion:creation-render-progress";
+pub const CREATION_PROJECT_CHANGED: &str = "oneiron:creation-project-changed";
+pub const CREATION_RENDER_PROGRESS: &str = "oneiron:creation-render-progress";
 fn channel_allowed(channel: &str) -> bool {
-    matches!(channel, "pion:agent-event" | "pion:agent-status" | "pion:agent-run-checkpoint"
-        | "pion:agent-run-telemetry" | "pion:agent-state" | "pion:agent-sessions"
-        | "pion:subagent-sessions" | "pion:agent-running-sessions" | "pion:agent-unread-sessions" | "pion:agent-tree"
-        | "pion:tool-permission-requests" | "pion:extension-ui-requests" | "pion:git-snapshot"
-        | "pion:verification-runs" | "pion:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
-        | "pion:model-provider-auth-state" | "pion:native-generated-image" | "pion:native-clipboard"
-        | "pion:display-invalidated")
+    matches!(channel, "oneiron:agent-event" | "oneiron:agent-status" | "oneiron:agent-run-checkpoint"
+        | "oneiron:agent-run-telemetry" | "oneiron:agent-state" | "oneiron:agent-sessions"
+        | "oneiron:subagent-sessions" | "oneiron:agent-running-sessions" | "oneiron:agent-unread-sessions" | "oneiron:agent-tree"
+        | "oneiron:tool-permission-requests" | "oneiron:extension-ui-requests" | "oneiron:git-snapshot"
+        | "oneiron:verification-runs" | "oneiron:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
+        | "oneiron:model-provider-auth-state" | "oneiron:native-clipboard"
+        | "oneiron:display-invalidated")
 }
 fn input_fields(value: &Value, expected: &Value) -> bool {
     expected.as_object().is_some_and(|fields| fields.iter().all(|(key, expected)| value.get(key) == Some(expected)))
@@ -902,10 +852,10 @@ impl Session {
                     Value::String(channel) if channel_allowed(&channel) => channel,
                     _ => return Err("unknown channel"),
                 };
-                if channel == "pion:display-invalidated" {
+                if channel == "oneiron:display-invalidated" {
                     display_invalidated_domains(&value["value"]).ok_or("invalid display invalidation")?;
                 }
-                if channel == "pion:native-clipboard" {
+                if channel == "oneiron:native-clipboard" {
                     if self.mode != AgentMode::Interactive { return Err("read-only clipboard event"); }
                     crate::native_clipboard::validate(&value["value"])?;
                 }

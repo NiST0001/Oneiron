@@ -2,7 +2,7 @@
 //! never submits a draft as a prompt, queues a command, or owns draft cleanup.
 use std::{cell::{Cell, RefCell}, path::Path, rc::Rc};
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod, AgentMode, Incoming, parse_json},
     draft_persistence::new_local_id,
     native_clipboard::{ClipboardRequestContext, NativeClipboard},
@@ -19,7 +19,7 @@ const RENAME_DISPLAY: &str = "已提交会话名称。";
 const COPIED: &str = "已复制最后一条助手正文。";
 const NO_REPLY: &str = "当前分支暂无助手正文。";
 const COMPACTED: &str = "压缩操作已收口。";
-const CLIPBOARD_CHANNEL: &str = "pion:native-clipboard";
+const CLIPBOARD_CHANNEL: &str = "oneiron:native-clipboard";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CommandSubmission {
@@ -71,14 +71,14 @@ impl CommandOutcome {
     /// Fixed notices for outcomes without their own bounded display data.
     pub fn notice(&self) -> Option<&'static str> {
         Some(match self {
-            Self::Renamed => "已提交会话名称，草稿已保留。",
-            Self::Unsupported => "此原生命令尚未接入，草稿已保留。",
-            Self::Unavailable => "当前会话暂不可执行此命令，草稿已保留。",
-            Self::NotSent => "命令未发出，草稿已保留。",
-            Self::Unknown => "命令结果未确认，草稿已保留；请勿自动重试。",
-            Self::Copied => "已向系统剪贴板提交最后一条助手正文。",
-            Self::NoReply => NO_REPLY,
-            Self::Compacted => COMPACTED,
+            Self::Renamed => crate::i18n::tr("已提交会话名称，草稿已保留。"),
+            Self::Unsupported => crate::i18n::tr("此原生命令尚未接入，草稿已保留。"),
+            Self::Unavailable => crate::i18n::tr("当前会话暂不可执行此命令，草稿已保留。"),
+            Self::NotSent => crate::i18n::tr("命令未发出，草稿已保留。"),
+            Self::Unknown => crate::i18n::tr("命令结果未确认，草稿已保留；请勿自动重试。"),
+            Self::Copied => crate::i18n::tr("已向系统剪贴板提交最后一条助手正文。"),
+            Self::NoReply => crate::i18n::tr(NO_REPLY),
+            Self::Compacted => crate::i18n::tr(COMPACTED),
             Self::Desktop(..) | Self::Navigate(_) | Self::OpenPane(_) | Self::Name(_) | Self::Session(_) | Self::Debug(_) | Self::Hotkeys | Self::Changelog(_) | Self::Exported(_) => return None,
         })
     }
@@ -135,7 +135,7 @@ impl Command {
     fn parse(raw: &str) -> Result<Option<Self>, &'static str> {
         if retired_slash_command(raw) { return Err(RETIRED_SLASH_NOTICE); }
         let Some(body) = raw.trim_start_matches(slash_space).strip_prefix('/') else { return Ok(None); };
-        let invalid = "命令用法无效，草稿已保留。";
+        let invalid = crate::i18n::tr("命令用法无效，草稿已保留。");
         if raw.chars().any(|c| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')) {
             return Err(invalid);
         }
@@ -149,12 +149,12 @@ impl Command {
             "thinking" if arg.is_empty() || crate::p4_models::THINKING_LEVELS.contains(&arg) => Self::Thinking(optional()),
             "fork" if arg.is_empty() => Self::Fork,
             "tree" | "scoped-models" | "llama" | "bug" | "import" | "reload" | "share" => {
-                let verb = pion_native_dev::conversation_state::desktop_command_name(raw).ok_or(invalid)?;
+                let verb = oneiron_native_dev::conversation_state::desktop_command_name(raw).ok_or(invalid)?;
                 match verb {
                     "reload" | "share" if !arg.is_empty() => return Err(invalid),
-                    "tree" if arg.chars().any(slash_space) => return Err("用法：/tree [条目ID]"),
-                    "import" if arg.is_empty() => return Err("用法：/import 文件.jsonl"),
-                    "bug" if arg.is_empty() => return Err("用法：/bug 问题描述"),
+                    "tree" if arg.chars().any(slash_space) => return Err(crate::i18n::tr("用法：/tree [条目ID]")),
+                    "import" if arg.is_empty() => return Err(crate::i18n::tr("用法：/import 文件.jsonl")),
+                    "bug" if arg.is_empty() => return Err(crate::i18n::tr("用法：/bug 问题描述")),
                     _ => Self::Desktop(verb, optional()),
                 }
             }
@@ -173,7 +173,7 @@ impl Command {
             "changelog" if arg.is_empty() => Self::Changelog,
             "model" | "thinking" | "session" | "settings" | "trust" | "login" | "logout" |
             "stats" | "copy" | "changelog" | "debug" | "hotkeys" => return Err(invalid),
-            _ => return Err("此斜杠命令未开放，草稿已保留。"),
+            _ => return Err(crate::i18n::tr("此斜杠命令未开放，草稿已保留。")),
         }))
     }
 
@@ -201,14 +201,14 @@ impl Command {
 
     fn review(&self) -> Option<&'static str> {
         Some(match self {
-            Self::Desktop("share", _) => "用 GitHub CLI 将当前分支 JSONL（含消息、附件、工具输出和路径）上传到 GitHub 非公开 Gist。持链接者可读取，内容可能含敏感信息。",
-            Self::Desktop("bug", _) => "向 radius.pi.dev 发送问题描述、系统和终端信息、PI_ 环境变量名、会话 ID、消息计数与思考等级。省去聊天正文与日志。",
-            Self::Desktop("llama", _) => "访问已配置的 llama.cpp 服务，执行输入框中的操作。下载会联网并占用磁盘，加载或卸载会改变服务状态。",
-            Self::Desktop("reload", _) => "重新加载当前会话资源，将运行扩展并可能重新连接服务。",
-            Self::Desktop("import", _) => "将指定 JSONL 复制到当前项目会话目录，保留原会话 ID。",
-            Self::Desktop("tree", Some(_)) => "切换到指定条目。选择用户消息将回到该消息之前，保留原分支。",
-            Self::Desktop("scoped-models", Some(arg)) if arg == "next" => "轮换当前会话的模型，可能访问提供商。",
-            Self::Desktop("scoped-models", Some(_)) => "更新 Pi 全局轮换范围并应用于当前会话，解析模型时可能访问提供商。",
+            Self::Desktop("share", _) => crate::i18n::tr("用 GitHub CLI 将当前分支 JSONL（含消息、附件、工具输出和路径）上传到 GitHub 非公开 Gist。持链接者可读取，内容可能含敏感信息。"),
+            Self::Desktop("bug", _) => crate::i18n::tr("向 radius.pi.dev 发送问题描述、系统和终端信息、PI_ 环境变量名、会话 ID、消息计数与思考等级。省去聊天正文与日志。"),
+            Self::Desktop("llama", _) => crate::i18n::tr("访问已配置的 llama.cpp 服务，执行输入框中的操作。下载会联网并占用磁盘，加载或卸载会改变服务状态。"),
+            Self::Desktop("reload", _) => crate::i18n::tr("重新加载当前会话资源，将运行扩展并可能重新连接服务。"),
+            Self::Desktop("import", _) => crate::i18n::tr("将指定 JSONL 复制到当前项目会话目录，保留原会话 ID。"),
+            Self::Desktop("tree", Some(_)) => crate::i18n::tr("切换到指定条目。选择用户消息将回到该消息之前，保留原分支。"),
+            Self::Desktop("scoped-models", Some(arg)) if arg == "next" => crate::i18n::tr("轮换当前会话的模型，可能访问提供商。"),
+            Self::Desktop("scoped-models", Some(_)) => crate::i18n::tr("更新 Pi 全局轮换范围并应用于当前会话，解析模型时可能访问提供商。"),
             _ => return None,
         })
     }
@@ -338,12 +338,12 @@ impl BackendCommands {
             Ok(None) => return NotCommand,
             Err(notice) => return Blocked(notice),
         };
-        let unavailable = Blocked("当前会话暂不可执行此命令，草稿已保留。");
+        let unavailable = Blocked(crate::i18n::tr("当前会话暂不可执行此命令，草稿已保留。"));
         let Some(admission) = admission else { return unavailable; };
-        if command.review().is_some() && !admission.confirmed { return Blocked("请先确认命令。"); }
+        if command.review().is_some() && !admission.confirmed { return Blocked(crate::i18n::tr("请先确认命令。")); }
         let selection = admission.selection;
         if command.writer() && self.writer_pending(selection) {
-            return Blocked("此会话的写入仍在处理，草稿已保留。");
+            return Blocked(crate::i18n::tr("此会话的写入仍在处理，草稿已保留。"));
         }
         let target = &selection.target;
         if selection.route.is_empty() || !(1..=SAFE_INTEGER).contains(&selection.revision)
@@ -727,7 +727,7 @@ fn session_stats(text: &str, selection: &Selection) -> Option<SessionStats> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::conversation_state::ConversationTarget;
+    use oneiron_native_dev::conversation_state::ConversationTarget;
 
     fn selection() -> Selection {
         Selection { route: "saved".into(), revision: 3, target: ConversationTarget {
@@ -791,7 +791,7 @@ mod tests {
             let c = Command::parse(source).unwrap().unwrap();
             let params = send_params(&c, &s);
             assert_eq!(params, json!({"target":s.target.wire(3),"message":wire,"kind":"send","mode":"build"}));
-            use pion_native_dev::agent_wire::validate_request;
+            use oneiron_native_dev::agent_wire::validate_request;
             assert!(validate_request(AgentMode::Interactive, METHOD, &params).is_ok());
             assert!(validate_request(AgentMode::ReadOnly, METHOD, &params).is_err());
         }
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn copy_holds_both_tickets_and_requires_ack_and_send_success() {
-        use pion_native_dev::agent_wire::Response;
+        use oneiron_native_dev::agent_wire::Response;
         let s = selection();
         let owner = Rc::new(RefCell::new(ReadOnlyOwner::new_interactive(7)));
         let reply = |ticket, method, value| OwnerEvent::Response(Response { connection_epoch: 7, ticket, method, id: ticket, result: Ok(value) });

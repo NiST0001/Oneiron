@@ -46,7 +46,7 @@ async function inspect(file: string) {
 
 it.runIf(hasMediaTools)('三镜配音和配乐按轨编排，重开后关联配乐并换版，原声、停顿、转折与本地音效逐帧对齐', async () => {
   const root = await mediaRoot('oneiron-audio-delivery-')
-  const start = () => new CreationWorkspace(join(root, 'profile'), join(root, 'sdk'))
+  const start = () => new CreationWorkspace(join(root, 'profile'))
   let workspace = start(), target = {}
   async function run(op: string, args = {}) {
     const { project } = await workspace.run({ op, args: { ...target, ...args } }, () => {}) as OpenProject

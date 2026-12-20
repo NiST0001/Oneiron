@@ -19,7 +19,7 @@ export function piPackageDir(): string {
 }
 
 /** Oneiron's compiled SDK host, including native customTools (no question plugin). */
-export function pionRuntimePath(): string {
+export function oneironRuntimePath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), 'agent-runtime.mjs')
     .replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`)
 }

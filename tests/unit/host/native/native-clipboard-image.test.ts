@@ -17,9 +17,9 @@ const owned = async () => {}
 const jpeg = Buffer.from('ffd8ffc0000b080001000101011100ffda0008010100003f0011ff0022ffd9', 'hex')
 
 async function fixture(run: (root: string, directory: string, path: string) => Promise<void>) {
-  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'pion-clipboard-test-')))
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'oneiron-clipboard-test-')))
   try {
-    const directory = join(root, `.pion-clipboard-${window}`)
+    const directory = join(root, `.oneiron-clipboard-${window}`)
     await fs.mkdir(directory, { mode: 0o700 })
     await run(root, directory, join(directory, nonce))
   } finally { await fs.rm(root, { recursive: true, force: true }) }

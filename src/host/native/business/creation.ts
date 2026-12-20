@@ -9,7 +9,6 @@ import type { NativeBusinessDomain } from './types'
 type Source = { cwd: string; sessionPath?: string; sessionId?: string }
 interface Options {
   userData: string
-  agentDir: string
   people(): Promise<CreationActor[]>
   actor(source: Source): CreationActor
   changed(): void
@@ -50,8 +49,9 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
     const owner = workspace
     if (!owner || retired || job.status !== 'submitted' || job.error) return
     const remote = job.remote
-    if (!(job.input.provider === 'jimeng-novel' && remote?.threadId && remote.runId
-      || job.input.provider === 'evolink' && remote?.taskId)) return
+    const provider = job.input.provider
+    if (provider === 'dreamina' || provider === 'local' || provider === 'elevenlabs' || provider === 'elevenlabs-cli') return
+    if (provider === 'jimeng-novel' ? !remote?.threadId || !remote.runId : !remote?.taskId) return
     const key = JSON.stringify([entry.id, job.id])
     if (timers.has(key)) return
     const guard = () => {
@@ -99,7 +99,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   const active = () => { if (retired) throw new Error('创作连接已关闭') }
   const tools: readonly string[] = CREATION_TOOL_OPERATIONS
   const operations = ['settings', 'configure', 'people', 'grants.set', 'create', 'import', 'copy', 'unpack', 'relocate',
-    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'assets.createFolder', 'folders.edit', 'folders.delete', 'assets.delete', 'history.delete', 'assets.copy', 'assets.move', 'nodes.edit', 'nodes.audio', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'recording.take', 'save', ...tools]
+    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'assets.createFolder', 'folders.edit', 'folders.delete', 'assets.delete', 'history.delete', 'assets.copy', 'assets.move', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'recording.take', 'save', ...tools]
 
   async function execute({ op, args }: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number) {
     guard()
@@ -120,7 +120,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       if (!workspace) {
         const { CreationWorkspace } = await import('../../../main/creation/workspace')
         guard()
-        workspace ??= new CreationWorkspace(options.userData, options.agentDir)
+        workspace ??= new CreationWorkspace(options.userData, watch)
       }
       const result = await workspace.run({ op, args }, guard, actor, !actor && ticket !== undefined && options.progress
         ? (frame, total) => { if (!retired) options.progress?.({ ticket, frame, total }) } : undefined)
@@ -135,7 +135,9 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
         || op === 'generate.confirm' || op === 'generate.status')) {
         for (const job of result.project.jobs) watch(result.entry, job)
       }
-      if (actor && op !== 'open' && 'project' in result && (op === 'transfer' || result.project.revision !== args.revision)) {
+      if (actor && op === 'nodes.switch' && 'canvasId' in result) {
+        options.committed?.({ projectId: result.project.id, revision: result.project.revision, canvasId: result.canvasId })
+      } else if (actor && op !== 'open' && 'project' in result && (op === 'transfer' || result.project.revision !== args.revision)) {
         options.committed?.({ projectId: result.project.id, revision: result.project.revision })
       }
       return result

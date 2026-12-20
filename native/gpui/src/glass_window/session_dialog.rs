@@ -1,5 +1,5 @@
 //! Sidebar edits use the project picker's popup layer. The workspace stays mounted.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::{App, BusinessScope, Context, Entity, FocusHandle, KeyDownEvent, RootView, Window,
     project_picker::popup_button};
 use crate::{controls::{content_glass::SurfaceLevel, primary_activation}, p4_models::panel_style,
@@ -38,7 +38,7 @@ pub(crate) fn destinations(folders: &[OrganizerFolder], moving: Option<&str>, pa
         }
     }
     let mut result = Vec::new();
-    if parent.is_some() { result.push(FolderTarget { id: None, label: "根目录".into() }); }
+    if parent.is_some() { result.push(FolderTarget { id: None, label: crate::i18n::tr("根目录").into() }); }
     let mut stack = vec![(None, String::new())];
     while let Some((id, prefix)) = stack.pop() {
         if id.is_some() && id != parent {
@@ -59,7 +59,7 @@ pub(crate) fn folder_choices<V: 'static>(folders: &[OrganizerFolder], moving: Op
     choose: impl Fn(&mut V, FolderTarget, &mut Context<V>) + Clone + 'static) -> Div {
     let mut list = div().flex().flex_col().gap_2();
     let rows = destinations(folders, moving, parent);
-    if rows.is_empty() { return list.child("暂无其他可移入的文件夹"); }
+    if rows.is_empty() { return list.child(crate::i18n::tr("暂无其他可移入的文件夹")); }
     for target in rows {
         let id = format!("folder-target-{:?}", target.id);
         let choose = choose.clone();
@@ -116,7 +116,7 @@ impl RootView {
         }
         let Some(folder) = std::path::Path::new(&target.cwd).file_name().and_then(|s| s.to_str()) else { return; };
         let name = target.branch.as_deref().unwrap_or(folder).to_owned();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("新名称").default_value(name));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("新名称", window, cx)).default_value(name));
         cx.subscribe(&input, |_: &mut Self, _, event: &gpui_base::input::InputEvent, cx| {
             if matches!(event, gpui_base::input::InputEvent::Change) { cx.notify(); }
         }).detach();
@@ -147,12 +147,12 @@ impl RootView {
         let folder = id.and_then(|id| backend.sidebar_folders(cwd).iter().find(|f| f.id == id)).cloned();
         if id.is_some() && folder.is_none() { return; }
         let title = match action {
-            Create if id.is_some() => "新建子文件夹", Create => "新建文件夹",
-            Rename => "重命名文件夹", Move => "移动文件夹", Delete => "删除文件夹",
+            Create if id.is_some() => crate::i18n::tr("新建子文件夹"), Create => crate::i18n::tr("新建文件夹"),
+            Rename => crate::i18n::tr("重命名文件夹"), Move => crate::i18n::tr("移动文件夹"), Delete => crate::i18n::tr("删除文件夹"),
         };
         let input = matches!(action, Create | Rename).then(|| {
             let name = folder.as_ref().filter(|_| action == Rename).map(|f| f.name.clone()).unwrap_or_default();
-            cx.new(|cx| InputState::new(window, cx).placeholder("文件夹名称").default_value(name))
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("文件夹名称", window, cx)).default_value(name))
         });
         self.show_session_modal(title, input, Body::Folder { cwd: cwd.into(), folder, action, target: None }, window, cx);
     }
@@ -167,10 +167,10 @@ impl RootView {
         if !scope.active || scope.target.as_ref().and_then(|t| t.history_target()).is_none() { return false; }
         let Some(panel) = backend.workbench().map(|w| w.read(cx).sessions()) else { return false; };
         let title = match action {
-            Move => "移到文件夹", Rename => "重命名会话", Copy => "复制会话",
-            Fork => "从消息分叉", Rewind => "撤销状态", Delete => "删除会话",
+            Move => crate::i18n::tr("移到文件夹"), Rename => crate::i18n::tr("重命名会话"), Copy => crate::i18n::tr("复制会话"),
+            Fork => crate::i18n::tr("从消息分叉"), Rewind => crate::i18n::tr("撤销状态"), Delete => crate::i18n::tr("删除会话"),
         };
-        let input = (action == Rename).then(|| cx.new(|cx| InputState::new(window, cx).placeholder("会话名称").default_value(label)));
+        let input = (action == Rename).then(|| cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("会话名称", window, cx)).default_value(label)));
         self.show_session_modal(title, input.clone(), Body::Session { scope, panel: panel.clone() }, window, cx);
         panel.update(cx, |pane, cx| pane.open_action(action, input, folder, cx));
         true
@@ -244,20 +244,20 @@ impl RootView {
                 let next = target.destination(name);
                 let same = target.branch.as_deref().or_else(|| std::path::Path::new(&target.cwd).file_name()?.to_str()) == Some(name);
                 let effect = match &target.branch {
-                    None => "移动项目目录及其中的工作树，保留 Git 分支名。",
-                    Some(_) if target.cwd == target.project_cwd => "同时修改本地 Git 分支名和项目根目录名。",
-                    Some(_) => "同时修改本地 Git 分支名和工作树目录名。",
+                    None => crate::i18n::tr("移动项目目录及其中的工作树，保留 Git 分支名。"),
+                    Some(_) if target.cwd == target.project_cwd => crate::i18n::tr("同时修改本地 Git 分支名和项目根目录名。"),
+                    Some(_) => crate::i18n::tr("同时修改本地 Git 分支名和工作树目录名。"),
                 };
                 div().flex().flex_col().gap_3()
-                    .when_some(target.branch.clone(), |body, branch| body.child(format!("当前本地分支：{branch}")))
+                    .when_some(target.branch.clone(), |body, branch| body.child(crate::tr_format!("当前本地分支：{branch}", "Current local branch: {branch}")))
                     .child(div().whitespace_normal().child(target.cwd.clone()))
                     .child(name_field(input, palette))
                     .when(!same, |body| body.child(div().whitespace_normal().child(next.as_ref().map(|p| format!("→ {p}"))
-                        .unwrap_or_else(|| if target.branch.is_some() { "请输入有效的本地分支名。".into() }
-                            else { "请输入单个文件夹名。".into() }))))
-                    .child(div().whitespace_normal().child(format!("{effect} 会话、草稿、收藏和归档随目录迁移，远端保持原状。")))
+                        .unwrap_or_else(|| if target.branch.is_some() { crate::i18n::tr("请输入有效的本地分支名。").into() }
+                            else { crate::i18n::tr("请输入单个文件夹名。").into() }))))
+                    .child(div().whitespace_normal().child(crate::tr_format!("{effect} 会话、草稿、收藏和归档随目录迁移，远端保持原状。", "{effect} Chats, drafts, favorites and archives move with the folder. Remotes stay unchanged.")))
                     .when_some(picker.notice, |body, notice| body.child(notice))
-                    .child(popup_button("project-rename", "确认改名", next.is_some() && !picker.pending(), palette, window, cx)
+                    .child(popup_button("project-rename", crate::i18n::tr("确认改名"), next.is_some() && !picker.pending(), palette, window, cx)
                         .on_click(cx.listener(|this, click, window, cx| {
                             if primary_activation(click) { this.save_project_rename(window, cx); }
                         }))).into_any_element()
@@ -265,11 +265,11 @@ impl RootView {
             Body::Folder { cwd, folder, action, target } => {
                 let mut body = div().flex().flex_col().gap_3();
                 if let Some(input) = &modal.input {
-                    if *action == Create && let Some(f) = folder { body = body.child(format!("在「{}」中创建", f.name)); }
+                    if *action == Create && let Some(f) = folder { body = body.child(crate::tr_format!("在「{}」中创建", "Create in “{}”", f.name)); }
                     body = body.child(name_field(input, palette));
                 }
                 if *action == Delete {
-                    body = body.child(format!("删除「{}」？其中的会话和子文件夹将移到上一级。", folder.as_ref()?.name));
+                    body = body.child(crate::tr_format!("删除「{}」？其中的会话和子文件夹将移到上一级。", "Delete “{}”? Chats and subfolders move to the parent folder.", folder.as_ref()?.name));
                 }
                 if *action == Move && target.is_none() {
                     let f = folder.as_ref()?;
@@ -281,9 +281,9 @@ impl RootView {
                         }));
                 } else {
                     if let Some(target) = target {
-                        body = body.child(format!("将「{}」移到「{}」？", folder.as_ref()?.name, target.label));
+                        body = body.child(crate::tr_format!("将「{}」移到「{}」？", "Move “{}” to “{}”?", folder.as_ref()?.name, target.label));
                     }
-                    let label = match action { Create => "创建", Rename => "确认改名", Move => "确认移动", Delete => "确认删除" };
+                    let label = match action { Create => crate::i18n::tr("创建"), Rename => crate::i18n::tr("确认改名"), Move => crate::i18n::tr("确认移动"), Delete => crate::i18n::tr("确认删除") };
                     body = body.child(popup_button("folder-save", label, true, palette, window, cx)
                         .on_click(cx.listener(|this, click, window, cx| {
                             if primary_activation(click) { this.save_folder(window, cx); }
@@ -295,7 +295,7 @@ impl RootView {
         let dismiss = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             if !this.modal_composing(window, cx) { this.close_session_modal(window, cx); }
         };
-        let close = popup_button("session-close", "关闭", true, palette, window, cx).track_focus(&modal.close)
+        let close = popup_button("session-close", crate::i18n::tr("关闭"), true, palette, window, cx).track_focus(&modal.close)
             .on_click(cx.listener(move |this, click, window, cx| {
                 if primary_activation(click) { dismiss(this, window, cx); }
             }));

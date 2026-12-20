@@ -2,7 +2,7 @@
 //! actual read slot and validate the selected branch, page, and SDK identities.
 use super::{App, Entity, HistoryAction, HistoryEdge, HistoryPlacement, MainView, PageFlight, Workspace};
 use crate::{chat_view::{HistoryEdgeInput, HistoryReadingGesture, history_rail}, reading_session::PageStep};
-use pion_native_dev::{chat_state::{EntryId, Role}, history_browser::HistoryBrowser, history_index::HistoryIndex};
+use oneiron_native_dev::{chat_state::{EntryId, Role}, history_browser::HistoryBrowser, history_index::HistoryIndex};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 #[derive(Default)]
@@ -425,7 +425,7 @@ impl Workspace {
                 self.page.insert(ticket, PageFlight { route, selection, viewport,
                     placement, guard: PageGuard::Edge(input, step) });
             }
-            Err(_) => { self.notice = Some("历史读取未发出 · 保留原页"); }
+            Err(_) => { self.notice = Some(crate::i18n::tr("历史读取未发出 · 保留原页")); }
         }
         true
     }

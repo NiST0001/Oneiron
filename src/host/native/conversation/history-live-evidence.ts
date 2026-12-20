@@ -1,11 +1,11 @@
 import type { FileEntry, SessionEntry } from '@earendil-works/pi-coding-agent'
-import { PION_MESSAGE_IDENTITY_TYPE, parseMessageIdentity, type MessageIdentity } from '../../../shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE, parseMessageIdentity, type MessageIdentity } from '../../../shared/message-identities'
 import type { NativeHistoryTarget } from '../../../shared/desktop-protocol/native-history'
 import { rememberDisplaySource } from '../../../main/agent/message-display-source'
 import { privateToolDisplay } from './tool-summary'
 
 /** Private runtime → Bridge handoff; neither field is part of the desktop wire. */
-export const NATIVE_USER_APPEND_ENV = 'PION_NATIVE_USER_APPEND'
+export const NATIVE_USER_APPEND_ENV = 'ONEIRON_NATIVE_USER_APPEND'
 export const NATIVE_USER_APPEND_ENTRY = Symbol('nativeUserAppendEntry')
 
 type MessageEntry = Extract<SessionEntry, { type: 'message' }>
@@ -19,8 +19,8 @@ function projectUserAppendMessage(value: unknown, inputId: string) {
   const raw = value as Record<string, unknown>
   if (raw.role !== 'user' || typeof raw.timestamp !== 'number' || raw.redacted === true || privateAppendContent(raw)) return
   const { content } = raw
-  const message = { role: 'user' as const, timestamp: raw.timestamp, _pionEntryInputId: inputId,
-    ...(typeof raw._pionTurnInputId === 'string' ? { _pionTurnInputId: raw._pionTurnInputId } : {}) }
+  const message = { role: 'user' as const, timestamp: raw.timestamp, _oneironEntryInputId: inputId,
+    ...(typeof raw._oneironTurnInputId === 'string' ? { _oneironTurnInputId: raw._oneironTurnInputId } : {}) }
   if (typeof content === 'string') return { ...message, content }
   if (!Array.isArray(content)) return
   const parts: Array<{ type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string }> = []
@@ -44,19 +44,19 @@ export function nativeUserAppendEvent(entry: MessageEntry, original: object, inp
   const message = projectUserAppendMessage(entry.message, receipt.inputId)
   if (!message) return
   rememberDisplaySource(message, entry.message)
-  return { type: 'message_end' as const, message, _pionSdkUserAppend: receipt }
+  return { type: 'message_end' as const, message, _oneironSdkUserAppend: receipt }
 }
 
 type AppendOwner = Omit<IdentityScope, 'sessionId'> & { sessionId?: string }
 
 export function nativeAppendIdentity(event: Record<string, unknown>, owner: AppendOwner, role: 'user' | 'assistant') {
   if (event.type !== 'message_end' || privateAppendContent(event)) return
-  const receipt = parseMessageIdentity(role === 'user' ? event._pionSdkUserAppend : event._pionSdkAssistantAppend)
+  const receipt = parseMessageIdentity(role === 'user' ? event._oneironSdkUserAppend : event._oneironSdkAssistantAppend)
   if (!receipt || receipt.role !== role || !receipt.inputId.startsWith(`${receipt.runtimeId}:message:`)
     || receipt.cwd !== owner.cwd || receipt.sessionPath !== owner.sessionPath || receipt.runtimeId !== owner.runtimeId
     || (owner.sessionId !== undefined && receipt.sessionId !== owner.sessionId)) return
   const raw = event.message as Record<string, unknown> | undefined
-  if (raw?.role === role && raw._pionEntryInputId === receipt.inputId) return receipt
+  if (raw?.role === role && raw._oneironEntryInputId === receipt.inputId) return receipt
 }
 
 /** Translate only the append observer's packet to a display row. SDK start/end
@@ -103,7 +103,7 @@ export function* scanHistoryLiveEvidence(all: readonly FileEntry[], branch: read
   }
   for (const [receiptPosition, entry] of branch.entries()) {
     yield
-    if (entry.type !== 'custom' || entry.customType !== PION_MESSAGE_IDENTITY_TYPE) continue
+    if (entry.type !== 'custom' || entry.customType !== ONEIRON_MESSAGE_IDENTITY_TYPE) continue
     const data = parseMessageIdentity(entry.data)
     if (!data || data.cwd !== target.cwd || data.sessionPath !== target.sessionPath || data.sessionId !== target.sessionId
       || !data.inputId.startsWith(`${data.runtimeId}:message:`)) continue

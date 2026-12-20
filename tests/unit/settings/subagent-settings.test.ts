@@ -71,11 +71,11 @@ it('projects only the exact provider and id from model metadata', () => {
 })
 
 it('persists captured model/thinking across store reopening without aliasing queued input or returned values', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-subagent-model-settings-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-subagent-model-settings-'))
   roots.push(root)
   const path = join(root, 'settings.json')
   const store = new SubagentSettingsStore(() => path)
-  vi.stubEnv('PION_SUBAGENT_SETTINGS_FILE', path)
+  vi.stubEnv('ONEIRON_SUBAGENT_SETTINGS_FILE', path)
   const input = { ...DEFAULT_SUBAGENT_SETTINGS, defaultModel: { provider: 'provider-a', id: 'model-a', apiKey: 'do-not-save' }, defaultThinkingLevel: 'high' as const }
   const savedPromise = store.set(input)
   input.defaultModel.id = 'changed-before-write'
@@ -92,11 +92,11 @@ it('persists captured model/thinking across store reopening without aliasing que
 })
 
 it('persists global defaults atomically and existing runtimes read the next saved configuration', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-subagent-settings-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-subagent-settings-'))
   roots.push(root)
   const path = join(root, 'settings.json')
   const store = new SubagentSettingsStore(() => path)
-  vi.stubEnv('PION_SUBAGENT_SETTINGS_FILE', path)
+  vi.stubEnv('ONEIRON_SUBAGENT_SETTINGS_FILE', path)
   expect(await store.get()).toEqual(DEFAULT_SUBAGENT_SETTINGS)
   expect(await readRuntimeSubagentSettings()).toEqual(DEFAULT_SUBAGENT_SETTINGS)
   const first = { ...DEFAULT_SUBAGENT_SETTINGS, maxParallel: 4 }

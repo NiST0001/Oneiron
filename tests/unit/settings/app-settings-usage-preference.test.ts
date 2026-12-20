@@ -19,8 +19,8 @@ beforeAll(async () => {
   ;({ writeAtomicJson: publishJson } = await vi.importActual<typeof import('../../../src/main/atomic-json-file')>('../../../src/main/atomic-json-file'))
 })
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'pion-usage-preference-'))
-  file = join(directory, 'pion-settings.json')
+  directory = await mkdtemp(join(tmpdir(), 'oneiron-usage-preference-'))
+  file = join(directory, 'oneiron-settings.json')
   mocks.publish.mockReset().mockImplementation(publishJson)
 })
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
@@ -132,7 +132,7 @@ describe('persistent usage preferences', () => {
     expect(store.usageBillingStartDay).toBe(8)
     expect(store.usageBackgroundCollectionEnabled).toBe(true)
     expect(await readFile(file, 'utf8')).toBe(raw)
-    expect(await readdir(directory)).toEqual(['pion-settings.json'])
+    expect(await readdir(directory)).toEqual(['oneiron-settings.json'])
   })
 
   it('retains successful publication after owner retirement while shutdown waits for the original promise', async () => {

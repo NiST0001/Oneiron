@@ -25,7 +25,7 @@ export interface CapabilityItem {
   name: string
   label: string
   description: string
-  origin: 'pi' | 'pion' | 'user' | 'project' | 'extension' | 'mcp'
+  origin: 'pi' | 'oneiron' | 'user' | 'project' | 'extension' | 'mcp'
   enabled: boolean
   /** Desired on is not a grant of trust, tool permission, installation or experimental access. */
   available: boolean
@@ -74,8 +74,8 @@ export function capabilityEnabled(
 }
 
 /** Read through get_commands only; this command must never be sent as a prompt. */
-export const CAPABILITY_RUNTIME_COMMAND = 'pion-private-capability-state'
-export const CAPABILITY_RUNTIME_SOURCE = '<inline:pion-capability-policy>'
+export const CAPABILITY_RUNTIME_COMMAND = 'oneiron-private-capability-state'
+export const CAPABILITY_RUNTIME_SOURCE = '<inline:oneiron-capability-policy>'
 export interface CapabilityRuntimeNotice {
   version: 1
   revision: number

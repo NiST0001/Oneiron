@@ -10,7 +10,7 @@ const mention = /webview|webkit|chromium|electron|\bwry\b|\bcef\b|iframe|guest|p
 const categories = ['active-native', 'documentation-history', 'deletion-regression', 'electron-comparison']
 const evidence = (path, bytes, kind) => ({ path, sha256: sha256(bytes), size: bytes.length, kind })
 export function emptyAudit() {
-  return { schemaVersion: 2, status: 'pending', release: 'blocked', layers: Object.fromEntries(
+  return { schemaVersion: 2, status: 'pending', layers: Object.fromEntries(
     ['source', 'dependencies', 'artifact', 'runtime'].map(name => [name, { status: 'pending', investigated: [], findings: [], uncovered: ['no explicit input'] }])) }
 }
 

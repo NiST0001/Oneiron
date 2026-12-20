@@ -8,7 +8,7 @@ pub(super) fn points(clip: &Value) -> Vec<Value> {
 
 fn rate(raw: &str) -> Result<f64, String> {
     let speed = effects::number("speed", raw)?;
-    if speed == 0. { return Err("倍速请填写非零数值，负值表示倒放".into()); }
+    if speed == 0. { return Err(crate::i18n::tr("倍速请填写非零数值，负值表示倒放").into()); }
     Ok(speed)
 }
 
@@ -55,7 +55,7 @@ impl CreationPanel {
         let open = self.form[&scope]["open"] == true;
         let owner = scope.clone();
         let mut body = div().flex().flex_col().gap_1().flex_none().child(style::actions().child(
-            self.action(format!("{scope}toggle"), if open { "▾ 变速与倒放" } else { "▸ 变速与倒放" }, window, cx,
+            self.action(format!("{scope}toggle"), if open { crate::i18n::tr("▾ 变速与倒放") } else { crate::i18n::tr("▸ 变速与倒放") }, window, cx,
                 move |this, _| this.form[&owner]["open"] = json!(!open)).selected(open).px_2().h(px(32.)).text_size(type_px(15.))));
         if !open { return body; }
         let source = points(clip);
@@ -71,16 +71,16 @@ impl CreationPanel {
         let field = format!("{scope}{first}");
         let initial = keys[i]["speed"].to_string();
         let mut bar = style::actions().gap_1();
-        for (title, point) in [("上一点", keys.iter().rev().find(|p| at(p) < local)), ("下一点", keys.get(i + 1))] {
+        for (title, point) in [(crate::i18n::tr("上一点"), keys.iter().rev().find(|p| at(p) < local)), (crate::i18n::tr("下一点"), keys.get(i + 1))] {
             if let Some(point) = point {
                 let time = start(clip) + at(point);
-                bar = bar.child(self.action(format!("{scope}seek-{time}"), &format!("{title} · {time} 帧"), window, cx,
+                bar = bar.child(self.action(format!("{scope}seek-{time}"), &crate::tr_format!("{title} · {time} 帧", "{title} · Frame {time}"), window, cx,
                     move |this, _| this.timeline_seek(time)).px_2().text_size(type_px(15.)));
             }
         }
-        body = body.child(self.field(&field, &format!("从片段第 {first} 帧起 · 倍速（负值倒放）"), &initial, window, cx));
+        body = body.child(self.field(&field, &crate::tr_format!("从片段第 {first} 帧起 · 倍速（负值倒放）", "From frame {first} · Speed (negative to reverse)"), &initial, window, cx));
         if first != local {
-            bar = bar.child(self.property_action(format!("{scope}add-{local}"), "＋ 在播放头变速", window, cx, move |this, cx| {
+            bar = bar.child(self.property_action(format!("{scope}add-{local}"), crate::i18n::tr("＋ 在播放头变速"), window, cx, move |this, cx| {
                 match rate(&this.value(&field, cx)) {
                     Ok(speed) => {
                         this.timeline_seek(cursor);
@@ -90,12 +90,12 @@ impl CreationPanel {
                 }
             }).px_2().text_size(type_px(15.)));
         } else if i > 0 {
-            bar = bar.child(self.property_action(format!("{scope}remove-{local}"), "删除变速点", window, cx, move |this, _| {
+            bar = bar.child(self.property_action(format!("{scope}remove-{local}"), crate::i18n::tr("删除变速点"), window, cx, move |this, _| {
                 this.fields.remove(&field);
                 list(&mut this.form[&scope], "draft").remove(i);
             }).px_2().text_size(type_px(15.)));
         }
-        body.child(bar).child(hint("时长按时间线帧数设置，源入点取所用素材的最早位置，可填小数帧。", self.palette))
+        body.child(bar).child(hint(crate::i18n::tr("时长按时间线帧数设置，源入点取所用素材的最早位置，可填小数帧。"), self.palette))
     }
 }
 

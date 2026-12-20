@@ -15,7 +15,7 @@ fn fixture() -> (BackendChat, history_load_tests::TestWire) {
 }
 fn hint(chat: &mut BackendChat, epoch: u64) {
     chat.handle_event(OwnerEvent::Domain(Incoming::Event { connection_epoch: epoch, sequence: 1,
-        channel: "pion:display-invalidated".into(), value: json!({"domains":1}) }));
+        channel: "oneiron:display-invalidated".into(), value: json!({"domains":1}) }));
 }
 fn failed(chat: &mut BackendChat, ticket: u64) {
     chat.handle_event(OwnerEvent::Response(Response { connection_epoch: 1, ticket, id: ticket,

@@ -92,8 +92,8 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     for (const mock of Object.values(mocks)) mock.mockReset()
     fsConstants.O_NOFOLLOW = constants.O_NOFOLLOW
     root = resolve('mock-worktree-location', 'project')
-    linked = join(dirname(root), '.pion-worktrees', 'project-old')
-    worktreeRoot = join(root, '.pion-worktrees')
+    linked = join(dirname(root), '.oneiron-worktrees', 'project-old')
+    worktreeRoot = join(root, '.oneiron-worktrees')
     excludePath = join(root, '.git', 'info', 'exclude')
     entries = new Map([[root, directory()], [linked, directory(2)], [dirname(excludePath), directory(3)], [excludePath, regularFile()]])
     files = new Map([[excludePath, '# user exclusions\nlocal-only']])
@@ -158,22 +158,22 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     const target = join(worktreeRoot, 'feature-ui')
     expect(branch).toEqual({ name: 'feature/ui', cwd: target, gitBranch: 'feature/ui', isMain: false })
     expect(addCalls()).toEqual([[root, ['worktree', 'add', '-b', 'feature/ui', target]]])
-    expect(files.get(excludePath)).toBe('# user exclusions\nlocal-only\n/.pion-worktrees/\n')
+    expect(files.get(excludePath)).toBe('# user exclusions\nlocal-only\n/.oneiron-worktrees/\n')
     const flags = mocks.open.mock.calls[0][1]
     expect(flags & constants.O_RDWR).toBe(constants.O_RDWR)
     expect(flags & constants.O_APPEND).toBe(constants.O_APPEND)
     expect(flags & (constants.O_CREAT | constants.O_TRUNC)).toBe(0)
     if (process.platform !== 'win32' && constants.O_NOFOLLOW) expect(flags & constants.O_NOFOLLOW).toBe(constants.O_NOFOLLOW)
-    expect(mocks.fdWrite).toHaveBeenCalledWith(Buffer.from('\n/.pion-worktrees/\n'), 0, Buffer.byteLength('\n/.pion-worktrees/\n'), null)
+    expect(mocks.fdWrite).toHaveBeenCalledWith(Buffer.from('\n/.oneiron-worktrees/\n'), 0, Buffer.byteLength('\n/.oneiron-worktrees/\n'), null)
     const addIndex = mocks.git.mock.calls.findIndex(([, args]) => args[0] === 'worktree' && args[1] === 'add')
     expect(mocks.fdClose.mock.invocationCallOrder[0]).toBeLessThan(mocks.git.mock.invocationCallOrder[addIndex])
     expect(mocks.mkdir).toHaveBeenCalledWith(worktreeRoot)
-    expect(mocks.mkdir).not.toHaveBeenCalledWith(join(dirname(root), '.pion-worktrees'), expect.anything())
+    expect(mocks.mkdir).not.toHaveBeenCalledWith(join(dirname(root), '.oneiron-worktrees'), expect.anything())
     expect(mocks.open.mock.calls.every(([path]) => path === excludePath)).toBe(true)
   })
 
   it.each(['\n', '\r\n'])('anchors linked worktree creation at main and does not duplicate an existing %j rule', async (eol) => {
-    const content = `# user exclusions${eol}/.pion-worktrees/${eol}local-only${eol}`
+    const content = `# user exclusions${eol}/.oneiron-worktrees/${eol}local-only${eol}`
     files.set(excludePath, content)
     const before = await listBranchInfos(linked)
     const branch = await createWorktreeBranch(linked, 'hotfix')
@@ -190,11 +190,11 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
   it('preserves CRLF while adding a missing rule, and creates a missing local exclude file', async () => {
     files.set(excludePath, '# user exclusions\r\nlocal-only')
     await createWorktreeBranch(root, 'first')
-    expect(files.get(excludePath)).toBe('# user exclusions\r\nlocal-only\r\n/.pion-worktrees/\r\n')
+    expect(files.get(excludePath)).toBe('# user exclusions\r\nlocal-only\r\n/.oneiron-worktrees/\r\n')
     files.delete(excludePath)
     entries.delete(excludePath)
     await createWorktreeBranch(root, 'second')
-    expect(files.get(excludePath)).toBe('/.pion-worktrees/\n')
+    expect(files.get(excludePath)).toBe('/.oneiron-worktrees/\n')
     const flags = mocks.open.mock.calls[1][1]
     expect(flags & (constants.O_CREAT | constants.O_EXCL | constants.O_APPEND)).toBe(constants.O_CREAT | constants.O_EXCL | constants.O_APPEND)
   })
@@ -202,7 +202,7 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
   it('preserves NUL-delimited primary/linked paths with newlines, quotes and trailing whitespace', async () => {
     root = `${root}\n"primary" \n`
     linked = `${linked}\n"linked" \n`
-    worktreeRoot = join(root, '.pion-worktrees')
+    worktreeRoot = join(root, '.oneiron-worktrees')
     excludePath = join(root, '.git', 'info', 'exclude')
     entries.set(root, directory())
     entries.set(linked, directory(2))
@@ -218,7 +218,7 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     expect(branch.cwd).toBe(join(worktreeRoot, 'special'))
     expect(addCalls()).toEqual([[linked, ['worktree', 'add', '-b', 'special', branch.cwd]]])
     expect(mocks.git).toHaveBeenCalledWith(linked, ['worktree', 'list', '--porcelain', '-z'])
-    expect(files.get(excludePath)).toBe('# local\n/.pion-worktrees/\n')
+    expect(files.get(excludePath)).toBe('# local\n/.oneiron-worktrees/\n')
   })
 
   it('keeps the Unicode branch name in the real directory and preserves collision suffixes', async () => {
@@ -267,13 +267,13 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
   })
 
   it.each([true, false])('only requires a single-link exclude when appending (rule present: %s)', async (hasRule) => {
-    const content = hasRule ? '/.pion-worktrees/\n' : '# user exclusions\n'
+    const content = hasRule ? '/.oneiron-worktrees/\n' : '# user exclusions\n'
     files.set(excludePath, content)
     entries.set(excludePath, { ...regularFile(), nlink: 2n })
     const creating = createWorktreeBranch(root, 'hardlink')
     if (hasRule) {
       await expect(creating).resolves.toMatchObject({ cwd: join(worktreeRoot, 'hardlink') })
-      expect(mocks.git).toHaveBeenCalledWith(root, ['check-ignore', '--quiet', '--no-index', '--', '.pion-worktrees/'])
+      expect(mocks.git).toHaveBeenCalledWith(root, ['check-ignore', '--quiet', '--no-index', '--', '.oneiron-worktrees/'])
     } else {
       await expect(creating).rejects.toThrow('稳定的普通文件')
       expect(addCalls()).toEqual([])
@@ -287,7 +287,7 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     const content = '#' + 'x'.repeat(1024 * 1024) + '\n'
     files.set(excludePath, content)
     await createWorktreeBranch(root, 'large-exclude')
-    expect(files.get(excludePath)).toBe(content + '/.pion-worktrees/\n')
+    expect(files.get(excludePath)).toBe(content + '/.oneiron-worktrees/\n')
     expect(mocks.fdClose).toHaveBeenCalledOnce()
   })
 
@@ -313,7 +313,7 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     entries.delete(excludePath)
     const branch = await createWorktreeBranch(root, 'portable')
     expect(branch.cwd).toBe(join(worktreeRoot, 'portable'))
-    expect(files.get(excludePath)).toBe('/.pion-worktrees/\n')
+    expect(files.get(excludePath)).toBe('/.oneiron-worktrees/\n')
     expect(mocks.lstat).toHaveBeenCalledWith(excludePath, { bigint: true })
     expect(mocks.fdStat).toHaveBeenCalledWith({ bigint: true })
     expect(mocks.fdClose).toHaveBeenCalledTimes(1)
@@ -327,7 +327,7 @@ describe('worktree location with scoped Git/filesystem mocks', () => {
     })
     await expect(createWorktreeBranch(root, 'blocked')).rejects.toThrow('项目规则未忽略')
     expect(addCalls()).toEqual([])
-    expect(mocks.git).toHaveBeenCalledWith(root, ['check-ignore', '--quiet', '--no-index', '--', '.pion-worktrees/'])
+    expect(mocks.git).toHaveBeenCalledWith(root, ['check-ignore', '--quiet', '--no-index', '--', '.oneiron-worktrees/'])
   })
 
   it('rejects a symlink worktree root without creating directories beneath it', async () => {

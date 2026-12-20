@@ -18,8 +18,8 @@ const fs = vi.hoisted(() => {
 })
 vi.mock('node:fs/promises', () => fs)
 
-const root = join(parse(process.cwd()).root, 'pion-profile-fixture')
-const otherRoot = join(parse(process.cwd()).root, 'pion-other-profile-fixture')
+const root = join(parse(process.cwd()).root, 'oneiron-profile-fixture')
+const otherRoot = join(parse(process.cwd()).root, 'oneiron-other-profile-fixture')
 
 beforeEach(() => {
   for (const mock of Object.values(fs)) mock.mockClear()
@@ -79,12 +79,12 @@ describe('profile settings assembly', () => {
       await stores.sessionOrganization.get()
       // App settings load once; the other stores read on each explicit get.
       expect(fs.readFile.mock.calls.slice(readStart).map(([path]) => path)).toEqual([
-        ...(initial ? [join(profile, 'pion-settings.json')] : []),
-        join(profile, 'pion-theme.json'), join(profile, 'pion-subagents.json'),
-        join(profile, 'pion-session-organization.json')
+        ...(initial ? [join(profile, 'oneiron-settings.json')] : []),
+        join(profile, 'oneiron-theme.json'), join(profile, 'oneiron-subagents.json'),
+        join(profile, 'oneiron-session-organization.json')
       ])
       expect(fs.open.mock.calls.slice(openStart).map(([path]) => path)).toEqual([
-        join(profile, 'pion-questions.json')
+        join(profile, 'oneiron-questions.json')
       ])
     }
     for (const mock of [fs.mkdir, fs.rename, fs.unlink, fs.writeFile]) expect(mock).not.toHaveBeenCalled()

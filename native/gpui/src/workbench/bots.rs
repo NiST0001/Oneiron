@@ -1,10 +1,10 @@
 //! The dock panes share controls and the host's business transport. Bot
 //! conversation selection goes back to Root, never to a second chat client.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use gpui::{ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, ScrollHandle, Window, div, prelude::*, px};
 use gpui_base::{Button, input::{InputState, Textarea, TextareaState}};
-use pion_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
+use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
     conversation_state::ConversationTarget, p4_models::panel_style::{self as style, PanelPicker, PickerChoice, PickerView}, theme::NativePalette};
 use serde_json::{Value, json};
 
@@ -25,6 +25,7 @@ pub(crate) struct BotPanel {
     bots: Rc<[Value]>,
     models: models::ModelDirectory,
     plugins: Vec<Value>,
+    capabilities: Vec<Value>,
     projects: Vec<Value>,
     saved_projects: Value,
     template: Value,
@@ -38,7 +39,7 @@ pub(crate) struct BotPanel {
     focus: BTreeMap<&'static str, FocusHandle>,
     error: Option<String>,
     status_read: Option<std::time::Instant>,
-    agent_folds: BTreeMap<String, pion_ui::animation::Disclosure>,
+    agent_folds: BTreeMap<String, oneiron_ui::animation::Disclosure>,
     fold_frame: Option<std::time::Instant>,
     refresh: bool,
 }
@@ -52,7 +53,7 @@ fn rows(v: &Value) -> &[Value] { v.as_array().map(Vec::as_slice).unwrap_or_defau
 impl BotPanel {
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
-            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), models: models::ModelDirectory::new(tickets), plugins: vec![], projects: vec![],
+            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_projects: Value::Null, template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
@@ -111,6 +112,7 @@ impl BotPanel {
         self.fields.clear();
         self.create_directory = None;
         self.plugins.clear();
+        self.capabilities.clear();
         self.projects.clear();
         self.saved_projects = form["projects"].clone();
         self.models.close_profile();
@@ -147,7 +149,7 @@ impl BotPanel {
     pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
         if self.models.rejected(ticket, cx) { return; }
         self.wire.rejected(ticket);
-        self.error = Some("操作未提交，请重试。".into());
+        self.error = Some(crate::i18n::tr("操作未提交，请重试。").into());
         self.refresh_pending(cx);
         cx.notify();
     }
@@ -157,7 +159,7 @@ impl BotPanel {
         let mut data = reply.payload;
         if !reply.current { self.refresh_pending(cx); cx.notify(); return; }
         if reply.error || data["error"].is_string() {
-            self.error = Some(data["error"].as_str().unwrap_or("智能体操作失败").to_owned());
+            self.error = Some(data["error"].as_str().unwrap_or(crate::i18n::tr("智能体操作失败")).to_owned());
         } else {
             match reply.operation.as_str() {
                 "open" => {
@@ -169,14 +171,20 @@ impl BotPanel {
                 }
                 "projects" => {
                     self.projects = rows(&data["items"]).to_vec();
-                    if self.projects.is_empty() { self.error = Some("暂无已登记项目。".into()); }
+                    if self.projects.is_empty() { self.error = Some(crate::i18n::tr("暂无已登记项目。").into()); }
                 }
                 "plugins" => {
                     self.plugins = rows(&data["items"]).to_vec();
+                    self.capabilities = rows(&data["capabilities"]).to_vec();
                     self.form["pluginIds"] = data["pluginIds"].take();
                 }
                 "read" => self.edit_profile(data["bot"].take(), cx),
                 "status" => self.facts = data,
+                "mind.edit" => {
+                    self.facts = data;
+                    self.fields.clear();
+                    self.form["change"] = Value::Null;
+                }
                 "memory" | "update" | "remember" | "forget" => {
                     self.facts = data;
                     self.show(Page::Memories, Value::Null);
@@ -212,7 +220,7 @@ impl BotPanel {
         let v = self.form.pointer(path).unwrap_or(&Value::Null);
         let initial = if v.is_number() { v.to_string() } else { label(v).to_owned() };
         let field = self.fields.entry(path).or_insert_with(|| if body {
-            Field::Body(cx.new(|cx| pion_native_dev::scroll::textarea(window, cx).auto_grow(2, 8).submit_on_enter(false).default_value(initial)))
+            Field::Body(cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).auto_grow(2, 8).submit_on_enter(false).default_value(initial)))
         } else { Field::Line(cx.new(|cx| InputState::new(window, cx).default_value(initial))) });
         let input = match field {
             Field::Line(state) => style::input(state, self.palette, cx),
@@ -230,10 +238,10 @@ impl BotPanel {
                 "/port" => continue,
                 "/settings/contextTurns" | "/settings/contextTokens" => match value.trim().parse::<u32>() {
                     Ok(n) if n > 0 => json!(n),
-                    _ => { self.error = Some("近期对话轮数和 Token 预算请填写正整数。".into()); return; }
+                    _ => { self.error = Some(crate::i18n::tr("近期对话轮数和 Token 预算请填写正整数。").into()); return; }
                 },
                 "/weight" | "/confidence" => match value.trim().parse::<u32>() {
-                    Ok(n) => json!(n), Err(_) => { self.error = Some("权重和置信度请填写整数。".into()); return; }
+                    Ok(n) => json!(n), Err(_) => { self.error = Some(crate::i18n::tr("权重和置信度请填写整数。").into()); return; }
                 },
                 _ => Value::String(value),
             };
@@ -259,71 +267,71 @@ impl BotPanel {
     }
     fn list(&self) -> Div {
         let body = div().size_full().flex().items_center().justify_center();
-        let hint = if self.follow_page.is_some() { "请先在「智能体」中选择一个智能体" }
+        let hint = if self.follow_page.is_some() { crate::i18n::tr("请先在「智能体」中选择一个智能体") }
             else if !self.template.is_object() { return body; }
-            else if self.bots.iter().any(|b| b["status"] == "active") { "从左侧选择智能体，继续对话" }
-            else { "新建智能体，开始第一段对话" };
+            else if self.bots.iter().any(|b| b["status"] == "active") { crate::i18n::tr("从左侧选择智能体，继续对话") }
+            else { crate::i18n::tr("新建智能体，开始第一段对话") };
         body.child(style::settings_hint(hint, self.palette))
     }
     fn memories(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let offset = self.offset();
-        let mut header = style::settings_header(label(&self.selected["name"]), "长期记忆", self.palette);
+        let mut header = style::settings_header(label(&self.selected["name"]), crate::i18n::tr("长期记忆"), self.palette);
         if self.facts["cognitive"] == true {
-            header = header.child(self.field("/query", "记忆关键词", false, window, cx))
-                .child(style::actions().child(self.action("search-facts", "搜索", window, cx, |p,cx| {
+            header = header.child(self.field("/query", crate::i18n::tr("记忆关键词"), false, window, cx))
+                .child(style::actions().child(self.action("search-facts", crate::i18n::tr("搜索"), window, cx, |p,cx| {
                     let Some(Field::Line(query)) = p.fields.get("/query") else { return; };
                     let query = query.read(cx).value().to_string();
                     p.send("memory", json!({"botId": p.selected["botId"], "offset":0, "query":query}), cx);
-                })).child(self.action("all-facts", "全部", window, cx, |p,cx|
+                })).child(self.action("all-facts", crate::i18n::tr("全部"), window, cx, |p,cx|
                     p.send("memory", json!({"botId": p.selected["botId"], "offset":0}), cx))));
         }
         let mut actions = style::actions()
-            .child(self.action("refresh", "刷新", window, cx, |p,cx| p.read_page(p.offset(),cx)))
-            .when(self.facts["cognitive"] == true, |a| a.child(self.action("new-fact", "新增记忆", window, cx,
+            .child(self.action("refresh", crate::i18n::tr("刷新"), window, cx, |p,cx| p.read_page(p.offset(),cx)))
+            .when(self.facts["cognitive"] == true, |a| a.child(self.action("new-fact", crate::i18n::tr("新增记忆"), window, cx,
                 |p,_| p.show(Page::Fact, json!({"content":"","weight":50,"confidence":100})))));
-        if offset > 0 { actions = actions.child(self.action("prev", "上一页", window, cx, move |p,cx| p.read_page(offset.saturating_sub(20),cx))); }
+        if offset > 0 { actions = actions.child(self.action("prev", crate::i18n::tr("上一页"), window, cx, move |p,cx| p.read_page(offset.saturating_sub(20),cx))); }
         let items = rows(&self.facts["items"]);
         if self.facts["hasMore"] == true {
             let next = offset + items.len() as u64;
-            actions = actions.child(self.action("next", "下一页", window, cx, move |p,cx| p.read_page(next,cx)));
+            actions = actions.child(self.action("next", crate::i18n::tr("下一页"), window, cx, move |p,cx| p.read_page(next,cx)));
         }
         let mut body = style::settings_page(self.palette).child(header.child(actions));
         for (i, item) in items.iter().enumerate() {
             let id = item["id"].clone();
-            let detail = if item["weight"].is_number() { format!("权重 {} · 置信度 {}",item["weight"],item["confidence"]) }
+            let detail = if item["weight"].is_number() { crate::tr_format!("权重 {} · 置信度 {}", "Weight {} · Confidence {}",item["weight"],item["confidence"]) }
                 else { label(&item["factType"]).into() };
             let text = item["content"].as_str().unwrap_or_else(|| label(&item["summary"]));
             body = body.child(style::settings_surface(self.palette,cx).child(text.to_owned()).child(style::settings_row(&detail,"",self.palette)
-                .child(self.action(("fact",i), "详情", window, cx, move |p,cx| p.send("detail", json!({"botId":p.selected["botId"],"id":id}),cx)))));
+                .child(self.action(("fact",i), crate::i18n::tr("详情"), window, cx, move |p,cx| p.send("detail", json!({"botId":p.selected["botId"],"id":id}),cx)))));
         }
         body
     }
     fn fact_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut card = style::settings_card("记忆", "", self.palette, cx);
+        let mut card = style::settings_card(crate::i18n::tr("记忆"), "", self.palette, cx);
         if let Some(kind) = self.form["factType"].as_str() {
             let scope = &self.form["applicability"];
-            let range = if scope["kind"] == "general" { "通用".to_owned() }
-                else { format!("工作区 {}", label(&scope["workspaceBindingId"])) };
+            let range = if scope["kind"] == "general" { crate::i18n::tr("通用").to_owned() }
+                else { crate::tr_format!("工作区 {}", "Workspace {}", label(&scope["workspaceBindingId"])) };
             card = card.child(style::settings_row(kind, &range, self.palette));
             let tags = rows(&self.form["tags"]).iter().map(label).collect::<Vec<_>>().join(" · ");
-            if !tags.is_empty() { card = card.child(style::settings_row("标签", &tags, self.palette)); }
+            if !tags.is_empty() { card = card.child(style::settings_row(crate::i18n::tr("标签"), &tags, self.palette)); }
             if let Some(context) = self.form["context"].as_str().filter(|v| !v.is_empty()) {
                 card = card.child(context.to_owned());
             }
             for source in rows(&self.form["sources"]) {
-                card = card.child(style::settings_row("来源文档", label(&source["documentId"]), self.palette));
+                card = card.child(style::settings_row(crate::i18n::tr("来源文档"), label(&source["documentId"]), self.palette));
             }
         }
         card = if self.form["factType"] == "observation" { card.child(label(&self.form["content"]).to_owned()) }
-            else { card.child(self.field("/content", "内容", true, window, cx)) };
+            else { card.child(self.field("/content", crate::i18n::tr("内容"), true, window, cx)) };
         if self.facts["cognitive"] == true {
-            card = card.child(self.field("/weight", "权重（0–100）", false, window, cx))
-                .child(self.field("/confidence", "置信度（0–100）", false, window, cx));
+            card = card.child(self.field("/weight", crate::i18n::tr("权重（0–100）"), false, window, cx))
+                .child(self.field("/confidence", crate::i18n::tr("置信度（0–100）"), false, window, cx));
         }
-        let mut actions = style::actions().child(self.action("back", "返回", window, cx, |p,_| p.show(Page::Memories,Value::Null)))
-            .when(self.form["factType"] != "observation", |a| a.child(self.action("save-fact", "保存", window, cx, Self::submit)));
+        let mut actions = style::actions().child(self.action("back", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::Memories,Value::Null)))
+            .when(self.form["factType"] != "observation", |a| a.child(self.action("save-fact", crate::i18n::tr("保存"), window, cx, Self::submit)));
         if self.form["id"].is_string() {
-            actions = actions.child(self.action("forget", "遗忘", window, cx, |p,cx| p.send("forget",
+            actions = actions.child(self.action("forget", crate::i18n::tr("遗忘"), window, cx, |p,cx| p.send("forget",
                 json!({"botId":p.selected["botId"],"id":p.form["id"],"etag":p.form["etag"],"offset":p.offset(),"query":p.facts["query"]}),cx)));
         }
         style::settings_page(self.palette).child(card.child(actions))
@@ -336,6 +344,10 @@ mod embeddings;
 mod models;
 #[path = "bots/profile.rs"]
 mod profile;
+#[path = "bots/people.rs"]
+mod people;
+#[path = "bots/personality.rs"]
+mod personality;
 #[path = "bots/status.rs"]
 mod status;
 #[path = "bots/sidebar.rs"]

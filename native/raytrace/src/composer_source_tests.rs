@@ -17,7 +17,7 @@ const DISPLAY: Format = Format::Bgra8UnormSrgb;
 const VIEWPORT: [f32; 2] = [SIZE.0 as f32, SIZE.1 as f32];
 
 fn swiftshader_renderer() -> (wgpu::Instance, Renderer) {
-    assert_eq!(std::env::var("PION_TEST_SOFTWARE_VULKAN").as_deref(), Ok("1"));
+    assert_eq!(std::env::var("ONEIRON_TEST_SOFTWARE_VULKAN").as_deref(), Ok("1"));
     let icd = std::env::var("VK_DRIVER_FILES").expect("explicit SwiftShader ICD");
     let path = Path::new(&icd);
     assert!(path.is_absolute() && path.is_file() && !icd.contains(':'));
@@ -389,7 +389,7 @@ fn composer_callback_matches_pristine_wallpaper_through_path() {
         // all COOL. Check that decoded, alpha-covered RGB reached the HDR plane.
         let probe = &clear[10 * SIZE.0 as usize + 12];
         assert_eq!(probe.key(), 1.0);
-        let expected = COOL[..3].iter().map(|&c| pion_ui::color::srgb_to_linear(f32::from(c) / 255.0)
+        let expected = COOL[..3].iter().map(|&c| oneiron_ui::color::srgb_to_linear(f32::from(c) / 255.0)
             * (f32::from(COOL[3]) / 255.0));
         assert!(probe.rgb().into_iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.005),
             "authored SVG color did not reach the unobstructed HDR plane: {:?}", probe.rgb());
@@ -407,7 +407,7 @@ fn composer_callback_matches_pristine_wallpaper_through_path() {
             }
             // At x=53 the trapezoid top is y=37.75. Row 37 covers a
             // quarter pixel; row 39 is fully lit, row 36 lies outside.
-            use pion_ui::color::{linear_to_srgb, srgb_to_linear};
+            use oneiron_ui::color::{linear_to_srgb, srgb_to_linear};
             let red = |pixels: &[Pixel], y: usize| pixels[y*SIZE.0 as usize+53].display[2];
             let unlit = srgb_to_linear(f32::from(red(&dark, 37)) / 255.0);
             let quarter_lit = (255.0 * linear_to_srgb(0.75 * unlit + 0.25)).round() as u8;
@@ -813,7 +813,7 @@ fn check_foreground_replay(glass_reflections: bool) {
     let uncoated = replay(&mut r, false);
     assert_eq!(uncoated[full].hdr[3],clear[full].hdr[3]);
     assert!(uncoated[full].rgb()[1]>clear[full].rgb()[1],"coating now belongs to linear seat capture");
-    use pion_ui::color::{linear_to_srgb, srgb_to_linear};
+    use oneiron_ui::color::{linear_to_srgb, srgb_to_linear};
     let green = srgb_to_linear(f32::from(uncoated[full].display[1]) / 255.0);
     let coated = (255.0 * linear_to_srgb(0.36 * green + 0.64 * 0.08)).round() as u8;
     assert!(clear[full].display[1].abs_diff(coated) <= 1 && coated.abs_diff(uncoated[full].display[1]) > 3,
@@ -931,7 +931,7 @@ fn raised_transmits_each_clipped_base_optical_seat() {
         // applies its own gain and coating before the next pane samples it.
         assert!((single - wall[inside].rgb()[c] * 0.65).abs() < 0.001);
         assert!((lower[inside].rgb()[c] - single).abs() < 0.001);
-        let coating = pion_ui::color::srgb_to_linear([0.2, 0.4, 0.6][c]) * 0.08 * 0.5_f32.powi(2);
+        let coating = oneiron_ui::color::srgb_to_linear([0.2, 0.4, 0.6][c]) * 0.08 * 0.5_f32.powi(2);
         let expected = (single * 0.75 + coating) * 0.65 * 0.75 + coating;
         assert!(pair[inside].rgb()[c] < single * 0.8, "second seat attenuation missing");
         assert!((pair[inside].rgb()[c] - expected).abs() < 0.0003,
@@ -1091,7 +1091,7 @@ fn check_replay_mask(r: &Renderer, target: &wgpu::Texture, view: &wgpu::TextureV
     paint(&mut encoder, view, wgpu::LoadOp::Load, Some(RECT), &[(&mask, Some(&group))]);
     r.queue.submit([encoder.finish()]);
     let masked = read_frame(r, target);
-    use pion_ui::color::{linear_to_srgb, srgb_to_linear};
+    use oneiron_ui::color::{linear_to_srgb, srgb_to_linear};
     for (i, coverage) in probes {
         let a = before_pixels[i].display;
         let b = sharp[i].display;

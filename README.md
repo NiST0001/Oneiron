@@ -49,7 +49,9 @@ npm ci     # 安装 Node 依赖并应用 Pi SDK 补丁
 
 Oneiron 默认将项目列表、设置和草稿保存在 `~/.config/oneiron`。如果 `XDG_CONFIG_HOME` 指向绝对路径，则使用 `$XDG_CONFIG_HOME/oneiron`。
 
-点击「设置 → 通用 → 迁移旧配置」并确认，关闭所有 Oneiron 窗口后重新启动。程序会先将当前配置备份到同级的 `oneiron.backup-*`，再完整复制旧 `pion` 目录，**替换当前配置**。旧目录保留，两份配置不会合并。用 `PION_USER_DATA_DIR` 自定义配置目录时，程序会跳过迁移。
+当前版本使用 `ONEIRON_*` 环境变量和 `oneiron` 前缀。旧配置目录复制仅保留文件，旧设置键、权限规则、历史标记和数据库不会自动转换。请重新核对权限及工具设置，旧智能体需重新创建。
+
+点击「设置 → 通用 → 迁移旧配置」并确认，关闭所有 Oneiron 窗口后重新启动。程序会先将当前配置备份到同级的 `oneiron.backup-*`，再完整复制旧 `pion` 目录，**替换当前配置**。旧目录保留，两份配置不会合并。用 `ONEIRON_USER_DATA_DIR` 自定义配置目录时，程序会跳过迁移。
 
 Pi 会话与认证默认保存在 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。备份时请另存此目录、外部智能体目录和创作工程。
 
@@ -108,7 +110,7 @@ Windows 安装时勾选「智能体运行环境」，或在 macOS 和 Linux 上�
 
 **剪辑与导出**：请先[安装 FFmpeg](docs/native/creation-build.md#媒体与服务)，确保系统中有 `ffmpeg` 和 `ffprobe` 两个命令。Oneiron 用它们读取媒体信息、生成预览和导出视频。已安装的用户可以直接用三张图片，跟着[教程](docs/native/creation-quickstart.md)剪出一部 15 秒短片，无需开通 AI 生成服务。
 
-**AI 生成（可选）**：即梦和 EvoLink 支持生成图片和视频，Codex 支持生成图片。使用即梦前，请单独安装[官方命令行工具 `jimeng-novel`](https://jimeng.jianying.com/tutorials/drama-cli)，登录自己的账号并查阅[服务协议](https://lf9-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/vco/17620dba-f821-4a18-85f9-b8b11f73304a.html)。Oneiron 是独立项目，未捆绑该工具。
+**AI 生成（可选）**：即梦和 EvoLink 支持生成图片和视频。使用即梦前，请单独安装[官方命令行工具 `jimeng-novel`](https://jimeng.jianying.com/tutorials/drama-cli)，登录自己的账号并查阅[服务协议](https://lf9-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/vco/17620dba-f821-4a18-85f9-b8b11f73304a.html)。Oneiron 是独立项目，未捆绑该工具。
 
 ## 外观
 

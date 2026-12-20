@@ -1,7 +1,7 @@
 use super::*;
 
 fn event(revision: u64, mut event: Value) -> Value {
-    event["_pionLive"] =
+    event["_oneironLive"] =
         json!({"revision":revision,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl"});
     event
 }
@@ -64,7 +64,7 @@ fn first_live_binding_merges_without_restarting_the_current_history_root() {
             cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
         }, 1, 1).unwrap();
         let snapshot = state(1, json!([{"type":"message_start","message":{
-            "role":"assistant","content":"live tail","_pionLiveMessageId":"tail"}}]));
+            "role":"assistant","content":"live tail","_oneironLiveMessageId":"tail"}}]));
         let bind = |h: &mut HistoryLive| {
             h.domain_state(1, 1, &snapshot).unwrap();
             assert_eq!(h.source_backend.as_deref(), Some("live"));
@@ -125,12 +125,12 @@ fn real_append_and_producer_replacement_still_require_a_history_refresh() {
     h.domain_state(1, 1, &state(0, json!([]))).unwrap();
     assert!(!h.needs_source_refresh());
     h.domain_event(1, 1, &event(1, json!({"type":"entry_appended","entry":{
-        "id":"meta","type":"custom","customType":"pion-turn-timing"}}))).unwrap();
+        "id":"meta","type":"custom","customType":"oneiron-turn-timing"}}))).unwrap();
     assert!(h.needs_source_refresh());
     read(&mut h, 2);
     assert!(!h.needs_source_refresh());
     h.domain_event(1, 1, &event(2, json!({"type":"message_end","message":{
-        "role":"assistant","content":"final","stopReason":"stop","_pionLiveMessageId":"final"}}))).unwrap();
+        "role":"assistant","content":"final","stopReason":"stop","_oneironLiveMessageId":"final"}}))).unwrap();
     assert!(h.needs_source_refresh());
     read(&mut h, 3);
     assert!(!h.needs_source_refresh());
@@ -148,9 +148,9 @@ fn context_publication_keeps_root_live_text_and_render_keys_through_final() {
     }, 1, 1).unwrap();
     front.domain_state(1, 1, &state(0, json!([]))).unwrap();
     front.domain_event(1, 1, &event(1, json!({"type":"message_start","message":{"role":"assistant",
-        "content":[],"_pionLiveMessageId":"assistant","_pionNativeEntryId":"e3"}}))).unwrap();
+        "content":[],"_oneironLiveMessageId":"assistant","_oneironNativeEntryId":"e3"}}))).unwrap();
     let append = |front: &mut HistoryLive, revision, delta| {
-        front.project_event(1, 1, &event(revision, json!({"type":"message_update","_pionLiveMessageId":"assistant",
+        front.project_event(1, 1, &event(revision, json!({"type":"message_update","_oneironLiveMessageId":"assistant",
             "assistantMessageEvent":{"type":"text_delta","delta":delta}})), true).unwrap();
     };
     let root = front.begin(HistoryAction::Latest, 20).unwrap();
@@ -220,15 +220,15 @@ fn assistant_finals_merge_before_settlement_without_coalescing_identical_replies
     let mut replay = Vec::new();
     for (n, text) in ["A", "B", "B"].into_iter().enumerate() {
         let start = json!({"type":"message_start","message":{"role":"assistant","content":[],
-            "_pionLiveMessageId":format!("live:{n}"),"_pionEntryInputId":format!("start:{n}")}});
+            "_oneironLiveMessageId":format!("live:{n}"),"_oneironEntryInputId":format!("start:{n}")}});
         let end = json!({"type":"message_end","message":{"role":"assistant","content":text,
-            "stopReason":"toolUse","_pionLiveMessageId":format!("live:{n}"),"_pionNativeEntryId":format!("e{n}")}});
+            "stopReason":"toolUse","_oneironLiveMessageId":format!("live:{n}"),"_oneironNativeEntryId":format!("e{n}")}});
         for mut push in [start, end] {
             h.domain_event(1, 1, &event(replay.len() as u64 + 1, push.clone())).unwrap();
             // STATE annotates both events with the persisted ID instead of the provisional token.
             let message = push["message"].as_object_mut().unwrap();
-            message.remove("_pionEntryInputId");
-            message.insert("_pionNativeEntryId".into(), json!(format!("e{n}")));
+            message.remove("_oneironEntryInputId");
+            message.insert("_oneironNativeEntryId".into(), json!(format!("e{n}")));
             replay.push(push);
         }
         rows.push(json!({"type":"message","id":format!("e{n}"),
@@ -269,7 +269,7 @@ fn actual_user_append_joins_history_before_during_and_after_streaming() {
         }, 1, 1).unwrap();
         h.domain_state(1, 1, &state(0, json!([]))).unwrap();
         let user = |n| json!({"role":"user","content":"same","timestamp":1000,
-            "_pionLiveMessageId":format!("input-{n}"),"_pionNativeEntryId":format!("e{n}")});
+            "_oneironLiveMessageId":format!("input-{n}"),"_oneironNativeEntryId":format!("e{n}")});
         let row = |n| json!({"type":"message","id":format!("e{n}"),
             "message":{"role":"user","content":"same","timestamp":1000}});
         let push = |h: &mut HistoryLive, revision, payload| h.domain_event(1, 1, &event(revision, payload)).unwrap();
@@ -299,8 +299,8 @@ fn actual_user_append_joins_history_before_during_and_after_streaming() {
         assert_eq!(h.domain_event(1, 1, &event(2, append.clone())), Err(LiveError::Stale));
         push(&mut h, 3, append);
         push(&mut h, 4, json!({"type":"message_start","message":{"role":"assistant",
-            "content":[],"_pionLiveMessageId":"assistant","_pionNativeEntryId":"e2"}}));
-        push(&mut h, 5, json!({"type":"message_update","_pionLiveMessageId":"assistant",
+            "content":[],"_oneironLiveMessageId":"assistant","_oneironNativeEntryId":"e2"}}));
+        push(&mut h, 5, json!({"type":"message_update","_oneironLiveMessageId":"assistant",
             "assistantMessageEvent":{"type":"text_delta","delta":"live answer"}}));
         if !history_first { read(&mut h, 1, "first", vec![row(0)]); }
         assert_eq!(users(&h), [(first.clone(), key)]);
@@ -313,7 +313,7 @@ fn actual_user_append_joins_history_before_during_and_after_streaming() {
         assert_ne!(key, second_key);
         assert_eq!(users(&h), expected);
         push(&mut h, 7, json!({"type":"message_end","message":{"role":"assistant","content":"final live",
-            "stopReason":"stop","_pionLiveMessageId":"assistant","_pionNativeEntryId":"e2"}}));
+            "stopReason":"stop","_oneironLiveMessageId":"assistant","_oneironNativeEntryId":"e2"}}));
         push(&mut h, 8, json!({"type":"agent_settled"}));
         read(&mut h, 2, "settled", vec![row(0), row(1), json!({"type":"message","id":"e2",
             "message":{"role":"assistant","content":"older body","stopReason":"stop"}})]);
@@ -333,7 +333,7 @@ fn zero_suffix_reuses_published_text_with_known_sdk_and_inflight_hydration() {
     }, 1, 1).unwrap();
     h.domain_state(1, 1, &state(0, json!([]))).unwrap();
     let message = |kind, body| json!({"type":kind,"message":{"role":"assistant","content":body,
-        "_pionLiveMessageId":"reply","_pionNativeEntryId":"e0"}});
+        "_oneironLiveMessageId":"reply","_oneironNativeEntryId":"e0"}});
     h.domain_event(1, 1, &event(1, message("message_start", "partial"))).unwrap();
     let req = h.begin(HistoryAction::Latest, 1).unwrap();
     assert!(h.receive_preserving(transfer_page(&req, 0, 1, 1, json!([])), None));
@@ -366,7 +366,7 @@ fn reselect_rebinds_an_applied_replay_without_rebuilding_the_window() {
         cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
     }, 1, 1).unwrap();
     let snapshot = state(1, json!([{"type":"message_start","message":{
-        "role":"assistant","content":"draft","_pionLiveMessageId":"reply"}}]));
+        "role":"assistant","content":"draft","_oneironLiveMessageId":"reply"}}]));
     h.domain_state(1, 1, &snapshot).unwrap();
     let read = h.begin(HistoryAction::Latest, 1).unwrap();
     assert!(h.receive_preserving(page(&read, 0, 1, 1, json!([])), None));
@@ -387,7 +387,7 @@ fn reselect_rebinds_an_applied_replay_without_rebuilding_the_window() {
     drop(work.keep_latest_live(&mut h));
     assert_eq!(work.entries().as_ptr(), rows);
     assert_eq!(work.completed_read_ticket(), Some(back.ticket));
-    let delta = event(2, json!({"type":"message_update","_pionLiveMessageId":"reply",
+    let delta = event(2, json!({"type":"message_update","_oneironLiveMessageId":"reply",
         "assistantMessageEvent":{"type":"text_delta","delta":" continued"}}));
     assert!(work.domain_event(1, 1, &delta).is_err());
     work.domain_event(1, 3, &delta).unwrap();
@@ -405,7 +405,7 @@ fn reselect_confirms_the_cached_branch_and_joins_current_live_rows() {
     h.set_active(false);
     h.activate(1, 3).unwrap();
     h.domain_state(1, 3, &state(1, json!([
-        {"type":"message_end","message":{"role":"assistant","content":"live final","_pionLiveMessageId":"m","_pionEntryInputId":"join"}}
+        {"type":"message_end","message":{"role":"assistant","content":"live final","_oneironLiveMessageId":"m","_oneironEntryInputId":"join"}}
     ]))).unwrap();
     let req = h.begin(HistoryAction::RefreshTail { entry_id: "e0".into() }, 2).unwrap();
     assert_eq!(req.params["liveProbes"], json!(["input:join"]));
@@ -424,8 +424,8 @@ fn zero_suffix_applies_new_binding_off_branch_and_expired_position() {
         cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
     }, 1, 1).unwrap();
     h.domain_state(1, 1, &state(1, json!([
-        {"type":"message_end","message":{"role":"assistant","content":"live final","_pionLiveMessageId":"m","_pionEntryInputId":"join"}},
-        {"type":"message_start","message":{"role":"assistant","content":"other","_pionLiveMessageId":"f","_pionNativeEntryId":"fork"}}
+        {"type":"message_end","message":{"role":"assistant","content":"live final","_oneironLiveMessageId":"m","_oneironEntryInputId":"join"}},
+        {"type":"message_start","message":{"role":"assistant","content":"other","_oneironLiveMessageId":"f","_oneironNativeEntryId":"fork"}}
     ]))).unwrap();
     let key = h.render_key(&h.entries()[0].id);
     let req = h.begin(HistoryAction::Latest, 1).unwrap();
@@ -457,12 +457,12 @@ fn complete_transfer_keeps_live_output_arriving_between_chunks() {
     let req = h.load_continuation(2).unwrap();
     // This SDK identity arrives after its disk chunk and after the next probe.
     h.domain_event(1, 1, &event(1, json!({"type":"message_start","message":{
-        "role":"assistant","content":"draft","_pionLiveMessageId":"known","_pionNativeEntryId":"e0"}}))).unwrap();
+        "role":"assistant","content":"draft","_oneironLiveMessageId":"known","_oneironNativeEntryId":"e0"}}))).unwrap();
     let sdk = EntryId::Sdk("e0".into());
     let sdk_key = h.render_key(&sdk);
     assert!(!h.positions.contains_key("e0") && h.disk.physical_position("e0").is_none());
     h.domain_event(1, 1, &event(2, json!({"type":"message_end","message":{
-        "role":"assistant","content":"arrived live","stopReason":"stop","_pionLiveMessageId":"m"}}))).unwrap();
+        "role":"assistant","content":"arrived live","stopReason":"stop","_oneironLiveMessageId":"m"}}))).unwrap();
     let live_id = h.entries().last().unwrap().id.clone();
     let live_key = h.render_key(&live_id);
     assert!(h.receive_preserving(transfer_page(&req, 1, 2, 2, json!([])), None));
@@ -501,7 +501,7 @@ fn live_probes_pack_by_wire_bytes_and_skip_only_the_oversized_id() {
     let events = (0..=300).map(|i| {
         let token = if i == 300 { "\n".repeat(530_000) } else { format!("{i}:{}", "界".repeat(100)) };
         json!({"type":"message_start","message":{"role":"assistant","content":"live",
-            "_pionLiveMessageId":format!("m{i}"),"_pionEntryInputId":token}})
+            "_oneironLiveMessageId":format!("m{i}"),"_oneironEntryInputId":token}})
     }).collect();
     h.domain_state(1, 1, &state(1, Value::Array(events))).unwrap();
     let request = h.begin(HistoryAction::Latest, 1).unwrap();
@@ -521,7 +521,7 @@ fn frozen_transfer_packs_remaining_probes_on_the_next_page() {
         cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
     }, 1, 1).unwrap();
     let events = ["a", "b"].map(|token| json!({"type":"message_start","message":{"role":"assistant",
-        "content":"live","_pionLiveMessageId":token,"_pionEntryInputId":token.repeat(600_000)}}));
+        "content":"live","_oneironLiveMessageId":token,"_oneironEntryInputId":token.repeat(600_000)}}));
     h.domain_state(1, 1, &state(1, json!(events))).unwrap();
     let mut request = h.begin(HistoryAction::Latest, 1).unwrap();
     for (i, token) in ["b", "a"].into_iter().enumerate() {
@@ -544,8 +544,8 @@ fn complete_evidence_keeps_each_pages_probes_and_checks_current_claims() {
         "revision":0,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl","events":[]}})).unwrap();
     let start = |h: &mut HistoryLive, revision, token: &str, sdk: Option<&str>| {
         h.domain_event(1, 1, &event(revision, json!({"type":"message_start","message":{
-            "role":"assistant","content":token,"_pionLiveMessageId":token,
-            "_pionEntryInputId":token,"_pionNativeEntryId":sdk}}))).unwrap();
+            "role":"assistant","content":token,"_oneironLiveMessageId":token,
+            "_oneironEntryInputId":token,"_oneironNativeEntryId":sdk}}))).unwrap();
     };
     start(&mut h, 1, "join", None);
     let joined_key = h.render_key(&h.entries()[0].id).unwrap();
@@ -579,7 +579,7 @@ fn a_pending_page_keeps_disk_but_retires_evidence_on_live_producer_replacement()
     let state = |backend| json!({"sessionId":"a","sessionFile":"/sdk/a.jsonl","liveState":{
         "revision":1,"backendId":backend,"cwd":"/w","sessionPath":"/sdk/a.jsonl","events":[
             {"type":"message_start","message":{"role":"assistant","content":backend,
-                "_pionLiveMessageId":"local","_pionEntryInputId":"reused"}}
+                "_oneironLiveMessageId":"local","_oneironEntryInputId":"reused"}}
         ]}});
     h.domain_state(1, 1, &state("old")).unwrap();
     let req = h.begin(HistoryAction::Latest, 1).unwrap();
@@ -610,7 +610,7 @@ fn complete_branch_refresh_keeps_live_final_and_verified_render_key() {
     )
     .unwrap();
     h.domain_event(1, 1, &event(1, json!({"type":"message_start","message":{
-        "role":"assistant","content":"disk","_pionLiveMessageId":"m","_pionEntryInputId":"token","_pionLiveEntryId":"e0"}}))).unwrap();
+        "role":"assistant","content":"disk","_oneironLiveMessageId":"m","_oneironEntryInputId":"token","_oneironLiveEntryId":"e0"}}))).unwrap();
     let local = h.entries()[0].id.clone();
     assert!(matches!(local, EntryId::Live(_))); // deliberately untrusted legacy hint
     let key = h.render_key(&local);
@@ -618,7 +618,7 @@ fn complete_branch_refresh_keeps_live_final_and_verified_render_key() {
     assert_eq!(req.params["liveProbes"], json!(["input:token"]));
     let receipt = json!([{"entryId":"e1","position":1,"inputId":"token"}]);
     let mut response = transfer_page(&req, 0, 2, 2, receipt);
-    response.result.as_mut().unwrap()["page"]["entries"][1]["message"]["_pionThinkingSummary"] =
+    response.result.as_mut().unwrap()["page"]["entries"][1]["message"]["_oneironThinkingSummary"] =
         json!({"source":"openai-codex-responses","text":"complete disk summary","partial":false});
     assert!(h.receive_preserving(response, None));
     assert_eq!(h.entries().len(), 2); // Identical disk bodies do not establish identity.
@@ -635,8 +635,8 @@ fn complete_branch_refresh_keeps_live_final_and_verified_render_key() {
         &event(
             2,
             json!({"type":"message_end","message":{
-        "role":"assistant","content":"","stopReason":"stop","_pionLiveMessageId":"m",
-        "_pionThinkingSummary":{"source":"openai-codex-responses","text":"","partial":false}}}),
+        "role":"assistant","content":"","stopReason":"stop","_oneironLiveMessageId":"m",
+        "_oneironThinkingSummary":{"source":"openai-codex-responses","text":"","partial":false}}}),
         ),
     )
     .unwrap();
@@ -676,16 +676,16 @@ fn complete_branch_refresh_keeps_live_final_and_verified_render_key() {
 
 #[test]
 fn tool_groups_follow_the_assistant_through_live_history_and_empty_final() {
-    use pion_native_dev::tool_activity::ToolStatus;
+    use oneiron_native_dev::tool_activity::ToolStatus;
 
     let mut h = HistoryLive::new_windowed(HistoryTarget {
         cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
     }, 1, 1).unwrap();
     h.domain_state(1, 1, &json!({"sessionId":"a","sessionFile":"/sdk/a.jsonl","liveState":{
         "revision":0,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl","events":[]}})).unwrap();
-    let user = json!({"role":"user","content":"question","_pionLiveMessageId":"user","_pionNativeEntryId":"u"});
+    let user = json!({"role":"user","content":"question","_oneironLiveMessageId":"user","_oneironNativeEntryId":"u"});
     let calls = json!([{"type":"toolCall","id":"read","name":"read"},{"type":"toolCall","id":"search","name":"grep"}]);
-    let assistant = json!({"role":"assistant","content":calls,"_pionLiveMessageId":"message","_pionEntryInputId":"input"});
+    let assistant = json!({"role":"assistant","content":calls,"_oneironLiveMessageId":"message","_oneironEntryInputId":"input"});
     let mut deliver = |revision, payload| h.domain_event(1, 1, &event(revision, payload)).unwrap();
     deliver(1, json!({"type":"message_start","message":user}));
     deliver(2, json!({"type":"message_end","message":assistant}));
@@ -698,7 +698,7 @@ fn tool_groups_follow_the_assistant_through_live_history_and_empty_final() {
     h.domain_event(1, 1, &event(4, json!({"type":"agent_settled"}))).unwrap();
     assert_eq!(h.tool_activity_groups()[0].calls[0].status, ToolStatus::Unconfirmed);
     h.domain_event(1, 1, &event(5, json!({"type":"tool_execution_end","toolCallId":"search","toolName":"grep",
-        "isError":true,"_pionToolSummary":"输出已省略（1 段文本）"}))).unwrap();
+        "isError":true,"_oneironToolSummary":"输出已省略（1 段文本）"}))).unwrap();
     assert_eq!(h.tool_activity_groups()[0].calls[1].status, ToolStatus::Failed);
     let req = h.begin(HistoryAction::Latest, 1).unwrap();
     let mut response = page(&req, 0, 3, 3, json!([{"position":1,"entryId":"a","inputId":"input"}]));
@@ -706,7 +706,7 @@ fn tool_groups_follow_the_assistant_through_live_history_and_empty_final() {
         {"type":"message","id":"u","message":{"role":"user","content":"question"}},
         {"type":"message","id":"a","message":{"role":"assistant","stopReason":"toolUse","content":calls}},
         {"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"search","toolName":"grep",
-            "isError":true,"_pionToolSummary":"无输出","content":[]}}
+            "isError":true,"_oneironToolSummary":"无输出","content":[]}}
     ]);
     assert!(h.receive_preserving(response, None));
     let group = &h.tool_activity_groups()[0];
@@ -735,15 +735,15 @@ fn ask_user_keeps_one_pair_across_tool_start_final_and_history_refresh() {
     let output = json!({"version":1,"text":"Linux\n和 macOS","omitted":false});
     let mut call = json!({"type":"toolCall","id":"q","name":"oneiron_ask_user"});
     h.domain_event(1, 1, &event(1, json!({"type":"message_end","message":{
-        "role":"assistant","_pionLiveMessageId":"message","_pionEntryInputId":"input","content":[call]}}))).unwrap();
+        "role":"assistant","_oneironLiveMessageId":"message","_oneironEntryInputId":"input","content":[call]}}))).unwrap();
     h.domain_event(1, 1, &event(2, json!({"type":"tool_execution_start","toolCallId":"q",
-        "toolName":"oneiron_ask_user","_pionToolInput":input}))).unwrap();
+        "toolName":"oneiron_ask_user","_oneironToolInput":input}))).unwrap();
     let group = &h.tool_activity_groups()[0];
     let key = group.assistant_key;
     assert_eq!(group.calls[0].parameters.as_deref(), Some("选哪个平台？"));
     assert!(group.calls[0].summary.is_none());
     h.domain_event(1, 1, &event(3, json!({"type":"tool_execution_end","toolCallId":"q","toolName":"oneiron_ask_user",
-        "isError":false,"_pionToolSummary":"已回答","_pionToolOutput":output}))).unwrap();
+        "isError":false,"_oneironToolSummary":"已回答","_oneironToolOutput":output}))).unwrap();
     let check = |h: &HistoryLive| {
         let [group] = h.tool_activity_groups() else { panic!("one assistant") };
         let [call] = group.calls.as_slice() else { panic!("one question") };
@@ -752,13 +752,13 @@ fn ask_user_keeps_one_pair_across_tool_start_final_and_history_refresh() {
         assert_eq!(call.summary.as_deref(), Some("Linux\n和 macOS"));
     };
     check(&h);
-    call["_pionToolInput"] = input;
+    call["_oneironToolInput"] = input;
     let req = h.begin(HistoryAction::Latest, 1).unwrap();
     let mut response = page(&req, 0, 2, 2, json!([{"position":0,"entryId":"a","inputId":"input"}]));
     response.result.as_mut().unwrap()["page"]["entries"] = json!([
         {"type":"message","id":"a","message":{"role":"assistant","stopReason":"toolUse","content":[call]}},
         {"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"q","toolName":"oneiron_ask_user",
-            "content":[],"isError":false,"_pionToolSummary":"已回答","_pionToolOutput":output}}
+            "content":[],"isError":false,"_oneironToolSummary":"已回答","_oneironToolOutput":output}}
     ]);
     assert!(h.receive_preserving(response, None));
     check(&h);
@@ -767,7 +767,7 @@ fn ask_user_keeps_one_pair_across_tool_start_final_and_history_refresh() {
 
 #[test]
 fn waiting_tail_refresh_keeps_visible_keys_and_accepts_the_next_delta() {
-    use pion_native_dev::agent_wire::{validate_request, AgentMode};
+    use oneiron_native_dev::agent_wire::{validate_request, AgentMode};
     let mut h = HistoryLive::new_windowed(HistoryTarget {
         cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
     }, 1, 1).unwrap();
@@ -781,7 +781,7 @@ fn waiting_tail_refresh_keeps_visible_keys_and_accepts_the_next_delta() {
     let ids = [EntryId::Sdk("e0".into()), EntryId::Sdk("e1".into())];
     let keys = ids.each_ref().map(|id| h.render_key(id).unwrap());
     h.domain_event(1, 1, &event(1, json!({"type":"message_end","message":{
-        "role":"assistant","_pionLiveMessageId":"last-call","_pionNativeEntryId":"e82","stopReason":"toolUse",
+        "role":"assistant","_oneironLiveMessageId":"last-call","_oneironNativeEntryId":"e82","stopReason":"toolUse",
         "content":[{"type":"toolCall","id":"c82","name":"read"}]}}))).unwrap();
     assert!(h.needs_source_refresh());
     let req = h.begin(HistoryAction::RefreshTail { entry_id: "e0".into() }, 2).unwrap();
@@ -806,15 +806,15 @@ fn waiting_tail_refresh_keeps_visible_keys_and_accepts_the_next_delta() {
     assert_eq!(ids.each_ref().map(|id| h.render_key(id).unwrap()), keys);
     assert_eq!(h.entries().iter().filter(|row| !row.text.is_empty()).count(), 2);
     h.domain_event(1, 1, &event(2, json!({"type":"message_start","message":{
-        "role":"assistant","_pionLiveMessageId":"next","content":[]}}))).unwrap();
-    h.domain_event(1, 1, &event(3, json!({"type":"message_update","_pionLiveMessageId":"next",
+        "role":"assistant","_oneironLiveMessageId":"next","content":[]}}))).unwrap();
+    h.domain_event(1, 1, &event(3, json!({"type":"message_update","_oneironLiveMessageId":"next",
         "assistantMessageEvent":{"type":"text_delta","delta":"First"}}))).unwrap();
     assert_eq!(h.entries().last().unwrap().text, "First");
 
     // The reader scrolls up. Keep both visible replies, not the newer tail.
     let last = h.render_key(&h.entries().last().unwrap().id);
     h.domain_event(1, 1, &event(4, json!({"type":"message_end","message":{
-        "role":"assistant","_pionLiveMessageId":"next","_pionNativeEntryId":"e84",
+        "role":"assistant","_oneironLiveMessageId":"next","_oneironNativeEntryId":"e84",
         "stopReason":"stop","content":"First"}}))).unwrap();
     let req = h.begin(HistoryAction::RefreshSpan { entry_id: "e1".into(), through: "e84".into() }, 3).unwrap();
     assert_eq!(req.params["anchorEntryId"], "e1");
@@ -851,7 +851,7 @@ fn live_tools_leave_an_older_window_untouched() {
     h.domain_state(1, 1, &json!({"sessionId":"a","sessionFile":"/sdk/a.jsonl","liveState":{
         "revision":0,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl","events":[]}})).unwrap();
     h.domain_event(1, 1, &event(1, json!({"type":"message_end","message":{
-        "role":"assistant","_pionLiveMessageId":"live-a","_pionNativeEntryId":"e0",
+        "role":"assistant","_oneironLiveMessageId":"live-a","_oneironNativeEntryId":"e0",
         "content":[{"type":"toolCall","id":"new","name":"grep"}]}}))).unwrap();
     assert_eq!(h.tool_activity_groups(), older.as_slice());
 }
@@ -868,7 +868,7 @@ fn settled_file_card_uses_last_visible_row_before_hidden_turn_tail() {
         {"type":"message","id":"parent","message":{"role":"assistant","stopReason":"toolUse",
             "content":[{"type":"toolCall","id":"edit-call","name":"edit"}]}},
         {"type":"message","id":"result","message":{"role":"toolResult","toolCallId":"edit-call",
-            "isError":false,"content":[],"_pionFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
+            "isError":false,"content":[],"_oneironFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
                 "kind":"edit","additions":1,"deletions":0,"diff":"+1 value","omittedLines":0}}},
         {"type":"message","id":"answer","message":{"role":"assistant","content":"Edited.","stopReason":"stop"}},
         {"type":"message","id":"tail","message":{"role":"assistant","stopReason":"toolUse",

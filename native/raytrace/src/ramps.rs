@@ -1,4 +1,4 @@
-use pion_ui::ScalarRamp;
+use oneiron_ui::ScalarRamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RampTarget {

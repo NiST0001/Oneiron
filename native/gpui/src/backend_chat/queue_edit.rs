@@ -79,12 +79,12 @@ impl BackendChat {
 
     pub fn edit_queued(&mut self, target: &QueueRemoveTarget) -> Result<u64, &'static str> {
         if !self.queue_edit_allowed() || self.queue_edit.blocks_target(target) || !self.current_queue_scope(target) {
-            return Err("当前无法取回排队消息");
+            return Err(crate::i18n::tr("当前无法取回排队消息"));
         }
-        let path = self.session_path().ok_or("排队消息所属会话未确认")?;
+        let path = self.session_path().ok_or(crate::i18n::tr("排队消息所属会话未确认"))?;
         if self.queue_run_fenced(&target.scope.target, &target.run_id)
             || self.queue.run_status(path, &target.backend, &target.run_id) != Some((target.revision, true)) {
-            return Err("排队消息来源已变更");
+            return Err(crate::i18n::tr("排队消息来源已变更"));
         }
         self.submit_queue_edit(target.clone(), None)
     }
@@ -102,7 +102,7 @@ impl BackendChat {
     }
 
     pub fn retry_queue_edit(&mut self, original: u64) -> Result<u64, &'static str> {
-        let target = self.retry_edit_target(original).ok_or("原排队取回归属尚未确认")?;
+        let target = self.retry_edit_target(original).ok_or(crate::i18n::tr("原排队取回归属尚未确认"))?;
         self.submit_queue_edit(target, Some(original))
     }
 
@@ -125,12 +125,12 @@ impl BackendChat {
 
     pub fn queue_edit_notice(&self) -> Option<&'static str> {
         if self.queue_edit.retained.values().any(|(target, _)| self.in_edit_session(target)) {
-            Some("排队内容已取回并保留 · 请在空草稿中恢复")
+            Some(crate::i18n::tr("排队内容已取回并保留 · 请在空草稿中恢复"))
         } else if let Some(unknown) = self.queue_edit.unknown.iter().chain(self.queue_edit.parked_unknown.values())
             .find(|unknown| self.in_edit_session(&unknown.target)) {
             Some(if self.retry_edit_target(unknown.initial_ticket).is_some() {
-                "取回结果未知 · 清空草稿后可核对原消息"
-            } else { "原排队消息归属待确认 · 其他消息可继续操作" })
+                crate::i18n::tr("取回结果未知 · 清空草稿后可核对原消息")
+            } else { crate::i18n::tr("原排队消息归属待确认 · 其他消息可继续操作") })
         } else {
             self.queue_edit.notice.as_ref().filter(|(_, s)| self.selection() == Some(s)).map(|(notice, _)| *notice)
         }
@@ -166,7 +166,7 @@ impl BackendChat {
                     self.fence_edited_row(target.clone());
                 }
                 EditReceipt::Rejected => {
-                    if current { self.queue_edit.notice = Some(("排队取回未获确认 · 草稿保持原样", target.scope.clone())); }
+                    if current { self.queue_edit.notice = Some((crate::i18n::tr("排队取回未获确认 · 草稿保持原样"), target.scope.clone())); }
                 }
                 EditReceipt::Unknown => {
                     if recovery_of.is_none() {

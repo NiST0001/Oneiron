@@ -80,7 +80,6 @@ import { deriveNativeAttachmentThumbnail, NativeAttachmentPreviewService } from 
 import { NativeJpegPreviewWorker } from './native/media/jpeg-preview-worker'
 import { NativeDraftStore } from './native/conversation/draft-store'
 import { NativeRemoteResourceService } from './native/media/remote-resources'
-import { createNativeGeneratedImageService } from './native/media/generated-image-service'
 import { createNativeDraftService } from './native/conversation/draft-service'
 import { NativeSystemUrlOpener } from './native/system/system-url'
 import { createNativeQueueService, queueBridgeRequest } from './native/conversation/queue'
@@ -176,15 +175,15 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     }
     return historyReader
   }
-  const runStore = new RunStore(join(userData, 'pion-runs.json'))
-  const settings = new AppSettings(join(userData, 'pion-settings.json'))
-  const visibility = new ProviderVisibilityStore(join(userData, 'pion-provider-visibility.json'))
-  const capability = new CapabilitySettingsStore(join(userData, 'pion-capabilities.json'))
+  const runStore = new RunStore(join(userData, 'oneiron-runs.json'))
+  const settings = new AppSettings(join(userData, 'oneiron-settings.json'))
+  const visibility = new ProviderVisibilityStore(join(userData, 'oneiron-provider-visibility.json'))
+  const capability = new CapabilitySettingsStore(join(userData, 'oneiron-capabilities.json'))
   const questionSettings = new QuestionSettingsStore(() => questionSettingsFilePath(userData))
   const projects = new ProjectStore(userData)
   const subagents = new SubagentSettingsStore(() => subagentSettingsFilePath(userData))
   const organization = new SessionOrganizationStore(() => sessionOrganizationFilePath(userData))
-  const ledger = new UsageLedger({ ledgerPath: join(userData, 'pion-usage-ledger.json'), sessionRoot: sdk.sessions })
+  const ledger = new UsageLedger({ ledgerPath: join(userData, 'oneiron-usage-ledger.json'), sessionRoot: sdk.sessions })
   // Cold construction only: the explicit Models snapshot opens credential-blind metadata.
   const catalog = createNativeModelCatalog({ agentDir: sdk.agentDir, fixedPaths: paths.catalogSdkPaths })
   const usageDomain = createNativeP4UsageDomain({ ledger: {
@@ -205,7 +204,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir)
   const resourcesChanged = () => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged() }
   const creation = bots && createCreationDomain({
-    userData, agentDir: sdk.agentDir,
+    userData,
     changed: () => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged('creation') },
     progress(value) {
       if (!owner.isCurrent || nativeDocumentClosed) return
@@ -230,7 +229,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   // The original service synchronously emits its own write readback. Conflict
   // routes publish only after the domain independently checks that snapshot.
   const nativeConflictReadback = new AsyncLocalStorage<true>()
-  const verification = new VerificationService(join(userData, 'pion-verification.json'))
+  const verification = new VerificationService(join(userData, 'oneiron-verification.json'))
   terminal?.setMutationGuard(() => bridge.assertWorktreeMutationAvailable())
   const notificationListeners = notifications ? [
     bridge.onSessionCompleted((info, assertSource) => {
@@ -296,9 +295,9 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const attachmentPreview = new NativeAttachmentPreviewService(owner, (target, id, guard) =>
     attachments.snapshot(owner, [id], conversation.canonicalTarget(target), guard)[0], undefined, jpegPreview)
   const retainedQueueEdits = new Map<string, QueuedMessageEditResult>()
-  const nativeReading = new NativeReadingStore(join(userData, 'pion-native-reading.json'))
-  const nativeTheme = new ThemeSettingsStore(() => join(userData, 'pion-theme.json'))
-  const nativeDisplay = new NativeDisplaySettingsStore(join(userData, 'pion-native-display.json'), undefined, () => nativeTheme.get())
+  const nativeReading = new NativeReadingStore(join(userData, 'oneiron-native-reading.json'))
+  const nativeTheme = new ThemeSettingsStore(() => join(userData, 'oneiron-theme.json'))
+  const nativeDisplay = new NativeDisplaySettingsStore(join(userData, 'oneiron-native-display.json'), undefined, () => nativeTheme.get())
   const draftStore = new NativeDraftStore(userData)
   const workspace = createNativeWorkspaceService({ projects })
   let catalogWorktrees = new Map<string, ProjectWorktreeRegistry>()
@@ -443,11 +442,6 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     assertMedia: target => {
       if (textReferences.hasPending(target)) throw new Error('Native rewind media preparation pending')
     } })
-  const generatedImages = createNativeGeneratedImageService({ owner,
-    captureClaim: (target, guard) => bridge.captureNativeGeneratedImageClaim(target, guard),
-    selectedTarget: () => conversation.selectedTarget(), canonicalTarget: target => conversation.canonicalTarget(target),
-    assertSelected: target => conversation.assertSelected(target), publish: (channel, value) => publish(channel, value) })
-  if (!readOnly) bridge.configureNativeGeneratedImageObserver((receipt, scope) => generatedImages.retain(receipt, scope))
   const refreshNativeSelectionReceipt = () => {
     if (nativeDocumentClosed) { nativeSelectionReceipt = null; return }
     const target = conversation.selectedTarget()
@@ -522,7 +516,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const sdkMetadataVersion = 'unknown'
   const preferencesDomain = createNativePreferencesDomain({ display: nativeDisplay, readOnly,
         ...(!readOnly && { tools: new ExternalTools(userData) }),
-        migration: readOnly ? undefined : process.env.PION_NATIVE_PROFILE_MIGRATION,
+        migration: readOnly ? undefined : process.env.ONEIRON_NATIVE_PROFILE_MIGRATION,
         setTheme: (themeId, guard) => nativeTheme.set(themeId, guard),
         readSessionName: async context => commandSource.sessionName?.('', context),
         captureExisting: (target, context) => {
@@ -557,7 +551,11 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           return modelPairUnion(cold?.models, runtime)
         },
         async () => (await readCapabilityResources({ agentDir: sdk.agentDir, projectTrusted: false,
-          preferences: await capability.get() })).extensionPaths, destinations.list)] : []),
+          preferences: await capability.get() })).extensionPaths, destinations.list, {
+          list: async (cwd, current) => (await bridge.getCapabilitySettings(
+            cwd && bridge.getStatus().cwd === cwd ? cwd : undefined, current)).items,
+          changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
+        })] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent
@@ -616,7 +614,6 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     owner.retire()
     catalog.retire()
     for (const resource of remoteOperations) resource.retire()
-    generatedImages.retire()
     drafts.retire()
     draftStore.retire()
     nativeSelectionReceipt = null
@@ -671,7 +668,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     await conversation.shutdownExternalMutations()
     const stores = await Promise.allSettled([
       bots?.shutdown(), projectCatalog?.drain(), ...Array.from(remoteOperations, resource => resource.shutdown()),
-      generatedImages.shutdown(), drafts.shutdown(), draftStore.shutdown(), queue.drain(),
+      drafts.shutdown(), draftStore.shutdown(), queue.drain(),
       attachmentPreview.shutdown(), attachments.shutdown(), textReferences.shutdown(), references.shutdown(),
       nativeReading.shutdown(), nativeDisplay.shutdown(), settleShared(() => nativeTheme.shutdown()),
       settleShared(() => bridge.shutdownServices()), settleShared(() => runStore.shutdown()),
@@ -815,13 +812,6 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
             await resource.shutdown()
             remoteOperations.delete(resource)
           }
-        }
-        if (request.method === 'generated.list' || request.method === 'generated.preview' || request.method === 'generated.reference') {
-          const { params } = request
-          const bound = params && Object.hasOwn(params, 'binding')
-          if (request.method === 'generated.list') return bound ? generatedImages.listBound(params, verifyConnection) : generatedImages.list(params)
-          if (request.method === 'generated.preview') return bound ? generatedImages.previewBound(params, verifyConnection) : generatedImages.preview(params)
-          return generatedImages.selectReference(params)
         }
         if (request.method.startsWith('drafts.')) {
           const value = await drafts.executeParsed(request as Parameters<typeof drafts.executeParsed>[0])

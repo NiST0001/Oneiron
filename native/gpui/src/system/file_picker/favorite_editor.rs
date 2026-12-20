@@ -57,8 +57,8 @@ impl Browser {
             input
         };
         let editor = Editor { existing, path: folder.path, show_path: folder.show_path,
-            group: field(folder.group, "收藏分组（可留空）"),
-            name: field(folder.name, "收藏名称"), icon: field(folder.icon, "自定义符号或表情"),
+            group: field(folder.group, crate::i18n::tr("收藏分组（可留空）")),
+            name: field(folder.name, crate::i18n::tr("收藏名称")), icon: field(folder.icon, crate::i18n::tr("自定义符号或表情")),
             color: field(format!("#{:06X}", folder.color), "#RRGGBB"), scroll: Default::default(), error: None };
         editor.name.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); });
         self.editor = Some(editor);
@@ -75,7 +75,7 @@ impl Browser {
             EditAction::Remove => Some(PlaceEdit::Remove(editor.path.clone())),
             EditAction::Save => {
                 if editor.color(cx).is_none() {
-                    editor.error = Some("颜色请填写六位十六进制值，例如 #7DB8FF".into());
+                    editor.error = Some(crate::i18n::tr("颜色请填写六位十六进制值，例如 #7DB8FF").into());
                     window.focus(&editor.color.focus_handle(cx), cx);
                     return;
                 }
@@ -85,7 +85,7 @@ impl Browser {
         if let Some(change) = change {
             let mut picker = self.picker.borrow_mut();
             if let Err(err) = picker.change_places(change) {
-                editor.error = Some(format!("收藏保存失败 · {err}"));
+                editor.error = Some(crate::tr_format!("收藏保存失败 · {err}", "Bookmark save failed · {err}"));
                 return;
             }
             if !editor.existing {
@@ -107,8 +107,8 @@ impl Browser {
         let ink = if forced { p.colors().text } else { draft.color };
         let line = || div().flex().items_center().w_full().gap_2().flex_none();
         let label = |title| div().flex_none().text_size(px(16.)).text_color(rgb(p.colors().muted)).child(title);
-        let mut display = line().child(label("显示"));
-        for (path, text) in [(false, "收藏名称"), (true, "完整路径")] {
+        let mut display = line().child(label(crate::i18n::tr("显示")));
+        for (path, text) in [(false, crate::i18n::tr("收藏名称")), (true, crate::i18n::tr("完整路径"))] {
             display = display.child(popup_button(("favorite-label", path as usize), text, true, p, window, cx)
                 .aria_selected(path == edit.show_path).when(path == edit.show_path, |b| b.text_color(rgb(p.selection_ink())).underline())
                 .on_click(cx.listener(move |this, event, window, cx| {
@@ -123,8 +123,8 @@ impl Browser {
                 .text_color(rgb(ink)).text_size(px(20.)).child(draft.label())))
             .when(!draft.show_path, |d| d.child(div().w_full().whitespace_normal().text_size(px(15.)).text_color(rgb(p.colors().muted))
                 .child(draft.path.to_string_lossy().into_owned())))
-            .child(display).child(line().child(label("名称")).child(div().flex_1().min_w_0().child(input(&edit.name, p))));
-        form = form.child(line().child(label("分组")).child(div().flex_1().min_w_0().child(input(&edit.group, p))));
+            .child(display).child(line().child(label(crate::i18n::tr("名称"))).child(div().flex_1().min_w_0().child(input(&edit.name, p))));
+        form = form.child(line().child(label(crate::i18n::tr("分组"))).child(div().flex_1().min_w_0().child(input(&edit.group, p))));
         let current_color = edit.color(cx);
         let mut preset = |id: (&'static str, usize), field: &Entity<InputState>, hint: &'static str,
             value: String, chosen: bool, art: AnyElement| {
@@ -142,6 +142,7 @@ impl Browser {
         };
         let choices = || div().flex().flex_wrap().gap_1().w_full();
         let icons = choices().children(ICONS.into_iter().enumerate().map(|(i, (hint, icon))| {
+            let hint = crate::i18n::tr(hint);
             preset(("favorite-icon", i), &edit.icon, hint, icon.to_owned(), draft.icon == icon, folder_icon(icon, ink))
         }));
         let colors = choices().children(LABEL_COLORS.into_iter().enumerate().map(|(i, (hint, color))| {
@@ -149,11 +150,11 @@ impl Browser {
                 .child(if forced { hint } else { "●" });
             preset(("favorite-color", i), &edit.color, hint, format!("#{color:06X}"), current_color == Some(color), dot.into_any_element())
         }));
-        for (title, field, options) in [("图标", &edit.icon, icons), ("颜色", &edit.color, colors)] {
+        for (title, field, options) in [(crate::i18n::tr("图标"), &edit.icon, icons), (crate::i18n::tr("颜色"), &edit.color, colors)] {
             form = form.child(line().child(label(title)).child(div().flex_1().min_w_0().child(input(field, p)))).child(options);
         }
         let mut footer = line();
-        for (action, text) in [(EditAction::Remove, "取消收藏"), (EditAction::Cancel, "返回"), (EditAction::Save, "保存")] {
+        for (action, text) in [(EditAction::Remove, crate::i18n::tr("取消收藏")), (EditAction::Cancel, crate::i18n::tr("返回")), (EditAction::Save, crate::i18n::tr("保存"))] {
             if matches!(action, EditAction::Remove) && !edit.existing { continue; }
             if matches!(action, EditAction::Cancel) { footer = footer.child(div().flex_1()); }
             footer = footer.child(popup_button(("favorite-action", action as usize), text, true, p, window, cx)
@@ -164,7 +165,7 @@ impl Browser {
         }
         div().id("file-picker-content").flex().flex_col().size_full().min_h_0().p_3().gap_2()
             .capture_key_down(cx.listener(Self::key))
-            .child(div().flex_none().text_size(px(21.)).child(if edit.existing { "编辑收藏" } else { "收藏文件夹" }))
+            .child(div().flex_none().text_size(px(21.)).child(if edit.existing { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏文件夹") }))
             .child(style::scroll_viewport("favorite-fields", &edit.scroll, p, cx).flex_1().min_h_0()
                 .child(div().w_full().flex().justify_center().child(form)))
             .when_some(edit.error.clone(), |d, error| d.child(div().text_color(rgb(p.selection_ink())).child(error)))

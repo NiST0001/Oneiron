@@ -1,5 +1,5 @@
 //! Native video desk. The monitor and timeline use the same sequence frame.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use std::time::Instant;
 
@@ -54,8 +54,8 @@ pub(super) struct VideoState {
     inspector_bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     catalog: Option<catalog::Catalog>,
     timeline: ScrollHandle,
-    pan_wheel: pion_native_dev::scroll::WheelAxis,
-    track_wheel: pion_native_dev::scroll::WheelAxis,
+    pan_wheel: oneiron_native_dev::scroll::WheelAxis,
+    track_wheel: oneiron_native_dev::scroll::WheelAxis,
     lanes: Option<timeline::LaneViewport>,
     originals: BTreeMap<String, String>,
     save: inspector::Autosave,
@@ -146,7 +146,7 @@ impl CreationPanel {
     pub(super) fn track_edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Value) -> Result<(), String>) {
         let key = self.video.track.clone();
         self.video_edit(cx, |seq| {
-            let t = subject_mut(seq, &key).ok_or("请选择轨道")?;
+            let t = subject_mut(seq, &key).ok_or(crate::i18n::tr("请选择轨道"))?;
             edit(t)
         });
     }
@@ -200,19 +200,19 @@ impl CreationPanel {
         let assets = &self.data["project"]["assets"];
         let mut actions = self.asset_import(window, cx).gap_1();
         if let Some(asset) = find(assets, &self.video.asset) {
-            actions = actions.child(self.action("video-place", "插入片段", window, cx, Self::place_asset));
+            actions = actions.child(self.action("video-place", crate::i18n::tr("插入片段"), window, cx, Self::place_asset));
             let target = owner(seq, &self.video.track).filter(|t| t["locked"] != true)
                 .and_then(|t| generation_at(t, self.video.cursor));
             if target.is_some_and(|t| matches!((kind(t), kind(asset)), ("aiAudio", "audio") | ("aiVideo", "video"))
                 && t["selectedId"] != asset["id"]) {
                 let source = asset["id"].clone();
-                actions = actions.child(self.action("video-import-version", "用作当前片段版本", window, cx,
+                actions = actions.child(self.action("video-import-version", crate::i18n::tr("用作当前片段版本"), window, cx,
                     move |this, cx| this.timeline_command("version.select", json!({"assetId":source}), cx)));
             }
             if kind(asset) == "image" && target.is_some_and(|t| kind(t) == "aiVideo") {
-                actions = actions.child(self.action("video-frame", "放入本镜头", window, cx,
+                actions = actions.child(self.action("video-frame", crate::i18n::tr("放入本镜头"), window, cx,
                     |this, cx| this.add_marker("frames", false, cx)))
-                    .child(self.action("video-cut-frame", "切镜并放图", window, cx,
+                    .child(self.action("video-cut-frame", crate::i18n::tr("切镜并放图"), window, cx,
                         |this, cx| this.add_marker("frames", true, cx)));
             }
         }
@@ -226,10 +226,10 @@ impl CreationPanel {
                     items[visible].iter().map(|&i| view.video_asset_card(&assets[i], window, cx)).collect()
                 }).unwrap_or_default()
             }));
-        pane(p, cx).child(style::actions().justify_between().child(studio::heading("素材"))
-            .child(studio::caption(&format!("{count} 项"), p)))
+        pane(p, cx).child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("素材")))
+            .child(studio::caption(&crate::tr_format!("{count} 项", "{count} items"), p)))
             .child(actions.flex_none())
-            .when(count == 0, |panel| panel.child(studio::caption("可直接导入，或从素材库链接到本视频。", p)))
+            .when(count == 0, |panel| panel.child(studio::caption(crate::i18n::tr("可直接导入，或从素材库链接到本视频。"), p)))
             .child(library)
     }
 
@@ -243,7 +243,7 @@ impl CreationPanel {
         let button_id = ElementId::from(format!("video-asset-{key}"));
         let mut detail = track_name(kind(asset)).to_owned();
         if let Some(s) = asset["duration"].as_f64() { detail.push_str(&format!(" · {s:.2} s")); }
-        if frame(&asset["audioStreams"]) > 0 { detail.push_str(" · 有声"); }
+        if frame(&asset["audioStreams"]) > 0 { detail.push_str(crate::i18n::tr(" · 有声")); }
         let card = style::selection_card(Button::new(button_id.clone()).disabled(!enabled)
             .when(enabled, |b| b.cursor_pointer()).accessibility_label(name.clone())
             .focus_visible(|s| s.underline()), selected, p)
@@ -266,11 +266,11 @@ impl CreationPanel {
         if let Some(seq) = seq {
             let film = style::actions().min_w_0().gap_1()
                 .child(self.catalog_selector(label(&seq["name"]), window, cx))
-                .child(self.action("video-new-sequence", if self.video.format { "取消新建" } else { "＋ 视频" },
+                .child(self.action("video-new-sequence", if self.video.format { crate::i18n::tr("取消新建") } else { crate::i18n::tr("＋ 视频") },
                     window, cx, |this, _| {
                         this.video.format = !this.video.format;
                         if this.video.format { this.video.stop(); }
-                    }).accessibility_label(if self.video.format { "取消新建" } else { "新建视频" }));
+                    }).accessibility_label(if self.video.format { crate::i18n::tr("取消新建") } else { crate::i18n::tr("新建视频") }));
             header = header.child(style::actions().justify_between().child(film)
                 .when(!self.video.format, |d| d.child(self.tool_tabs(seq, window, cx)).child(self.desk_controls(window, cx))));
         }
@@ -278,10 +278,10 @@ impl CreationPanel {
             let mut form = style::settings_surface(p, cx).max_w(px(704.)).self_center().gap_4()
                 .when(seq.is_none(), |d| d.mt(px(32.)))
                 .child(style::actions().gap_4().child(studio::media_mark(true, p))
-                    .child(studio::heading("新建视频").text_size(type_px(23.))))
-                .child(self.field("movie-name", "视频名称", "新视频", window, cx));
-            for group in [[("width", "宽度 · px", "1920"), ("height", "高度 · px", "1080")],
-                [("fps", "帧率分子", "30"), ("fpsDen", "帧率分母", "1")]] {
+                    .child(studio::heading(crate::i18n::tr("新建视频")).text_size(type_px(23.))))
+                .child(self.field("movie-name", crate::i18n::tr("视频名称"), crate::i18n::tr("新视频"), window, cx));
+            for group in [[("width", crate::i18n::tr("宽度 · px"), "1920"), ("height", crate::i18n::tr("高度 · px"), "1080")],
+                [("fps", crate::i18n::tr("帧率分子"), "30"), ("fpsDen", crate::i18n::tr("帧率分母"), "1")]] {
                 let mut pair = style::actions().gap_3();
                 for (key, title, initial) in group {
                     pair = pair.child(self.field(&format!("movie-{key}"), title, initial, window, cx)
@@ -290,12 +290,12 @@ impl CreationPanel {
                 form = form.child(pair);
             }
             let footer = style::actions().items_end().justify_between()
-                .child(self.field("movie-sampleRate", "音频采样率 · Hz", "48000", window, cx).w(px(180.)))
-                .child(studio::primary(self.action("video-create", "创建视频", window, cx, |this, cx| {
+                .child(self.field("movie-sampleRate", crate::i18n::tr("音频采样率 · Hz"), "48000", window, cx).w(px(180.)))
+                .child(studio::primary(self.action("video-create", crate::i18n::tr("创建视频"), window, cx, |this, cx| {
                     let mut movie = json!({"id":uid(), "name":this.value("movie-name", cx), "updatedAt":chrono::Utc::now().timestamp_millis()});
                     for key in ["width", "height", "fps", "fpsDen", "sampleRate"] {
                         let Some(n) = this.value(&format!("movie-{key}"), cx).trim().parse::<u32>().ok().filter(|n| *n > 0) else {
-                            this.error = Some("请填写正整数尺寸、帧率和采样率".into());
+                            this.error = Some(crate::i18n::tr("请填写正整数尺寸、帧率和采样率").into());
                             return;
                         };
                         movie[key] = json!(n);

@@ -1,7 +1,7 @@
 //! Shared host-clock adapter for a layout-bound glass button.
 use std::time::Instant;
 use gpui::{Bounds, Pixels, point, size};
-use pion_ui::{animation::{ButtonFrame, ButtonMotion}, effects::motion::MotionClock};
+use oneiron_ui::{animation::{ButtonFrame, ButtonMotion}, effects::motion::MotionClock};
 
 /// One prepaint snapshot shared by foreground icons and glass.
 #[derive(Clone, Copy, Debug)]

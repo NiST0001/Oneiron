@@ -146,9 +146,9 @@ function path(value: unknown): value is string {
 export function capabilityCommandFrom(commands: CapabilityCommands, name: string, sourcePath: string): boolean {
   // The native runtime replaces only the exact materialized first-party module.
   // Ordinary CLI composition keeps the original source path.
-  if (name === 'plan' && sourcePath.endsWith('/pion-plan-mode-extension.ts')
-    && commands.some(command => command.name === name && command.sourceInfo?.path === '<inline:pion-owned-plan-mode>')) {
-    sourcePath = '<inline:pion-owned-plan-mode>'
+  if (name === 'plan' && sourcePath.endsWith('/oneiron-plan-mode-extension.ts')
+    && commands.some(command => command.name === name && command.sourceInfo?.path === '<inline:oneiron-owned-plan-mode>')) {
+    sourcePath = '<inline:oneiron-owned-plan-mode>'
   }
   return commands.filter(command => command.name === name).length === 1 && commands.some(command =>
     command.name === name && command.source === 'extension' && command.sourceInfo?.path === sourcePath

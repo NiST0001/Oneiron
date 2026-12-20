@@ -4,8 +4,8 @@ use super::{*, thinking_slider::SliderPaint};
 use crate::controls::content_glass::selection_card;
 use gpui::{Div, FontWeight, RenderOnce, Rgba, Role};
 
-pub(crate) const RESUME_KEYS: &str = "PionResumeDrawer";
-pub(crate) const MODEL_KEYS: &str = "PionModelDrawer";
+pub(crate) const RESUME_KEYS: &str = "OneironResumeDrawer";
+pub(crate) const MODEL_KEYS: &str = "OneironModelDrawer";
 pub(super) const MODEL_CARD_RADIUS: f32 = 10.;
 const MODEL_CARD_SIDE: f32 = 120.;
 const MODEL_CARD_GAP: f32 = 8.;
@@ -56,7 +56,7 @@ pub(super) fn keyboard_ring(palette: NativePalette, selected: bool, gain: f32) -
                 .corner_radii(px(MODEL_CARD_RADIUS - inset)).border_widths(px(width)).border_color(color));
         };
         if palette != NativePalette::Contrast && gain > 0. {
-            let amber = rgb(pion_native_dev::theme::SIGNAL_ORANGE);
+            let amber = rgb(oneiron_native_dev::theme::SIGNAL_ORANGE);
             for (spread, alpha) in [(4., 0.06), (2.5, 0.12), (1., 0.24)] {
                 stroke(-spread, 2. * spread + 1., amber.opacity(alpha * gain));
             }
@@ -74,12 +74,12 @@ pub(super) fn model_accessibility_label(label: &str) -> SharedString {
 pub(super) fn model_card_content(label: &str, palette: NativePalette, current: bool) -> Div {
     let title = model_card_title(label);
     let accent = if palette == NativePalette::Contrast || palette.is_light() { picker_mark(palette) }
-        else { rgb(pion_native_dev::theme::SIGNAL_ORANGE) };
+        else { rgb(oneiron_native_dev::theme::SIGNAL_ORANGE) };
     div().size_full().min_w_0().flex().flex_col().justify_center().gap(px(5.)).py(px(6.)).text_left().overflow_hidden()
         .child(div().w_full().whitespace_normal().line_clamp(3).text_size(px(19.)).line_height(px(22.))
             .font_weight(FontWeight::SEMIBOLD).child(title.to_owned()))
         .when(current, |card| card.child(div().text_size(px(12.)).line_height(px(15.))
-            .font_weight(FontWeight::SEMIBOLD).text_color(accent).child("✓ 当前")))
+            .font_weight(FontWeight::SEMIBOLD).text_color(accent).child(crate::i18n::tr("✓ 当前"))))
 }
 
 pub(super) fn matches_query(label: &str, query: &str) -> bool {
@@ -240,7 +240,7 @@ impl PickerCopy {
                 action.bg(rgb(c.panel)).border_1().border_color(rgb(c.border))
             })
             .text_color(if palette == NativePalette::Contrast { picker_ink(palette) } else { picker_muted(palette) })
-            .child("刷新").into_any_element());
+            .child(crate::i18n::tr("刷新")).into_any_element());
         picker(&self.label, palette, choices, actions,
             self.scale.as_ref().map(|scale| ThinkingSlider::paint_copy(scale, palette, slider_space)))
     }
@@ -309,15 +309,15 @@ impl Body {
         let mut body = command_body(palette);
         if !history_recovery.is_empty() {
             body = body.child(div().id("backend-history-recovery").min_w_0().flex().flex_col().gap_1()
-                .child(div().child("历史读取失败"))
+                .child(div().child(crate::i18n::tr("历史读取失败")))
                 .child(row(history_recovery)));
         }
         if !mode_actions.is_empty() {
             body = body.child(div().id("backend-slash-mode-confirmation").min_w_0().flex().flex_col().gap_1()
-                .child(heading(warning.unwrap_or("确认执行").into()).whitespace_normal()).child(row(mode_actions)));
+                .child(heading(warning.unwrap_or(crate::i18n::tr("确认执行")).into()).whitespace_normal()).child(row(mode_actions)));
         }
         if let Some(choices) = choices {
-            let active = picker(controls.model_label.as_deref().unwrap_or("模型与思考等级"), palette,
+            let active = picker(controls.model_label.as_deref().unwrap_or(crate::i18n::tr("模型与思考等级")), palette,
                 choices, model_actions, slider).id("backend-model-picker").key_context(MODEL_KEYS);
             body = body.child(active);
         }
@@ -325,14 +325,14 @@ impl Body {
             body = body.child(div().id("backend-resume-picker").key_context(RESUME_KEYS)
                 .min_w_0().flex().flex_col().gap_1()
                 .child(div().flex().items_center().justify_between().gap_2()
-                    .child(heading("打开已保存会话".into()).id("backend-resume-heading").role(Role::Heading))
+                    .child(heading(crate::i18n::tr("打开已保存会话").into()).id("backend-resume-heading").role(Role::Heading))
                     .children(resume_cancel))
                 .children(label.lines().map(|line| div().min_w_0().truncate().text_color(rgb(c.muted)).child(line.to_owned())))
                 .children(resume_rows));
         }
         if !clone_actions.is_empty() {
             body = body.child(div().id("backend-slash-clone").min_w_0().flex().flex_col().gap_1()
-                .child(heading("复制会话".into()))
+                .child(heading(crate::i18n::tr("复制会话").into()))
                 .children(clone_label.into_iter().flat_map(|label| label.lines()).map(|line| {
                     div().min_w_0().text_color(rgb(c.muted)).child(line.to_owned())
                 }))

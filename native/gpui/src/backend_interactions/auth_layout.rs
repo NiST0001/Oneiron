@@ -3,7 +3,7 @@
 use super::{AuthAction, WorkspaceAction, auth_input::AuthEditor};
 use crate::{backend_auth::LoginAuthType, p4_models::panel_style};
 use gpui::{AnyElement, App, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
-use pion_native_dev::theme::NativePalette;
+use oneiron_native_dev::theme::NativePalette;
 use std::collections::BTreeMap;
 
 fn provider(action: WorkspaceAction) -> Option<(usize, &'static str)> {
@@ -11,9 +11,9 @@ fn provider(action: WorkspaceAction) -> Option<(usize, &'static str)> {
         return None;
     };
     match action {
-        AuthAction::Login(i, LoginAuthType::OAuth) => Some((i, "OAuth 登录")),
-        AuthAction::Login(i, LoginAuthType::ApiKey) => Some((i, "API Key 登录")),
-        AuthAction::Logout(i) => Some((i, "登出")),
+        AuthAction::Login(i, LoginAuthType::OAuth) => Some((i, crate::i18n::tr("OAuth 登录"))),
+        AuthAction::Login(i, LoginAuthType::ApiKey) => Some((i, crate::i18n::tr("API Key 登录"))),
+        AuthAction::Logout(i) => Some((i, crate::i18n::tr("登出"))),
         _ => None,
     }
 }
@@ -32,8 +32,8 @@ pub(super) fn button(
         (SharedString::from(caption), SharedString::from(format!("{caption} · {label}")))
     } else {
         let caption: &str = match action {
-            WorkspaceAction::OpenAuth => "打开",
-            WorkspaceAction::CloseAuth => "收起",
+            WorkspaceAction::OpenAuth => crate::i18n::tr("打开"),
+            WorkspaceAction::CloseAuth => crate::i18n::tr("收起"),
             _ => label,
         };
         (SharedString::from(caption.to_owned()), label.clone())
@@ -107,7 +107,7 @@ impl Layout {
                         .line_height(px(32.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.colors().text))
-                        .child("登录管理"),
+                        .child(crate::i18n::tr("登录管理")),
                 )
                 .child(panel_style::actions().children(self.toolbar)),
         );
@@ -116,7 +116,7 @@ impl Layout {
         }
         if let Some(code) = code {
             card = card.child(
-                panel_style::settings_row("设备代码", "", palette)
+                panel_style::settings_row(crate::i18n::tr("设备代码"), "", palette)
                     .child(div().text_size(px(23.)).font_weight(FontWeight::SEMIBOLD).child(code.clone())),
             );
         }

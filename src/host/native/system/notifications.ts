@@ -43,19 +43,19 @@ const MAC_NOTIFICATION = `on run argv
   display notification (item 2 of argv) with title (item 1 of argv)
 end run`
 
-// The installer registers dev.pion.native on the per-user Start menu shortcut.
+// The installer registers dev.oneiron.native on the per-user Start menu shortcut.
 // Development launches without that shortcut use PowerShell's registered notifier.
 // Unicode text travels through the Windows environment, outside the command and console code page.
 const WINDOWS_NOTIFICATION = String.raw`$ErrorActionPreference = 'Stop'
 $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
 $xml = $manager::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType, Windows.UI.Notifications, ContentType=WindowsRuntime]::ToastText02)
 $text = $xml.GetElementsByTagName('text')
-$text[0].InnerText = $env:PION_NOTIFICATION_TITLE
-$text[1].InnerText = $env:PION_NOTIFICATION_BODY
+$text[0].InnerText = $env:ONEIRON_NOTIFICATION_TITLE
+$text[1].InnerText = $env:ONEIRON_NOTIFICATION_BODY
 $toast = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime]::new($xml)
 $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 $shortcut = [IO.Path]::Combine([Environment]::GetFolderPath('Programs'), 'Oneiron.lnk')
-if ([IO.File]::Exists($shortcut)) { $appId = 'dev.pion.native' }
+if ([IO.File]::Exists($shortcut)) { $appId = 'dev.oneiron.native' }
 $manager::CreateToastNotifier($appId).Show($toast)`
 
 function notificationCommand({ executable, platform = process.platform, environment = process.env }: NativeNotificationOptions): NotificationCommand | undefined {
@@ -70,7 +70,7 @@ function notificationCommand({ executable, platform = process.platform, environm
   if (platform === 'darwin') {
     return ({ title, body }) => ({ ...command, env: { ...env }, args: ['-e', MAC_NOTIFICATION, title, body] })
   }
-  return ({ title, body }) => ({ ...command, env: { ...env, PION_NOTIFICATION_TITLE: title, PION_NOTIFICATION_BODY: body },
+  return ({ title, body }) => ({ ...command, env: { ...env, ONEIRON_NOTIFICATION_TITLE: title, ONEIRON_NOTIFICATION_BODY: body },
     args: ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_NOTIFICATION] })
 }
 

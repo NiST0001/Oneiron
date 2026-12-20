@@ -40,7 +40,7 @@ export function createGitWorkspace({
     // workflow records. Branch deletion also checks the shared Git-side guard.
     const path = resolve(cwd)
     const fromLegacyRoot = relative(legacyRoleRoot, path)
-    if (path.split(sep).some(part => part.toLowerCase() === '.pion-workflow-worktrees')
+    if (path.split(sep).some(part => part.toLowerCase() === '.oneiron-workflow-worktrees')
       || (!isAbsolute(fromLegacyRoot) && fromLegacyRoot !== '..' && !fromLegacyRoot.startsWith(`..${sep}`))) {
       throw new Error('Historical workflow worktree is protected')
     }

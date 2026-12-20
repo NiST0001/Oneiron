@@ -19,7 +19,7 @@ vi.mock('../../../src/main/capability-catalogue', () => ({
     catalogueRevision: 'a'.repeat(64), notices: ['动态能力仍可能未知。'],
     items: [{ id: 'tool:read', kind: 'tool', name: 'read', label: 'read', description: 'Pi', origin: 'pi', available: true,
       enabled: capabilityEnabled(options.preferences, 'tool:read', 'tool') },
-    { id: 'tool:oneiron_subagents', kind: 'subagent', name: 'oneiron_subagents', label: '子代理', description: 'Oneiron', origin: 'pion', available: true,
+    { id: 'tool:oneiron_subagents', kind: 'subagent', name: 'oneiron_subagents', label: '子代理', description: 'Oneiron', origin: 'oneiron', available: true,
       enabled: capabilityEnabled(options.preferences, 'tool:oneiron_subagents', 'subagent') }, ...(options.runtimeItems ?? []).filter(item => item.id === 'tool:dynamic')
       .map(item => ({ ...item, enabled: capabilityEnabled(options.preferences, item.id, item.kind, item.enabled) }))],
     extensionPaths: ['/private/extension'], skillPaths: ['/private/skill'], promptPaths: ['/private/prompt'], themePaths: ['/private/theme']
@@ -31,13 +31,13 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 async function harness(persisted = false) {
-  const cwd = await mkdtemp(join(tmpdir(), 'pion-capability-bridge-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'oneiron-capability-bridge-'))
   roots.push(cwd)
   const store = new CapabilitySettingsStore(join(cwd, 'capabilities.json'))
   await store.get()
   const path = join(cwd, 'allocated-not-persisted.jsonl')
   if (persisted) await writeFile(path, '{}\n')
-  const plan = join(cwd, 'pion-plan-mode-extension.ts')
+  const plan = join(cwd, 'oneiron-plan-mode-extension.ts')
   const state = { sessionId: 'original', sessionFile: path, sessionName: undefined as string | undefined, isStreaming: false, isCompacting: false,
     messageCount: persisted ? 2 : 0, pendingMessageCount: 0, thinkingLevel: 'high',
     model: { provider: 'exact-provider', id: 'exact-model' }, steeringMode: 'all', followUpMode: 'one-at-a-time', autoCompactionEnabled: true }
@@ -52,7 +52,7 @@ async function harness(persisted = false) {
   const command = (name: string, path: string, description = '') => ({ name, description, source: 'extension',
     sourceInfo: { path, source: path.startsWith('<inline:') ? 'inline' : 'cli', scope: 'temporary', origin: 'top-level' } })
   const commands = () => [command(CAPABILITY_RUNTIME_COMMAND, CAPABILITY_RUNTIME_SOURCE, JSON.stringify(notice())),
-    command('plan', plan), command('pion-subagents', '<inline:pion-subagents>')] as CapabilityCommands
+    command('plan', plan), command('oneiron-subagents', '<inline:oneiron-subagents>')] as CapabilityCommands
   const replace = async () => {
     order.push('replace')
     runtime = `runtime-${store.getSnapshot()!.revision}`
@@ -75,7 +75,7 @@ async function harness(persisted = false) {
     }),
     prompt: vi.fn(async (message: string): Promise<'handled' | 'started'> => {
       order.push(message)
-      if (message === '/pion-subagents off') subagents = false
+      if (message === '/oneiron-subagents off') subagents = false
       return message.startsWith('/') ? 'handled' : 'started'
     }),
     steer: vi.fn(async () => 'queued'), setModel: vi.fn(async (provider: string, id: string) => { state.model = { provider, id }; return { provider, id } }),
@@ -545,7 +545,7 @@ describe('capability Bridge true-idle application', () => {
     expect(h.bridge.activeSessionPath).toBe(h.state.sessionFile)
     expect(h.bridge.backendKeysBySessionPath.get(h.state.sessionFile)).toBe(h.backend.key)
     expect(h.client.prompt).toHaveBeenCalledWith('/plan start')
-    expect(h.client.prompt).toHaveBeenCalledWith('/pion-subagents off')
+    expect(h.client.prompt).toHaveBeenCalledWith('/oneiron-subagents off')
     expect(h.backend.subagentsEnabled).toBe(false)
     expect(h.bridge.activeKey).toBe('retained-backend')
     expect(h.backend.capability?.appliedRevision).toBe(1)

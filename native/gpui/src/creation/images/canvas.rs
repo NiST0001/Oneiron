@@ -1,5 +1,5 @@
 //! Keep the current work visible while editing or browsing the contact sheet.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use gpui::{ObjectFit, StyledImage, img, linear_color_stop, linear_gradient, retain_all};
 use std::path::Path;
@@ -19,8 +19,8 @@ fn empty_canvas(p: NativePalette) -> Div {
             linear_color_stop(rgb(0x191b20).opacity(0.88), 0.), linear_color_stop(rgb(0x241d1a).opacity(0.76), 1.)))
             .child(horizon()))
         .child(div().flex().flex_col().items_center().gap_2()
-            .child(studio::heading("将图片拖到这里"))
-            .child(studio::caption("在这里导入图片，或从素材库链接到「图像」", p)))
+            .child(studio::heading(crate::i18n::tr("将图片拖到这里")))
+            .child(studio::caption(crate::i18n::tr("在这里导入图片，或从素材库链接到「图像」"), p)))
 }
 
 // One logical pixel grid for the whole vignette, including the sun's reflection.
@@ -67,17 +67,15 @@ fn horizon() -> impl IntoElement {
 impl CreationPanel {
     pub(in crate::creation) fn images_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        for (key, value) in [("provider", "codex"), ("codexModel", "gpt-image-2"), ("quality", "auto")] {
-            if self.form[key].is_null() { self.form[key] = json!(value); }
-        }
+        if self.form["provider"].is_null() { self.form["provider"] = json!(providers::JIMENG); }
         let prompt = label(&self.form["image"]["prompt"]).to_owned();
         let description = div().min_w_0().flex().flex_col().gap_3()
-            .child(style::actions().justify_between().child(studio::heading("画面描述"))
-                .child(studio::caption("输入 @ 选择素材、实体或变体", p)))
+            .child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("画面描述")))
+                .child(studio::caption(crate::i18n::tr("输入 @ 选择素材、实体或变体"), p)))
             .child(self.body_input("image.prompt", &prompt, window, cx).px_3().py_2().text_size(type_px(17.))
                 .when(p != NativePalette::Contrast, |d| d.bg(rgb(0).opacity(0.18))))
             .child(self.image_references(window, cx));
-        let generate = style::action("image-generate", "生成", self.ready(), self.wire.scope().epoch, p, window, cx)
+        let generate = style::action("image-generate", crate::i18n::tr("生成"), self.ready(), self.wire.scope().epoch, p, window, cx)
             .on_click(cx.listener(|this, event, window, cx| {
                 if !crate::controls::primary_activation(event) || !this.ready() || this.settings_composing(window, cx) { return; }
                 this.send("generate.confirm", json!({"image":this.image_input(cx)}), cx);
@@ -88,7 +86,7 @@ impl CreationPanel {
             .child(studio::primary(generate, p).w(px(96.)));
         let editor = pane(p, cx).child(header).child(scroll("image-editor", window, cx).child(
             div().min_w_0().flex_none().flex().flex_col().gap_4()
-                .child(studio::caption("生成会发送描述和参考原图，可能消耗额度或产生费用。", p))
+                .child(studio::caption(crate::i18n::tr("生成会发送描述和参考原图，可能消耗额度或产生费用。"), p))
                 .child(description).child(self.image_parameters(window, cx))));
         let (stage, gallery) = self.image_history(window, cx);
         self.image_panels(editor, stage, gallery, window, cx)
@@ -104,8 +102,8 @@ impl CreationPanel {
             // Keep decoded images only while their preview is mounted. Relinking changes the path.
             well = well.image_cache(retain_all(format!("image-preview-{}-{}", studio::id(asset), path.display())))
                 .child(img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Contain)
-                    .with_fallback(|| div().child("预览图读取失败").into_any_element()));
-        } else { well = well.child(studio::caption("此图片暂无预览", p)); }
+                    .with_fallback(|| div().child(crate::i18n::tr("预览图读取失败")).into_any_element()));
+        } else { well = well.child(studio::caption(crate::i18n::tr("此图片暂无预览"), p)); }
         let mut info = div().min_w_0().flex().items_center().gap_2()
             .child(studio::caption(role, p).flex_none().text_color(rgb(p.selection_ink())))
             .child(div().flex_1().min_w_0().truncate().child(label(&asset["name"]).to_owned()));
@@ -128,12 +126,12 @@ impl CreationPanel {
         let gallery = pane(p, cx)
             .child(style::actions().flex_none().justify_between()
                 .child(div().flex_1().min_w_0().flex().items_center().gap_3().child(self.image_title(layout::Pane::Gallery, window, cx))
-                    .child(studio::caption(&format!("{} 张 · 最新在前", history.len()), p).truncate()))
+                    .child(studio::caption(&crate::tr_format!("{} 张 · 最新在前", "{} images · Newest first", history.len()), p).truncate()))
                 .child(self.asset_import(window, cx)))
             .child(scroll("image-history", window, cx).child(self.image_grid(history, index.map(|i| studio::id(&assets[i]).to_owned()), cx)));
         let Some(index) = index else {
             let well = if let Some(dots) = self.image_generation(cx) {
-                studio::media_well().min_h(px(140.)).flex_grow(1.).child(dots)
+                studio::media_well().bg(gpui::transparent_black()).min_h(px(140.)).flex_grow(1.).child(dots)
             } else { empty_canvas(p) };
             return (stage.child(header)
                 .child(scroll("image-stage", window, cx).child(self.import_target(well, cx))), gallery);
@@ -141,16 +139,16 @@ impl CreationPanel {
         let selected = &assets[index];
         let pin = pinned.is_some();
         let output = selected["id"].clone();
-        let compare = self.action("image-compare", if pin { "结束对比" } else { "固定为对照" }, window, cx,
+        let compare = self.action("image-compare", if pin { crate::i18n::tr("结束对比") } else { crate::i18n::tr("固定为对照") }, window, cx,
             move |this, _| this.form["compareImage"] = if pin { Value::Null } else { output.clone() });
         let stage = stage.child(header.child(studio::active(compare, pin, p, window, cx)));
         let mut content = div().w_full().min_w_0().flex().flex_col().gap_3().flex_shrink_0().flex_grow(1.)
-            .when(pinned == Some(index), |d| d.child(studio::caption("已固定对照图，请从画廊选择另一张图片。", p)));
-        let pair = std::iter::once((index, "当前")).chain(pinned.filter(|&i| i != index).map(|i| (i, "对照")));
+            .when(pinned == Some(index), |d| d.child(studio::caption(crate::i18n::tr("已固定对照图，请从画廊选择另一张图片。"), p)));
+        let pair = std::iter::once((index, crate::i18n::tr("当前"))).chain(pinned.filter(|&i| i != index).map(|i| (i, crate::i18n::tr("对照"))));
         let views = pair.clone().map(|(i, role)| {
             let asset = &assets[i];
             let view = if i == index && let Some(dots) = self.image_generation(cx) {
-                studio::media_well().min_h(px(140.)).child(dots)
+                studio::media_well().bg(gpui::transparent_black()).min_h(px(140.)).child(dots)
             } else {
                 self.image_preview(asset, self.original_path(asset).as_deref(), &format!("{role}  #{}", i + 1), None)
             }.w(px(248.)).flex_grow(1.);
@@ -160,10 +158,10 @@ impl CreationPanel {
         content = content.child(div().w_full().flex().flex_wrap().flex_grow(1.).gap_3().children(views));
         let output = selected["id"].clone();
         let is_reference = rows(&self.form["image"]["assetIds"]).contains(&output);
-        let reference = self.action("image-reference", if is_reference { "移出参考图" } else { "用作参考图" },
+        let reference = self.action("image-reference", if is_reference { crate::i18n::tr("移出参考图") } else { crate::i18n::tr("用作参考图") },
             window, cx, move |this, _| toggle(&mut this.form["image"]["assetIds"], &output));
         let mut actions = style::actions().child(studio::active(reference, is_reference, p, window, cx));
-        for (key, title) in [("details", "图片信息"), ("use", "更多用途")] {
+        for (key, title) in [("details", crate::i18n::tr("图片信息")), ("use", crate::i18n::tr("更多用途"))] {
             let open = self.form["imagePane"] == key;
             actions = actions.child(studio::active(self.action(format!("image-{key}"), title, window, cx, move |this, _|
                 this.form["imagePane"] = if open { Value::Null } else { json!(key) }), open, p, window, cx));
@@ -180,7 +178,7 @@ impl CreationPanel {
                         .child(studio::caption(&format!("{role} · {}", label(&asset["path"])), p));
                     if let Some(record) = rows(&project["jobs"]).iter().find(|j| j["status"] == "done"
                         && j["input"]["kind"] == "image" && is_job_result(j, asset)) {
-                        info = info.child(format!("发起人：{}", confirmation::origin(record)))
+                        info = info.child(crate::tr_format!("发起人：{}", "Requested by: {}", confirmation::origin(record)))
                             .child(studio::caption(&requested(record), p))
                             .child(self.job_submission(record, &materials, &entities, cx))
                             .child(self.reuse_image(record, "result", window, cx));
@@ -201,14 +199,14 @@ impl CreationPanel {
         let project = &self.data["project"];
         let attach = self.form["attachImage"] == true;
         let mut body = div().flex().flex_col().gap_2().child(style::actions()
-            .child(self.action("image-attach", "设为实体参考", window, cx,
+            .child(self.action("image-attach", crate::i18n::tr("设为实体参考"), window, cx,
                 move |this, _| this.form["attachImage"] = json!(!attach)).selected(attach))
             .child(self.frame_destinations("image-result", &selected["id"], window, cx))
             .child(self.transfer_row(json!({"assetIds":[selected["id"]]}), window, cx)));
         if attach {
             let mut choices = style::actions();
             if rows(&project["entities"]).is_empty() {
-                choices = choices.child(self.action("image-add-entity", "前往新建实体", window, cx,
+                choices = choices.child(self.action("image-add-entity", crate::i18n::tr("前往新建实体"), window, cx,
                     |this, cx| this.show(CreationPage::Entities, cx)));
             }
             for look in looks(project) {

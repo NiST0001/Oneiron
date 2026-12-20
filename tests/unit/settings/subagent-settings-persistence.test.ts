@@ -31,8 +31,8 @@ beforeAll(async () => {
   ;({ writeAtomicJson: publishJson } = await vi.importActual<typeof import('../../../src/main/atomic-json-file')>('../../../src/main/atomic-json-file'))
 })
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'pion-subagent-settings-persistence-'))
-  path = join(root, 'pion-subagents.json')
+  root = await mkdtemp(join(tmpdir(), 'oneiron-subagent-settings-persistence-'))
+  path = join(root, 'oneiron-subagents.json')
   mocks.read.mockReset().mockImplementation(actualRead)
   mocks.publish.mockReset().mockImplementation((file, value, beforePublish) => publishJson(file, value, beforePublish))
 })
@@ -42,7 +42,7 @@ it('uses the injected userData path without accessing it during construction', a
   const resolvePath = vi.fn(() => subagentSettingsFilePath(root))
   const store = new SubagentSettingsStore(resolvePath)
   expect(resolvePath).not.toHaveBeenCalled()
-  expect(subagentSettingsFilePath(root)).toBe(join(root, 'pion-subagents.json'))
+  expect(subagentSettingsFilePath(root)).toBe(join(root, 'oneiron-subagents.json'))
   await store.set(selected)
   expect(resolvePath).toHaveBeenCalledTimes(1)
   expect(mocks.read).toHaveBeenCalledWith(path, 'utf8')
@@ -59,7 +59,7 @@ it('restores exact saved model and thinking defaults in a fresh store without le
   const reopened = new SubagentSettingsStore(() => path)
   await expect(reopened.get()).resolves.toEqual(selected)
   expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(selected)
-  expect(await readdir(root)).toEqual(['pion-subagents.json'])
+  expect(await readdir(root)).toEqual(['oneiron-subagents.json'])
 })
 
 it('merges each field group with the latest committed settings in the same slot', async () => {
@@ -179,7 +179,7 @@ it('retries a repaired source and preserves it when the owner retires before pub
     if (!current) throw new Error('retired owner')
   })).rejects.toMatchObject({ cause: { message: 'retired owner' } })
   expect(await readFile(path, 'utf8')).toBe(source)
-  expect(await readdir(root)).toEqual(['pion-subagents.json'])
+  expect(await readdir(root)).toEqual(['oneiron-subagents.json'])
   await store.set(DEFAULT_SUBAGENT_SETTINGS)
   await expect(store.get()).resolves.toEqual(DEFAULT_SUBAGENT_SETTINGS)
 })
@@ -228,7 +228,7 @@ it.each(['load', 'queued', 'precommit'] as const)('preserves the source when its
   await preceding
   await rejected
   expect(await readFile(path, 'utf8')).toBe(source)
-  expect(await readdir(root)).toEqual(['pion-subagents.json'])
+  expect(await readdir(root)).toEqual(['oneiron-subagents.json'])
   if (phase !== 'precommit') expect(mocks.publish).not.toHaveBeenCalled()
   await store.shutdown()
 })

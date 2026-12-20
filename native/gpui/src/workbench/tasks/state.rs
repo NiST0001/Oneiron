@@ -220,17 +220,17 @@ impl TaskState {
         if !self.task_unknown {
             None
         } else if self.tasks.is_some() {
-            Some("既有快照")
+            Some(crate::i18n::tr("既有快照"))
         } else {
-            self.scope.is_some().then_some("任务数据不可用")
+            self.scope.is_some().then_some(crate::i18n::tr("任务数据不可用"))
         }
     }
 
     pub(super) fn run_window_note(&self) -> Option<&'static str> {
         match (self.runs_unknown, self.runs.is_empty()) {
-            (true, false) => Some("既有快照"),
-            (true, true) => self.scope.is_some().then_some("运行数据不可用"),
-            (false, true) => Some("窗口内暂无运行"),
+            (true, false) => Some(crate::i18n::tr("既有快照")),
+            (true, true) => self.scope.is_some().then_some(crate::i18n::tr("运行数据不可用")),
+            (false, true) => Some(crate::i18n::tr("窗口内暂无运行")),
             (false, false) => None,
         }
     }

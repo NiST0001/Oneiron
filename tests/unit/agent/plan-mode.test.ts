@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createNativePlanModeFactory, nativePlanModeExtensionSource } from '../../../src/main/agent/plan-mode'
-import { IMAGE_GENERATION_TOOL_NAME } from '../../../src/shared/image-generation'
 
 type PlanState = { version?: number; enabled: boolean; toolsBeforePlanMode?: string[] }
 type PlanEntry = { id: string; type: 'custom'; customType: string; data: PlanState }
 type PlanContext = { sessionManager: { getBranch(): PlanEntry[] }; ui: { notify: ReturnType<typeof vi.fn> } }
 type LifecycleHandler = (event: unknown, ctx: PlanContext) => unknown | Promise<unknown>
 
-function runtime(saved?: PlanState, options: { activeTools?: string[]; imageAvailable?: boolean } = {}) {
+function runtime(saved?: PlanState, options: { activeTools?: string[] } = {}) {
   const initialTools = ['read', 'bash', 'edit', 'write', 'oneiron_ask_user',
-    ...(options.imageAvailable === false ? [] : [IMAGE_GENERATION_TOOL_NAME]), 'custom-tool']
+    'custom-tool']
   let tools = [...(options.activeTools ?? initialTools)]
   const branch: PlanEntry[] = saved
     ? [{ id: 'saved', type: 'custom', customType: 'plan-mode-state', data: saved }]
@@ -20,7 +19,7 @@ function runtime(saved?: PlanState, options: { activeTools?: string[]; imageAvai
     branch.push({ id: `entry-${branch.length}`, type: 'custom', customType, data: structuredClone(data) })
   })
   const registered = initialTools.map((name) => ({ name,
-    sourceInfo: { source: name === 'oneiron_ask_user' || name === IMAGE_GENERATION_TOOL_NAME
+    sourceInfo: { source: name === 'oneiron_ask_user'
       ? 'sdk' : name === 'custom-tool' ? 'extension' : 'builtin' }, exposure: 'direct',
     annotations: { readOnlyHint: false } }))
   const pi = {
@@ -175,23 +174,6 @@ describe('Oneiron native plan mode', () => {
     expect(h.tools()).toEqual(['read'])
   })
 
-  it.each(['command', 'restored session'] as const)('hides image generation and blocks it at execution time in a %s plan', async (entry) => {
-    const h = runtime(entry === 'restored session'
-      ? { version: 1, enabled: true, toolsBeforePlanMode: ['read', IMAGE_GENERATION_TOOL_NAME] }
-      : undefined)
-    await h.event('session_start')
-    if (entry === 'command') await h.command('start')
-    expect(h.tools()).toEqual(['read', 'oneiron_ask_user'])
-    const call = { toolName: IMAGE_GENERATION_TOOL_NAME, input: { prompt: 'A mock image', path: 'art/test.png' } }
-    expect(await h.event('tool_call', call)).toMatchObject({ block: true })
-    // A different extension cannot bypass the guard by reactivating the tool.
-    h.setTools(['read', IMAGE_GENERATION_TOOL_NAME])
-    expect(await h.event('tool_call', call)).toMatchObject({ block: true })
-    await h.command('exit')
-    expect(h.tools()).toContain(IMAGE_GENERATION_TOOL_NAME)
-    expect(await h.event('tool_call', call)).toBeUndefined()
-  })
-
   it.each(['codemode', 'tool_search', 'mcp__server__read', 'mcp__server__delete',
     'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource', 'mcp', 'mcpScript'])('blocks dynamically exposed %s including nested calls despite readOnlyHint', async (name) => {
     const h = runtime(undefined, { activeTools: ['read'] })
@@ -231,13 +213,12 @@ describe('Oneiron native plan mode', () => {
     expect(await h.event('tool_call', { toolName: 'codemode' })).toMatchObject({ block: true })
   })
 
-  it('preserves an explicit active subset on exit instead of enabling the image fallback', async () => {
+  it('preserves an explicit active subset on exit', async () => {
     const h = runtime(undefined, { activeTools: ['read', 'bash'] })
     await h.event('session_start')
     await h.command('start')
     await h.command('exit')
     expect(h.tools()).toEqual(['read', 'bash', 'oneiron_ask_user'])
-    expect(h.tools()).not.toContain(IMAGE_GENERATION_TOOL_NAME)
   })
 
   it('preserves an explicitly empty active set instead of enabling all normal tools on exit', async () => {
@@ -247,16 +228,15 @@ describe('Oneiron native plan mode', () => {
     await h.command('exit')
     // Retain the existing native-question exception, but never add hidden mutating tools.
     expect(h.tools()).toEqual(['oneiron_ask_user'])
-    expect(h.tools()).not.toContain(IMAGE_GENERATION_TOOL_NAME)
   })
 
-  it('restores only renamed built-ins from a saved plan and leaves third-party names alone', async () => {
-    const previous = ['read', 'pion_ask_user', 'pion_generate_image', 'pion_other']
+  it('restores the exact tool names saved before plan mode', async () => {
+    const previous = ['read', 'oneiron_ask_user', 'oneiron_other']
     const h = runtime({ version: 1, enabled: true, toolsBeforePlanMode: previous })
     await h.event('session_start')
     expect(h.tools()).toEqual(['read', 'oneiron_ask_user'])
     await h.command('exit')
-    expect(h.tools()).toEqual(['read', 'oneiron_ask_user', 'oneiron_generate_image', 'pion_other'])
+    expect(h.tools()).toEqual(['read', 'oneiron_ask_user', 'oneiron_other'])
     expect(h.branch[0].data.toolsBeforePlanMode).toEqual(previous)
   })
 
@@ -265,10 +245,9 @@ describe('Oneiron native plan mode', () => {
     await h.event('session_start')
     await h.command('exit')
     expect(h.tools()).toEqual([...previous, 'oneiron_ask_user'])
-    expect(h.tools()).not.toContain(IMAGE_GENERATION_TOOL_NAME)
   })
 
-  it('does not enable a hidden image tool on normal build session startup or navigation', async () => {
+  it('does not enable hidden tools on normal build session startup or navigation', async () => {
     const h = runtime(undefined, { activeTools: ['read', 'bash'] })
     await h.event('session_start')
     await h.event('session_tree')
@@ -276,15 +255,13 @@ describe('Oneiron native plan mode', () => {
     expect(h.appendEntry).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('preserves a captured subset when navigating to a pre-plan branch (image available=%s)', async (imageAvailable) => {
-    const h = runtime(undefined, { activeTools: ['read'], imageAvailable })
+  it('preserves a captured subset when navigating to a pre-plan branch', async () => {
+    const h = runtime(undefined, { activeTools: ['read'] })
     await h.event('session_start')
-    expect(h.tools()).not.toContain(IMAGE_GENERATION_TOOL_NAME)
     await h.command('start')
     h.branch.length = 0
     await h.event('session_tree')
     expect(h.tools()).toEqual(['read', 'oneiron_ask_user'])
-    expect(h.tools()).not.toContain(IMAGE_GENERATION_TOOL_NAME)
     await h.event('session_shutdown')
     expect(h.branch).toEqual([])
     expect(h.appendEntry).toHaveBeenCalledTimes(1)

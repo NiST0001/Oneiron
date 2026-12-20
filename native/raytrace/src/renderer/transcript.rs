@@ -3,7 +3,7 @@
 //! paint from its composed optical underlay. Only admitted source rects copy.
 use super::*;
 use crate::gpu_timings::{GpuFrame, Stage};
-use pion_ui::replay_atlas::{ReplayAtlas, local_bytes};
+use oneiron_ui::replay_atlas::{ReplayAtlas, local_bytes};
 
 type LegacyReplay<'a> = Box<dyn FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView) -> Result<(), String> + 'a>;
 type SourceReplay<'a> = Box<dyn FnMut(&mut wgpu::CommandEncoder, &wgpu::TextureView, u32) -> Result<(), String> + 'a>;

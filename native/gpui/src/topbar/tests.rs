@@ -285,7 +285,7 @@ fn split_and_close_keep_the_full_tab_strip_and_shortcuts() {
             let child = expanded.slots[index(PROFILE_TABS, TabId::Memory)];
             assert_eq!(child.size, gpui::size(px(60.), px(TOPBAR_HEIGHT)));
             let light = tabs.read(cx).shared.borrow().lights[0];
-            let pion_raytrace_lab::ui_material::UiLightShape::UpwardSegment { end, .. } = light.shape else { panic!() };
+            let oneiron_raytrace_lab::ui_material::UiLightShape::UpwardSegment { end, .. } = light.shape else { panic!() };
             assert!((light.center[0] - child.left().as_f32() - 13.5).abs() < 0.1);
             assert!((end[0] - child.right().as_f32() + 13.5).abs() < 0.1);
         }).unwrap();
@@ -450,7 +450,7 @@ fn real_topbar_button_and_key_packets_emit_one_navigation_each() {
     impl Render for Host {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let terminal_tabs = self.terminal_tabs.clone();
-            div().size_full().flex().flex_col().key_context("PionGlassWorkspace PionGlassTabKeys")
+            div().size_full().flex().flex_col().key_context("OneironGlassWorkspace OneironGlassTabKeys")
                 .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let tab = workspace_tab_press(&event.keystroke, window);
                     let digit = event.keystroke.modifiers.control
@@ -461,7 +461,7 @@ fn real_topbar_button_and_key_packets_emit_one_navigation_each() {
                     }
                 }))
                 .child(self.bar.clone())
-                .child(div().track_focus(&self.terminal).key_context("PionTerminal")
+                .child(div().track_focus(&self.terminal).key_context("OneironTerminal")
                     .on_key_down(move |event, _, _| {
                         if event.keystroke.key == "tab" { terminal_tabs.set(terminal_tabs.get() + 1); }
                     }))

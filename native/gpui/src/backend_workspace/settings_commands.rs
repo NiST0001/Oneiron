@@ -4,7 +4,7 @@ use super::{App, DraftReceipt, Entity, MainView, Window, Workspace};
 use super::slash_business::{CommandOrigin, CommandView};
 use crate::backend_chat::Selection;
 use crate::backend_commands::CommandSubmission;
-use pion_native_dev::{business_wire::BusinessScope, conversation_state::desktop_command_name};
+use oneiron_native_dev::{business_wire::BusinessScope, conversation_state::desktop_command_name};
 
 fn source_matches(source: &BusinessScope, epoch: u64, selection: &Selection) -> bool {
     source.active && source.epoch == epoch && source.selection == selection.revision

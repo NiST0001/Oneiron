@@ -22,12 +22,12 @@ async function nativeTree(root) {
   await writeFile(join(root, 'scripts/dev-native.mjs'), '// fixture only\n')
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'pion-dev-launcher-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-dev-launcher-'))
   await copyFile(source, join(root, 'dev.sh'))
   await mkdir(join(root, 'bin'))
   const record = join(root, 'args')
-  await executable(join(root, 'bin/node'), '#!/bin/sh\nprintf "%s\\n" "$PWD" "$NODE_ENV" "$@" > "$PION_FIXTURE_RECORD"\n')
-  return { root, record, env: { PATH: `${root}/bin:/usr/bin:/bin`, HOME: root, PION_FIXTURE_RECORD: record } }
+  await executable(join(root, 'bin/node'), '#!/bin/sh\nprintf "%s\\n" "$PWD" "$NODE_ENV" "$@" > "$ONEIRON_FIXTURE_RECORD"\n')
+  return { root, record, env: { PATH: `${root}/bin:/usr/bin:/bin`, HOME: root, ONEIRON_FIXTURE_RECORD: record } }
 }
 
 linuxTest('dev.sh defaults to GPUI and preserves argument spaces', async () => {
@@ -142,7 +142,7 @@ export async function checkSdkPatch(path) {
   await executable(binary, `#!/bin/sh
 pwd -P > '${cwdRecord}'
 printf '%s\\n' "\${HOME-}" "\${XDG_CONFIG_HOME-}" "\${XDG_DATA_HOME-}" "\${XDG_CACHE_HOME-}" > '${envRecord}'
-printf '%s\\n' "\${OPENAI_API_KEY+x}" "\${CUSTOM_PROVIDER_TOKEN+x}" "\${HTTPS_PROXY+x}" "\${http_proxy+x}" "\${WAYLAND_DISPLAY+x}" "\${DISPLAY+x}" "\${DBUS_SESSION_BUS_ADDRESS+x}" "\${PION_NATIVE_UI_LIGHTS-unset}" "\${PION_NATIVE_GLASS_REFLECTIONS-unset}" "\${PION_NATIVE_GLASS_QUALITY-unset}" > '${inheritedRecord}'
+printf '%s\\n' "\${OPENAI_API_KEY+x}" "\${CUSTOM_PROVIDER_TOKEN+x}" "\${HTTPS_PROXY+x}" "\${http_proxy+x}" "\${WAYLAND_DISPLAY+x}" "\${DISPLAY+x}" "\${DBUS_SESSION_BUS_ADDRESS+x}" "\${ONEIRON_NATIVE_UI_LIGHTS-unset}" "\${ONEIRON_NATIVE_GLASS_REFLECTIONS-unset}" "\${ONEIRON_NATIVE_GLASS_QUALITY-unset}" > '${inheritedRecord}'
 printf '%s\\n' "$@" > '${record}'
 for arg in "$@"; do
   case "$arg" in
@@ -178,7 +178,7 @@ printf '%s\\n' '{"reason":"build-finished","success":true}'
   const launcher = join(root, 'scripts/dev-native.mjs')
   const env = {
     HOME: home, PATH: `${cargoHome}/bin:/usr/bin:/bin`, CARGO_HOME: cargoHome, CARGO_TARGET_DIR: target,
-    ...(externalOpener === undefined ? {} : { PION_NATIVE_EXTERNAL_OPENER: externalOpener }),
+    ...(externalOpener === undefined ? {} : { ONEIRON_NATIVE_EXTERNAL_OPENER: externalOpener }),
     ...overrides
   }
   const launchWithCargo = (...args) => exec(process.execPath, [launcher, ...args], { env })
@@ -315,13 +315,13 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
       [sdkPath]: { version: '1' }, 'node_modules/vite': { dev: true }, 'node_modules/absent': { optional: true },
       'node_modules/pg': { version: '1', dependencies: { 'pg-pool': '2' } }, 'node_modules/pg-pool': { version: '2' }
     } }))
-    const bot = join(root, '.pion-worktrees/Pion-feature-bot')
+    const bot = join(root, '.oneiron-worktrees/Oneiron-feature-bot')
     await put(join(bot, 'node_modules/pg/package.json'), '{"version":"1"}')
     await put(join(bot, 'node_modules/pg-pool/package.json'), '{"version":"2"}')
     const assets = 'runtime-assets/stage2'
     await put(join(bot, assets, 'postgres/bin/initdb'), 'initdb')
     await put(join(bot, assets, 'postgres/share/extension/vector.control'), 'vector')
-    await put(join(bot, assets, 'hindsight-facts-v1-dev4/service/pion-hindsight.py'), 'memory')
+    await put(join(bot, assets, 'hindsight-facts-v1-dev4/service/oneiron-hindsight.py'), 'memory')
     await put(join(bot, assets, 'hindsight-old/test'), 'skip')
     await put(join(root, sdkPath, 'package.json'), '{"type":"module","version":"1"}')
     for (const path of ['LICENSE', 'native/gpui/fonts/OFL.txt', 'native/licenses/notice', 'native/gpui/icons/lily.png']) {
@@ -379,12 +379,12 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     assert.ok(menu.includes(`Icon=${join(current, 'lily.png')}`))
     assert.equal(await readFile(join(data, 'applications/pion.desktop'), 'utf8'), menu + 'NoDisplay=true\n')
     assert.equal(await readFile(join(current, 'lily.png'), 'utf8'), 'native/gpui/icons/lily.png')
-    assert.equal(await readFile(join(data, 'applications/dev.pion.native.desktop'), 'utf8'), menu + 'NoDisplay=true\n')
+    assert.equal(await readFile(join(data, 'applications/dev.oneiron.native.desktop'), 'utf8'), menu + 'NoDisplay=true\n')
   } finally { await rm(base, { recursive: true, force: true }) }
 })
 
 test('node-only build publishes six service entries and shared ESM without Cargo or replacing unrelated outputs', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-node-only-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-node-only-')))
   try {
     await mkdir(join(root, 'scripts'))
     await writeFile(join(root, 'package.json'), '{"version":"fixture"}')
@@ -397,7 +397,7 @@ test('node-only build publishes six service entries and shared ESM without Cargo
     })
     const main = join(root, 'out/main')
     await mkdir(main, { recursive: true })
-    const preserved = { 'pion-chunk-old.mjs': '// still used by an older service\n', 'keep.txt': 'untouched\n' }
+    const preserved = { 'oneiron-chunk-old.mjs': '// still used by an older service\n', 'keep.txt': 'untouched\n' }
     for (const [name, content] of Object.entries(preserved)) await writeFile(join(main, name), content)
     await writeFile(join(main, 'agent-sidecar.mjs'), '// stale fixture\n')
 
@@ -466,7 +466,7 @@ console.log(JSON.stringify({ argv, mode: process.env.NODE_ENV, token: process.en
 })
 
 linuxTest('default launches warm reuse per checkout, with distinct stages and unchanged Oneiron and SDK roots', async () => {
-  const fixtureRoot = await mkdtemp(join(tmpdir(), 'pion-native-default-'))
+  const fixtureRoot = await mkdtemp(join(tmpdir(), 'oneiron-native-default-'))
   try {
     const home = await realpath(fixtureRoot)
     for (const checkout of ['worktree A', 'worktree B']) {
@@ -485,7 +485,7 @@ linuxTest('default launches warm reuse per checkout, with distinct stages and un
       assert.deepEqual(await recorded(), expected(first[0]))
       await assert.rejects(lstat(first[0]), { code: 'ENOENT' })
       await assert.rejects(lstat(cargoRecord), { code: 'ENOENT' })
-      await assert.rejects(lstat(join(home, '.pion-native-dev')), { code: 'ENOENT' })
+      await assert.rejects(lstat(join(home, '.oneiron-native-dev')), { code: 'ENOENT' })
       for (const dir of [profile, sdk]) {
         if (checkout === 'worktree A') {
           await assert.rejects(lstat(dir), { code: 'ENOENT' })
@@ -514,7 +514,7 @@ linuxTest('default launches warm reuse per checkout, with distinct stages and un
 })
 
 linuxTest('writable checkout ancestors retain normal local staging and real ESM resolution', async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-stage-fallback-')))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-stage-fallback-')))
   try {
     const temp = join(home, 'temp')
     await mkdir(temp, { mode: 0o700 })
@@ -568,7 +568,7 @@ if (recordPermissionIntent + takePermissionIntent !== 3 || fileURLToPath((await 
 })
 
 linuxTest('private fallback prefers the user cache to system tmp and reports quota-limited stage writes', async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-cache-base-')))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-cache-base-')))
   try {
     const root = join(home, 'worktree'), cache = join(home, 'xdg-cache'), mock = join(home, 'quota.mjs')
     const { launch, env, record, recorded } = await recordingLauncher(root, home, { overrides: { XDG_CACHE_HOME: cache } })
@@ -616,7 +616,7 @@ syncBuiltinESMExports()
 })
 
 linuxTest('mount metadata does not refuse a usable development staging directory', async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-stage-filesystem-')))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-stage-filesystem-')))
   try {
     const root = join(home, 'worktree'), temp = join(home, 'sticky-tmp'), mock = join(home, 'mock-fuse.mjs')
     await mkdir(temp)
@@ -641,7 +641,7 @@ syncBuiltinESMExports()
 })
 
 linuxTest('a fallback stage accepts an equivalent dependency link during the build', async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'pion-native-stage-substitution-')))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-stage-substitution-')))
   try {
     const temp = join(home, 'temp')
     await mkdir(temp, { mode: 0o700 })
@@ -676,7 +676,7 @@ linuxTest('a fallback stage accepts an equivalent dependency link during the bui
 })
 
 linuxTest('source, manifests, toolchain, branch and additions invalidate the one prepared bundle', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-cache-inputs-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-cache-inputs-'))
   try {
     const { launch } = await recordingLauncher(root)
     const loader = 'src/host/native/system/node-pty-loader.mjs'
@@ -701,7 +701,7 @@ linuxTest('source, manifests, toolchain, branch and additions invalidate the one
 })
 
 linuxTest('unused source links and unavailable input snapshots skip cache and rebuild normally', async () => {
-  const tmp = await mkdtemp(join(tmpdir(), 'pion-native-linked-inputs-'))
+  const tmp = await mkdtemp(join(tmpdir(), 'oneiron-native-linked-inputs-'))
   const root = join(tmp, 'repo')
   try {
     const { launch, record } = await recordingLauncher(root)
@@ -733,7 +733,7 @@ linuxTest('unused source links and unavailable input snapshots skip cache and re
 })
 
 linuxTest('explicit esbuild override is validated, narrowly forwarded and never reuses or publishes a bundle', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-esbuild-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-esbuild-'))
   try {
     const { launch, env, record } = await recordingLauncher(root, root, { overrides: { VITE_FAKE_SECRET: 'fixture-only' } })
     const path = join(root, 'tool with spaces')
@@ -760,7 +760,7 @@ linuxTest('explicit esbuild override is validated, narrowly forwarded and never 
 })
 
 linuxTest('corruption is rebuilt; unknown and symlink cache artifacts are preserved', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-cache-damage-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-cache-damage-'))
   try {
     const { launch } = await recordingLauncher(root)
     const build = await stubBundler(root)
@@ -788,7 +788,7 @@ linuxTest('corruption is rebuilt; unknown and symlink cache artifacts are preser
 })
 
 linuxTest('concurrent cold builds own separate stages and mid-build edits allow ordinary launch', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-cache-concurrent-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-cache-concurrent-'))
   try {
     const { launch, record } = await recordingLauncher(root)
     const releaseFile = join(root, 'release-build')
@@ -820,7 +820,7 @@ linuxTest('concurrent cold builds own separate stages and mid-build edits allow 
 })
 
 linuxTest('default launch requires local Node build dependencies even with stale out/main entries', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-missing-cli-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-missing-cli-'))
   try {
     const { launch, record } = await recordingLauncher(root)
     const staleMain = join(root, 'out/main')
@@ -839,7 +839,7 @@ linuxTest('default launch requires local Node build dependencies even with stale
 })
 
 linuxTest('default chat skips exact SDK patch preflight while retaining actual dependency files', async () => {
-  const fixtureRoot = await mkdtemp(join(tmpdir(), 'pion-native-sdk-'))
+  const fixtureRoot = await mkdtemp(join(tmpdir(), 'oneiron-native-sdk-'))
   try {
     const home = await realpath(fixtureRoot)
     for (const sdkPatchError of ['SDK_PATCH_PRISTINE', 'SDK_PATCH_MIXED']) {
@@ -879,7 +879,7 @@ linuxTest('failed or incomplete Node builds remove the stage without spawning th
 })
 
 linuxTest('requires actual policy exports and imports while allowing ordinary linked build sources', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-node-graph-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-node-graph-'))
   try {
     const { launch, record } = await recordingLauncher(root)
     const buildRecord = await stubBundler(root, { policyExports: ['recordPermissionIntent'] })
@@ -902,7 +902,7 @@ linuxTest('requires actual policy exports and imports while allowing ordinary li
 })
 
 linuxTest('Cargo failure stops its concurrently running Node sibling before removing only the current stage', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-build-sibling-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-build-sibling-'))
   try {
     const { launchWithCargo, record } = await recordingLauncher(root, root, { cargoMode: 'fail-after-node-starts' })
     const buildRecord = await stubBundler(root, { waitForStop: true })
@@ -918,7 +918,7 @@ linuxTest('Cargo failure stops its concurrently running Node sibling before remo
 })
 
 linuxTest('Cargo success without an artifact receipt does not start an old binary', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-build-receipt-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-build-receipt-'))
   try {
     const { launchWithCargo, record } = await recordingLauncher(root, root, { cargoMode: 'missing-artifact' })
     await assert.rejects(launchWithCargo('--diagnostics'), /no unique current oneiron executable reported/)
@@ -927,7 +927,7 @@ linuxTest('Cargo success without an artifact receipt does not start an old binar
 })
 
 linuxTest('a spawned app that exits unsuccessfully keeps its Node stage', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-app-failure-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-app-failure-'))
   try {
     const { launch, recorded } = await recordingLauncher(root, root, { appExit: 23 })
     const buildRecord = await stubBundler(root)
@@ -941,7 +941,7 @@ linuxTest('a spawned app that exits unsuccessfully keeps its Node stage', async 
 })
 
 linuxTest('diagnostic, probe and explicit workspace modes bypass the SDK check, bundler and default state', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-bypass-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-bypass-'))
   try {
     const { launch, record, recorded } = await recordingLauncher(root)
     await writeFile(join(root, 'scripts/apply-sdk-patches.mjs'), 'throw new Error("unexpected SDK check")\n')
@@ -958,17 +958,17 @@ linuxTest('diagnostic, probe and explicit workspace modes bypass the SDK check, 
     await launch('--probe-only')
     assert.deepEqual(await recorded(), ['--probe-only'])
     await assert.rejects(lstat(buildRecord), { code: 'ENOENT' })
-    await assert.rejects(lstat(join(root, '.pion-native-dev')), { code: 'ENOENT' })
+    await assert.rejects(lstat(join(root, '.oneiron-native-dev')), { code: 'ENOENT' })
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 linuxTest('interactive launch inherits providers, proxies and desktop environment without extra flags', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-environment-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-environment-'))
   try {
     const app = await recordingLauncher(root, root, { overrides: {
       OPENAI_API_KEY: 'fixture-only', CUSTOM_PROVIDER_TOKEN: 'fixture-only',
       HTTPS_PROXY: 'http://fixture.invalid', http_proxy: 'http://fixture.invalid',
-      VITE_FAKE_SECRET: 'fixture-only', PION_NATIVE_UI_LIGHTS: '0', PION_NATIVE_GLASS_REFLECTIONS: '1', PION_NATIVE_GLASS_QUALITY: 'full',
+      VITE_FAKE_SECRET: 'fixture-only', ONEIRON_NATIVE_UI_LIGHTS: '0', ONEIRON_NATIVE_GLASS_REFLECTIONS: '1', ONEIRON_NATIVE_GLASS_QUALITY: 'full',
       WAYLAND_DISPLAY: 'wayland-fixture', DISPLAY: ':42', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/fixture/bus'
     } })
     await stubBundler(root)
@@ -986,7 +986,7 @@ linuxTest('interactive launch inherits providers, proxies and desktop environmen
 })
 
 linuxTest('native development forwards an explicit opener only for interactive workspaces', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-opener-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-opener-'))
   try {
     // Deliberately absent: launching the workspace must neither probe nor run this path.
     const opener = `${root}/missing helper/./open`
@@ -1001,21 +1001,21 @@ linuxTest('native development forwards an explicit opener only for interactive w
     }
     await rm(record)
     const invalid = await recordingLauncher(root, root, { externalOpener: 'relative/opener' })
-    await assert.rejects(invalid.launch('--interactive', ...manual), /PION_NATIVE_EXTERNAL_OPENER must be an absolute path/)
+    await assert.rejects(invalid.launch('--interactive', ...manual), /ONEIRON_NATIVE_EXTERNAL_OPENER must be an absolute path/)
     await assert.rejects(lstat(record), { code: 'ENOENT' })
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 linuxTest('default launch uses the regular roots and leaves markers present before or during the build untouched', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'pion-native-marker-'))
+  const home = await mkdtemp(join(tmpdir(), 'oneiron-native-marker-'))
   try {
     for (const timing of ['before', 'during']) {
       const root = join(await realpath(home), timing)
       const profile = join(root, '.config/oneiron'), sdk = join(root, '.pi/agent')
-      const marker = join(profile, '.pion-profile-writer.lock')
+      const marker = join(profile, '.oneiron-profile-writer.lock')
       const target = join(root, 'missing')
       const { launchWithCargo, recorded } = await recordingLauncher(root, root, {
-        overrides: { PION_NATIVE_NEW_STATE: '1' }
+        overrides: { ONEIRON_NATIVE_NEW_STATE: '1' }
       })
       await mkdir(profile, { recursive: true })
       if (timing === 'before') await symlink(target, marker)
@@ -1028,8 +1028,8 @@ linuxTest('default launch uses the regular roots and leaves markers present befo
       ), '--ui-preferences', join(root, 'native/gpui/ui-preferences.local.json')])
       if (timing === 'before') assert.equal(await readlink(marker), target)
       else assert.equal(await readFile(marker, 'utf8'), 'fixture marker\n')
-      assert.deepEqual(await readdir(profile), ['.pion-profile-writer.lock'])
-      for (const path of [join(root, '.pi'), join(root, '.pion-native-dev')]) {
+      assert.deepEqual(await readdir(profile), ['.oneiron-profile-writer.lock'])
+      for (const path of [join(root, '.pi'), join(root, '.oneiron-native-dev')]) {
         await assert.rejects(lstat(path), { code: 'ENOENT' })
       }
     }
@@ -1037,7 +1037,7 @@ linuxTest('default launch uses the regular roots and leaves markers present befo
 })
 
 linuxTest('native launcher forwards explicit paired catalog paths without enabling business mode', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-catalog-launcher-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-catalog-launcher-'))
   try {
     const { launch, record, recorded } = await recordingLauncher(root)
     const config = join(root, 'native/gpui/dev-runtime.local.json')
@@ -1056,7 +1056,7 @@ linuxTest('native launcher forwards explicit paired catalog paths without enabli
 })
 
 linuxTest('branch handoff uses the checked-out native entry without running the selected shell', async () => {
-  const temp = await mkdtemp(join(tmpdir(), 'pion-branch-handoff-'))
+  const temp = await mkdtemp(join(tmpdir(), 'oneiron-branch-handoff-'))
   try {
     const home = await realpath(temp)
     const main = join(home, 'main checkout')
@@ -1078,10 +1078,10 @@ linuxTest('branch handoff uses the checked-out native entry without running the 
     const configHome = join(home, 'custom config')
     const dataHome = join(home, 'custom data')
     const cacheHome = join(home, 'custom cache')
-    const sdk = join(home, '.pion/agent')
+    const sdk = join(home, '.oneiron/agent')
     const app = await recordingLauncher(target, home, { actualSdkConfig: true, overrides: {
       XDG_CONFIG_HOME: configHome, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: cacheHome,
-      PI_CODING_AGENT_DIR: '~/.pion/agent', OPENAI_API_KEY: 'fixture-only', CUSTOM_PROVIDER_TOKEN: 'fixture-only'
+      PI_CODING_AGENT_DIR: '~/.oneiron/agent', OPENAI_API_KEY: 'fixture-only', CUSTOM_PROVIDER_TOKEN: 'fixture-only'
     } })
     const build = await stubBundler(target)
     await copyFile(source, join(target, 'dev.sh'))

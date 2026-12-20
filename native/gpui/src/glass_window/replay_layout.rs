@@ -2,7 +2,7 @@
 use std::rc::Rc;
 use gpui::{AnyElement, App, Bounds, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Window,
     canvas, prelude::*, px, size};
-use pion_raytrace_lab::glass_surface::{ChatGlassSurface, GlassPose};
+use oneiron_raytrace_lab::glass_surface::{ChatGlassSurface, GlassPose};
 use crate::{chat_view::OverlayGlass, controls::content_glass::{self, SurfaceLevel}, topbar::{TopbarShared, TopbarState}};
 
 pub(super) struct LayoutGlass {
@@ -255,7 +255,7 @@ pub(super) fn popup_replay_barrier(glasses: [&OverlayGlass; 5], deferred: &Defer
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_raytrace_lab::glass_surface::GlassSurface;
+    use oneiron_raytrace_lab::glass_surface::GlassSurface;
 
     #[test]
     fn topbar_replay_crops_full_glass_height_and_only_local_donors() {

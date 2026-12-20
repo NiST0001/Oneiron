@@ -325,7 +325,7 @@ export function revertSessionMessage(target: MessageRevertTarget, proof?: Native
   // branch/resetLeaf alone only move an in-memory pointer. A plain custom entry
   // persists the new leaf on reopen without reintroducing abandoned LLM context.
   proof?.beforeAppend()
-  const leafId = manager.appendCustomEntry('pion-message-revert', {
+  const leafId = manager.appendCustomEntry('oneiron-message-revert', {
     version: 1,
     entryId: prepared.entryId,
     previousLeafId: prepared.previousLeafId
@@ -338,7 +338,7 @@ export function revertSessionMessage(target: MessageRevertTarget, proof?: Native
     if (!markerStart || sourceDigest(persisted.subarray(0, markerStart)) !== proof.prepared.digest
       || suffix.at(-1) !== 10 || !isUtf8(suffix)) throw new Error('Rewind marker persistence unconfirmed')
     const marker = sessionRecord(suffix.toString('utf8'))
-    if (marker.id !== leafId || marker.parentId !== parentId || marker.type !== 'custom' || marker.customType !== 'pion-message-revert'
+    if (marker.id !== leafId || marker.parentId !== parentId || marker.type !== 'custom' || marker.customType !== 'oneiron-message-revert'
       || !isDeepStrictEqual(marker.data, { version: 1, entryId: prepared.entryId, previousLeafId: prepared.previousLeafId })) {
       throw new Error('Rewind marker persistence unconfirmed')
     }

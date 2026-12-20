@@ -22,7 +22,7 @@ const assistant = (id: string, timestamp: string, totalTokens = 10) => ({ type: 
       cost: { input: 0.2, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.2 } } } })
 
 async function fixture() {
-  const dir = await fs.mkdtemp(join(tmpdir(), 'pion-usage-period-'))
+  const dir = await fs.mkdtemp(join(tmpdir(), 'oneiron-usage-period-'))
   dirs.push(dir)
   directoryIo.register(dir)
   const sessionRoot = join(dir, 'sessions')

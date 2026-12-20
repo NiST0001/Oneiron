@@ -12,7 +12,7 @@ vi.mock('../../../src/main/atomic-json-file', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../src/main/atomic-json-file')>(), writeAtomicJson: mocks.publish
 }))
 let publishJson: typeof import('../../../src/main/atomic-json-file').writeAtomicJson
-const path = () => join(mocks.userData, 'pion-settings.json')
+const path = () => join(mocks.userData, 'oneiron-settings.json')
 class AppSettings extends HostIndependentAppSettings {
   constructor() { super(path()) }
 }
@@ -23,7 +23,7 @@ beforeAll(async () => {
   ;({ writeAtomicJson: publishJson } = await vi.importActual<typeof import('../../../src/main/atomic-json-file')>('../../../src/main/atomic-json-file'))
 })
 beforeEach(async () => {
-  mocks.userData = await mkdtemp(join(tmpdir(), 'pion-app-settings-'))
+  mocks.userData = await mkdtemp(join(tmpdir(), 'oneiron-app-settings-'))
   mocks.publish.mockReset().mockImplementation((file, value, beforePublish) => publishJson(file, value, beforePublish))
 })
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }) })
@@ -152,7 +152,7 @@ describe('application settings persistence', () => {
     })
     expect(store.completionNotificationsEnabled).toBe(false)
     expect(await readFile(path(), 'utf8')).toBe(source)
-    expect(await readdir(mocks.userData)).toEqual(['pion-settings.json'])
+    expect(await readdir(mocks.userData)).toEqual(['oneiron-settings.json'])
   })
 
   it('cleans a closed staging file after a failed atomic replacement while preserving the source', async () => {
@@ -160,6 +160,6 @@ describe('application settings persistence', () => {
     await writeFile(join(path(), 'preserved'), 'original')
     await expect(publishJson(path(), { windowEffectsEnabled: true })).rejects.toThrow()
     expect(await readFile(join(path(), 'preserved'), 'utf8')).toBe('original')
-    expect(await readdir(mocks.userData)).toEqual(['pion-settings.json'])
+    expect(await readdir(mocks.userData)).toEqual(['oneiron-settings.json'])
   })
 })

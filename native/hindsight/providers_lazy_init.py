@@ -4,11 +4,11 @@
 Apply only after matching the complete upstream input digest in vendor-patches.
 Do not import unrelated provider SDKs just to inspect OpenAICompatibleLLM's type.
 Provider selection/algorithms are unchanged; the owned bootstrap separately binds
-and authorizes the Pion gateway construction port. This marker does not authorize.
+and authorizes the Oneiron gateway construction port. This marker does not authorize.
 """
 from importlib import import_module
 
-_PION_PROVIDERS_LAZY_V1 = True
+_ONEIRON_PROVIDERS_LAZY_V1 = True
 _EXPORTS = {
     'AnthropicLLM': 'anthropic_llm',
     'ClaudeCodeLLM': 'claude_code_llm',

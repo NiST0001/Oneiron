@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createProvider } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime, runRpcMode } from '@earendil-works/pi-coding-agent'
-import { createPionRuntime } from '../../src/main/agent/runtime-host'
+import { createOneironRuntime } from '../../src/main/agent/runtime-host'
 import { runRuntimeLifecycle } from '../../src/main/agent/runtime-lifecycle'
 import { createP1AgentProvider } from './p1-agent-provider'
 
@@ -20,7 +20,7 @@ async function createFixtureRuntime() {
   }
   const root = await realpath(process.cwd())
   const configuredDir = process.env.PI_CODING_AGENT_DIR
-  if (!configuredDir || !isAbsolute(configuredDir) || process.env.PION_POLICY_OWNER_REQUIRED !== '1') {
+  if (!configuredDir || !isAbsolute(configuredDir) || process.env.ONEIRON_POLICY_OWNER_REQUIRED !== '1') {
     throw new Error('Fixture requires an explicit temporary SDK root and policy owner')
   }
   const agentDir = await realpath(configuredDir)
@@ -28,7 +28,7 @@ async function createFixtureRuntime() {
     || await realpath(join(root, 'fixture.txt')) !== join(root, 'fixture.txt')) {
     throw new Error('Fixture requires canonical temporary paths')
   }
-  const core = createP1AgentProvider(process.env.PION_BOT_SESSION === '1' ? [] : [
+  const core = createP1AgentProvider(process.env.ONEIRON_BOT_SESSION === '1' ? [] : [
     { name: 'read', path: 'fixture.txt' },
     { name: 'write', path: 'result.txt', content: 'P1 fixture result\n' },
     { name: 'bash', command: 'cat fixture.txt' }
@@ -38,14 +38,14 @@ async function createFixtureRuntime() {
     id: core.provider, auth: { apiKey: { name: 'fixture', resolve: async () => ({ auth: {} }) } },
     models: core.models, api: { stream: core.stream, streamSimple: core.streamSimple }
   }))
-  return createPionRuntime(process.argv.slice(2), root, { modelRuntime: models })
+  return createOneironRuntime(process.argv.slice(2), root, { modelRuntime: models })
 }
 
 void runRuntimeLifecycle(createFixtureRuntime, async (runtime) => {
-  for (const diagnostic of runtime.diagnostics) console.error(`[pion fixture] ${diagnostic.message}`)
+  for (const diagnostic of runtime.diagnostics) console.error(`[oneiron fixture] ${diagnostic.message}`)
   await runRpcMode(runtime)
 }).then((result) => {
-  if (result.runFailed) console.error('[pion fixture] Startup failed:', result.error)
-  if (result.cleanupFailed) console.error('[pion fixture] Runtime cleanup failed.')
+  if (result.runFailed) console.error('[oneiron fixture] Startup failed:', result.error)
+  if (result.cleanupFailed) console.error('[oneiron fixture] Runtime cleanup failed.')
   if (result.runFailed || result.cleanupFailed) process.exit(1)
 })

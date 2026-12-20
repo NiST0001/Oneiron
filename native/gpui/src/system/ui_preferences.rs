@@ -2,7 +2,7 @@
 mod storage;
 use storage::Stamp;
 use std::{collections::BTreeSet, fs::{self, File}, io::{self, Read, Write}, path::{Path, PathBuf}};
-use pion_raytrace_lab::{appearance::{persistent_controls, supported, SettingsSnapshot, UI_TARGETS}, panel::{Control, PanelEdit}};
+use oneiron_raytrace_lab::{appearance::{persistent_controls, supported, SettingsSnapshot, UI_TARGETS}, panel::{Control, PanelEdit}};
 use serde_json::{Map, Value, json};
 use crate::composer_view::RunStyle;
 use crate::dot_background::ui::{FontChoice, FontTarget};
@@ -77,11 +77,17 @@ impl Store {
         let value = match style { RunStyle::Text => "text", RunStyle::Pixels => "pixels" };
         self.save_editor_setting("run_indicator", json!(value))
     }
-    pub(crate) fn shortcuts(&self) -> pion_native_dev::shortcuts::Bindings {
+    pub(crate) fn shortcuts(&self) -> oneiron_native_dev::shortcuts::Bindings {
         serde_json::from_value(self.document["shortcuts"].clone()).unwrap_or_default()
     }
-    pub(crate) fn save_shortcuts(&mut self, keys: &pion_native_dev::shortcuts::Bindings) -> Result<(), String> {
+    pub(crate) fn save_shortcuts(&mut self, keys: &oneiron_native_dev::shortcuts::Bindings) -> Result<(), String> {
         self.save_editor_setting("shortcuts", json!(keys))
+    }
+    pub(crate) fn language(&self) -> crate::i18n::Language {
+        crate::i18n::Language::from_code(self.document["language"].as_str())
+    }
+    pub(crate) fn save_language(&mut self, language: crate::i18n::Language) -> Result<(), String> {
+        self.save_editor_setting("language", json!(language.code()))
     }
     pub(crate) fn composer_rows(&self) -> usize {
         self.document.get("composer_rows").and_then(Value::as_u64)

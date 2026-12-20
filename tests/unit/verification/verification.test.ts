@@ -43,7 +43,7 @@ class FakeRunner extends CommandRunner {
 }
 
 async function fixture(): Promise<{ root: string; stateFile: string; npmName: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'pion-verification-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-verification-'))
   roots.push(root)
   const bin = join(root, 'bin')
   await mkdir(bin)

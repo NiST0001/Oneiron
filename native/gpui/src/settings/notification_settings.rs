@@ -23,8 +23,8 @@ impl Snapshot {
             enabled: value["completionEnabled"].as_bool()?, configured, _pending: pending, close_unknown,
             delivery: match value["lastDelivery"].as_str()? {
                 "none" => None,
-                "submitted" => Some("最近已提交给 helper · 系统展示未确认"),
-                "failed" => Some("最近一次投递失败"),
+                "submitted" => Some(crate::i18n::tr("最近已提交给 helper · 系统展示未确认")),
+                "failed" => Some(crate::i18n::tr("最近一次投递失败")),
                 _ => return None,
             },
         })
@@ -61,7 +61,7 @@ impl NotificationSettings {
         if reply.current && (!queued || planned || reply.operation == "completion.set") {
             let data = (!reply.error).then(|| Snapshot::parse(&reply.payload)).flatten()
                 .filter(|snapshot| expected.is_none_or(|want| want == snapshot.enabled));
-            self.error = data.is_none().then_some("通知设置未获确认，请重试");
+            self.error = data.is_none().then_some(crate::i18n::tr("通知设置未获确认，请重试"));
             if self.error.is_some() { self.reads.retire(); }
             if data.is_some() || expected.is_none() { self.data = data; }
         }
@@ -72,7 +72,7 @@ impl NotificationSettings {
         let (request, want) = self.request.take().unwrap();
         let queued = !self.reads.is_empty();
         let planned = self.reads.settled();
-        if self.wire.can_dispatch(&request) && (!queued || planned || want.is_some()) { self.error = Some("通知设置请求未进入传输"); }
+        if self.wire.can_dispatch(&request) && (!queued || planned || want.is_some()) { self.error = Some(crate::i18n::tr("通知设置请求未进入传输")); }
         self.wire.rejected(ticket);
         true
     }
@@ -105,10 +105,10 @@ impl NotificationSettings {
     pub(super) fn section(&self, palette: NativePalette, window: &mut gpui::Window, cx: &mut Context<CapabilitiesPanel>) -> gpui::Div {
         let colors = palette.colors();
         let generation = Rc::as_ptr(&self.stamp) as usize as u64;
-        let mut section = panel_style::settings_card("桌面提醒", "", palette, cx);
+        let mut section = panel_style::settings_card(crate::i18n::tr("桌面提醒"), "", palette, cx);
         if let Some(error) = self.error {
             section = section.child(div().text_color(rgb(colors.warm)).child(error))
-                .child(panel_style::action("notifications-retry", "重试", !self.wire.busy(), generation, palette, window, cx)
+                .child(panel_style::action("notifications-retry", crate::i18n::tr("重试"), !self.wire.busy(), generation, palette, window, cx)
                     .on_click(cx.listener(|pane, _, _, cx| pane.notifications.refresh(cx))));
         }
         if let Some(data) = &self.data {
@@ -116,7 +116,7 @@ impl NotificationSettings {
             let next = !data.enabled;
             let enabled = self.wire.pending_args("completion.set").and_then(|a| a["enabled"].as_bool()).unwrap_or(data.enabled);
             let id = "notifications-completion";
-            let toggle = panel_style::action(id, if enabled { "关闭通知" } else { "开启通知" },
+            let toggle = panel_style::action(id, if enabled { crate::i18n::tr("关闭通知") } else { crate::i18n::tr("开启通知") },
                 !self.wire.busy(), generation, palette, window, cx)
                 .text_color(panel_style::selection_text(id, enabled, palette, window, cx))
                 .on_click(cx.listener(move |pane, _, _, cx| {
@@ -125,13 +125,13 @@ impl NotificationSettings {
                         cx.emit(request); cx.notify();
                     }
                 }));
-            section = section.child(panel_style::settings_row("会话完成通知", if enabled { "已开启" } else { "已关闭" }, palette).child(toggle))
-                .child(panel_style::settings_row("系统投递", if data.configured { "已配置通知程序 · 权限提醒已开启 · 暂无点击唤回" }
-                    else { "未配置通知程序或当前平台暂未支持" }, palette));
-            if let Some(delivery) = data.delivery { section = section.child(panel_style::settings_hint(&format!("上次投递：{delivery}"), palette)); }
-            if data.close_unknown { section = section.child("通知程序退出状态未知，已暂停新投递，退出时仍会等待原请求。"); }
+            section = section.child(panel_style::settings_row(crate::i18n::tr("会话完成通知"), if enabled { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }, palette).child(toggle))
+                .child(panel_style::settings_row(crate::i18n::tr("系统投递"), if data.configured { crate::i18n::tr("已配置通知程序 · 权限提醒已开启 · 暂无点击唤回") }
+                    else { crate::i18n::tr("未配置通知程序或当前平台暂未支持") }, palette));
+            if let Some(delivery) = data.delivery { section = section.child(panel_style::settings_hint(&crate::tr_format!("上次投递：{delivery}", "Last delivery: {delivery}"), palette)); }
+            if data.close_unknown { section = section.child(crate::i18n::tr("通知程序退出状态未知，已暂停新投递，退出时仍会等待原请求。")); }
         }
-        section = section.child(panel_style::settings_hint("通知和回复摘要可能在锁屏或系统通知中心显示敏感信息。", palette));
+        section = section.child(panel_style::settings_hint(crate::i18n::tr("通知和回复摘要可能在锁屏或系统通知中心显示敏感信息。"), palette));
         section
     }
 }

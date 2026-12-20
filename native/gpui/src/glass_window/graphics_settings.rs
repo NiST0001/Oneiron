@@ -9,9 +9,9 @@ use crate::controls::slider::{Edit, Rail, SliderInput, drag_value};
 use gpui::{Bounds, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent,
     Pixels, Render, ScrollHandle, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, ElementExt};
-use pion_raytrace_lab::{appearance::{UI_TARGETS, message_strip_color, supported}, panel::{Control, PanelEdit, PanelValues, display, label, slider_range},
+use oneiron_raytrace_lab::{appearance::{UI_TARGETS, message_strip_color, supported}, panel::{Control, PanelEdit, PanelValues, display, label, slider_range},
     panel_layout::{CATEGORIES, Category, sections}};
-use pion_ui::{ValueRange, animation::Disclosure};
+use oneiron_ui::{ValueRange, animation::Disclosure};
 use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Instant};
 
 #[derive(Clone, Copy)]
@@ -30,9 +30,9 @@ impl EventEmitter<Action> for GraphicsSettings {}
 impl GraphicsState {
     pub(super) fn settings_notice(&self) -> Option<&'static str> {
         self.panel_edit_notice.or_else(|| {
-            if self.ui_store.error().is_some() { Some("设置读取失败，可修复后重新保存") }
-            else if self.ui_store.disabled() { Some("设置保存未启用") }
-            else if self.ui_save_error.is_some() { Some("设置保存失败，后续修改可重试") }
+            if self.ui_store.error().is_some() { Some(crate::i18n::tr("设置读取失败，可修复后重新保存")) }
+            else if self.ui_store.disabled() { Some(crate::i18n::tr("设置保存未启用")) }
+            else if self.ui_save_error.is_some() { Some(crate::i18n::tr("设置保存失败，后续修改可重试")) }
             else { None }
         })
     }
@@ -175,11 +175,11 @@ impl GraphicsSettings {
         let p = self.palette;
         let strip = message_strip_color(UI_TARGETS[v.target_index as usize].0).is_some();
         let name = match c {
-            Control::UiBrightness if strip => "光条亮度（0 关闭）",
-            Control::UiRed if strip => "光条颜色 R",
-            Control::UiGreen if strip => "光条颜色 G",
-            Control::UiBlue if strip => "光条颜色 B",
-            _ => label(c),
+            Control::UiBrightness if strip => crate::i18n::tr("光条亮度（0 关闭）"),
+            Control::UiRed if strip => crate::i18n::tr("光条颜色 R"),
+            Control::UiGreen if strip => crate::i18n::tr("光条颜色 G"),
+            Control::UiBlue if strip => crate::i18n::tr("光条颜色 B"),
+            _ => crate::i18n::tr(label(c)),
         };
         let slider = slider_range(c);
         let mut line = div().w_full().flex().items_center().gap_2().h(px(34.))
@@ -187,13 +187,13 @@ impl GraphicsSettings {
         if slider.is_some() {
             let readout = if strip && matches!(c, Control::UiRed | Control::UiGreen | Control::UiBlue) {
                 format!("{:.0}", v.get(c) * 255.)
-            } else { display(c, v.get(c)) };
+            } else { crate::i18n::tr(&display(c, v.get(c))).to_owned() };
             line = line.child(div().text_color(rgb(p.slider_colors().readout)).text_size(px(17.)).font_weight(FontWeight::MEDIUM).child(readout));
         } else {
             let on = v.get(c) > 0.5;
-            line = line.child(self.action(("graphic-toggle", c as usize), if on { "已开启" } else { "已关闭" }, on, enabled,
+            line = line.child(self.action(("graphic-toggle", c as usize), if on { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }, on, enabled,
                 move |_, cx| cx.emit(Action::Commit(PanelEdit::scalar(c, if on { 0. } else { 1. }))), window, cx)
-                .accessibility_label(format!("{name}，{}", if on { "已开启" } else { "已关闭" }))
+                .accessibility_label(format!("{name}，{}", if on { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }))
                 .on_key_down(cx.listener(move |view, e: &KeyDownEvent, _, cx| {
                     if enabled && view.enabled && v.target_index != 0 && e.keystroke.key == "delete" {
                         cx.emit(Action::Commit(PanelEdit::inherit(c))); cx.stop_propagation();
@@ -202,12 +202,12 @@ impl GraphicsSettings {
         }
         if resettable(&v, c) {
             let local = v.target_index != 0;
-            let reset = if local { "恢复继承" } else { "重置" };
+            let reset = if local { crate::i18n::tr("恢复继承") } else { crate::i18n::tr("重置") };
             line = if v.has_override(c) {
                 line.child(self.action(("graphic-reset", c as usize), reset, false, enabled,
                     move |_, cx| cx.emit(Action::Commit(PanelEdit::inherit(c))), window, cx)
                     .accessibility_label(format!("{name}，{reset}")))
-            } else { line.child(panel_style::settings_hint(if local { "继承" } else { "默认" }, p).px_3()) };
+            } else { line.child(panel_style::settings_hint(if local { crate::i18n::tr("继承") } else { crate::i18n::tr("默认") }, p).px_3()) };
         }
         div().flex_none().w_full().h(px(row_height(c))).child(line)
             .when_some(slider, |d, r| d.child(self.slider(c, name, r, v, enabled, window, cx)))
@@ -219,7 +219,7 @@ fn row_height(c: Control) -> f32 { if slider_range(c).is_some() { 68. } else { 4
 fn groups(category: Category, target: u64) -> impl Iterator<Item = (&'static str, Vec<Control>)> {
     sections(category).iter().filter_map(move |section| {
         let fields: Vec<_> = section.controls.iter().copied().filter(|&c| supported(target, c)).collect();
-        (!fields.is_empty()).then_some((section.label, fields))
+        (!fields.is_empty()).then_some((crate::i18n::tr(section.label), fields))
     })
 }
 
@@ -228,7 +228,7 @@ impl Render for GraphicsSettings {
         let Some(v) = self.values else { return div(); };
         let body = self.section.visible().then(|| self.controls(v, window, cx));
         let (scroll, reveal, inset) = (self.scroll.clone(), self.reveal.clone(), self.inset);
-        self.section.render("appearance-graphics", "画面参数", "F12".into(), self.enabled, self.palette, body,
+        self.section.render("appearance-graphics", crate::i18n::tr("画面参数"), "F12".into(), self.enabled, self.palette, body,
             |view, _, cx| {
                 view.section.toggle(cx);
                 if !view.section.open() { view.target.retire(); }
@@ -249,17 +249,18 @@ impl GraphicsSettings {
     fn controls(&mut self, v: PanelValues, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let (id, name) = UI_TARGETS[v.target_index as usize];
+        let name = crate::i18n::tr(name);
         let immediate = cx.reduce_motion() || p == NativePalette::Contrast;
         let now = cx.background_executor().now();
         let dt = self.last.take().map_or(0., |then| now.duration_since(then).as_secs_f64());
         let target = self.target.render(PickerView {
-            kind: (), id: "graphics-target", title: format!("调整对象 · {name}"), palette: p, enabled: self.enabled,
-            focus: &self.focus, choices: pion_raytrace_lab::appearance::visible_targets().map(|(i, _, name)| PickerChoice { label: name.into(), value: i }).collect(),
+            kind: (), id: "graphics-target", title: crate::tr_format!("调整对象 · {name}", "Adjust · {name}"), palette: p, enabled: self.enabled,
+            focus: &self.focus, choices: oneiron_raytrace_lab::appearance::visible_targets().map(|(i, _, name)| PickerChoice { label: crate::i18n::tr(name).into(), value: i }).collect(),
             group: |_| None,
         }, |view: &mut Self| view.enabled.then_some(&mut view.target), |_| {}, |_, index, cx| {
             cx.emit(Action::Commit(PanelEdit::scalar(Control::Target, index as f32)));
         }, window, cx);
-        let reset = self.action("graphics-defaults", if id == 0 { "恢复全局默认" } else { "恢复此对象继承" }, false, true,
+        let reset = self.action("graphics-defaults", if id == 0 { crate::i18n::tr("恢复全局默认") } else { crate::i18n::tr("恢复此对象继承") }, false, true,
             |_, cx| cx.emit(Action::Commit(PanelEdit::scalar(Control::Defaults, 0.))), window, cx);
         let swatch = message_strip_color(id).map(|_| {
             let color = v.ui_color.into_iter().fold(0u32, |rgb, c| (rgb << 8) | (c * 255.).round() as u8 as u32);
@@ -280,7 +281,7 @@ impl GraphicsSettings {
             if sections.is_empty() { continue; }
             let details = sections.iter().map(|(name, _)| *name).collect::<Vec<_>>().join("  ·  ");
             let key = ElementId::from(("graphics-category", i));
-            let toggle = appearance::heading(key, category.label(), details, open, v.target_index.into(), self.enabled, p, window, cx)
+            let toggle = appearance::heading(key, crate::i18n::tr(category.label()), details, open, v.target_index.into(), self.enabled, p, window, cx)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if !view.enabled || view.values.is_none_or(|values| values.target_index != v.target_index) { return; }
                     view.folds[i].toggle(immediate);

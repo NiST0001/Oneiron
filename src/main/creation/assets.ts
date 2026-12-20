@@ -663,7 +663,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   }
   function director(track: Track, item?: Director, ...parents: Cast[]) {
     if (!item) return
-    const refs = references(item.prompt, item.fields, item.entities, parents, track.provider === 'evolink')
+    const refs = references(item.prompt, item.fields, item.entities, parents, (track.provider === 'evolink' || track.provider === 'evolink-cli'))
     if (refs) item.entities = refs
     item.prompt = remapCast(item.prompt)
     remapFields(item.fields)

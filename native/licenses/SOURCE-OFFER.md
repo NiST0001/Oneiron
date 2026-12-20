@@ -19,7 +19,7 @@ This document describes proposed release contents. The current repository contai
 
 The corresponding current repository paths are `native/licenses/sources/option-ext-0.2.0.crate` and `native/licenses/sources/dwrote-0.11.5.crate`. These archives are the original, unmodified registry packages; their identities, SHA-256 hashes and upstream URLs are in `native/licenses/source-selection.json` in the repository. The corresponding license texts remain in `native/licenses/rust/pkg/option-ext-0.2.0/` and `native/licenses/rust/pkg/dwrote-0.11.5/`; the release must include the applicable texts and notices.
 
-The archive identities match `native/gpui/Cargo.lock`. Actual Pion build inputs, target/link scope and any modifications have yet to be established. G7 must identify the actual covered source, include any actual modifications or patches and all applicable notices, and verify the final package and recipient access. Preparation alone grants no release approval.
+The archive identities match `native/gpui/Cargo.lock`. Actual Oneiron build inputs, target/link scope and any modifications have yet to be established. G7 must identify the actual covered source, include any actual modifications or patches and all applicable notices, and verify the final package and recipient access. Preparation alone grants no release approval.
 
 ## Withheld archive
 

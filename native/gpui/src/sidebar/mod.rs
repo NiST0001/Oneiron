@@ -19,9 +19,9 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use gpui::{canvas, div, prelude::*, px, rgb, Context, FocusHandle, KeyDownEvent, Render, ScrollHandle, Window};
 use gpui_base::Button;
-use pion_native_dev::conversation_state::ConversationTarget;
-use pion_raytrace_lab::ui_material::UiLight;
-use pion_ui::{effects::motion::MotionClock, sidebar::{SidebarMode, SidebarMotion}};
+use oneiron_native_dev::conversation_state::ConversationTarget;
+use oneiron_raytrace_lab::ui_material::UiLight;
+use oneiron_ui::{effects::motion::MotionClock, sidebar::{SidebarMode, SidebarMotion}};
 use crate::controls::SmoothScrollHandle;
 pub(super) use tree::SessionKey;
 use tree::Tree;
@@ -98,11 +98,11 @@ pub(crate) enum ProjectAction { RenameProject, RenameBranch, Remove, DeleteProje
 impl ProjectAction {
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::RenameProject => "重命名项目",
-            Self::RenameBranch => "重命名分支",
-            Self::Remove => "移出列表",
-            Self::DeleteProject => "删除磁盘目录",
-            Self::DeleteBranch => "删除分支",
+            Self::RenameProject => crate::i18n::tr("重命名项目"),
+            Self::RenameBranch => crate::i18n::tr("重命名分支"),
+            Self::Remove => crate::i18n::tr("移出列表"),
+            Self::DeleteProject => crate::i18n::tr("删除磁盘目录"),
+            Self::DeleteBranch => crate::i18n::tr("删除分支"),
         }
     }
 }
@@ -250,7 +250,7 @@ pub struct SidebarView {
     settings_scroll: SmoothScrollHandle,
     settings_search: gpui::Entity<gpui_base::input::InputState>,
     settings_query: String,
-    pub(super) display_preferences: pion_native_dev::p7_display::Preferences,
+    pub(super) display_preferences: oneiron_native_dev::p7_display::Preferences,
     motion: SidebarMotion,
     pending: pending_view::PendingView,
     unread: Option<footer_unread::UnreadSummary>,
@@ -273,7 +273,7 @@ impl SidebarView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, shared: SidebarState, forced_colors: bool) -> Self {
         use gpui_base::input::{InputEvent, InputState};
         let settings_search = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("搜索全部设置");
+            let mut state = InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索全部设置", window, cx));
             state.set_editor_style(project::search_editor_style(forced_colors, true));
             state
         });
@@ -394,6 +394,10 @@ impl SidebarView {
     /// Append recovered `local-draft:<uuid>` routes to the current backend project.
     /// Call after setting the project. Existing rows, focus, selection and folds are
     /// preserved; the host schedules repaint and supplies routes only.
+    pub(crate) fn new_session_orders(&mut self, catalog: &crate::project_catalog::CatalogReader) -> Vec<organizer::SidebarPatch> {
+        self.tree.new_session_orders(catalog)
+    }
+
     pub fn merge_backend_local_drafts(&mut self, routes: &[String]) {
         self.tree.merge_backend_local_drafts(routes);
     }
@@ -930,16 +934,17 @@ impl Render for SidebarView {
             settings_search::results(self.shared.borrow().settings_business, &self.settings_query)
         } else { Vec::new() };
         let count = navigation.len();
-        if show_settings && count == 0 { choices = choices.child(div().p_3().child("无匹配设置")); }
+        if show_settings && count == 0 { choices = choices.child(div().p_3().child(crate::i18n::tr("无匹配设置"))); }
         for (visible_index, &(index, group, label)) in navigation.iter().enumerate() {
-            let title = if searching { format!("{} · {label}", section_title(index)) } else { label.to_owned() };
+            let label = crate::i18n::tr(label);
+            let title = if searching { format!("{} · {label}", crate::i18n::tr(section_title(index))) } else { label.to_owned() };
             let pose = self.motion.pose(SidebarMode::Settings, visible_index, count, extent);
             if let Some(group) = group {
                 choices = choices.child(div().relative().left(px(pose.offset[0])).top(px(pose.offset[1]))
                     .w_full().flex_shrink_0().pt(px(if visible_index == 0 { 4. } else { 18. })).pb(px(6.)).pl(px(14.))
                     .text_size(px(17.)).font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(if forced { 0xffffff } else { 0xc6baac }))
-                    .opacity(pose.opacity).child(group));
+                    .opacity(pose.opacity).child(crate::i18n::tr(group)));
             }
             let selected = !searching && index == section;
             let enabled = show_settings && self.running && pose.opacity > 0. && !self.panel_open;
@@ -958,7 +963,7 @@ impl Render for SidebarView {
                 button, id, u64::from(show_settings), enabled, selected && pose.opacity > 0., palette,
                 |lift| selection_card(11., lift, false).into_any_element(), window, cx,
             )
-                .aria_selected(selected).accessibility_label(if selected { format!("{title}，已选中") } else { title.to_owned() })
+                .aria_selected(selected).accessibility_label(if selected { crate::tr_format!("{title}，已选中", "{title}, selected") } else { title.to_owned() })
                 .map(crate::p4_models::panel_style::Projected)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.panel_open || (this.motion.mode() != SidebarMode::Settings && this.motion.destination() != SidebarMode::Settings) { return; }

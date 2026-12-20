@@ -87,7 +87,7 @@ it('重叠字幕在静帧和成片中保持同一位置；拒绝将样式或时�
 })
 
 it.runIf(hasFFmpeg)('双语字幕在 30000/1001 上编辑，截取、倍帧和缩放后保留原工程时钟与样式', async ({ onTestFinished }) => {
-  vi.stubEnv('PION_CREATION_FFMPEG', ffmpeg)
+  vi.stubEnv('ONEIRON_CREATION_FFMPEG', ffmpeg)
   onTestFinished(() => { vi.unstubAllEnvs() })
   const file = join(root, '字幕.srt'), movie = join(root, '节选.mp4')
   await writeFile(file, '1\n00:00:00,100 --> 00:00:00,167\n你好\nHello\n')

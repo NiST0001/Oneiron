@@ -3,7 +3,7 @@
 use super::{App, DraftReceipt, Entity, MainView, OwnerEvent, Selection, Window, Workspace};
 use crate::{backend_chat::SwitchPreview, backend_workspace::slash_business::CommandView};
 use gpui::FocusHandle;
-use pion_native_dev::{
+use oneiron_native_dev::{
     business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
     conversation_state::ConversationMode,
     p4_capabilities::{ModeSnapshot, confirms_mode, yolo_set_args},
@@ -110,7 +110,7 @@ impl Workspace {
     ) {
         let notice = if draft.text.contains(['\r', '\n', '\u{2028}', '\u{2029}'])
             || !draft.attachment_ids.is_empty() || !draft.reference_ids.is_empty() {
-            "模式命令仅接受单行文字，无附件或引用。"
+            crate::i18n::tr("模式命令仅接受单行文字，无附件或引用。")
         } else if let Some(command) = Command::parse(verb, argument) {
             if selection.target.session_path.is_none() && command.kind == Kind::Plan {
                 let enabled = command.enabled.unwrap_or(self.chat.current_mode() != Some(ConversationMode::Plan));
@@ -120,13 +120,13 @@ impl Workspace {
                     self.command_notice = None;
                     self.dirty = true;
                     return;
-                } else { "新会话模式暂不可选择。" }
+                } else { crate::i18n::tr("新会话模式暂不可选择。") }
             } else {
                 let origin = Origin::Draft { receipt: draft.clone(), focus: window.focused(cx) };
                 self.start_live_mode(command, selection, origin, content, window, cx);
                 return;
             }
-        } else if verb == "plan" { "用法：/plan [start|on|exit|off]" } else { "用法：/yolo [on|start|off|exit]" };
+        } else if verb == "plan" { crate::i18n::tr("用法：/plan [start|on|exit|off]") } else { crate::i18n::tr("用法：/yolo [on|start|off|exit]") };
         self.command_notice = Some(notice.into());
     }
 
@@ -181,7 +181,7 @@ impl Workspace {
         self.command_notice = None;
         if self.mode_request("mode.get", json!({})).is_some() {
             self.slash_modes.operation = Some(Operation { intent, phase: Phase::Read });
-        } else { self.slash_modes.fail(intent, "模式读取未提交"); }
+        } else { self.slash_modes.fail(intent, crate::i18n::tr("模式读取未提交")); }
         self.dirty = true;
     }
 
@@ -191,7 +191,7 @@ impl Workspace {
         let command = intent.command;
         if let Some(request) = self.mode_request(command.operation(), command.args(&intent.backend.0, enabled)) {
             self.slash_modes.operation = Some(Operation { intent, phase: Phase::Set(request) });
-        } else { self.slash_modes.fail(intent, "模式变更未提交"); }
+        } else { self.slash_modes.fail(intent, crate::i18n::tr("模式变更未提交")); }
         self.dirty = true;
     }
 
@@ -266,7 +266,7 @@ impl Workspace {
                 self.slash_modes.flight = None;
                 self.sync_selection_hold();
                 if let Some(Operation { intent, .. }) = self.slash_modes.operation.take() {
-                    self.slash_modes.fail(intent, "模式请求未提交");
+                    self.slash_modes.fail(intent, crate::i18n::tr("模式请求未提交"));
                 }
                 return;
             }
@@ -291,7 +291,7 @@ impl Workspace {
             .filter(|mode| mode.active && mode.backend_id == intent.backend.0
                 && (intent.selection.target.session_path.is_none() || mode.conversation_mode().is_some()));
         let Some(snapshot) = snapshot else {
-            self.slash_modes.fail(intent, "模式请求失败或响应无效");
+            self.slash_modes.fail(intent, crate::i18n::tr("模式请求失败或响应无效"));
             return;
         };
         match phase {
@@ -301,7 +301,7 @@ impl Workspace {
             Phase::Set(request) if confirms_mode(&reply.operation, &request.params["args"], &snapshot) => {
                 self.slash_modes.operation = Some(Operation { intent, phase: Phase::SetReady });
             }
-            _ => self.slash_modes.fail(intent, "模式响应与请求不符"),
+            _ => self.slash_modes.fail(intent, crate::i18n::tr("模式响应与请求不符")),
         }
     }
 
@@ -323,7 +323,7 @@ impl Workspace {
         if intent.selection.target.session_path.is_some() && snapshot.conversation_mode() != self.chat.current_mode() {
             // A changed source retires the intent; it cannot authorize a write.
             self.chat.adopt_mode_snapshot(&snapshot);
-            self.slash_modes.fail(intent, "模式来源已变化");
+            self.slash_modes.fail(intent, crate::i18n::tr("模式来源已变化"));
             return;
         }
         let (current, enabled) = command.read_target(&snapshot);

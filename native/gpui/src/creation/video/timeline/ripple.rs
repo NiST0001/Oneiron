@@ -35,8 +35,8 @@ pub(super) fn close_gaps(seq: &Value, ids: &[String]) -> Vec<Value> {
 
 pub(super) fn trim(original: &Value, preview: &mut Value, track_id: &str, key: &str, edge: Edge,
     mut args: Value) -> Result<Vec<Value>, String> {
-    let track = find(&original["tracks"], track_id).ok_or("请选择轨道")?;
-    let clip = find(&track["clips"], key).ok_or("请选择片段")?;
+    let track = find(&original["tracks"], track_id).ok_or(crate::i18n::tr("请选择轨道"))?;
+    let clip = find(&track["clips"], key).ok_or(crate::i18n::tr("请选择片段"))?;
     let delta = duration(&args) - duration(clip);
     let (lane, source) = if audio(track) && let Some(link) = clip["link"].as_str() {
         pictures(original).find_map(|(key, pair)| (key == link).then_some(pair)).unwrap_or((track, clip))

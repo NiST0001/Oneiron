@@ -504,7 +504,7 @@ mod tests {
     #[ignore = "requires an explicitly supplied local SDR fixture and system helpers"]
     fn local_ffmpeg_pts_and_close_receipt() {
         use std::time::Instant;
-        let path = PathBuf::from(std::env::var_os("PION_NATIVE_VIDEO_FIXTURE").expect("explicit fixture"));
+        let path = PathBuf::from(std::env::var_os("ONEIRON_NATIVE_VIDEO_FIXTURE").expect("explicit fixture"));
         let config = || VideoConfig { path: path.clone(), ffmpeg_path: PathBuf::from("/usr/bin/ffmpeg"), ffprobe_path: PathBuf::from("/usr/bin/ffprobe") };
         let mut source = VideoSource::start(config()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

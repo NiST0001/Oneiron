@@ -1,8 +1,8 @@
 //! Procedural wallpapers and explicitly selected local SVG.
 use std::{fs::OpenOptions, io::Read, path::{Path, PathBuf}, sync::Arc};
 use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
-use pion_native_dev::svg_source::validate_svg;
-pub(crate) use pion_raytrace_lab::landscape::Landscape;
+use oneiron_native_dev::svg_source::validate_svg;
+pub(crate) use oneiron_raytrace_lab::landscape::Landscape;
 
 mod svg_animation;
 pub(crate) mod ui;
@@ -39,7 +39,7 @@ impl WallpaperSettings {
             && (!path.is_absolute() || path.to_str().is_none()
                 || path.as_os_str().as_encoded_bytes().contains(&0))
         {
-            return Err("请填写本机 SVG 文件的完整 UTF-8 路径".into());
+            return Err(crate::i18n::tr("请填写本机 SVG 文件的完整 UTF-8 路径").into());
         }
         Ok(())
     }
@@ -64,10 +64,10 @@ impl SvgPlayback {
 
     pub(crate) fn rasterize(&self, seconds: f64) -> Result<SvgRaster, String> {
         let svg = self.timeline.frame(seconds);
-        let parsed = self.renderer.parse_svg(svg.as_bytes()).map_err(|e| format!("解析 SVG 帧：{e}"))?;
+        let parsed = self.renderer.parse_svg(svg.as_bytes()).map_err(|e| crate::tr_format!("解析 SVG 帧：{e}", "Parse SVG frame: {e}"))?;
         let size = SvgSize::ExactSize(size(DevicePixels(self.width as i32), DevicePixels(self.height as i32)));
-        let image = self.renderer.render_parsed(&parsed, size).map_err(|e| format!("栅格化 SVG 帧：{e}"))?;
-        let bytes = image.as_bytes(0).ok_or("SVG 帧栅格为空")?;
+        let image = self.renderer.render_parsed(&parsed, size).map_err(|e| crate::tr_format!("栅格化 SVG 帧：{e}", "Rasterize SVG frame: {e}"))?;
+        let bytes = image.as_bytes(0).ok_or(crate::i18n::tr("SVG 帧栅格为空"))?;
         color_raster(self.width as usize, self.height as usize, bytes)
     }
 }
@@ -119,21 +119,21 @@ fn prepare_svg(path: &Path, svg_renderer: impl FnOnce() -> SvgRenderer) -> Resul
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
-    let mut file = options.read(true).open(path).map_err(|e| format!("读取 SVG：{e}"))?;
+    let mut file = options.read(true).open(path).map_err(|e| crate::tr_format!("读取 SVG：{e}", "Read SVG: {e}"))?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
-    if !metadata.is_file() { return Err("SVG 须为普通文件".into()); }
+    if !metadata.is_file() { return Err(crate::i18n::tr("SVG 须为普通文件").into()); }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let source = String::from_utf8(bytes).map_err(|_| "SVG 须使用 UTF-8".to_owned())?;
+    let source = String::from_utf8(bytes).map_err(|_| crate::i18n::tr("SVG 须使用 UTF-8").to_owned())?;
     validate_svg(&source)?;
     let timeline = SvgAnimation::parse(&source)?;
     let first = timeline.as_ref().map(|timeline| timeline.frame(0.0));
     let renderer = svg_renderer();
-    let parsed = renderer.parse_svg(first.as_deref().unwrap_or(&source).as_bytes()).map_err(|e| format!("解析 SVG：{e}"))?;
+    let parsed = renderer.parse_svg(first.as_deref().unwrap_or(&source).as_bytes()).map_err(|e| crate::tr_format!("解析 SVG：{e}", "Parse SVG: {e}"))?;
     let image = renderer.render_parsed(&parsed, SvgSize::ScaleFactor(1.0))
-        .map_err(|e| format!("栅格化 SVG：{e}"))?;
+        .map_err(|e| crate::tr_format!("栅格化 SVG：{e}", "Rasterize SVG: {e}"))?;
     let dimensions = image.size(0);
-    let bytes = image.as_bytes(0).ok_or("SVG 栅格为空")?;
+    let bytes = image.as_bytes(0).ok_or(crate::i18n::tr("SVG 栅格为空"))?;
     let raster = color_raster(dimensions.width.0 as usize, dimensions.height.0 as usize, bytes)?;
     let playback = timeline.map(|timeline| Arc::new(SvgPlayback { timeline, renderer, width: raster.width, height: raster.height }));
     Ok(PreparedBackground::Svg { raster, playback })
@@ -142,9 +142,9 @@ fn prepare_svg(path: &Path, svg_renderer: impl FnOnce() -> SvgRenderer) -> Resul
 /// GPUI's render_parsed already unassociates alpha and returns BGRA8.
 /// Swap channels here; the GPU applies coverage once, after sRGB decode.
 fn color_raster(width: usize, height: usize, bgra: &[u8]) -> Result<SvgRaster, String> {
-    let pixels = width.checked_mul(height).ok_or("SVG 栅格尺寸异常")?;
+    let pixels = width.checked_mul(height).ok_or(crate::i18n::tr("SVG 栅格尺寸异常"))?;
     if width == 0 || height == 0 || pixels.checked_mul(4) != Some(bgra.len()) {
-        return Err("SVG 彩色栅格尺寸与字节数无效".into());
+        return Err(crate::i18n::tr("SVG 彩色栅格尺寸与字节数无效").into());
     }
     let mut rgba = Vec::with_capacity(bgra.len());
     for pixel in bgra.chunks_exact(4) {

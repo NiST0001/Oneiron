@@ -25,7 +25,7 @@
 - 系统浏览器是用户显式打开的独立应用。Pion 自身窗口、受控宿主和安装包保持原生实现。
 - 保留 `node-pty`、pi SDK、现有扩展/MCP 运行机制；后端 Rust 化与 SDK 升级分别评审。
 - [Pi Durable 迁移方案](../../pi-durable-migration.md)继续独立推进；本计划先以当前运行后端建立桌面服务端口，避免同时替换 UI、传输和执行引擎。
-- ComputerUse 保持受限开发功能定位，已有实验开关、逐次许可及未知状态隔离持续生效。
+- [ComputerUse 已退役](../../feature-contracts.md#computeruse-退役)，移出迁移与验收范围。
 - P0 已按用户同意的调整收尾，候选探针及未闭合发行风险单独记录；P1–P7 按各阶段退出门实施和验收。
 
 ## 2. 工作树与实施纪律
@@ -60,7 +60,6 @@
 | `src/main/browser-security.ts`、`src/shared/browser.ts` | 按职责退役 guest 代码，提取通用 URL 规则 | 其他窗口和系统外链安全门 |
 | `terminal-service.ts`、`TerminalPanel.tsx` | Node 保留 PTY，GPUI 接原生终端模拟器 | 打开时 cwd、隐藏保进程、真实关闭 |
 | `system-notifications.ts`、主题与系统对话框 | 复用纯格式化逻辑，替换平台适配 | 所属运行、隐私提示、显式用户动作 |
-| `native/computer-use/` 与其宿主 | 保留 helper，重建宿主许可绑定 | Portal、原图边界、taint、实际释放门 |
 
 ## 4. 目标架构与目录建议
 
@@ -74,8 +73,7 @@ GPUI 原生客户端（Rust）
 Node 业务 sidecar
   ├─ 运行与会话协调、权限、计划、队列、能力开关
   ├─ 项目/Git、配置、账本、插件包管理、PTY
-  ├─ 既有 pi SDK 会话进程与独立工作流 worker
-  └─ 既有 ComputerUse 原生 helper（开发门保持）
+  └─ 既有 pi SDK 会话进程
 ```
 
 ### 4.1 职责
@@ -158,15 +156,6 @@ src/shared/desktop-protocol/
 关闭新准入、撤销窗口交互/原图交付许可 → 按真实依赖并行发起 SDK、PTY、helper 的停止与自有输入释放 → 持续处理所属内部响应、watch/unwatch 与释放 ACK → 汇合实际 RPC、检查点、文件事务、SDK stop、进程 exit/stdio close、helper/PTY 释放 → 最后关闭所需通道及 Node 服务。
 
 P1 先列出实际收尾依赖图，避免用统一串行顺序造成 RPC 与 helper/内部 ACK 互等；撤权后仍允许完成自有资源释放。未知收尾保留隔离与诊断；操作系统进程退出观察、SDK 轮次结束和远端收费状态分别报告。复用 `src/main/process-exit.ts` 的共享停止 Promise 与原独占门。
-
-### 5.4 ComputerUse 迁移硬门
-
-- 原始捕获/模型图片保留在受控后端；UI 通道仅接纳沿原预算核验的独立预览（至多 512 px/边、96 KiB），绝无原图透传。
-- capture、历史图 upload/egress、control/display 许可分别绑定实际窗口 incarnation 及 scope；Node 独立校验真实 factory/client/backend/root/run 来源和执行层权限。
-- 保留交图前持久 taint、SDK append/私有 ACK、后续历史图 egress，以及每次实际 provider 请求、重试和自动认证/摘要/压缩的 facade gate；显式登录沿原规则。
-- 同账户桌面协调 marker 继续按原真实桌面作用域共用，profile 隔离保持其独占语义；Portal 来源选择和逐次风险审批继续独立生效。
-- 保留 PipeWire/FD/线程、输入释放、GPU 同步完成与实际 helper exit/stdio/账本/协调 FS 的关联释放凭证；同步完成未知保持隔离，失败路径禁止自动重拍或重放输入。
-- 上述门逐项验收前，新宿主相关路径保持关闭；真实模型交图、输入控制与跨平台兼容分别获准验证。
 
 ## 6. 阶段安排与退出门
 
@@ -252,7 +241,7 @@ SDK 第四条继承 pipe 绑定实际 backend。生成 gate 记录真实输入�
 - [ ] 输入框保留 Enter 发送/steer、Tab 入队、Shift+Enter 换行，IME 组合和菜单焦点优先级沿原契约。
 - [ ] 附件按真实 ID、数组顺序和编号绑定；@ 引用、删除确认、队列编辑取回和草稿恢复拒绝旧回执。私有附件 Store、顺序 chip/删除确认与 exact backend/revision/run 队列通道已有源码/隔离进程证据；附件顺序及 Tab/队列取回已获本机分层定向 GUI 收据；后续 @ 文件快照引用、PNG 私有预览、unknown 原 ticket 链恢复与跨现存后台精确控制已接 source-only；本阶段未运行构建/types/测试/GUI/实际 SDK，历史收据保原快照范围。JPEG 预览、图片双击编号引用及完整安全/几何/跨后台矩阵待验，此项保持进行中。
 - [ ] Markdown 解析/高亮与排版分层缓存，支持动态结构和可见窗口渐显；原生渲染过滤 raw HTML 与危险链接。
-- [ ] 普通会话保留现有远程图片与合法工具/附件预览能力，使用原生受控资源加载器校验协议、来源、重定向及字节/像素预算；禁止任意本地路径读取、凭据附带和 ComputerUse 原图透传。只读子会话维持文字投影及导航/图片限制。
+- [ ] 普通会话保留现有远程图片与合法工具/附件预览能力，使用原生受控资源加载器校验协议、来源、重定向及字节/像素预算；禁止任意本地路径读取、凭据附带。只读子会话维持文字投影及导航/图片限制。
 - [ ] 分页、定位、末尾跟随分别维护；真实 entry + 偏移恢复阅读，用户手势立即退休旧跟随意图。
 - [ ] 浮层、任务/队列、权限/提问、输入增长均按真实几何避让；隐藏父会话保草稿及视图状态。
 - [ ] 消息与轮次时间沿真实 SDK 用户时钟及 branch 轮末收据展示，history/live 同视口源码已接；保留未知与时钟回拨处理，当前 source-only 待授权验证。
@@ -305,7 +294,7 @@ JPEG 预览、图片双击编号引用、远程图片/通用资源加载、跨�
 
 ### P6：终端、系统能力与平台适配
 
-**依赖：P1 + P2；实现任务 #7 已完成，G6 随 UI 联合验收。** 本轮仅源码/回归编写及静态检查，未运行 types/测试/构建/GUI/ABI probe/实际系统调用。实现包括唯一 Node PTY、GPUI VT/输入、增量有界 pull、文本/静态 PNG 剪贴板和明确新文件保存、原生 picker、窗口/appearance、显式通知 helper 与私有 Node ABI 准备；ComputerUse 新宿主保持关闭。下列项为后续 G6 定向验收清单，源码与限制见 [P6 记录](../history/gpui-p6-terminal-system.md)。
+**依赖：P1 + P2；实现任务 #7 已完成，G6 随 UI 联合验收。** 本轮仅源码/回归编写及静态检查，未运行 types/测试/构建/GUI/ABI probe/实际系统调用。实现包括唯一 Node PTY、GPUI VT/输入、增量有界 pull、文本/静态 PNG 剪贴板和明确新文件保存、原生 picker、窗口/appearance、显式通知 helper 与私有 Node ABI 准备。下列项为后续 G6 定向验收清单，源码与限制见 [P6 记录](../history/gpui-p6-terminal-system.md)。
 
 - [ ] Node 暂保唯一 PTY owner，原生终端模拟器只承担协议状态、绘制和输入；核对所选引擎接入方式。
 - [ ] 覆盖 ANSI/VT、Unicode 宽度、替代屏幕、选区、粘贴、resize、滚动缓冲、退出及高输出背压。
@@ -313,10 +302,9 @@ JPEG 预览、图片双击编号引用、远程图片/通用资源加载、跨�
 - [ ] `node-pty` 按选定 Node ABI 构建/分发，GPUI 发行路径退出 Electron ABI 重建假设。
 - [ ] 剪贴板文本/图片、原生文件选择、通知、窗口状态与系统主题逐项适配。
 - [ ] 保留主题 ID、圆角尺度、键盘焦点、减少动效/高对比语义；毛玻璃默认关闭，平台能力不足走实色回退。
-- [ ] ComputerUse 如接入新宿主，按第 5.4 节逐项迁移窗口许可、真实来源、原图/taint/facade 和 helper/GPU 释放门；原开发开关与实验状态保持。
 - [ ] Windows 和 macOS 的启动、路径、进程退出、PTY、字体/IME、通知和打包分别独立验收；Linux 原生 Wayland 为首轮。
 
-**退出门 G6**：终端和所选平台系统功能通过定向实机验收；缺失的 ComputerUse 安全接线保持关闭并明确待接入。原生界面迁移与真实模型/输入控制闭环分别记录。
+**退出门 G6**：终端和所选平台系统功能通过定向实机验收。
 
 ### P7：数据兼容、性能、发行与 Electron 退役
 
@@ -420,7 +408,6 @@ JPEG 预览、图片双击编号引用、远程图片/通用资源加载、跨�
 | SDK 会话 runtime / ProviderAuthService | 核实 `getAgentDir()`、认证/设置/包目录与 `SessionManager.create(root)` 的实际路径，在必要模块加载前传入已核验配置 |
 | 插件管理 SDK / Pi CLI | CLI 环境、SDK Agent 根、home cwd 与目标包配置逐项对照，拒绝继承回默认原源 |
 | 工作流、验证及独立 CLI | 每个派生进程的 cwd、环境、会话/日志写入根及真实收尾分别记录 |
-| ComputerUse helper | 私有数据按原门隔离，同账户桌面 marker 继续保持原共享独占作用域 |
 
 1. 用户显式选择源和目标 → 等实际 writer 收口 → 获取准入 → 校验版本、来源及备份 → 按数据域暂存转换 → 复查源 → 逐域发布与记录回执。
 2. 每个域分别遵循其暂存、sync、close、发布和目录同步协议；轻量配置沿原子 JSON 原语，账本沿专属锁与 lineage 收据，会话操作沿 SDK 独占门。单文件提交与多文件迁移分别记录。
@@ -498,7 +485,6 @@ JPEG 预览、图片双击编号引用、远程图片/通用资源加载、跨�
 | 商店目录 HTML 格式变化 | 白名单解析、缓存保源、可见错误、原生手工源；持续零 WebView |
 | 终端与第三方许可 | 审查完整依赖；Zed 的 terminal/terminal_view 为 GPL，选用时单独评估；可评估 Apache-2.0 的 alacritty_terminal 并自建所需呈现 |
 | Wayland/GPU 差异 | 固定环境记录，显式报告失败；兼容范围按实测逐步扩展 |
-| ComputerUse 授权/退出迁移 | 单域评审，保留原图、taint、helper 与未知状态门；缺口期间保持关闭 |
 | 性能收益偏离预期 | 同数据测完整进程树并定位热点；当前无数值签收门，后续是否设置另行决定 |
 | 并行 Durable/主线演进 | 在宿主端口会合，按真实提交吸收，分别保留原事件和数据格式 |
 

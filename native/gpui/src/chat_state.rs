@@ -64,7 +64,7 @@ impl ThinkingSummarySource {
         match self {
             Self::OpenAiResponses => "OpenAI",
             Self::CodexResponses => "OpenAI Codex",
-            Self::Provider(_) => "提供商",
+            Self::Provider(_) => crate::i18n::tr("提供商"),
         }
     }
 }
@@ -77,7 +77,7 @@ pub struct ThinkingSummary {
     pub partial: bool,
 }
 impl ThinkingSummary {
-    pub(crate) const FIELD: &'static str = "_pionThinkingSummary";
+    pub(crate) const FIELD: &'static str = "_oneironThinkingSummary";
 
     pub(crate) fn from_message(message: &serde_json::Value) -> Option<Self> {
         if message["role"].as_str() != Some("assistant") { return None; }
@@ -488,7 +488,7 @@ mod tests {
     #[test]
     fn public_summary_preserves_host_source_and_full_text_with_extra_metadata() {
         let text = "公开摘要\u{0000}".repeat(2048);
-        let raw = serde_json::json!({"role":"assistant", "_pionThinkingSummary": {
+        let raw = serde_json::json!({"role":"assistant", "_oneironThinkingSummary": {
             "source":"future-provider", "text":text, "partial":false, "detail":true
         }});
         let summary = ThinkingSummary::from_message(&raw).unwrap();
@@ -525,7 +525,7 @@ mod tests {
         let mut state = ChatState::new(scope(1)).unwrap();
         let mut user = entry("u", "hello", true); user.role = Role::User;
         let ticket = state.begin_history().unwrap();
-        let time = MessageTime::from_message(&serde_json::json!({"timestamp":1000,"_pionTurnTiming":{
+        let time = MessageTime::from_message(&serde_json::json!({"timestamp":1000,"_oneironTurnTiming":{
             "startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}}));
         state.finish_history_with_times(&ticket, HistoryWindow { entries: vec![user.clone(), entry("a", "answer", true)], has_newer: true },
             BTreeMap::from([(user.id.clone(), time.clone())])).unwrap();

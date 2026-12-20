@@ -10,13 +10,13 @@ import { parseProfileRequest, PROFILE_HELLO } from '../../../../src/shared/deskt
 import { ProfilePipePeer } from '../../support/profile-pipe-peer'
 
 const roots: string[] = []
-async function root() { const path = await mkdtemp(join(tmpdir(), 'pion-profile-pipe-')); roots.push(path); return path }
+async function root() { const path = await mkdtemp(join(tmpdir(), 'oneiron-profile-pipe-')); roots.push(path); return path }
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
 
 it('negotiates both ways, persists through domain stores, emits real changes and closes before stopped', async () => {
   const path = await root(), input = new PassThrough(), output = new PassThrough()
   const peer = new ProfilePipePeer(output, input)
-  const marker = join(path, '.pion-profile-writer.lock')
+  const marker = join(path, '.oneiron-profile-writer.lock')
   await writeFile(marker, 'existing marker\n')
   const server = serveProfilePipe(input, output, path)
   void server.catch(() => {})
@@ -25,7 +25,7 @@ it('negotiates both ways, persists through domain stores, emits real changes and
     await peer.send({ kind: 'request', id: 1, method: 'theme.set', params: 'division-dark' })
     expect(await peer.next()).toMatchObject({ kind: 'response', id: 1, ok: true, value: 'division-dark' })
     expect(await peer.next()).toMatchObject({ kind: 'event', sequence: 1, causeId: 1, topic: 'theme.changed' })
-    expect(JSON.parse(await readFile(join(path, 'pion-theme.json'), 'utf8'))).toBe('division-dark')
+    expect(JSON.parse(await readFile(join(path, 'oneiron-theme.json'), 'utf8'))).toBe('division-dark')
     await peer.send({ kind: 'shutdown' })
     expect(await peer.next()).toEqual({ kind: 'stopped' })
     await server
@@ -43,7 +43,7 @@ it('rejects duplicate request identities instead of replaying a mutation', async
   expect(await peer.next()).toMatchObject({ id: 1, ok: true })
   await peer.send({ kind: 'request', id: 1, method: 'theme.set', params: 'division-dark' })
   await expect(server).rejects.toThrow('identity reused')
-  await expect(lstat(join(path, 'pion-theme.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(lstat(join(path, 'oneiron-theme.json'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('closes an otherwise idle connection when its output pipe closes', async () => {
@@ -55,7 +55,7 @@ it('closes an otherwise idle connection when its output pipe closes', async () =
   output.destroy()
   await expect(server).rejects.toThrow()
   expect(input.destroyed).toBe(true)
-  await expect(lstat(join(path, '.pion-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(lstat(join(path, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('keeps a slow Store load on its original pending owner without a handshake deadline', async () => {

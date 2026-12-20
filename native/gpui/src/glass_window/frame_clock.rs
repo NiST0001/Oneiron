@@ -1,8 +1,8 @@
 //! Host frame requests and the window, scene, and background playback clocks.
 use std::{rc::Rc, sync::Arc};
 use gpui::{App, Window};
-use pion_raytrace_lab::{dot_matrix::DotAnimation, renderer::Renderer};
-use pion_ui::effects::motion::MotionClock;
+use oneiron_raytrace_lab::{dot_matrix::DotAnimation, renderer::Renderer};
+use oneiron_ui::effects::motion::MotionClock;
 use crate::dot_background::{PreparedBackground, SvgPlayback, SvgRaster, WallpaperSettings};
 use super::{Graphics, GraphicsState, graphics_frame::AcceptedUnderlay, shutdown};
 
@@ -40,7 +40,7 @@ impl SvgFrames {
 /// pipelines off the UI thread; submit the recorded work on the window queue.
 impl super::RootView {
     pub(super) fn schedule_gallery(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        use pion_raytrace_lab::dot_matrix::WallpaperGallery;
+        use oneiron_raytrace_lab::dot_matrix::WallpaperGallery;
         let editor = &self.content.read(cx).wallpaper_editor;
         if editor.read(cx).previews_started { return; }
         let state = self.graphics.borrow();
@@ -110,7 +110,7 @@ impl GraphicsState {
         self.static_wallpaper = !settings.uses_shader_clock();
         self.underlay = AcceptedUnderlay::default();
         self.ui_store.save_wallpaper(settings)
-            .map_err(|error| format!("背景已应用，保存失败：{error}"))
+            .map_err(|error| crate::tr_format!("背景已应用，保存失败：{error}", "Background applied. Save failed: {error}"))
     }
     pub(super) fn moving(&self) -> bool {
         self.video.is_none() && !self.paused && !self.closing && !self.preferences.reduced_motion

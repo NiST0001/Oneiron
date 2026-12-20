@@ -84,7 +84,7 @@ export class NativeAttachmentStore {
     if (!isNativeClipboardNonce(windowNonce) || transfer.sequence <= this.clipboardSequence) fail()
     this.clipboardSequence = transfer.sequence
     const scope = target(selected)
-    const directory = join(profileRoot, `.pion-clipboard-${windowNonce}`)
+    const directory = join(profileRoot, `.oneiron-clipboard-${windowNonce}`)
     return this.track(async () => {
       try {
         this.check(owner, guard)

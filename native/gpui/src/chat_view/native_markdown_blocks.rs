@@ -17,7 +17,7 @@ mod math;
 
 struct Capture;
 impl MarkdownPlugin for Capture {
-    fn name(&self) -> &str { "pion-glass-owned-block-v1" }
+    fn name(&self) -> &str { "oneiron-glass-owned-block-v1" }
     fn is_block(&self) -> bool { true }
     fn parse(&self, node: &Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         Some(MarkdownNode::new(self.name(), node.clone()))
@@ -26,7 +26,7 @@ impl MarkdownPlugin for Capture {
 
 struct Math;
 impl MarkdownPlugin for Math {
-    fn name(&self) -> &str { "pion-chat-math" }
+    fn name(&self) -> &str { "oneiron-chat-math" }
     fn parse(&self, node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         let Node::InlineMath(_) = node else { return None; };
         math_span(cx.node_source(node)?).map(|_| MarkdownNode::new(self.name(), ()))
@@ -134,8 +134,8 @@ fn inline(node: &Node, definitions: &Definitions<'_>) -> Inline {
                 } else { text.push_str(raw); }
             }
             Node::Break(_) => text.push('\n'),
-            Node::Image(image) => text.push_str(&format!("[图片：{}]", image.alt)),
-            Node::ImageReference(image) => text.push_str(&format!("[图片：{}]", image.alt)),
+            Node::Image(image) => text.push_str(&crate::tr_format!("[图片：{}]", "[Image: {}]", image.alt)),
+            Node::ImageReference(image) => text.push_str(&crate::tr_format!("[图片：{}]", "[Image: {}]", image.alt)),
             Node::FootnoteReference(note) => text.push_str(&format!("[^{}]", note.identifier)),
             _ => text.push_str(&node.to_string()), // HTML stays literal.
         }
@@ -288,7 +288,7 @@ fn parse_body(source: &str, images: Option<&mut super::reply_images::Images>) ->
 fn body_blocks(source: &str, group: Option<&Group>, images: Option<&mut super::reply_images::Images>) -> Vec<Block> {
     let mut blocks = parse_body(source, images);
     if let Some(group) = group {
-        use pion_raytrace_lab::ui_material::{UI_BLUE_SRGB, UI_ORANGE_SRGB};
+        use oneiron_raytrace_lab::ui_material::{UI_BLUE_SRGB, UI_ORANGE_SRGB};
         let mut line = |slot, label: &str, text: &str, color| {
             let style = HighlightStyle { font_weight: Some(FontWeight::BOLD), color: Some(rgb(color).into()), ..Default::default() };
             // Tool leaves have no Markdown source offset. Reserve two slots per call.
@@ -297,8 +297,8 @@ fn body_blocks(source: &str, group: Option<&Group>, images: Option<&mut super::r
             }));
         };
         for (i, (question, answer)) in group.questions().enumerate() {
-            line(2 * i, "问题：", question, UI_ORANGE_SRGB);
-            if let Some(answer) = answer { line(2 * i + 1, "回答：", answer, UI_BLUE_SRGB); }
+            line(2 * i, crate::i18n::tr("问题："), question, UI_ORANGE_SRGB);
+            if let Some(answer) = answer { line(2 * i + 1, crate::i18n::tr("回答："), answer, UI_BLUE_SRGB); }
         }
     }
     blocks
@@ -478,7 +478,7 @@ impl OwnedBlocks {
 const COPY_HEIGHT: f32 = 28.;
 
 fn code_copy_style(id: SharedString, forced: bool) -> Button {
-    Button::new(id).child("复制代码")
+    Button::new(id).child(crate::i18n::tr("复制代码"))
         .px_2().h(px(COPY_HEIGHT)).text_size(px(12.)).line_height(px(18.)).border_0().rounded(px(5.))
         .when(forced, |button| button.border_1().border_color(rgb(0xffffff)))
 }
@@ -501,7 +501,7 @@ fn code_copy_button(inline: &Inline, action: MarkdownLinkAction, forced: bool,
     let id: SharedString = format!("markdown-code-copy-{:p}-{:p}", Rc::as_ptr(&action.scope), Rc::as_ptr(&identity)).into();
     // Use the same text as the styled leaf, without fences, trimming, or visual wraps.
     let text = inline.text.clone();
-    let button = code_copy_style(id.clone(), forced).accessibility_label("复制代码")
+    let button = code_copy_style(id.clone(), forced).accessibility_label(crate::i18n::tr("复制代码"))
         .focus_visible(|style| style.underline())
         // Use the button's clipped, per-frame hitbox to mask text underneath,
         // while leaving wheel scrolling available. The selection layer clears
@@ -649,7 +649,7 @@ $$\frac{1}{\sqrt{x}}$$
         use super::super::{history_rows::content_row, split_backend_activity, tool_group_view::{Call, Detail, Scope, Status}};
         let publish = |status, detail| {
             let call = Call { id: Some("q".into()), name: "oneiron_ask_user".into(), path: None,
-                parameters: Some("选择 **平台**？".into()), status, detail, images: None, image_source: None };
+                parameters: Some("选择 **平台**？".into()), status, detail, images: None };
             let scope = Scope { epoch: 1, selection: 2, source: None, leaf: None };
             let mut row = content_row("", false);
             row.tool_group = Some(Rc::new(Group::new(scope, vec![call])));

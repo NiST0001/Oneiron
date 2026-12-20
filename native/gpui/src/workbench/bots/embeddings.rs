@@ -23,7 +23,7 @@ impl EmbeddingCatalog {
             models.entry(label(&row["provider"]).to_owned()).or_default()
                 .push(PickerChoice { label: label(id).to_owned(), value: id.clone() });
         }
-        let sources = std::iter::once(PickerChoice { label: LOCAL.into(), value: Value::Null })
+        let sources = std::iter::once(PickerChoice { label: crate::i18n::tr(LOCAL).into(), value: Value::Null })
             .chain(models.keys().map(|id| PickerChoice { label: id.clone(), value: json!(id) })).collect();
         let models = models.into_iter().map(|(provider, mut choices)| {
             choices.insert(0, Self::manual());
@@ -32,14 +32,14 @@ impl EmbeddingCatalog {
         Self { sources, models }
     }
 
-    fn manual() -> PickerChoice<Value> { PickerChoice { label: MANUAL.into(), value: Value::Null } }
+    fn manual() -> PickerChoice<Value> { PickerChoice { label: crate::i18n::tr(MANUAL).into(), value: Value::Null } }
 
     pub(super) fn choices(&self, path: &str, form: &Value) -> (String, Choices) {
         let value = form.pointer(path).and_then(Value::as_str);
-        if path == SOURCE { return (value.unwrap_or(LOCAL).into(), self.sources.clone()); }
+        if path == SOURCE { return (value.unwrap_or(crate::i18n::tr(LOCAL)).into(), self.sources.clone()); }
         let choices = self.models.get(label(&form["embeddingProvider"])).cloned()
             .unwrap_or_else(|| Rc::from([Self::manual()]));
-        (value.unwrap_or(MANUAL).into(), choices)
+        (value.unwrap_or(crate::i18n::tr(MANUAL)).into(), choices)
     }
 }
 
@@ -81,12 +81,12 @@ impl BotPanel {
 
     pub(super) fn provider_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut fields = div().flex().flex_col().gap_2()
-            .child(style::settings_hint("仅选支持 OpenAI 兼容 /embeddings 的服务。检索和记忆文本将发送给所选提供商，可能收费。", self.palette))
-            .child(self.pick(MODEL, "嵌入模型", true, window, cx));
+            .child(style::settings_hint(crate::i18n::tr("仅选支持 OpenAI 兼容 /embeddings 的服务。检索和记忆文本将发送给所选提供商，可能收费。"), self.palette))
+            .child(self.pick(MODEL, crate::i18n::tr("嵌入模型"), true, window, cx));
         if self.form["embeddingModel"].is_null() {
-            fields = fields.child(self.field(CUSTOM, "嵌入模型 ID", false, window, cx));
+            fields = fields.child(self.field(CUSTOM, crate::i18n::tr("嵌入模型 ID"), false, window, cx));
         }
-        fields.child(self.field(WIDTH, "输出维度（可选，留空使用模型默认值）", false, window, cx))
+        fields.child(self.field(WIDTH, crate::i18n::tr("输出维度（可选，留空使用模型默认值）"), false, window, cx))
     }
 }
 
@@ -99,10 +99,10 @@ pub(super) fn submit(data: &mut Value) -> Result<(), &'static str> {
     let width = draft.remove("embeddingWidth");
     if let Some(Value::String(provider)) = provider {
         let id = choice.as_ref().and_then(Value::as_str).or_else(|| custom.as_ref()?.as_str()).unwrap_or_default().trim();
-        if id.is_empty() { return Err("请填写嵌入模型 ID"); }
+        if id.is_empty() { return Err(crate::i18n::tr("请填写嵌入模型 ID")); }
         let mut selection = json!({"provider":provider,"identifier":id});
         if let Some(raw) = width.as_ref().and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            let n = raw.parse::<u32>().ok().filter(|&n| n > 0).ok_or("输出维度请填写正整数或留空")?;
+            let n = raw.parse::<u32>().ok().filter(|&n| n > 0).ok_or(crate::i18n::tr("输出维度请填写正整数或留空"))?;
             selection["dimensions"] = json!(n);
         }
         data["embedding"] = selection;

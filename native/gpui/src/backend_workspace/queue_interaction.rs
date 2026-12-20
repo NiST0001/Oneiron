@@ -6,7 +6,7 @@ use crate::{
     composer_view::MainView,
 };
 use gpui::{App, Entity, Window};
-use pion_native_dev::conversation_state::DraftReceipt;
+use oneiron_native_dev::conversation_state::DraftReceipt;
 
 
 
@@ -219,8 +219,8 @@ impl Workspace {
         }
         if let Some((action, token)) = self.queue_actions.recovery {
             let label = match action {
-                QueueEditRecovery::Retry(_) => "核对原排队消息",
-                QueueEditRecovery::Restore(_) => "恢复已取回草稿",
+                QueueEditRecovery::Retry(_) => crate::i18n::tr("核对原排队消息"),
+                QueueEditRecovery::Restore(_) => crate::i18n::tr("恢复已取回草稿"),
             };
             actions.push((WorkspaceAction::RecoverQueueEdit(token), label.into()));
         }

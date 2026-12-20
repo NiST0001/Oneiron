@@ -747,7 +747,7 @@ mod tests {
             let rgb = crate::capture::rgb(&data, W, H, false).unwrap();
             drop(data);
             buffer.unmap();
-            if let Some(dir) = std::env::var_os("PION_FILM_EVIDENCE_DIR") {
+            if let Some(dir) = std::env::var_os("ONEIRON_FILM_EVIDENCE_DIR") {
                 crate::capture::write_ppm(&std::path::PathBuf::from(dir).join(format!("{label}.ppm")), W, H, &rgb, format, 1).unwrap();
             }
             rgb
@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(r.set_ui_lights(&lamps), Ok(true));
         let direct = draw(&mut r,"direct");
         let code = |f: &[u8], x, y, c| f[3*(y*W+x) as usize+c];
-        let linear = |f: &[u8], x, y, c| pion_ui::color::srgb_to_linear(f32::from(code(f,x,y,c))/255.0);
+        let linear = |f: &[u8], x, y, c| oneiron_ui::color::srgb_to_linear(f32::from(code(f,x,y,c))/255.0);
         let core = |x,y,c| linear(&direct,x,y,c)-linear(&base,x,y,c);
         let cover = [core(90,121,0), core(130,121,0), core(311,123,2), core(312,123,2)];
         eprintln!("Film direct: half-edge, join, penultimate, tip = {cover:?}");

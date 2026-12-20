@@ -267,7 +267,7 @@ pub(crate) fn selection_gain(id: ElementId, selected: bool, palette: NativePalet
     let now = cx.background_executor().now();
     let immediate = palette == NativePalette::Contrast || cx.reduce_motion() || !window.is_window_active() || !window.is_visible();
     let fade = window.use_keyed_state((id, "selection-gain"), cx, |_, _| {
-        let mut fade = pion_ui::animation::SelectionFade::default();
+        let mut fade = oneiron_ui::animation::SelectionFade::default();
         fade.advance(0., selected, true);
         (now, fade)
     });

@@ -1,5 +1,5 @@
 import type { AgentSession, AgentSessionEvent, ExtensionContext, ExtensionFactory, SessionEntry } from '@earendil-works/pi-coding-agent'
-import { PION_MESSAGE_IDENTITY_TYPE, parseMessageIdentity } from '../../shared/message-identities'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE, parseMessageIdentity } from '../../shared/message-identities'
 import { getDisplaySource, rememberDisplaySource } from './message-display-source'
 import type { WireContentPart } from '../../shared/types'
 import { NATIVE_USER_APPEND_ENV, nativeUserAppendEvent } from '../../host/native/conversation/history-live-evidence'
@@ -7,7 +7,7 @@ import { NATIVE_USER_APPEND_ENV, nativeUserAppendEvent } from '../../host/native
 const supported = (message: { role: string }) => message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'
 type MessageEntry = Extract<SessionEntry, { type: 'message' }>
 type ProjectScopedAgentSessionEvent = Extract<AgentSessionEvent, { type: 'entry_appended' }> & {
-  _pionSdkToolEntry: { id: string; message: Record<string, unknown> }
+  _oneironSdkToolEntry: { id: string; message: Record<string, unknown> }
 }
 function uniqueEntry(branch: SessionEntry[], id: string, message: object, entry: MessageEntry): boolean {
   let ids = 0, objects = 0
@@ -75,7 +75,7 @@ export function createMessageIdentities(runtimeId: string): {
           const data = identity(receipt)
           if (data) {
             confirmed.set(receipt.inputId, receipt)
-            try { pi.appendEntry(PION_MESSAGE_IDENTITY_TYPE, data) }
+            try { pi.appendEntry(ONEIRON_MESSAGE_IDENTITY_TYPE, data) }
             finally { confirmed.delete(receipt.inputId) }
           }
         } catch { /* Unknown evidence/custom append failure is consumed, never retried. */ }
@@ -165,13 +165,13 @@ export function createMessageIdentities(runtimeId: string): {
         if (!observing || !listening) return
         flushAssistant?.()
         // Strip caller-supplied annotations; only this exact append owner mints one.
-        if ('_pionSdkToolEntry' in event || '_pionSdkUserAppend' in event || '_pionSdkUserAppendSource' in event
-          || '_pionSdkAssistantAppend' in event) {
+        if ('_oneironSdkToolEntry' in event || '_oneironSdkUserAppend' in event || '_oneironSdkUserAppendSource' in event
+          || '_oneironSdkAssistantAppend' in event) {
           const clean = { ...event } as unknown as Record<string, unknown>
-          delete clean._pionSdkToolEntry
-          delete clean._pionSdkAssistantAppend
-          delete clean._pionSdkUserAppend
-          delete clean._pionSdkUserAppendSource
+          delete clean._oneironSdkToolEntry
+          delete clean._oneironSdkAssistantAppend
+          delete clean._oneironSdkUserAppend
+          delete clean._oneironSdkUserAppendSource
           event = clean as unknown as AgentSessionEvent
         }
         let toolEntry: { id: string; message: Record<string, unknown> } | undefined
@@ -179,7 +179,7 @@ export function createMessageIdentities(runtimeId: string): {
         // exact manager/entry/message now; custom data alone supplies no source.
         try {
           if (event.type === 'entry_appended' && event.entry.type === 'custom'
-            && event.entry.customType === PION_MESSAGE_IDENTITY_TYPE) {
+            && event.entry.customType === ONEIRON_MESSAGE_IDENTITY_TYPE) {
             const data = parseMessageIdentity(event.entry.data)
             const receipt = data && confirmed.get(data.inputId)
             if (receipt && active && receipt.generation === generation && data?.runtimeId === runtimeId
@@ -205,7 +205,7 @@ export function createMessageIdentities(runtimeId: string): {
           }
         } catch { /* Unknown display evidence preserves the original event. */ }
         if (toolEntry && event.type === 'entry_appended') {
-          const projected: ProjectScopedAgentSessionEvent = { ...event, _pionSdkToolEntry: toolEntry }
+          const projected: ProjectScopedAgentSessionEvent = { ...event, _oneironSdkToolEntry: toolEntry }
           listener(projected)
           return
         }
@@ -214,9 +214,9 @@ export function createMessageIdentities(runtimeId: string): {
           const inputId = token(getDisplaySource(source))
           const packet = event as typeof event & { parentToolCallId?: unknown }
           const appendSource = nativeDisplay && event.message.role === 'user' && packet.parentToolCallId == null
-            ? { _pionSdkUserAppendSource: true } : undefined
+            ? { _oneironSdkUserAppendSource: true } : undefined
           if (inputId) {
-            const message = { ...event.message, _pionEntryInputId: inputId }
+            const message = { ...event.message, _oneironEntryInputId: inputId }
             rememberDisplaySource(message, event.message)
             const display = { ...event, ...appendSource, message }
             if (nativeDisplay && event.type === 'message_end' && source.role === 'assistant' && packet.parentToolCallId == null) {
@@ -230,7 +230,7 @@ export function createMessageIdentities(runtimeId: string): {
                 try {
                   if (receipt?.inputId === inputId && getCurrentAppend(source) === receipt.entry) data = identity(receipt)
                 } catch { /* The final still belongs to the live row when append evidence is unavailable. */ }
-                const final = data ? { ...display, _pionSdkAssistantAppend: data } : display
+                const final = data ? { ...display, _oneironSdkAssistantAppend: data } : display
                 listener(final)
               }
               flushAssistant = flush

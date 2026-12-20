@@ -32,7 +32,7 @@ impl CreationPanel {
                 self.asset_grid.clipboard = Some(Selection { project: studio::id(project).to_owned(),
                     folder: folder.map(str::to_owned), from: self.asset_folder(), ids, cut: key == "x" });
                 if let Some(menu) = self.asset_menu.take() { window.focus(&menu.trigger, cx); }
-                self.notice = Some(if key == "x" { "已剪切，进入目标目录后粘贴" } else { "已复制，进入目标目录后粘贴" }.into());
+                self.notice = Some(if key == "x" { crate::i18n::tr("已剪切，进入目标目录后粘贴") } else { crate::i18n::tr("已复制，进入目标目录后粘贴") }.into());
             }
             "v" if command && !mods.shift && !self.form["assetGroup"].is_string() => {
                 let Some(s) = self.asset_grid.clipboard.as_ref().filter(|s| s.project == studio::id(project)) else { return };

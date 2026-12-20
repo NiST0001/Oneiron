@@ -1,5 +1,5 @@
 //! Graphics preferences shared by GPUI, persistence and the renderer.
-use pion_ui::ScalarRamp;
+use oneiron_ui::ScalarRamp;
 use crate::control_spec::GLASS_DISPERSION;
 pub use crate::control_spec::slider_range;
 use crate::ramps::{RampSet, RampTarget};

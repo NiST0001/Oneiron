@@ -9,7 +9,7 @@ import { preparePatchedRpcFixture } from '../support/sdk-rpc-patch-fixture'
 const exec = promisify(execFile)
 
 it('checks both pinned RPC files without updating any SDK bytes', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-sdk-patch-check-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-patch-check-'))
   try {
     const { target, version } = await preparePatchedRpcFixture(root)
     const sdk = join(root, 'node_modules/@earendil-works/pi-coding-agent')

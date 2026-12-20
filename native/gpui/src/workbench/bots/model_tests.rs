@@ -1,7 +1,7 @@
 use super::*;
 use gpui::{AnyWindowHandle, App, Bounds, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
     WindowBounds, WindowOptions, canvas, point, size};
-use pion_native_dev::agent_wire::AgentMethod;
+use oneiron_native_dev::agent_wire::AgentMethod;
 use std::cell::RefCell;
 
 #[test]
@@ -143,7 +143,7 @@ fn local_instances_join_all_profile_choices_without_blocking_or_overwriting_the_
         }).unwrap();
         panel.update(cx, |p, cx| p.set_scope(BusinessScope { epoch: 1, target: None, selection: 1, active: true }, cx));
         let remote = json!({"provider":"sdk","id":"same"});
-        let local = json!({"provider":"pion-lmstudio-local","id":"same"});
+        let local = json!({"provider":"oneiron-lmstudio-local","id":"same"});
         respond(json!({"items":[],"models":[remote],"draft":{"model":null,"settings":{"mode":"direct"}}}), cx);
         panel.update(cx, |p, cx| {
             p.edit_profile(p.template.clone(), cx);
@@ -151,7 +151,7 @@ fn local_instances_join_all_profile_choices_without_blocking_or_overwriting_the_
             assert!(p.ready());
             p.edit_profile(json!({"model":remote,"name":"草稿","embedding":{"port":2345},"settings":{"mode":"cognition","mainThinkingLevel":null}}), cx);
         });
-        respond(json!({"models":[{"provider":"pion-lmstudio-local","id":"stale"}]}), cx);
+        respond(json!({"models":[{"provider":"oneiron-lmstudio-local","id":"stale"}]}), cx);
         assert_eq!(panel.read(cx).models.explicit.len(), 1);
         assert_eq!(panel.read(cx).models.flight, Some((3, CHAT_PORT)));
         let accent = gpui::Hsla::from(gpui::rgb(panel.read(cx).palette.selection_ink()));

@@ -3,7 +3,7 @@ import { version } from './package.json'
 import { TEST_FILE_PATTERNS } from './tests/test-files'
 
 export default defineConfig({
-  define: { __PION_APP_VERSION__: JSON.stringify(version) },
+  define: { __ONEIRON_APP_VERSION__: JSON.stringify(version) },
   test: {
     environment: 'node',
     include: TEST_FILE_PATTERNS,

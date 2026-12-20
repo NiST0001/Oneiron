@@ -7,7 +7,7 @@ use crate::{
     draft_catalog::DraftCatalog,
 };
 use gpui::{App, Entity, Window};
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::AgentMethod as Method, conversation_state::SendOutcome, p7_display::Metadata,
     read_only_owner::OwnerEvent,
 };
@@ -15,28 +15,10 @@ use pion_native_dev::{
 impl Workspace {
     /// This pump does not depend on rendering, including while the window is
     /// hidden. Use the successful shared-frame receipt only for initial startup.
-    pub fn poll(&mut self, frame_submitted: bool, history_visible: bool, model_visible: bool, history_input_allowed: bool, catalog_input_allowed: bool, sessions_visible: bool, tool_images_visible: bool, media_visible: bool, references_allowed: bool, clipboard_visible: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> (bool, bool) {
-        // Gate the private media lane before handling any queued disclosure or reply.
-        let mut changed = self.chat.set_tool_images_visible(tool_images_visible);
-        if !tool_images_visible {
-            // The parent transcript can skip layout entirely (e.g. a child
-            // takes over), so also retire the private atlas sources here.
-            for image in std::mem::take(&mut self.tool_image_display).into_values().flatten() {
-                let _ = window.drop_image(image);
-            }
-        }
-        for source in self.tool_image_intents.take_outputs() {
+    pub fn poll(&mut self, frame_submitted: bool, history_visible: bool, model_visible: bool, history_input_allowed: bool, catalog_input_allowed: bool, sessions_visible: bool, media_visible: bool, references_allowed: bool, clipboard_visible: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> (bool, bool) {
+        let mut changed = false;
+        for source in self.tool_output_intents.take_outputs() {
             if history_input_allowed && window.is_window_active() { self.chat.request_output(source); }
-        }
-        for (source, open) in self.tool_image_intents.take() {
-            changed = true;
-            if !open {
-                self.chat.hide_tool_image(&source);
-                self.tool_image_display.remove(&source.key());
-            } else if tool_images_visible && history_input_allowed && window.is_window_active()
-                && self.chat.request_tool_image(&source).is_ok() {
-                self.tool_image_display.entry(source.key()).or_insert(None);
-            }
         }
         self.workbench_navigation_tick(content, window, cx);
         self.project_picker_tick(content, window, cx);
@@ -103,15 +85,15 @@ impl Workspace {
             self.favorites.event(&mut self.owner.borrow_mut(), &self.chat.tickets(), &event);
             self.reference_owner_event(&event, references_allowed, content, window, cx);
             self.auth.owner_event(&event);
-            if let OwnerEvent::Domain(pion_native_dev::agent_wire::Incoming::Event {
+            if let OwnerEvent::Domain(oneiron_native_dev::agent_wire::Incoming::Event {
                 connection_epoch, channel, value, ..
             }) = &event
-                && channel == "pion:display-invalidated"
-                && let Some(domains) = pion_native_dev::agent_wire::display_invalidated_domains(value) {
+                && channel == "oneiron:display-invalidated"
+                && let Some(domains) = oneiron_native_dev::agent_wire::display_invalidated_domains(value) {
                 if domains & 8 != 0 { self.auth.display_invalidated(*connection_epoch); }
                 if *connection_epoch == self.chat.epoch() {
                     self.interaction_recovery.invalidate(*connection_epoch, domains);
-                    self.cached_display_dirty |= domains & (16 | 32 | 64);
+                    self.cached_display_dirty |= domains & (16 | 32);
                 }
             }
             self.sync_auth_device_code(cx);
@@ -139,7 +121,7 @@ impl Workspace {
             if let Some(result) = self.draft_catalog.handle_event(self.chat.epoch(), &event) {
                 match result {
                     Ok(routes) if self.draft_catalog.cwd() == self.chat.cwd() => self.recovered_drafts = Some(routes),
-                    Err(_) if self.draft_catalog.cwd() == self.chat.cwd() => self.notice = Some("草稿列表未载入 · 已有草稿保留"),
+                    Err(_) if self.draft_catalog.cwd() == self.chat.cwd() => self.notice = Some(crate::i18n::tr("草稿列表未载入 · 已有草稿保留")),
                     _ => {},
                 }
             }
@@ -206,18 +188,18 @@ impl Workspace {
                             }
                             self.notice = match (outcome, ack) {
                                 (SendOutcome::Unknown, _) | (_, SendAck::Unknown) =>
-                                    Some("发送结果未确认，原草稿已保留。请先核对会话历史，避免重复发送。"),
-                                (_, SendAck::NotOurs) => Some("草稿回执待确认 · 原稿已保留"),
+                                    Some(crate::i18n::tr("发送结果未确认，原草稿已保留。请先核对会话历史，避免重复发送。")),
+                                (_, SendAck::NotOurs) => Some(crate::i18n::tr("草稿回执待确认 · 原稿已保留")),
                                 (SendOutcome::Accepted(_), _) => None,
-                                (SendOutcome::NotSent, _) => Some(failure.map_or("消息未发出，草稿已保留。", |reason| reason.notice())),
+                                (SendOutcome::NotSent, _) => Some(failure.map_or(crate::i18n::tr("消息未发出，草稿已保留。"), |reason| reason.notice())),
                             };
                         }
                     }
                     BackendEvent::StopFinished { outcome, current: true } => {
                         self.notice = match outcome {
                             StopOutcome::Accepted => None,
-                            StopOutcome::NotSent => Some("无法停止本轮。"),
-                            StopOutcome::Unknown => Some("若会话仍在运行，可再次停止。"),
+                            StopOutcome::NotSent => Some(crate::i18n::tr("无法停止本轮。")),
+                            StopOutcome::Unknown => Some(crate::i18n::tr("若会话仍在运行，可再次停止。")),
                         };
                     }
                     _ => {},
@@ -227,7 +209,7 @@ impl Workspace {
         // Coalesce the whole wire batch. Each domain retains its original real
         // query until settlement, then spends at most one trailing hint.
         self.advance_interaction_recovery(cx);
-        self.advance_cached_display_recovery(tool_images_visible, cx);
+        self.advance_cached_display_recovery(cx);
         if self.unread_selection.as_ref().is_some_and(|(selection, ..)| self.chat.selection() != Some(selection)) {
             self.unread_selection = None;
         }
@@ -262,7 +244,7 @@ impl Workspace {
                 self.update_panel(cx);
                 self.notice = None;
             } else {
-                self.notice = Some("待处理会话已结束或身份未核验。");
+                self.notice = Some(crate::i18n::tr("待处理会话已结束或身份未核验。"));
             }
         }
         changed |= self.advance_draft_authority_renewal();
@@ -376,7 +358,7 @@ impl Workspace {
         if self.active && self.chat.interactive() && self.chat.has_workspace() {
             let tickets = self.chat.tickets();
             if self.draft_catalog.tick(&mut self.owner.borrow_mut(), &tickets).is_err() {
-                self.notice = Some("草稿列表未载入 · 已有草稿保留");
+                self.notice = Some(crate::i18n::tr("草稿列表未载入 · 已有草稿保留"));
                 changed = true;
             }
         }

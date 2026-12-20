@@ -2,7 +2,6 @@
 use super::{BackendHistory, BackendNote, BackendRow, ChatGlassFrame, ChatView, FOREGROUND, MUTED, ink};
 use crate::{child_sessions::{ChildSessions, Label}, composer_view::MainView};
 use gpui::{App, Div, Pixels, WeakEntity, div, prelude::*, px};
-use pion_native_dev::history_projection::display_tool_name;
 use std::collections::HashMap;
 
 pub(crate) struct ChildTranscript {
@@ -40,11 +39,11 @@ impl ChildTranscript {
             let next = view.keys.len() as u64 + 1;
             let key = *view.keys.entry(row.id.clone()).or_insert(next);
             if row.kind == "thinking" {
-                notes.insert(key, BackendNote::ChildActivity("思考".into()));
+                notes.insert(key, BackendNote::ChildActivity(crate::i18n::tr("思考").into()));
             } else if row.kind == "tool" {
-                let tool = row.tool_name.as_deref().map(display_tool_name).unwrap_or("工具");
+                let tool = row.tool_name.as_deref().unwrap_or(crate::i18n::tr("工具"));
                 let state = match row.state.as_deref() {
-                    Some("running") => " · 运行中", Some("completed") => " · 已完成", Some("failed") => " · 失败", _ => "",
+                    Some("running") => crate::i18n::tr(" · 运行中"), Some("completed") => crate::i18n::tr(" · 已完成"), Some("failed") => crate::i18n::tr(" · 失败"), _ => "",
                 };
                 notes.insert(key, BackendNote::ChildActivity(format!("{tool}{state}").into()));
             }
@@ -62,12 +61,12 @@ impl ChildTranscript {
     pub fn render(&mut self, frame: &ChatGlassFrame, forced: bool, blocked: bool, oneiron: bool,
         top: Pixels, owner: WeakEntity<MainView>) -> Div {
         self.chat.set_quiet_status(oneiron);
-        let status = if self.failed { "读取子代理记录失败" } else { self.label.status };
-        let suffix = if self.truncated { " · 正文已裁剪" } else { "" };
+        let status = if self.failed { crate::i18n::tr("读取子代理记录失败") } else { self.label.status };
+        let suffix = if self.truncated { crate::i18n::tr(" · 正文已裁剪") } else { "" };
         let header = div().flex_none().flex().items_center().gap_3().px_4().py_2().min_w_0()
             .text_size(px(16.)).text_color(ink(forced, FOREGROUND))
             .child(div().min_w_0().truncate().child(self.label.name.clone()))
-            .child(div().flex_none().text_color(ink(forced, MUTED)).child(format!("{status} · 只读{suffix}")));
+            .child(div().flex_none().text_color(ink(forced, MUTED)).child(crate::tr_format!("{status} · 只读{suffix}", "{status} · Read-only{suffix}")));
         let mut body = div().size_full().min_h_0().flex().flex_col().pt(top).child(header);
         if self.chat.backend.as_ref().is_some_and(|snapshot| !snapshot.rows.is_empty()) {
             body = body.child(self.chat.transcript_impl(frame, forced, blocked, owner, None, None, None, px(0.)));

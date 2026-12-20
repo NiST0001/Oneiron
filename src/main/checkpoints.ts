@@ -49,7 +49,7 @@ async function ensureResolvableIndex(cwd: string): Promise<void> {
  * dependencies, credentials, or build output.
  */
 async function writeWorktreeTree(cwd: string): Promise<string> {
-  const tempDir = await mkdtemp(join(tmpdir(), 'pion-checkpoint-index-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'oneiron-checkpoint-index-'))
   const indexFile = join(tempDir, 'index')
   const env = { ...process.env, GIT_INDEX_FILE: indexFile }
   try {

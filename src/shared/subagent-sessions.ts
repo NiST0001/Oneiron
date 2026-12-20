@@ -2,7 +2,7 @@ import { ONEIRON_TOOLS } from './capabilities'
 
 export const SUBAGENT_SESSION_SOURCE = `sdk:${ONEIRON_TOOLS.subagents}` as const
 /** Display-only, memory-only child sessions. These IDs are not SDK history IDs. */
-export const SUBAGENT_SESSION_WIDGET_KEY = 'pion-private-subagent-session-v1'
+export const SUBAGENT_SESSION_WIDGET_KEY = 'oneiron-private-subagent-session-v1'
 export const SUBAGENT_SESSION_RETENTION_MS = 30 * 60_000
 export type SubagentSessionStatus = 'starting' | 'running' | 'cancelling' | 'completed' | 'failed' | 'aborted'
 export interface SubagentSessionRow {

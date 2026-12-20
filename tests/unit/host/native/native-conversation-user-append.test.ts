@@ -26,8 +26,8 @@ it('hands each successful SDK user append to native STATE by object identity bef
     const receipts: Record<string, unknown>[] = []
     session.subscribe(event => {
       const packet = event as unknown as Record<string, unknown>
-      if (Object.hasOwn(packet, '_pionSdkUserAppend')) receipts.push(packet)
-      else lifecycle.push(packet._pionSdkUserAppendSource)
+      if (Object.hasOwn(packet, '_oneironSdkUserAppend')) receipts.push(packet)
+      else lifecycle.push(packet._oneironSdkUserAppendSource)
     })
     const snapshot = () => backend.snapshot(scope.cwd, scope.sessionPath).events
     for (const index of [0, 1]) {
@@ -47,13 +47,13 @@ it('hands each successful SDK user append to native STATE by object identity bef
       const observed = nativeUserAppendStart(receipts[index], scope)!
       expect(observed[NATIVE_USER_APPEND_ENTRY]).toBe(entryId)
       backend.record(observed, scope, true)
-      expect(backend.annotateEvent(observed).message).toMatchObject({ _pionNativeEntryId: entryId })
+      expect(backend.annotateEvent(observed).message).toMatchObject({ _oneironNativeEntryId: entryId })
       backend.record(nativeUserAppendStart(receipts[index], scope)!, scope, true)
       expect(snapshot()).toHaveLength(index + 1)
     }
     expect(lifecycle).toEqual([true, true, true, true])
     expect(snapshot()).toMatchObject([
-      { message: { _pionNativeEntryId: 'e0' } }, { message: { _pionNativeEntryId: 'e1' } }
+      { message: { _oneironNativeEntryId: 'e0' } }, { message: { _oneironNativeEntryId: 'e1' } }
     ])
   } finally { vi.unstubAllEnvs() }
 })
@@ -76,8 +76,8 @@ it.each([
   expect(append(hiddenMessage)).toBeUndefined()
   expect(append(hiddenContent)).toBeUndefined()
   // The receiving display boundary also refuses markers if present on a packet.
-  expect(nativeUserAppendStart({ ...packet, message: { ...hiddenMessage, _pionEntryInputId: inputId } }, scope)).toBeUndefined()
-  expect(nativeUserAppendStart({ ...packet, message: { ...hiddenContent, _pionEntryInputId: inputId } }, scope)).toBeUndefined()
+  expect(nativeUserAppendStart({ ...packet, message: { ...hiddenMessage, _oneironEntryInputId: inputId } }, scope)).toBeUndefined()
+  expect(nativeUserAppendStart({ ...packet, message: { ...hiddenContent, _oneironEntryInputId: inputId } }, scope)).toBeUndefined()
   expect(hiddenMessage.content).toBe(visible.content)
   expect(hiddenContent.content[0]).toEqual({ ...block, ...marker })
 })
@@ -99,7 +99,7 @@ it('omits redacted parts while retaining the public text and byte-free image slo
   const live = new LiveSessionProjection()
   live.record(start, scope, true)
   expect(live.snapshot(scope.cwd, scope.sessionPath).events).toMatchObject([
-    { message: { content: [{ type: 'text', text: 'public body' }], _pionNativeEntryId: 'entry' } }
+    { message: { content: [{ type: 'text', text: 'public body' }], _oneironNativeEntryId: 'entry' } }
   ])
   expect(message.content).toBe(parts)
   expect(message.content[0]).toMatchObject({ text: 'hidden body', redacted: true })

@@ -9,7 +9,7 @@ import { expect, it } from 'vitest'
 import { preparePatchedRpcFixture } from '../support/sdk-rpc-patch-fixture'
 
 it('applies the candidate to the locked SDK and passes the chosen executable directly to spawn', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-sdk-node-patch-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-node-patch-'))
   try {
     const { target, version } = await preparePatchedRpcFixture(root)
     expect(version).toMatchObject({ name: '@earendil-works/pi-coding-agent', version: expect.stringMatching(/^(1\.4\.0|1\.5\.2|1\.10\.0)$/u) })
@@ -18,7 +18,7 @@ it('applies the candidate to the locked SDK and passes the chosen executable dir
     const declaration = await readFile(join(target, 'rpc-client.d.ts'), 'utf8')
     expect(declaration).toContain('nodeExecutable?: string;')
     expect(declaration).toContain('onHostPipe?: (stream: Duplex) => void;')
-    expect(declaration).toContain('static readonly pionHostVersion = 1;')
+    expect(declaration).toContain('static readonly oneironHostVersion = 1;')
     const childImport = 'import { spawn } from "node:child_process";'
     const jsonlImport = 'import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.js";'
     expect(source).toContain(childImport)
@@ -43,16 +43,16 @@ it('applies the candidate to the locked SDK and passes the chosen executable dir
     const options = { cliPath: '/fixture/entry.mjs', cwd: '/fixture/work', provider: 'provider', model: 'model', args: ['--flag', 'value'], env: { EXISTING: 'new', EXTRA: 'value' } }
     await new sandbox.PatchedRpcClient(options).start()
     await new sandbox.PatchedRpcClient({ ...options, nodeExecutable: '/fixture/runtime dir/node-测试' }).start()
-    await new sandbox.PatchedRpcClient({ ...options, nodeExecutable: 'C:\\Pion App\\node.exe' }).start()
+    await new sandbox.PatchedRpcClient({ ...options, nodeExecutable: 'C:\\Oneiron App\\node.exe' }).start()
     await expect(new sandbox.PatchedRpcClient({ ...options, nodeExecutable: null }).start()).rejects.toThrow('invalid executable')
-    expect((sandbox.PatchedRpcClient as unknown as { pionHostVersion: number }).pionHostVersion).toBe(1)
+    expect((sandbox.PatchedRpcClient as unknown as { oneironHostVersion: number }).oneironHostVersion).toBe(1)
     const received: unknown[] = []
     await new sandbox.PatchedRpcClient({ ...options, onHostPipe: (stream: unknown) => received.push(stream) }).start()
     expect(received).toEqual([{ fixture: true }])
     const failure = new sandbox.PatchedRpcClient({ ...options, onHostPipe: () => { throw new Error('host pipe failed') } })
     await expect(failure.start()).rejects.toThrow('host pipe failed')
     expect((failure as unknown as { process: unknown }).process).toBeTruthy()
-    expect(calls.map((call) => call.file)).toEqual(['node', '/fixture/runtime dir/node-测试', 'C:\\Pion App\\node.exe', 'node', 'node'])
+    expect(calls.map((call) => call.file)).toEqual(['node', '/fixture/runtime dir/node-测试', 'C:\\Oneiron App\\node.exe', 'node', 'node'])
     for (const [index, call] of calls.entries()) {
       expect(Array.from(call.args)).toEqual(['/fixture/entry.mjs', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--flag', 'value'])
       expect(call.options).toMatchObject({ cwd: '/fixture/work', env: { PATH: '/system/path', EXISTING: 'new', EXTRA: 'value' }, shell: false })
@@ -64,7 +64,7 @@ it('applies the candidate to the locked SDK and passes the chosen executable dir
 })
 
 it('preflights the pinned files, applies idempotently, and rejects mixed or unknown inputs', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-sdk-patch-script-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-patch-script-'))
   try {
     const sdk = dirname(dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent'))))
     const { target } = await preparePatchedRpcFixture(root)

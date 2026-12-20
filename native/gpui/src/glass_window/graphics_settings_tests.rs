@@ -1,11 +1,11 @@
 use super::*;
 use crate::controls::slider::{adjustment, capture_slider};
 use gpui::{AnyWindowHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, WindowOptions, point, size};
-use pion_native_dev::p4_preferences::{AppearanceExtras, PreferencesPage, PreferencesPanel};
+use oneiron_native_dev::p4_preferences::{AppearanceExtras, PreferencesPage, PreferencesPanel};
 
 #[test]
 fn target_choices_keep_original_indices_and_legacy_preferences() {
-    let ids = pion_raytrace_lab::appearance::visible_targets().map(|(i, id, name)| {
+    let ids = oneiron_raytrace_lab::appearance::visible_targets().map(|(i, id, name)| {
         assert_eq!(UI_TARGETS[i], (id, name));
         id
     }).collect::<Vec<_>>();

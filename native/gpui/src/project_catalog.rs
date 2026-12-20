@@ -2,7 +2,7 @@
 //! The workspace owns the connection pump and user-initiated navigation.
 use std::{cell::Cell, collections::{HashMap, HashSet}};
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod, AgentMode, Incoming},
     conversation_state::ConversationTarget,
     read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner},
@@ -407,7 +407,7 @@ impl CatalogReader {
             // A newly named session may have been created since the last
             // scan. Keep its catalog row available across worktree switches.
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
-                if self.epoch == Some(*connection_epoch) && channel == "pion:agent-event"
+                if self.epoch == Some(*connection_epoch) && channel == "oneiron:agent-event"
                     && value["type"] == "session_info_changed" => {
                 self.refresh();
                 false
@@ -543,7 +543,7 @@ impl CatalogReader {
         let branch = match index {
             Some(BranchIndex(p, b)) => &mut published.catalog.projects[p].branches[b],
             None => published.catalog.standalone.entry(cwd.to_owned()).or_insert_with(|| CatalogBranch {
-                cwd: cwd.into(), name: "当前工作区".into(), git_branch: false, sessions: Vec::new(), unavailable: false,
+                cwd: cwd.into(), name: crate::i18n::tr("当前工作区").into(), git_branch: false, sessions: Vec::new(), unavailable: false,
             }),
         };
         let rows = &mut branch.sessions;

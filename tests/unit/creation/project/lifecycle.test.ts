@@ -17,7 +17,7 @@ async function fixture() {
 
 it('applies a creation capability change before the first send on an idle prepared draft', async () => {
   const cwd = await fixture()
-  const store = new CapabilitySettingsStore(join(cwd, 'pion-capabilities.json'))
+  const store = new CapabilitySettingsStore(join(cwd, 'oneiron-capabilities.json'))
   onTestFinished(() => store.shutdown())
   const target = { cwd, sessionPath: join(cwd, 'draft.jsonl'), sessionId: 'draft', selectionRevision: 1 }
   const capability = newBackendCapabilityState(0)
@@ -35,7 +35,7 @@ it('applies a creation capability change before the first send on an idle prepar
   bridge.configureCapabilitySettings(store)
   const id = `tool:${CREATION_TOOL_NAME}`
   await store.update(0, { type: 'toggle', id, enabled: false }, [{ id, kind: 'tool', name: CREATION_TOOL_NAME,
-    label: '创作', origin: 'pion', description: '', enabled: true, available: true }])
+    label: '创作', origin: 'oneiron', description: '', enabled: true, available: true }])
   await new Promise<void>(resolve => setImmediate(resolve))
   await bridge.dispatchNativePrepared(target, 'draft', 'send', '首发')
   expect(send).toHaveBeenCalledOnce()
@@ -44,7 +44,7 @@ it('applies a creation capability change before the first send on an idle prepar
 it('honours project revocation and module switch-off in another already-open host of the same profile', async () => {
   const root = await fixture()
   const actor = { kind: 'bot' as const, id: 'director', name: '导演' }
-  const host = () => createCreationDomain({ userData: join(root, 'profile'), agentDir: join(root, 'sdk'),
+  const host = () => createCreationDomain({ userData: join(root, 'profile'),
     actor: () => actor, people: async () => [actor], changed() {} })
   const editor = host(), other = host()
   onTestFinished(async () => { await Promise.all([editor.shutdown?.(), other.shutdown?.()]) })

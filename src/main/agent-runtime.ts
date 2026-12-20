@@ -1,13 +1,13 @@
 import { runRpcMode } from '@earendil-works/pi-coding-agent'
 import { NATIVE_STDERR_FRAGMENTS } from '../shared/desktop-protocol/native-command-diagnostics'
-import { createPionRuntime } from './agent/runtime-host'
+import { createOneironRuntime } from './agent/runtime-host'
 import { runRuntimeLifecycle } from './agent/runtime-lifecycle'
 
 // stdout belongs exclusively to the RPC protocol, including during startup.
 console.log = console.error
 console.info = console.error
 void runRuntimeLifecycle(
-  () => createPionRuntime(process.argv.slice(2)),
+  () => createOneironRuntime(process.argv.slice(2)),
   async (runtime) => {
     for (const diagnostic of runtime.diagnostics) console.error(`[oneiron runtime] ${diagnostic.message}`)
     await runRpcMode(runtime)

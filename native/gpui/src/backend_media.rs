@@ -4,14 +4,14 @@
 
 use std::{cell::Cell, collections::{HashMap, HashSet, VecDeque}, path::{Path, PathBuf}};
 
-use pion_native_dev::private_preview::MediaPreview;
+use oneiron_native_dev::private_preview::MediaPreview;
 
 pub enum DraftPreview {
     Image(MediaPreview),
     Text { text: String, truncated: bool },
 }
-use pion_native_dev::private_preview::decode_thumbnail;
-use pion_native_dev::{
+use oneiron_native_dev::private_preview::decode_thumbnail;
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode},
     conversation_state::DraftReceipt,
     draft_persistence::uuid_v4,
@@ -106,7 +106,7 @@ fn classify(path: &Path, cwd: &str) -> Result<Picked, MediaError> {
     if !valid_cwd(&absolute) || absolute.chars().any(char::is_control) { return Err(failed); }
     let name = path.file_name().and_then(|name| name.to_str()).ok_or(failed)?;
     // Node opens an absolute native image path. Only text references use slash-separated G1 paths.
-    if let Some(mime) = pion_native_dev::image_attachment::image_attachment_mime(name) {
+    if let Some(mime) = oneiron_native_dev::image_attachment::image_attachment_mime(name) {
         return Ok(Picked { kind: MediaKind::Attachment, path: absolute, mime, clipboard: None });
     }
     if !valid_cwd(cwd) || !supported_reference(name) { return Err(failed); }
@@ -549,7 +549,7 @@ fn decode_preview(value: &Value, target: &Value, id: &str) -> Option<MediaPrevie
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::{agent_wire::Response, conversation_state::ConversationTarget};
+    use oneiron_native_dev::{agent_wire::Response, conversation_state::ConversationTarget};
 
     const ID: &str = "attachment-00000000-0000-4000-8000-000000000001";
 
@@ -607,9 +607,9 @@ mod tests {
 
     #[test]
     fn picker_and_copied_files_share_all_desktop_image_formats() {
-        let paths: Vec<PathBuf> = pion_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES.iter()
+        let paths: Vec<PathBuf> = oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES.iter()
             .map(|(ext, _)| PathBuf::from(local(&format!("/outside/image.{}", ext.to_uppercase())))).collect();
-        for (path, (_, mime)) in paths.iter().zip(pion_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES) {
+        for (path, (_, mime)) in paths.iter().zip(oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES) {
             let picked = classify(path, &local("/work")).unwrap();
             assert_eq!(picked.kind, MediaKind::Attachment);
             assert_eq!(picked.mime, *mime);

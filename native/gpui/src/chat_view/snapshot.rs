@@ -195,7 +195,7 @@ impl MergeRowIndex {
 
 #[test]
 fn transcript_publication_reuses_row_buffer_without_losing_order_or_turn_timing() {
-    use pion_native_dev::chat_state::{ThinkingSummary, ThinkingSummarySource};
+    use oneiron_native_dev::chat_state::{ThinkingSummary, ThinkingSummarySource};
     let summary = reasoning_summary_view::Summary::new(Rc::new(reasoning_summary_view::Scope {
         epoch: 1, selection: 2, source: None, leaf: None,
     }), &ThinkingSummary { source: ThinkingSummarySource::OpenAiResponses, text: "Public".into(), partial: false });

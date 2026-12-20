@@ -27,7 +27,7 @@ class FixtureManager {
 
   appendMessage(id: string, rawMessage: WireMessage): WireEntry {
     if (typeof rawMessage.timestamp !== 'number') throw new Error('Fixture needs an SDK message clock')
-    if ('_pionLiveMessageId' in rawMessage || '_pionLiveEntryId' in rawMessage) throw new Error('Do not persist RPC annotations')
+    if ('_oneironLiveMessageId' in rawMessage || '_oneironLiveEntryId' in rawMessage) throw new Error('Do not persist RPC annotations')
     const entry: WireEntry = { type: 'message', id, parentId: this.entries.at(-1)?.id ?? null,
       timestamp: new Date(rawMessage.timestamp + 27).toISOString(), message: jsonClone(rawMessage) }
     this.entries.push(entry)
@@ -56,7 +56,7 @@ class RpcFixture {
     if (parsed.type === 'agent_start') this.isStreaming = true
     if (parsed.type === 'agent_settled') this.isStreaming = false
     const forwarded = jsonClone({ ...this.projection.annotateEvent(parsed),
-      _pionLive: this.projection.metadata(this.selection.cwd, this.selection.sessionPath) })
+      _oneironLive: this.projection.metadata(this.selection.cwd, this.selection.sessionPath) })
     this.forwarded.push(forwarded)
     return forwarded
   }
@@ -106,18 +106,18 @@ describe('session restore identity across real RPC-shaped messages', () => {
     expect(messageOf(lifecycle[0])).not.toBe(messageOf(lifecycle[1]))
     expect(messageOf(lifecycle[2])).not.toBe(messageOf(lifecycle[3]))
     const forwarded = fixture.forwarded.filter((event) => event.type === 'message_start' || event.type === 'message_end')
-    expect(forwarded.map((event) => messageOf(event)._pionLiveMessageId)).toEqual([
+    expect(forwarded.map((event) => messageOf(event)._oneironLiveMessageId)).toEqual([
       `${fixture.projection.backendId}:1`, `${fixture.projection.backendId}:1`,
       `${fixture.projection.backendId}:2`, `${fixture.projection.backendId}:2`
     ])
-    for (const event of lifecycle) expect(messageOf(event)).not.toHaveProperty('_pionLiveMessageId')
-    for (const event of forwarded) expect(messageOf(event)).not.toHaveProperty('_pionLiveEntryId')
+    for (const event of lifecycle) expect(messageOf(event)).not.toHaveProperty('_oneironLiveMessageId')
+    for (const event of forwarded) expect(messageOf(event)).not.toHaveProperty('_oneironLiveEntryId')
     expect(fixture.session()).toMatchObject({ isStreaming: false, messageCount: 2 })
     expect(fixture.session().liveState?.events.some((event) => event.type === 'entry_appended')).toBe(false)
     expect(fixture.manager.getEntries()).toEqual([turn.userEntry, turn.assistantEntry])
     for (const entry of fixture.manager.getEntries()) {
-      expect(entry.message).not.toHaveProperty('_pionLiveMessageId')
-      expect(entry.message).not.toHaveProperty('_pionLiveEntryId')
+      expect(entry.message).not.toHaveProperty('_oneironLiveMessageId')
+      expect(entry.message).not.toHaveProperty('_oneironLiveEntryId')
       expect(Date.parse(entry.timestamp)).toBe(Number(entry.message?.timestamp) + 27)
     }
   })
@@ -132,7 +132,7 @@ describe('session restore identity across real RPC-shaped messages', () => {
     fixture.emit({ type: 'message_update', usage: null, assistantMessageEvent: { type: 'text_delta', delta: huge } })
     const before = fixture.session().liveState!
     const partial = messageOf(before.events[0])
-    expect(partial._pionLiveTruncatedFields).toEqual(['text'])
+    expect(partial._oneironLiveTruncatedFields).toEqual(['text'])
     expect(before.events.slice(1)).toEqual([
       { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'partial prefix' } },
       { type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: 'complete reasoning' } }
@@ -143,8 +143,8 @@ describe('session restore identity across real RPC-shaped messages', () => {
     const after = fixture.session().liveState!
     const final = messageOf(after.events.find(event => event.type === 'message_end')!)
     expect(after.revision).toBeGreaterThan(before.revision)
-    expect(final._pionLiveMessageId).toBe(partial._pionLiveMessageId)
-    expect(final._pionLiveTruncatedFields).toEqual(['text', 'thinking'])
+    expect(final._oneironLiveMessageId).toBe(partial._oneironLiveMessageId)
+    expect(final._oneironLiveTruncatedFields).toEqual(['text', 'thinking'])
     expect(Buffer.byteLength(JSON.stringify(after))).toBeLessThanOrEqual(LIVE_MAX_BYTES)
   })
 })

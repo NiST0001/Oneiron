@@ -11,7 +11,7 @@ use crate::{
     media_dialog::{MediaDialogAction, MediaDialogRequest},
 };
 use gpui::{App, Entity, Window};
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode},
     conversation_state::DraftReceipt,
     read_only_owner::{OwnerEvent, OwnerState},
@@ -55,7 +55,7 @@ impl Workspace {
         self.notice = None;
         if let InputStep::Fetch { key, entry_id } = step
             && self.media_context(content, window, cx).is_none_or(|c| self.media.recall(c, key, entry_id).is_err()) {
-            self.notice = Some("附件取回失败，原稿已保留。");
+            self.notice = Some(crate::i18n::tr("附件取回失败，原稿已保留。"));
         }
         self.dirty = true;
         true
@@ -125,7 +125,7 @@ impl Workspace {
                 if event.dropped { self.media.prepare_drop(context, base, event.paths.clone()).is_err() }
                 else { self.media.prepare(context, base, event.paths.clone()).is_err() }
             }) {
-            self.notice = Some("附件未加入 · 已有草稿保留");
+            self.notice = Some(crate::i18n::tr("附件未加入 · 已有草稿保留"));
         } else {
             self.retire_inline_references(cx);
             self.notice = None;
@@ -189,7 +189,7 @@ impl Workspace {
             self.dirty = true;
             return;
         }
-        self.media_dialog.update(cx, |view, cx| view.set_error(request, "草稿状态已变化，请核对后重试。", cx));
+        self.media_dialog.update(cx, |view, cx| view.set_error(request, crate::i18n::tr("草稿状态已变化，请核对后重试。"), cx));
     }
 
     pub(super) fn reference_preparing(&self) -> bool {
@@ -249,7 +249,7 @@ impl Workspace {
                 status = Some(message.into());
                 actions.extend(rows.into_iter().map(|(token, index, label)| (Action::Choose(token, index), label.into())));
             } else {
-                actions.push((Action::List, "查找引用文件".into()));
+                actions.push((Action::List, crate::i18n::tr("查找引用文件").into()));
             }
             if !self.references.pending()
                 && let Some((_, draft, trigger)) = &self.reference_scope
@@ -257,7 +257,7 @@ impl Workspace {
             {
                 let query = trigger.query.to_lowercase();
                 let rows = media.attachments.iter().enumerate().filter_map(|(i, item)| {
-                    let number = format!("图像 {}", i + 1);
+                    let number = crate::tr_format!("图像 {}", "Image {}", i + 1);
                     (item.name.to_lowercase().contains(&query) || number.contains(&query))
                         .then(|| (Action::Choose(LOCAL_REFERENCE_ROWS, i), format!("{number} · {}", item.name).into()))
                 }).chain(media.references.iter().enumerate().filter_map(|(i, item)| {
@@ -267,7 +267,7 @@ impl Workspace {
                 actions.splice(0..0, rows);
             }
             let cancel_at = if matches!(actions.first(), Some((Action::List, _))) { 1 } else { 0 };
-            actions.insert(cancel_at, (Action::Cancel, "取消".into()));
+            actions.insert(cancel_at, (Action::Cancel, crate::i18n::tr("取消").into()));
             InlineReferenceControls { generation, status, actions }
         });
         self.panel.update(cx, |view, cx| view.set_inline_references(controls, cx));
@@ -290,7 +290,7 @@ impl Workspace {
                 {
                     self.retire_inline_references(cx);
                 } else {
-                    self.reference_notice = Some("引用未加入 · 草稿已保留");
+                    self.reference_notice = Some(crate::i18n::tr("引用未加入 · 草稿已保留"));
                     self.project_inline_references(cx);
                 }
                 self.dirty = true;
@@ -305,7 +305,7 @@ impl Workspace {
                 self.reference_notice = None;
                 self.reference_request = Some((request.action, self.reference_generation.saturating_add(1)));
             } else {
-                self.reference_notice = Some("引用操作未提交 · 草稿已保留");
+                self.reference_notice = Some(crate::i18n::tr("引用操作未提交 · 草稿已保留"));
                 self.references.retire_display();
             }
         }
@@ -335,11 +335,11 @@ impl Workspace {
                     self.retire_inline_references(cx);
                     return;
                 }
-                self.reference_notice = Some("引用未加入 · 草稿已保留");
+                self.reference_notice = Some(crate::i18n::tr("引用未加入 · 草稿已保留"));
             } else if let Some((action, generation)) = request && generation == self.reference_generation {
                 self.reference_notice = Some(match action {
-                    InlineReferenceAction::Choose(..) => "引用未加入 · 草稿已保留",
-                    _ => "引用文件列表暂不可用",
+                    InlineReferenceAction::Choose(..) => crate::i18n::tr("引用未加入 · 草稿已保留"),
+                    _ => crate::i18n::tr("引用文件列表暂不可用"),
                 });
             }
             self.project_inline_references(cx);
@@ -404,15 +404,15 @@ impl Workspace {
                     }
                     if authorized || (paste_allowed && self.chat.selection() == Some(&context.selection)) {
                         self.notice = if !applied { Some(PASTE_NOT_ADDED) }
-                            else if failure.is_some() || count != selected { Some("已加入部分剪贴板文件 · 其余未加入") }
+                            else if failure.is_some() || count != selected { Some(crate::i18n::tr("已加入部分剪贴板文件 · 其余未加入")) }
                             else { None };
                     }
                     self.dirty = true;
                     return;
                 }
                 if current_source {
-                    self.notice = if !applied { Some("附件未加入 · 已有草稿保留") }
-                        else if failure.is_some() || count != selected { Some("已加入部分文件 · 其余文件未加入") }
+                    self.notice = if !applied { Some(crate::i18n::tr("附件未加入 · 已有草稿保留")) }
+                        else if failure.is_some() || count != selected { Some(crate::i18n::tr("已加入部分文件 · 其余文件未加入")) }
                         else { None };
                 }
             }
@@ -427,7 +427,7 @@ impl Workspace {
                             if !applied { view.retire_recall_media(route, media, cx); }
                         });
                     }
-                    Err(_) if current.is_some() => self.notice = Some("附件取回失败，原稿已保留。"),
+                    Err(_) if current.is_some() => self.notice = Some(crate::i18n::tr("附件取回失败，原稿已保留。")),
                     Err(_) => {}
                 }
             }
@@ -438,7 +438,7 @@ impl Workspace {
                     && let Some(request) = self.preview.take() {
                     self.media_dialog.update(cx, |view, cx| match result {
                         Ok(image) => view.set_preview(&request, image, window, cx),
-                        Err(_) => view.set_error(&request, "快照预览暂不可用，草稿已保留。", cx),
+                        Err(_) => view.set_error(&request, crate::i18n::tr("快照预览暂不可用，草稿已保留。"), cx),
                     });
                 }
             }

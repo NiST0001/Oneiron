@@ -5,7 +5,7 @@ import { createNativeWorktreeHelperScope } from '../../../../src/host/native/bus
 import type { NativeWorktreeLifecyclePort } from '../../../../src/host/native/business/worktrees'
 
 const root = '/fixture/project'
-const target = '/fixture/project/.pion-worktrees/topic'
+const target = '/fixture/project/.oneiron-worktrees/topic'
 const sha = 'a'.repeat(40)
 const request = (operation: 'renameBranch' | 'createWorktree'): Parameters<NativeWorktreeLifecyclePort['run']>[0] => ({
   operation, args: { root, cwd: operation === 'renameBranch' ? root : null, branch: 'topic', newBranch: 'renamed',

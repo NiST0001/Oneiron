@@ -8,6 +8,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.13',
+    changes: [
+      '设置 → 通用支持切换简体中文和 English。',
+      '智能体心智模式新增人格与成长预设，可配置情绪、价值观和人物关系。',
+      '创作工作台新增 ComfyUI、可灵和 ElevenLabs 等服务，移除 Codex 生图入口。',
+      '环境变量改用 ONEIRON_*，配置键和内部标识统一使用 oneiron 前缀。旧智能体需重新创建，请重新核对权限与工具设置。'
+    ]
+  },
+  {
     version: '0.2.12',
     changes: [
       '素材库支持复制、剪切、粘贴和全选，可复制文件夹并保留空目录，删除链接与删除原件分开操作。',

@@ -3,7 +3,7 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { BotModel, Embedding } from '../../shared/bots'
 import { embeddingDimensions } from '../memory/embeddings'
 
-export const localProvider = 'pion-lmstudio-local'
+export const localProvider = 'oneiron-lmstudio-local'
 export const chatPort = 1234
 interface LocalModel {
   key: string; type: string; display_name?: string

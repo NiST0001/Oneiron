@@ -47,7 +47,7 @@ async function serve(source: Readable, sink: Writable, pg: PostgresRuntime, call
     switch (operation) {
       case 'sql.acquire': {
         const scope = randomUUID()
-        slots.set(scope, await pg.connect('pion_memory'))
+        slots.set(scope, await pg.connect('oneiron_memory'))
         return { scope }
       }
       case 'sql.release': await slots.get(payload.scope)!.end(); slots.delete(payload.scope); return null

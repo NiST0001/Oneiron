@@ -9,7 +9,7 @@ import {
 } from '../../shared/capability-settings'
 import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES } from '../../shared/capabilities'
 import { capabilityResourceId } from '../capability-ids'
-import { createPionToolNameMatcher, type createPionNativeLoadoutBoundary } from './native-extensions'
+import { createOneironToolNameMatcher, type createOneironNativeLoadoutBoundary } from './native-extensions'
 import { sessionMode } from './wire'
 
 const CORE = new Set<string>(PI_CORE_TOOL_NAMES)
@@ -18,7 +18,7 @@ const DEFAULT_TOOLS = ['read', 'bash', 'edit', 'write']
 const OWNED_TOOLS = new Set<string>(Object.values(ONEIRON_TOOLS))
 const RESOURCE_KEYS = ['packages', 'extensions', 'skills', 'prompts', 'themes'] as const
 const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
-type Loadout = ReturnType<typeof createPionNativeLoadoutBoundary>
+type Loadout = ReturnType<typeof createOneironNativeLoadoutBoundary>
 type ResourceOptions = ConstructorParameters<typeof DefaultResourceLoader>[0]
 type Tool = Pick<ToolInfo, 'name' | 'sourceInfo' | 'exposure'> & { defaultActive?: boolean }
 
@@ -27,7 +27,7 @@ type Tool = Pick<ToolInfo, 'name' | 'sourceInfo' | 'exposure'> & { defaultActive
  * Expand against real registrations only; raw negative rules remain a separate
  * execution ceiling because SDK modifier resolution can discard them. */
 export function expandCapabilityDefaultTools(entries: readonly string[] | undefined, registeredNames: Iterable<string>): Set<string> {
-  const matches = createPionToolNameMatcher(entries ?? DEFAULT_TOOLS)
+  const matches = createOneironToolNameMatcher(entries ?? DEFAULT_TOOLS)
   return new Set([...registeredNames].filter(matches))
 }
 
@@ -48,22 +48,22 @@ export function capabilityResourceSettings(settings: SettingsManager): SettingsM
   })
 }
 
-export function immutableCapabilityPreferences(preferences: CapabilityPreferences): CapabilityPreferences {
+export function immutableCapabilityPreferences(preferences: CapabilityPreferences, disabled: readonly string[] = []): CapabilityPreferences {
   return Object.freeze({ ...preferences, defaults: Object.freeze({ ...preferences.defaults }),
-    overrides: Object.freeze({ ...preferences.overrides }) })
+    overrides: Object.freeze({ ...preferences.overrides, ...Object.fromEntries(disabled.map(id => [id, false])) }) })
 }
 
 function isCore(tool: Tool): boolean {
   return CORE.has(tool.name) && tool.sourceInfo.source === 'builtin' && tool.sourceInfo.path === `builtin:${tool.name}`
 }
 function toolItem(tool: Tool, preferences: CapabilityPreferences, available: boolean, inherited: boolean): CapabilityItem {
-  const origin = isCore(tool) ? 'pi' : OWNED_TOOLS.has(tool.name) ? 'pion'
+  const origin = isCore(tool) ? 'pi' : OWNED_TOOLS.has(tool.name) ? 'oneiron'
     : tool.name.startsWith('mcp__') ? 'mcp' : 'extension'
   return {
     id: `tool:${tool.name}`, kind: tool.name === ONEIRON_TOOLS.subagents ? 'subagent' : 'tool',
     name: tool.name, label: tool.name, origin,
     // Never copy a tool's arbitrary description/schema/configuration into IPC.
-    description: origin === 'pi' ? 'Pi 内置编码工具' : origin === 'pion' ? 'Oneiron 内置工具' : '扩展或 MCP 登记的工具',
+    description: origin === 'pi' ? 'Pi 内置编码工具' : origin === 'oneiron' ? 'Oneiron 内置工具' : '扩展或 MCP 登记的工具',
     enabled: capabilityEnabled(preferences, `tool:${tool.name}`, 'tool', inherited), available,
     ...(!available ? { unavailableReason: '已关闭，或受 SDK 工具集合、来源、隐藏曝光及实验条件限制。' } : {})
   }
@@ -78,7 +78,7 @@ export function capabilityRuntimeDescription(notice: CapabilityRuntimeNotice): s
   for (const item of notice.items) {
     if (seen.has(item.id) || !/^(?:tool:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|(?:extension|mcp|skill):[a-f0-9]{64})$/.test(item.id)) continue
     if (!['tool', 'mcp', 'skill', 'extension', 'subagent'].includes(item.kind) ||
-        !['pi', 'pion', 'user', 'project', 'extension', 'mcp'].includes(item.origin)) continue
+        !['pi', 'oneiron', 'user', 'project', 'extension', 'mcp'].includes(item.origin)) continue
     const row: CapabilityItem = { id: item.id, kind: item.kind, origin: item.origin,
       name: item.name, label: item.label, description: item.description,
       enabled: item.enabled === true, available: item.available === true,
@@ -225,7 +225,7 @@ export function createCapabilityPolicy(options: {
       handler: async (_args, ctx) => { ctx.ui.notify('这是 Oneiron 内部只读状态回执，请通过界面操作。', 'error') }
     })
   }
-  const extension: InlineExtension = { name: 'pion-capability-policy', factory: (pi) => {
+  const extension: InlineExtension = { name: 'oneiron-capability-policy', factory: (pi) => {
     retire()
     api = pi
     const generation = noticeGeneration

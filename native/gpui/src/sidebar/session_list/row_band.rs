@@ -4,7 +4,7 @@ use gpui::{
     App, Bounds, Element, ElementId, Entity, GlobalElementId, InspectorElementId, LayoutId, Pixels,
     Style, Window, point, px, relative, size,
 };
-use pion_ui::sidebar::{SidebarMode, SidebarMotion};
+use oneiron_ui::sidebar::{SidebarMode, SidebarMotion};
 
 use super::super::tree::DisplayRow;
 use super::{
@@ -155,14 +155,19 @@ impl Element for RowBand {
         let mut floating = None;
         let sorting = self.owner.read(cx).sorting.enabled;
         if sorting { self.owner.update(cx, |view, _| view.sorting.begin_frame()); }
-        for slot in candidates {
+        // Keep just the grabbed face mounted when its slot scrolls out of the band.
+        let floating_slot = self.owner.read(cx).drag_index(&self.plan)
+            .filter(|index| candidates.binary_search_by_key(index, |s| s.index).is_err())
+            .and_then(|index| slots.binary_search_by_key(&index, |s| s.index).ok().map(|i| &slots[i]));
+        for slot in candidates.iter().chain(floating_slot) {
             let row = &self.plan.rows[slot.index];
             let mut pose = self
                 .motion
                 .pose(SidebarMode::Sessions, slot.index + 1, count, self.extent);
             let mut dragged = false;
             if sorting {
-                let (dy, source) = self.owner.update(cx, |view, _| view.sort_offset(&row.row, slot.device_top / scale));
+                let (dy, source) = self.owner.update(cx, |view, _| view.sort_offset(
+                    &row.row, slot.device_top / scale, projection.edge(slot.device_top) + px(pose.offset[1])));
                 pose.offset[1] += dy;
                 dragged = source;
             }
@@ -175,7 +180,7 @@ impl Element for RowBand {
             }
             let child = self.owner.update(cx, |view, cx| view.render_measured_row(self, row, &slot.title, pose, height, window, cx));
             #[cfg(test)]
-            super::tests::record_row(&row.row, cx);
+            super::tests::record_row(&row.row, dragged.then(|| bounds.top() + px(pose.offset[1])), cx);
             if dragged { floating = Some((child, bounds, slot.partial)); }
             else { children.push(child.prepaint(bounds, slot.partial, window, cx)); }
         }

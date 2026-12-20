@@ -12,7 +12,7 @@ import { NATIVE_ATTACHMENT_IMAGE_TYPES } from '../../../../src/shared/desktop-pr
 const referenceFixtureBytes = 1024 * 1024 + 1
 
 let root: string
-beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), 'pion-drafts-')) })
+beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), 'oneiron-drafts-')) })
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }) })
 const key: NativeDraftKey = { cwd: '/project', sessionPath: null, sessionId: null, localDraftId: '11111111-1111-4111-8111-111111111111' }
 const guard = (): void => undefined

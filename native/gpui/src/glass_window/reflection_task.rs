@@ -1,6 +1,6 @@
 //! Prepare a cold reflection pipeline without blocking the window's event loop.
 use gpui::App;
-use pion_raytrace_lab::{panel::{Control, PanelEdit, PanelValues}, renderer::{PreparedReflections, ReflectionPreparation}};
+use oneiron_raytrace_lab::{panel::{Control, PanelEdit, PanelValues}, renderer::{PreparedReflections, ReflectionPreparation}};
 use std::rc::Rc;
 use super::{Graphics, GraphicsState, shutdown};
 
@@ -29,7 +29,7 @@ impl GraphicsState {
             if edit.control == Control::GlassReflections { pending.desired = edit.value == 1.0; }
             if edit.control == Control::GlassReflections { return Ok(true); }
             if edit.control == Control::Defaults {
-                self.panel_edit_notice = Some("反射管线准备中，本次重置未应用");
+                self.panel_edit_notice = Some(crate::i18n::tr("反射管线准备中，本次重置未应用"));
                 return Ok(true);
             }
             return Ok(false);

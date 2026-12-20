@@ -8,14 +8,14 @@ import { ToolPermissionStore } from '../../../src/main/tool-permissions'
 import { AgentBridge } from '../../../src/main/agent/agent-bridge'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
-import { createPionRuntime, parseRuntimeArgs } from '../../../src/main/agent/runtime-host'
+import { createOneironRuntime, parseRuntimeArgs } from '../../../src/main/agent/runtime-host'
 import * as capabilitySettings from '../../../src/main/capability-settings'
 import * as capabilityCatalogue from '../../../src/main/capability-catalogue'
 import * as capabilityMcp from '../../../src/main/agent/capability-mcp'
 import * as nativeExtensions from '../../../src/main/agent/native-extensions'
 import { DEFAULT_CAPABILITY_PREFERENCES } from '../../../src/shared/capability-settings'
 
-const mocks = vi.hoisted(() => ({ services: vi.fn(), session: vi.fn(), runtime: vi.fn(), settings: vi.fn(), create: vi.fn(), open: vi.fn(), image: vi.fn(), auth: vi.fn() }))
+const mocks = vi.hoisted(() => ({ services: vi.fn(), session: vi.fn(), runtime: vi.fn(), settings: vi.fn(), create: vi.fn(), open: vi.fn(), auth: vi.fn() }))
 vi.mock('@earendil-works/pi-coding-agent', async (original) => ({
   ...await original<typeof import('@earendil-works/pi-coding-agent')>(),
   createAgentSessionServices: mocks.services,
@@ -24,7 +24,6 @@ vi.mock('@earendil-works/pi-coding-agent', async (original) => ({
   SettingsManager: { create: mocks.settings },
   SessionManager: { create: mocks.create, open: mocks.open }
 }))
-vi.mock('../../../src/main/agent/image-generation', () => ({ createImageGenerationTool: mocks.image }))
 const cwd = resolve('project')
 const fakeSession = (sessionManager: unknown, getActiveToolNames = () => ['read', 'bash', 'edit', 'write']) => ({
   sessionManager, getActiveToolNames, subscribe: vi.fn(() => vi.fn()), dispose: vi.fn()
@@ -33,9 +32,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   // These cases cover the no-preferences Pi activation path. Do not inherit
   // the running Oneiron instance's capability file or scan its real resources.
-  vi.stubEnv('PION_CAPABILITY_SETTINGS_FILE', undefined)
-  vi.stubEnv('PION_OWNED_PLAN_MODE_EXTENSION', undefined)
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', undefined)
+  vi.stubEnv('ONEIRON_CAPABILITY_SETTINGS_FILE', undefined)
+  vi.stubEnv('ONEIRON_OWNED_PLAN_MODE_EXTENSION', undefined)
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', undefined)
   const manager = { getCwd: () => cwd, buildSessionContext: () => ({ messages: [] }),
     getEntries: () => [], getBranch: () => [], getEntry: () => undefined,
     getSessionId: () => 'mock-session', getSessionFile: () => undefined, appendMessage: vi.fn(),
@@ -45,11 +44,6 @@ beforeEach(() => {
   mocks.open.mockReturnValue(manager)
   mocks.settings.mockReturnValue(settings)
   mocks.auth.mockResolvedValue(undefined)
-  mocks.image.mockImplementation((options) => ({
-    name: 'oneiron_generate_image',
-    // Exercise only the injected runtime boundary, not the real image API.
-    execute: async (signal: AbortSignal) => options.getAuth({ signal, minOAuthValidityMs: 300_000 })
-  }))
   // Each SDK replacement gets its own service/model runtime objects.
   mocks.services.mockImplementation(async () => ({ settingsManager: settings, modelRuntime: { getAuth: mocks.auth }, resourceLoader: { getExtensions: () => ({ extensions: [] }), getSkills: () => ({ skills: [] }) }, diagnostics: [] }))
   mocks.session.mockImplementation(async ({ sessionManager }) => ({ session: fakeSession(sessionManager), extensionsResult: {} }))
@@ -58,11 +52,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs() })
 
 it('carries compiled Plan restore/tree/replacement facts over the existing pipe into Bridge without tree RPCs', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-narrow-mode-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-narrow-mode-'))
   // The owned entry need not be read back or carry a special basename.
   const extension = join(root, 'owned-plan.ts')
   const userExtension = join(root, 'user-plan.ts')
-  vi.stubEnv('PION_OWNED_PLAN_MODE_EXTENSION', extension)
+  vi.stubEnv('ONEIRON_OWNED_PLAN_MODE_EXTENSION', extension)
   const [server, clientStream] = duplexPair()
   const store = new ToolPermissionStore(() => root)
   const owner = policyPipe.attachPolicyOwnerPipe(server, { cwd, store, assertCurrent() {}, questions: async () => ({ timeoutMinutes: null }) })
@@ -70,7 +64,7 @@ it('carries compiled Plan restore/tree/replacement facts over the existing pipe 
   await Promise.all([owner.ready, connected.ready])
   const open = vi.spyOn(policyPipe, 'openPermissionRuntimeChannel').mockResolvedValue(connected.channel)
   const boundary = vi.spyOn(permissionRuntime, 'installPermissionExecutionBoundary').mockImplementation(() => ({ wrapTool: tool => tool }))
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
   const manager = mocks.create()
   manager.getSessionFile = () => join(root, 'session.jsonl')
   let enabled = true
@@ -78,7 +72,7 @@ it('carries compiled Plan restore/tree/replacement facts over the existing pipe 
   const install = (index: number, setActiveTools = vi.fn()) => {
     const factories = mocks.services.mock.calls[index][0].resourceLoaderOptions.extensionFactories
     const registered = new Map<string, Function>()
-    const plan = factories.filter((item: any) => item.name === 'pion-owned-plan-mode')
+    const plan = factories.filter((item: any) => item.name === 'oneiron-owned-plan-mode')
     expect(plan).toHaveLength(1)
     expect(mocks.services.mock.calls[index][0].resourceLoaderOptions.additionalExtensionPaths).toEqual([userExtension])
     plan[0].factory({ on: (name: string, fn: Function) => registered.set(name, fn), registerCommand: vi.fn(),
@@ -87,7 +81,7 @@ it('carries compiled Plan restore/tree/replacement facts over the existing pipe 
     return registered
   }
   try {
-    const initial = await createPionRuntime(['--mode', 'rpc', '--extension', extension, '--extension', userExtension], cwd)
+    const initial = await createOneironRuntime(['--mode', 'rpc', '--extension', extension, '--extension', userExtension], cwd)
     const hooks = install(0)
     expect(owner.readNativeMode()).toBeUndefined()
     await hooks.get('session_start')!({}, { sessionManager: manager })
@@ -176,11 +170,11 @@ it('carries compiled Plan restore/tree/replacement facts over the existing pipe 
 
 it('leaves the CLI plan entry untouched without the private policy pipe', async () => {
   const extension = resolve(cwd, 'ordinary-plan.ts')
-  vi.stubEnv('PION_OWNED_PLAN_MODE_EXTENSION', extension)
-  await createPionRuntime(['--mode', 'rpc', '--extension', extension], cwd)
+  vi.stubEnv('ONEIRON_OWNED_PLAN_MODE_EXTENSION', extension)
+  await createOneironRuntime(['--mode', 'rpc', '--extension', extension], cwd)
   const options = mocks.services.mock.calls[0][0].resourceLoaderOptions
   expect(options.additionalExtensionPaths).toEqual([extension])
-  expect(options.extensionFactories.some((item: any) => item.name === 'pion-owned-plan-mode')).toBe(false)
+  expect(options.extensionFactories.some((item: any) => item.name === 'oneiron-owned-plan-mode')).toBe(false)
 })
 
 it.each([
@@ -188,17 +182,17 @@ it.each([
   { args: ['--extension', './worker.ts'], paths: [resolve(cwd, 'worker.ts')] },
   { args: ['--no-extensions', '--no-skills', '--tools', 'read,grep'], paths: [] }
 ])('leaves inherited owned Plan metadata inert when this invocation has no Plan entry: $args', async ({ args, paths }) => {
-  vi.stubEnv('PION_OWNED_PLAN_MODE_EXTENSION', resolve(cwd, 'parent-owned-plan.ts'))
-  vi.stubEnv('PION_POLICY_OWNER_REQUIRED', '1')
+  vi.stubEnv('ONEIRON_OWNED_PLAN_MODE_EXTENSION', resolve(cwd, 'parent-owned-plan.ts'))
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
   const open = vi.spyOn(policyPipe, 'openPermissionRuntimeChannel').mockResolvedValue({
     publishNativeMode: vi.fn(), shutdown: vi.fn(), retire: vi.fn()
   } as any)
   const boundary = vi.spyOn(permissionRuntime, 'installPermissionExecutionBoundary').mockImplementation(() => ({ wrapTool: tool => tool }))
   try {
-    await createPionRuntime(['--mode', 'rpc', ...args], cwd)
+    await createOneironRuntime(['--mode', 'rpc', ...args], cwd)
     const options = mocks.services.mock.calls[0][0].resourceLoaderOptions
     expect(options.additionalExtensionPaths).toEqual(paths)
-    expect(options.extensionFactories.some((item: any) => item.name === 'pion-owned-plan-mode')).toBe(false)
+    expect(options.extensionFactories.some((item: any) => item.name === 'oneiron-owned-plan-mode')).toBe(false)
   } finally { open.mockRestore(); boundary.mockRestore() }
 })
 
@@ -210,26 +204,24 @@ it('parses only the private RPC arguments and fails closed on unknown flags', ()
 })
 
 it('injects a compiled SDK tool, preserves trust gating, and recreates tools for replacement sessions', async () => {
-  const initial = await createPionRuntime(['--mode', 'rpc', '--no-approve', '--extension', './permissions.ts'], cwd)
+  const initial = await createOneironRuntime(['--mode', 'rpc', '--no-approve', '--extension', './permissions.ts'], cwd)
   expect(mocks.settings).toHaveBeenCalledWith(cwd, expect.any(String), { projectTrusted: false })
-  expect(mocks.session).toHaveBeenCalledWith(expect.objectContaining({ customTools: [expect.objectContaining({ name: 'oneiron_ask_user' }), expect.objectContaining({ name: 'oneiron_subagents' }), expect.objectContaining({ name: 'oneiron_generate_image' })] }))
-  expect(mocks.image).toHaveBeenCalledWith({ cwd, getAuth: expect.any(Function) })
+  expect(mocks.session).toHaveBeenCalledWith(expect.objectContaining({ customTools: [expect.objectContaining({ name: 'oneiron_ask_user' }), expect.objectContaining({ name: 'oneiron_subagents' })] }))
   expect(mocks.auth).not.toHaveBeenCalled()
   expect(mocks.services).toHaveBeenCalledWith(expect.objectContaining({ resourceLoaderOptions: { additionalExtensionPaths: [resolve(cwd, 'permissions.ts')], extensionFactories: [
     expect.objectContaining({ name: 'codemode', builtin: true, replaceable: true }),
     expect.objectContaining({ name: 'tool-search', builtin: true, replaceable: true }),
     expect.objectContaining({ name: 'mcp', builtin: true, replaceable: true }),
-    expect.any(Function), expect.objectContaining({ name: 'pion-subagents', factory: expect.any(Function) }),
+    expect.any(Function), expect.objectContaining({ name: 'oneiron-subagents', factory: expect.any(Function) }),
     expect.any(Function), expect.any(Function),
-    expect.objectContaining({ name: 'pion-message-identities', factory: expect.any(Function) }),
-    expect.objectContaining({ name: 'pion-conversation-timing', factory: expect.any(Function) })
+    expect.objectContaining({ name: 'oneiron-message-identities', factory: expect.any(Function) }),
+    expect.objectContaining({ name: 'oneiron-conversation-timing', factory: expect.any(Function) })
   ] } }))
   const [factory, target] = mocks.runtime.mock.calls[0]
   // Match SDK teardownCurrent: disposal precedes replacement factory invocation.
   initial.session.dispose()
   await factory({ ...target, sessionStartEvent: { reason: 'new' } })
   expect(mocks.session).toHaveBeenCalledTimes(2)
-  expect(mocks.image).toHaveBeenCalledTimes(2)
   const firstFactories = mocks.services.mock.calls[0][0].resourceLoaderOptions.extensionFactories
   const nextFactories = mocks.services.mock.calls[1][0].resourceLoaderOptions.extensionFactories
   for (let index = 0; index < 3; index++) {
@@ -237,13 +229,9 @@ it('injects a compiled SDK tool, preserves trust gating, and recreates tools for
     expect(nextFactories[index].factory).not.toBe(firstFactories[index].factory)
   }
   for (const index of [3, 5]) expect(nextFactories[index]).not.toBe(firstFactories[index])
-  const firstImage = mocks.session.mock.calls[0][0].customTools[2]
-  const secondImage = mocks.session.mock.calls[1][0].customTools[2]
-  expect(secondImage).not.toBe(firstImage)
   expect(mocks.auth).not.toHaveBeenCalled()
   await expect(factory({ ...target, cwd: resolve('other-project') })).rejects.toThrow(/跨项目/)
   await expect(factory({ ...target, sessionManager: { ...target.sessionManager, getCwd: () => resolve('other-project') } })).rejects.toThrow(/跨项目/)
-  expect(mocks.image).toHaveBeenCalledTimes(2)
 })
 
 it('only installs automatic naming for opted-in new interactive sessions', async () => {
@@ -252,9 +240,9 @@ it('only installs automatic naming for opted-in new interactive sessions', async
     [['--auto-name', '--session', 'saved.jsonl'], false],
     [['--auto-name', '--no-extensions'], false]
   ] as const) {
-    const runtime = await createPionRuntime(['--mode', 'rpc', ...args], cwd)
+    const runtime = await createOneironRuntime(['--mode', 'rpc', ...args], cwd)
     const factories = mocks.services.mock.lastCall![0].resourceLoaderOptions.extensionFactories
-    expect(factories.some((item: { name?: string }) => item.name === 'pion-session-auto-name')).toBe(enabled)
+    expect(factories.some((item: { name?: string }) => item.name === 'oneiron-session-auto-name')).toBe(enabled)
     runtime.session.dispose()
   }
 })
@@ -262,7 +250,7 @@ it('only installs automatic naming for opted-in new interactive sessions', async
 it('restores the timing append wrapper before rebuilding a session', async () => {
   const manager = mocks.create()
   const baseAppend = manager.appendMessage
-  const initial = await createPionRuntime(['--mode', 'rpc'], cwd)
+  const initial = await createOneironRuntime(['--mode', 'rpc'], cwd)
   const firstAppend = manager.appendMessage
   expect(firstAppend).not.toBe(baseAppend)
   initial.session.dispose()
@@ -274,29 +262,6 @@ it('restores the timing append wrapper before rebuilding a session', async () =>
   replacement.session.dispose()
   expect(manager.appendMessage).toBe(baseAppend)
   expect(mocks.auth).not.toHaveBeenCalled()
-})
-
-it('captures each backend’s own model runtime and only resolves Codex OAuth when the image tool executes', async () => {
-  const initial = await createPionRuntime(['--mode', 'rpc', '--approve'], cwd)
-  const [factory, target] = mocks.runtime.mock.calls[0]
-  const nextAuth = vi.fn().mockResolvedValue(undefined)
-  const services = await mocks.services.mock.results[0].value
-  const nextModels = { getAuth: nextAuth }
-  mocks.services.mockResolvedValue({ ...services, modelRuntime: nextModels })
-  initial.session.dispose()
-  await factory({ ...target, sessionStartEvent: { reason: 'resume' } })
-  expect(mocks.auth).not.toHaveBeenCalled()
-  expect(nextAuth).not.toHaveBeenCalled()
-  const signal = new AbortController().signal
-  await mocks.session.mock.calls[0][0].customTools[2].execute(signal)
-  expect(mocks.auth).toHaveBeenCalledWith('openai-codex', { signal, minOAuthValidityMs: 300_000 })
-  expect(nextAuth).not.toHaveBeenCalled()
-  await mocks.session.mock.calls[1][0].customTools[2].execute(signal)
-  expect(nextAuth).toHaveBeenCalledWith('openai-codex', { signal, minOAuthValidityMs: 300_000 })
-  expect(mocks.auth).toHaveBeenCalledTimes(1)
-  expect(mocks.auth.mock.contexts[0]).toBe(services.modelRuntime)
-  expect(mocks.auth.mock.contexts[0]).toHaveProperty('getAuth', mocks.auth)
-  expect(nextAuth.mock.contexts[0]).toBe(nextModels)
 })
 
 it.each([
@@ -317,7 +282,7 @@ it.each([
       { path: 'builtin:tool-search', tools: new Map([['tool_search', { definition: { name: 'tool_search' } }]]) }
     ] }) }
   })
-  await createPionRuntime(['--mode', 'rpc'], cwd)
+  await createOneironRuntime(['--mode', 'rpc'], cwd)
   expect(settings.applyOverrides).not.toHaveBeenCalled()
   expect(settings.getSettings()).toEqual(raw)
   expect(getDefaultTools).not.toHaveBeenCalled()
@@ -333,7 +298,7 @@ it('freezes raw explicit loadouts before RPC MCP lifecycle binding', async () =>
   const initial = ['read', 'bash', 'edit', 'write', 'codemode']
   const getActiveToolNames = vi.fn(() => [...initial])
   mocks.session.mockResolvedValue({ session: fakeSession(mocks.create(), getActiveToolNames), extensionsResult: {} })
-  await createPionRuntime(['--mode', 'rpc'], cwd)
+  await createOneironRuntime(['--mode', 'rpc'], cwd)
   expect(settings.applyOverrides).not.toHaveBeenCalled()
   expect(getActiveToolNames).toHaveBeenCalledTimes(1)
   const factories = mocks.services.mock.calls[0][0].resourceLoaderOptions.extensionFactories
@@ -356,26 +321,26 @@ it('freezes raw explicit loadouts before RPC MCP lifecycle binding', async () =>
 })
 
 it('uses capability lifecycle declarations and the single ceiling gate without duplicate loadout hooks', async () => {
-  vi.stubEnv('PION_CAPABILITY_SETTINGS_FILE', '/fixture/capabilities.json')
+  vi.stubEnv('ONEIRON_CAPABILITY_SETTINGS_FILE', '/fixture/capabilities.json')
   const settings = mocks.settings()
   settings.getSettings = () => ({ defaultTools: ['read'] })
   settings.getDefaultTools = () => ['read']
-  const loadout = nativeExtensions.createPionNativeLoadoutBoundary(['read'])
+  const loadout = nativeExtensions.createOneironNativeLoadoutBoundary(['read'])
   const spies = [
     vi.spyOn(capabilitySettings, 'readCapabilityPreferences').mockResolvedValue(DEFAULT_CAPABILITY_PREFERENCES),
     vi.spyOn(capabilityCatalogue, 'readCapabilityResources').mockResolvedValue({ catalogueRevision: 'fixture', items: [], notices: [],
       extensionPaths: [], skillPaths: [], promptPaths: [], themePaths: [] }),
     vi.spyOn(capabilityMcp, 'loadCapabilityMcpConfiguration').mockReturnValue({ config: { servers: [], errors: [] }, items: [], notices: [] }),
-    vi.spyOn(nativeExtensions, 'createPionNativeLoadoutBoundary').mockReturnValue(loadout)
+    vi.spyOn(nativeExtensions, 'createOneironNativeLoadoutBoundary').mockReturnValue(loadout)
   ]
   try {
-    await createPionRuntime(['--mode', 'rpc'], cwd)
+    await createOneironRuntime(['--mode', 'rpc'], cwd)
     const factories = mocks.services.mock.calls[0][0].resourceLoaderOptions.extensionFactories
     expect(factories).not.toContain(loadout.capture)
     expect(factories).not.toContain(loadout.declarations)
     let active = ['read', 'write']
     const handlers = new Map<string, (...args: any[]) => unknown>()
-    const policy = factories.find((entry: { name?: string }) => entry.name === 'pion-capability-policy')
+    const policy = factories.find((entry: { name?: string }) => entry.name === 'oneiron-capability-policy')
     policy.factory({ registerCommand: vi.fn(), getMcpServers: () => [],
       getActiveTools: () => [...active], setActiveTools: (names: string[]) => { active = [...names] },
       getAllTools: () => ['read', 'write'].map(name => ({ name, exposure: 'direct',
@@ -404,8 +369,7 @@ it('uses capability lifecycle declarations and the single ceiling gate without d
 
 it('rejects a stored session from another project before creating services or tools', async () => {
   mocks.open.mockReturnValue({ getCwd: () => resolve('other-project') })
-  await expect(createPionRuntime(['--mode', 'rpc', '--session', 'foreign.jsonl'], cwd)).rejects.toThrow('不匹配')
+  await expect(createOneironRuntime(['--mode', 'rpc', '--session', 'foreign.jsonl'], cwd)).rejects.toThrow('不匹配')
   expect(mocks.services).not.toHaveBeenCalled()
-  expect(mocks.image).not.toHaveBeenCalled()
   expect(mocks.auth).not.toHaveBeenCalled()
 })

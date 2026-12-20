@@ -2,7 +2,7 @@ import { isContextOverflow, isRetryableAssistantError, type AssistantMessage } f
 
 // Only fixed display categories cross the native pipe. Provider diagnostics can
 // contain credentials, request bodies and private paths even on the first line.
-export const ASSISTANT_ERROR = '_pionAssistantError'
+export const ASSISTANT_ERROR = '_oneironAssistantError'
 // The bridge's display-only object spreads retain symbol keys; the SDK's JSON
 // transport and the native serializer never accept them from input.
 export const LIVE_ASSISTANT_ERROR = Symbol('native final assistant error')

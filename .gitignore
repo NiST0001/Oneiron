@@ -41,6 +41,7 @@ Thumbs.db
 .dev-port
 
 # Oneiron runtime
+.oneiron-worktrees/
 .pion-worktrees/
 /native/gpui/ui-preferences.local.json
 /native/gpui/ui-preferences.local.json.lock

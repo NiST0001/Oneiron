@@ -25,8 +25,8 @@ const set = (p = position, t = target): string => JSON.stringify({ target: t, po
 const current = (): void => undefined
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'pion-native-reading-'))
-  file = join(directory, 'pion-native-reading.json')
+  directory = await mkdtemp(join(tmpdir(), 'oneiron-native-reading-'))
+  file = join(directory, 'oneiron-native-reading.json')
   mocks.publish.mockReset().mockImplementation(actual.writeAtomicJson)
 })
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })

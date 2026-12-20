@@ -1,7 +1,7 @@
 //! Status-bar actions carry a selection receipt, never editor input.
 use super::{App, Entity, MainView, Selection, Window, Workspace};
 use crate::{backend_commands::CommandNavigation, chat_view::{SessionControl, SessionControlRequest}};
-use pion_native_dev::conversation_state::ConversationMode;
+use oneiron_native_dev::conversation_state::ConversationMode;
 
 fn mode_change(shown: Option<ConversationMode>, current: Option<ConversationMode>, target: ConversationMode) -> bool {
     shown == current && current != Some(target)
@@ -101,7 +101,7 @@ impl Workspace {
                     self.status_mode_target(selection, current, target, content, window, cx);
                 } else {
                     self.command_notice = self.chat.choose_draft_mode(&selection, target).err()
-                        .map(|_| "新会话模式暂不可选择。".into());
+                        .map(|_| crate::i18n::tr("新会话模式暂不可选择。").into());
                     self.dirty = true;
                 }
                 return;

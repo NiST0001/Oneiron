@@ -34,7 +34,7 @@ fn settings_headless_mount_navigation_reads_and_input_gate() {
         cx.to_async().spawn(async move |cx| {
             macro_rules! step { ($body:expr) => { cx.update($body) }; }
             macro_rules! draw { () => { step!(|cx| AnyWindowHandle::from(win).update(cx, |_, window, cx| { window.draw(cx).clear(cx); assert!(window.viewport_size().width > px(0.) && window.viewport_size().height > px(0.)); }).unwrap()) }; }
-            let scope = BusinessScope { target: Some(pion_native_dev::conversation_state::ConversationTarget::new_session("/fixture".into())), epoch: 7, selection: 1, active: true };
+            let scope = BusinessScope { target: Some(oneiron_native_dev::conversation_state::ConversationTarget::new_session("/fixture".into())), epoch: 7, selection: 1, active: true };
             // The connection reads the switch once, before any pane is presented.
             let creation_scope = models_settings_scope(&scope);
             step!(|cx| workbench.update(cx, |p, cx| {

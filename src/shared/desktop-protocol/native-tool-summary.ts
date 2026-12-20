@@ -3,17 +3,17 @@
  * On live: the selected tool_execution_end envelope (exact toolCallId/toolName).
  * Absence is the identity/status-only fallback, not evidence of an empty result.
  */
-export const NATIVE_TOOL_SUMMARY = '_pionToolSummary'
+export const NATIVE_TOOL_SUMMARY = '_oneironToolSummary'
 
 /** Display-only fields on an SDK assistant call or its selected execution start.
  * For ask-user, parameters holds the question; output.text holds only the
  * confirmed answer, including on windowed pages. The summary is not an answer.
  * No raw argument object, edit bodies, environment map or structured results. */
-export const NATIVE_TOOL_INPUT = '_pionToolInput'
+export const NATIVE_TOOL_INPUT = '_oneironToolInput'
 export interface NativeToolInput { version: 1; path?: string; parameters?: string }
 export type NativeToolSummary = string
 /** Inert preview; never substitute the original tool body or details. */
-export const NATIVE_TOOL_OUTPUT = '_pionToolOutput'
+export const NATIVE_TOOL_OUTPUT = '_oneironToolOutput'
 export interface NativeToolOutput {
   version: 1
   text: string

@@ -23,10 +23,10 @@ export function describeProfilePaths(userData: string): ProfilePaths {
 
   return {
     userData,
-    appSettings: join(userData, 'pion-settings.json'),
-    themeSettings: join(userData, 'pion-theme.json'),
-    subagentSettings: join(userData, 'pion-subagents.json'),
-    questionSettings: join(userData, 'pion-questions.json'),
-    sessionOrganization: join(userData, 'pion-session-organization.json')
+    appSettings: join(userData, 'oneiron-settings.json'),
+    themeSettings: join(userData, 'oneiron-theme.json'),
+    subagentSettings: join(userData, 'oneiron-subagents.json'),
+    questionSettings: join(userData, 'oneiron-questions.json'),
+    sessionOrganization: join(userData, 'oneiron-session-organization.json')
   }
 }

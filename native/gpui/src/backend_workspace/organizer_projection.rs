@@ -11,7 +11,7 @@ use crate::{business_wire::BusinessRequest, sidebar::organizer::SidebarPatch};
 use serde_json::json;
 use std::collections::VecDeque;
 
-const FILE: &str = "pion-session-organization.json";
+const FILE: &str = "oneiron-session-organization.json";
 use crate::agent_wire::SAFE_INTEGER as SAFE;
 
 #[derive(Default)]
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn organizer_startup_reads_complete_metadata_and_restores_exact_worktree() {
-        let root = std::env::temp_dir().join(format!("pion-organizer-{}-{}", std::process::id(),
+        let root = std::env::temp_dir().join(format!("oneiron-organizer-{}-{}", std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&root).unwrap();
         struct Remove(std::path::PathBuf);
@@ -257,9 +257,9 @@ mod tests {
 
 fn sidebar_save_error(request: &BusinessRequest) -> &'static str {
     if request.params["args"]["change"]["type"] == "archiveSession" {
-        "会话归档失败，请刷新后重试。"
+        crate::i18n::tr("会话归档失败，请刷新后重试。")
     } else {
-        "侧栏保存失败，请刷新后重试。"
+        crate::i18n::tr("侧栏保存失败，请刷新后重试。")
     }
 }
 

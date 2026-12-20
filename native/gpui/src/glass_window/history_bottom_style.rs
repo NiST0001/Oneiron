@@ -47,7 +47,7 @@ pub(super) fn button(
     // Animated feedback only modulates the white chevron. Reduced motion uses
     // the Button's native hover and press styles with the same clear face.
     let mut button = Button::new(id).size_full().rounded_full().border_0()
-        .accessibility_label("回到底部").disabled(disabled)
+        .accessibility_label(crate::i18n::tr("回到底部")).disabled(disabled)
         .when(forced, |b| b.border_1().border_color(rim))
         .bg(base)
         .styles(move |s| s.disabled(move |s| s.bg(base)))

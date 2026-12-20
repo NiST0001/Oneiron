@@ -48,7 +48,7 @@ impl Stage {
         ["gather", "hold", "dissolve"][self as usize]
     }
     fn title(self) -> &'static str {
-        ["聚拢", "驻留", "消散"][self as usize]
+        [crate::i18n::tr("聚拢"), crate::i18n::tr("驻留"), crate::i18n::tr("消散")][self as usize]
     }
     fn duration(self, config: Config) -> f64 {
         let clip = config.clips[self as usize];
@@ -70,7 +70,7 @@ pub(crate) enum Direction {
 impl Direction {
     const ALL: [Self; 6] = [Self::Swirl, Self::Left, Self::Right, Self::Up, Self::Wings, Self::Radial];
     fn title(self) -> &'static str {
-        ["旋涡", "左侧", "右侧", "上方", "双翼", "放射"][self as usize]
+        [crate::i18n::tr("旋涡"), crate::i18n::tr("左侧"), crate::i18n::tr("右侧"), crate::i18n::tr("上方"), crate::i18n::tr("双翼"), crate::i18n::tr("放射")][self as usize]
     }
 }
 
@@ -99,7 +99,7 @@ impl Default for Config {
     }
 }
 
-pub(crate) const LENGTH: pion_ui::ValueRange = pion_ui::ValueRange { min: 0.1, max: 10., step: 0.05 };
+pub(crate) const LENGTH: oneiron_ui::ValueRange = oneiron_ui::ValueRange { min: 0.1, max: 10., step: 0.05 };
 pub(crate) const MIN_SPEED: f32 = 0.25;
 pub(crate) const MAX_SPEED: f32 = 4.;
 

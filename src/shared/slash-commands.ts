@@ -29,12 +29,12 @@ export const DESKTOP_SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: 'quit', description: '关闭 Oneiron 窗口', source: 'builtin' },
   { name: 'debug', description: '打开 Oneiron 桌面诊断', source: 'builtin' },
   { name: 'llama', description: '管理 llama.cpp 模型：list、load、unload、download', source: 'builtin' },
-  { name: 'plan', description: '切换 Oneiron 只读计划模式，不直接执行实现', source: 'pion' },
-  { name: 'yolo', description: '请求切换本会话 YOLO 工具权限模式', source: 'pion' },
-  { name: 'verify', description: '打开项目自动验证面板', source: 'pion' },
-  { name: 'stats', description: '查看所有会话的 Token 与费用使用总览', source: 'pion' },
-  { name: 'queue', description: '展开或收起消息队列，Tab 加入队列', source: 'pion' },
-  { name: 'keyword', description: '搜索当前会话：/keyword 关键词，n 下一处，Shift+N 上一处', source: 'pion' }
+  { name: 'plan', description: '切换 Oneiron 只读计划模式，不直接执行实现', source: 'oneiron' },
+  { name: 'yolo', description: '请求切换本会话 YOLO 工具权限模式', source: 'oneiron' },
+  { name: 'verify', description: '打开项目自动验证面板', source: 'oneiron' },
+  { name: 'stats', description: '查看所有会话的 Token 与费用使用总览', source: 'oneiron' },
+  { name: 'queue', description: '展开或收起消息队列，Tab 加入队列', source: 'oneiron' },
+  { name: 'keyword', description: '搜索当前会话：/keyword 关键词，n 下一处，Shift+N 上一处', source: 'oneiron' }
 ]
 
 export const DESKTOP_SLASH_COMMAND_NAMES: string[] = DESKTOP_SLASH_COMMANDS.map((command) => command.name)

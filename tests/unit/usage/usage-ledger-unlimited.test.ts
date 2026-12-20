@@ -29,7 +29,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })))
 })
 async function fixture() {
-  const dir = await fs.mkdtemp(join(tmpdir(), 'pion-ledger-unlimited-'))
+  const dir = await fs.mkdtemp(join(tmpdir(), 'oneiron-ledger-unlimited-'))
   dirs.push(dir)
   directoryIo.register(dir)
   const path = join(dir, 'ledger.json')

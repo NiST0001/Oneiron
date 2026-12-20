@@ -4,7 +4,6 @@ import { messageText, type WireMessage } from '../../shared/types'
 import { sessionForkPoints, sessionMode } from './wire'
 import { promptPreview } from './utils'
 import { isDesktopInspection } from '../../shared/slash-commands'
-import { isGeneratedImageOnBranch } from './generated-image-bridge-receipt'
 import type { DesktopRuntimeRequest } from '../../host/policy-pipe'
 
 // The SDK exposes these helpers to its interactive mode, outside its public barrel.
@@ -91,9 +90,6 @@ export async function runDesktopCommand(session: AgentSession | undefined, reque
     return taskEditor(request.task, manager)
   }
   if (name === 'session-leaf') return leaf ?? ''
-  if (name === 'image-on-branch') {
-    return request.binding && isGeneratedImageOnBranch(manager.getBranch(), request.binding) ? 'present' : 'absent'
-  }
   if (name === 'fork-points') return JSON.stringify(sessionForkPoints(manager.getBranch(), leaf))
   if (leaf !== request.leafId) throw new Error('Desktop session changed')
   if (name === 'rewind-entry' || name === 'rewind-mode') {
@@ -122,7 +118,7 @@ export async function runDesktopCommand(session: AgentSession | undefined, reque
       const result = await session.navigateTree(argument, { summarize: false })
       if (result.cancelled) return '分支切换已取消。'
       // SDK branch() moves only the in-memory leaf. Anchor it for the disk-backed history reader.
-      session.sessionManager.appendCustomEntry('pion-tree', { target: argument })
+      session.sessionManager.appendCustomEntry('oneiron-tree', { target: argument })
       return `已切换分支：${argument}${result.editorText ? '（已回到所选消息之前）' : ''}`
     }
     case 'reload': await session.reload(); return '已重新加载当前会话的扩展、技能、模板与配置。'

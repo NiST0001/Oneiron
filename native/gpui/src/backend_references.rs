@@ -7,7 +7,7 @@ use std::{
     rc::Rc,
 };
 
-use pion_native_dev::{
+use oneiron_native_dev::{
     agent_wire::{AgentMethod as Method, AgentMode},
     conversation_state::DraftReceipt,
     read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner},
@@ -136,10 +136,10 @@ impl BackendReferences {
     pub fn controls(&self) -> Option<(String, Vec<(u64, usize, String)>)> {
         let listing = self.display.as_ref()?;
         let title = match (listing.paths.is_empty(), listing.truncated) {
-            (true, false) => "暂无可引用的文本文件",
-            (true, true) => "当前没有文本文件候选 · 请继续输入筛选",
-            (false, false) => "点击添加文本引用",
-            (false, true) => "点击添加文本引用 · 请继续输入筛选",
+            (true, false) => crate::i18n::tr("暂无可引用的文本文件"),
+            (true, true) => crate::i18n::tr("当前没有文本文件候选 · 请继续输入筛选"),
+            (false, false) => crate::i18n::tr("点击添加文本引用"),
+            (false, true) => crate::i18n::tr("点击添加文本引用 · 请继续输入筛选"),
         };
         let controls = listing.paths.iter().enumerate()
             .map(|(index, path)| (listing.token, index, path.clone())).collect();
@@ -303,7 +303,7 @@ fn parse_prepare(value: &Value, context: &Context, path: &str) -> Option<DraftMe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pion_native_dev::{agent_wire::Response, conversation_state::ConversationTarget};
+    use oneiron_native_dev::{agent_wire::Response, conversation_state::ConversationTarget};
 
     const PATH: &str = "目录/😀 \"notes\".md";
     const ID: &str = "reference-12345678-1234-4123-8123-123456789abc";

@@ -106,10 +106,10 @@ fn await_reply<F:Future>(mut future:Pin<&mut F>)->F::Output {
 }
 
 #[test]
-#[ignore = "requires explicit synthetic PION_READONLY_TEST_NODE and fresh PION_READONLY_TEST_ROOT"]
+#[ignore = "requires explicit synthetic ONEIRON_READONLY_TEST_NODE and fresh ONEIRON_READONLY_TEST_ROOT"]
 fn synthetic_stdio_pages_bypass_ui_and_close_drains_a_dropped_waiter() {
-    let node=PathBuf::from(std::env::var_os("PION_READONLY_TEST_NODE").expect("explicit node"));
-    let root=PathBuf::from(std::env::var_os("PION_READONLY_TEST_ROOT").expect("fresh root"));
+    let node=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_NODE").expect("explicit node"));
+    let root=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_ROOT").expect("fresh root"));
     assert!(root.is_absolute());fs::create_dir(&root).unwrap();
     let entry=root.join("fixture.cjs");fs::write(&entry,FIXTURE).unwrap();
     let paths=ReadOnlyPaths {node,entry:entry.clone(),runtime_entry:entry,user_data:root.join("profile"),sdk_agent_dir:root.join("sdk"),
@@ -192,7 +192,7 @@ function receive(frame) {
       if (index) {
         assert.equal(frame.params.snapshotId, 'history-11111111-1111-4111-8111-111111111111');
         held = frame.id;
-        send({kind: 'event', sequence: 1, channel: 'pion:agent-state', value: null});
+        send({kind: 'event', sequence: 1, channel: 'oneiron:agent-state', value: null});
       } else if (n === 1) {
         send({kind: 'response', id: frame.id, ok: false, error: 'operation-busy'});
       } else resolve(frame.id, n);

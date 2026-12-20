@@ -33,7 +33,7 @@ it('素材引用按编号绑定总库原件，改名、同名和重复引用保�
   expect(input.prompt).toContain('@image1 和 小满')
   expect(input.prompt).toContain('背景：@image2')
   expect(input.prompt).not.toContain('@【')
-  const image = resolveGenerationInput(p, { provider: 'codex', kind: 'image', prompt: '@【海#one】', assetIds: ['two'] })
+  const image = resolveGenerationInput(p, { provider: 'jimeng-novel', kind: 'image', prompt: '@【海#one】', assetIds: ['two'] })
   expect(image.assetIds).toEqual(['two', 'one'])
   expect(image.prompt).toBe('参考图 2')
   expect(() => resolveGenerationInput(p, { ...image, prompt: '@【海#gone】' })).toThrow('重新选择素材')
@@ -52,7 +52,7 @@ async function prepare(project: CreationProject, kind: 'video' | 'audio') {
   projects.checkpoint = async open => open
   const entry = { id: project.id, name: project.name, file: '/fixture/project.oneironproj', openedAt: 0 }
   const input = { kind, provider: kind === 'video' ? 'jimeng-novel' : 'local', sequenceId: 'seq', trackId: project.sequences[0].tracks[0].id, prompt: '', assetIds: [] }
-  const result = await runGeneration(projects, { project, entry }, 'generate.prepare', { inputs: [input] }, 'window', '/fixture/sdk', () => {})
+  const result = await runGeneration(projects, { project, entry }, 'generate.prepare', { inputs: [input] }, 'window', () => {})
   expect(result.project.jobs).toHaveLength(1)
   expect(result.project.jobs[0].status).toBe('draft')
   expect(result.project.jobs[0].clipName).toBe(project.sequences[0].tracks[0].name)

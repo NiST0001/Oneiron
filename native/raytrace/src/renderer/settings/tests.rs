@@ -201,8 +201,8 @@ fn typed_snapshot_keeps_legacy_defaults_and_authored_values() {
     let defaults = legacy_edits(&values);
     assert_eq!(defaults.len(), 12);
     assert!(defaults.contains(&PanelEdit::scalar(CurveWidth, 1.0)));
-    assert!(defaults.contains(&PanelEdit::ramp(ParticleSizeRamp, pion_ui::ScalarRamp::linear())));
-    let ramp = pion_ui::ScalarRamp::flat(0.27);
+    assert!(defaults.contains(&PanelEdit::ramp(ParticleSizeRamp, oneiron_ui::ScalarRamp::linear())));
+    let ramp = oneiron_ui::ScalarRamp::flat(0.27);
     values.ramps.set(CurveBrightnessRamp.ramp_target().unwrap(), ramp);
     values.particle_brightness = 2.4;
     let authored = legacy_edits(&values);
@@ -340,8 +340,8 @@ fn message_strips_share_only_their_role_and_allow_complete_recolouring() {
         .map(|(i, user)| UiLight::message_strip(face, i, user)).collect::<Vec<_>>();
     let original = LightGains::new(&global, &presets).effective(&lamps).unwrap();
     assert_eq!(original[0].power, 0.8);
-    assert_eq!(original[0].color, [1., 104. / 255., 31. / 255.].map(pion_ui::color::srgb_to_linear));
-    assert_eq!(original[1].color, [149. / 255., 231. / 255., 1.].map(pion_ui::color::srgb_to_linear));
+    assert_eq!(original[0].color, [1., 104. / 255., 31. / 255.].map(oneiron_ui::color::srgb_to_linear));
+    assert_eq!(original[1].color, [149. / 255., 231. / 255., 1.].map(oneiron_ui::color::srgb_to_linear));
     for (c, x) in [(UiRed, 0.), (UiGreen, 0.), (UiBlue, 1.), (UiBrightness, 3.), (LightAttenuation, 2.)] {
         presets.set(ASSISTANT_STRIP, c, x).unwrap();
     }
@@ -374,7 +374,7 @@ fn lamp_gains_preserve_order_inheritance_and_raw_validation() {
     overrides.set(tab.id, Control::UiBrightness, 0.0).unwrap();
     let gains = LightGains::new(&global, &overrides);
     let effective = gains.effective(&ordered).unwrap();
-    let green = tab.color[1] * pion_ui::color::srgb_to_linear(0.5);
+    let green = tab.color[1] * oneiron_ui::color::srgb_to_linear(0.5);
     assert_eq!(&*effective, &[
         UiLight { power: other.power * 2.0, color: [other.color[0], green, other.color[2]], ..other },
         UiLight { power: 0.0, color: [tab.color[0], green, tab.color[2]], ..tab },

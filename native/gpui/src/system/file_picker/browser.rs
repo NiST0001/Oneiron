@@ -61,8 +61,8 @@ impl Browser {
             .unwrap_or_else(|| std::path::absolute(MAIN_SEPARATOR_STR).unwrap_or_else(|_| std::env::temp_dir()));
         let project = project.map(PathBuf::from).filter(|p| p.is_absolute());
         let initial = picker.borrow().last_directory.clone().or_else(|| project.clone()).unwrap_or_else(|| home.clone());
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("输入路径"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索当前目录"));
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("输入路径", window, cx)));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索当前目录", window, cx)));
         cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) { this.filter(cx); }
         }).detach();
@@ -81,7 +81,7 @@ impl Browser {
         cx.on_release(|this, _| {
             this.stop.store(true, std::sync::atomic::Ordering::Relaxed);
             if let Some((task, _)) = &this.manager.running { task.cancel(); }
-            if this.current() { this.picker.borrow_mut().resolve(this.id, PickerOutcome::Unknown("文件选择未完成".into())); }
+            if this.current() { this.picker.borrow_mut().resolve(this.id, PickerOutcome::Unknown(crate::i18n::tr("文件选择未完成").into())); }
         }).detach();
         cx.on_release_in(window, |this, window, _| {
             if let Some(view) = &mut this.quick { view.release(window); }
@@ -161,7 +161,7 @@ impl Browser {
                     let refresh = visit == Visit::Refresh && listing.path == this.dir.path;
                     let marks = refresh.then(|| this.dir.marks()).unwrap_or_default();
                     let cursor = this.dir.cursor.map(|i| this.dir.entry(i).path.clone());
-                    if listing.skipped > 0 { this.issue = Some(format!("{} 个项目读取或监听失败", listing.skipped)); }
+                    if listing.skipped > 0 { this.issue = Some(crate::tr_format!("{} 个项目读取或监听失败", "{} items could not be read or watched", listing.skipped)); }
                     this.move_columns(&listing.path, this.recursive || !previous.is_empty() || this.dir.query != Default::default(), window);
                     if refresh { this.views.image_revision += 1; }
                     this.recursive = recursive;
@@ -185,11 +185,11 @@ impl Browser {
                 }
                 Err(error) if bin && error.kind() == std::io::ErrorKind::NotFound => {
                     this.reset_address(window, cx);
-                    this.manager.message = Some("回收站为空".into());
+                    this.manager.message = Some(crate::i18n::tr("回收站为空").into());
                 }
                 Err(error) => {
                     if !changed && !composing { this.reset_address(window, cx); }
-                    this.issue = Some(format!("无法打开目录 · {error}"));
+                    this.issue = Some(crate::tr_format!("无法打开目录 · {error}", "Cannot open folder · {error}"));
                 }
             }
             if changed && !composing { this.preview_address(window, cx); }
@@ -231,7 +231,7 @@ impl Browser {
                             p.filter(this.dir.hidden);
                             if p.tab_requested && !this.composing(window, cx) { this.complete(window, cx); }
                         }
-                        Err(error) => this.issue = Some(format!("无法打开目录 · {error}")),
+                        Err(error) => this.issue = Some(crate::tr_format!("无法打开目录 · {error}", "Cannot open folder · {error}")),
                     }
                 });
             }

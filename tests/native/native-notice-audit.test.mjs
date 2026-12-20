@@ -16,7 +16,7 @@ function snapshot(extra, refs) {
   }
   const metadata = (name, value) => add(`metadata/${name}.json`, 'metadata', Buffer.from(JSON.stringify(value)))
   const cargo = { ecosystem: 'cargo', version: '0.1.0', declared: 'MIT', selected: 'MIT', checksum: '0'.repeat(64), sources: [], files: [] }
-  const rootNotice = { ...add('licenses/pion.txt', 'license', text('LICENSE')), license: 'MIT' }
+  const rootNotice = { ...add('licenses/oneiron.txt', 'license', text('LICENSE')), license: 'MIT' }
   const target = { platform: 'linux', arch: 'x64' }
   const components = [{ ...cargo, name: 'test-dependency', id: 'test-dependency', notices: [rootNotice] }]
   if (extra) components.push({ ...cargo, notices: [rootNotice], ...extra, id: extra.name, ...refs(add) })
@@ -35,7 +35,7 @@ test('the local GPUI WGPU fork needs both notice files and validates their actua
   })
   assert.throws(() => assemble(false).verify(), /missing pinned notice.*Microsoft Terminal/)
   const fixture = assemble(true)
-  assert.equal(fixture.verify().release, 'blocked')
+  assert.equal(fixture.verify().status, 'license-evidence-checked')
   fixture.bytes.set('licenses/ms.txt', Buffer.from('substituted text'))
   assert.throws(fixture.verify, /Invalid evidence bytes: licenses\/ms.txt/)
 })
@@ -46,7 +46,7 @@ test('WLR layer-shell file terms are separate from the crate MIT notice', () => 
   const fixture = snapshot(wlr, add => ({
     attributions: [add('licenses/layer-shell.txt', 'license', text('native/licenses/assets/wayland-wlr-layer-shell-copyright.txt'))],
   }))
-  assert.equal(fixture.verify().release, 'blocked')
+  assert.equal(fixture.verify().status, 'license-evidence-checked')
 })
 
 test('Plasma scope stays blocked even with a supplied crate MIT notice', () => {
@@ -59,5 +59,5 @@ test('Linux GPUI uses only the Wayland background effect for blur', () => {
     assert.doesNotMatch(text('native/' + path).toString(), /wayland[-_]protocols[-_]plasma|org_kde_kwin_blur/)
   }
   assert.match(text('native/gpui-linux/src/linux/wayland/window.rs').toString(), /effect\.set_blur_region/)
-  assert.equal(snapshot({ name: 'gpui-pre-linux', version: '0.3.10' }, () => ({})).verify().release, 'blocked')
+  assert.equal(snapshot({ name: 'gpui-pre-linux', version: '0.3.10' }, () => ({})).verify().status, 'license-evidence-checked')
 })

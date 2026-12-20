@@ -89,10 +89,10 @@ impl Drag {
     // Derive the preview and the single undo step from the same range.
     pub(super) fn project(&self, original: &Value, ui: &VideoState) -> Result<(Value, Vec<Value>, i64), String> {
         let mut seq = original.clone();
-        let track = subject_mut(&mut seq, &ui.track).ok_or("请选择轨道")?;
+        let track = subject_mut(&mut seq, &ui.track).ok_or(crate::i18n::tr("请选择轨道"))?;
         if let Target::Block { clip, edge: Edge::Body } = &self.target {
             let block = match clip {
-                Some(key) => find(&track["clips"], key).ok_or("请选择片段")?,
+                Some(key) => find(&track["clips"], key).ok_or(crate::i18n::tr("请选择片段"))?,
                 None => track,
             };
             let at = start(block);
@@ -112,7 +112,7 @@ impl Drag {
         let (op, args, cursor) = match &self.target {
             Target::Seek | Target::Asset(_) => unreachable!(),
             Target::Block { clip: Some(key), edge } => {
-                let c = find(&track["clips"], key).ok_or("请选择片段")?;
+                let c = find(&track["clips"], key).ok_or(crate::i18n::tr("请选择片段"))?;
                 let (mut at, mut length) = (start(c), duration(c));
                 let ripple = ui.desk.pointer == Pointer::Ripple;
                 let image = self.still || kind(track) == "image";
@@ -169,10 +169,10 @@ impl Drag {
                 };
                 let last = duration(track) - 1;
                 let marks = list(track, group);
-                let Some(index) = marks.iter().position(|m| id(m) == key.as_str()) else { return Err("标记已移除".into()) };
+                let Some(index) = marks.iter().position(|m| id(m) == key.as_str()) else { return Err(crate::i18n::tr("标记已移除").into()) };
                 let new = shift(frame(&marks[index][pos])).min(last);
                 if *group != "cues" && marks.iter().any(|m| id(m) != key.as_str() && frame(&m[pos]) == new) {
-                    return Err("该帧已有标记".into());
+                    return Err(crate::i18n::tr("该帧已有标记").into());
                 }
                 marks[index][pos] = json!(new);
                 marks.sort_by_key(|m| frame(&m[pos]));

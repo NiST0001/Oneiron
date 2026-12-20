@@ -10,7 +10,7 @@ it.runIf(hasMediaTools)('音频节点按线序拼接或同起点混音，提取�
   await media('-f', 'lavfi', '-i', 'color=s=16x16:r=10:d=0.5', '-f', 'lavfi', '-i', 'sine=440:d=0.5:r=48000',
     '-c:v', 'ffv1', '-c:a', 'pcm_s16le', video)
   await media('-f', 'lavfi', '-i', 'anullsrc=r=48000:d=0.25', audio)
-  const workspace = new CreationWorkspace(join(root, 'profile'), root)
+  const workspace = new CreationWorkspace(join(root, 'profile'))
   let open: OpenProject
   async function run(op: string, args: Record<string, unknown> = {}) {
     const revision = open?.project.revision, projectId = open?.project.id

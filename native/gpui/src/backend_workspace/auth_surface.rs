@@ -63,7 +63,7 @@ impl Workspace {
         self.auth_notice = match request.action {
             WorkspaceAction::OpenAuth if !self.auth.visible() && self.auth_ready() => {
                 self.retire_auth_display(cx);
-                self.auth.open().err().map(|_| "暂时无法打开提供商登录管理。")
+                self.auth.open().err().map(|_| crate::i18n::tr("暂时无法打开提供商登录管理。"))
             }
             WorkspaceAction::CloseAuth if self.auth.visible() => {
                 self.clear_auth_provider_hint();
@@ -78,14 +78,14 @@ impl Workspace {
                 // synchronously; no event or workspace state carries the text.
                 let Some(value) = self.auth_panel.update(cx, |view, cx| view.take_auth_text(&challenge, window, cx)) else { return; };
                 self.retire_auth_display(cx);
-                self.auth.submit_text(&challenge, value).err().map(|_| "登录管理操作未能执行，请核对当前状态。")
+                self.auth.submit_text(&challenge, value).err().map(|_| crate::i18n::tr("登录管理操作未能执行，请核对当前状态。"))
             }
             WorkspaceAction::Auth(token, action) if action != AuthAction::Close && self.auth.visible() && self.auth_ready()
                 && self.auth.controls().is_some_and(|(_, controls)| controls.iter().any(|(t, a, _)| (*t, *a) == (token, action))) => {
                 let result = self.auth.act(token, action);
                 self.sync_auth_device_code(cx);
                 self.recheck_auth_text(cx);
-                result.err().map(|_| "登录管理操作未能执行，请核对当前状态。")
+                result.err().map(|_| crate::i18n::tr("登录管理操作未能执行，请核对当前状态。"))
             }
             _ => return,
         };
@@ -99,18 +99,18 @@ impl Workspace {
         if self.auth_surface && self.auth_revision != u64::MAX {
             let ready = self.auth_ready();
             if self.auth.visible() {
-                actions.push((WorkspaceAction::CloseAuth, "关闭登录管理".into()));
+                actions.push((WorkspaceAction::CloseAuth, crate::i18n::tr("关闭登录管理").into()));
                 let mut status = if !ready {
-                    "提供商登录管理 · 本地业务后端已断开".to_owned()
+                    crate::i18n::tr("提供商登录管理 · 本地业务后端已断开").to_owned()
                 } else if let Some((status, options)) = self.auth.controls() {
                     actions.extend(options.into_iter().filter(|(_, action, _)| *action != AuthAction::Close)
                         .map(|(token, action, label)| (WorkspaceAction::Auth(token, action), label.into())));
                     status
                 } else {
-                    "提供商登录管理 · 状态暂不可用".to_owned()
+                    crate::i18n::tr("提供商登录管理 · 状态暂不可用").to_owned()
                 };
                 if let Some(provider) = self.auth_provider_hint() {
-                    status.push_str("\n所请求的提供商：");
+                    status.push_str(crate::i18n::tr("\n所请求的提供商："));
                     status.push_str(provider);
                 }
                 if let Some(notice) = self.auth_notice {
@@ -119,7 +119,7 @@ impl Workspace {
                 }
                 auth_label = Some(status.into());
             } else if ready {
-                actions.push((WorkspaceAction::OpenAuth, "提供商登录管理".into()));
+                actions.push((WorkspaceAction::OpenAuth, crate::i18n::tr("提供商登录管理").into()));
                 auth_label = self.auth_notice.map(Into::into);
             }
         }

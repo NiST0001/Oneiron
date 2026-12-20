@@ -44,12 +44,6 @@ export function requiredSdkFiles(version) {
   return files
 }
 const MANIFEST = 'native-runtime.manifest.json'
-export const RELEASE_BLOCKERS = Object.freeze([
-  'target-platform Node ABI/PTY/DLL verification',
-  'dependency licenses, assets/fonts and provenance/signatures',
-  'four-layer zero-WebView complete receipt', 'data import/rollback and performance',
-  'external authentication/model/cost authorization', 'installation/default-client/release authorization'
-])
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const text = value => typeof value === 'string' && value.trim().length > 0
@@ -83,7 +77,7 @@ export function buildNativeArtifactLayout({ root, platform, pty = false }) {
 }
 
 function sensitivePath(value) {
-  return /(?:^|\/)(?:auth\.json|credentials(?:\.json)?|settings\.json|\.env(?:\..*)?|\.npmrc|\.ssh|\.pion(?:-native-dev)?|\.pi|userData|profiles?|sdk-agent|sessions|ui-preferences\.local\.json|pion-[^/]+\.json|\.(?:pion-native|oneiron)-build-[^/]*)(?:\/|$)/i.test(value)
+  return /(?:^|\/)(?:auth\.json|credentials(?:\.json)?|settings\.json|\.env(?:\..*)?|\.npmrc|\.ssh|\.oneiron(?:-native-dev)?|\.pi|userData|profiles?|sdk-agent|sessions|ui-preferences\.local\.json|oneiron-[^/]+\.json|\.(?:oneiron-native|oneiron)-build-[^/]*)(?:\/|$)/i.test(value)
 }
 const excludedHostPath = path => {
   const normalized = resolve(path).replaceAll('\\', '/')
@@ -157,7 +151,7 @@ export function inspectNativePlan(plan) {
   } else if (plan.files.some(file => file.path.toLowerCase().startsWith('native-modules/node-pty/'))) fail('Unexpected PTY artifact')
   return { schemaVersion: 2, mode: 'inspect-plan', status: 'pending', platform: plan.platform, arch: plan.arch,
     files: plan.files.map(({ source, path, size, sha256 }) => ({ source, path, size, sha256 })),
-    pty: plan.pty.status, release: 'blocked', blockers: [...RELEASE_BLOCKERS],
+    pty: plan.pty.status,
     uncovered: ['all candidate bytes (metadata-only)', 'supplied Node probe authenticity', 'dynamic/packed code', 'actual target execution'] }
 }
 
@@ -332,7 +326,7 @@ export async function prepareNativeCandidate(plan) {
   if (plan.pty.status === 'candidate') await checkNativeNodePty({ addonRoot: join(plan.output, plan.pty.root), identity: plan.node })
   const manifest = { schemaVersion: 2, platform: plan.platform, arch: plan.arch, node: plan.node, sdk: plan.sdk,
     pty: plan.pty, entries: Object.fromEntries(Object.keys(NATIVE_ENTRIES).map(name => [name, `service/${name}.mjs`])),
-    files: plan.files.map(({ source: _source, ...file }) => file), release: 'blocked', blockers: [...RELEASE_BLOCKERS] }
+    files: plan.files.map(({ source: _source, ...file }) => file) }
   const manifestBytes = JSON.stringify(manifest, null, 2) + '\n'
   await writeCandidate(join(plan.output, MANIFEST), manifestBytes)
   const directories = new Set([plan.output])
@@ -343,14 +337,13 @@ export async function prepareNativeCandidate(plan) {
   }
   for (const directory of [...directories].sort((a, b) => b.length - a.length)) await syncCandidateDirectory(directory)
   await syncCandidateDirectory(dirname(plan.output))
-  return { output: plan.output, manifest, manifestSha256: sha256(manifestBytes), status: 'candidate-only', release: 'blocked' }
+  return { output: plan.output, manifest, manifestSha256: sha256(manifestBytes), status: 'candidate-only' }
 }
 
 export function validateNativeManifest(manifest, { runtimeOnly = false } = {}) {
-  if ((!runtimeOnly && !keys(manifest, ['schemaVersion', 'platform', 'arch', 'node', 'sdk', 'pty', 'entries', 'files', 'release', 'blockers'])) ||
+  // Legacy v2 manifests also stored advisory release metadata.
+  if ((!runtimeOnly && !keys(manifest, ['schemaVersion', 'platform', 'arch', 'node', 'sdk', 'pty', 'entries', 'files'], ['release', 'blockers'])) ||
     manifest?.schemaVersion !== 2 || !Array.isArray(manifest.files) ||
-    (!runtimeOnly && (manifest.release !== 'blocked' || !Array.isArray(manifest.blockers) ||
-      RELEASE_BLOCKERS.some(blocker => !manifest.blockers.includes(blocker)))) ||
     !keys(manifest.entries, Object.keys(NATIVE_ENTRIES)) ||
     Object.keys(NATIVE_ENTRIES).some(name => manifest.entries[name] !== `service/${name}.mjs`)) fail('Invalid schemaVersion 2 candidate manifest')
   if (runtimeOnly) return manifest
@@ -376,7 +369,7 @@ export async function checkNativeCandidate(root, { expectedManifestSha256, runti
       join(layout.sdkCodeRoot, 'dist/config.js'), join(layout.sdkCodeRoot, 'dist/modes/rpc/rpc-client.js')]) {
       if (!(await lstat(file)).isFile()) fail(`Missing runtime file: ${file}`)
     }
-    return { status: 'candidate-runtime-ready', release: 'blocked', root, manifestSha256, manifest,
+    return { status: 'candidate-runtime-ready', root, manifestSha256, manifest,
       uncovered: ['candidate bytes and release evidence', 'actual target execution'] }
   }
   // Check performs no writes; reconstruct the source allowlist from this exact root.
@@ -405,7 +398,7 @@ export async function checkNativeCandidate(root, { expectedManifestSha256, runti
   actual.clear()
   await walk(root)
   if (actual.size !== listed.size + 1 || !(await readCandidateFile(manifestPath)).equals(bytes)) fail('Candidate tree/manifest changed during check')
-  return { status: 'candidate-bytes-checked', release: 'blocked', root, manifestSha256, manifest,
+  return { status: 'candidate-bytes-checked', root, manifestSha256, manifest,
     uncovered: ['supplied probe and bundle graph provenance', 'dynamic/packed modules and worker payload closure',
       'actual ABI / platform execution', 'full G7 receipt'] }
 }
@@ -437,7 +430,7 @@ export async function buildNativeService({ sourceRoot, output, node, authorizeBu
   const externalDependencies = [...new Set(Object.values(result.metafile.outputs).flatMap(meta =>
     meta.imports.filter(item => item.external && !isBuiltin(item.path)).map(item => item.path)))].sort()
   const receipt = { schemaVersion: 2, mode: 'single-batch-esm-splitting', outputs,
-    metafile: result.metafile, externalDependencies, release: 'blocked',
+    metafile: result.metafile, externalDependencies,
     uncovered: ['computed imports/SDK dynamic loaders and worker payload closure', 'production dependency closure', 'all target execution'] }
   const receiptBytes = Buffer.from(JSON.stringify(receipt, null, 2) + '\n')
   snapshots.set('metadata/bundle-receipt.json', receiptBytes)

@@ -8,7 +8,7 @@ import { expect, it, vi } from 'vitest'
 import { attachPolicyOwnerPipe, connectPermissionRuntimeChannel } from '../../../../src/host/policy-pipe'
 import { createCreationTool } from '../../../../src/main/agent/creation-tool'
 import { createCapabilityPolicy } from '../../../../src/main/agent/capability-policy'
-import { createPionNativeLoadoutBoundary } from '../../../../src/main/agent/native-extensions'
+import { createOneironNativeLoadoutBoundary } from '../../../../src/main/agent/native-extensions'
 import { DEFAULT_CAPABILITY_PREFERENCES } from '../../../../src/shared/capability-settings'
 import {
   permissionExecutionCategories, RUN_CHECKPOINT_MARKER, TOOL_PERMISSION_MARKER,
@@ -21,13 +21,12 @@ it('uses the existing tool preferences and SDK exclusions for creation', () => {
   const tool = createCreationTool(vi.fn())
   const initialize = (enabled: boolean, defaultTools?: string[]) => createCapabilityPolicy({
     preferences: { ...DEFAULT_CAPABILITY_PREFERENCES, overrides: { 'tool:oneiron_creation': enabled } },
-    cwd: '/fixture', runtimeId: 'runtime', defaultTools, loadout: createPionNativeLoadoutBoundary(defaultTools),
+    cwd: '/fixture', runtimeId: 'runtime', defaultTools, loadout: createOneironNativeLoadoutBoundary(defaultTools),
     items: [], notices: [], getSessionPath: () => undefined, getSubagentsEnabled: () => false, getMcpItems: () => []
   }).initialize([tool], defaultTools, () => [])
   expect(initialize(true).tools).toContain('+oneiron_creation')
   expect(initialize(false).excludeTools).toContain('oneiron_creation')
   expect(initialize(true, ['*', '-oneiron_creation']).tools).not.toContain('oneiron_creation')
-  expect(initialize(true, ['*', '-pion_creation']).tools).not.toContain('oneiron_creation')
 })
 
 async function fixture() {
@@ -76,7 +75,7 @@ it('resolves authorized projects and their contents by exact name or ID without 
   const h = await fixture()
   try {
     expect(await h.run({ op: 'home' })).toEqual({ entries: [{ id: 'p', name: '短片' }, { id: 'p2', name: '短片' }] })
-    for (const [op, reply] of [['providers', { providers: { codex: { count: 1 } } }],
+    for (const [op, reply] of [['providers', { providers: { evolink: { configured: true } } }],
       ['proxies.list', { proxies: { bytes: 7 } }], ['mix.analyze', { analysis: { integratedLufs: -14 } }],
       ['frames.analyze', { analysisFrames: { frame: 0, motion: [] } }]] as const) {
       h.call.mockResolvedValueOnce(reply)
@@ -124,6 +123,28 @@ it('returns only the requested same-frame PNG metadata or online model catalogue
       await expect(h.run({ op: 'batch', args: { projectId: 'p', revision: 4, edits: [{ op, args: {} }] } })).rejects.toThrow('批量编辑')
     }
     expect(h.call).toHaveBeenCalledTimes(4)
+  } finally { await h.close() }
+})
+
+it('selects one canvas or node with scoped history, pinned output and no remote handles', async () => {
+  const h = await fixture()
+  try {
+    const project = { id: 'p', revision: 6, assets: [{ id: 'old', jobId: 'j' }], nodes: [
+      { id: 'n', name: '输入', assetId: 'pin' }, { id: 'other', canvasId: 'c' }
+    ], jobs: [
+      { id: 'j', nodeId: 'n', status: 'done', createdAt: 1, remote: { token: 'private' } },
+      { id: 'k', nodeId: 'n', status: 'done', createdAt: 2, outputIds: ['b', 'a'] },
+      { id: 'x', nodeId: 'other', status: 'done', outputId: 'other' }
+    ] }
+    const reply = { project, nodeCanvases: [{ id: 'default', name: '画布 1' }, { id: 'c' }], nodeOutputs: { n: 'pin', other: 'other' } }
+    h.call.mockResolvedValueOnce(reply).mockResolvedValueOnce(reply)
+    const open = { op: 'open', args: { projectId: 'p' } }
+    expect(await h.run({ ...open, select: { collection: 'nodeCanvases', key: '画布 1' } })).toMatchObject({
+      nodes: [project.nodes[0]], nodeOutputs: { n: 'pin' }
+    })
+    const node = await h.run({ ...open, select: { collection: 'nodes', key: '输入' } })
+    expect(node.history.map((item: { assetId: string }) => item.assetId)).toEqual(['b', 'a', 'old'])
+    expect(JSON.stringify(node)).not.toMatch(/private|other/)
   } finally { await h.close() }
 })
 
@@ -186,7 +207,7 @@ it('prepares image, video and audio drafts without exposing service handles or p
   const h = await fixture()
   try {
     const draft: JsonObject = { op: 'generate.prepare', args: { projectId: 'p', revision: 5, inputs: [
-      { kind: 'image', provider: 'codex', prompt: '@旅人', entities: [{ entityId: 'a' }], assetIds: ['sky'] },
+      { kind: 'image', provider: 'jimeng-novel', prompt: '@旅人', entities: [{ entityId: 'a' }], assetIds: ['sky'] },
       { kind: 'video', provider: 'jimeng-novel', sequenceId: 's', trackId: 't', prompt: '', assetIds: [] },
       { kind: 'audio', provider: 'local', sequenceId: 's', trackId: 'a', prompt: '', assetIds: [] }
     ] } }
@@ -221,6 +242,7 @@ it('enforces the live module switch, execution lease, owner identity, plan mode 
     for (const op of ['rename', 'pack', 'batch', 'render', 'generate.prepare']) await expect(h.begin(op, op)).rejects.toThrow()
     await h.store.setPolicy(h.cwd, { write: 'allow', network: 'deny' })
     await expect(h.begin('status', 'generate.status')).rejects.toThrow()
+    await expect(h.begin('submit', 'generate.submit')).rejects.toThrow()
     await expect(h.begin('catalogue', 'providers.models')).rejects.toThrow()
     await h.channel.publishNativeMode!({ cwd: h.cwd, sessionId: 's', sessionPath: join(h.cwd, 's.jsonl'), mode: 'plan', runtimeId: 'r', revision: 1 })
     await expect(h.run(home)).rejects.toThrow()
@@ -241,7 +263,7 @@ it('checks pack output like render and checkpoints local edits but not lookups i
     const read = ['read', 'external'], write = ['write', ...read]
     for (const [op, categories] of Object.entries({
       home: read, open: read, providers: read, compare: read, 'providers.models': ['network', ...read],
-      rename: write, pack: write, batch: write, render: write, 'generate.prepare': write, 'generate.status': ['network', 'read', 'write', 'external']
+      rename: write, pack: write, batch: write, render: write, 'generate.prepare': write, 'generate.submit': ['network', 'read', 'write', 'external'], 'generate.status': ['network', 'read', 'write', 'external']
     })) {
       select.mockClear()
       const file = join(root, 'out.oneironpack')

@@ -17,6 +17,11 @@ struct Chooser {
     palette: NativePalette,
 }
 
+pub(crate) fn window_palette(window: &Window, cx: &App) -> Option<NativePalette> {
+    let view = window.root::<gpui_base::Root>()??.read(cx).view().clone().downcast::<Chooser>().ok()?;
+    Some(view.read(cx).palette)
+}
+
 pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePalette,
     window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let (id, _) = picker.borrow().pending()?;
@@ -34,7 +39,7 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
             window_background: background(palette).0,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display_id, extent, cx))),
             display_id, window_min_size: Some(size(px(540.), px(380.))), is_resizable: true,
-            app_id: Some("dev.pion.native".into()), ..Default::default()
+            app_id: Some("dev.oneiron.native".into()), ..Default::default()
         };
         let picker = picker.clone();
         let project = project.map(str::to_owned);
@@ -42,7 +47,7 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
             if picker.borrow().pending().map(|p| p.0) != Some(id) || picker.borrow().child.is_some() { return; }
             let state = picker.clone();
             let opened = cx.open_window(options, move |window, cx| {
-                window.set_window_title("Oneiron — 文件管理器");
+                window.set_window_title(crate::i18n::tr("Oneiron — 文件管理器"));
                 state.borrow_mut().child = Some(window.window_handle());
                 let closing = state.clone();
                 window.on_window_should_close(cx, move |_, _| {
@@ -58,7 +63,7 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
                 cx.new(|cx| gpui_base::Root::new(view, window, cx))
             });
             if let Err(error) = opened {
-                picker.borrow_mut().resolve(id, PickerOutcome::Unknown(format!("打开文件管理器失败：{error}")));
+                picker.borrow_mut().resolve(id, PickerOutcome::Unknown(crate::tr_format!("打开文件管理器失败：{error}", "Cannot open file manager: {error}")));
                 let _ = parent.update(cx, |_, window, _| window.refresh());
             }
         });

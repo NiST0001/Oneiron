@@ -19,7 +19,7 @@ let path: string
 const source = JSON.stringify({ version: 1, disabledProviderIds: [] })
 beforeAll(async () => { fs = await vi.importActual<typeof fs>('node:fs/promises') })
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'pion-provider-guard-'))
+  root = await mkdtemp(join(tmpdir(), 'oneiron-provider-guard-'))
   path = join(root, 'visibility.json')
   await writeFile(path, source)
   mocks.read.mockReset().mockImplementation(fs.readFile)

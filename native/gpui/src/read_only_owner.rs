@@ -115,7 +115,7 @@ impl ReadOnlyOwner {
         self.history_wake=None;
         self.queued.retain(|event|match event {
             OwnerEvent::Response(r)=>r.method==AgentMethod::ClipboardAck,
-            OwnerEvent::Domain(Incoming::Event {channel,..})=>channel=="pion:native-clipboard",
+            OwnerEvent::Domain(Incoming::Event {channel,..})=>channel=="oneiron:native-clipboard",
             OwnerEvent::Domain(_)=>false, _=>true,
         });
         if let Some(client)=&self.client {
@@ -156,7 +156,7 @@ impl ReadOnlyOwner {
                 if !self.retired {self.queued.push(OwnerEvent::Rejected {ticket});}
             },
             ClientEvent::Domain(event@Incoming::Event {connection_epoch,..}) if connection_epoch==self.epoch=>{
-                let clipboard=matches!(&event,Incoming::Event {channel,..} if channel=="pion:native-clipboard" && self.mode==AgentMode::Interactive);
+                let clipboard=matches!(&event,Incoming::Event {channel,..} if channel=="oneiron:native-clipboard" && self.mode==AgentMode::Interactive);
                 if !self.retired || clipboard {self.queued.push(OwnerEvent::Domain(event));}
             },
             ClientEvent::Fault {epoch,code} if epoch==self.epoch=>self.fault(code),
@@ -258,21 +258,21 @@ mod tests {
         owner.pending.insert(20,AgentMethod::ConversationSend); owner.pending.insert(21,AgentMethod::ClipboardAck);
         owner.request_shutdown();
         owner.receive(ClientEvent::Domain(Incoming::Event {connection_epoch:7,sequence:1,
-            channel:"pion:native-clipboard".into(),value:Value::Null}));
+            channel:"oneiron:native-clipboard".into(),value:Value::Null}));
         owner.receive(ClientEvent::Domain(Incoming::Event {connection_epoch:7,sequence:2,
-            channel:"pion:agent-state".into(),value:Value::Null}));
+            channel:"oneiron:agent-state".into(),value:Value::Null}));
         owner.receive(ClientEvent::Response(Response {connection_epoch:7,ticket:21,id:2,method:AgentMethod::ClipboardAck,
             result:Ok(serde_json::json!({"acknowledged":true}))}));
         owner.request_shutdown();
         assert!(owner.pending.contains_key(&20)); assert!(!owner.pending.contains_key(&21));
         assert_eq!(owner.queued.len(),2);
-        assert!(matches!(&owner.queued[0],OwnerEvent::Domain(Incoming::Event {channel,..}) if channel=="pion:native-clipboard"));
+        assert!(matches!(&owner.queued[0],OwnerEvent::Domain(Incoming::Event {channel,..}) if channel=="oneiron:native-clipboard"));
         assert!(matches!(&owner.queued[1],OwnerEvent::Response(r) if r.ticket==21));
     }
     /// Explicit real owner exercise: synthetic disk history, 25ms GUI cadence, no GUI/SDK client.
     /// Preserve every root (including failures); finish_blocking always owns actual shutdown.
     #[test]
-    #[ignore = "requires explicit isolated PION_READONLY_TEST_NODE/ENTRY/ROOT; no GUI or SDK client"]
+    #[ignore = "requires explicit isolated ONEIRON_READONLY_TEST_NODE/ENTRY/ROOT; no GUI or SDK client"]
     fn real_owner_gui_cadence_history_and_pending_shutdown() {
         use std::{fs,path::PathBuf,time::Instant};
         use serde_json::json;
@@ -311,9 +311,9 @@ mod tests {
             }
             Err("logical response wait ended")
         }
-        let node=PathBuf::from(std::env::var_os("PION_READONLY_TEST_NODE").expect("explicit node"));
-        let entry=PathBuf::from(std::env::var_os("PION_READONLY_TEST_ENTRY").expect("explicit sidecar bundle"));
-        let root=PathBuf::from(std::env::var_os("PION_READONLY_TEST_ROOT").expect("fresh root"));
+        let node=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_NODE").expect("explicit node"));
+        let entry=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_ENTRY").expect("explicit sidecar bundle"));
+        let root=PathBuf::from(std::env::var_os("ONEIRON_READONLY_TEST_ROOT").expect("fresh root"));
         assert!(root.is_absolute());fs::create_dir(&root).expect("exclusive fresh root required");
         // Separate fresh profiles isolate sequential/hide and outstanding-request close.
         for scenario in 0..2u64 {
@@ -380,7 +380,7 @@ mod tests {
             assert_eq!(fs::read(sdk.join("auth.json")).unwrap(),sentinel);
             assert_eq!(fs::read_to_string(session).unwrap(),bytes);
             assert!(closed.is_ok(),"actual close failed: {closed:?}; root retained");
-            assert!(!case.join("profile/.pion-profile-writer.lock").exists());
+            assert!(!case.join("profile/.oneiron-profile-writer.lock").exists());
             assert!(!owner.is_pending());result.unwrap();
         }
     }

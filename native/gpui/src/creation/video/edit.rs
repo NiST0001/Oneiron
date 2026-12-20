@@ -103,7 +103,7 @@ pub(super) fn list<'a>(v: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
 }
 
 pub(super) fn track_name(k: &str) -> &'static str {
-    match k { "aiVideo" => "AI 视频", "aiAudio" => "AI 音频", "audio" => "音频", "image" => "图像", _ => "视频" }
+    match k { "aiVideo" => crate::i18n::tr("AI 视频"), "aiAudio" => crate::i18n::tr("AI 音频"), "audio" => crate::i18n::tr("音频"), "image" => crate::i18n::tr("图像"), _ => crate::i18n::tr("视频") }
 }
 
 pub(super) fn new_track(k: &str, at: i64, length: i64) -> Value {
@@ -278,20 +278,20 @@ pub(super) fn insert_asset(seq: &mut Value, target: &str, asset: &Value, at: i64
 }
 
 pub(super) fn editable(track: &Value) -> Result<(), String> {
-    if track["locked"] == true { return Err(format!("请先解锁轨道：{}", label(&track["name"]))); }
+    if track["locked"] == true { return Err(crate::tr_format!("请先解锁轨道：{}", "Unlock track first: {}", label(&track["name"]))); }
     Ok(())
 }
 
 /// Clip IDs belong to one track. Only a real link (the AI owner's ID for generated audio) crosses lanes.
 pub(super) fn set_range(seq: &mut Value, track_id: &str, clip_id: Option<&str>, at: i64, length: i64, offset: Option<Value>) -> Result<(), String> {
     let tracks = list(seq, "tracks");
-    let lane = tracks.iter().find(|t| owns(t, track_id)).ok_or("请选择轨道")?;
+    let lane = tracks.iter().find(|t| owns(t, track_id)).ok_or(crate::i18n::tr("请选择轨道"))?;
     let owner = find(&lane["generations"], track_id).unwrap_or(lane);
     let take = &owner["resultTiming"];
     let speed = take["speed"].clone();
     let offset = if clip_id.is_some() { offset } else { Some(take.get("offset").cloned().unwrap_or(json!(0))) };
     let link = if let Some(key) = clip_id {
-        find(&owner["clips"], key).ok_or("请选择片段")?["link"].as_str().map(str::to_owned)
+        find(&owner["clips"], key).ok_or(crate::i18n::tr("请选择片段"))?["link"].as_str().map(str::to_owned)
     } else { Some(track_id.to_owned()) };
     for track in tracks {
         let selected = id(track) == track_id;
@@ -318,7 +318,7 @@ pub(super) fn command(track: &str, op: &str, mut args: Value) -> Value {
 }
 
 pub(super) fn fine_command(track: &str, clip: &str, op: &str, input: &str) -> Result<Value, String> {
-    let delta = input.trim().parse::<i64>().map_err(|_| "精剪位移请填整数帧，如 -3 或 +5")?;
+    let delta = input.trim().parse::<i64>().map_err(|_| crate::i18n::tr("精剪位移请填整数帧，如 -3 或 +5"))?;
     Ok(command(track, op, json!({"clipId":clip, "delta":delta})))
 }
 
@@ -327,17 +327,17 @@ pub(super) fn cut_edits(track: &Value, cursor: i64, image: Option<&str>, cut: bo
     editable(track)?;
     let key = id(track);
     if kind(track) == "aiVideo" {
-        if !contains(track, cursor) { return Err("请在视频生成片段内选择位置".into()); }
+        if !contains(track, cursor) { return Err(crate::i18n::tr("请在视频生成片段内选择位置").into()); }
         let local = cursor - start(track);
         let mut edits = Vec::new();
         if cut { edits.push(command(key, "shot.set", json!({"start":local}))); }
         if let Some(asset) = image { edits.push(command(key, "frame.set", json!({"at":local,"assetId":asset}))); }
         return Ok(edits);
     }
-    if image.is_some() { return Err("请将图片拖到视频生成片段上".into()); }
-    if kind(track) == "aiAudio" { return Err("请先将配音版本转为素材片段".into()); }
-    if track["linkedTrackId"].is_string() { return Err("请先解除原声关联，或编辑对应的视频生成片段".into()); }
-    let clip = clip_at(track, cursor).filter(|c| cursor > start(c)).ok_or("请在片段内部切分")?;
+    if image.is_some() { return Err(crate::i18n::tr("请将图片拖到视频生成片段上").into()); }
+    if kind(track) == "aiAudio" { return Err(crate::i18n::tr("请先将配音版本转为素材片段").into()); }
+    if track["linkedTrackId"].is_string() { return Err(crate::i18n::tr("请先解除原声关联，或编辑对应的视频生成片段").into()); }
+    let clip = clip_at(track, cursor).filter(|c| cursor > start(c)).ok_or(crate::i18n::tr("请在片段内部切分"))?;
     Ok(vec![command(key, "clip.split", json!({"id":id(clip), "at":cursor}))])
 }
 
@@ -378,12 +378,12 @@ pub(super) fn resize(t: &mut Value, length: i64, scale: bool) -> Result<(), Stri
 }
 
 pub(super) fn resize_track(t: &mut Value, length: i64, scale: bool, head: bool) -> Result<(), String> {
-    if length <= 0 { return Err("时长至少为一帧".into()); }
+    if length <= 0 { return Err(crate::i18n::tr("时长至少为一帧").into()); }
     let old = duration(t);
     if length == old { return Ok(()); }
     if head {
         let at = end(t) - length;
-        if at < 0 { return Err("该时长会越过时间线起点".into()); }
+        if at < 0 { return Err(crate::i18n::tr("该时长会越过时间线起点").into()); }
         t["start"] = json!(at);
     }
     t["duration"] = json!(length);
@@ -417,7 +417,7 @@ pub(super) fn resize_track(t: &mut Value, length: i64, scale: bool, head: bool) 
             let at = frame(&item[pos]);
             let new = if !scale { at + length - old } else if at < 0 { map(at).min(-1) }
                 else if at < old { map(at).min(length - 1) } else { map(at) };
-            if key != "cues" && new >= 0 && new == previous { return Err("调整后标记重叠，请加长片段或移动标记".into()); }
+            if key != "cues" && new >= 0 && new == previous { return Err(crate::i18n::tr("调整后标记重叠，请加长片段或移动标记").into()); }
             if scale && item["duration"].is_number() {
                 item["duration"] = json!((map(at + duration(item)) - new).max(1));
             }
@@ -442,7 +442,7 @@ pub(super) fn resize_track(t: &mut Value, length: i64, scale: bool, head: bool) 
 }
 
 pub(super) fn put_marker(track: &mut Value, group: &str, at: i64, image: &str) -> Result<(), String> {
-    if !(0..duration(track)).contains(&at) { return Err("请把播放头移到选中片段内".into()); }
+    if !(0..duration(track)).contains(&at) { return Err(crate::i18n::tr("请把播放头移到选中片段内").into()); }
     let pos = if group == "shots" { "start" } else { "at" };
     let marks = list(track, group);
     if let Some(m) = marks.iter_mut().find(|m| frame(&m[pos]) == at) {

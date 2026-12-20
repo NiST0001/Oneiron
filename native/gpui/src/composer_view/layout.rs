@@ -1,6 +1,6 @@
 //! Lay out the shared chat pane and the sliding Composer subtree.
 
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 
 #[cfg(all(test, target_os = "linux"))]

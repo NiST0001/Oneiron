@@ -138,7 +138,7 @@ def archive_scan(path, prefix, expected):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--registry', type=Path, default=Path('/tmp/pion-gpui-p0.c2w4nWKX/cargo/registry'))
+    ap.add_argument('--registry', type=Path, default=Path('/tmp/oneiron-gpui-p0.c2w4nWKX/cargo/registry'))
     ap.add_argument('--output', type=Path, required=True)
     args = ap.parse_args()
     packages, inputs = {}, []

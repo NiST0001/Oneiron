@@ -45,7 +45,7 @@ impl Search {
         let marks = self.marks.borrow();
         Some(match marks.current {
             Some(i) => format!("{} / {}  ·  n ↓  Shift+N ↑", i + 1, marks.hits.len()),
-            None => "未找到匹配项".into(),
+            None => crate::i18n::tr("未找到匹配项").into(),
         })
     }
 

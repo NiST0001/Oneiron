@@ -48,7 +48,7 @@ fn initial(settings: &Value, field: &str) -> String {
 }
 
 fn offsets(text: &str) -> Result<[f64; 3], String> {
-    let error = "色轮请用空格隔开三个 −1 至 1 的 RGB 偏移量";
+    let error = crate::i18n::tr("色轮请用空格隔开三个 −1 至 1 的 RGB 偏移量");
     let mut parts = text.split_whitespace();
     let mut rgb = [0.; 3];
     for channel in &mut rgb {
@@ -59,7 +59,7 @@ fn offsets(text: &str) -> Result<[f64; 3], String> {
 }
 
 fn vertices(text: &str) -> Result<Vec<[f64; 2]>, String> {
-    let error = "顶点请按 0–1 的 X/Y 填写，例如 0/0 1/0 0.5/1";
+    let error = crate::i18n::tr("顶点请按 0–1 的 X/Y 填写，例如 0/0 1/0 0.5/1");
     let unit = |s: &str| s.parse::<f64>().ok().filter(|n| (0.0..=1.).contains(n)).ok_or(error);
     text.split_whitespace().map(|s| {
         let (x, y) = s.split_once('/').ok_or(error)?;
@@ -74,12 +74,12 @@ fn parameter(field: &str, text: &str) -> Result<Value, String> {
     }
     if field == "color" {
         if !text.strip_prefix('#').is_some_and(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit())) {
-            return Err("抠像颜色请用 #RRGGBB，例如 #00FF00".into());
+            return Err(crate::i18n::tr("抠像颜色请用 #RRGGBB，例如 #00FF00").into());
         }
         return Ok(json!(text));
     }
     if field == "curve" {
-        let error = "曲线请按输入递增填写 0–1 控制点，例如 0/0 0.5/0.6 1/1";
+        let error = crate::i18n::tr("曲线请按输入递增填写 0–1 控制点，例如 0/0 0.5/0.6 1/1");
         let mut previous = -1;
         let points = text.split_whitespace();
         if points.clone().nth(1).is_none() { return Err(error.into()); }
@@ -95,11 +95,11 @@ fn parameter(field: &str, text: &str) -> Result<Value, String> {
     }
     let n = effects::number(field, text)?;
     match field {
-        "gamma" if n <= 0. => Err("伽马须大于 0".into()),
-        "gain" if n < 0. => Err("增益须大于等于 0".into()),
-        "lift" | "temperature" | "tint" if n.abs() > 1. => Err("黑位、色温和色调范围为 -1 至 1".into()),
+        "gamma" if n <= 0. => Err(crate::i18n::tr("伽马须大于 0").into()),
+        "gain" if n < 0. => Err(crate::i18n::tr("增益须大于等于 0").into()),
+        "lift" | "temperature" | "tint" if n.abs() > 1. => Err(crate::i18n::tr("黑位、色温和色调范围为 -1 至 1").into()),
         "gamma" | "gain" | "lift" | "temperature" | "tint" => Ok(json!(n)),
-        _ if !(0.0..=1.).contains(&n) => Err("蒙版与抠像参数范围为 0–1".into()),
+        _ if !(0.0..=1.).contains(&n) => Err(crate::i18n::tr("蒙版与抠像参数范围为 0–1").into()),
         _ => Ok(json!(n)),
     }
 }
@@ -113,7 +113,7 @@ fn apply_color(clip: &mut Value, state: &Value, read: impl Fn(&str, &str) -> Opt
             if clip[section].is_object() { clip.as_object_mut().unwrap().remove(section); }
             continue;
         }
-        let extra = match section { "grade" => TONES, "mask" => &[("points", "顶点")][..], _ => &[] };
+        let extra = match section { "grade" => TONES, "mask" => &[("points", crate::i18n::tr("顶点"))][..], _ => &[] };
         for &(field, _) in params(section).iter().chain(extra) {
             let Some(value) = read(section, field) else { continue };
             let text = value.trim();
@@ -125,7 +125,7 @@ fn apply_color(clip: &mut Value, state: &Value, read: impl Fn(&str, &str) -> Opt
             }
         }
         if settings["shape"] == "polygon" && settings["enabled"] != false && rows(&settings["points"]).len() < 3 {
-            return Err("路径蒙版至少需要三个顶点".into());
+            return Err(crate::i18n::tr("路径蒙版至少需要三个顶点").into());
         }
         clip[section] = settings;
     }
@@ -240,6 +240,7 @@ impl CreationPanel {
         if !polygon {
             field = TONES.iter().find(|(k, _)| self.form[scope]["tone"] == *k).map_or("midtones", |t| t.0);
             for &(name, label) in TONES {
+            let label = crate::i18n::tr(label);
                 let owner = scope.to_owned();
                 bar = bar.child(self.property_action(format!("{scope}{name}"), label, window, cx,
                     move |this, _| this.form[&owner]["tone"] = json!(name)).px_1().selected(name == field)
@@ -247,11 +248,11 @@ impl CreationPanel {
             }
         }
         let key = format!("{scope}{section}/{field}");
-        let title = if polygon { "顶点 X/Y · 空格分隔" } else { "色轮 RGB 偏移 · −1 至 1" };
+        let title = if polygon { crate::i18n::tr("顶点 X/Y · 空格分隔") } else { crate::i18n::tr("色轮 RGB 偏移 · −1 至 1") };
         let editor = self.live_field(&key, title, &initial(settings, field), window, cx).flex_none();
         let input = self.fields[&key].clone();
         let owner = scope.to_owned();
-        bar = bar.child(self.property_action(format!("{key}-clear"), if polygon { "重绘" } else { "归零" }, window, cx, move |this, _| {
+        bar = bar.child(self.property_action(format!("{key}-clear"), if polygon { crate::i18n::tr("重绘") } else { crate::i18n::tr("归零") }, window, cx, move |this, _| {
             this.fields.remove(&key);
             this.form[&owner][section].as_object_mut().unwrap().remove(field);
         }).px_1());
@@ -316,26 +317,26 @@ impl CreationPanel {
         let assets = &project["assets"];
         let open = self.form[scope]["lutRevision"] == project["revision"];
         let owner = scope.to_owned();
-        let title = if open { "收起 LUT" } else { "选择 LUT" };
+        let title = if open { crate::i18n::tr("收起 LUT") } else { crate::i18n::tr("选择 LUT") };
         let mut bar = style::actions().gap_1().child(self.property_action(format!("{scope}lut"), title, window, cx, move |this, cx| {
             this.form[&owner]["lutRevision"] = if open { Value::Null } else { this.data["project"]["revision"].clone() };
             if !open { this.send("proxies.list", json!({}), cx); }
         }).px_2().selected(open));
         if let Some(key) = settings["lutId"].as_str() {
             let owner = scope.to_owned();
-            let name = find(assets, key).filter(|a| hald_image(a)).map_or("失效素材", |a| label(&a["name"]));
-            bar = bar.child(self.property_action(format!("{scope}clear-lut"), "清除 LUT", window, cx, move |this, _| {
+            let name = find(assets, key).filter(|a| hald_image(a)).map_or(crate::i18n::tr("失效素材"), |a| label(&a["name"]));
+            bar = bar.child(self.property_action(format!("{scope}clear-lut"), crate::i18n::tr("清除 LUT"), window, cx, move |this, _| {
                 this.form[&owner]["grade"].as_object_mut().unwrap().remove("lutId");
             }).px_2()).child(hint(name, self.palette));
         }
         let mut body = div().flex().flex_col().flex_none().gap_1().child(bar)
-            .child(hint("标准 Hald CLUT 方形 PNG，边长 n³（n 为 2–16 的整数），如 512×512。", self.palette));
+            .child(hint(crate::i18n::tr("标准 Hald CLUT 方形 PNG，边长 n³（n 为 2–16 的整数），如 512×512。"), self.palette));
         let status = &self.data["proxies"];
         if !open || status["projectId"] != project["id"] || status["revision"] != project["revision"] { return body; }
         let online: std::collections::BTreeSet<_> = rows(&status["items"]).iter()
             .filter(|item| item["offline"] == false).map(id).collect();
         let mut choices = self.page_assets().map(|(_, a)| a).filter(|a| hald_image(a) && online.contains(id(a))).peekable();
-        if choices.peek().is_none() { return body.child(hint("请先为本视频导入、链接或重连 Hald 图。", self.palette)); }
+        if choices.peek().is_none() { return body.child(hint(crate::i18n::tr("请先为本视频导入、链接或重连 Hald 图。"), self.palette)); }
         for image in choices {
             let owner = scope.to_owned();
             let key = image["id"].clone();
@@ -361,6 +362,7 @@ impl CreationPanel {
         let scope = format!("color:{}", self.prop_prefix(clip));
         let mut tabs = style::actions().gap_1().flex_none();
         for &(section, title) in SECTIONS {
+            let title = crate::i18n::tr(title);
             let state = &mut self.form[&scope];
             if state["source"][section] != clip[section] {
                 let prefix = format!("{scope}{section}/");
@@ -371,7 +373,7 @@ impl CreationPanel {
             let add = state[section].is_null();
             let open = !add && state["open"] == section;
             let symbol = if add { "＋" } else if open { "▾" } else { "▸" };
-            let status = if state[section]["enabled"] == false { " · 旁路" } else { "" };
+            let status = if state[section]["enabled"] == false { crate::i18n::tr(" · 旁路") } else { "" };
             let owner = scope.clone();
             tabs = tabs.child(self.property_action(format!("{scope}{section}"), &format!("{symbol}{title}{status}"), window, cx, move |this, _| {
                 let state = &mut this.form[&owner];
@@ -385,8 +387,8 @@ impl CreationPanel {
             state["blend"] = clip["blend"].clone();
         }
         let current = state["blend"].as_str().unwrap_or("normal").to_owned();
-        let mut blend = style::actions().gap_1().items_center().child("混合");
-        for (name, title) in [("normal", "普通"), ("screen", "滤色"), ("multiply", "正片叠底")] {
+        let mut blend = style::actions().gap_1().items_center().child(crate::i18n::tr("混合"));
+        for (name, title) in [("normal", crate::i18n::tr("普通")), ("screen", crate::i18n::tr("滤色")), ("multiply", crate::i18n::tr("正片叠底"))] {
             let owner = scope.clone();
             blend = blend.child(self.property_action(format!("{scope}blend-{name}"), title, window, cx,
                 move |this, _| this.form[&owner]["blend"] = json!(name)).px_1().text_size(type_px(15.))
@@ -398,7 +400,7 @@ impl CreationPanel {
         let settings = state[section].clone();
         let mut controls = style::actions().gap_1();
         if section == "mask" {
-            for (shape, title) in [("ellipse", "椭圆"), ("box", "矩形"), ("polygon", "手绘路径")] {
+            for (shape, title) in [("ellipse", crate::i18n::tr("椭圆")), ("box", crate::i18n::tr("矩形")), ("polygon", crate::i18n::tr("手绘路径"))] {
                 let owner = scope.clone();
                 let on = settings["shape"] == shape;
                 controls = controls.child(self.property_action(format!("{scope}{shape}"), title, window, cx,
@@ -407,15 +409,15 @@ impl CreationPanel {
             }
             let owner = scope.clone();
             let invert = settings["invert"] == true;
-            controls = controls.child(self.property_action(format!("{scope}invert"), if invert { "✓ 反选" } else { "反选" }, window, cx,
+            controls = controls.child(self.property_action(format!("{scope}invert"), if invert { crate::i18n::tr("✓ 反选") } else { crate::i18n::tr("反选") }, window, cx,
                 move |this, _| this.form[&owner]["mask"]["invert"] = json!(!invert)).px_2().selected(invert));
         }
         let bypass = settings["enabled"] == false;
         let owner = scope.clone();
-        controls = controls.child(self.property_action(format!("{scope}{section}-bypass"), if bypass { "启用" } else { "旁路" }, window, cx,
+        controls = controls.child(self.property_action(format!("{scope}{section}-bypass"), if bypass { crate::i18n::tr("启用") } else { crate::i18n::tr("旁路") }, window, cx,
             move |this, _| this.form[&owner][section]["enabled"] = json!(bypass)).px_2());
         let owner = scope.clone();
-        controls = controls.child(self.property_action(format!("{scope}{section}-remove"), "移除", window, cx, move |this, _| {
+        controls = controls.child(self.property_action(format!("{scope}{section}-remove"), crate::i18n::tr("移除"), window, cx, move |this, _| {
             let prefix = format!("{owner}{section}/");
             this.fields.retain(|k, _| !k.starts_with(&prefix));
             this.form[&owner][section] = Value::Null;
@@ -427,16 +429,17 @@ impl CreationPanel {
         if polygon || section == "grade" { body = body.child(self.color_pad(&scope, clip, section, &settings, window, cx)); }
         let mut fields = style::actions().flex_none();
         for &(field, title) in params(section) {
+            let title = crate::i18n::tr(title);
             if polygon && field != "feather" { continue; }
             let width = match field { "curve" => 240., "color" => 148., _ => 96. };
             fields = fields.child(self.field(&format!("{scope}{section}/{field}"), title, &initial(&settings, field), window, cx)
                 .w(px(width)).flex_grow(1.));
         }
         let detail = match section {
-            "grade" => "黑位、色温、色调 −1 至 1。色温越高越暖，色调越高越偏洋红。曲线示例：0/0 0.5/0.6 1/1",
-            "mask" if polygon => "在素材缩略图上点按添点、拖动描线。拖动顶点微调，右键删点。三点起自动闭合，坐标 0–1，羽化 1 为短边的一半。",
-            "mask" => "相对片段左上角，位置和尺寸为 0–1。羽化为半径的比例。",
-            _ => "按原色抠像。相似度和过渡为 0–1，过渡为 0 时保留硬边。",
+            "grade" => crate::i18n::tr("黑位、色温、色调 −1 至 1。色温越高越暖，色调越高越偏洋红。曲线示例：0/0 0.5/0.6 1/1"),
+            "mask" if polygon => crate::i18n::tr("在素材缩略图上点按添点、拖动描线。拖动顶点微调，右键删点。三点起自动闭合，坐标 0–1，羽化 1 为短边的一半。"),
+            "mask" => crate::i18n::tr("相对片段左上角，位置和尺寸为 0–1。羽化为半径的比例。"),
+            _ => crate::i18n::tr("按原色抠像。相似度和过渡为 0–1，过渡为 0 时保留硬边。"),
         };
         body.child(fields).child(hint(detail, self.palette))
     }

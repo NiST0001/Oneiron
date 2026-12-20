@@ -42,7 +42,7 @@ function fixture(t, platform) {
   put('target/runtime-assets/stage2/postgres/bin/initdb' + (windows ? '.exe' : ''), bytes)
   const hindsight = 'target/runtime-assets/stage2/hindsight-facts-v1-dev4'
   put(`${hindsight}/python/${windows ? 'python.exe' : 'bin/python3'}`, bytes)
-  put(`${hindsight}/desktop/pion-hindsight.py`, 'fixture')
+  put(`${hindsight}/desktop/oneiron-hindsight.py`, 'fixture')
   put('target/runtime-assets/stage2/unrelated/settings.json', '{}')
   put('target/profile/auth.json', '{}')
   put('LICENSE', 'fixture Oneiron license')
@@ -78,29 +78,30 @@ function fixture(t, platform) {
   for (const name of Object.keys(NATIVE_ENTRIES)) put(`out/main/${name}.mjs`, 'import "./oneiron-chunk-live.mjs"')
   put('out/main/oneiron-chunk-live.mjs', 'export const foo = () => import("./oneiron-chunk-lazy.mjs")')
   put('out/main/oneiron-chunk-lazy.mjs', 'export * from "./oneiron-chunk-live.mjs"')
-  put('out/main/pion-chunk-old.mjs', 'retired build')
+  put('out/main/oneiron-chunk-old.mjs', 'retired build')
   return { source, options: { binary, main: join(source, 'out/main'), runtime: join(source, 'target'), output: join(source, 'new output') } }
 }
 
 for (const platform of ['win32', 'darwin']) test(`${platform} local package preserves the current service graph, relocatable startup and external profiles`, async t => {
   const { source, options } = fixture(t, platform)
-  const { root, installer, release } = await stageDesktop(options, source)
+  const staged = await stageDesktop(options, source)
+  const { root, installer } = staged
   const windows = platform === 'win32'
-  assert.equal(release, 'blocked')
+  assert.ok(!Object.hasOwn(staged, 'release'))
   assert.equal(read(join(root, 'node/LICENSE')), 'fixture Node license')
   assert.equal(read(join(root, 'native/licenses/target-rust.txt')), 'example v1.0.0|MIT')
   const inventory = JSON.parse(read(join(root, 'native/licenses/target-node.json')))
   assert.equal(inventory.node.platform, platform)
   assert.ok(inventory.packages.some(pkg => pkg.path === 'node_modules/node-pty'))
   assert.ok(!inventory.packages.some(pkg => pkg.path === 'node_modules/tools'))
-  assert.equal(read(join(root, 'runtime-assets/stage2/hindsight-facts-v1-dev4/desktop/pion-hindsight.py')), 'fixture')
+  assert.equal(read(join(root, 'runtime-assets/stage2/hindsight-facts-v1-dev4/desktop/oneiron-hindsight.py')), 'fixture')
   for (const target of platform === 'win32' ? ['windows'] : ['macos', 'apple']) {
     assert.equal(read(join(root, 'native/licenses/gpui-' + target, 'NOTICE')), target)
     assert.equal(read(join(root, 'native/licenses/gpui-' + target, 'LICENSE-APACHE')), 'Apache-2.0')
   }
   assert.ok(existsSync(join(root, windows ? 'node/libnode.dll' : 'node/lib/libnode.dylib')))
   assert.equal(read(join(root, windows ? 'Oneiron.ico' : '../Oneiron.icns')), 'icon')
-  for (const path of ['profile', 'node/unused.txt', 'runtime-assets/stage2/unrelated', 'service/pion-chunk-old.mjs',
+  for (const path of ['profile', 'node/unused.txt', 'runtime-assets/stage2/unrelated', 'service/oneiron-chunk-old.mjs',
     'service/node_modules/node-pty/build', `service/${sdk}/node_modules/unlisted`]) assert.ok(!existsSync(join(root, path)), path)
   for (const path of ['native/licenses/THIRD_PARTY_NOTICES.md', 'service/oneiron-chunk-lazy.mjs', `service/${sdk}/node_modules/nested/package.json`,
     ...Object.keys(NATIVE_ENTRIES).map(name => `service/${name}.mjs`)]) assert.ok(existsSync(join(root, path)), path)
@@ -151,7 +152,7 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
   const launch = join(installed, 'scripts/desktop-package/launch.mjs')
   const require = createRequire(join(installed, 'service/agent-sidecar.mjs'))
   assert.equal(require.resolve('node-pty'), join(installed, 'service/node_modules/node-pty/lib/index.js'))
-  const env = { HOME: source, USERPROFILE: source, PION_USER_DATA_DIR: join(source, 'test profile'),
+  const env = { HOME: source, USERPROFILE: source, ONEIRON_USER_DATA_DIR: join(source, 'test profile'),
     PI_CODING_AGENT_DIR: join(source, 'test SDK'), ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }) }
   const run = args => execFileSync(process.execPath, args, { env, cwd: source, encoding: 'utf8' }).trim()
   assert.equal(run([launch, '--version']), 'Oneiron 1.2.3')
@@ -164,10 +165,10 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
   assert.deepEqual(readFileSync(app.executable), readFileSync(options.binary))
   const base = ['--node', join(installed, windows ? 'node/node.exe' : 'node/bin/node'), '--sidecar', join(installed, 'service/diagnostic-sidecar.mjs')]
   assert.deepEqual(app.argv, [...base, '--interactive', '--read-only-entry', join(installed, 'service/agent-sidecar.mjs'),
-    '--read-only-user-data', env.PION_USER_DATA_DIR, '--read-only-sdk-agent-dir', env.PI_CODING_AGENT_DIR,
-    '--read-only-runtime-entry', join(installed, 'service/agent-runtime.mjs'), '--ui-preferences', join(env.PION_USER_DATA_DIR, 'ui-preferences.local.json')])
+    '--read-only-user-data', env.ONEIRON_USER_DATA_DIR, '--read-only-sdk-agent-dir', env.PI_CODING_AGENT_DIR,
+    '--read-only-runtime-entry', join(installed, 'service/agent-runtime.mjs'), '--ui-preferences', join(env.ONEIRON_USER_DATA_DIR, 'ui-preferences.local.json')])
   assert.deepEqual(probe.argv, [...base, '--probe-only'])
-  assert.equal(probe.env.PION_USER_DATA_DIR, undefined)
+  assert.equal(probe.env.ONEIRON_USER_DATA_DIR, undefined)
   if (!windows && process.platform !== 'win32') {
     // Run the relocated Finder shim against the host Node only, stopping at the version query.
     const node = join(installed, 'node/bin/node')
@@ -176,7 +177,7 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
     const version = execFileSync(join(installed, '../../MacOS/oneiron-launcher'), ['-psn_0_123', '--version'], { env, cwd: source, encoding: 'utf8' })
     assert.equal(version.trim(), 'Oneiron 1.2.3')
   }
-  assert.ok(!existsSync(env.PION_USER_DATA_DIR))
+  assert.ok(!existsSync(env.ONEIRON_USER_DATA_DIR))
 })
 
 for (const [edition, bundled] of [['lite', 'agent'], ['creation', 'full']]) {

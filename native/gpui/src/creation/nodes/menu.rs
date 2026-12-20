@@ -1,5 +1,5 @@
 //! Canvas commands share the workbench menu, name editor and folder destinations.
-use pion_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
 use crate::{controls::primary_activation, glass_window::session_dialog, sidebar::organizer::OrganizerFolder};
 use gpui::{AnyElement, FocusHandle, Focusable, KeyDownEvent, MouseDownEvent, Stateful};
@@ -38,7 +38,7 @@ impl CreationPanel {
             key = label(&folder["folderId"]);
         }
         let mut bar = style::actions().gap_1().flex_none()
-            .child(self.action("node-root", "根目录", window, cx, |this, _| this.visit_folder("")));
+            .child(self.action("node-root", crate::i18n::tr("根目录"), window, cx, |this, _| this.visit_folder("")));
         for folder in path.into_iter().rev() {
             let key = id(folder).to_owned();
             let current = key == self.board.folder;
@@ -78,11 +78,11 @@ impl CreationPanel {
         match action {
             Action::Rename | Action::Folder => {
                 let create = matches!(action, Action::Folder);
-                let initial = if create { "新建文件夹".to_owned() } else {
+                let initial = if create { crate::i18n::tr("新建文件夹").to_owned() } else {
                     let Some((i, item)) = self.visible_items().find(|(_, n)| id(n) == self.selected) else { return };
                     title(item, i)
                 };
-                let field = self.search_input(NAME, "输入名称", window, cx);
+                let field = self.search_input(NAME, crate::i18n::tr("输入名称"), window, cx);
                 field.update(cx, |s, cx| {
                     let len = initial.len();
                     s.set_value(initial, window, cx);
@@ -154,27 +154,28 @@ impl CreationPanel {
                     parent: f["folderId"].as_str().map(str::to_owned), collapsed: false, order: None }).collect::<Vec<_>>();
             let parent = (!self.board.folder.is_empty()).then_some(self.board.folder.as_str());
             let targets = session_dialog::destinations(&folders, None, parent);
-            list = list.child(studio::caption(if targets.is_empty() { "暂无其他文件夹" } else { "移到文件夹" }, p).px_3().py_1());
+            list = list.child(studio::caption(if targets.is_empty() { crate::i18n::tr("暂无其他文件夹") } else { crate::i18n::tr("移到文件夹") }, p).px_3().py_1());
             for target in targets {
                 let id = target.id.unwrap_or_default();
                 list = list.child(item(&format!("to-{id}"), &target.label, Action::Place(id)));
             }
         } else if self.selected.is_empty() && self.board.group.is_empty() {
             for (kind, name) in MEDIA {
+                let name = crate::i18n::tr(name);
                 list = list.child(item(kind, name, Action::Add(kind)));
             }
-            list = list.child(item("folder", "新建文件夹…", Action::Folder));
+            list = list.child(item("folder", crate::i18n::tr("新建文件夹…"), Action::Folder));
         } else {
             let folder = find(&self.data["project"]["nodeFolders"], &self.selected).is_some();
             let count = self.board.group.len();
-            if folder { list = list.child(item("open", "打开文件夹", Action::Open)); }
+            if folder { list = list.child(item("open", crate::i18n::tr("打开文件夹"), Action::Open)); }
             if count == 0 {
-                if !folder { list = list.child(item("history", "节点历史", Action::History)); }
-                list = list.child(item("rename", if folder { "重命名文件夹…" } else { "重命名节点…" }, Action::Rename));
-            } else { list = list.child(studio::caption(&format!("已选 {count} 项"), p).px_3().py_1()); }
-            let remove = if count > 0 { "删除所选项" } else if folder { "删除文件夹，保留内容" } else { "删除节点" };
-            list = list.child(item("group", "将所选移入新文件夹…", Action::Folder))
-                .child(item("move", "移到文件夹…", Action::Move)).child(item("remove", remove, Action::Remove));
+                if !folder { list = list.child(item("history", crate::i18n::tr("节点历史"), Action::History)); }
+                list = list.child(item("rename", if folder { crate::i18n::tr("重命名文件夹…") } else { crate::i18n::tr("重命名节点…") }, Action::Rename));
+            } else { list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1()); }
+            let remove = if count > 0 { crate::i18n::tr("删除所选项") } else if folder { crate::i18n::tr("删除文件夹，保留内容") } else { crate::i18n::tr("删除节点") };
+            list = list.child(item("group", crate::i18n::tr("将所选移入新文件夹…"), Action::Folder))
+                .child(item("move", crate::i18n::tr("移到文件夹…"), Action::Move)).child(item("remove", remove, Action::Remove));
         }
         body.child(list)
     }
@@ -183,7 +184,7 @@ impl CreationPanel {
         let p = self.palette;
         let (body, option) = studio::floating("node-name", p, window, cx);
         let mut footer = style::actions().justify_end();
-        for (key, title, submit) in [("node-cancel", "取消", false), ("node-submit", "确定", true)] {
+        for (key, title, submit) in [("node-cancel", crate::i18n::tr("取消"), false), ("node-submit", crate::i18n::tr("确定"), true)] {
             let enabled = !submit || self.ready() && !self.fields[NAME].read(cx).value().trim().is_empty();
             let focus = menu.focus.clone();
             footer = footer.child(self.floating_action(key, title, enabled, &option, window, cx)
@@ -196,7 +197,7 @@ impl CreationPanel {
                 })));
         }
         body.w((window.viewport_size().width - px(24.)).clamp(px(1.), px(380.))).track_focus(&menu.focus)
-            .child(studio::heading(if create { "新建文件夹" } else { "重命名" }))
+            .child(studio::heading(if create { crate::i18n::tr("新建文件夹") } else { crate::i18n::tr("重命名") }))
             .child(session_dialog::name_field(&self.fields[NAME], p).text_size(type_px(18.))).child(footer)
     }
 

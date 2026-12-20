@@ -160,7 +160,7 @@ mod tests {
     #[test] fn complete_utf8_accepts_extra_fields_and_large_content() {
         let mut p=payload("完整正文\n"); assert!(validate(&p).is_ok());
         p["text"]=json!("截断"); assert!(validate(&p).is_err());
-        let mut p=payload("x"); p["_pionDisplayTruncation"]=json!({}); assert!(validate(&p).is_ok());
+        let mut p=payload("x"); p["_oneironDisplayTruncation"]=json!({}); assert!(validate(&p).is_ok());
         assert!(validate(&payload(&"x".repeat(MAX_TEXT_BYTES+1))).is_ok());
     }
     #[test] fn dispatch_once_and_never_replay_after_lost_ack() {
@@ -190,7 +190,7 @@ mod tests {
         let p = payload(&"x".repeat(MAX_TEXT_BYTES)); let (context, _) = validate(&p).unwrap();
         let mut state = NativeClipboard::new(1, context.document_id.clone()).unwrap();
         assert!(state.capture_request(context.clone()));
-        for key in ["_pionDisplayTruncation", "current"] {
+        for key in ["_oneironDisplayTruncation", "current"] {
             let mut bad = p.clone(); bad[key] = json!(true);
             assert!(state.apply_with(&bad, Some(&context), |_| panic!("invalid event wrote")).is_err());
         }

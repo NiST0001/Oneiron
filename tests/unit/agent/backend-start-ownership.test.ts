@@ -18,7 +18,7 @@ vi.mock('@earendil-works/pi-coding-agent', async (original) => {
     override stop() { return sdk.stop(this) }
   } }
 })
-vi.mock('../../../src/main/pi-runtime', () => ({ pionRuntimePath: () => '/fixture/agent-runtime.mjs' }))
+vi.mock('../../../src/main/pi-runtime', () => ({ oneironRuntimePath: () => '/fixture/agent-runtime.mjs' }))
 vi.mock('../../../src/main/subagent-settings', () => ({ subagentSettingsFilePath: sdk.settingsPath }))
 vi.mock('../../../src/main/question-settings', () => ({ questionSettingsFilePath: sdk.questionPath }))
 
@@ -69,8 +69,8 @@ describe('backend initialization child ownership', () => {
     expect(sdk.settingsPath).toHaveBeenCalledWith('/fixture/profile')
     expect(sdk.questionPath).toHaveBeenCalledWith('/fixture/profile')
     const client = sdk.start.mock.calls[0][0] as { options: { env: Record<string, string> } }
-    expect(client.options.env.PION_SUBAGENT_SETTINGS_FILE).toBe('/fixture/subagents.json')
-    expect(client.options.env.PION_QUESTION_SETTINGS_FILE).toBe('/fixture/questions.json')
+    expect(client.options.env.ONEIRON_SUBAGENT_SETTINGS_FILE).toBe('/fixture/subagents.json')
+    expect(client.options.env.ONEIRON_QUESTION_SETTINGS_FILE).toBe('/fixture/questions.json')
     expect(client.options.env.PI_CODING_AGENT_DIR).toBe('/fixture/sdk-agent')
     expect(sdk.stop).toHaveBeenCalledTimes(1)
     const backend = h.pool.get('writer')!

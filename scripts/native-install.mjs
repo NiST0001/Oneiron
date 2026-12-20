@@ -100,7 +100,7 @@ export function createNativeInstaller({ io = fs, checkCandidate = checkNativeCan
   }
   async function inspect(options) {
     const o = normalize(options); const p = paths(o)
-    return { action: 'plan', ...p, source: o.candidate, platform, status: platform === 'linux' ? 'planned' : 'unsupported', release: 'blocked' }
+    return { action: 'plan', ...p, source: o.candidate, platform, status: platform === 'linux' ? 'planned' : 'unsupported' }
   }
   async function install(o, manifest) {
     const p = paths(o)
@@ -127,9 +127,9 @@ export function createNativeInstaller({ io = fs, checkCandidate = checkNativeCan
     }
     await writeNew(p.launcher, script, 0o700)
     const { dev, ino, hash } = await snapshot(p.launcher)
-    const inventory = { schemaVersion: 1, binding: o, version: p.version, files: records, launcher: { dev, ino, hash }, release: 'blocked' }
+    const inventory = { schemaVersion: 1, binding: o, version: p.version, files: records, launcher: { dev, ino, hash } }
     await writeNew(p.inventory, JSON.stringify(inventory) + '\n', 0o600)
-    return { status: 'installed', version: p.version, launcher: p.launcher, release: 'blocked' }
+    return { status: 'installed', version: p.version, launcher: p.launcher }
   }
   async function uninstall(o, assertOwned) {
     const p = paths(o)
@@ -152,10 +152,10 @@ export function createNativeInstaller({ io = fs, checkCandidate = checkNativeCan
     // Keep the original installation inventory and append a program-files-only receipt.
     await writeNew(removalReceipt(o), JSON.stringify({
       schemaVersion: 1, installationId: o.installationId, inventoryHash: invFile.hash,
-      status: 'program-files-removed', release: 'blocked', profilePreserved: true
+      status: 'program-files-removed', profilePreserved: true
     }) + '\n', 0o600)
     await assertOwned()
-    return { status: 'uninstalled', release: 'blocked', scope: 'program-files-only' }
+    return { status: 'uninstalled', scope: 'program-files-only' }
   }
   async function checkLock(record) {
     const current = await io.lstat(record.path, { bigint: true })

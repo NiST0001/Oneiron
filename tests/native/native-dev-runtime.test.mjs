@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } f
 import { tmpdir } from 'node:os'
 import { join, toNamespacedPath } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { applyExternalTools, nativeBuildRuntime, nativeCargoReport, nativeCatalogArguments, nativePionDirectories, nativeRuntimeConfig, nativeWorkspaceArguments, nativeWindowEnvironment } from '../../scripts/native-dev-runtime.mjs'
+import { applyExternalTools, nativeBuildRuntime, nativeCargoReport, nativeCatalogArguments, nativeOneironDirectories, nativeRuntimeConfig, nativeWorkspaceArguments, nativeWindowEnvironment } from '../../scripts/native-dev-runtime.mjs'
 
 const windows = process.platform === 'win32'
 
@@ -13,15 +13,15 @@ test('external paths stay scoped to the interactive environment and preserve Pyt
   const root = await mkdtemp(join(tmpdir(), 'oneiron tools '))
   t.after(() => rm(root, { recursive: true, force: true }))
   const python = join(root, '工具', 'python'), git = join(root, 'git')
-  await writeFile(join(root, 'pion-external-tools.json'), JSON.stringify({ python, git, 'jimeng-novel': join(root, 'jimeng'), ffplay: join(root, 'ffplay') }))
-  const env = { PATH: 'original', PYTHON: 'old', PION_BOT_RUNTIME_ROOT: 'runtime' }
+  await writeFile(join(root, 'oneiron-external-tools.json'), JSON.stringify({ python, git, 'jimeng-novel': join(root, 'jimeng'), ffplay: join(root, 'ffplay') }))
+  const env = { PATH: 'original', PYTHON: 'old', ONEIRON_BOT_RUNTIME_ROOT: 'runtime' }
   applyExternalTools(env, root)
   assert.equal(env.PYTHON, python)
-  assert.equal(env.PION_DEFAULT_PYTHON, 'old')
-  assert.equal(env.PION_BOT_RUNTIME_ROOT, 'runtime')
-  assert.equal(env.PION_GIT_EXECUTABLE, git)
-  assert.equal(env.PION_CREATION_JIMENG, join(root, 'jimeng'))
-  assert.equal(env.PION_CREATION_FFPLAY, join(root, 'ffplay'))
+  assert.equal(env.ONEIRON_DEFAULT_PYTHON, 'old')
+  assert.equal(env.ONEIRON_BOT_RUNTIME_ROOT, 'runtime')
+  assert.equal(env.ONEIRON_GIT_EXECUTABLE, git)
+  assert.equal(env.ONEIRON_CREATION_JIMENG, join(root, 'jimeng'))
+  assert.equal(env.ONEIRON_CREATION_FFPLAY, join(root, 'ffplay'))
   assert.ok(env.PATH.startsWith(join(root, '工具')))
   const finder = { PATH: '/usr/bin' }
   applyExternalTools(finder, undefined, 'darwin')
@@ -35,13 +35,13 @@ test('confirmed profile migration copies the old tree once and retains the repla
   const root = await mkdtemp(join(tmpdir(), 'oneiron-migrate-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const userData = join(root, 'oneiron'), old = join(root, 'pion')
-  const start = () => nativeWindowEnvironment({ mode: 'interactive' }, { userData }).PION_NATIVE_PROFILE_MIGRATION
-  const override = process.env.PION_USER_DATA_DIR
+  const start = () => nativeWindowEnvironment({ mode: 'interactive' }, { userData }).ONEIRON_NATIVE_PROFILE_MIGRATION
+  const override = process.env.ONEIRON_USER_DATA_DIR
   t.after(() => {
-    if (override === undefined) delete process.env.PION_USER_DATA_DIR
-    else process.env.PION_USER_DATA_DIR = override
+    if (override === undefined) delete process.env.ONEIRON_USER_DATA_DIR
+    else process.env.ONEIRON_USER_DATA_DIR = override
   })
-  delete process.env.PION_USER_DATA_DIR
+  delete process.env.ONEIRON_USER_DATA_DIR
   await mkdir(userData)
   await writeFile(join(userData, 'existing'), 'keep')
   assert.equal(start(), 'missing')
@@ -49,10 +49,10 @@ test('confirmed profile migration copies the old tree once and retains the repla
   await writeFile(join(old, 'native-drafts', 'draft'), 'old')
   assert.equal(start(), 'ready')
   assert.deepEqual(await readdir(userData), ['existing'])
-  await writeFile(join(userData, '.migrate-pion.json'), JSON.stringify({ confirmed: true }))
-  process.env.PION_USER_DATA_DIR = userData
+  await writeFile(join(userData, '.migrate-legacy-profile.json'), JSON.stringify({ confirmed: true }))
+  process.env.ONEIRON_USER_DATA_DIR = userData
   assert.equal(start(), undefined)
-  delete process.env.PION_USER_DATA_DIR
+  delete process.env.ONEIRON_USER_DATA_DIR
   const result = start()
   assert.match(result, /^done:/)
   assert.equal(await readFile(join(result.slice(5), 'existing'), 'utf8'), 'keep')
@@ -110,41 +110,41 @@ test('desktop profiles use the platform config directory and preserve SDK and pr
     ['linux', '/home/开发者', '/custom config/oneiron']
   ]) {
     const sdkAgentDir = `${home}/my sdk`
-    const directories = env => nativePionDirectories(() => sdkAgentDir, { platform, home, env })
+    const directories = env => nativeOneironDirectories(() => sdkAgentDir, { platform, home, env })
     assert.deepEqual(directories(env), { userData: expected, sdkAgentDir })
-    assert.deepEqual(directories({ ...env, PION_USER_DATA_DIR: expected + '-custom' }), { userData: expected + '-custom', sdkAgentDir })
+    assert.deepEqual(directories({ ...env, ONEIRON_USER_DATA_DIR: expected + '-custom' }), { userData: expected + '-custom', sdkAgentDir })
     if (platform === 'win32') assert.equal(directories({ APPDATA: 'relative' }).userData, home + '\\AppData\\Roaming\\oneiron')
   }
 })
 
 test('regular Oneiron and actual Pi SDK paths resolve without initializing state', async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'pion-directory-fixture-')))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-directory-fixture-')))
   try {
     const runtime = new URL('../../scripts/native-dev-runtime.mjs', import.meta.url).href
     const sdk = new URL('../../node_modules/@earendil-works/pi-coding-agent/dist/config.js', import.meta.url).href
-    const command = `import { nativePionDirectories } from ${JSON.stringify(runtime)}
+    const command = `import { nativeOneironDirectories } from ${JSON.stringify(runtime)}
 import { getAgentDir } from ${JSON.stringify(sdk)}
-console.log(JSON.stringify(nativePionDirectories(getAgentDir)))`
+console.log(JSON.stringify(nativeOneironDirectories(getAgentDir)))`
     const directories = (env = {}) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', command], {
       cwd: home, env: { HOME: home, ...(windows && { USERPROFILE: home, SystemRoot: process.env.SystemRoot }), ...env }, encoding: 'utf8'
     }))
     const config = windows ? 'AppData/Roaming' : process.platform === 'darwin' ? 'Library/Application Support' : '.config'
     const defaults = { userData: join(home, config, 'oneiron'), sdkAgentDir: join(home, '.pi/agent') }
     assert.deepEqual(directories(), defaults)
-    assert.deepEqual(directories({ XDG_DATA_HOME: '/installer-only', XDG_CONFIG_HOME: 'relative', PION_USER_DATA_DIR: '  ' }), defaults)
-    assert.deepEqual(directories({ XDG_CONFIG_HOME: join(home, 'custom config'), APPDATA: join(home, 'custom config'), PI_CODING_AGENT_DIR: '~/.pion/agent' }), {
-      userData: process.platform === 'darwin' ? defaults.userData : join(home, 'custom config/oneiron'), sdkAgentDir: join(home, '.pion/agent')
+    assert.deepEqual(directories({ XDG_DATA_HOME: '/installer-only', XDG_CONFIG_HOME: 'relative', ONEIRON_USER_DATA_DIR: '  ' }), defaults)
+    assert.deepEqual(directories({ XDG_CONFIG_HOME: join(home, 'custom config'), APPDATA: join(home, 'custom config'), PI_CODING_AGENT_DIR: '~/.oneiron/agent' }), {
+      userData: process.platform === 'darwin' ? defaults.userData : join(home, 'custom config/oneiron'), sdkAgentDir: join(home, '.oneiron/agent')
     })
-    assert.deepEqual(directories({ XDG_CONFIG_HOME: '/unused', PION_USER_DATA_DIR: ' override ', PI_CODING_AGENT_DIR: pathToFileURL(join(home, 'my agent')).href }), {
+    assert.deepEqual(directories({ XDG_CONFIG_HOME: '/unused', ONEIRON_USER_DATA_DIR: ' override ', PI_CODING_AGENT_DIR: pathToFileURL(join(home, 'my agent')).href }), {
       userData: join(home, 'override'), sdkAgentDir: join(home, 'my agent')
     })
     assert.deepEqual(await readdir(home), [])
     await mkdir(defaults.userData, { recursive: true })
-    const marker = join(defaults.userData, '.pion-profile-writer.lock')
+    const marker = join(defaults.userData, '.oneiron-profile-writer.lock')
     if (windows) await writeFile(marker, 'fixture')
     else await symlink(join(home, 'does not exist'), marker)
     assert.deepEqual(directories(), defaults)
-    assert.deepEqual(await readdir(defaults.userData), ['.pion-profile-writer.lock'])
+    assert.deepEqual(await readdir(defaults.userData), ['.oneiron-profile-writer.lock'])
   } finally { await rm(home, { recursive: true, force: true }) }
 })
 
@@ -227,7 +227,7 @@ test('catalog argv is paired, lexical, optional and credential independent', () 
 })
 
 test('explicit public metadata configuration requires both roots without stat or root inference', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-catalog-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-catalog-'))
   try {
     await mkdir(join(root, 'native/gpui'), { recursive: true })
     const path = join(root, 'native/gpui/dev-runtime.local.json')
@@ -256,7 +256,7 @@ test('Cargo reports the current platform executable even with a namespaced Windo
 })
 
 test('loads explicit local caches, preserves environment overrides and disables downloads', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'pion-native-runtime-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-native-runtime-'))
   try {
     await mkdir(join(root, 'native/gpui'), { recursive: true })
     const cargo = join(root, 'cargo')

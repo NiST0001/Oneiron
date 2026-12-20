@@ -31,20 +31,20 @@ impl Progress {
     pub(super) fn open(&self) -> bool { self.done < self.total() }
     pub(super) fn label(&self) -> String {
         match (self.total(), self.cancelled) {
-            (0, 0) => "无任务".into(),
-            (0, n) => format!("已取消 {n} 项"),
-            (total, 0) => format!("已完成 {} / {total}", self.done),
-            (total, n) => format!("已完成 {} / {total} · 已取消 {n} 项", self.done),
+            (0, 0) => crate::i18n::tr("无任务").into(),
+            (0, n) => crate::tr_format!("已取消 {n} 项", "Cancelled {n}"),
+            (total, 0) => crate::tr_format!("已完成 {} / {total}", "Completed {} / {total}", self.done),
+            (total, n) => crate::tr_format!("已完成 {} / {total} · 已取消 {n} 项", "Completed {} / {total} · {n} cancelled", self.done),
         }
     }
 
     pub(super) fn caption(&self, palette: NativePalette) -> Div {
         let total = self.total();
         div().flex().flex_wrap().items_center().gap_2()
-            .when(total > 0, |d| d.child(format!("进度  {} / {total}", self.done)))
+            .when(total > 0, |d| d.child(crate::tr_format!("进度  {} / {total}", "Progress {} / {total}", self.done)))
             .when(self.cancelled > 0, |d| d.child(div().flex().items_center().gap_1().flex_none()
                 .child(icons::mark("cancelled", palette, 20.)).child(self.cancelled.to_string())))
-            .when(total == 0 && self.cancelled == 0, |d| d.child("无任务"))
+            .when(total == 0 && self.cancelled == 0, |d| d.child(crate::i18n::tr("无任务")))
     }
 
     fn summary(&self, palette: NativePalette, cx: &gpui::App) -> Div {
@@ -59,7 +59,7 @@ impl Progress {
             ("blocked", self.blocked), ("completed", self.done)] {
             if n == 0 && matches!(state, "waiting" | "blocked") { continue; }
             counts = counts.child(div().id((ElementId::from("task-count"), state)).role(Role::Group)
-                .aria_label(format!("{} {n} 项", task_status(state)))
+                .aria_label(crate::tr_format!("{} {n} 项", "{} {n} items", task_status(state)))
                 .flex().items_center().gap_2().flex_none().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD)
                 .child(icons::mark(state, palette, icons::SIZE)).child(n.to_string()));
         }
@@ -135,18 +135,18 @@ impl RustTasksPanel {
         let scope = self.transport.scope();
         let history = self.display.task_unknown && self.display.persisted_tasks.is_some();
         let tasks = if history { &self.display.persisted_tasks } else { &self.display.tasks };
-        let source = if !scope.active { "" } else if history { if self.display.scope.is_some() { "当前分支 · 已保存" } else { "" } }
+        let source = if !scope.active { "" } else if history { if self.display.scope.is_some() { crate::i18n::tr("当前分支 · 已保存") } else { "" } }
             else if self.display.task_unknown { self.display.live_task_note().unwrap_or("") }
-            else { "当前会话 · 实时更新" };
-        let mut header = panel_style::settings_header("会话任务", source, palette);
+            else { crate::i18n::tr("当前会话 · 实时更新") };
+        let mut header = panel_style::settings_header(crate::i18n::tr("会话任务"), source, palette);
         if scope.active {
             let available = !self.transport.busy();
             let id = "p4-tasks-refresh";
-            let refresh = control(id, "刷新", palette, available, false).px_4().py_2().rounded(px(10.))
+            let refresh = control(id, crate::i18n::tr("刷新"), palette, available, false).px_4().py_2().rounded(px(10.))
                 .on_click(cx.listener(|this, event, _, cx| {
                     if primary_activation(event) { this.request(Read::Snapshot, cx); }
                 }));
-            header = header.child(self.task_action("new", "＋ 新增任务", None, window, cx))
+            header = header.child(self.task_action("new", crate::i18n::tr("＋ 新增任务"), None, window, cx))
                 .child(panel_style::card_feedback(refresh, id.into(), scope.selection, available, 10., palette, window, cx));
         }
         let mut page = panel_style::settings_page(palette).flex_none().max_w(px(880.)).child(header)
@@ -158,7 +158,7 @@ impl RustTasksPanel {
             page = page.child(self.task_form(form, window, cx));
         }
         if !scope.active {
-            page = page.child(panel_style::settings_card("选择一个会话", "从侧栏打开会话，查看它的任务和进度。", palette, cx));
+            page = page.child(panel_style::settings_card(crate::i18n::tr("选择一个会话"), crate::i18n::tr("从侧栏打开会话，查看它的任务和进度。"), palette, cx));
         } else if let Some(tasks) = tasks {
             let progress = Progress::count(tasks);
             if progress.total() == 0 {
@@ -166,13 +166,13 @@ impl RustTasksPanel {
                     panel_style::settings_surface(palette, cx).child(progress.caption(palette)
                         .id("tasks-cancelled").role(Role::Group).aria_label(progress.label()))
                 } else {
-                    panel_style::settings_card("暂无任务", "会话中创建的任务会显示在这里。", palette, cx)
+                    panel_style::settings_card(crate::i18n::tr("暂无任务"), crate::i18n::tr("会话中创建的任务会显示在这里。"), palette, cx)
                 });
             } else {
                 page = page.child(progress.summary(palette, cx));
                 if progress.done > 0 {
                     page = page.child(div().flex().justify_end().child(
-                        self.task_action("clearCompleted", "清除已完成", None, window, cx)));
+                        self.task_action("clearCompleted", crate::i18n::tr("清除已完成"), None, window, cx)));
                 }
             }
             if history || progress.open() {

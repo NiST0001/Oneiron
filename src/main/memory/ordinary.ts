@@ -7,7 +7,7 @@ import { extract, type Meter } from './extract'
 import { invokeHindsight } from './hindsight'
 
 const nativeAuthority = 'hindsight-facts-v1'
-const bank = (bot: Bot) => `pion_${digest([nativeAuthority, bot.organizationId, bot.botId])}`
+const bank = (bot: Bot) => `oneiron_${digest([nativeAuthority, bot.organizationId, bot.botId])}`
 
 type Index = { binding: string; dimensions: number; search: string }
 
@@ -18,11 +18,11 @@ export class OrdinaryMemory {
   // Filter by Native's own bank/scope tags before starting a detail process.
   // Use the service's public projection and etag for every selected fact.
   async general(bot: Bot) {
-    const ids = await this.pg.use('pion_memory', async db => {
-      if (!(await db.query("SELECT to_regclass('pion_hindsight.memory_units') AS name")).rows[0].name) return []
-      return (await db.query(`SELECT id FROM pion_hindsight.memory_units WHERE bank_id=$1
-        AND 'pion-scope:general'=ANY(tags) AND $2=ANY(tags)
-        ORDER BY mentioned_at DESC NULLS LAST,created_at DESC LIMIT 8`, [bank(bot), 'pion-bank:' + bank(bot)])).rows
+    const ids = await this.pg.use('oneiron_memory', async db => {
+      if (!(await db.query("SELECT to_regclass('oneiron_hindsight.memory_units') AS name")).rows[0].name) return []
+      return (await db.query(`SELECT id FROM oneiron_hindsight.memory_units WHERE bank_id=$1
+        AND 'oneiron-scope:general'=ANY(tags) AND $2=ANY(tags)
+        ORDER BY mentioned_at DESC NULLS LAST,created_at DESC LIMIT 8`, [bank(bot), 'oneiron-bank:' + bank(bot)])).rows
     })
     const facts = []
     for (const { id } of ids) {
@@ -34,10 +34,10 @@ export class OrdinaryMemory {
   }
 
   private storedIndex(bankId: string): Promise<Index | undefined> {
-    return this.pg.use('pion_memory', async db => {
-      if (!(await db.query("SELECT to_regclass('pion_hindsight.documents') AS name")).rows[0].name) return
+    return this.pg.use('oneiron_memory', async db => {
+      if (!(await db.query("SELECT to_regclass('oneiron_hindsight.documents') AS name")).rows[0].name) return
       const result = await db.query(`SELECT retain_params #> '{metadata,stamp,policy}' AS policy
-        FROM pion_hindsight.documents WHERE bank_id=$1 AND id='pion-native-schema-anchor-v1'`, [bankId])
+        FROM oneiron_hindsight.documents WHERE bank_id=$1 AND id='oneiron-native-schema-anchor-v1'`, [bankId])
       const policy = result.rows[0]?.policy
       if (policy) return { binding: policy.modelBinding, dimensions: policy.dimensions, search: policy.search }
     })

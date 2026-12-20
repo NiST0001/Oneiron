@@ -166,8 +166,8 @@ impl CreationPanel {
         let wide = width >= px(680.);
         let current = history.takes.get(history.index).copied();
         let (panel, option) = studio::floating("node-history", p, window, cx);
-        let title = if count == 0 { "节点历史".to_owned() } else { format!("节点历史 · {} / {count}", history.index + 1) };
-        let close = self.floating_action("node-history-close", "关闭", true, &option, window, cx)
+        let title = if count == 0 { crate::i18n::tr("节点历史").to_owned() } else { crate::tr_format!("节点历史 · {} / {count}", "Node history · {} / {count}", history.index + 1) };
+        let close = self.floating_action("node-history-close", crate::i18n::tr("关闭"), true, &option, window, cx)
             .on_click(cx.listener(|this, _, window, cx| this.close_node_history(window, cx)));
         let mut body = panel.w(width).h(height).role(gpui::Role::Dialog).aria_label(title.clone()).track_focus(&history.focus)
             .child(style::actions().flex_none().justify_between().child(studio::heading(&title)).child(close))
@@ -184,7 +184,7 @@ impl CreationPanel {
                 owner.update(cx, |this, cx| range.map(|i| this.history_row(i, &layer, window, cx)).collect()).unwrap_or_default()
             }).track_scroll(&history.list).flex_none().when_else(wide, |d| d.w(px(258.)).h_full(),
                 |d| d.w_full().h(px(148.).min(height * 0.25)));
-            let wheel = pion_native_dev::scroll::SmoothScrollHandle::retained("node-take-list",
+            let wheel = oneiron_native_dev::scroll::SmoothScrollHandle::retained("node-take-list",
                 Some(&history.list.0.borrow().base_handle), false, window, cx);
             let mut details = video::pane_scroll("node-take-detail", window, cx, Some(&history.details)).min_w_0().gap_2();
             let project = &self.data["project"];
@@ -193,7 +193,7 @@ impl CreationPanel {
             let h = (height.as_f32() * if wide { 0.56 } else { 0.33 }).max(92.);
             let mut actions = style::actions().flex_none();
             if kind(asset) == "image" {
-                details = details.child(self.image_preview(asset, path.as_deref(), "原图", Some(h)).flex_none());
+                details = details.child(self.image_preview(asset, path.as_deref(), crate::i18n::tr("原图"), Some(h)).flex_none());
             } else {
                 let history = self.board.history.as_mut().unwrap();
                 let frame = path.as_deref().and_then(|path| history.player.result_frame(asset, path, &mut history.error, window, cx));
@@ -207,7 +207,7 @@ impl CreationPanel {
                 details = details.child(well).child(label(&asset["name"]).to_owned())
                     .child(studio::caption(&assets::media_info(asset), p));
                 if let Some(error) = &history.error { details = details.child(error.clone()); }
-                let title = if history.player.playing() { "停止" } else { "播放" };
+                let title = if history.player.playing() { crate::i18n::tr("停止") } else { crate::i18n::tr("播放") };
                 actions = actions.child(self.floating_action("node-history-play", title, path.is_some(), &option, window, cx)
                     .on_click(cx.listener(|this, event, _, cx| {
                         if primary_activation(event) && let Some(h) = &mut this.board.history {
@@ -223,7 +223,7 @@ impl CreationPanel {
                 let prompt = label(&job["input"]["prompt"]);
                 details = details.child(studio::caption(&images::requested(job), p).flex_none().whitespace_normal())
                     .when(!prompt.is_empty(), |d| d.child(div().flex_none().whitespace_normal().child(prompt.to_owned())));
-                actions = actions.child(self.project_button("node-history-job", "查看任务", &option, window, cx, move |this, window, cx| {
+                actions = actions.child(self.project_button("node-history-job", crate::i18n::tr("查看任务"), &option, window, cx, move |this, window, cx| {
                     this.close_node_history(window, cx);
                     this.show_jobs(true);
                     this.form["nodeJob"] = job_id.clone();
@@ -232,7 +232,7 @@ impl CreationPanel {
             let args = json!({"nodeId":self.selected,"assetId":asset["id"],"revision":project["revision"],
                 "id":take.job.map(|i| &project["jobs"][i]["id"])});
             let confirm = self.form["deleteHistory"] == args;
-            let title = if confirm { "确认永久删除此结果和文件" } else { "删除此结果…" };
+            let title = if confirm { crate::i18n::tr("确认永久删除此结果和文件") } else { crate::i18n::tr("删除此结果…") };
             actions = actions.child(self.project_button("node-history-delete", title, &option, window, cx, move |this, _, cx| {
                 if confirm {
                     this.form["deleteHistory"] = Value::Null;
@@ -241,14 +241,14 @@ impl CreationPanel {
                 } else { this.form["deleteHistory"] = args.clone(); }
             }));
             if confirm {
-                actions = actions.child(self.project_button("node-history-cancel", "取消", &option, window, cx,
+                actions = actions.child(self.project_button("node-history-cancel", crate::i18n::tr("取消"), &option, window, cx,
                     |this, _, _| this.form["deleteHistory"] = Value::Null));
             }
             let target = asset["id"].clone();
             if self.data["nodeOutputs"][&self.selected] == target {
-                actions = actions.child(studio::caption("当前输出", p));
+                actions = actions.child(studio::caption(crate::i18n::tr("当前输出"), p));
             } else {
-                actions = actions.child(self.project_button("node-history-pin", "设为输出", &option, window, cx, move |this, window, cx| {
+                actions = actions.child(self.project_button("node-history-pin", crate::i18n::tr("设为输出"), &option, window, cx, move |this, window, cx| {
                     this.close_node_history(window, cx);
                     this.node_edit(Some(json!({"op":"set","id":this.selected,"assetId":target})), cx);
                 }));
@@ -257,7 +257,7 @@ impl CreationPanel {
                 .child(details).child(list).child(wheel.wheel_listener(false, |_| None)))
                 .child(actions.justify_end());
         } else {
-            body = body.child(studio::caption("这个节点还没有生成结果。", p));
+            body = body.child(studio::caption(crate::i18n::tr("这个节点还没有生成结果。"), p));
         }
         Some(motion::popup(body, point((viewport.width - width) / 2., (viewport.height - height) / 2.), p, window, cx))
     }

@@ -1,6 +1,6 @@
 //! The selected session slab shares its horizontal span with the measured button.
 use gpui::{Bounds, Pixels, Window};
-use pion_raytrace_lab::glass_surface::{ChatGlassSurface, GlassSurface};
+use oneiron_raytrace_lab::glass_surface::{ChatGlassSurface, GlassSurface};
 
 use super::super::session_marker::ROW_INSET as INSET;
 

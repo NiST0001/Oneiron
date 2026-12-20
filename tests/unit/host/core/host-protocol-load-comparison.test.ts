@@ -116,7 +116,7 @@ it.each(['session.history.index', 'session.state', 'conversation.resume'] as con
     await peer.send({ kind: 'desktop-accept', major: 1, minor: 0, families: ['agent', 'control'], responseChunks: true, eventChunks: true })
     await peer.next(); await new Promise<void>(resolve => setImmediate(resolve))
     const publishStart = performance.now()
-    publish('pion:agent-status', { text: 'x'.repeat(4 * AGENT_FRAME_BYTES) })
+    publish('oneiron:agent-status', { text: 'x'.repeat(4 * AGENT_FRAME_BYTES) })
     const publishSynchronousMs = performance.now() - publishStart
     await peer.next()
     const target = { cwd: '/project', sessionPath: '/sdk/s.jsonl', sessionId: 's', selectionRevision: 1 }
@@ -132,7 +132,7 @@ it.each(['session.history.index', 'session.state', 'conversation.resume'] as con
     const frame = await peer.next()
     expect(frame).toMatchObject({ kind: 'response', id: 1, ok: true, value: { index: { landmarks: [{ entryId: 'u1' }] } } })
     expect(eventDoneAt).toBe(0)
-    publish('pion:agent-status', { text: 'successor' })
+    publish('oneiron:agent-status', { text: 'successor' })
     await peer.send({ kind: 'shutdown' })
     let next
     do { next = await peer.next() } while (next.kind === 'event-chunk')

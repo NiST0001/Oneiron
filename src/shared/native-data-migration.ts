@@ -1,11 +1,11 @@
 /** Offline migration DTOs. These records grant no runtime capability. */
 export const DATA_MIGRATION_VERSION = 1 as const
 export const MIGRATION_CONFIG_FILES = [
-  'pion-settings.json', 'pion-theme.json', 'pion-questions.json', 'pion-subagents.json',
-  'pion-session-organization.json', 'pion-capabilities.json', 'projects.json',
-  'pion-tool-permissions.json', 'pion-provider-visibility.json', 'pion-usage-ledger.json'
+  'oneiron-settings.json', 'oneiron-theme.json', 'oneiron-questions.json', 'oneiron-subagents.json',
+  'oneiron-session-organization.json', 'oneiron-capabilities.json', 'projects.json',
+  'oneiron-tool-permissions.json', 'oneiron-provider-visibility.json', 'oneiron-usage-ledger.json'
 ] as const
-export const MIGRATION_NATIVE_FILES = ['pion-native-display.json', 'pion-native-reading.json'] as const
+export const MIGRATION_NATIVE_FILES = ['oneiron-native-display.json', 'oneiron-native-reading.json'] as const
 export type MigrationConfigFile = typeof MIGRATION_CONFIG_FILES[number]
 export type MigrationStatus = 'published' | 'not-published' | 'failed' | 'unknown'
 export interface RendererMigrationSnapshot {
@@ -30,7 +30,7 @@ export interface MigrationImportIntent extends MigrationIntent {
   targetProfile: string
 }
 export interface MigrationBundle {
-  format: 'pion-offline-data'
+  format: 'oneiron-offline-data'
   version: 1
   sourceProfile: string
   requestId: string

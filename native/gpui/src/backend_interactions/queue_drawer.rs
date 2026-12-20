@@ -37,7 +37,7 @@ impl RenderOnce for QueueDrawer {
 }
 
 pub(crate) fn status(count: Option<usize>) -> Option<SharedString> {
-    count.filter(|count| *count > 0).map(|count| format!("队列 · {count} 条").into())
+    count.filter(|count| *count > 0).map(|count| crate::tr_format!("队列 · {count} 条", "Queue · {count}").into())
 }
 
 /// None on a row means read-only; None in a local slot means visibly disabled.
@@ -119,7 +119,7 @@ fn message(index: usize, row: &QueueRow) -> Div {
     let images = div().id(("queue-images", index)).w_full().flex().flex_wrap().gap(px(6.))
         .children(row.images.iter().enumerate().map(|(i, image)| {
             let tile = div().id(("queue-image", i)).role(gpui::Role::Image)
-                .aria_label(format!("队列消息 {number}，图像 {}", i + 1))
+                .aria_label(crate::tr_format!("队列消息 {number}，图像 {}", "Queued message {number}, image {}", i + 1))
                 .flex_none().size(px(MEDIA_THUMB_SIZE)).flex().items_center().justify_center();
             match image {
                 Some(image) => tile.child(media_thumbnail(image.clone())),
@@ -173,9 +173,9 @@ pub(super) fn body(controls: &WorkspaceControls, actions: Option<gpui::Stateful<
                             });
                     } else { grip = grip.text_color(rgb(c.muted)); }
                     row = row.child(grip).child(label)
-                        .child(button(i, QueueOperation::Send, slots.send, "发送此条".into(), window, cx))
-                        .child(button(i, QueueOperation::Edit, slots.edit, "取回编辑".into(), window, cx))
-                        .child(button(i, QueueOperation::Remove, slots.remove, format!("移除第 {} 条", i + 1).into(), window, cx));
+                        .child(button(i, QueueOperation::Send, slots.send, crate::i18n::tr("发送此条").into(), window, cx))
+                        .child(button(i, QueueOperation::Edit, slots.edit, crate::i18n::tr("取回编辑").into(), window, cx))
+                        .child(button(i, QueueOperation::Remove, slots.remove, crate::tr_format!("移除第 {} 条", "Remove item {}", i + 1).into(), window, cx));
                 } else { row = row.child(label); }
                 row
             }));

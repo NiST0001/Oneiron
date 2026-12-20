@@ -17,8 +17,8 @@ fn complete_frozen_pages_merge_before_ui_adoption_and_only_order_actual_rows() {
         "items":["/two"],"nextOffset":null})).unwrap();
     assert!(!state.adopt(r,r)); assert_eq!(state.page_request(r,r).unwrap()["kind"],"sort");
     state.accept_page(r,r,&json!({"version":1,"kind":"sort","snapshotId":ID,"offset":0,"total":2,
-        "items":[{"key":"pion:session-order-v2","order":{"/cwd":["/one","/missing"]}},
-            {"key":"pion:session-order-v2","order":{"/cwd":["/two"]}}],"nextOffset":null})).unwrap();
+        "items":[{"key":"oneiron:session-order-v2","order":{"/cwd":["/one","/missing"]}},
+            {"key":"oneiron:session-order-v2","order":{"/cwd":["/two"]}}],"nextOffset":null})).unwrap();
     assert!(state.adopt(r,r));
     let data=state.adopted.unwrap();
     assert_eq!(data.sort.len(),1);

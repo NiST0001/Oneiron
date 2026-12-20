@@ -77,7 +77,7 @@ it('imports same-name originals, organizes a batch and relinks one ID without ov
   expect(b.path).toBe('assets/ref (2).png')
   expect(isAbsolute(a.path)).toBe(false)
   await applyAssetEdit(open, 'assets.update', { ids: [a.id, b.id], tags: ['雨', ' 夜 ', '雨'], folder: '序章/夜' })
-  const input = { provider: 'codex' as const, kind: 'image' as const, prompt: '夜景', assetIds: [a.id] }
+  const input = { provider: 'jimeng-novel' as const, kind: 'image' as const, prompt: '夜景', assetIds: [a.id] }
   open.project.jobs.push({ id: 'draft', status: 'draft', createdAt: 1, input, references: [{ ...a }] })
   await applyAssetEdit(open, 'assets.update', { ids: [a.id], name: '夜景' })
   expect(a.path).toBe('assets/夜景.png')
@@ -154,7 +154,7 @@ it('离线重连保原 ID，只修复同一原件的快照；无缓存的目标�
   const [file] = await files('recovered.png', 'from/assets/older.png')
   result.jobId = 'image'
   next.thumbnail = 'Cache/missing.png'
-  const input = { provider: 'codex' as const, kind: 'image' as const, prompt: '定稿', assetIds: [result.id] }
+  const input = { provider: 'jimeng-novel' as const, kind: 'image' as const, prompt: '定稿', assetIds: [result.id] }
   const old = { ...result, path: 'assets/older.png', jobId: undefined }
   source.project.jobs.push({ id: 'image', status: 'done', createdAt: 1, input: { ...input, assetIds: [] } },
     { id: 'next', status: 'done', createdAt: 2, input, outputId: next.id, references: [{ ...result }] },
@@ -383,7 +383,7 @@ it('carries all versions and frozen references after a look was deleted, reusing
       { entityId: 'actor', variantId: 'deleted' }, { entityId: 'actor', variantId: 'stage' }
     ] } },
     { id: 'portrait', createdAt: 0, status: 'done', outputId: portrait.id,
-      input: { kind: 'image', provider: 'codex', prompt: '肖像', assetIds: [drawing.id], trackId: 'old-track' } })
+      input: { kind: 'image', provider: 'jimeng-novel', prompt: '肖像', assetIds: [drawing.id], trackId: 'old-track' } })
   const before = structuredClone(source)
   await transferAssets(source, target, { sequenceIds: ['seq'] })
   const { assets, jobs, entities, sequences: [seq], types } = target.project
@@ -402,7 +402,7 @@ it('carries all versions and frozen references after a look was deleted, reusing
   expect(sound.linkedTrackId).toBe(track.id)
   expect(sound.clips[0]).toMatchObject({ link: track.id, assetId: b.id })
   expect(jobs).toHaveLength(3)
-  expect(jobs.find(job => job.id === face.jobId)?.input).toEqual({ kind: 'image', provider: 'codex',
+  expect(jobs.find(job => job.id === face.jobId)?.input).toEqual({ kind: 'image', provider: 'jimeng-novel',
     prompt: '肖像', assetIds: [asset(drawing.name).id] })
   const link = { sequenceId: seq.id, trackId: track.id, assetIds: [face.id] }
   expect(jobs.find(job => job.id === a.jobId)).toEqual({ id: a.jobId, createdAt: 1, status: 'done', outputId: a.id,
@@ -421,7 +421,7 @@ it('跨工程复制实体与关联成片，按逻辑 ID 重映射并按原件复
   p.types = builtinTypes()
   const actor = { id: 'actor', name: '主演', typeId: 'character', assetIds: [film.id] }
   applyEntityEdit(p, 'entities.save', { entity: { ...actor, variants: [{ id: 'look', name: '夏天', coverId: ref.id }] } })
-  const input = resolveGenerationInput(p, { kind: 'image', provider: 'codex', prompt: '@主演·夏天', assetIds: [] })
+  const input = resolveGenerationInput(p, { kind: 'image', provider: 'jimeng-novel', prompt: '@主演·夏天', assetIds: [] })
   still.jobId = 'portrait'
   p.jobs.push({ id: still.jobId, createdAt: 1, status: 'done', input, references: [{ ...ref }] },
     { id: 'film', createdAt: 2, status: 'done', outputId: film.id, input: { kind: 'video', provider: 'dreamina',

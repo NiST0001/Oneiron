@@ -11,7 +11,7 @@ export type WorktreeTarget = Omit<NativeGitWorktreeArgs, 'stamp' | 'revision' | 
  * synthetic list. An enabled terminal service must supply its real lifecycle gate.
  *
  * create: original GitHelpers checks canonical registered main root, captures the
- * selected cwd's HEAD (expectedHead), excludes .pion-worktrees in info/exclude and
+ * selected cwd's HEAD (expectedHead), excludes .oneiron-worktrees in info/exclude and
  * creates from that HEAD, with beforeFirstWrite at actual admission.
  * delete: original Bridge.deleteBranch performs prepare/commit deletion with ownerId,
  * original selection incarnation, full ledger/queue/backend exit and external gate;

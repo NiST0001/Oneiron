@@ -1,7 +1,7 @@
 //! The local directory has its own read lane so an offline LM Studio never
 //! holds the profile editor, navigation or SDK choices busy.
 use super::*;
-use pion_native_dev::business_wire::PanelReadQueue;
+use oneiron_native_dev::business_wire::PanelReadQueue;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "model_tests.rs"]
@@ -11,7 +11,7 @@ pub(super) const CHAT_PORT: u16 = 1234;
 
 fn provider_name(v: &Value) -> Option<&str> {
     match v["provider"].as_str()? {
-        "pion-lmstudio-local" => Some("LM Studio · 本机"),
+        "oneiron-lmstudio-local" => Some(crate::i18n::tr("LM Studio · 本机")),
         id => Some(id),
     }
 }
@@ -71,7 +71,7 @@ impl ModelDirectory {
         self.flight = None;
         if self.reads.settled() {
             let status = if port == CHAT_PORT { &mut self.chat_error } else { &mut self.embedding_error };
-            *status = Some("LM Studio 目录读取未提交，请刷新。".into());
+            *status = Some(crate::i18n::tr("LM Studio 目录读取未提交，请刷新。").into());
         }
         self.pump(cx);
         true
@@ -102,18 +102,18 @@ impl BotPanel {
         if self.models.reads.settled() && reply.current {
             let data = reply.payload;
             let error = if reply.error || data["error"].is_string() {
-                Some(format!("LM Studio（{port}）：{}", data["error"].as_str().unwrap_or("读取失败")))
+                Some(format!("LM Studio（{port}）：{}", data["error"].as_str().unwrap_or(crate::i18n::tr("读取失败"))))
             } else { None };
             if self.embedding_port(cx) == Some(port) {
                 self.models.embeddings = rows(&data["embeddings"]).to_vec();
                 self.models.embedding_error = error.clone().or_else(|| self.models.embeddings.is_empty()
-                    .then(|| "LM Studio 未返回嵌入模型".into()));
+                    .then(|| crate::i18n::tr("LM Studio 未返回嵌入模型").into()));
             }
             if port == CHAT_PORT {
                 self.models.local = rows(&data["models"]).to_vec();
                 self.models.chat_error = error.or_else(|| self.models.local.is_empty().then(|| {
-                    if data["chatHidden"] == true { "请在设置 → 提供商中显示 LM Studio".into() }
-                    else { "请先在 LM Studio 中加载聊天模型".into() }
+                    if data["chatHidden"] == true { crate::i18n::tr("请在设置 → 提供商中显示 LM Studio").into() }
+                    else { crate::i18n::tr("请先在 LM Studio 中加载聊天模型").into() }
                 }));
                 self.rebuild_choices();
             }
@@ -126,7 +126,7 @@ impl BotPanel {
         let choices = models.local.iter().chain(&models.sdk);
         if !models.inherited.is_empty() && models.explicit.iter().map(|c| &c.value).eq(choices.clone()) { return; }
         let explicit: Rc<[_]> = choices.map(|v| PickerChoice { label: label(&v["id"]).to_owned(), value: v.clone() }).collect();
-        let inherit = PickerChoice { label: "沿用主模型".into(), value: Value::Null };
+        let inherit = PickerChoice { label: crate::i18n::tr("沿用主模型").into(), value: Value::Null };
         models.inherited = std::iter::once(inherit).chain(explicit.iter().map(|m|
             PickerChoice { label: m.label.clone(), value: m.value.clone() })).collect();
         models.explicit = explicit;
@@ -135,8 +135,8 @@ impl BotPanel {
     }
     pub(super) fn refresh_button(&self, embedding: bool, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<gpui_base::Button> {
         let (id, title, error) = if embedding {
-            ("scan-embedding", "刷新 LM Studio 嵌入模型", &self.models.embedding_error)
-        } else { ("scan-local", "刷新 LM Studio 本机聊天模型", &self.models.chat_error) };
+            ("scan-embedding", crate::i18n::tr("刷新 LM Studio 嵌入模型"), &self.models.embedding_error)
+        } else { ("scan-local", crate::i18n::tr("刷新 LM Studio 本机聊天模型"), &self.models.chat_error) };
         let hint: gpui::SharedString = error.as_ref().map_or_else(|| title.into(), |e| format!("{title} · {e}").into());
         let p = self.palette;
         let enabled = self.ready() && self.models.reads.is_empty();
@@ -151,7 +151,7 @@ impl BotPanel {
                     panel.error = None;
                     panel.models.refresh(port, cx);
                 } else {
-                    panel.error = Some("请输入端口号。".into());
+                    panel.error = Some(crate::i18n::tr("请输入端口号。").into());
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -164,11 +164,11 @@ impl BotPanel {
             self.models.providers.choices(path, &self.form)
         } else {
             let text = if v.is_object() { model_name(v) } else if v.is_string() { label(v).into() }
-                else if required { "选择模型".into() } else if model { "沿用主模型".into() } else { "默认".into() };
+                else if required { crate::i18n::tr("选择模型").into() } else if model { crate::i18n::tr("沿用主模型").into() } else { crate::i18n::tr("默认").into() };
             let choices = if model {
                 if required { self.models.explicit.clone() } else { self.models.inherited.clone() }
             } else {
-                let mut levels = vec![PickerChoice { label: "默认".into(), value: Value::Null }];
+                let mut levels = vec![PickerChoice { label: crate::i18n::tr("默认").into(), value: Value::Null }];
                 levels.extend(["off", "minimal", "low", "medium", "high", "xhigh", "max"].map(|s| PickerChoice { label: s.into(), value: json!(s) }));
                 levels.into()
             };
@@ -178,7 +178,7 @@ impl BotPanel {
         let focus = self.focus.entry(path).or_insert_with(|| cx.focus_handle());
         let selection = (!required || !v.is_null()).then_some(v);
         let trigger = self.picker.render_with_selection(PickerView { kind: path, id: path, title: text, choices,
-            enabled, focus, palette: self.palette, group: provider_name }, model.then_some("搜索模型或提供商"), Some(selection),
+            enabled, focus, palette: self.palette, group: provider_name }, model.then_some(crate::i18n::tr("搜索模型或提供商")), Some(selection),
             |p: &mut Self| p.ready().then_some(&mut p.picker), |_| {},
             move |p, value, cx| {
                 p.select_profile_value(path, value);

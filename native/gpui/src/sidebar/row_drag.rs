@@ -1,6 +1,6 @@
 //! A measured row drop either reorders siblings or selects a folder for the move dialog.
 use std::{collections::HashMap, rc::Rc, time::Instant};
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 use gpui::{Bounds, Context, DispatchPhase, MouseButton, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Window, canvas, fill, point, prelude::*, px, rgb, size};
 use crate::{theme::{SIGNAL_ORANGE, WHITE}, topbar::{HOLD, SLOP_SQUARED}};
@@ -48,6 +48,7 @@ pub(super) struct Hold {
     pub(super) start: Instant,
     plan: Rc<RowPlan>,
     pointer: Point<Pixels>,
+    grab_y: Pixels,
     group: Option<Siblings>,
     faces: Vec<(Row, Bounds<Pixels>)>,
 }
@@ -92,22 +93,28 @@ impl SidebarView {
             && (self.tree.draggable(row) || self.tree.is_backend() && matches!(row, Row::Session { .. }))
     }
 
-    pub(super) fn begin_row_hold(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn begin_row_hold(&mut self, top: Pixels, window: &Window, cx: &mut Context<Self>) {
         self.row_drag = None;
         let Some((row, pointer)) = &self.row_press else { return; };
         if !self.can_sort(row) { return; }
         self.row_drag = Some(Hold { start: Instant::now(), plan: self.tree.row_plan("", window.scale_factor()),
-            pointer: *pointer, group: None, faces: Vec::new() });
+            pointer: *pointer, grab_y: pointer.y - top, group: None, faces: Vec::new() });
         self.session_scroll.cancel();
         cx.notify();
     }
 
-    pub(super) fn sort_offset(&mut self, row: &Row, top: f32) -> (f32, bool) {
-        if !self.sorting.enabled || self.reduced || self.forced_colors { return (0., false); }
-        let drag = self.row_drag.as_ref().filter(|h| h.group.is_some()).and_then(|h| {
-            let (source, origin) = self.row_press.as_ref()?;
-            source.same_target(row).then(|| f32::from(h.pointer.y - origin.y))
-        });
+    pub(super) fn drag_index(&self, plan: &Rc<RowPlan>) -> Option<usize> {
+        let hold = self.row_drag.as_ref()?;
+        let index = hold.group.as_ref()?.source_index;
+        if Rc::ptr_eq(plan, &hold.plan) { return Some(index); }
+        let (source, _) = self.row_press.as_ref()?;
+        plan.rows().iter().position(|r| r.in_target && r.row.same_target(source))
+    }
+
+    pub(super) fn sort_offset(&mut self, row: &Row, top: f32, screen_y: Pixels) -> (f32, bool) {
+        let drag = self.row_drag.as_ref().filter(|_| self.dragging_row(row))
+            .map(|h| f32::from(h.pointer.y - h.grab_y - screen_y));
+        if self.reduced || self.forced_colors { return (drag.unwrap_or_default(), drag.is_some()); }
         let (offset, moving) = self.sorting.offset(row, top, self.now, drag);
         if moving { self.shared.borrow_mut().session_hover_tick = true; }
         (offset, drag.is_some())

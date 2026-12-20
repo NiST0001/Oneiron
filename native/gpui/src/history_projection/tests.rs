@@ -117,7 +117,7 @@ fn logical_response_keeps_complete_content_above_the_physical_frame_size() {
 fn sdk_user_clocks_are_separate_from_entry_and_assistant_clocks() {
     let value = response(json!([
         {"type":"message","id":"user","timestamp":"entry-clock","message":{"role":"user","timestamp":1000,"content":"hello",
-            "_pionTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}}},
+            "_oneironTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}}},
         {"type":"message","id":"assistant","message":{"role":"assistant","timestamp":999999,"stopReason":"stop","content":"done"}}
     ]));
     let projected = project(&value).unwrap();
@@ -138,7 +138,7 @@ fn tool_images_use_sdk_result_and_owner_ids_without_page_decode_quota() {
         {"type":"message","id":"assistant","message":{"role":"assistant","stopReason":"toolUse",
             "content":[{"type":"toolCall","id":"sdk-call","name":"mcp_images"}]}},
         {"type":"message","id":"result","message":{"role":"toolResult","toolCallId":"sdk-call","isError":false,"content":[],
-            "_pionToolImages":{"version":1,"kind":"inline","assistantEntryId":"assistant","items":slots,"omitted":2}}}
+            "_oneironToolImages":{"version":1,"kind":"inline","assistantEntryId":"assistant","items":slots,"omitted":2}}}
     ]));
     let projected = project(&value).unwrap();
     let receipt = &projected.tool_images["result"];
@@ -149,10 +149,10 @@ fn tool_images_use_sdk_result_and_owner_ids_without_page_decode_quota() {
     assert_eq!(receipt.images.items[0].thumbnail.as_ref().unwrap().rgba, [100, 200, 30, 255]);
     assert!(receipt.images.items[1].thumbnail.is_none());
     let mut wrong_owner = value.clone();
-    wrong_owner["page"]["entries"][1]["message"]["_pionToolImages"]["assistantEntryId"] = json!("other");
+    wrong_owner["page"]["entries"][1]["message"]["_oneironToolImages"]["assistantEntryId"] = json!("other");
     assert!(project(&wrong_owner).unwrap().tool_images.is_empty());
     let mut generated = value.clone();
-    generated["page"]["entries"][1]["message"]["_pionToolImages"] = json!({"version":1,"kind":"generated-unavailable","assistantEntryId":"assistant"});
+    generated["page"]["entries"][1]["message"]["_oneironToolImages"] = json!({"version":1,"kind":"generated-unavailable","assistantEntryId":"assistant"});
     assert!(project(&generated).unwrap().tool_images.is_empty());
 
     // An actual leading result may have no toolName or local assistant. The
@@ -167,7 +167,7 @@ fn tool_images_use_sdk_result_and_owner_ids_without_page_decode_quota() {
     let entries = value["page"]["entries"].as_array_mut().unwrap();
     for n in 0..8 {
         entries.insert(0, json!({"type":"message","id":format!("user-{n}"),"message":{"role":"user","content":[],
-            "_pionUserImages":{"version":1,"omitted":0,"items":[
+            "_oneironUserImages":{"version":1,"omitted":0,"items":[
                 {"partIndex":0,"thumbnail":thumb},{"partIndex":1,"thumbnail":thumb},
                 {"partIndex":2,"thumbnail":thumb},{"partIndex":3,"thumbnail":thumb}]}}}));
     }
@@ -190,7 +190,7 @@ fn sdk_context_boundaries_keep_their_slots_without_projecting_summary_text() {
                 {"type":"toolCall","id":"kept","name":"read"},{"type":"toolCall","id":"cut","name":"read"}]}},
             {"type":"message","id":"kept-result","message":{"role":"toolResult","toolCallId":"kept","isError":false}},
             {"type":kind,"id":"boundary","parentId":"kept-result","timestamp":"1970-01-01T00:00:00Z",
-                "summary":"**真实回复**","_pionDisplayTruncation":clip("summary")},
+                "summary":"**真实回复**","_oneironDisplayTruncation":clip("summary")},
             {"type":"message","id":"cut-result","message":{"role":"toolResult","toolCallId":"cut","isError":false}},
             {"type":"message","id":"reply","message":{"role":"assistant","stopReason":"stop","content":"**真实回复**"}}
         ]));
@@ -220,9 +220,9 @@ fn sdk_context_boundaries_keep_their_slots_without_projecting_summary_text() {
 fn display_clips_preserve_finality_and_user_time_without_authoritative_shortening() {
     for blocks in [false, true] {
         let mut message = json!({"role":"user","timestamp":1000,"content":"prefix",
-            "_pionTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}});
-        if blocks { message["content"] = json!([{"type":"text","text":"prefix","_pionDisplayTruncation":clip("text")}]); }
-        else { message["_pionDisplayTruncation"] = clip("content"); }
+            "_oneironTurnTiming":{"startedAt":1000,"finishedAt":3000,"durationMs":2000,"outcome":"completed"}});
+        if blocks { message["content"] = json!([{"type":"text","text":"prefix","_oneironDisplayTruncation":clip("text")}]); }
+        else { message["_oneironDisplayTruncation"] = clip("content"); }
         let value = response(json!([{"type":"message","id":"user","message":message}]));
         let result = project(&value).unwrap();
         let row = &result.window.entries[0];
@@ -238,7 +238,7 @@ fn main_display_loss_marks_text_only_and_preserves_actual_empty_finals() {
     for fields in [json!(["text", "error", "diff", "outputText", "subagentBatch"]),
         json!(["thinking"]), json!(["error", "diff", "outputText", "subagentBatch"]), json!([])] {
         let value = response(json!([{"type":"message","id":"assistant","message":{
-            "role":"assistant","stopReason":"stop","content":[],"_pionLiveTruncatedFields":fields}}]));
+            "role":"assistant","stopReason":"stop","content":[],"_oneironLiveTruncatedFields":fields}}]));
         let projected = project(&value).unwrap();
         let entry = &projected.window.entries[0];
         assert!(entry.text.is_empty()); assert!(entry.final_body);
@@ -247,8 +247,8 @@ fn main_display_loss_marks_text_only_and_preserves_actual_empty_finals() {
     }
     let value = response(json!([{"type":"message","id":"assistant","message":{
         "role":"assistant","stopReason":"stop","content":[{"type":"text","text":"complete"},
-            {"type":"thinking","thinking":"prefix","_pionDisplayTruncation":clip("thinking")}],
-        "_pionLiveTruncatedFields":["thinking"]}}]));
+            {"type":"thinking","thinking":"prefix","_oneironDisplayTruncation":clip("thinking")}],
+        "_oneironLiveTruncatedFields":["thinking"]}}]));
     let projected = project(&value).unwrap();
     assert_eq!(projected.window.entries[0].text, "complete");
     assert!(!projected.window.entries[0].truncated);
@@ -264,13 +264,13 @@ fn malformed_display_receipts_reject_the_whole_page() {
         let value = response(json!([
             {"type":"message","id":"first","message":{"role":"user","content":"valid"}},
             {"type":"message","id":"bad","message":{"role":"assistant","stopReason":"stop","content":[
-                {"type":"text","text":"prefix","_pionDisplayTruncation":marker}]}}
+                {"type":"text","text":"prefix","_oneironDisplayTruncation":marker}]}}
         ]));
         assert_eq!(project(&value).unwrap_err(), ProjectionError::InvalidDisplayReceipt);
     }
     // A message-level receipt naming its array content lacks an actual string clip.
     let value = response(json!([{"type":"message","id":"bad","message":{"role":"user","content":[],
-        "_pionDisplayTruncation":clip("content")}}]));
+        "_oneironDisplayTruncation":clip("content")}}]));
     assert_eq!(project(&value).unwrap_err(), ProjectionError::InvalidDisplayReceipt);
 }
 #[test]
@@ -340,13 +340,13 @@ fn history_projects_only_explicit_assistant_summaries() {
     let value = response(json!([
         {"type":"message","id":"a","message":{"role":"assistant",
             "content":[{"type":"thinking","thinking":"private","thinkingSignature":"opaque"}],
-            "_pionThinkingSummary":{"source":"openai-codex-responses","text":"Old public summary","partial":false}}},
+            "_oneironThinkingSummary":{"source":"openai-codex-responses","text":"Old public summary","partial":false}}},
         {"type":"message","id":"b","message":{"role":"assistant","stopReason":"stop","content":[],
-            "_pionThinkingSummary":{"source":"openai-responses","text":"界".repeat(2731),"partial":false}}},
+            "_oneironThinkingSummary":{"source":"openai-responses","text":"界".repeat(2731),"partial":false}}},
         {"type":"message","id":"c","message":{"role":"user","content":"ask",
-            "_pionThinkingSummary":{"source":"openai-responses","text":"ignored","partial":true}}},
+            "_oneironThinkingSummary":{"source":"openai-responses","text":"ignored","partial":true}}},
         {"type":"message","id":"d","message":{"role":"assistant","stopReason":"stop","content":[],
-            "_pionThinkingSummary":{"source":"unsupported-alias","text":"ignored","partial":false}}}
+            "_oneironThinkingSummary":{"source":"unsupported-alias","text":"ignored","partial":false}}}
     ]));
     let result = project(&value).unwrap();
     assert_eq!(result.thinking_summaries.len(), 3);

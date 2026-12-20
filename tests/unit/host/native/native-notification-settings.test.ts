@@ -9,7 +9,7 @@ import { NativeNotificationService } from '../../../../src/host/native/system/no
 
 it('reads and writes the real isolated profile setting without probing, sending, or accepting a session target', async () => {
   const root = await mkdtemp(join(tmpdir(), 'native-notification-settings-'))
-  const path = join(root, 'pion-settings.json')
+  const path = join(root, 'oneiron-settings.json')
   const settings = new AppSettings(path)
   const run = vi.fn(() => { throw new Error('Unexpected helper invocation') })
   const service = new NativeNotificationService({ assertCurrent() {}, platform: 'linux', environment: {}, runner: { run } })

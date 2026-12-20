@@ -249,7 +249,7 @@ impl BackendChat {
 
     /// A UUID route comes from the explicit new-draft action or the verified catalog.
     pub fn is_unallocated_route(&self, route: &str) -> bool {
-        route.strip_prefix("local-draft:").is_some_and(pion_native_dev::draft_persistence::uuid_v4)
+        route.strip_prefix("local-draft:").is_some_and(oneiron_native_dev::draft_persistence::uuid_v4)
             && self.drafts.get(route).is_none_or(|target| target.session_path.is_none())
             && self.rows().iter().all(|row| row.route != route)
     }
@@ -281,7 +281,7 @@ impl BackendChat {
 
     pub fn select_draft(&mut self, route: &str) -> Result<(), &'static str> {
         if !self.available() || !self.interactive || self.catalog_open.is_some()
-            || !route.strip_prefix("local-draft:").is_some_and(pion_native_dev::draft_persistence::uuid_v4)
+            || !route.strip_prefix("local-draft:").is_some_and(oneiron_native_dev::draft_persistence::uuid_v4)
         {
             return Err("new conversation unavailable");
         }
@@ -328,7 +328,6 @@ impl BackendChat {
         self.retire_catalog_open(false);
         self.retire_draft_start();
         self.explicit_open = None;
-        self.tool_images.retire();
         if let Some(scope) = &self.selected {
             if let Some(browser) = self.history.get_mut(&scope.route) { browser.set_active(false); }
         }

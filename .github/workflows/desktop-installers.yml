@@ -173,7 +173,7 @@ jobs:
         run: out/desktop/image/Oneiron.app/Contents/MacOS/oneiron-launcher --probe-only
       - name: Exercise the packaged Git worker on isolated worktree fixtures
         env:
-          PION_GIT_FS_HELPER: ${{ github.workspace }}/out/desktop/${{ runner.os == 'Windows' && 'oneiron/bin/oneiron.exe' || 'image/Oneiron.app/Contents/MacOS/Oneiron' }}
+          ONEIRON_GIT_FS_HELPER: ${{ github.workspace }}/out/desktop/${{ runner.os == 'Windows' && 'oneiron/bin/oneiron.exe' || 'image/Oneiron.app/Contents/MacOS/Oneiron' }}
         run: npm run test:backend -- tests/unit/host/native/native-p4-git-source.test.ts tests/unit/host/native/native-p4-discard-transaction.test.ts
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
@@ -267,7 +267,7 @@ jobs:
           test -x "$assets/postgres/bin/initdb"
           test -f "$assets/postgres/lib/vector.so"
           test -x "$assets/hindsight-facts-v1-dev4/python/bin/python3"
-          test -f "$assets/hindsight-facts-v1-dev4/service/pion-hindsight.py"
+          test -f "$assets/hindsight-facts-v1-dev4/service/oneiron-hindsight.py"
           version=$(node -p "require('./package.json').version")
           tar -czf "Oneiron-$version-${{ matrix.bundled }}-linux-x64.tar.gz" -C "$stage" Oneiron
       - name: Probe each extracted archive without opening a window

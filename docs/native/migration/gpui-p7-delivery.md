@@ -9,7 +9,7 @@ P6 实现任务 #7 已完成，G6 保留联合验收。P7 迁移、布局与交�
 | 显式离线导出/导入 | `src/host/native/migration/data-migration.ts`、共享 DTO 与默认 schema adapter；参与式 ProfileWriter、独立目标、原样备份、逐域发布/物理 receipt、只读核对、失败/未知保源。默认轻量配置有 validator，账本须实际 owner durable capture。见[当前离线导入指南](gpui-offline-import.md)。 |
 | 旧显示快照 | Electron 会话设置页的迁移快照面板已移除。CLI 仍支持此前保存的 `rendererSnapshot` 及已有 bundle；原始快照保留，布局继续沿 renderer 与迁移共用的 converter 转换。普通会话 HTML/JSONL 导出保持原样。 |
 | 候选构件 | 独立 schema 2 layout、显式 Node/SDK/原生模块/hash/许可声明、单批 ESM splitting 与六入口（含 data-migration）；无覆盖暂存及 manifest 校验，与开发构建及系统默认启动器分开。见[候选构件](../history/gpui-p7-packaging.md)。 |
-| 候选启动/安装维护 | 显式 manifest/字节检查后传确定程序路径；默认只规划。新增 `native-install.mjs/-cli.mjs`：Linux 并列安装/升级、仅移除所选版本程序文件；wx 维护锁、原 inode/hash、真实 sync/close、未知持槽，保旧版/配置/认证及原默认入口。实际执行须独立授权，release blocked。见[启动与维护](../history/gpui-p7-launch-install.md)。 |
+| 候选启动/安装维护 | 显式 manifest/字节检查后传确定程序路径；默认只规划。新增 `native-install.mjs/-cli.mjs`：Linux 并列安装/升级、仅移除所选版本程序文件；wx 维护锁、原 inode/hash、真实 sync/close、未知持槽，保旧版/配置/认证及原默认入口。实际执行须独立授权。见[启动与维护](../history/gpui-p7-launch-install.md)。 |
 | 四层零 WebView | 活动源码/历史/删除回归/Electron 对照分类，候选依赖/构件/显式运行证据分别调查；unknown/pending 不作通过。 |
 | 性能取证 | 惰性显式实例采样、held stat/祖先/代际、PSS 与 RSS 分开、实际 CPU 时窗、真实 marks/分位值/同条件对照；缺测不补零，无性能验收阈值与全资源释放推断。见[性能工具](../history/gpui-p7-performance.md)。 |
 | CI 源码 | P7 独立手动 native-candidate workflow 源码，依赖下载须显式输入授权；旧 Electron quality/release 仅归历史快照。无安装、推送、标签或发布资格，所有收据范围独立。 |
@@ -36,4 +36,4 @@ P6 实现任务 #7 已完成，G6 保留联合验收。P7 迁移、布局与交�
 
 仅阅读、源码/回归编写、静态 diff 与新增文件空白检查；未运行 types/测试/构建/候选哈希、Node probe、真实 profile/进程采样、GUI、系统能力、目录联网、安装或发布。原暂存 main 同步及所有既有改动保留，未提交。脚本命令为后续显式执行入口，不是本轮执行收据。
 
-源码、unit/mock、实际构件、运行/GUI、外部服务与收费资格分别记账。当前工具固定 release blocked，无以手填通过 JSON 替代 G7/许可的发布入口。
+源码、unit/mock、实际构件、运行/GUI、外部服务与收费资格分别记账。候选工具按实际步骤报告结果。手填的历史发布字段仅兼容读取，许可核对沿用原证据。

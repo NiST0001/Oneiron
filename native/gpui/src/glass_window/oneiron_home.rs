@@ -3,7 +3,7 @@ use super::*;
 use crate::{controls::primary_activation, sidebar::SessionKey};
 use gpui::{div, rgb, rgba, ClickEvent, Div};
 use gpui_base::Button;
-use pion_ui::animation::ScalarTransition;
+use oneiron_ui::animation::ScalarTransition;
 
 #[derive(Default)]
 pub(super) struct Recents {
@@ -26,10 +26,10 @@ impl RootView {
             .top(px((height * 0.215 - crate::topbar::TOPBAR_HEIGHT).clamp(10., 116.)))
             .w(px((width * 0.285).clamp(228., 438.))).text_color(ink).text_size(px(19.))
             .child(div().flex().items_center().gap(px(10.)).pb(px(10.))
-                .text_color(secondary).child(div().size(px(7.)).bg(secondary)).child("近期会话"));
+                .text_color(secondary).child(div().size(px(7.)).bg(secondary)).child(crate::i18n::tr("近期会话")));
         let recents = self.sidebar.read(cx).home_recents();
         if recents.is_empty() {
-            panel = panel.child(div().text_color(secondary).py(px(6.)).child("暂无近期会话"));
+            panel = panel.child(div().text_color(secondary).py(px(6.)).child(crate::i18n::tr("暂无近期会话")));
         }
         for (i, slot) in self.oneiron_recents.slots.iter_mut().enumerate() {
             let Some((key, title)) = recents.get(i).filter(|_| i < count) else { *slot = None; continue; };

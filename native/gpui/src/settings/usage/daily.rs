@@ -86,13 +86,13 @@ impl Render for Daily {
         let p = self.palette;
         let c = p.colors();
         let days = &self.series.days;
-        let period = if self.snapshot["period"].is_null() { "近 30 天" } else { "所选时段" };
-        let caption = format!("{period} · UTC · {} 个记录日", grouped(days.len()));
-        let mut card = panel_style::settings_card("每日明细", &caption, p, cx);
-        let Some(day) = days.get(self.selected) else { return card.child("此时段暂无每日记录"); };
+        let period = if self.snapshot["period"].is_null() { crate::i18n::tr("近 30 天") } else { crate::i18n::tr("所选时段") };
+        let caption = crate::tr_format!("{period} · UTC · {} 个记录日", "{period} · UTC · {} days recorded", grouped(days.len()));
+        let mut card = panel_style::settings_card(crate::i18n::tr("每日明细"), &caption, p, cx);
+        let Some(day) = days.get(self.selected) else { return card.child(crate::i18n::tr("此时段暂无每日记录")); };
         if let Some(peak) = self.series.peak {
             let row = &self.snapshot["daily"][peak];
-            card = card.child(div().text_color(rgb(c.muted)).child(format!("{}峰值  {}  ·  {}",
+            card = card.child(div().text_color(rgb(c.muted)).child(crate::tr_format!("{}峰值  {}  ·  {}", "{} peak  {}  ·  {}",
                 self.metric.label(), self.metric.display(&row["usage"]), row["date"].as_str().unwrap())));
         }
         let frame = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -131,8 +131,8 @@ impl Render for Daily {
         if days.len() > 1 { dates = dates.child(days.last().unwrap().date.to_string()); }
         let mut controls = panel_style::actions();
         if days.len() > 1 {
-            for (id, text, next) in [("daily-previous", "上一日", self.selected.checked_sub(1)),
-                ("daily-next", "下一日", (self.selected + 1 < days.len()).then_some(self.selected + 1))] {
+            for (id, text, next) in [("daily-previous", crate::i18n::tr("上一日"), self.selected.checked_sub(1)),
+                ("daily-next", crate::i18n::tr("下一日"), (self.selected + 1 < days.len()).then_some(self.selected + 1))] {
                 controls = controls.child(panel_style::action(id, text, next.is_some(), 0, p, window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(i) = next { this.selected = i; cx.notify(); }

@@ -5,9 +5,9 @@ use gpui::{prelude::*, div, px, size, App, Bounds, Context, Entity, FocusHandle,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     Size, Window, WindowBounds, WindowOptions};
 use gpui_wgpu::{DeviceErrorState, wgpu};
-use pion_raytrace_lab::{appearance::SettingsSnapshot, glass_surface::{ChatGlassSurface, GlassSurface}, panel::{Control, PanelEdit},
+use oneiron_raytrace_lab::{appearance::SettingsSnapshot, glass_surface::{ChatGlassSurface, GlassSurface}, panel::{Control, PanelEdit},
     preferences::Preferences, renderer::{RenderOptions, Renderer}};
-use pion_ui::effects::motion::MotionClock;
+use oneiron_ui::effects::motion::MotionClock;
 
 mod appearance;
 pub(crate) mod clipboard_attachment;
@@ -53,7 +53,7 @@ use crate::dot_background::{PreparedBackground, WallpaperSettings};
 use crate::sidebar::{NewDraftIntent, SidebarShared, SidebarState, SidebarView};
 use crate::business_workbench::{BusinessScope, Destination};
 use crate::creation::CreationPanel;
-use pion_native_dev::{agent_client::HistoryWakeReceiver, conversation_state::ConversationTarget};
+use oneiron_native_dev::{agent_client::HistoryWakeReceiver, conversation_state::ConversationTarget};
 use crate::topbar::{OneironNav, TabId, TopbarShared, TopbarState, TopbarView};
 use crate::{dock_host::DockHandle, dock_view, workspace_dock::Edge};
 
@@ -64,7 +64,7 @@ pub(crate) struct RowTaskHistory {
     scope: BusinessScope,
 }
 
-pub(crate) type SessionCards = Rc<RefCell<Vec<(ChatGlassSurface, pion_raytrace_lab::glass_surface::GlassPose)>>>;
+pub(crate) type SessionCards = Rc<RefCell<Vec<(ChatGlassSurface, oneiron_raytrace_lab::glass_surface::GlassPose)>>>;
 type Graphics = Rc<RefCell<GraphicsState>>;
 struct GraphicsState {
     renderer: Option<Renderer>,
@@ -231,21 +231,21 @@ impl GraphicsState {
     }
 }
 
-const WORKSPACE_KEYS: &str = "PionGlassWorkspace";
-const TAB_KEYS: &str = "PionGlassTabKeys";
+const WORKSPACE_KEYS: &str = "OneironGlassWorkspace";
+const TAB_KEYS: &str = "OneironGlassTabKeys";
 
 pub(super) fn workspace_tab_bindings() -> Vec<gpui::KeyBinding> {
     ["tab", "shift-tab"].into_iter().flat_map(|key| {
         // GPUI resolves bindings before raw capture. Suppress Root focus
         // traversal, leaving Input's deeper Tab bindings intact and the
         // terminal grid's raw Tab handlers reachable.
-        [TAB_KEYS, "PionTerminal"].map(|context| {
+        [TAB_KEYS, "OneironTerminal"].map(|context| {
             gpui::KeyBinding::new(key, gpui::NoAction, Some(context))
         })
     }).chain([
-        gpui::KeyBinding::new("ctrl-c", gpui::NoAction, Some("PionTerminal")),
+        gpui::KeyBinding::new("ctrl-c", gpui::NoAction, Some("OneironTerminal")),
         #[cfg(target_os = "macos")]
-        gpui::KeyBinding::new("cmd-c", gpui::NoAction, Some("PionTerminal")),
+        gpui::KeyBinding::new("cmd-c", gpui::NoAction, Some("OneironTerminal")),
         #[cfg(target_os = "macos")]
         gpui::KeyBinding::new("ctrl-c", gpui_base::input::Copy, Some("Input")),
         #[cfg(target_os = "macos")]
@@ -253,18 +253,18 @@ pub(super) fn workspace_tab_bindings() -> Vec<gpui::KeyBinding> {
         #[cfg(target_os = "macos")]
         gpui::KeyBinding::new("ctrl-v", gpui_base::input::Paste, Some("Input")),
     ])
-    .chain([TAB_KEYS, "PionGlassTabKeys > Input"].map(|context| {
+    .chain([TAB_KEYS, "OneironGlassTabKeys > Input"].map(|context| {
         gpui::KeyBinding::new("ctrl-tab", gpui::NoAction, Some(context))
     })).chain(std::iter::once(gpui::KeyBinding::new(
-        "ctrl-tab", gpui::NoAction, Some("PionProjectSearch > Input"),
+        "ctrl-tab", gpui::NoAction, Some("OneironProjectSearch > Input"),
     ))).chain(["up", "down", "enter", "tab", "escape"].into_iter().map(|key| {
         // The measured command popup adds this ancestor only to a live editor.
-        gpui::KeyBinding::new(key, gpui::NoAction, Some("PionSlashActive > Input"))
+        gpui::KeyBinding::new(key, gpui::NoAction, Some("OneironSlashActive > Input"))
     })).chain(std::iter::once(gpui::KeyBinding::new("tab", gpui::NoAction, Some("OneironQueueInput > Input"))))
     .chain(["up", "down", "left", "right", "enter"].into_iter().map(|key| {
-        gpui::KeyBinding::new(key, gpui::NoAction, Some("PionModelGrid > Input"))
+        gpui::KeyBinding::new(key, gpui::NoAction, Some("OneironModelGrid > Input"))
     })).chain(["escape", "tab", "shift-tab"].into_iter().flat_map(|key| {
-        [crate::backend_interactions::MODEL_KEYS, "PionModelDrawer > Input", "OneironProjectManager", "OneironProjectManager > Input"].map(|context|
+        [crate::backend_interactions::MODEL_KEYS, "OneironModelDrawer > Input", "OneironProjectManager", "OneironProjectManager > Input"].map(|context|
             gpui::KeyBinding::new(key, gpui::NoAction, Some(context)))
     })).collect()
 }
@@ -272,7 +272,7 @@ pub(super) fn workspace_tab_bindings() -> Vec<gpui::KeyBinding> {
 pub(super) fn workspace_tab_press(stroke: &gpui::Keystroke, window: &Window) -> bool {
     let mods = stroke.modifiers;
     stroke.key == "tab" && !mods.control && !mods.alt && !mods.platform && !mods.function
-        && !window.context_stack().iter().any(|c| c.contains("Input") || c.contains("PionTerminal"))
+        && !window.context_stack().iter().any(|c| c.contains("Input") || c.contains("OneironTerminal"))
 }
 
 pub(super) fn dispatch_topbar_shortcut(owner: &Entity<TopbarView>, event: &KeyDownEvent, tab: bool, blocked: bool,
@@ -309,7 +309,7 @@ fn is_chat_mode_press(event: &KeyDownEvent) -> bool {
 }
 
 fn keyword_step(stroke: &gpui::Keystroke) -> Option<bool> {
-    let stroke = pion_native_dev::shortcuts::local_key(stroke);
+    let stroke = oneiron_native_dev::shortcuts::local_key(stroke);
     let mods = stroke.modifiers;
     (stroke.key.eq_ignore_ascii_case("n") && !mods.control && !mods.platform && !mods.alt && !mods.function)
         .then_some(mods.shift || stroke.key == "N")
@@ -323,7 +323,7 @@ fn init_workspace_keys(cx: &mut App) {
     // case, plus F12 from an outer overlay, only for this window root type.
     cx.intercept_keystrokes(|event, window, cx| {
         let Some(root) = RootView::for_window(window, cx) else { return; };
-        if pion_native_dev::shortcuts::capture(&event.keystroke, window, cx) {
+        if oneiron_native_dev::shortcuts::capture(&event.keystroke, window, cx) {
             window.prevent_default();
             cx.stop_propagation();
             return;
@@ -355,7 +355,7 @@ fn init_workspace_keys(cx: &mut App) {
         let key = &event.keystroke;
         if matches!(key.key.as_str(), "up" | "down") && !key.modifiers.modified() && !key.modifiers.shift
             && !key.modifiers.function && event.input_preference != gpui::InputPreference::CharacterInput
-            && !event.context_stack.iter().any(|c| c.contains("PionSlashActive"))
+            && !event.context_stack.iter().any(|c| c.contains("OneironSlashActive"))
             && root.update(cx, |root, cx| root.history_bottom_allowed(window, cx)
                 && root.backend.as_mut().is_some_and(|backend|
                     backend.recall_input(key.key == "up", &root.content, window, cx))) {
@@ -394,13 +394,13 @@ pub(super) struct RootView {
     global_stats: bool,
     oneiron_recents: oneiron_home::Recents,
     page_motion: page_motion::PageMotion,
-    settings_metadata: Option<pion_native_dev::p7_display::Metadata>,
+    settings_metadata: Option<oneiron_native_dev::p7_display::Metadata>,
     context_page: Option<Destination>,
     slash_auth_provider: Option<Option<String>>,
     context_scope: Option<crate::business_wire::BusinessScope>,
     project_modal: Option<project_picker::ProjectModal>,
     session_modal: Option<session_dialog::SessionModal>,
-    history_bottom_hover: Option<((u64, u64), pion_ui::animation::ScalarTransition)>,
+    history_bottom_hover: Option<((u64, u64), oneiron_ui::animation::ScalarTransition)>,
     backend: Option<backend_workspace::Workspace>,
     clipboard_read: Option<gpui::Task<()>>,
     media_dialog: Option<Entity<MediaDialog<Selection>>>,
@@ -468,7 +468,7 @@ impl RootView {
         Some((root.ui_font.clone(), root.emoji_fonts.clone()))
     }
 
-    pub(crate) fn deferred_layer(window: &Window, cx: &App, corner: f32, menu: Option<pion_raytrace_lab::glass_surface::GlassPose>) -> Option<impl IntoElement + use<>> {
+    pub(crate) fn deferred_layer(window: &Window, cx: &App, corner: f32, menu: Option<oneiron_raytrace_lab::glass_surface::GlassPose>) -> Option<impl IntoElement + use<>> {
         let root = Self::for_window(window, cx)?;
         let graphics = root.read(cx).graphics.borrow();
         graphics.collect_content_glass(window).then(|| graphics.deferred_glass.layer(corner, menu))
@@ -684,9 +684,9 @@ impl Drop for CloseGuard { fn drop(&mut self) { if let Some(close) = self.0.take
 pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, background: Option<DecodedBackground>, video: Option<VideoConfig>, ui_preferences: Option<PathBuf>, backend: Option<backend_workspace::Startup>, on_close: impl FnOnce() + 'static) -> Result<(), String> {
     let _close = CloseGuard(Some(Box::new(on_close)));
     let configured_workspace = backend.is_some();
-    // The development launcher already allowlists PION_FRAME_PROFILE. Its `1`
+    // The development launcher already allowlists ONEIRON_FRAME_PROFILE. Its `1`
     // setting remains the separate steady-frame profiler.
-    let profile = std::env::var_os("PION_FRAME_PROFILE");
+    let profile = std::env::var_os("ONEIRON_FRAME_PROFILE");
     let startup_probe = (profile.as_deref() == Some(std::ffi::OsStr::new("startup-once"))).then(Instant::now);
     if startup_probe.is_some() && (backend.is_some() || background.is_some() || video.is_some()) {
         return Err("startup-once requires diagnostics without business paths or media".into());
@@ -707,7 +707,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
     let opening_config = ui_store.opening();
     let (wallpaper_settings, wallpaper_error) = match ui_store.wallpaper() {
         Ok(settings) => (settings, None),
-        Err(error) => (WallpaperSettings::default(), Some(format!("背景配置读取失败，原配置保留：{error}"))),
+        Err(error) => (WallpaperSettings::default(), Some(crate::tr_format!("背景配置读取失败，原配置保留：{error}", "Background settings unavailable. Previous settings retained: {error}"))),
     };
     let graphics = Rc::new(RefCell::new(GraphicsState {
         status_animating: false, static_wallpaper, underlay: AcceptedUnderlay::default(), layout_inputs: LayoutInputs::default(),
@@ -721,7 +721,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
     if !graphics.borrow().ui_store.disabled() {
         let owner = Rc::downgrade(&graphics);
         picker.borrow_mut().bind_places(graphics.borrow().ui_store.file_places().unwrap_or_default(), move |edit| {
-            owner.upgrade().ok_or("窗口已关闭")?.borrow_mut().ui_store.edit_file_places(edit)
+            owner.upgrade().ok_or(crate::i18n::tr("窗口已关闭"))?.borrow_mut().ui_store.edit_file_places(edit)
         });
     }
     let state = graphics.clone();
@@ -734,24 +734,28 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
         if let Some(start) = startup_probe {
             eprintln!("[oneiron-startup] stage=app_ready pid={} elapsed_ms={:.3}", std::process::id(), ms(start.elapsed()));
         }
-        cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(pion_native_dev::emoji::FONT)])
+        cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(oneiron_native_dev::emoji::FONT)])
             .expect("register embedded Noto Color Emoji");
         gpui_base::init(cx); init_workspace_keys(cx); cx.set_reduce_motion(preferences.reduced_motion);
-        if preferences.forced_colors { cx.set_global(pion_native_dev::scroll::ForcedScrollColors); }
+        if preferences.forced_colors { cx.set_global(oneiron_native_dev::scroll::ForcedScrollColors); }
         content_glass::install(cx);
         // Use the pre-close decision and one explicit quit after positive receipts.
         // GPUI clears windows before awaiting on_app_quit (200 ms; no quit veto there).
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         let close_state = state.clone();
         let store = Rc::downgrade(&state);
-        pion_native_dev::shortcuts::install(shortcuts, move |keys| {
+        oneiron_native_dev::shortcuts::install(shortcuts, move |keys| {
             store.upgrade().unwrap().borrow_mut().ui_store.save_shortcuts(keys)
+        });
+        let owner = Rc::downgrade(&state);
+        crate::i18n::install(cx, state.borrow().ui_store.language(), move |language| {
+            owner.upgrade().unwrap().borrow_mut().ui_store.save_language(language)
         });
         let window_state = state.clone();
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
             window_min_size: Some(size(px(420.), px(240.))),
-            app_id: Some(if startup_probe.is_some() { "dev.pion.native.startup-probe" } else { "dev.pion.native" }.into()),
+            app_id: Some(if startup_probe.is_some() { "dev.oneiron.native.startup-probe" } else { "dev.oneiron.native" }.into()),
             focus: startup_probe.is_none(),
             ..Default::default()
         };
@@ -761,9 +765,9 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                 window.set_window_title(&format!("Oneiron startup probe ({})", std::process::id()));
             } else {
                 window.set_window_title(if configured_workspace {
-                    "Oneiron — 工作区"
+                    crate::i18n::tr("Oneiron — 工作区")
                 } else {
-                    "Oneiron — 诊断预览"
+                    crate::i18n::tr("Oneiron — 诊断预览")
                 });
             }
             // WM keeps this surface alive while the shared close entry drains its owners.

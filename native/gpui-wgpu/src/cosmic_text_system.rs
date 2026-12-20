@@ -1308,7 +1308,7 @@ mod tests {
     };
 
     // Fixture-backed shaping tests require --features test-support and an
-    // absolute PION_GPUI_WGPU_FONT_FIXTURE_DIR with the original upstream faces
+    // absolute ONEIRON_GPUI_WGPU_FONT_FIXTURE_DIR with the original upstream faces
     // at the paths below. Read the supplied files only when those tests run;
     // default backend tests use no font files. The app registers its own emoji face.
     #[cfg(feature = "test-support")]
@@ -1320,7 +1320,7 @@ mod tests {
 
     #[cfg(feature = "test-support")]
     fn font_fixture(relative: &str) -> Result<Cow<'static, [u8]>> {
-        const ROOT: &str = "PION_GPUI_WGPU_FONT_FIXTURE_DIR";
+        const ROOT: &str = "ONEIRON_GPUI_WGPU_FONT_FIXTURE_DIR";
         let dir = PathBuf::from(
             std::env::var_os(ROOT).with_context(|| format!("set {ROOT} to the font fixture directory"))?,
         );
