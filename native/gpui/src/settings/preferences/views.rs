@@ -568,7 +568,7 @@ impl PreferencesPanel {
                     cx.notify();
                 }, window, cx))
             .when(self.emoji_license_open, |card| card
-                .child(hint(crate::i18n::tr("Oneiron · MIT。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。"), p))
+                .child(hint(crate::i18n::tr("Oneiron · MITNC-1.0。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。"), p))
                 .child(hint(crate::i18n::tr("第三方服务由各提供商独立运营。即梦 CLI 由用户另行安装和登录，服务及商标归原权利人。"), p))
                 .child(hint("Noto Color Emoji · OFL-1.1", p))
                 .child(hint(crate::emoji::LICENSE, p))),

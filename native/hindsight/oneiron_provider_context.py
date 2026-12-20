@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Shared fixed upstream per-call context, without importing a provider SDK.
 
 Both the configured wrapper and pinned Gemini source import this SAME ContextVar.

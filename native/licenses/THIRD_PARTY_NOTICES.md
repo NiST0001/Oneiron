@@ -1,6 +1,6 @@
 # Oneiron · 第三方软件与服务声明
 
-Oneiron 自有代码采用 [MIT](Oneiron-LICENSE.txt)，Copyright (c) 2026 Pion contributors。第三方组件保留原权利人、许可及适用的附加通知。以下清单覆盖源码输入和可选组件，具体安装内容随平台与功能选择而异。
+Oneiron 自有代码采用 [MIT + NO CLAUDE（MITNC-1.0）](Oneiron-LICENSE.txt)，Copyright (c) 2026 Oneiron contributors。此前按 MIT 发布的代码保留[原版权及许可声明](legacy-MIT.txt)。第三方组件保留原权利人、许可及适用的附加通知。以下清单覆盖源码输入和可选组件，具体安装内容随平台与功能选择而异。
 
 ## Pi、Node.js 与终端
 

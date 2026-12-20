@@ -173,9 +173,13 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
       expect(await sidecar.peer.models('snapshot', target)).toMatchObject(current)
       expect(await sidecar.peer.models('setModel', target, { backendId, ...fixtureModel })).toMatchObject(current)
       expect(await bots('open', { botId: bot.botId })).toMatchObject({ cwd, sessionPath, sessionId })
-      if (kind === 'direct') {
+      {
+        await writeFile(join(cwd, 'drop-policy-pipe'), 'disconnect')
+        await sidecar.peer.event('oneiron:agent-state', value => value?.sessionId === sessionId
+          && value.liveState?.backendId && value.liveState.backendId !== backendId, 'automatic Bot recovery')
         const sent = await sidecar.peer.request('conversation.send', { target, message: 'Reply to the migrated Bot.', kind: 'send', mode: 'build' })
         expect(sent).toMatchObject({ phase: 'accepted', target })
+        await writeFile(join(cwd, 'send-accepted'), 'reply')
         await sidecar.peer.event('oneiron:agent-event', value => value?.type === 'message_end' && value.message?.role === 'assistant'
           && JSON.stringify(value.message.content).includes('P1 fixture complete'), 'Bot reply')
       }

@@ -1,11 +1,12 @@
 // Fixed inputs from the current source audit. All notice and attribution refs
 // must already have been checked against the candidate's actual byte snapshot.
-const oneiron = [['MIT', 'Oneiron project license', 'ff5f987e4374b082deafc6ea8248eefa9aafdd3003adfdf8ae71f0b8c57ab1aa']]
+const oneiron = [['LicenseRef-MITNC-1.0', 'Oneiron project license', '5717d5693a88a789cc1787ca1426de1f703937fa56eb2fc3e12cd88928956563']]
 const pins = {
   'oneiron@0.1.0': oneiron,
   'oneiron-native-dev@0.1.0': oneiron,
   'oneiron-raytrace-lab@0.1.0': oneiron,
   'oneiron-ui@0.1.0': oneiron,
+  'oneiron-files@0.1.0': oneiron,
   'gpui-pre-wgpu@0.3.10': [
     ['Apache-2.0', 'GPUI WGPU Apache text', '752daf2fb234ca4a1fa372c073fe127f44b7b90fd2529ae44273a64f9d53da7a'],
     ['MIT', 'Microsoft Terminal shader adaptation', '7df20dcdf9197e9945c14858d41c60f11b52b93e5b69e2b63416b874d598d322', true],

@@ -139,6 +139,7 @@ export async function createBackend(
   }
   client = bridge.runtimeFactory ? bridge.runtimeFactory.createClient(clientOptions) : new RpcClient(clientOptions)
   backend = {
+    botConnection: bot ? 'ready' : undefined,
     key,
     cwd,
     sessionPath,

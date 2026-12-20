@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Explicit owned execution of the pinned 111-revision Alembic tree.
 
 No upstream env.py/migrations.py entrypoint, URL, driver, dotenv, plugin/version

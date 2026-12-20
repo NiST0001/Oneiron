@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Private inherited-FD RPC. Import/construction is inert; explicit open only.
 
 FD3 writes requests, FD4 reads replies. No socket listener, URL, credential, auth,

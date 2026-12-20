@@ -56,6 +56,11 @@ function transport(stream: Duplex, receive: (value: Record<string, any>) => void
             if (envelope.kind === 'request' && envelope.method === 'creation.request') {
               return { number: (path, n) => path[0] === 'params' && path[1] === 'args' ? Number.isFinite(n) : undefined }
             }
+            // Reflection sends signed targets and fractional impact. IDs and revisions stay canonical.
+            if (envelope.kind === 'request' && envelope.method === 'bot.request' && envelope.params?.action === 'learn') {
+              return { number: (path, n) => path[0] === 'params' && path[1] === 'insights'
+                && (path[3] === 'target' || path[3] === 'impact') ? Number.isFinite(n) : undefined }
+            }
             if (envelope.kind === 'response' && numericReply?.(envelope.id)) {
               return { number: (path, n) => path[0] === 'value' ? Number.isFinite(n) : undefined }
             }

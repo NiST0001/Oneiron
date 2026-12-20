@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Narrow adapters for native Hindsight facts/documents/operations only.
 
 No import of vendor code, I/O, second content/version/uses store, or recovery on

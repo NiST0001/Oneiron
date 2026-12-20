@@ -14,7 +14,7 @@
 
 | 范围 | 已见证据 | 公开分发前的工作 |
 | --- | --- | --- |
-| Oneiron | [MIT](../../../LICENSE)，原署名为 Pion contributors | 保留版权行和许可全文，第三方代码按其各自条款处理。 |
+| Oneiron | [MITNC-1.0](../../../LICENSE)，另附[历史 MIT 声明](../../../native/licenses/legacy-MIT.txt) | 分发保留版权、许可全文及第 2 条限制；已按 MIT 发布的代码和第三方代码保留原条款。 |
 | Node 与 Pi | [锁文件](../../../package-lock.json)去掉根与 `dev` 项，137 项：MIT 73、Apache-2.0 38、BSD-3-Clause 13、ISC 9、BlueOak-1.0.0 3、0BSD 1。已装目录中匹配 136 个路径，版本均相符，Node 自带 `node/LICENSE`。 | [当前清单](../../../native/licenses/node-current.md)补录了[旧表](../../../native/licenses/node-selection.json)缺失的 64 个路径与版本组合。已收录 Pi 1.10.0 上游根许可、MCP 与 TypeBox 通知及三份 README 内嵌条款。三个 AWS 包与 `proxy-agent-negotiate` 的归属通知待核，另核 `node-pty` 预编译组件。 |
 | Rust 与本地补丁 | [GPUI 锁文件](../../../native/gpui/Cargo.lock) 676 项，`gpui-pre-apple` 含同版本本地和注册表两个来源。按名称和版本比对[旧表](../../../native/licenses/rust-selection.json)，新增的三项为工作区库 `oneiron-files`、`pion-ui`、`pion-raytrace-lab`。本地 GPUI Linux、Windows、macOS、Apple 和 WGPU 补丁为 Apache-2.0，Naga 为 MIT OR Apache-2.0。 | [当前 Rust 表](../../../native/licenses/rust-current.md)逐项匹配 666 个外部条目的名称、版本、归档校验值，另列十个本地清单。KDE blur XML 和生成绑定的 LGPL-2.1-or-later 范围仍是 Linux 候选阻断项。核对本地补丁与上游差异、Apache 修改声明和 NOTICE、Unicode 数据许可、BSD 等署名；多许可的 AND 分支需同时满足。 |
 | 文件级源码义务 | `option-ext`、`cbindgen`、`dwrote` 标为 MPL-2.0；`self_cell` 有 Apache-2.0 选项，`r-efi` 有 MIT 选项。 | 区分构建工具、目标平台和实际分发代码。对随包 MPL 文件提供对应源码、修改及获取方式，见[源码准备记录](../../../native/licenses/SOURCE-OFFER.md)。检查 libfuzzer、Apple SDK 派生范围等[已有待审项](gpui-license-closure.md)。 |

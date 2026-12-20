@@ -99,7 +99,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("OTIO 片段时长无效或不足一帧", "Invalid OTIO duration or less than one frame"),
     ("OTIO 缺少有效的剪辑时间范围", "Missing OTIO edit range"),
     ("Oneiron  /  创作", "Oneiron  /  Studio"),
-    ("Oneiron · MIT。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。", "Oneiron · MIT. Pi SDK, GPUI, Naga and other dependencies retain their own licenses. See native/licenses/THIRD_PARTY_NOTICES.md in the installation or source directory."),
+    ("Oneiron · MITNC-1.0。Pi SDK、GPUI、Naga 及其他依赖分别保留原许可。完整清单见安装目录或源码中的 native/licenses/THIRD_PARTY_NOTICES.md。", "Oneiron · MITNC-1.0. Pi SDK, GPUI, Naga and other dependencies retain their own licenses. See native/licenses/THIRD_PARTY_NOTICES.md in the installation or source directory."),
     ("Oneiron — 工作区", "Oneiron — Workspace"),
     ("Oneiron — 收尾未确认（详见日志）", "Oneiron — Shutdown unconfirmed (see logs)"),
     ("Oneiron — 文件管理器", "Oneiron — File manager"),

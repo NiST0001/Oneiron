@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Explicit bank-vector DDL policy port for the pinned private engine.
 
 No imports of Hindsight, config/env/files/SQL/models at import or construction.

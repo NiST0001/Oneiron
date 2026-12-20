@@ -16,4 +16,4 @@
 
 纯组合示例见 [`examples/scene.rs`](examples/scene.rs)，材质示例见 [`examples/materials.rs`](examples/materials.rs)。库只产生数据，系统字体、参数面板和 GPU 所有权均归光追宿主。
 
-源码采用 [MIT](LICENSE)，独立分发须保留版权与许可声明。
+自有代码采用 [MITNC-1.0](LICENSE)，独立分发须保留版权、许可声明和第 2 条限制。

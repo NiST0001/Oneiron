@@ -72,7 +72,7 @@ Windows 和 macOS 的打包入口见[桌面装配](../../scripts/desktop-package
 - [本机录音](../../src/main/creation/recording.ts)：仅在窗口点「开始录音」后调用 FFmpeg。Linux 取 `pulse` 默认输入，Windows 通过 WinRT 选择默认麦克风交给 DirectShow，macOS 使用 AVFoundation。需对应输入支持和麦克风访问权限。按视频采样率录制 PCM 16 位 WAV，到时自动停止，核对波形和时长后加入新音轨。
 - [生成服务](creation-providers.md)：即梦按 `PATH`、`~/.local/bin` 查找 `jimeng-novel`，EvoLink 从启动环境读取 `EVOLINK_API_KEY`。安装程序无登录、上传或消费步骤。
 
-本机安装未捆绑 FFmpeg 工具链、即梦 CLI 或上述字幕字体。Oneiron 的 MIT 许可只覆盖相应项目代码。另行分发时按实际 FFmpeg 构建选项及链接库核对 LGPL/GPL、编解码专利、字体与素材权利；Node、Rust、SDK 和其他依赖仍需[随包许可审查](licenses/gpui-license-closure.md)。
+本机安装未捆绑 FFmpeg 工具链、即梦 CLI 或上述字幕字体。Oneiron 的 MITNC-1.0 许可只覆盖相应项目代码。另行分发时按实际 FFmpeg 构建选项及链接库核对 LGPL/GPL、编解码专利、字体与素材权利；Node、Rust、SDK 和其他依赖仍需[随包许可审查](licenses/gpui-license-closure.md)。
 
 ## 暂停与退出
 

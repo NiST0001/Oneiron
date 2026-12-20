@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """PEP249 facade for owned Alembic work over the captured private SQL RPC.
 
 Import/construct do no I/O. No DSN, socket, driver discovery or reconnect. SQLAlchemy

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Fixed one-operation entrypoint inside a hash-verified runtime bundle.
 
 stdin: one bounded configuration, then negative-only {version:1,type:'revoke'} or

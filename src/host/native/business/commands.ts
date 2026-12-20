@@ -196,7 +196,7 @@ export function createNativeP4CommandsDomain(ports: NativeP4CommandsPorts): Omit
             ...(['login', 'logout'].includes(parsed.name) ? { authIntent: parsed.name as 'login' | 'logout' } : {}) } }
       }
       if (parsed.name === 'help') return { ...display('选择目录项、输入参数，再点击执行。'), commands: catalog() }
-      if (parsed.name === 'credits') return display('Oneiron · MIT License。第三方依赖、字体和素材遵循各自许可；完整发行许可门继续保留。')
+      if (parsed.name === 'credits') return display('Oneiron · MITNC-1.0（MIT + NO CLAUDE）。许可全文见 native/licenses/Oneiron-LICENSE.txt。第三方依赖、字体和素材遵循各自许可。')
       if (parsed.name === 'changelog') {
         if (!ports.readChangelog || !context.target || args.scope) return unavailable()
         const value = await track(ports.readChangelog({ ...context, assertCurrent: check }))

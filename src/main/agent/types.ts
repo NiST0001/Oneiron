@@ -117,6 +117,8 @@ export interface BackendRecord {
   sidebarPublishedSessionPath?: string
   client: RpcClient
   phase: BackendPhase
+  /** Re-arm automatic Bot recovery after the replacement starts a turn. */
+  botConnection?: 'ready' | 'recovered'
   busy: boolean
   compacting: boolean
   /** Reserved until the old writer has exited and the conversation branch is persisted. */

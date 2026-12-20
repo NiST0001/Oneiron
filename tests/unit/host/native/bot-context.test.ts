@@ -101,7 +101,10 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     let projected
     for (let i = 1; i <= (options.count ?? 1); i++) {
       const prompt = options.people ? (i === 1 ? '呱呱！我要给你介绍一个新朋友哦，他的名字叫未央，怎么样' : '还记得未央吗？') : 'hello'
+      const priorCalls = calls.length
       await hooks.before_agent_start!({ messageType: 'user', prompt }, ctx)
+      expect(calls.slice(priorCalls).some(op => op.action === 'recall' || op.action === 'activity')).toBe(false)
+      await hooks.agent_start!({}, ctx)
       projected = hooks.context!({ messages: [user('hello')] })
       if (options.request) {
         const tool = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memoryRequest)!

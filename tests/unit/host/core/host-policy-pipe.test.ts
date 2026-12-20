@@ -41,7 +41,7 @@ function peer(stream: Duplex) {
   })
   return { next: () => values.length ? Promise.resolve(values.shift()) : new Promise<any>(resolve => waiters.push(resolve)) }
 }
-async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChannel>[1]) {
+async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChannel>[1], bot?: Parameters<typeof attachPolicyOwnerPipe>[1]['bot']) {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-policy-pipe-')); roots.push(root)
   const store = new ToolPermissionStore(() => root)
   const questions = new QuestionSettingsStore(() => join(root, 'questions.json'))
@@ -49,12 +49,22 @@ async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChann
   const [ownerStream, clientStream] = pair()
   let current = true
   const authorize = vi.fn(async (_request: PolicyExecutionRequest) => () => { if (!current) throw new Error('stale approval') })
-  const owner = attachPolicyOwnerPipe(ownerStream, { cwd: root, store, questions: () => questions.get(), authorize,
+  const owner = attachPolicyOwnerPipe(ownerStream, { cwd: root, store, questions: () => questions.get(), authorize, bot,
     assertCurrent: () => { if (!current) throw new Error('stale owner') } })
   const client = connectPermissionRuntimeChannel(clientStream, desktop)
   await Promise.all([owner.ready, client.ready])
   return { root, store, questions, input, ownerStream, clientStream, owner, client, authorize, retireOwner: () => { current = false } }
 }
+
+it('keeps the Bot pipe usable after signed and fractional personality updates', async () => {
+  const bot = vi.fn(async () => null)
+  const { client } = await fixture(undefined, bot)
+  const insight = { kind: 'growth' as const, name: 'fixture', summary: '', sourceIds: [], reason: '', target: -0.5, impact: 0.125 }
+  await client.channel.bot!({ action: 'learn', revision: 1, insights: [insight], facts: [], merged: [] })
+  await client.channel.bot!({ action: 'profile' })
+  expect(bot).toHaveBeenCalledWith(expect.objectContaining({ insights: [insight] }))
+  expect(bot).toHaveBeenLastCalledWith({ action: 'profile' })
+})
 
 it('delivers full task and desktop payloads across FD3 frames without retiring permission requests', async () => {
   const title = '会话🪴'.repeat(310_000)

@@ -3,7 +3,7 @@ name = "oneiron-raytrace-lab"
 version = "0.1.0"
 edition = "2024"
 publish = false
-license = "MIT"
+license-file = "LICENSE"
 description = "Oneiron GPU shader ray-tracing renderer for GPUI"
 
 [dependencies]

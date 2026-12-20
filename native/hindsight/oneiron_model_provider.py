@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Explicit provider-construction port for the private Oneiron SDK gateway.
 
 Import does not touch models, credentials, environment, network or vendor modules.

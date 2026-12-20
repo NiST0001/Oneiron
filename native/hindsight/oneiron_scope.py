@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Captured Bot-bank/workspace constraints for native Hindsight facts.
 
 Tags/IDs/context identity are negative constraints, not authentication. The owned

@@ -95,6 +95,9 @@ export async function send(bridge: SendPort, message: string, images: ImageConte
       throw error
     }
   }
+  // Permanent Bot sessions are already bound. Let lifecycle events refresh
+  // metadata rather than delaying the send receipt for another SDK/sidebar read.
+  if (backend.botConnection) return
   await bridge.syncBackendSession(backend)
   if (bridge.activeKey === backend.key) {
     await Promise.all([bridge.pushSessionInfo(), bridge.refreshSidebarSessions()])
@@ -168,7 +171,7 @@ export async function queue(bridge: SendPort, message: string, images: ImageCont
     bridge.recoverPromptFailure(backend, lease, run, error)
     throw error
   }
-  await bridge.syncBackendSession(backend)
+  if (!backend.botConnection) await bridge.syncBackendSession(backend)
 }
 
 export async function startVerificationRepair(

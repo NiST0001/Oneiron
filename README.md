@@ -6,7 +6,7 @@
 
 **在同一个窗口里写代码、与智能体协作、剪辑短片。**
 
-基于 [Pi Coding Agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 的原生桌面工作区 · Linux / Wayland · Rust / GPUI · [MIT](LICENSE)
+基于 [Pi Coding Agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 的原生桌面工作区 · Linux / Wayland · Rust / GPUI · [MITNC-1.0](LICENSE)
 
 [快速开始](#快速开始) · [项目与对话](#项目与对话) · [智能体](#智能体) · [创作工作台](#创作工作台) · [外观](#外观) · [文档](#文档)
 
@@ -127,4 +127,6 @@ Windows 安装时勾选「智能体运行环境」，或在 macOS 和 Linux 上�
 
 [文档索引](docs/README.md) · [功能说明](docs/feature-contracts.md) · [创作手册](docs/native/creation.md) · [开发与构建](docs/development.md) · [原生架构](native/README.md) · [贡献约定](AGENTS.md)
 
-Oneiron 自有代码采用 [MIT](LICENSE)，内置 Noto Color Emoji 采用 [OFL-1.1](native/gpui/fonts/OFL.txt)。依赖清单与许可见[第三方声明](native/licenses/THIRD_PARTY_NOTICES.md)，正式发行前的待核事项见[分发核对记录](docs/native/licenses/oneiron-distribution-review.md)。
+Oneiron 自有代码采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。这是一份[源码可用许可](https://github.com/the-shop/mitnc)，允许商业使用，排除 Anthropic 及第 2 条定义的其他主体。再分发和衍生作品须保留该限制。独立用户可按第 2(c) 条自行选择工具。此前按 [MIT](native/licenses/legacy-MIT.txt) 发布的代码继续适用原许可。
+
+内置 Noto Color Emoji 采用 [OFL-1.1](native/gpui/fonts/OFL.txt)。依赖清单与许可见[第三方声明](native/licenses/THIRD_PARTY_NOTICES.md)，正式发行前的待核事项见[分发核对记录](docs/native/licenses/oneiron-distribution-review.md)。

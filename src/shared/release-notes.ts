@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.18',
+    changes: [
+      'Oneiron 自有代码改用 MITNC-1.0（MIT + NO CLAUDE），允许商业使用，排除 Anthropic 及许可第 2 条定义的其他主体。此前按 MIT 发布的代码保留原许可。',
+      '智能体确认接收消息后清除本次草稿，保留随后输入的内容。记忆召回和心智推理在确认后执行。',
+      '智能体意外断线后自动尝试恢复当前永久会话一次，中断的请求不会自动重发。'
+    ]
+  },
+  {
     version: '0.2.17',
     changes: [
       '素材库支持按工程收藏目录。图片画廊和视频素材栏可右键新建文件夹、从素材库链接素材。',

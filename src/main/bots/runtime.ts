@@ -232,7 +232,21 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       }
       return { messages }
     })
+    // SDK acknowledges the prepared prompt before awaiting agent_start.
+    // Keep model/tool selection in preflight and run inference only after acceptance.
+    let prepareTurn: (() => Promise<void>) | undefined
+    pi.on('agent_start', async (_, ctx) => {
+      const prepare = prepareTurn
+      prepareTurn = undefined
+      if (!prepare) return
+      foreground = ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal
+      try {
+        foreground.throwIfAborted()
+        await prepare()
+      } catch (error) { ctx.abort(); await report(ctx, error); throw error }
+    })
     pi.on('before_agent_start', async (event, ctx) => {
+      prepareTurn = undefined
       if (event.messageType !== 'user') return
       clearTimeout(timer)
       if (review && !background) controller.abort()
@@ -267,53 +281,56 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         if (!planning) codingTools ??= active
         const available = planning ? active : codingTools ?? active
         pi.setActiveTools([...enabled.filter(name => !coding.has(name)), ...available.filter(name => bot.tools.includes(name))])
-        const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
-          role: 'user', content: [{ type: 'text', text: event.prompt }, ...event.images ?? []], timestamp: Date.now()
-        })
-        if (automatic()) {
-          await batch(ctx.sessionManager.getSessionId(), branch, firstRecent, bot.settings.contextTurns, extract)
-            .catch(error => report(ctx, error))
-          // Memory-agent lookups belong to the evicted batch, not the new prompt.
-          memories.length = 0
-        }
-        if (bot.embedding && event.prompt) await recall(event.prompt)
-        const identity = { name: bot.name, instructions: bot.instructions, rules: bot.rule, projects: bot.projects }
-        const beginAction = () => {
-          const actual = session().model ?? model
-          actionDone = start({ role: 'action', model: { provider: actual.provider, id: actual.id }, thinkingLevel: session().thinkingLevel })
-        }
-        if (!cognitive) {
-          beginAction()
-          input = JSON.stringify({ rules: bot.rule, soul: bot.soul, projects: bot.projects, memories })
-          return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}` }
-        }
         const custom = bot.settings.customStages
         const get = (role: Stage) => custom.enabled ? custom.stages[role] : undefined
         const mind = mindOf(bot.settings)
-        const { social, character, strategy, contacts: directory } = await state.context(event.prompt)
-        const persona = mind.personality ? bot.settings.persona : undefined
-        const express = { ...(persona && { persona }), ...(character.length && { character }) }
         const prompt = (role: Stage) => get(role)?.prompt.trim() || responsibilities(role, mind, !!bot.embedding && !bot.settings.autoMemory)
-        const people = directory ? { contacts: directory } : {}
-        const round = { ...identity, ...people, currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
-          ...(mind.mood && { botState: await state.emotion() }), ...(bot.embedding && { memorySearchResults: memories }),
-          ...(social.length && { social }), ...(strategy.length && { strategy }) }
-        const understanding = await stage('understanding', prompt('understanding'), { ...round, outputFormat: get('understanding')?.outputSchema }, true, event.images)
-        const schema = get('decision')?.outputSchema?.trim()
-        const extractPeople = mind.people && !schema
-        const moodFormat = mind.mood ? '可选 botStateUpdate: {emotion, state}。' : ''
-        const result = await stage('decision', prompt('decision'), { ...round, understanding, ...express,
-          outputFormat: schema || (extractPeople ? '仅返回 JSON，decision 为本轮行动方案字符串。' + moodFormat + peopleFormat(mind)
-            : mind.mood ? '自然语言；更新情绪时可返回含 botStateUpdate: {emotion, state} 的 JSON。' : '自然语言') })
-        const parsed = structured<{ decision?: string; contacts?: PeopleUpdate; botStateUpdate?: { emotion?: string; state?: string } }>(result)
-        if (mind.people) contacts = parsed?.contacts
-        const decision = extractPeople && typeof parsed?.decision === 'string' ? parsed.decision : result
-        const mood = parsed?.botStateUpdate
-        if (mind.mood && mood) await state.saveMood(mood)
-        source = { understanding, decision }
-        await writeAtomicJson(file('cognition'), { ...source, time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
-        input = JSON.stringify({ ...identity, ...people, ...source, ...express, ...(bot.embedding && { memorySearchResults: memories }), currentTime: new Date(), outputFormat: get('action')?.outputSchema })
-        beginAction()
+        prepareTurn = async () => {
+          const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
+            role: 'user', content: [{ type: 'text', text: event.prompt }, ...event.images ?? []], timestamp: Date.now()
+          })
+          if (automatic()) {
+            await batch(ctx.sessionManager.getSessionId(), branch, firstRecent, bot.settings.contextTurns, extract)
+              .catch(error => report(ctx, error))
+            // Memory-agent lookups belong to the evicted batch, not the new prompt.
+            memories.length = 0
+          }
+          if (bot.embedding && event.prompt) await recall(event.prompt)
+          const identity = { name: bot.name, instructions: bot.instructions, rules: bot.rule, projects: bot.projects }
+          const beginAction = () => {
+            const actual = session().model ?? model
+            actionDone = start({ role: 'action', model: { provider: actual.provider, id: actual.id }, thinkingLevel: session().thinkingLevel })
+          }
+          if (!cognitive) {
+            beginAction()
+            input = JSON.stringify({ rules: bot.rule, soul: bot.soul, projects: bot.projects, memories })
+            return
+          }
+          const { social, character, strategy, contacts: directory } = await state.context(event.prompt)
+          const persona = mind.personality ? bot.settings.persona : undefined
+          const express = { ...(persona && { persona }), ...(character.length && { character }) }
+          const people = directory ? { contacts: directory } : {}
+          const round = { ...identity, ...people, currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
+            ...(mind.mood && { botState: await state.emotion() }), ...(bot.embedding && { memorySearchResults: memories }),
+            ...(social.length && { social }), ...(strategy.length && { strategy }) }
+          const understanding = await stage('understanding', prompt('understanding'), { ...round, outputFormat: get('understanding')?.outputSchema }, true, event.images)
+          const schema = get('decision')?.outputSchema?.trim()
+          const extractPeople = mind.people && !schema
+          const moodFormat = mind.mood ? '可选 botStateUpdate: {emotion, state}。' : ''
+          const result = await stage('decision', prompt('decision'), { ...round, understanding, ...express,
+            outputFormat: schema || (extractPeople ? '仅返回 JSON，decision 为本轮行动方案字符串。' + moodFormat + peopleFormat(mind)
+              : mind.mood ? '自然语言；更新情绪时可返回含 botStateUpdate: {emotion, state} 的 JSON。' : '自然语言') })
+          const parsed = structured<{ decision?: string; contacts?: PeopleUpdate; botStateUpdate?: { emotion?: string; state?: string } }>(result)
+          if (mind.people) contacts = parsed?.contacts
+          const decision = extractPeople && typeof parsed?.decision === 'string' ? parsed.decision : result
+          const mood = parsed?.botStateUpdate
+          if (mind.mood && mood) await state.saveMood(mood)
+          source = { understanding, decision }
+          await writeAtomicJson(file('cognition'), { ...source, time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
+          input = JSON.stringify({ ...identity, ...people, ...source, ...express, ...(bot.embedding && { memorySearchResults: memories }), currentTime: new Date(), outputFormat: get('action')?.outputSchema })
+          beginAction()
+        }
+        if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}` }
         return { systemPrompt: bot.settings.autoMemory && bot.embedding
           ? prompt('action') + '\n记忆代理按近期对话窗口批量提炼，无需申请。'
           : prompt('action') }

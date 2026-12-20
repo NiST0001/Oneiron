@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Owned host SQL facade for the pinned Hindsight DatabaseBackend API.
 
 Import is stdlib-only. No socket, DSN, asyncpg pool, SQLAlchemy engine, environment,

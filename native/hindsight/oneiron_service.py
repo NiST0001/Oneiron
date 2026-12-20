@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Bounded private operations on the ORIGINAL MemoryEngine, no HTTP/admin API.
 
 Construction imports no vendor code or resources. The bootstrap supplies an

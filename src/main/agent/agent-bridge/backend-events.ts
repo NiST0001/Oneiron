@@ -16,7 +16,9 @@ import {
 import type { BridgeRuntime } from './runtime'
 
 type BackendEventsPort = Pick<BridgeRuntime,
-  | 'activeKey' | 'activeSessionPath' | 'attachOwnedPolicyPipe' | 'authorizeRuntimeExecution'
+  | 'activeCwd' | 'sessionSelectionGeneration' | 'prepareNativeConversation' | 'stopBackendWriter'
+  | 'interruptBackendRuns' | 'clearBackendToolPermissionRequests' | 'clearBackendExtensionUiRequests'
+  | 'markSubagentBackendGone' | 'setStatus' | 'activeKey' | 'activeSessionPath' | 'attachOwnedPolicyPipe' | 'authorizeRuntimeExecution'
   | 'backendEventSources' | 'backendPool' | 'backendStillOwned' | 'canPublishNativeScopedEvent'
   | 'captureLiveMessageIdentityScope' | 'captureLiveMessageRuntime'
   | 'captureNativeUnreadCompletion' | 'capturePendingScope' | 'clearSubagentPermissions'
@@ -235,6 +237,7 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
 
     }
     if (type === 'agent_start') {
+      if (backend.botConnection) backend.botConnection = 'ready'
       if (backend.capability) backend.capability.runPending = true
       backend.queueSettledRunId = undefined
       backend.queueSettledGeneration = undefined
@@ -330,6 +333,47 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
   })
 }
 
+// EOF and child exit both retire the same pipe. Deliberate stops install
+// historyStop synchronously; only an unexpected retirement reaches this path.
+async function recoverBotPipe(bridge: BackendEventsPort, backend: BackendRecord, client: RpcClient) {
+  const { cwd, key, sessionPath } = backend
+  if (!sessionPath || backend.client !== client || backend.phase !== 'running' || backend.historyStop
+    || bridge.hostServicesClosing || !bridge.backendStillOwned(backend)) return
+  const identity = bridge.nativeStderrSources?.get(backend)
+  const generation = bridge.sessionSelectionGeneration
+  const selected = () => !bridge.stopping && !bridge.hostServicesClosing && bridge.activeKey === key
+    && bridge.activeCwd === cwd && bridge.activeSessionPath === sessionPath && bridge.sessionSelectionGeneration === generation
+  backend.historyMutation = true
+  try {
+    bridge.markSubagentBackendGone(backend, false)
+    bridge.clearBackendToolPermissionRequests(key)
+    bridge.clearBackendExtensionUiRequests(key)
+    const interrupted = bridge.interruptBackendRuns(backend, '智能体连接中断，本轮与队列未自动重发。')
+    const [exit, runs] = await Promise.allSettled([bridge.stopBackendWriter(backend), interrupted])
+    if (exit.status === 'rejected' && bridge.backendPool.get(key) === backend) throw exit.reason
+    if (runs.status === 'rejected') throw runs.reason
+    if (!selected() || bridge.backendPool.get(key)) return
+    if (backend.botConnection === 'recovered' || identity?.client !== client || identity.path !== sessionPath) {
+      throw new Error('智能体连接未恢复，请重新打开会话。')
+    }
+    const current = () => {
+      if (!selected()) throw new Error('智能体选择已改变')
+    }
+    // Reuse the active route and the normal trust, mode and SID checks. No prompt.
+    const info = await bridge.prepareNativeConversation({ cwd, sessionPath, sessionId: identity.id }, current)
+    const replacement = bridge.backendPool.get(key)
+    if (selected() && replacement && replacement.liveState?.backendId === info.liveState?.backendId) {
+      replacement.botConnection = 'recovered'
+      await bridge.pushSessionInfo()
+    }
+  } catch (error) {
+    if (selected()) bridge.setStatus({ phase: 'error', cwd, error: '智能体连接未恢复，请重新打开会话。' })
+    console.warn('[oneiron] Bot connection recovery failed:', error)
+  } finally {
+    backend.historyMutation = false
+  }
+}
+
 export function attachBackendPipe(bridge: BackendEventsPort, stream: Duplex, backend: BackendRecord, client: RpcClient,
   key: string, cwd: string, bot: Parameters<typeof attachPolicyOwnerPipe>[1]['bot'],
   creation: AgentHostServices['creation']): void {
@@ -353,6 +397,7 @@ export function attachBackendPipe(bridge: BackendEventsPort, stream: Duplex, bac
     },
     authorize: (request, assertPipe) => bridge.authorizeRuntimeExecution(backend, client, request, assertPipe),
     onRetire: () => {
+      if (bot) queueMicrotask(() => { void recoverBotPipe(bridge, backend, client) })
       for (const request of bridge.pendingRequests.getToolPermissionRequests()) {
         const pending = bridge.pendingRequests.getToolPermission(request.id)
         if (pending?.scope?.client === client && bridge.policyPendingScopes.has(request.id)) bridge.clearToolPermissionRequest(request.id)

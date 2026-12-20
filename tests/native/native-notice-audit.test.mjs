@@ -16,7 +16,7 @@ function snapshot(extra, refs) {
   }
   const metadata = (name, value) => add(`metadata/${name}.json`, 'metadata', Buffer.from(JSON.stringify(value)))
   const cargo = { ecosystem: 'cargo', version: '0.1.0', declared: 'MIT', selected: 'MIT', checksum: '0'.repeat(64), sources: [], files: [] }
-  const rootNotice = { ...add('licenses/oneiron.txt', 'license', text('LICENSE')), license: 'MIT' }
+  const rootNotice = { ...add('licenses/oneiron.txt', 'license', text('native/licenses/legacy-MIT.txt')), license: 'MIT' }
   const target = { platform: 'linux', arch: 'x64' }
   const components = [{ ...cargo, name: 'test-dependency', id: 'test-dependency', notices: [rootNotice] }]
   if (extra) components.push({ ...cargo, notices: [rootNotice], ...extra, id: extra.name, ...refs(add) })
@@ -25,6 +25,14 @@ function snapshot(extra, refs) {
   metadata('production-dependencies', [])
   return { bytes, verify: () => verifyNativeLicenseEvidence({ ...target, files }, bytes, { sha256, packagePath: path => path }) }
 }
+
+test('Oneiron packages carry the pinned MITNC license', () => {
+  const license = 'LicenseRef-MITNC-1.0'
+  const fixture = snapshot({ ecosystem: 'project', name: 'oneiron', declared: license, selected: license }, add => ({
+    notices: [{ ...add('licenses/project.txt', 'license', text('LICENSE')), license }]
+  }))
+  assert.equal(fixture.verify().status, 'license-evidence-checked')
+})
 
 test('the local GPUI WGPU fork needs both notice files and validates their actual bytes', () => {
   const fork = { ecosystem: 'project', name: 'gpui-pre-wgpu', version: '0.3.10', declared: 'Apache-2.0', selected: 'Apache-2.0' }

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Offline, duck-typed Hindsight Embeddings/CrossEncoderModel adapters.
 
 Import/construction is stdlib-only and does not inspect a directory or environment.

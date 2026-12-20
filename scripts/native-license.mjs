@@ -1,7 +1,7 @@
 import { verifyKnownNativeNotices } from './native-notice-audit.mjs'
 
 // Candidate evidence is a consistency check; it is not a legal or release approval.
-const allowed = new Set(['MIT', 'MIT-0', '0BSD', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Zlib', 'BSL-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'CC0-1.0', 'OFL-1.1', 'CDLA-Permissive-2.0', 'MPL-2.0', 'NCSA'])
+const allowed = new Set(['LicenseRef-MITNC-1.0', 'MIT', 'MIT-0', '0BSD', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Zlib', 'BSL-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'CC0-1.0', 'OFL-1.1', 'CDLA-Permissive-2.0', 'MPL-2.0', 'NCSA'])
 const blockedAsset = 'b3bd4b344a10dc351ac42574129686d80bd013b0a0077a6aa52d1345f55531fe'
 const coveredKinds = new Set(['gpui', 'node', 'sdk', 'service', 'native-module', 'asset'])
 const fail = message => { throw new Error(`License evidence: ${message}`) }

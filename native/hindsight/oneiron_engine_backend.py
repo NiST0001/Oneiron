@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Explicit MemoryEngine compatibility ports over the owned DB facade.
 
 No imports, backend, credential, environment or I/O at construction/module import.

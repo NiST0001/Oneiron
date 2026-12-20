@@ -338,8 +338,8 @@ Input: `Cargo.lock` · SHA-256 `3ec66b1b025c993044c4af95697e985503fcc2b5e1d95897
 | objc_id | 0.1.1 | MIT | [registry](rust-selection.json) |
 | object | 0.40.0 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | [registry](rust-selection.json) |
-| oneiron | 0.1.0 | MIT | local: gpui |
-| oneiron-files | 0.1.0 | MIT | local: files |
+| oneiron | 0.1.0 | LicenseRef-MITNC-1.0 | local: gpui |
+| oneiron-files | 0.1.0 | LicenseRef-MITNC-1.0 | local: files |
 | oo7 | 0.6.0 | MIT | [registry](rust-selection.json) |
 | open | 5.4.5 | MIT | [registry](rust-selection.json) |
 | option-ext | 0.2.0 | MPL-2.0 | [registry](rust-selection.json) |
@@ -366,8 +366,8 @@ Input: `Cargo.lock` · SHA-256 `3ec66b1b025c993044c4af95697e985503fcc2b5e1d95897
 | pin-project | 1.1.13 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
 | pin-project-internal | 1.1.13 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
 | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | [registry](rust-selection.json) |
-| oneiron-raytrace-lab | 0.1.0 | MIT | local: raytrace |
-| oneiron-ui | 0.1.0 | MIT | local: ui |
+| oneiron-raytrace-lab | 0.1.0 | LicenseRef-MITNC-1.0 | local: raytrace |
+| oneiron-ui | 0.1.0 | LicenseRef-MITNC-1.0 | local: ui |
 | piper | 0.2.5 | MIT OR Apache-2.0 | [registry](rust-selection.json) |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 | [registry](rust-selection.json) |
 | png | 0.17.16 | MIT OR Apache-2.0 | [registry](rust-selection.json) |

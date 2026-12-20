@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """One owned MemoryEngine operation, not an HTTP/admin/background daemon.
 
 The fixed entrypoint supplies verified paths and the captured private FD client.

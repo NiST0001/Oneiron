@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Hindsight LLMInterface -> captured Oneiron SDK RPC. No HTTP/auth/provider fallback.
 
 Factory import is explicit; module import is stdlib-only and opens no resource.

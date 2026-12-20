@@ -1,7 +1,9 @@
 // Test-only SDK RPC entry. Production never selects this provider or entrypoint.
+import { existsSync, watchFile, unwatchFile, unlinkSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { createProvider } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime, runRpcMode } from '@earendil-works/pi-coding-agent'
 import { createOneironRuntime } from '../../src/main/agent/runtime-host'
@@ -28,11 +30,29 @@ async function createFixtureRuntime() {
     || await realpath(join(root, 'fixture.txt')) !== join(root, 'fixture.txt')) {
     throw new Error('Fixture requires canonical temporary paths')
   }
+  if (process.env.ONEIRON_BOT_SESSION === '1') {
+    const trigger = join(root, 'drop-policy-pipe')
+    watchFile(trigger, { persistent: false, interval: 50 }, stat => {
+      if (!stat.size) return
+      unwatchFile(trigger)
+      unlinkSync(trigger)
+      // A bad frame on the fixture's own FD3 leaves the SDK process alive.
+      writeSync(3, Buffer.alloc(4, 255))
+    })
+  }
   const core = createP1AgentProvider(process.env.ONEIRON_BOT_SESSION === '1' ? [] : [
     { name: 'read', path: 'fixture.txt' },
     { name: 'write', path: 'result.txt', content: 'P1 fixture result\n' },
     { name: 'bash', command: 'cat fixture.txt' }
   ])
+  if (process.env.ONEIRON_BOT_SESSION === '1') {
+    // Even the first understanding call waits until the host has returned Send.
+    const release = join(root, 'send-accepted')
+    core.setResponses([async () => {
+      while (!existsSync(release)) await new Promise(resolve => setTimeout(resolve, 25))
+      return fauxAssistantMessage('P1 fixture complete')
+    }, fauxAssistantMessage('decision'), fauxAssistantMessage('P1 fixture complete')])
+  }
   const models = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: null, allowModelNetwork: false, refreshOnCreate: false })
   models.registerNativeProvider(createProvider({
     id: core.provider, auth: { apiKey: { name: 'fixture', resolve: async () => ({ auth: {} }) } },
