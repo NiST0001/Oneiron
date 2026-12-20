@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { access, readFile } from 'node:fs/promises'
+import { access, readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 
@@ -8,6 +8,28 @@ export const toolNames = [...creationTools, 'ffmpeg', 'ffprobe', 'ffplay', 'git'
 export type ToolName = typeof toolNames[number]
 export type ToolPaths = Partial<Record<ToolName, string>>
 export const gitExecutable = () => process.env.ONEIRON_GIT_EXECUTABLE || 'git'
+
+// GUI launchers often skip shell startup files. Search versioned NVM installs last.
+async function* linuxCliDirs() {
+  const { env } = process
+  const home = homedir()
+  const pnpm = env.PNPM_HOME || posix.join(env.XDG_DATA_HOME || posix.join(home, '.local/share'), 'pnpm')
+  const prefix = env.npm_config_prefix || env.NPM_CONFIG_PREFIX
+  if (prefix) yield posix.join(prefix, 'bin')
+  if (env.NVM_BIN) yield env.NVM_BIN
+  yield posix.join(home, '.npm-global/bin')
+  yield posix.join(home, '.npm/bin')
+  yield pnpm
+  yield posix.join(pnpm, 'bin')
+  yield posix.join(env.BUN_INSTALL || posix.join(home, '.bun'), 'bin')
+  yield posix.join(home, '.genmedia/bin')
+  yield posix.join(home, '.genmedia')
+  const versions = posix.join(env.NVM_DIR || posix.join(home, '.nvm'), 'versions/node')
+  const names = await readdir(versions).catch(() => [])
+  for (const name of names.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+    yield posix.join(versions, name, 'bin')
+  }
+}
 
 /** Keep the inherited defaults available when a user clears a saved override before restarting. */
 export async function findTool(tool: ToolName, override?: string): Promise<string | undefined> {
@@ -30,7 +52,11 @@ export async function findTool(tool: ToolName, override?: string): Promise<strin
   if (platform === 'darwin') dirs.push('/opt/homebrew/bin', '/usr/local/bin')
   const files = windows ? (npm ? [`${tool}.exe`, `${tool}.cmd`] : [`${tool}.exe`])
     : tool === 'python' ? ['python3', 'python'] : [tool]
-  for (const dir of new Set(dirs)) for (const name of files) {
+  async function* candidates() {
+    yield* new Set(dirs)
+    if (npm && platform === 'linux') yield* linuxCliDirs()
+  }
+  for await (const dir of candidates()) for (const name of files) {
     const file = path.resolve(windows ? dir.replace(/^"(.*)"$/, '$1') : dir, name)
     if (windows && tool === 'python' && /\\Microsoft\\WindowsApps\\python\.exe$/i.test(file)) continue
     try { await access(file, windows ? constants.F_OK : constants.X_OK) } catch { continue }

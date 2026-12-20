@@ -19,14 +19,24 @@ impl CreationPanel {
             if !value.is_empty() { input[key] = json!(value); }
         }
         if state["options"].is_object() { input["options"] = state["options"].clone(); }
-        if matches!(service, providers::EVO | "evolink-cli") {
+        for field in rows(&state["spec"]["textOptions"]).iter().filter_map(Value::as_str) {
+            let key = format!("image.{service}.{field}");
+            if self.fields.contains_key(&key) {
+                let value = self.value(&key, cx);
+                if value.trim().is_empty() {
+                    if let Some(map) = input["options"].as_object_mut() { map.remove(field); }
+                } else { input["options"][field] = json!(value); }
+            }
+        }
+        if state["spec"]["seedRange"].is_array() || service == providers::EVO {
             let key = &format!("image.{service}.seed");
             if self.fields.contains_key(key) {
                 let seed = self.value(key, cx);
                 let seed = seed.trim();
                 if !seed.is_empty() { input["seed"] = seed.parse::<i64>().map_or_else(|_| json!(seed), |v| json!(v)); }
             } else if state["seed"].is_number() { input["seed"] = state["seed"].clone(); }
-        } else if state["spec"].is_object() {
+        }
+        if state["spec"].is_object() && !matches!(service, providers::EVO | "evolink-cli") {
             input["modelSpec"] = state["spec"].clone();
         }
         input
@@ -44,9 +54,10 @@ impl CreationPanel {
 
     pub(super) fn image_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let mut params = div().min_w_0().flex().flex_col().gap_3().child(studio::heading(crate::i18n::tr("平台与模型")))
-            .child(parameter(crate::i18n::tr("平台"), self.directory_kinds("provider", &providers::services("image"), window, cx)));
         let provider = providers::visual(label(&self.form["provider"])).unwrap_or(providers::JIMENG);
+        let service = self.service_picker("image", provider, window, cx, |this, key, _| this.form["provider"] = json!(key));
+        let mut params = div().min_w_0().flex().flex_col().gap_3().child(studio::heading(crate::i18n::tr("平台与模型")))
+            .child(parameter(crate::i18n::tr("平台"), service));
         if !matches!(provider, providers::EVO | "evolink-cli") && !self.form["image"][provider]["model"].is_string()
             && let Some(first) = self.catalog(provider).and_then(|mut models| models.next()).cloned() {
             self.choose_image_model(provider, &first);
@@ -106,6 +117,10 @@ impl CreationPanel {
                 params = params.child(studio::caption(&note, p));
             }
         }
+        for field in rows(&spec["textOptions"]).iter().filter_map(Value::as_str) {
+            params = params.child(self.field(&format!("image.{provider}.{field}"), providers::option_name(field),
+                label(&options["options"][field]), window, cx));
+        }
         if spec["seedRange"].is_array() {
             let seed = options["seed"].as_i64().map(|v| v.to_string()).unwrap_or_default();
             let input = self.line_input(&format!("image.{provider}.seed"), &seed, window, cx);
@@ -130,8 +145,6 @@ fn entering_the_editor_refreshes_the_current_service_once_and_keeps_model_option
                 p.enabled = true;
                 p.settings = json!({"installed":true,"enabled":true});
                 p.data["project"] = json!({"id":"p","revision":7,"name":"海"});
-                p.mount_page(CreationPage::Images, false, cx);
-                p.form["provider"] = json!(EVO);
                 p
             });
             view = Some(panel.clone());
@@ -141,12 +154,16 @@ fn entering_the_editor_refreshes_the_current_service_once_and_keeps_model_option
         let requests = Rc::new(std::cell::RefCell::new(Vec::new()));
         let sink = requests.clone();
         let _sub = cx.subscribe(&panel, move |_, r: &BusinessRequest, _| sink.borrow_mut().push(r.clone()));
+        panel.update(cx, |p, cx| {
+            p.mount_page(CreationPage::Images, false, cx);
+            p.form["provider"] = json!(EVO);
+        });
         let draw = |cx: &mut App| gpui::AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
         }).unwrap();
         let take = |provider: &str, model: Option<&str>| {
-            let req = requests.borrow_mut().pop().unwrap();
+            let req = requests.borrow_mut().pop().unwrap_or_else(|| panic!("missing {provider} {model:?}"));
             assert!(requests.borrow().is_empty());
             assert_eq!(req.params["operation"], "providers.models");
             let mut args = json!({"provider":provider,"kind":"image","projectId":"p","revision":7});
@@ -193,7 +210,6 @@ fn entering_the_editor_refreshes_the_current_service_once_and_keeps_model_option
         panel.update(cx, |p, cx| {
             p.mount_page(CreationPage::Assets, false, cx);
             p.mount_page(CreationPage::Images, false, cx);
-                p.form["provider"] = json!(EVO);
         });
         draw(cx);
         reply(take(JIMENG, None), json!({"error":"账号未登录"}), cx);

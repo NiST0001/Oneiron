@@ -77,6 +77,7 @@ impl CreationPanel {
             else { this.form["videoManual"] = Value::Null; }
             if this.sequence().and_then(|s| subject(s, &this.video.track)).is_some_and(|t|
                 t["modelSpec"] == spec && (spec.is_null() || model_fits(t, &spec))) { cx.notify(); return; }
+            this.bodies.remove(&format!("{prefix}options/negative_prompt"));
             for field in ["model", "resolution", "seed"] { this.fields.remove(&format!("{prefix}{field}")); }
             this.track_edit(cx, |t| {
                 providers::reset_video_model(t);
@@ -106,52 +107,51 @@ impl CreationPanel {
                 }
             });
         }
-        let mut services = style::actions().gap_1();
-        for (key, name) in providers::services("video") {
-            let name = crate::i18n::tr(name);
-            let prefix = prefix.clone();
-            let button = self.action(format!("video-service-{key}"), name, window, cx, move |this, cx| {
-                if key == provider { return; }
-                this.picker.retire();
-                this.form["videoManual"] = Value::Null;
-                for field in ["model", "resolution", "seed"] { this.fields.remove(&format!("{prefix}{field}")); }
-                this.track_edit(cx, |track| {
-                    track["provider"] = json!(key);
-                    providers::reset_video_model(track);
-                    Ok(())
-                });
-            }).px_2().h(px(28.)).text_size(type_px(15.));
-            services = services.child(studio::active(button, key == provider, p, window, cx));
-        }
+        let track_id = self.video.track.clone();
+        let fields = prefix.clone();
+        let service = self.service_picker("video", provider, window, cx, move |this, key, cx| {
+            if this.video.track != track_id { return; }
+            this.form["videoManual"] = Value::Null;
+            this.bodies.remove(&format!("{fields}options/negative_prompt"));
+            for field in ["model", "resolution", "seed"] { this.fields.remove(&format!("{fields}{field}")); }
+            this.track_edit(cx, |track| {
+                track["provider"] = json!(key);
+                providers::reset_video_model(track);
+                Ok(())
+            });
+        });
         let refresh = self.action("video-model-refresh", "↻", window, cx, move |this, cx| {
             this.picker.retire();
             this.data["videoModels"][provider] = Value::Null;
             this.request_video_models(provider, cx);
         }).w(px(28.)).h(px(28.)).px_0().accessibility_label(crate::i18n::tr("刷新模型"))
             .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(crate::i18n::tr("刷新模型").into(), p == NativePalette::Contrast)).into());
-        body = body.child(services.child(refresh));
+        body = body.child(div().flex().min_w_0().items_center().gap_1()
+            .child(div().flex_1().min_w_0().child(service)).child(refresh));
         let expanded = self.form["videoParameters"] == true;
         let parameters = self.action("video-parameters", if expanded { crate::i18n::tr("▾ 参数") } else { crate::i18n::tr("▸ 参数") }, window, cx,
             move |this, _| this.form["videoParameters"] = json!(!expanded)).selected(expanded).px_1().text_size(type_px(14.));
         body = body.child(div().flex().min_w_0().items_center().gap_1()
             .child(div().min_w_0().flex_1().child(self.video_model_picker(t, window, cx))).child(parameters));
         if let Some(error) = catalog["error"].as_str() { body = body.child(studio::caption(error, p)); }
-        let spec = &t["modelSpec"];
+        let spec = self.selected_spec(t, "video", window, cx);
+        if let Some(error) = catalog["details"][label(&t["model"])].as_str() { body = body.child(studio::caption(error, p)); }
         let current = spec["model"].is_string() && t["model"] == spec["model"] && model_fits(t, spec);
         if !current && t["model"].is_string() && provider != providers::JIMENG {
             body = body.child(studio::caption(crate::i18n::tr("请按当前参考素材重新选模。"), p));
         }
-        if provider == providers::JIMENG && !spec.is_object() &&
+        let manual = !spec.is_object();
+        let parameters = expanded.then(|| spec.clone());
+        if provider == providers::JIMENG && manual &&
             (self.form["videoManual"] == prefix || t["model"].is_string() || catalog["error"].is_string()) {
             body = body.child(self.prop(t, "model", crate::i18n::tr("模型 ID"), window, cx));
         }
-        let details = expanded.then(|| (0, self.video_parameters(t, current, window, cx)));
+        let details = parameters.map(|spec| (0, self.video_parameters(t, &spec, current, window, cx)));
         body.children(motion::drawer("video-model-details", details, p, window, cx))
     }
 
-    fn video_parameters(&mut self, t: &Value, current: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn video_parameters(&mut self, t: &Value, spec: &Value, current: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let spec = &t["modelSpec"];
         let mut body = div().flex().flex_col().gap_1();
         if current {
             let details = model_details(spec);
@@ -175,6 +175,9 @@ impl CreationPanel {
             }
             let seconds = self.sequence().map(|s| (duration(t) as f64 / fps(s)).round().to_string()).unwrap_or_default();
             body = body.child(self.model_options(spec, t, &seconds, None, window, cx));
+            for field in rows(&spec["textOptions"]).iter().filter_map(Value::as_str) {
+                body = body.child(self.prop(t, &format!("options/{field}"), providers::option_name(field), window, cx));
+            }
         }
         let cli = providers::clip(t) == providers::JIMENG;
         if cli && !spec["resolutions"].is_array() {

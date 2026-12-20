@@ -78,7 +78,7 @@ impl CreationPanel {
 
     pub(in crate::creation) fn dismiss_review_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(review) = &self.video.review else { return false };
-        if self.picker.is_open("video-model") || self.settings_composing(window, cx) { return false; }
+        if self.picker.is_open("video-model") || self.picker.is_open("creation-service") || self.settings_composing(window, cx) { return false; }
         let focus = review.focus.clone();
         self.dismiss_review(&focus, focus.contains_focused(window, cx), window, cx);
         true
@@ -153,7 +153,7 @@ impl CreationPanel {
             .when(plan["input"].is_object(), |d| d.child(studio::caption(&Self::upload_summary(plan), p).flex_none()))
             .child(studio::caption(&images::preview_cost(plan, service), p).flex_none()).child(footer)
             .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                if side.is_some() && (this.picker.is_open("video-model")
+                if side.is_some() && (this.picker.is_open("video-model") || this.picker.is_open("creation-service")
                     || this.video.inspector_bounds.get().is_some_and(|b| b.contains(&event.position))) { return; }
                 this.dismiss_review(&outside, false, window, cx);
             }));

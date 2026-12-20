@@ -34,7 +34,29 @@ export function workflow(model: string, graph: Graph) {
   if (!prompts.length) throw new ServiceError(`${model}：请在正向提示词中写入 {{prompt}}`)
   const mode = video ? images.length ? 'i2v' : 't2v' : images.length ? 'i2i' : 't2i'
   const route = spec('comfyui', model, model.slice(0, -5), mode)
-  return { route, output, apply(prompt: string, image?: string, duration?: number) {
+  const samplers = nodes.filter(([, n]) => n.class_type === 'KSampler')
+  const sampler = samplers.find(([, n]) => title(n) === 'Oneiron Sampler')?.[1]
+    ?? (samplers.length === 1 ? samplers[0][1] : undefined)
+  if (sampler) {
+    const choices = { steps: [10, 15, 20, 25, 30, 40, 50, 60], cfg: [1, 2, 3, 3.5, 4, 5, 6, 7, 7.5, 8, 10, 12],
+      denoise: [0.1, 0.2, 0.35, 0.5, 0.65, 0.75, 0.85, 1],
+      sampler_name: ['euler', 'euler_ancestral', 'heun', 'dpmpp_2m', 'dpmpp_2m_sde', 'ddim'],
+      scheduler: ['normal', 'karras', 'exponential', 'simple', 'sgm_uniform'] }
+    if (typeof sampler.inputs.seed === 'number') route.seedRange = [0, Number.MAX_SAFE_INTEGER]
+    for (const [key, values] of Object.entries(choices)) {
+      const current = sampler.inputs[key]
+      if (typeof current !== 'string' && typeof current !== 'number') continue
+      ;(route.options ??= {})[key] = [...new Set([String(current), ...values.map(String)])]
+      ;(route.defaults ??= {})[key] = String(current)
+    }
+  }
+  return { route, output, apply(prompt: string, image?: string, duration?: number, options?: Record<string, string>, seed?: number) {
+    if (sampler) {
+      if (seed != null && route.seedRange) sampler.inputs.seed = seed
+      for (const [key, value] of Object.entries(options ?? {})) {
+        if (route.options?.[key]) sampler.inputs[key] = typeof sampler.inputs[key] === 'number' ? Number(value) : value
+      }
+    }
     for (const [, n] of nodes) {
       if (n.inputs?.seconds === '{{seconds}}') n.inputs.seconds = duration ?? 5
       if (n.inputs?.value === '{{seconds}}') n.inputs.value = duration ?? 5
@@ -81,7 +103,7 @@ export const comfyui: Service = async r => {
       const file = await response.json() as { name: string; subfolder?: string }
       image = file.subfolder ? `${file.subfolder}/${file.name}` : file.name
     }
-    const prompt = flow.apply(r.input.prompt, image, r.input.duration)
+    const prompt = flow.apply(r.input.prompt, image, r.input.duration, r.input.options, r.input.seed)
     if (r.input.provider === 'comfyui-cli') {
       const url = new URL(base)
       if (url.protocol !== 'http:' || url.pathname !== '/') throw new ServiceError('comfy run 请使用 http://主机:端口')

@@ -19,8 +19,11 @@ export function checkOptions(input: GenerationInput, spec: VisualModelSpec, asse
   }
   if (input.generateAudio != null && (spec.generateAudio === false || spec.provider === 'evolink' && !spec.generateAudio)) throw new Error('该模型无需设置同步音频')
   const seed = input.seed
-  if (seed != null && spec.provider === 'evolink' && (!spec.seedRange || !Number.isSafeInteger(seed) || seed < spec.seedRange[0] || seed > spec.seedRange[1])) {
+  if (seed != null && (spec.seedRange || spec.provider === 'evolink') && (!spec.seedRange || !Number.isSafeInteger(seed) || seed < spec.seedRange[0] || seed > spec.seedRange[1])) {
     throw new Error(spec.seedRange ? `随机种子范围：${spec.seedRange.join('–')}` : '该模型无需设置随机种子')
+  }
+  if (spec.provider === 'minimax-cli' && input.options?.prompt_enhance === 'false' && !input.size && !input.ratio) {
+    throw new Error('关闭提示词增强时请选择具体尺寸或比例')
   }
   const times = spec.durations
   if (input.duration != null && times?.length && !times.includes(input.duration)) {
@@ -28,6 +31,7 @@ export function checkOptions(input: GenerationInput, spec: VisualModelSpec, asse
     throw new Error(`该模型支持 ${span} 秒整数时长`)
   }
   for (const [name, value] of Object.entries(input.options ?? {})) {
+    if (spec.textOptions?.includes(name) && typeof value === 'string') continue
     if (!spec.options?.[name]?.includes(value)) throw new Error(`请重新选择 ${spec.model} 的 ${name} 选项`)
   }
   const value = (key: string) => {

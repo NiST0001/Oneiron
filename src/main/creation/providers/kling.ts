@@ -54,14 +54,15 @@ function catalog(body: Body, kind: VisualKind, selected?: string) {
       for (const arg of item.arguments ?? []) {
         const values = (arg.allowedValues ?? arg.allowed_values ?? []).map(String)
         const flag = `--${arg.name}`
-        switch (arg.name.replaceAll('_', '').toLowerCase()) {
+        switch (arg.name.replace(/[-_]/g, '').toLowerCase()) {
           case 'aspectratio': spec.ratios = values; fields.ratio = flag; break
           case 'imgresolution': case 'videoresolution': case 'resolution':
             spec.resolutions = values; fields.resolution = flag; break
           case 'duration': fields.duration = flag; spec.durations = values.map(Number).filter(n => Number.isInteger(n) && n > 0); break
           case 'enableaudio': fields.generateAudio = flag; spec.generateAudio = true; break
-          case 'mode': case 'imagecount': case 'keeporiginalsound':
-            if (values.length) (spec.options ??= {})[arg.name] = values
+          case 'prompt': case 'model': case 'poll': case 'output': break
+          default:
+            if (values.length && !item.inputs?.some(i => i.name === arg.name)) (spec.options ??= {})[arg.name] = values
         }
       }
       return [{ tool, item, spec, fields }]

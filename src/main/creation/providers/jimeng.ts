@@ -54,7 +54,7 @@ export async function jimengCapabilities(run?: Runner) {
 
 // The web catalog uses numeric ratio codes, while generate-image accepts display ratios.
 // An original-aspect choice is represented by omitting --ratio.
-function imageOptions(item: Partial<Model>, spec: VisualModelSpec) {
+function modelOptions(item: Partial<Model>, spec: VisualModelSpec) {
   const config = item.parameterConfig
   const defaults: Record<string, string> = {}
   const labels: Record<string, string> = {}
@@ -62,13 +62,14 @@ function imageOptions(item: Partial<Model>, spec: VisualModelSpec) {
   for (const [key, list, fallback] of [
     ['ratio', 'ratios', undefined], ['resolution', 'resolutions', item.defaultResolution], ['effort', 'efforts', item.defaultEffort]
   ] as const) {
+    if (key === 'effort' && spec.mode === 'video') continue
     const field = config?.dimensions?.find(d => d.key === key)
     const choices = new Map<string, string>()
     if (field?.label) labels[key] = field.label
     for (const option of field?.option_list ?? []) {
       if (option.disabled) continue
       const value = key === 'ratio' ? option.value === '0' && item.ratioOptional ? '' : option.label : option.value
-      if (value && spec[list] && !spec[list].includes(value)) continue
+      if (value && spec[list]?.length && !spec[list].includes(value)) continue
       choices.set(option.value, value)
       if (option.label !== value) labels[`${key}:${value}`] = option.label
     }
@@ -104,11 +105,13 @@ export async function jimengModels(kind: VisualKind, guard: CreationGuard, run?:
       const list = item[key]
       if (Array.isArray(list)) spec[key] = list.map(String)
     }
-    if (kind === 'image') imageOptions(item, spec)
+    modelOptions(item, spec)
     if (kind === 'video') {
-      const times = item.durations
+      const choices = item.parameterConfig?.dimensions?.find(d => d.key === 'duration')?.option_list
+      const times = choices?.length ? choices.filter(c => !c.disabled).map(c => Number(c.value)) : item.durations
       if (Array.isArray(times)) spec.durations = times.map(Number).filter(v => Number.isInteger(v) && v > 0)
       else if (times?.max && times.min > 0) spec.durations = Array.from({ length: times.max - times.min + 1 }, (_, n) => times.min + n)
+      if (spec.durations) spec.durations.sort((a, b) => a - b)
       if (item.supportsGenerateAudio != null) spec.generateAudio = item.supportsGenerateAudio
     }
     return [spec]

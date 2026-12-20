@@ -154,17 +154,15 @@ impl CreationPanel {
                     format!("{}  {}", label(&spec["family"]), video::model_details(spec))));
             }
         }
-        let spec = if matches!(provider, providers::EVO | "evolink-cli") && state["model"].is_string() {
-            rows(&catalog["models"]).iter().find(|s| s["model"] == state["model"] && providers::output_kind(s) == media)
-                .unwrap_or(&state["modelSpec"])
-        } else { &state["modelSpec"] };
+        let spec = self.selected_spec(state, media, window, cx);
+        if let Some(error) = catalog["details"][label(&state["model"])].as_str() { body = body.child(studio::caption(error, p)); }
         let title = spec["name"].as_str().or(state["model"].as_str()).unwrap_or(crate::i18n::tr("选择模型"));
         let picker = self.node_picker(layer, MODEL, title, choices, window, cx, move |this, key, cx| {
             let Ok(i) = key.parse::<usize>() else { return };
             let spec = this.data[cache][provider]["models"][i].clone();
             if spec.is_object() {
                 this.node_settings(cx, |s| {
-                    if s["modelSpec"] != spec { *s = json!({"provider":provider,"model":spec["model"],"modelSpec":spec}); }
+                    if s["model"] != spec["model"] { *s = json!({"provider":provider,"model":spec["model"],"modelSpec":spec}); }
                 });
             }
         });
@@ -243,6 +241,44 @@ impl CreationPanel {
             let key = format!("node:{}", id(node));
             let text = self.board.drafts.get(id(node)).map_or_else(|| label(&node["prompt"]), String::as_str).to_owned();
             form = form.child(self.body_input(&key, &text, window, cx));
+        }
+        let node = self.node_list().nth(index)?;
+        let settings = &node["settings"];
+        let catalog = &self.data[providers::model_cache(kind(node))][label(&settings["provider"])];
+        let detail = &catalog["details"][label(&settings["model"])];
+        let spec = if detail.is_object() { detail } else {
+            rows(&catalog["models"]).iter().find(|s| s["model"] == settings["model"]).unwrap_or(&settings["modelSpec"])
+        };
+        let negative = !pinned && !audio && rows(&spec["textOptions"]).iter().any(|f| f == "negative_prompt");
+        if !pinned && !audio && (spec["seedRange"].is_array()
+            || (settings["provider"] == providers::JIMENG && kind(node) == "video")) {
+            let key = format!("node-seed:{}:{}:{}", id(node), label(&settings["provider"]), label(&settings["model"]));
+            let seed = settings["seed"].as_i64().map(|v| v.to_string()).unwrap_or_default();
+            let input = self.line_input(&key, &seed, window, cx);
+            let save = self.action_on(layer, "node-apply-seed", crate::i18n::tr("应用随机种子"), window, cx, move |this, cx| {
+                let value = this.value(&key, cx);
+                let seed = if value.trim().is_empty() { Value::Null }
+                    else if let Ok(n) = value.trim().parse::<i64>() { json!(n) }
+                    else { this.error = Some(crate::i18n::tr("随机种子请填整数").to_owned()); cx.notify(); return; };
+                this.node_settings(cx, |s| s["seed"] = seed);
+            });
+            form = form.child(div().flex().items_center().gap_1().child(div().flex_1().min_w_0().child(input)).child(save));
+        }
+        if negative {
+            let node = self.node_list().nth(index)?;
+            let settings = &node["settings"];
+            let key = format!("node-negative:{}:{}", id(node), label(&settings["model"]));
+            let text = label(&settings["options"]["negative_prompt"]).to_owned();
+            let input = self.field(&key, providers::option_name("negative_prompt"), &text, window, cx);
+            let save = self.action_on(layer, "node-apply-negative", crate::i18n::tr("应用"), window, cx, move |this, cx| {
+                let value = this.value(&key, cx);
+                this.node_settings(cx, |s| {
+                    if value.trim().is_empty() {
+                        if let Some(options) = s["options"].as_object_mut() { options.remove("negative_prompt"); }
+                    } else { s["options"]["negative_prompt"] = json!(value); }
+                });
+            });
+            form = form.child(div().flex().items_end().gap_1().child(div().flex_1().min_w_0().child(input)).child(save));
         }
         let node = self.node_list().nth(index)?;
         if audio && (!pinned || !rows(&node["inputs"]).is_empty()) {

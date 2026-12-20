@@ -65,6 +65,19 @@ it('即梦图像详情采用 type、网页选项和默认组合，比例代码�
   }])
 })
 
+it('即梦视频详情从网页维度补全空列表并过滤停用档位', async () => {
+  const run = vi.fn().mockResolvedValue(reply({ modelId: 'film', type: 'video', resolutions: [], parameterConfig: {
+    dimensions: [
+      { key: 'ratio', option_list: [{ value: '2', label: '16:9' }] },
+      { key: 'resolution', option_list: [{ value: '720p', label: '高清' }] },
+      { key: 'duration', option_list: [{ value: '10' }, { value: '5' }, { value: '8', disabled: true }] }
+    ]
+  } }))
+  expect(await jimengModels('video', guard, run, 'film')).toMatchObject([{
+    ratios: ['16:9'], resolutions: ['720p'], durations: [5, 10], labels: { 'resolution:720p': '高清' }
+  }])
+})
+
 it('按当前即梦模型读取独立规格，按实际档位建稿，保留手填 ID', async () => {
   const run = vi.fn().mockResolvedValue(reply({ modelId: 'video-key', name: '样片', kind: 'video',
     ratios: ['16:9'], resolutions: ['480p'], durations: { min: 4, max: 6 }, supportsGenerateAudio: false }))

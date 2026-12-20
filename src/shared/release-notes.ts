@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.16',
+    changes: [
+      '创作工作台的图像、视频和节点页统一按所选 CLI 和模型显示可用参数。',
+      '设置 → 通用中的外部工具默认收起，Linux 可自动查找更多常用安装目录中的创作工具。'
+    ]
+  },
+  {
     version: '0.2.15',
     changes: [
       '创作首页新增可折叠的工程画廊，可查看全部登记工程，右键工程卡片即可管理。',

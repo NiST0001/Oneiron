@@ -16,8 +16,8 @@ pub(super) const VISUAL: &[(&str, &str)] = &[
 ];
 
 pub(super) fn services(kind: &str) -> Vec<(&'static str, &'static str)> {
-    VISUAL.iter().copied().filter(|(id, _)| match id.strip_suffix("-cli").unwrap_or(id) {
-        "fal" | "replicate" => kind == "image",
+    VISUAL.iter().copied().filter(|(id, _)| match *id {
+        "fal" | "replicate" | "fal-cli" | "replicate-cli" => kind == "image",
         "runway" | "minimax" | "wan" | "pixverse" => kind == "video",
         _ => true,
     }).collect()
@@ -32,6 +32,10 @@ pub(super) fn title(key: &str) -> &str {
 
 pub(super) fn clip(t: &Value) -> &'static str {
     if t["kind"] == "aiAudio" { "local" } else { visual(label(&t["provider"])).unwrap_or(JIMENG) }
+}
+
+pub(super) fn has_details(provider: &str) -> bool {
+    matches!(provider, JIMENG | "fal-cli" | "replicate-cli" | "evolink-cli")
 }
 
 pub(super) fn visual(key: &str) -> Option<&'static str> {
@@ -90,7 +94,7 @@ impl CreationPanel {
         let read = &self.form["catalogRead"];
         if read["provider"] != provider { return Some((provider, None)); }
         let model = self.form["image"][provider]["model"].as_str()?;
-        if provider != JIMENG || read["model"] == model { return None; }
+        if !has_details(provider) || read["model"] == model { return None; }
         let spec = self.catalog(provider)?.find(|s| s["model"] == model);
         if spec.is_some_and(|s| ["ratios", "resolutions", "efforts"].iter().all(|key| s[*key].is_array())) { return None; }
         Some((provider, Some(model.to_owned())))
@@ -109,6 +113,20 @@ impl CreationPanel {
         }
     }
 
+    pub(super) fn service_picker(&self, kind: &str, current: &'static str, window: &mut Window, cx: &mut Context<Self>,
+        choose: impl Fn(&mut Self, String, &mut Context<Self>) + 'static) -> gpui::AnyElement {
+        let name = |key: &str| {
+            let title = title(key);
+            if title.ends_with("CLI") { title.to_owned() } else { format!("{title} API") }
+        };
+        let choices = services(kind).into_iter().map(|(key, _)| style::PickerChoice {
+            value: key.to_owned(), label: format!("{}{}", if key == current { "✓  " } else { "" }, name(key)),
+        }).collect();
+        self.studio_picker("creation-service", &name(current), choices, window, cx, move |this, key, cx| {
+            if key != current { choose(this, key, cx); }
+        })
+    }
+
     pub(super) fn family_bar(&self, provider: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let kind = self.model_kind()?;
         let mut families = Vec::new();
@@ -120,9 +138,23 @@ impl CreationPanel {
             value: name.to_owned(), label: name.to_owned(),
         }).collect();
         let picker = self.studio_picker("creation-model-family", self.family(kind, provider), choices, window, cx,
-            move |this, name| this.form["modelFamily"][kind] = json!(name));
+            move |this, name, _| this.form["modelFamily"][kind] = json!(name));
         Some(style::actions().child(crate::i18n::tr("筛选家族")).child(picker))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn cli_services_and_details_follow_output_kind() {
+    for provider in ["wan-cli", "minimax-cli", "pixverse-cli", "vidu"] {
+        for kind in ["image", "video"] { assert!(services(kind).iter().any(|s| s.0 == provider)); }
+    }
+    for provider in ["fal-cli", "replicate-cli"] {
+        assert!(has_details(provider));
+        assert!(services("image").iter().any(|s| s.0 == provider));
+        assert!(!services("video").iter().any(|s| s.0 == provider));
+    }
+    assert!(!services("image").iter().any(|s| s.0 == "wan"));
 }
 
 #[cfg(test)]

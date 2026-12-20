@@ -7,7 +7,19 @@ pub(in crate::creation) fn option_name(key: &str) -> &str {
         "duration" => crate::i18n::tr("时长"), "generateAudio" => crate::i18n::tr("同步音频"),
         "background" => crate::i18n::tr("背景"), "output_format" => crate::i18n::tr("输出格式"), "speed" => crate::i18n::tr("生成速度"), "thinking_level" => crate::i18n::tr("思考等级"),
         "dynamic_range" => crate::i18n::tr("动态范围"), "prompt_extend" => crate::i18n::tr("扩写提示"), "keep_original_sound" | "keepOriginalSound" => crate::i18n::tr("保留原声"),
-        "mode" => crate::i18n::tr("模式"), "n" | "imageCount" | "image_count" => crate::i18n::tr("请求张数"), "prompt_priority" => crate::i18n::tr("提示优化"), "shot_type" => crate::i18n::tr("镜头结构"),
+        "steps" | "num_inference_steps" => crate::i18n::tr("采样步数"),
+        "cfg" | "guidance" | "guidance_scale" => crate::i18n::tr("引导强度"),
+        "sampler_name" => crate::i18n::tr("采样器"), "scheduler" => crate::i18n::tr("调度器"),
+        "denoise" => crate::i18n::tr("降噪强度"), "watermark" => crate::i18n::tr("水印"),
+        "transition" => crate::i18n::tr("生成变体"), "codec" => crate::i18n::tr("视频编码"),
+        "multi_shot" => crate::i18n::tr("多镜头"), "off_peak" => crate::i18n::tr("闲时生成"),
+        "schedule_mode" => crate::i18n::tr("额度模式"), "output_quality" => crate::i18n::tr("输出质量"),
+        "go_fast" => crate::i18n::tr("加速"), "megapixels" => crate::i18n::tr("百万像素"),
+        "negative_prompt" => crate::i18n::tr("负面提示词"), "prompt_enhance" => crate::i18n::tr("提示词增强"),
+        "output_compression" => crate::i18n::tr("压缩质量"), "frame_count" => crate::i18n::tr("帧数"),
+        "frame_duration_ms" => crate::i18n::tr("每帧毫秒数"),
+        "prompt_optimizer" => crate::i18n::tr("提示优化"), "detail_level" => crate::i18n::tr("细节等级"),
+        "mode" => crate::i18n::tr("模式"), "sample_count" | "num_images" | "num_outputs" | "n" | "imageCount" | "image_count" => crate::i18n::tr("请求张数"), "prompt_priority" => crate::i18n::tr("提示优化"), "shot_type" => crate::i18n::tr("镜头结构"),
         "draft" => crate::i18n::tr("480p 付费草稿"), other => other,
     }
 }
@@ -115,6 +127,7 @@ impl CreationPanel {
         let images = counts.0.to_string();
         let videos = counts.1.to_string();
         let facts = [("duration", seconds), ("imageCount", images.as_str()), ("videoCount", videos.as_str())];
+        let update = ((video || node) && state["modelSpec"] != *spec).then(|| std::rc::Rc::new(spec.clone()));
         let mut chips = style::actions().gap_1();
         let mut details = None;
         for (index, (key, values, nested)) in groups(spec, node).enumerate() {
@@ -142,10 +155,12 @@ impl CreationPanel {
                 let field = key.to_owned();
                 let target = value.clone();
                 let title = spec["labels"][format!("{key}:{raw}")].as_str().map(str::to_owned).unwrap_or_else(|| caption(key, value));
-                let required = !node && !video && spec["defaults"][key].is_string();
+                let required = !nested && !node && !video && spec["defaults"][key].is_string();
+                let update = update.clone();
                 let button = self.action_on(layer, format!("option-{service}-{key}-{raw}"), &title, window, cx, move |this, cx| {
                     if active && required { return; }
                     let apply = |state: &mut Value| {
+                        if let Some(spec) = &update { state["modelSpec"] = (**spec).clone(); }
                         if let Some(options) = state.get_mut("options").and_then(Value::as_object_mut) {
                             for key in &reset { options.remove(key); }
                         }

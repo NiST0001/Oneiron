@@ -4,10 +4,6 @@ import { landscape, ratios, seconds, ServiceError, spec, type Service } from './
 const hailuo = { durations: [6, 10], resolutions: ['768P', '1080P'], conflicts: [['duration', '10', 'resolution', '1080P']] as [string, string, string, string][] }
 const wanVideo = { durations: [5, 10, 15], resolutions: ['720P', '1080P'], generateAudio: true }
 export const chinaModels = [
-  spec('minimax-cli', 'MiniMax-Hailuo-2.3', '海螺 2.3 · 文生视频', 't2v', { durations: [6] }),
-  spec('minimax-cli', 'MiniMax-Hailuo-2.3-i2v', '海螺 2.3 · 首帧', 'i2v', { durations: [6] }),
-  spec('wan-cli', 'wan2.6-t2v', '万相 2.6 · 文生视频', 't2v', { ...wanVideo, ratios: landscape, generateAudio: false }),
-  spec('wan-cli', 'wan2.6-i2v', '万相 2.6 · 首帧', 'i2v', { ...wanVideo, generateAudio: false }),
   spec('minimax', 'MiniMax-Hailuo-2.3', '海螺 2.3 · 文生视频', 't2v', hailuo),
   spec('minimax', 'MiniMax-Hailuo-2.3-i2v', '海螺 2.3 · 首帧', 'i2v', hailuo),
   spec('wan', 'wan2.6-t2v', '万相 2.6 · 文生视频', 't2v', { ...wanVideo, ratios: landscape }),

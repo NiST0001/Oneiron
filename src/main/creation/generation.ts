@@ -7,7 +7,7 @@ import { importAssets, original } from './assets'
 import { assetFolders, defaultCanvas, resultFolder, videoFolder } from './folders'
 import { isVisualProvider, prepareVisual, runVisual } from './providers'
 import { comfyModels } from './providers/comfyui'
-import { elevenlabs } from './providers/elevenlabs'
+import { audioSettings, elevenlabs } from './providers/elevenlabs'
 import { executeService, Request } from './providers/services'
 import { evoRequest } from './providers/evolink/request'
 import { resolveGenerationInput } from './entities'
@@ -115,9 +115,9 @@ function videoSource({ project }: OpenProject, args: Record<string, unknown>): G
 }
 
 function nodeSource(open: OpenProject, node: ReturnType<typeof findNode>): Source {
-  const { provider, model, modelSpec, size, quality, duration, ratio, resolution, generateAudio, options, effort, mode } = node.settings
+  const { provider, model, modelSpec, size, quality, duration, ratio, resolution, seed, generateAudio, options, effort, mode } = node.settings
   return { kind: node.kind, provider, prompt: node.prompt, assetIds: nodeInputs(open.project, node).map(a => a.id),
-    model, modelSpec, size, quality, duration, ratio, resolution, generateAudio, options, effort, mode }
+    model, modelSpec, size, quality, duration, ratio, resolution, seed, generateAudio, options, effort, mode }
 }
 
 function visualSource(open: OpenProject, args: Record<string, unknown>) {
@@ -331,8 +331,8 @@ export async function runGeneration(projects: CreationProjects, open: OpenProjec
       && job.status === 'draft' && provider === 'local' && job.input.kind === 'audio'
     if (audio) {
       if (job.input.assetIds.length) throw new Error('ElevenLabs 仅发送文字，请移除参考原件')
-      job.input = { ...job.input, provider: args.audioProvider === 'elevenlabs-cli' ? 'elevenlabs-cli' : 'elevenlabs', model: job.input.mode === 'tts' ? 'eleven_multilingual_v2'
-        : job.input.mode === 'sfx' ? 'eleven_text_to_sound_v2' : 'music' }
+      job.input = { ...job.input, provider: args.audioProvider === 'elevenlabs-cli' ? 'elevenlabs-cli' : 'elevenlabs',
+        ...audioSettings(job.input.mode, args.audioOptions) }
     } else if (!isVisualProvider(provider)) continue
     const submit = job.status === 'draft' && action === 'confirm'
     const retrieve = job.status === 'submitted' && job.remote?.ready === 'true'

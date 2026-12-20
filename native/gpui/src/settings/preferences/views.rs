@@ -292,7 +292,16 @@ impl PreferencesPanel {
     }
     fn external_tools(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let mut section = card(crate::i18n::tr("外部工具"), "", p, cx);
+        let arrow = if self.tools_open { "▾" } else { "▸" };
+        let title = format!("{arrow}  {}  ·  {}", crate::i18n::tr("外部工具"), TOOLS.len());
+        let mut section = panel_style::settings_surface(p, cx).child(self.action(
+            "external-tools-toggle", title, true, self.tools_open, |panel, window, cx| {
+                if panel.settings_composing(window, cx) { return; }
+                panel.tools_open = !panel.tools_open;
+                cx.notify();
+            }, window, cx,
+        ));
+        if !self.tools_open { return section; }
         if let Some(error) = self.tools["error"].as_str() { return section.child(hint(error, p)); }
         let enabled = self.enabled();
         let mut valid = true;

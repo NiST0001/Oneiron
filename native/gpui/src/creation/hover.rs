@@ -3,6 +3,35 @@ use super::*;
 use gpui::{Bounds, EntityId, HitboxBehavior, ObjectFit, Pixels, StyledImage, WeakEntity, img, retain_all};
 use std::{path::Path, time::{Duration, Instant}};
 
+#[test]
+fn video_description_keeps_list_and_other_model_intact() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.page = CreationPage::Video;
+    let service = providers::JIMENG;
+    let models = json!([{"model":"a","name":"Seedance","mode":"video"},{"model":"b","mode":"video"}]);
+    panel.receive_models(service, "video", None, json!({"modelCatalog":{"provider":service,"kind":"video","models":models}}));
+    panel.receive_models(service, "video", Some("a".into()), json!({"modelCatalog":{"provider":service,"kind":"video",
+        "models":[{"model":"a","mode":"video","resolutions":["720p"],"durations":[5,10]}]}}));
+    let catalog = &panel.data["videoModels"][service];
+    assert_eq!(catalog["models"], models);
+    assert_eq!(catalog["details"]["a"]["name"], "Seedance");
+    assert_eq!(catalog["details"]["a"]["resolutions"], json!(["720p"]));
+    assert!(catalog["details"]["b"].is_null());
+}
+
+#[cfg(test)]
+#[test]
+fn cli_description_drops_unsupported_seed_from_node_parameters() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.page = CreationPage::Nodes;
+    let service = "fal-cli";
+    let mut spec = json!({"model":"a","mode":"t2i","seedRange":[0,42]});
+    panel.receive_models(service, "image", None, json!({"modelCatalog":{"provider":service,"kind":"image","models":[spec]}}));
+    spec.as_object_mut().unwrap().remove("seedRange");
+    panel.receive_models(service, "image", Some("a".into()), json!({"modelCatalog":{"provider":service,"kind":"image","models":[spec]}}));
+    assert_eq!(panel.data["imageModels"][service]["details"]["a"], spec);
+}
+
 enum Visit {
     Entered(Instant),
     Requested,
@@ -75,11 +104,51 @@ impl CreationPanel {
         }
     }
 
+    pub(super) fn selected_spec<'a>(&'a self, state: &'a Value, kind: &'static str, window: &mut Window,
+        cx: &mut Context<Self>) -> &'a Value {
+        let saved = &state["modelSpec"];
+        let Some(model) = state["model"].as_str() else { return saved };
+        let provider = providers::visual(label(&state["provider"])).unwrap_or(providers::JIMENG);
+        let catalog = &self.data[providers::model_cache(kind)][provider];
+        let Some(listed) = rows(&catalog["models"]).iter().find(|s| s["model"] == model && providers::output_kind(s) == kind)
+            else { return saved };
+        if !providers::has_details(provider) { return listed; }
+        if !saved.is_object() && provider == providers::JIMENG { return saved; }
+        let detail = &catalog["details"][model];
+        if detail.is_object() { return detail; }
+        if detail.is_null() && self.ready() && !self.hover.models.busy() {
+            let model = model.to_owned();
+            cx.defer_in(window, move |this, _, cx| {
+                if this.ready() && !this.hover.models.busy() && !this.jobs_visible()
+                    && this.data[providers::model_cache(kind)][provider]["details"][&model].is_null() {
+                    this.request_catalog(provider, kind, Some(model), cx);
+                }
+            });
+        }
+        if provider == providers::JIMENG { saved } else { listed }
+    }
+
     fn receive_models(&mut self, provider: &str, kind: &str, model: Option<String>, mut result: Value) {
         let catalog = result["modelCatalog"].take();
         let valid = catalog["provider"] == provider && catalog["kind"] == kind;
         let error = result["error"].as_str().unwrap_or(crate::i18n::tr("读取模型失败，请刷新。"));
         if let Some(model) = model {
+            if self.page != CreationPage::Images {
+                let list = &mut self.data[providers::model_cache(kind)][provider];
+                let detail = rows(&catalog["models"]).iter().find(|s| s["model"] == model && providers::output_kind(s) == kind);
+                if valid && let Some(spec) = detail {
+                    // Jimeng returns a partial description. Schema-filtered CLI routes are complete.
+                    let mut merged = spec.clone();
+                    if provider == providers::JIMENG && let Some(base) = rows(&list["models"]).iter().find(|s| s["model"] == model) {
+                        merged = base.clone();
+                        merged.as_object_mut().unwrap().extend(spec.as_object().unwrap().clone());
+                    }
+                    list["details"][&model] = merged;
+                } else {
+                    list["details"][&model] = json!(error);
+                }
+                return;
+            }
             // A description belongs to the selected model, not to the whole list.
             if self.form["catalogRead"]["model"] == model && self.form["image"][provider]["model"] == model {
                 if valid && let Some(spec) = rows(&catalog["models"]).iter()

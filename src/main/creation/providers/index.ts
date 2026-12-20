@@ -10,18 +10,14 @@ import { chinaModels, minimax, wan, pixverse } from './china'
 import { comfyModels, comfyui } from './comfyui'
 import { executeService, keys, Request, validate } from './services'
 import { localProgram } from '../programs'
+import { cliModels, describeCli, pixModels } from './cli-models'
 
 import { bailian, binaries, evoCli, genmedia, mmx, pixverseCli, replicateCli } from './commands'
 
 const services = { vidu, fal, runway, replicate, minimax, wan, pixverse, comfyui,
   'minimax-cli': mmx, 'wan-cli': bailian, 'pixverse-cli': pixverseCli, 'fal-cli': genmedia,
   'replicate-cli': replicateCli, 'evolink-cli': evoCli, 'comfyui-cli': comfyui }
-const catalog = [...globalModels, ...chinaModels]
-for (const spec of catalog.slice()) {
-  if (spec.provider === 'fal' || spec.provider === 'replicate' || spec.provider === 'pixverse') {
-    catalog.push({ ...spec, provider: `${spec.provider}-cli` })
-  }
-}
+const catalog = [...globalModels, ...chinaModels, ...cliModels]
 
 export function isVisualProvider(value: unknown): value is VisualProvider {
   return value === 'jimeng-novel' || value === 'kling' || value === 'evolink' || typeof value === 'string' && Object.hasOwn(services, value)
@@ -44,7 +40,17 @@ export async function providerCapabilities() {
 export async function providerModels(provider: unknown, kind: unknown, guard: CreationGuard, model?: unknown) {
   if (kind !== 'image' && kind !== 'video') throw new Error('请选择图像或视频')
   if (provider === 'kling') return { provider, kind, models: await klingModels(kind, guard, typeof model === 'string' ? model : undefined) }
-  if (provider === 'evolink-cli') return { provider, kind, models: evoModels[kind].map(s => ({ ...s, provider })) }
+  if (provider === 'pixverse-cli') {
+    const models = await pixModels(kind, guard)
+    return { provider, kind, models: models.filter(s => !model || s.model === model) }
+  }
+  if (provider === 'evolink-cli' || provider === 'fal-cli' || provider === 'replicate-cli') {
+    const models: VisualModelSpec[] = provider === 'evolink-cli'
+      ? evoModels[kind].filter(s => !model || s.model === model).map(s => ({ ...s, provider }))
+      : cliModels.filter(s => s.provider === provider && kind === 'image' && (!model || s.model === model))
+    if (model && models.length) return { provider, kind, models: [await describeCli(models[0], guard)] }
+    return { provider, kind, models }
+  }
   if (provider === 'evolink') return { provider, kind, models: evoModels[kind] }
   if (provider === 'jimeng-novel' || provider == null) {
     return { provider: 'jimeng-novel', kind, models: await jimengModels(kind, guard, undefined, typeof model === 'string' ? model : undefined) }
@@ -78,9 +84,10 @@ export function prepareVisual(input: GenerationInput, assets: Asset[], selected?
   if (provider === 'jimeng-novel' && selected?.provider === provider && selected.model === model && selected.mode === kind) {
     checkOptions(input, selected, assets)
   }
-  const comfy = provider === 'comfyui' || provider === 'comfyui-cli'
-  if (comfy && selected) return validate(input, assets, selected)
-  if (!comfy && provider !== 'evolink-cli' && Object.hasOwn(services, provider)) {
+  const localCatalog = provider === 'comfyui' || provider === 'comfyui-cli' || provider === 'pixverse-cli'
+  if (localCatalog && selected) return validate(input, assets, selected)
+  if (selected && (provider === 'fal-cli' || provider === 'replicate-cli')) validate(input, assets, selected)
+  if (!localCatalog && provider !== 'evolink-cli' && Object.hasOwn(services, provider)) {
     return validate(input, assets, catalog.find(s => s.provider === provider && s.model === model))
   }
   if (provider === 'kling') return prepareKling(input, assets, selected)

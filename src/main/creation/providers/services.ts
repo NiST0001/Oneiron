@@ -13,15 +13,15 @@ export const landscape = ['16:9', '9:16']
 export const ratios = [...landscape, '1:1', '4:3', '3:4']
 export const seconds = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => i + min)
 export function spec(provider: VisualProvider, model: string, name: string, mode: 't2i' | 'i2i' | 't2v' | 'i2v',
-  options: Partial<VisualModelSpec> = {}, images = Number(mode.startsWith('i'))): VisualModelSpec {
+  options: Partial<VisualModelSpec> = {}, images = Number(mode.startsWith('i')), max = images): VisualModelSpec {
   return { provider, model, name, mode, ratios: [], generateAudio: false, ...options,
-    references: { min: images, max: images, types: images ? [{ mediaType: 'image', min: images, max: images }] : [] } }
+    references: { min: images, max, types: images ? [{ mediaType: 'image', min: images, max }] : [] } }
 }
 export function validate(input: GenerationInput, assets: Asset[], route?: VisualModelSpec) {
   if (!route || route.provider !== input.provider || route.model !== input.model || !route.mode.endsWith(input.kind === 'image' ? '2i' : '2v')) {
     throw new Error('请重新选择生成服务和模型')
   }
-  if (input.seed != null) throw new Error('此入口未提供随机种子')
+  if (input.seed != null && !route.seedRange) throw new Error('此入口未提供随机种子')
   checkOptions(input, route, assets)
   return route.mode
 }

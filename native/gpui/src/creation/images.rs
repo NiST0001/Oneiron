@@ -891,9 +891,36 @@ impl CreationPanel {
                     item = item.child("此任务暂无本地图像结果。");
                 }
                 if step == "local" && input["kind"] == "audio" && rows(&input["assetIds"]).is_empty() {
+                    let options = &self.form["audioOptions"][label(&id)];
+                    let groups: &[(&str, &str, &[&str])] = match label(&input["mode"]) {
+                        "tts" => &[
+                            ("model", "模型", &["eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_v3"]),
+                            ("stability", "稳定度", &["0", "0.5", "1"]),
+                            ("similarity_boost", "相似度", &["0", "0.5", "0.75", "1"]),
+                            ("speed", "语速", &["0.7", "0.85", "1", "1.1", "1.2"]),
+                        ],
+                        "sfx" => &[("loop", "循环", &["true", "false"]), ("prompt_influence", "提示词影响", &["0", "0.25", "0.5", "0.75", "1"])],
+                        _ => &[("force_instrumental", "纯音乐", &["true", "false"])],
+                    };
+                    for &(key, name, values) in groups {
+                        let mut line = div().flex().flex_wrap().items_center().gap_1().child(crate::i18n::tr(name));
+                        for &value in values {
+                            let job = label(&id).to_owned();
+                            let choice = providers::option_caption(value);
+                            let active = options[key] == value;
+                            let title = if active { format!("✓ {choice}") } else { choice.to_owned() };
+                            line = line.child(self.action(format!("audio-{job}-{key}-{value}"), &title, window, cx, move |this, cx| {
+                                let state = &mut this.form["audioOptions"][&job];
+                                if active { state.as_object_mut().unwrap().remove(key); }
+                                else { state[key] = json!(value); }
+                                cx.notify();
+                            }));
+                        }
+                        item = item.child(line);
+                    }
                     for (service, title) in [("elevenlabs", "ElevenLabs API · 发送文字并付费生成音频"),
                         ("elevenlabs-cli", "ElevenLabs CLI · 发送文字并付费生成音频")] {
-                        let request = json!({"ids":[id],"audioProvider":service,"revision":project["revision"]});
+                        let request = json!({"ids":[id],"audioProvider":service,"audioOptions":options,"revision":project["revision"]});
                         item = item.child(self.action(format!("{service}-{id}"), title, window, cx,
                             move |this, cx| this.send("generate.confirm", request.clone(), cx)));
                     }

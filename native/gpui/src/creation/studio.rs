@@ -186,14 +186,14 @@ impl CreationPanel {
     }
 
     pub(super) fn studio_picker(&self, id: &'static str, title: &str, choices: Rc<[style::PickerChoice<String>]>,
-        window: &mut Window, cx: &mut Context<Self>, choose: impl Fn(&mut Self, String) + 'static) -> gpui::AnyElement {
+        window: &mut Window, cx: &mut Context<Self>, choose: impl Fn(&mut Self, String, &mut Context<Self>) + 'static) -> gpui::AnyElement {
         let focus = window.use_keyed_state(format!("{id}-focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         self.picker.render(style::PickerView {
             kind: id, id, title: title.to_owned(), choices, enabled: self.ready(), focus: &focus,
             palette: self.palette, group: |_| None,
         }, |this: &mut Self| this.ready().then_some(&mut this.picker), |_| {}, move |this, value, cx| {
             this.picker.retire();
-            choose(this, value);
+            choose(this, value, cx);
             cx.notify();
         }, window, cx)
     }

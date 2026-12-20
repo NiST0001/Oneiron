@@ -3,6 +3,8 @@ import { downloadedFiles, localRunner } from './cli'
 import { downloadDirectory } from './mapping'
 import { ServiceError, type Request, type Service } from './services'
 import { falSizes } from './global'
+import { pixModels } from './cli-models'
+import { validate } from './services'
 import { evoRequest } from './evolink/request'
 
 export const binaries = {
@@ -28,14 +30,69 @@ export async function receipt<T>(r: Request, args: string[], submit = false, std
 }
 
 const videoTask = (id: string) => ['video', 'task', 'get', '--task-id', id, '--output', 'json']
-const videoArgs = (r: Request, model: string) => ['video', 'generate', '--model', model, '--prompt', r.input.prompt,
-  ...(r.paths.length ? ['--image', r.paths[0]] : []), '--async', '--output', 'json']
+function videoArgs(r: Request, model: string) {
+  const args = ['video', 'generate', '--model', model, '--prompt', r.input.prompt, '--async', '--output', 'json']
+  const [first, last] = r.paths
+  if (r.input.model === 'MiniMax-H3-reference') {
+    const assets = r.assets
+    r.paths.forEach((file, i) => args.push('--reference-' + assets[i].kind, file))
+    return args
+  }
+  if (first) args.push('--image', first)
+  if (last) args.push('--last-frame', last)
+  return args
+}
+
+function inputs(r: Request): Record<string, string> {
+  const { options, seed } = r.input
+  return seed == null ? { ...options } : { ...options, seed: String(seed) }
+}
+
+function flags(options: Record<string, string>) {
+  return Object.entries(options).flatMap(([key, value]) => key === 'negative_prompt'
+    ? ['--negative-prompt=' + value] : ['--' + key.replaceAll('_', '-'), value])
+}
+
+// mmx and bl both save synchronous image results into the supplied empty directory.
+async function imageFiles(r: Request, args: string[]) {
+  if (!r.submit) throw new ServiceError('请核对已提交的图片任务')
+  const dir = await downloadDirectory(r.open, r.input.provider)
+  await command(r, [...args, '--out-dir', dir, '--output', 'json'], true)
+  return r.ready([], await downloadedFiles(dir))
+}
 
 export const mmx: Service = async r => {
+  const { kind, model, prompt, duration, resolution, ratio } = r.input
+  if (kind === 'image') {
+    const args = ['image', 'generate', '--model', model!.replace(/-i2i$/, ''), '--prompt', prompt]
+    const params = inputs(r)
+    if (params.prompt_optimizer) { args.push('--prompt-optimizer'); delete params.prompt_optimizer }
+    if (params.prompt_enhance === 'false') { args.push('--no-prompt-enhance'); delete params.prompt_enhance }
+    if (r.input.size) {
+      const [width, height] = r.input.size.split('x')
+      if (model === 'image-01') args.push('--width', width, '--height', height)
+      else args.push('--size', r.input.size)
+    }
+    if (ratio) args.push('--aspect-ratio', ratio)
+    if (resolution) args.push('--area', resolution)
+    for (const path of r.paths) args.push('--image', path)
+    return imageFiles(r, [...args, ...flags(params)])
+  }
+  const h3 = model!.startsWith('MiniMax-H3')
   if (r.submit) {
-    // Hailuo 2.3 uses service defaults; mmx reserves duration/resolution for H3.
-    const task = await receipt<{ taskId: string }>(r, videoArgs(r, 'MiniMax-Hailuo-2.3'), true)
+    const args = videoArgs(r, h3 ? 'MiniMax-H3' : model!.replace(/-i2v$/, ''))
+    if (h3) {
+      if (ratio) args.push('--ratio', ratio)
+      if (resolution) args.push('--resolution', resolution)
+      if (duration) args.push('--duration', String(duration))
+    }
+    const task = await receipt<{ taskId: string }>(r, args, true)
     return r.accepted(task.taskId)
+  }
+  if (h3) {
+    const task = await receipt<{ status: string; url: string }>(r, [...videoTask(r.remote.taskId), '--model', 'MiniMax-H3'])
+    if (['failed', 'cancelled', 'expired'].includes(task.status)) return r.failed()
+    return task.status === 'succeeded' ? r.ready([task.url]) : r.pending()
   }
   const task = await receipt<{ status: string; file_id: string }>(r, videoTask(r.remote.taskId))
   if (task.status === 'Fail' || task.status === 'Failed') return r.failed()
@@ -47,9 +104,17 @@ export const mmx: Service = async r => {
 }
 
 export const bailian: Service = async r => {
+  if (r.input.kind === 'image') {
+    const { prompt, model, ratio } = r.input
+    const args = ['image', r.paths.length ? 'edit' : 'generate', '--model', model!, '--prompt', prompt, ...flags(inputs(r))]
+    if (ratio) args.push('--size', ratio)
+    for (const path of r.paths) args.push('--image', path)
+    return imageFiles(r, args)
+  }
   if (r.submit) {
     const { model, duration = 5, resolution = '720P', ratio = '16:9' } = r.input
-    const task = await receipt<{ task_id: string }>(r, [...videoArgs(r, model!), '--duration', String(duration),
+    const task = await receipt<{ task_id: string }>(r, [...videoArgs(r, model!.startsWith('wan3.') ? 'wan3.0-video' : model!),
+      ...flags(inputs(r)), '--duration', String(duration),
       '--resolution', resolution, ...(r.paths.length ? [] : ['--ratio', ratio])], true)
     return r.accepted(task.task_id)
   }
@@ -60,28 +125,40 @@ export const bailian: Service = async r => {
 }
 
 export const pixverseCli: Service = async r => {
+  const { kind, duration, ratio, resolution, generateAudio, model, prompt } = r.input
   if (r.submit) {
-    const { duration = 5, ratio = '16:9', resolution = '720p', generateAudio } = r.input
-    // PixVerse treats a prompt matching a path as a file. Pipe literal text instead.
-    const task = await receipt<{ video_id: string }>(r, ['create', 'video', '--model', 'v6', '--prompt', '-',
-      '--duration', String(duration), '--quality', resolution, '--aspect-ratio', ratio,
-      generateAudio ? '--audio' : '--no-audio', '--no-wait', '--json'], true, r.input.prompt)
-    return r.accepted(task.video_id)
+    const route = (await pixModels(kind, r.guard)).find(s => s.model === model)
+    validate(r.input, r.assets, route)
+    const args = ['create', kind, '--model', model!.split(':')[0], '--prompt', '-', '--no-wait', '--json']
+    if (model!.endsWith(':gif')) args.push('--output-format', 'gif')
+    if (kind === 'video') args.push('--duration', String(duration ?? route?.durations?.find(v => v === 5) ?? route?.durations?.[0] ?? 5))
+    if (resolution) args.push('--quality', resolution)
+    if (ratio) args.push('--aspect-ratio', ratio)
+    if (generateAudio != null) args.push(generateAudio ? '--audio' : '--no-audio')
+    if (r.paths.length) args.push(r.paths.length > 1 ? '--images' : '--image', ...r.paths)
+    for (const [key, value] of Object.entries(inputs(r))) {
+      const name = key.replaceAll('_', '-')
+      if (value === 'true' || value === 'false') args.push((value === 'true' ? '--' : '--no-') + name)
+      else args.push('--' + name, value)
+    }
+    // Use stdin so a prompt matching a local file name stays literal.
+    const task = await receipt<{ video_id: string; image_id: string }>(r, args, true, prompt)
+    return r.accepted(kind === 'video' ? task.video_id : task.image_id)
   }
-  const task = await receipt<{ status_code: number }>(r, ['task', 'status', r.remote.taskId, '--type', 'video', '--json'])
+  const task = await receipt<{ status_code: number }>(r, ['task', 'status', r.remote.taskId, '--type', kind, '--json'])
   if ([7, 8, 17].includes(task.status_code)) return r.failed()
   if (task.status_code !== 1) return r.pending()
   if (r.action === 'status') return r.ready()
   const dir = await downloadDirectory(r.open, r.input.provider)
-  await command(r, ['asset', 'download', r.remote.taskId, '--type', 'video', '--dest', dir])
+  await command(r, ['asset', 'download', r.remote.taskId, '--type', kind, '--dest', dir])
   return r.ready([], await downloadedFiles(dir))
 }
 
 export const genmedia: Service = async r => {
-  const { model, prompt, ratio = '1:1' } = r.input
+  const { model, prompt, ratio } = r.input
   if (r.submit) {
     const task = await receipt<{ request_id: string }>(r, ['run', model!, '--prompt', prompt,
-      '--image_size', falSizes[ratio], '--async', '--json'], true)
+      ...(ratio ? ['--image_size', falSizes[ratio]] : []), ...Object.entries(inputs(r)).flatMap(([key, value]) => ['--' + key, value]), '--async', '--json'], true)
     return r.accepted(task.request_id)
   }
   const args = ['status', model!, r.remote.taskId, '--json']
@@ -96,9 +173,10 @@ export const genmedia: Service = async r => {
 
 export const replicateCli: Service = async r => {
   if (r.submit) {
-    const { model, prompt, ratio = '1:1' } = r.input
-    const task = await receipt<{ id: string }>(r, ['run', model!, 'prompt=' + prompt, 'aspect_ratio=' + ratio,
-      'output_format=png', '--no-wait', '--no-stream', '--json'], true)
+    const { model, prompt, ratio } = r.input
+    const task = await receipt<{ id: string }>(r, ['run', model!, 'prompt=' + prompt, ...(ratio ? ['aspect_ratio=' + ratio] : []),
+      ...Object.entries(inputs(r)).map(([key, value]) => key + '=' + value),
+      '--no-wait', '--no-stream', '--json'], true)
     return r.accepted(task.id)
   }
   const task = await receipt<{ status: string; output: string[] | string }>(r, ['prediction', 'show', r.remote.taskId, '--json'])

@@ -30,6 +30,27 @@ it('reads and saves without execution, checks a draft only on demand and preserv
   } finally { await store.shutdown(); await rm(profile, { recursive: true, force: true }) }
 })
 
+it.runIf(process.platform === 'linux')('finds CLI installs outside desktop PATH and prefers configured paths', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-home-'))
+  try {
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('PATH', join(root, 'path'))
+    for (const key of ['PNPM_HOME', 'NVM_DIR', 'NVM_BIN', 'BUN_INSTALL', 'XDG_DATA_HOME', 'ONEIRON_CREATION_KLING']) vi.stubEnv(key, undefined)
+    for (const [name, dir] of [['kling', '.npm-global/bin'], ['mmx', '.local/share/pnpm'], ['bl', '.bun/bin'],
+      ['pixverse', '.nvm/versions/node/v22.10.0/bin']] as const) {
+      const file = join(root, dir, name)
+      await fs.mkdir(join(root, dir), { recursive: true })
+      await writeFile(file, '', { mode: 0o755 })
+      expect(await findTool(name)).toBe(file)
+    }
+    await fs.mkdir(join(root, 'path'))
+    const first = join(root, 'path/kling')
+    await writeFile(first, '', { mode: 0o755 })
+    expect(await findTool('kling')).toBe(first)
+    expect(await findTool('kling', '/custom/kling')).toBe('/custom/kling')
+  } finally { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }) }
+})
+
 it('Windows resolves the npm shim to its Node script and preserves shell metacharacters literally', async () => {
   const root = 'C:\\用户 目录\\AppData\\Roaming'
   const shim = `${root}\\npm\\jimeng-novel.cmd`

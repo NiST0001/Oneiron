@@ -29,6 +29,7 @@ export interface VisualModelSpec {
   ratios?: string[]; resolutions?: string[]; qualities?: string[]; sizes?: string[]; efforts?: string[]
   durations?: number[]; generateAudio?: boolean; seedRange?: [number, number]
   options?: Record<string, string[]>
+  textOptions?: string[]
   defaults?: Record<string, string>; labels?: Record<string, string>
   conflicts?: [string, string, string, string][] // two mutually exclusive key/value pairs
   references?: { min: number; max?: number; types: { mediaType: string; min: number; max?: number }[]; requireAnyOfTypes?: string[] }
@@ -51,7 +52,7 @@ export interface CreationNode extends CanvasItem {
   inputs: string[]; prompt: string; assetId?: string
   audioOutputs?: { assetId: string; createdAt: number }[]
   settings: Pick<GenerationInput, 'provider' | 'model' | 'size' | 'quality' | 'duration' | 'ratio' | 'resolution'
-    | 'generateAudio' | 'options' | 'effort' | 'mode'> & { modelSpec?: VisualModelSpec }
+    | 'generateAudio' | 'options' | 'effort' | 'mode' | 'seed'> & { modelSpec?: VisualModelSpec }
 }
 export interface GenerationJob {
   clipName?: string

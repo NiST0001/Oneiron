@@ -42,7 +42,7 @@ pub(super) fn image_count(input: &Value) -> usize {
     match label(&input["model"]) {
         "mj-v8.1" | "mj-v8.2" if options["speed"] == "draft" => 24,
         "mj-v7" | "mj-v8.1" | "mj-v8.2" => 4,
-        _ => ["n", "imageCount", "image_count"].iter().find_map(|k| label(&options[*k]).parse().ok()).unwrap_or(1),
+        _ => ["n", "imageCount", "image_count", "num_outputs", "num_images", "sample_count"].iter().find_map(|k| label(&options[*k]).parse().ok()).unwrap_or(1),
     }
 }
 
@@ -75,6 +75,9 @@ mod tests {
 
     #[test]
     fn batch_counts_only_selected_originals_and_requested_video_seconds() {
+        for key in ["num_outputs", "num_images", "sample_count"] {
+            assert_eq!(image_count(&json!({"options":{(key):"3"}})), 3);
+        }
         let film = json!({"id":"v", "status":"draft", "input":{"provider":"evolink","kind":"video","assetIds":["a","b"],
             "duration":15,"generateAudio":false}});
         let picture = json!({"id":"p","status":"draft","input":{"provider":"evolink","kind":"image","assetIds":["c"]}});

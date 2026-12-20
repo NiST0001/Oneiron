@@ -4,18 +4,29 @@
 
 ## 选择 CLI 或 API
 
-同一平台的 CLI 与 API 分开选择。先按官方说明安装并登录对应命令，在「设置 → 通用 → 外部工具」检查路径和版本，改路径后重启。服务检查只报告本机程序是否可用。账号、地区、额度和网页版会员权益请向各服务核对。提交后按原通道和任务编号接续；换账号前先取回原件。
+图像和视频页点击当前平台展开列表，选择后收起。同一平台的 CLI 与 API 分开选择。即梦视频片段和节点选模后自动读取详情，在「参数」中按型号选择画幅、分辨率和时长。先按官方说明安装并登录对应命令，在「设置 → 通用 → 外部工具」检查路径和版本，改路径后重启。服务检查只报告本机程序是否可用。账号、地区、额度和网页版会员权益请向各服务核对。提交后按原通道和任务编号接续；换账号前先取回原件。
 
 | 服务与工程标识 | 官方命令 | 已接入范围 |
 | --- | --- | --- |
-| 海螺 `minimax-cli` | [mmx](https://github.com/MiniMax-AI/cli) | Hailuo 2.3 文生视频、首帧；沿用 6 秒默认时长和服务默认分辨率 |
-| 百炼 `wan-cli` | [bl](https://github.com/modelstudioai/cli) | 万相 2.6 文生视频、首帧；音频随服务默认设置 |
-| PixVerse `pixverse-cli` | [pixverse](https://github.com/PixVerseAI/cli) | V6 文生视频 |
-| fal `fal-cli` | [genmedia](https://github.com/fal-ai-community/genmedia-cli) | FLUX Schnell 文生图，按官方安装说明获取命令 |
-| Replicate `replicate-cli` | [replicate](https://github.com/replicate/cli) | FLUX Schnell 文生图 |
+| 海螺 `minimax-cli` | [mmx](https://github.com/MiniMax-AI/cli) | Image 01、H3 图像与编辑；H3 视频支持首尾帧、多参考、4–15 秒及 768P／2K。Hailuo 2.3 和 Fast 沿用默认 6 秒与服务分辨率 |
+| 百炼 `wan-cli` | [bl](https://github.com/modelstudioai/cli) | 万相 2.6、千问图像、万相 2.7 编辑；万相 2.6／3.0 视频，按型号选择比例、时长、分辨率、扩写、水印及种子 |
+| PixVerse `pixverse-cli` | [pixverse](https://github.com/PixVerseAI/cli) | 按 `capabilities --json` 的图像、视频型号和参考模式列出画幅、质量、时长及可选音频。V7 音频固定开启 |
+| fal `fal-cli` | [genmedia](https://github.com/fal-ai-community/genmedia-cli) | FLUX Schnell／Dev 图像，张数、格式、步数、种子与 Dev 引导强度 |
+| Replicate `replicate-cli` | [replicate](https://github.com/replicate/cli) | FLUX Schnell／Dev 图像，张数、格式、步数、种子、质量、像素及加速 |
 | EvoLink `evolink-cli` | [evolink](https://evolink.ai/docs/en/cli/setup) | 共用本机图像、视频目录和参考映射，实际支持以 CLI 账号为准；按现有确认直接提交（`--skip-estimate`），按实际用量计费 |
 | ComfyUI `comfyui-cli` | [comfy](https://docs.comfy.org/comfy-cli/reference) | 本机工作流；CLI 提交，参考上传、查询和下载走同一台本机服务 |
 | ElevenLabs `elevenlabs-cli` | [elevenlabs](https://github.com/elevenlabs/cli) | 在无参考原件的本地声音草案中选择 CLI 或 API，逐项确认配音、配乐、音效 |
+
+fal、Replicate、EvoLink CLI 选模后分别用 `schema`、`model schema`、`models schema` 收窄已接入的选项。这一步可能访问服务；失败时保留本机预设，更新 CLI 或登录后刷新。数值按钮提供常用档位。图像、视频与节点共享选项，节点输入种子后点「应用随机种子」，清空后应用可恢复默认。多张输出可能增加费用。海螺和百炼的图片命令在本次调用中等待下载，视频仍按任务编号取回。
+
+ElevenLabs 配音可选 Multilingual v2、Flash v2.5、Turbo v2.5、v3、稳定度、相似度和语速，音效可选循环与提示词影响，配乐可选纯音乐。再次点击清除单项，确认时才发送。
+
+CLI 参数以外部命令为准，API 与网页独占选项留在所属入口。命令版本和账号可能影响实际可用范围。
+
+- 海螺：Image 01 尺寸预设对应 `--width` 和 `--height`，H3 对应 `--size`，与比例和面积档位互斥。H3 文生图指定具体比例或尺寸后可以关闭增强；JPEG／WebP 可调压缩质量。
+- 百炼：图像、视频和节点可填负面提示词，对应 `--negative-prompt`。节点填写后点「应用」。
+- Vidu：HappyWan 使用多参考入口，需会员及至少一项参考，输出自带音频。
+- PixVerse：本机能力目录提供 GIF 规格时单列 GIF 型号，按尺寸列出可用帧数和帧间隔。
 
 即梦、可灵和 Vidu 沿用原 CLI。Runway 保留 API。下表的密钥配置适用于对应 API 或明确标注的 CLI。
 
@@ -29,7 +40,7 @@
 | 可灵 CLI 视频 | `text_to_video`、`image_to_video`、`omni_ref_video` | 首尾帧按首图、尾图排列；混合参考及预演 MP4 选支持视频的全能参考型号 |
 | EvoLink 图像 | GPT Image、Midjourney、Nano Banana、Seedream、Wan、MiniMax、Grok、Qwen、Krea、Z-Image | 具体版本、比例、参考数量与质量按[模型家族](#模型家族与可选项)切换。Midjourney 多图一起取回 |
 | EvoLink 视频 | Seedance、Wan、HappyWan、Kling、HappyHorse、MiniMax、Hailuo、PixVerse、Magi、Gemini Omni、Veo、Grok | 文生、首尾帧与多素材参考按模型 ID 或输入组合区分。预演 MP4 选择接受视频的模型 |
-| [Vidu CLI](https://github.com/shengshu-ai/vidu-cli) | 3.1 文生图、单图参考生图、文生视频、首帧和首尾帧视频 | 独立安装 `vidu-cli`，设置 `VIDU_TOKEN`、`VIDU_BASE_URL`（国内 `https://service.vidu.cn`），外部工具可指定路径 |
+| [Vidu CLI](https://github.com/shengshu-ai/vidu-cli) | 3.1／3.2 系列图像；3.0／3.1／3.2、Q4、Drama 和 Wan 3 视频，按型号选择首尾帧、多参考、音频、编码和额度模式 | 独立安装 `vidu-cli`，设置 `VIDU_TOKEN`、`VIDU_BASE_URL`（国内 `https://service.vidu.cn`），外部工具可指定路径 |
 | [fal](https://fal.ai/models/fal-ai/flux/schnell/api) | FLUX Schnell 文生图，队列 HTTP API | `FAL_KEY` |
 | [Replicate](https://replicate.com/black-forest-labs/flux-schnell) | FLUX Schnell 文生图 | `REPLICATE_API_TOKEN` |
 | [Runway](https://docs.dev.runwayml.com/api/) | Gen-4.5 文生视频、首帧视频 | `RUNWAYML_API_SECRET` |

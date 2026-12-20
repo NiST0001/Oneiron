@@ -51,6 +51,108 @@ it.each(samples)('%s submits once and polls by original ID', async (provider, ki
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+it.each([
+  ['fal-cli', 'fal-ai/flux/dev', { guidance_scale: '3.5' }, ['--guidance_scale', '3.5', '--seed', '0']],
+  ['replicate-cli', 'black-forest-labs/flux-dev', { output_format: 'webp' }, ['output_format=webp', 'seed=0']],
+] as const)('maps %s selected arguments including seed zero', async (provider, model, options, flags) => {
+  const { open } = await fixture()
+  const job = draft(provider, model, 'image')
+  Object.assign(job.input, { options, seed: 0 })
+  expect(prepareVisual(job.input, [])).toBe('t2i')
+  cli.mockResolvedValueOnce({ exitCode: 0, stdout: '{"request_id":"a","id":"a"}' })
+  await runVisual(open, job, 'confirm', guard)
+  expect(cli.mock.calls[0][0]).toEqual(expect.arrayContaining([...flags]))
+  expect(() => prepareVisual({ ...job.input, seed: -1 }, [])).toThrow()
+})
+
+it('keeps H3 controls separate from Hailuo and maps Vidu audio and transition', async () => {
+  const { open } = await fixture()
+  const job = draft('minimax-cli', 'MiniMax-H3', 'video')
+  Object.assign(job.input, { duration: 12, resolution: '2K', ratio: '16:9' })
+  expect(prepareVisual(job.input, [])).toBe('t2v')
+  expect(() => prepareVisual({ ...job.input, model: 'MiniMax-Hailuo-2.3' }, [])).toThrow()
+  cli.mockResolvedValueOnce({ exitCode: 0, stdout: '{"taskId":"a"}' })
+  await runVisual(open, job, 'confirm', guard)
+  expect(cli.mock.calls[0][0]).toEqual(expect.arrayContaining(['--duration', '12', '--resolution', '2K']))
+  const v = draft('vidu', 'text2video:3.2', 'video')
+  Object.assign(v.input, { generateAudio: false, options: { transition: 'speed' } })
+  expect(prepareVisual(v.input, [])).toBe('t2v')
+  vi.stubEnv('VIDU_TOKEN', 'test')
+  cli.mockResolvedValueOnce({ exitCode: 0, stdout: '{"id":"a"}' })
+  await runVisual(open, v, 'confirm', guard)
+  expect(cli.mock.calls[1][0]).toEqual(expect.arrayContaining(['--with-audio=false', '--transition', 'speed']))
+})
+
+it('filters PixVerse fixed audio, ignored seed and reference framing from the installed catalog', async () => {
+  const capabilities = { shared_descriptions: ['Accepted silently but omitted from the request.'], model_catalog: {}, modes: {
+    video: { model_ids: ['v7'], model_parameters: { aspect_ratio: { v7: { enum: ['16:9'] } },
+      audio: { v7: { supported: true, on_invalid: 'adjust' } } },
+      variants: { image_to_video: { rules: [{ when: { model: 'v7' }, parameters: { aspect_ratio: { supported: false } } }] } } },
+    image: { model_ids: ['image'], model_parameters: { seed: { image: { description_ref: 0 } } } }
+  } }
+  const reply = { exitCode: 0, stdout: JSON.stringify({ capability_domains: { create: capabilities } }) }
+  cli.mockResolvedValueOnce(reply).mockResolvedValueOnce(reply)
+  const video = await providerModels('pixverse-cli', 'video', guard)
+  expect(video.models[0]).toMatchObject({ generateAudio: false, ratios: ['16:9'] })
+  expect(video.models[1]).toMatchObject({ mode: 'i2v', ratios: [] })
+  const image = await providerModels('pixverse-cli', 'image', guard)
+  expect(image.models[0].seedRange).toBeUndefined()
+})
+
+it('narrows FLUX options by CLI schema without mutating the shared catalog', async () => {
+  const model = 'fal-ai/flux/dev'
+  cli.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ input: [{ name: 'output_format', enum: ['jpeg'] }] }) })
+  const { models } = await providerModels('fal-cli', 'image', guard, model)
+  expect(models[0].options).toEqual({ output_format: ['jpeg'] })
+  expect(models[0].ratios).toEqual([])
+  const job = draft('fal-cli', model, 'image')
+  expect(() => prepareVisual({ ...job.input, seed: 0 }, [], models[0])).toThrow()
+  expect(() => prepareVisual({ ...job.input, options: { output_format: 'png' } }, [], models[0])).toThrow()
+  expect((await providerModels('fal-cli', 'image', guard)).models.find(m => m.model === model)?.options?.output_format).toContain('png')
+})
+
+it('maps H3 dimensions, enhancement and compression through mmx and keeps them off image-01', async () => {
+  const { open } = await fixture()
+  const job = draft('minimax-cli', 'MiniMax-H3-Image', 'image')
+  Object.assign(job.input, { size: '2720x1536', options: { prompt_enhance: 'false', output_compression: '85' } })
+  expect(prepareVisual(job.input, [])).toBe('t2i')
+  expect(() => prepareVisual({ ...job.input, resolution: '2K' }, [])).toThrow()
+  expect(() => prepareVisual({ ...job.input, model: 'image-01' }, [])).toThrow()
+  cli.mockResolvedValueOnce({ exitCode: 1, stdout: '' })
+  await runVisual(open, job, 'confirm', guard)
+  expect(cli.mock.calls[0][0]).toEqual(expect.arrayContaining(['--size', '2720x1536', '--no-prompt-enhance', '--output-compression', '85']))
+})
+
+it('sends a negative prompt only with the Bailian CLI', async () => {
+  const { open } = await fixture()
+  const job = draft('wan-cli', 'wan2.6-t2v', 'video')
+  job.input.options = { negative_prompt: '文字、水印' }
+  expect(prepareVisual(job.input, [])).toBe('t2v')
+  expect(() => prepareVisual({ ...job.input, provider: 'wan' }, [])).toThrow()
+  cli.mockResolvedValueOnce({ exitCode: 0, stdout: '{"task_id":"wan"}' })
+  await runVisual(open, job, 'confirm', guard)
+  expect(cli.mock.calls[0][0]).toContain('--negative-prompt=文字、水印')
+})
+
+it('uses only GIF dimensions and frame limits advertised by PixVerse', async () => {
+  const { open } = await fixture()
+  const image = { model_ids: ['i'], model_parameters: { output_format: { i: { enum: ['gif', 'png'] } } },
+    model_rules: { i: [
+      { when: { output_format: 'gif' }, parameters: { quality: { enum: ['512x512', '960x960'] },
+        frame_count: { min: 2, max: 16 }, frame_duration_ms: { supported: true, min: 20, max: 2000 } } },
+      { when: { output_format: 'gif', quality: '960x960' }, parameters: { frame_count: { max: 9 } } }
+    ] } }
+  const result = { exitCode: 0, stdout: JSON.stringify({ capability_domains: { create: { model_catalog: {}, modes: { image } } } }) }
+  cli.mockResolvedValueOnce(result).mockResolvedValueOnce(result).mockResolvedValueOnce({ exitCode: 0, stdout: '{"image_id":"42"}' })
+  const { models } = await providerModels('pixverse-cli', 'image', guard)
+  const job = draft('pixverse-cli', 'i:gif', 'image')
+  Object.assign(job.input, { resolution: '512x512', options: { frame_count: '12', frame_duration_ms: '125' } })
+  expect(prepareVisual(job.input, [], models[1])).toBe('t2i')
+  expect(() => prepareVisual({ ...job.input, resolution: '960x960' }, [], models[1])).toThrow()
+  expect((await runVisual(open, job, 'confirm', guard)).remote?.taskId).toBe('42')
+  expect(cli.mock.calls[2][0]).toEqual(expect.arrayContaining(['--model', 'i', '--output-format', 'gif', '--frame-count', '12', '--frame-duration-ms', '125']))
+})
+
 const commands = [
   ['minimax-cli', 'video', 'MiniMax-Hailuo-2.3', { taskId: '123' }, { status: 'Success', file_id: '42' }, 'generate'],
   ['wan-cli', 'video', 'wan2.6-t2v', { task_id: '123' }, { task_status: 'SUCCEEDED', video_url: 'https://example.org/v.mp4' }, 'generate'],
@@ -61,23 +163,32 @@ const commands = [
 ] as const
 it.each(commands)('%s retains the CLI task across polls and lost receipts', async (provider, kind, model, sent, done, verb) => {
   const { open } = await fixture()
+  const catalog = () => {
+    if (provider === 'pixverse-cli') cli.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({
+      capability_domains: { create: { model_catalog: { v6: 'PixVerse V6' }, modes: { video: { model_ids: ['v6'], model_parameters: {} } } } }
+    }) })
+  }
+  catalog()
   const { models } = await providerModels(provider, kind, guard)
+  cli.mockClear()
   expect(models).toContainEqual(expect.objectContaining({ provider, model }))
   const job = draft(provider, model, kind)
+  catalog()
   cli.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify(sent) })
     .mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify(done) })
-    .mockResolvedValueOnce({ exitCode: 1, stdout: '' })
+  catalog()
+  cli.mockResolvedValueOnce({ exitCode: 1, stdout: '' })
   const accepted = await runVisual(open, job, 'confirm', guard)
   expect(accepted.remote?.taskId).toBe('123')
-  expect(cli.mock.calls[0][0]).toContain(verb)
+  expect(cli.mock.calls.at(-1)![0]).toContain(verb)
   const ready = await runVisual(open, { ...job, ...accepted }, 'status', guard)
   expect(ready.remote?.ready).toBe('true')
-  expect(cli.mock.calls[1][0]).toContain('123')
-  expect(cli.mock.calls[1][0]).not.toContain(verb)
+  expect(cli.mock.calls.at(-1)![0]).toContain('123')
+  expect(cli.mock.calls.at(-1)![0]).not.toContain(verb)
   const lost = await runVisual(open, job, 'confirm', guard)
   expect(lost.status).toBe('unknown')
   await runVisual(open, { ...job, ...lost }, 'status', guard)
-  expect(cli).toHaveBeenCalledTimes(3)
+  expect(cli.mock.calls.filter(([args]) => args[0] !== 'capabilities')).toHaveLength(3)
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
@@ -86,15 +197,17 @@ it('submits a bound ComfyUI workflow to the selected local server once', async (
   vi.stubEnv('ONEIRON_COMFYUI_DIR', root)
   vi.stubEnv('ONEIRON_COMFYUI_URL', 'http://127.0.0.1:8999')
   await writeFile(join(root, 'art.json'), JSON.stringify({ 1: { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}' } },
-    2: { class_type: 'SaveImage', inputs: {} } }))
+    2: { class_type: 'SaveImage', inputs: {} }, 3: { class_type: 'KSampler', inputs: { seed: 619, steps: 20, cfg: ['4', 0] } } }))
   cli.mockImplementationOnce(async (args: string[]) => {
     expect(args).toContain('local')
     expect(args).toContain('8999')
     const graph = JSON.parse(await readFile(args[args.indexOf('--workflow') + 1], 'utf8'))
     expect(graph[1].inputs.text).toBe('山雨')
+    expect(graph[3].inputs).toEqual({ seed: 0, steps: 30, cfg: ['4', 0] })
     return { exitCode: 0, stdout: '{"data":{"prompt_id":"P"}}' }
   })
   const job = draft('comfyui-cli', 'art.json', 'image')
+  Object.assign(job.input, { seed: 0, options: { steps: '30' } })
   const sent = await runVisual(open, job, 'confirm', guard)
   expect(sent.remote).toMatchObject({ output: '2', taskId: 'P' })
   fetchMock.mockResolvedValueOnce(Response.json({ P: { status: { completed: true }, outputs: { 2: { images: [{ filename: 'a.png' }] } } } }))
@@ -167,13 +280,13 @@ it.runIf(hasMediaTools).each(['elevenlabs', 'elevenlabs-cli'])('imports a synchr
   const mp3 = await media('-f', 'lavfi', '-i', 'anullsrc', '-t', '0.2', '-f', 'mp3', 'pipe:1')
   if (provider === 'elevenlabs-cli') cli.mockImplementationOnce(async (args: string[], body: string) => {
     expect(args.slice(0, 2)).toEqual(['text-to-sound-effects', 'convert'])
-    expect(JSON.parse(body).text).toBe('rain')
+    expect(JSON.parse(body)).toMatchObject({ text: 'rain', loop: false, prompt_influence: 0.5 })
     await writeFile(args[args.indexOf('--output') + 1], mp3)
     return { exitCode: 0, stdout: '' }
   })
   else fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(mp3), { headers: { 'Content-Type': 'audio/mpeg' } }))
   const { project } = await runGeneration(projects, prepared, 'generate.confirm',
-    { ids: [prepared.project.jobs[0].id], audioProvider: provider }, 'window', guard)
+    { ids: [prepared.project.jobs[0].id], audioProvider: provider, audioOptions: { loop: 'false', prompt_influence: '0.5' } }, 'window', guard)
   expect(project.jobs[0]).toMatchObject({ status: 'done', input: { provider } })
   expect(project.assets[0].id).toBe(project.jobs[0].outputId)
   expect(await readFile(join(root, project.assets[0].path))).toEqual(mp3)

@@ -2,14 +2,8 @@ import { downloadedFiles, localRunner } from './cli'
 import { downloadDirectory } from './mapping'
 import { landscape, ratios, seconds, ServiceError, spec, type Service } from './services'
 
-const viduVideo = { durations: seconds(2, 8), resolutions: ['1080p'] }
 const runwayVideo = { ratios: landscape, durations: seconds(2, 10) }
 export const globalModels = [
-  spec('vidu', 'text2image:3.1', 'Vidu 3.1 · 文生图', 't2i', { ratios, resolutions: ['1080p', '2k', '4k'] }),
-  spec('vidu', 'reference2image:3.1', 'Vidu 3.1 · 参考图', 'i2i', { ratios, resolutions: ['1080p', '2k', '4k'] }),
-  spec('vidu', 'text2video:3.1', 'Vidu 3.1 · 文生视频', 't2v', { ...viduVideo, ratios }),
-  spec('vidu', 'img2video:3.1', 'Vidu 3.1 · 首帧', 'i2v', viduVideo),
-  spec('vidu', 'headtailimg2video:3.1', 'Vidu 3.1 · 首尾帧', 'i2v', viduVideo, 2),
   spec('fal', 'fal-ai/flux/schnell', 'FLUX Schnell', 't2i', { ratios }),
   spec('replicate', 'black-forest-labs/flux-schnell', 'FLUX Schnell', 't2i', { ratios }),
   spec('runway', 'text_to_video:gen4.5', 'Gen-4.5 · 文生视频', 't2v', runwayVideo),
@@ -27,7 +21,16 @@ export const vidu: Service = async r => {
     args = ['task', 'submit', '--type', type, '--model-version', version, `--prompt=${prompt}`, '--resolution', resolution ?? '1080p']
     if (kind === 'video') args.push('--duration', String(duration ?? 5))
     if (ratio) args.push('--aspect-ratio', ratio)
-    for (const file of r.paths) args.push('--image', file)
+    if (r.input.generateAudio != null) args.push('--with-audio=' + r.input.generateAudio)
+    const options = { ...r.input.options }
+    if (type === 'img2video' && !options.transition) {
+      if (version === '3.0') options.transition = 'stable'
+      if (version === '3.1' || version === '3.2') options.transition = 'pro'
+    }
+    for (const [key, value] of Object.entries(options)) args.push('--' + key.replaceAll('_', '-'), value)
+    if (type === 'character2video' && version === '3.2' && !options.transition) args.push('--transition', 'pro')
+    const assets = r.assets
+    r.paths.forEach((file, i) => args.push('--' + assets[i].kind, file))
     r.dispatch()
   } else {
     args = ['task', 'get', r.remote.taskId]
