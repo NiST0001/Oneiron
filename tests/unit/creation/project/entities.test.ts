@@ -121,10 +121,22 @@ it('matches the longest name, uses explicit IDs for duplicate names and keeps na
     prompt: '@小林·冬装 下雪了。', assetIds: [] })).toMatchObject({ prompt: '下雪了。', voice: '沉稳', assetIds: [] })
 })
 
+it('保存实体清理基础和变体的失效引用，保留有效引用和普通文字', () => {
+  const p = project()
+  applyEntityEdit(p, 'entities.save', { entity: { ...actor, coverId: 'gone', assetIds: ['portrait','gone','motion'],
+    customFields: [{ name: '照片', kind: 'image' }], values: { 三视图: 'gone', 声音样本: 'voice', 服装: 'gone' },
+    variants: [{ id: 'coat', name: '冬装', coverId: 'winter', assetIds: ['gone'], values: { 照片: 'gone' } }] } })
+  const [saved] = p.entities
+  expect(saved.coverId).toBeUndefined()
+  expect(saved.assetIds).toEqual(['portrait', 'motion'])
+  expect(saved.values).toEqual({ 声音样本: 'voice', 服装: 'gone' })
+  expect(saved.variants[0]).toMatchObject({ coverId: 'winter', assetIds: [], values: {} })
+})
+
 it('rejects missing, mistyped and orphaned references without changing the draft on failure', () => {
   const p = project()
   applyEntityEdit(p, 'entities.save', { entity: actor })
-  for (const patch of [{ coverId: 'voice' }, { assetIds: ['absent'] }, { values: { 三视图: 'motion' } },
+  for (const patch of [{ coverId: 'voice' }, { values: { 三视图: 'motion' } },
     { typeId: 'gone' }, { variants: [actor.variants[0], actor.variants[0]] }]) {
     expect(() => applyEntityEdit(p, 'entities.save', { entity: { ...actor, ...patch } })).toThrow()
   }

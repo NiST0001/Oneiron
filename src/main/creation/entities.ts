@@ -74,17 +74,20 @@ function asset(assets: Map<string, Asset>, id: string, kind?: MediaKind): Asset 
   return item
 }
 
-function readLook(source: Partial<EntityLook>, type: EntityType, assets: Map<string, Asset>): Partial<EntityLook> {
+function readLook(source: Partial<EntityLook>, type: EntityType, assets: Map<string, Asset>, pruneMissing = false): Partial<EntityLook> {
+  const keep = (id: string) => !pruneMissing || assets.has(id)
   const look: Partial<EntityLook> = {}
   if (source.description != null) {
     if (typeof source.description !== 'string') throw new Error('请填写实体描述文字')
     look.description = source.description
   }
   if (source.voice != null) look.voice = source.voice.trim()
-  if (source.coverId != null) look.coverId = source.coverId && asset(assets, source.coverId, 'image').id
-  if (source.assetIds != null) look.assetIds = [...new Set(source.assetIds.map(id => asset(assets, id).id))]
+  if (source.coverId != null && (!source.coverId || keep(source.coverId))) {
+    look.coverId = source.coverId && asset(assets, source.coverId, 'image').id
+  }
+  if (source.assetIds != null) look.assetIds = [...new Set(source.assetIds.filter(keep).map(id => asset(assets, id).id))]
   if (source.values != null) {
-    look.values = Object.fromEntries(Object.entries(source.values).map(([name, value]) => {
+    look.values = Object.fromEntries(Object.entries(source.values).flatMap(([name, value]) => {
       const field = type.fields.find(field => field.name === name)
       if (!field) throw new Error(`「${type.name}」没有字段「${name}」`)
       if (field.kind === 'number' ? !Number.isFinite(value) : typeof value !== 'string') {
@@ -92,9 +95,12 @@ function readLook(source: Partial<EntityLook>, type: EntityType, assets: Map<str
       }
       if (typeof value === 'string' && value) {
         if (field.kind === 'choice' && !field.options?.includes(value)) throw new Error(`「${name}」没有选项「${value}」`)
-        if (field.kind === 'image' || field.kind === 'audio' || field.kind === 'video') asset(assets, value, field.kind)
+        if (field.kind === 'image' || field.kind === 'audio' || field.kind === 'video') {
+          if (!keep(value)) return []
+          asset(assets, value, field.kind)
+        }
       }
-      return [name, value]
+      return [[name, value] as const]
     }))
   }
   return look
@@ -166,11 +172,11 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     const key = identity(variant)
     if (ids.has(key.id)) throw new Error(`变体 ID 重复：${key.id}`)
     ids.add(key.id)
-    return { ...key, ...readLook(variant, type, assets) }
+    return { ...key, ...readLook(variant, type, assets, true) }
   })
   const entity: CreationEntity = {
     ...identity(source), typeId: type.id, description: '', values: {}, assetIds: [],
-    ...readLook(source, type, assets), variants, updatedAt: Date.now()
+    ...readLook(source, type, assets, true), variants, updatedAt: Date.now()
   }
   if (customFields.length) entity.customFields = type.fields.slice(shared.fields.length)
   const baseName = source.baseName === undefined ? previous?.baseName : source.baseName.trim()
@@ -208,9 +214,10 @@ export function resolveEntity(project: CreationProject, ref: EntityRef): EntityL
 }
 
 // The title is for the editor. Resolve the ID even after a rename.
-export function assetMentions(project: CreationProject, text: string, render: (item: Asset, title: string) => string): string {
+export function assetMentions(project: CreationProject, text: string, render: (item: Asset, title: string) => string, missing?: 'keep' | 'remove'): string {
   return text.replace(/@【([^【】\n]*)#([^#【】\s]+)】/gu, (_, title: string, key: string) => {
     const items = project.assets.filter(a => a.id.startsWith(key))
+    if (!items.length && missing) return missing === 'keep' ? _ : ''
     if (items.length !== 1) throw new Error(`请重新选择素材「${title}」`)
     return render(items[0], title)
   })

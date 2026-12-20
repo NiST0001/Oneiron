@@ -79,9 +79,9 @@ export type ParsedAgentRequest = AgentDomainRequest
 export interface AgentResponseChunk { kind: 'response-chunk'; id: number; sequence: number; done: boolean; data: string }
 /** Negotiated eventChunks continuation; eventSequence is the original event sequence. */
 export interface AgentEventChunk { kind: 'event-chunk'; eventSequence: number; sequence: number; done: boolean; data: string }
-/** Project-scoped refresh hint. Project contents stay on the business request path. */
+/** Project-scoped refresh hint. A sync notice can arrive without a revision change. */
 export interface CreationProjectChange {
-  projectId: string; revision: number; canvasId?: string
+  projectId: string; revision: number; canvasId?: string; notice?: string
   job?: { id: string; running: boolean; progress?: string }
 }
 export interface CreationRenderProgress { ticket: number; frame: number; total: number }

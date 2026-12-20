@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { link, mkdir, mkdtemp, open, realpath, rm, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PACKAGE_EXT, PROJECT_EXT, type Asset, type CreationProject, type OpenProject } from '../../shared/creation'
+import { publishEntityFiles } from './entity-files'
 import { writeAtomicJson } from '../atomic-json-file'
 import { assetDirectories, diskName, primary } from './folders'
 import { availableName, copyContents, createDirectories, original, reportItem, type ItemProgress } from './assets'
@@ -122,7 +123,7 @@ export async function unpackProject(file: string, directory: string, progress?: 
         } finally { await target.close() }
       }
       const entry = join(root, `project${PROJECT_EXT}`)
-      await writeAtomicJson(entry, project)
+      await publishEntityFiles(root, undefined, project, () => writeAtomicJson(entry, project))
       return entry
     } catch (error) {
       await rm(root, { recursive: true, force: true })

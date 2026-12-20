@@ -211,10 +211,12 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       try { publish(IPC_EVENTS.CreationRenderProgress, value) }
       catch { /* Completion still belongs to the original request. */ }
     },
-    committed(change: CreationProjectChange) {
+    committed({ projectId, revision, canvasId, job, notice }: CreationProjectChange) {
       if (!owner.isCurrent || nativeDocumentClosed) return
-      try { publish(IPC_EVENTS.CreationProjectChanged, change) }
-      catch { /* A display hint cannot change the committed edit's outcome. */ }
+      try {
+        publish(IPC_EVENTS.CreationProjectChanged, { projectId, revision, canvasId, notice,
+          job: job && { id: job.id, running: job.running, progress: job.progress } })
+      } catch { /* A display hint cannot change the committed edit's outcome. */ }
     },
     ...createCreationPeople({ bots, destinations: () => destinations.list(assertCurrent),
       sessions: cwd => bridge.listSidebarMetadata(cwd) })

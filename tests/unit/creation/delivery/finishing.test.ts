@@ -1,5 +1,5 @@
 import { readFile, rename, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { hasMediaTools, mediaRoot, media } from '../fixtures'
 import { packProject, unpackProject } from '../../../../src/main/creation/archive'
@@ -77,7 +77,12 @@ it.runIf(hasMediaTools)('三机位母版在代理、跨工程归档和 OTIO 展�
   const after = await renderPreview(updated, '母版', 6)
   expect(after).not.toBe(before)
   expect(pixel(await rgb(after), 0)[1]).toBeGreaterThan(220)
-  const reference = updated.project.assets[1]
+  const cameraB = ({ project }: OpenProject) => {
+    const id = project.sequences.find(s => s.name === 'B')!.tracks[0].clips[0].assetId
+    return project.assets.find(a => a.id === id)!
+  }
+  const reference = cameraB(updated)
+  expect(reference.name).toBe('lime.mkv')
   await proxyAction(updated, 'proxies.build', { ids: [reference.id] })
   const moved = join(root, '移走的机位.mkv')
   await rename(join(dirname(updated.entry.file), reference.path), moved)
@@ -86,7 +91,9 @@ it.runIf(hasMediaTools)('三机位母版在代理、跨工程归档和 OTIO 展�
     await proxyAction({ entry: updated.entry, project }, 'proxies.relink', { links: [{ id: reference.id, path: moved }] })
   })
   await rm(moved)
-  expect(open.project.jobs[0].references![0].path).toBe(open.project.assets[1].path)
+  const relinked = cameraB(open)
+  expect(relinked).toMatchObject({ id: reference.id, name: basename(moved), path: `assets/${basename(moved)}` })
+  expect(open.project.jobs[0].references).toMatchObject([{ id: reference.id, path: relinked.path }])
   const master = open.project.sequences.at(-1)!
   const plan = compose(open.project, master)
   expect(plan.tracks.flatMap(trackClips).map(c => [c.start, c.duration, c.offset, c.speed ?? 1])).toEqual([
@@ -148,11 +155,14 @@ it.runIf(hasMediaTools)('三机位母版在代理、跨工程归档和 OTIO 展�
   expect(lane.versions).toHaveLength(2)
   expect(lane.selectedId).toBe(lane.versions![1])
   expect(restored.project.jobs).toHaveLength(2)
+  const restoredB = cameraB(restored)
+  expect(restoredB.id).not.toBe(reference.id)
+  expect(restoredB).toMatchObject({ name: relinked.name, path: relinked.path })
   for (const [i, outputId] of lane.versions!.entries()) {
     const job = restored.project.jobs.find(j => j.outputId === outputId)!
-    expect(job.input).toMatchObject({ sequenceId: camera.id, trackId: lane.id, prompt: `机位三·版本${i + 1}` })
-    const ref = restored.project.assets.find(a => i ? a.id === lane.versions![0] : a.name === 'lime.mkv')!
-    expect(job.references).toMatchObject([{ id: ref.id, path: ref.path }])
+    const ref = i ? restored.project.assets.find(a => a.id === lane.versions![0])! : restoredB
+    expect(job.input).toMatchObject({ sequenceId: camera.id, trackId: lane.id, prompt: `机位三·版本${i + 1}`, assetIds: [ref.id] })
+    expect(job.references).toMatchObject([{ id: ref.id, name: ref.name, path: ref.path }])
     expect(job.remote).toBeUndefined()
     expect(job.quote).toBeUndefined()
   }
@@ -162,7 +172,7 @@ it.runIf(hasMediaTools)('三机位母版在代理、跨工程归档和 OTIO 展�
   expect(latest.map(v => v > 220)).toEqual([false, false, true])
   await fresh.edit(restored.entry.id, restored.project.revision, 'window', async project => {
     const notice = await exchange({ entry: restored.entry, project }, 'exchange.import', { file, sequenceId: nested.id })
-    expect(notice).toContain('按名称重连')
+    expect(notice).toContain(`按名称重连「${relinked.name}」`)
   })
   const reopened = await new CreationProjects(profile).open(restored.entry.id)
   const flat = reopened.project.sequences.at(-1)!

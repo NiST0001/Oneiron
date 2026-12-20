@@ -15,6 +15,7 @@ struct Activity {
     pending: BTreeMap<u64, Task>,
     project: String,
     revision: u64,
+    notice: Option<(u64, String)>,
     jobs: Vec<(String, Task)>,
 }
 
@@ -109,6 +110,9 @@ impl Activity {
     fn sync(&mut self, project: &Value) {
         let revision = project["revision"].as_u64().unwrap_or_default();
         if self.project == studio::id(project) && revision < self.revision { return; }
+        if self.project != studio::id(project) || self.notice.as_ref().is_some_and(|(at, _)| *at < revision) {
+            self.notice = None;
+        }
         self.project = studio::id(project).to_owned();
         self.revision = revision;
         self.jobs = rows(&project["jobs"]).iter().rev().filter(|j| running(j))
@@ -156,14 +160,31 @@ impl Shared {
         });
     }
 
-    pub(crate) fn job_changed(&self, project: &str, revision: u64, job: &Value, cx: &mut App) {
+    // Same-revision notices update all panes without opening the project or resetting an editor.
+    pub(crate) fn project_changed(&self, project: &str, revision: u64, change: &Value, cx: &mut App) -> bool {
         self.state(cx).update(cx, |state, cx| {
-            if state.update_job(project, revision, job) { cx.notify(); }
-        });
+            let mut refresh = true;
+            if let Some(notice) = change["notice"].as_str() {
+                if state.project != project || revision < state.revision
+                    || state.notice.as_ref().is_some_and(|(at, _)| *at > revision) { return false; }
+                refresh = revision > state.revision;
+                state.notice = (!notice.is_empty()).then(|| (revision, notice.to_owned()));
+                cx.notify();
+            }
+            let job = &change["job"];
+            if job.is_object() && state.update_job(project, revision, job) { cx.notify(); }
+            refresh
+        })
     }
 }
 
 impl CreationPanel {
+    pub(super) fn sync_notice<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        let state = self.activity.0.get()?.read(cx);
+        if state.project != studio::id(&self.data["project"]) { return None; }
+        state.notice.as_ref().map(|(_, message)| message.as_str())
+    }
+
     pub(super) fn start_activity(&self, request: &BusinessRequest, cx: &mut App) {
         let Some(task) = Task::request(self.page, label(&request.params["operation"]), &request.params["args"],
             &self.data["project"]) else { return };

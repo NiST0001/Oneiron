@@ -6,6 +6,9 @@ import { PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject
 import { writeAtomicJson } from '../atomic-json-file'
 import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
 import { assetDirectories, defaultCanvas, reconcileFolders } from './folders'
+import { publishedIndex, type DiskIndex } from './disk-identity'
+import { reconcileDisk } from './disk-sync'
+import { publishEntityFiles, type EntityFile } from './entity-files'
 import { builtinTypes } from './entities'
 import { lanes, subject } from './lanes'
 import { alignClips, checkTrackLocks } from './timeline'
@@ -150,6 +153,30 @@ export class CreationProjects {
     this.registry = join(userData, 'creation', 'projects.json')
   }
 
+  private indexFile(id: string) {
+    return join(dirname(this.registry), 'disk', encodeURIComponent(id) + '.json')
+  }
+
+  private async index({ entry, project }: OpenProject, known?: DiskIndex) {
+    const file = this.indexFile(entry.id)
+    const old = await readOptional<DiskIndex>(file) ?? {}
+    const index = await publishedIndex(dirname(entry.file), project, known ?? old)
+    if (!equal(old, index)) await writeAtomicJson(file, index)
+  }
+
+  async syncDisk(open: OpenProject, guard: CreationGuard, dirty?: ReadonlySet<string>) {
+    const previous = await readOptional<DiskIndex>(this.indexFile(open.entry.id)) ?? {}
+    const draft = { entry: open.entry, project: structuredClone(open.project) }
+    const result = await reconcileDisk(draft, previous, dirty)
+    guard()
+    if (result.retry) return { open, errors: ['素材仍在写入，稍后同步'], retry: true }
+    const { index, errors, observed } = result
+    if (!equal(draft.project, open.project)) open = await this.checkpoint(draft, observed, guard)
+    await publishEntityFiles(dirname(open.entry.file), undefined, open.project, async () => {}, true, observed)
+    await this.index(open, index)
+    return { open, errors, retry: false }
+  }
+
   async list(): Promise<ProjectEntry[]> {
     const entries = await readOptional<ProjectEntry[]>(this.registry)
     if (entries === undefined) return []
@@ -174,8 +201,9 @@ export class CreationProjects {
       if (error.code !== 'ENOENT') throw error
       return [] as string[]
     })
-    await removeProjectMedia(open)
+    await publishEntityFiles(dirname(file), open.project, undefined, () => removeProjectMedia(open))
     await unlink(file)
+    await rm(this.indexFile(id), { force: true })
     await this.unregister(entries, new Set([id]))
     await rm(this.positionFile(id), { force: true })
     for (const step of steps) {
@@ -222,8 +250,10 @@ export class CreationProjects {
       version: 1, id: randomUUID(), name, revision: 1, updatedAt: Date.now()
     }
     await createDirectories(root, assetDirectories(project).values())
-    await writeAtomicJson(file, project, undefined, true)
-    return this.touch(entries, file, project)
+    await publishEntityFiles(root, undefined, project, () => writeAtomicJson(file, project, undefined, true))
+    const open = await this.touch(entries, file, project)
+    await this.index(open)
+    return open
   }
 
   async register(file: string, expectedId?: string): Promise<OpenProject> {
@@ -334,10 +364,10 @@ export class CreationProjects {
   }
 
   /** Publish a generation receipt without pushing, popping or clearing either editing stack. */
-  async checkpoint(open: OpenProject): Promise<OpenProject> {
+  async checkpoint(open: OpenProject, observed?: Map<string, EntityFile>, guard?: CreationGuard): Promise<OpenProject> {
     const current = await this.current(open.entry.id, open.project.revision)
     const { undo, redo, lastEdit } = this.cursors.get(open.entry.id)!
-    return this.commit(current, structuredClone(open.project), { before: current.project, undo, redo, lastEdit })
+    return this.commit(current, structuredClone(open.project), { before: current.project, undo, redo, lastEdit }, undefined, guard, observed)
   }
 
   /** Only local edits opt into rebasing. Apply once to the exact revision the caller saw. */
@@ -385,10 +415,9 @@ export class CreationProjects {
     }
     // Undo leaves copied originals on disk for redo. They are not new external drops.
     const live = new Set(project.assets.map(a => a.path))
-    const liveIds = new Set(project.assets.map(a => a.id))
     const retired = new Set(current.project.retiredEntityPaths)
     for (const a of current.project.assets) {
-      if (a.folderId?.startsWith('entity:') && !live.has(a.path) && !liveIds.has(a.id)) retired.add(a.path)
+      if (!live.has(a.path) && !step.moves?.some(move => move.to === a.path)) retired.add(a.path)
     }
     for (const path of live) retired.delete(path)
     if (retired.size) project.retiredEntityPaths = [...retired]
@@ -400,7 +429,7 @@ export class CreationProjects {
     }, direction, guard)
   }
 
-  private async commit(current: OpenProject, draft: CreationProject, step: Step, action?: EditInfo['action'], guard?: CreationGuard): Promise<OpenProject> {
+  private async commit(current: OpenProject, draft: CreationProject, step: Step, action?: EditInfo['action'], guard?: CreationGuard, observed?: Map<string, EntityFile>): Promise<OpenProject> {
     const { entry, project: before } = current
     const name = draft.name.trim()
     if (!name) throw new Error('请输入工程名称')
@@ -418,7 +447,8 @@ export class CreationProjects {
     await syncAssetTree(current, project, moves, async () => {
       if (moves.length) step.moves = moves
       await writeAtomicJson(this.stepFile(entry.id, key), step, guard)
-      await withAssetRenames(entry, moves, () => writeAtomicJson(entry.file, project, guard))
+      await withAssetRenames(entry, moves, () => publishEntityFiles(dirname(entry.file), before, project,
+        () => writeAtomicJson(entry.file, project, guard), false, observed))
     })
     this.cursors.set(entry.id, { key, undo: step.undo, redo: step.redo, lastEdit: step.lastEdit })
     if (project.name !== entry.name) {
@@ -426,6 +456,8 @@ export class CreationProjects {
       const entries = await this.list()
       await writeAtomicJson(this.registry, entries.map(item => item.id === entry.id ? entry : item))
     }
+    // A cache failure after publication must not roll back successfully copied originals.
+    if (!observed) await this.index({ entry, project }).catch(error => console.warn('[oneiron] 素材路径索引更新失败', error))
     return { entry, project }
   }
 }

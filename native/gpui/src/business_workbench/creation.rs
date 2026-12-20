@@ -147,9 +147,9 @@ impl BusinessWorkbench {
         }
     }
 
-    pub(crate) fn creation_changed(&self, id: &str, revision: u64, _job: &serde_json::Value, cx: &mut App) {
+    pub(crate) fn creation_changed(&self, id: &str, revision: u64, _change: &serde_json::Value, cx: &mut App) {
         #[cfg(feature = "creation")]
-        if _job.is_object() { self.creation.read(cx).activity.clone().job_changed(id, revision, _job, cx); }
+        if !self.creation.read(cx).activity.clone().project_changed(id, revision, _change, cx) { return; }
         // One open refreshes the project in every pane. Home reads the gallery separately.
         let mut refreshing = false;
         for (page, panel) in self.creation_panes() {

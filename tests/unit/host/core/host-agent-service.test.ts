@@ -49,7 +49,7 @@ it('reports cached status without opening SDK or taking a profile-wide lease', a
   } finally { await service.shutdown().catch(() => {}) }
 })
 
-it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creation IDs and revisions before %s', async close => {
+it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creation refresh hints and sync notices before %s', async close => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-creation-events-')); roots.push(root)
   const domain = vi.spyOn(creation, 'createCreationDomain')
   const publish = vi.fn()
@@ -60,7 +60,17 @@ it.each(['notifyNativeDocumentClosed', 'retire'] as const)('only publishes creat
     const change = { projectId: 'movie', revision: 8, name: 'private', file: root, assets: ['private'], text: 'private' }
     publish.mockClear()
     committed(change)
-    expect(publish.mock.calls).toEqual([['oneiron:creation-project-changed', { projectId: 'movie', revision: 8 }]])
+    const notice = '角色/entity.json：格式错误'
+    committed({ ...change, notice })
+    const job = { id: 'j', running: true, progress: '50', input: 'private' }
+    committed({ ...change, revision: 9, job })
+    committed({ ...change, revision: 9, canvasId: 'board' })
+    expect(publish.mock.calls).toEqual([
+      [IPC_EVENTS.CreationProjectChanged, { projectId: 'movie', revision: 8 }],
+      [IPC_EVENTS.CreationProjectChanged, { projectId: 'movie', revision: 8, notice }],
+      [IPC_EVENTS.CreationProjectChanged, { projectId: 'movie', revision: 9, job: { id: 'j', running: true, progress: '50' } }],
+      [IPC_EVENTS.CreationProjectChanged, { projectId: 'movie', revision: 9, canvasId: 'board' }]
+    ])
     publish.mockImplementationOnce(() => { throw new Error('display failed') })
     expect(() => committed(change)).not.toThrow()
     service[close]()

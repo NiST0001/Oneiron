@@ -170,6 +170,10 @@ fn creation_change_preserves_connection_epoch_and_pending_request() {
     let frame = br#"{"kind":"event","sequence":1,"channel":"oneiron:creation-project-changed","value":{"projectId":"movie","revision":8}}"#;
     assert_eq!(session.receive(frame).unwrap(), Incoming::Event { connection_epoch: 7, sequence: 1,
         channel: CREATION_PROJECT_CHANGED.into(), value: json!({"projectId":"movie","revision":8}) });
+    let value = json!({"projectId":"movie","revision":8,"notice":"角色/entity.json：格式错误"});
+    let frame = json!({"kind":"event","sequence":2,"channel":CREATION_PROJECT_CHANGED,"value":value});
+    assert_eq!(session.receive(&serde_json::to_vec(&frame).unwrap()).unwrap(), Incoming::Event {
+        connection_epoch: 7, sequence: 2, channel: CREATION_PROJECT_CHANGED.into(), value });
     assert_eq!(session.pending_len(), 1);
 }
 #[test]

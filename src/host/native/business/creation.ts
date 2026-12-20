@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, watch as watchPath, type FSWatcher } from 'node:fs'
+import { basename, dirname, join, sep } from 'node:path'
 import { settleJsonQueue, writeAtomicJson } from '../../../main/atomic-json-file'
 import type { CreationWorkspace } from '../../../main/creation/workspace'
 import { CREATION_TOOL_OPERATIONS } from '../../../shared/capabilities'
@@ -41,7 +41,100 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   const reads = new Set<Promise<void>>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const collecting = new Set<Promise<void>>()
+  let library: { entry: ProjectEntry; revision: number; retry(): void; close(): void } | undefined
+  function watchLibrary(entry: ProjectEntry, revision: number) {
+    // Headless consumers without a revision channel reconcile on explicit open.
+    if (retired || !options.committed || library?.entry.file === entry.file && library.entry.id === entry.id) return
+    library?.close()
+    const root = dirname(entry.file)
+    const handles: FSWatcher[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let pending: Set<string> | undefined = new Set()
+    let queued = false, watchNotice = '', lastNotice = ''
+    const current = { entry, revision, retry: () => schedule(), close() {
+      library = undefined
+      clearTimeout(timer)
+      detach()
+    } }
+    library = current
+    function detach() {
+      for (const handle of handles.splice(0)) handle.close()
+    }
+    function publish(revision?: number, error?: string) {
+      if (library !== current) return
+      const notice = [watchNotice, error].filter(Boolean).join('\n')
+      const changed = notice !== lastNotice
+      if (!changed && (revision === undefined || revision === current.revision)) return
+      current.revision = revision ?? current.revision
+      lastNotice = notice
+      // An explicit empty notice clears a recovered error even without a new revision.
+      options.committed?.({ projectId: entry.id, revision: current.revision, ...(changed || notice ? { notice } : {}) })
+    }
+    async function sync() {
+      queued = false
+      if (library !== current || !enabled() || !workspace) return
+      // Drain at the queue head. Changes during this scan get a fresh batch.
+      const dirty = pending
+      pending = new Set()
+      if (handles.length < 2) attach()
+      try {
+        const result = await workspace.syncDisk(entry.id, active, dirty)
+        if (result?.retry) schedule(dirty)
+        publish(result?.revision, result?.notice)
+      } catch (error) {
+        pending = undefined
+        publish(undefined, '素材同步失败：' + String(error))
+      }
+    }
+    function schedule(paths?: Iterable<string>, delay = 300) {
+      if (library !== current) return
+      // An unnamed event or a gap in coverage supersedes all path hints.
+      if (!paths) pending = undefined
+      else if (pending) for (const path of paths) pending.add(path)
+      if (queued) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        queued = true
+        tail = settleJsonQueue(tail.then(sync))
+      }, delay)
+      timer.unref()
+    }
+    function listen(path: string, recursive: boolean) {
+      const handle = watchPath(path, { recursive, persistent: false }, (_, name) => {
+        if (!handles.includes(handle)) return
+        if (recursive) schedule(name ? ['assets/' + name.split(sep).join('/')] : undefined)
+        else if (!name || name === 'assets' || name === basename(root)) reconnect()
+      })
+      function reconnect(error?: Error) {
+        if (!handles.includes(handle)) return
+        detach()
+        if (error) {
+          watchNotice = '素材监听中断：' + error.message
+          publish()
+        }
+        schedule()
+      }
+      handles.push(handle)
+      handle.on('error', reconnect)
+      handle.on('close', reconnect)
+    }
+    function attach() {
+      try {
+        // Keep the parent if assets is absent, so recreation wakes us immediately.
+        if (!handles.length) listen(root, false)
+        listen(join(root, 'assets'), true)
+        watchNotice = ''
+      } catch (error) {
+        watchNotice = '素材监听失败，暂时改为定时同步：' + String(error)
+        schedule(undefined, 5000)
+      }
+    }
+    attach()
+    if (watchNotice) publish()
+    return watchNotice
+  }
   function stopWatching() {
+    library?.close()
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
   }
@@ -66,6 +159,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       tail = settleJsonQueue(write)
       const result = await write
       if (result?.revision) {
+        if (library?.entry.id === entry.id) library.revision = result.revision
         const { id, status, remote, error } = result.job
         options.committed?.({ projectId: entry.id, revision: result.revision,
           job: { id, running: status === 'submitted' && !error, progress: remote?.progress } })
@@ -127,11 +221,20 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       if ('deletedProject' in result || 'removedProjects' in result) {
         const removed = new Set('removedProjects' in result ? result.removedProjects : [])
         if ('deletedProject' in result) removed.add(result.deletedProject)
+        if (library && removed.has(library.entry.id)) library.close()
         for (const [key, timer] of timers) {
           if (!removed.has(JSON.parse(key)[0])) continue
           clearTimeout(timer)
           timers.delete(key)
         }
+      }
+      if ('project' in result) {
+        if (!actor && 'entry' in result && result.entry && ['create', 'open', 'import', 'relocate', 'copy', 'unpack'].includes(op)) {
+          const notice = watchLibrary(result.entry, result.project.revision)
+          if (result.retryDisk) library?.retry()
+          if (notice) result.notice = [result.notice, notice].filter(Boolean).join('\n')
+        }
+        if (library?.entry.id === result.project.id) library.revision = result.project.revision
       }
       if (!actor && 'project' in result && 'entry' in result && result.entry && (op === 'open' || op === 'relocate'
         || op === 'generate.confirm' || op === 'generate.status')) {

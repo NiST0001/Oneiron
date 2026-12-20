@@ -86,11 +86,13 @@ impl CreationPanel {
         let project = &self.data["project"];
         if project["id"] != id || project["revision"].as_u64().is_some_and(|r| r >= revision) { return false; }
         if self.editing_entity() {
-            self.notice = Some(crate::tr_format!("协作者已更新到修订 {revision}，保存时将合并改动。", "Collaborator updated to revision {revision}. Changes will merge on save."));
+            self.notice = Some(crate::tr_format!("工程已更新到修订 {revision}，保存时将合并改动。", "Project updated to revision {revision}. Changes will merge on save."));
             cx.notify();
             return false;
         }
-        if self.enabled { self.refresh(cx); } else { self.refresh = true; }
+        if self.enabled && !self.wire.busy() && self.page != CreationPage::Permissions {
+            self.send("open", json!({"projectId":id,"committedRevision":revision}), cx);
+        } else if self.enabled { self.refresh(cx); } else { self.refresh = true; }
         self.page != CreationPage::Permissions
     }
     pub(crate) fn owner_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
@@ -192,7 +194,7 @@ impl CreationPanel {
         } else if self.page == CreationPage::Permissions {
             self.send("people", json!({}), cx);
         } else {
-            self.send("open", json!({"projectId":self.data["project"]["id"],"entityMedia":self.page == CreationPage::Entities}), cx);
+            self.send("open", json!({"projectId":self.data["project"]["id"]}), cx);
         }
     }
     #[cfg(feature = "creation")]
@@ -201,7 +203,7 @@ impl CreationPanel {
             self.page
         } else { page };
         self.opening = Some((page, object.to_owned()));
-        self.send("open", json!({"projectId":id,"entityMedia":page == CreationPage::Entities}), cx);
+        self.send("open", json!({"projectId":id}), cx);
     }
     // Only a current, successful response may update another visible editor.
     pub(crate) fn receive(&mut self, response: &Response, cx: &mut Context<Self>) -> bool {
@@ -476,7 +478,14 @@ impl Render for CreationPanel {
         let message = self.error.as_ref().or(self.notice.as_ref());
         #[cfg(feature = "creation")]
         let message = self.audition.error.as_ref().or(message).filter(|_| !self.managing_projects());
-        if let Some(message) = message { root = root.child(div().px_5().py_2().child(crate::i18n::message(message))); }
+        let message = message.map(String::as_str);
+        #[cfg(feature = "creation")]
+        let sync = self.sync_notice(cx).filter(|n| Some(*n) != message && self.page != CreationPage::Settings && !self.managing_projects());
+        #[cfg(not(feature = "creation"))]
+        let sync = None;
+        for text in [message, sync].into_iter().flatten() {
+            root = root.child(div().px_5().py_2().child(crate::i18n::message(text)));
+        }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
         let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images) {
             body.flex_grow(1.).flex_shrink_0()

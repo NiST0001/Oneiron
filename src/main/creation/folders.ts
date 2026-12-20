@@ -100,7 +100,7 @@ export function assetLayout(project: CreationProject) {
     const location = locations.get(id)
     const parent = location?.parent ?? 'folder:'
     if (pending.has(parent)) attach(parent)
-    const root = folders.has(parent) ? parent : 'folder:'
+    const root = directories.has(parent) ? parent : 'folder:'
     const name = location?.name ?? id.slice(7)
     add(root === 'folder:' ? '' : root, id, name, '')
     folders.set(id, directories.get(id)!.slice('assets/'.length))
@@ -110,6 +110,11 @@ export function assetLayout(project: CreationProject) {
     if (!folders.has(link.id) || !folders.has(link.parent)) continue
     tree.push({ id: link.id, parent: link.parent === 'folder:' ? '' : link.parent,
       name: directories.get(link.id)!.split('/').pop()!, group: false, shortcut: true })
+  }
+  // External drops can live directly at a module's grouping level.
+  for (const asset of project.assets) {
+    const id = primary(asset)
+    if (!folders.has(id) && directories.has(id)) folders.set(id, directories.get(id)!.slice(7))
   }
   return { folders, directories, tree }
 }

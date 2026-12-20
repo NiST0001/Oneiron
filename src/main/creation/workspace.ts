@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { CREATION_BATCH_OPERATIONS } from '../../shared/capabilities'
 import type { CreationActor, CreationCommand, CreationGrant, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, readEntityCopies, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
+import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
 import { trackSelection } from './assets-track'
 import { assetLayout, createAssetFolder, defaultCanvas, defaultFavorites, editFolder, videoFolder } from './folders'
 import { applyEntityEdit } from './entities'
@@ -64,6 +64,13 @@ export class CreationWorkspace {
     this.grantsFile = join(userData, 'creation', 'grants.json')
   }
 
+  async syncDisk(id: string, guard: CreationGuard, dirty?: ReadonlySet<string>): Promise<{ revision?: number; notice?: string; retry?: boolean } | undefined> {
+    const open = await this.projects.open(id)
+    if (!open.project.entityFolders) return
+    const synced = await this.projects.syncDisk(open, guard, dirty)
+    return { revision: synced.open.project.revision, notice: synced.errors.join('\n'), retry: synced.retry }
+  }
+
   async collect(entry: ProjectEntry, job: GenerationJob, guard: CreationGuard) {
     const { collectVisual } = await import('./generation')
     return collectVisual(this.projects, entry, job, guard)
@@ -89,6 +96,7 @@ export class CreationWorkspace {
     const grants = await this.permissions()
     const permission = (id: string) => actor && grants[id]?.find(item => matches(item, actor))
     const present = async (open: OpenProject, notice?: string) => {
+      let retryDisk = false
       if (!actor && !open.project.entityFolders && ['open', 'import', 'relocate', 'unpack', 'copy'].includes(op)) {
         try { open = await projects.upgradeEntityFolders(open, guard) }
         catch (error) {
@@ -96,12 +104,12 @@ export class CreationWorkspace {
           notice = '实体素材尚未整理，重新打开工程时重试：' + String(error)
         }
       }
-      if (!actor && op === 'open' && args.entityMedia === true && open.project.entityFolders) {
-        const draft = { entry: open.entry, project: structuredClone(open.project) }
-        const { changed, errors } = await readEntityCopies(draft)
-        guard()
-        if (changed) open = await projects.checkpoint(draft)
-        if (errors.length) notice = errors.join('\n')
+      if (!actor && open.project.entityFolders && !(op === 'open' && args.committedRevision === open.project.revision)
+        && ['open', 'import', 'relocate', 'copy', 'unpack'].includes(op)) {
+        const synced = await projects.syncDisk(open, guard)
+        open = synced.open
+        retryDisk = synced.retry
+        if (synced.errors.length) notice = synced.errors.join('\n')
       }
       const { id } = open.entry
       const history = projects.history(id)
@@ -119,7 +127,7 @@ export class CreationWorkspace {
       const layout = assetLayout(project)
       const folders = [...layout.folders].map(([id, name]) => ({ id, name }))
       return { ...projectView({ ...open, project }), assetFolders: folders, assetTree: layout.tree, folderFavorites: project.folderFavorites ?? defaultFavorites, assetDirectories: Object.fromEntries(layout.directories), nodeOutputs: nodeOutputs(project), videoPosition, entries: await projects.list(), grants: grants[id] ?? [],
-        ...history, lastEdit: history.lastEdit ?? null, notice }
+        ...history, lastEdit: history.lastEdit ?? null, notice, ...(retryDisk && { retryDisk }) }
     }
     guard()
     switch (op) {

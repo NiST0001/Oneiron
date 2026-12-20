@@ -76,7 +76,7 @@ local('多流音频以容器起点补静音，重建只补缺流，保留旧工�
     '-f', 'lavfi', '-i', "aevalsrc='0.75*eq(n,44099)':s=44100:d=1", '-map', '0:a', '-map', '1:a', '-map', '2:a',
     '-c:a', 'pcm_s16le', file)
   const [asset] = await importAssets(open, [file])
-  expect(asset).toMatchObject({ kind: 'audio', audioStreams: 3, duration: 1 })
+  expect(asset).toMatchObject({ kind: 'audio', audioStreams: 3, duration: 1, previewKey: expect.any(String) })
   const delayed = asset.waveforms![1]!
   expect(delayed).toHaveLength(192)
   expect(delayed.slice(0, 128)).toEqual(Array(128).fill(0))
@@ -86,8 +86,9 @@ local('多流音频以容器起点补静音，重建只补缺流，保留旧工�
   asset.waveform = [0.3]
   asset.waveforms = [null, null, [0.7]]
   const repaired = await rebuildPreviews(open)
-  expect(repaired.project.assets[0].waveform).toEqual([0.3])
-  expect(readPreviews(open.entry)[asset.path].waveforms).toEqual([[0.3], delayed, [0.7]])
+  const waveforms = [[0.3], delayed, [0.7]]
+  expect(repaired.project.assets[0]).toMatchObject({ waveform: [0.3], waveforms })
+  expect(readPreviews(open.entry)[asset.previewKey!].waveforms).toEqual(waveforms)
   expect(asset.waveforms).toEqual([null, null, [0.7]])
   vi.stubEnv('ONEIRON_CREATION_FFPROBE', join(root, 'missing'))
   expect(await rebuildPreviews(open)).toEqual(repaired)

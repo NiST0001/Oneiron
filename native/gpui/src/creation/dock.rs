@@ -176,8 +176,17 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         measure(ticket, cx);
         assert!(reading(&entities, cx).is_none());
         pages(&[Entities, Assets], cx);
-        view.update(cx, |w, cx| w.creation_changed("a", 7, &Value::Null, cx));
+        let notice = |id: &str, revision, text: &str, cx: &mut App| view.update(cx, |w, cx|
+            w.creation_changed(id, revision, &json!({"notice":text}), cx));
+        notice("a", 7, "部分文件同步失败", cx);
         reply("open", project(7), cx);
+        assert_eq!(entities.read(cx).sync_notice(cx), Some("部分文件同步失败"));
+        notice("a", 7, "角色/entity.json：格式错误", cx);
+        notice("b", 9, "其他工程", cx);
+        notice("a", 6, "旧版本", cx);
+        assert_eq!(assets.read(cx).sync_notice(cx), Some("角色/entity.json：格式错误"));
+        assert!(requests.borrow().is_empty());
+        draw(cx);
         entities.update(cx, |p, cx| p.set_input_enabled(false, cx));
         entities.update(cx, |p, cx| { p.project_changed("a", 8, cx); });
         assert!(requests.borrow().is_empty());
@@ -185,6 +194,7 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         reply("open", project(8), cx);
         assert_eq!(entities.read(cx).data["project"]["revision"], 8);
         assert_eq!(assets.read(cx).data["project"]["revision"], 8);
+        assert_eq!(assets.read(cx).sync_notice(cx), None);
 
         let links = Rc::new(RefCell::new(Vec::new()));
         let log = links.clone();
@@ -206,10 +216,17 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         let image_active = |cx: &mut App| entities.update(cx, |pane, cx| pane.image_generation(cx).is_some());
         assert!(image_active(cx));
         draw(cx);
-        view.update(cx, |w, cx| w.creation_changed("a", 9, &json!({"id":"j","running":true,"progress":"35"}), cx));
+        notice("a", 8, "文件尚未齐全", cx);
+        assert_eq!(entities.read(cx).sync_notice(cx), Some("文件尚未齐全"));
+        notice("a", 8, "", cx);
+        assert_eq!(entities.read(cx).sync_notice(cx), None);
+        view.update(cx, |w, cx| w.creation_changed("a", 9, &json!({"job":{"id":"j","running":true,"progress":"35"}}), cx));
         assert!(image_active(cx));
         assert_eq!(entities.read(cx).data["project"]["revision"], 8);
-        view.update(cx, |w, cx| w.creation_changed("a", 10, &json!({"id":"j","running":false}), cx));
+        view.update(cx, |w, cx| w.creation_changed("a", 10, &json!({"job":{"id":"j","running":false},"notice":"读取失败"}), cx));
+        assert_eq!(entities.read(cx).sync_notice(cx), Some("读取失败"));
+        assert_eq!(entities.read(cx).form["entity"]["name"], "未保存");
+        assert_eq!(entities.read(cx).data["project"]["revision"], 8);
         assert!(!image_active(cx));
         let removed = json!({"removedProjects":["a"],"entries":[{"id":"b"}],"recent":[]});
         entities.update(cx, |pane, cx| pane.share_reply(&removed, cx));

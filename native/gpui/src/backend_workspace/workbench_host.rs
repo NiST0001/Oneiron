@@ -312,7 +312,7 @@ impl Workspace {
                             view.creation_canvas(id, revision, canvas, cx);
                             return;
                         }
-                        view.creation_changed(id, revision, &value["job"], cx);
+                        view.creation_changed(id, revision, value, cx);
                     });
                 }
             }

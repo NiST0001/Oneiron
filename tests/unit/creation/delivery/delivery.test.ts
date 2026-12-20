@@ -1,12 +1,12 @@
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { exec, ffprobe, hasMediaTools, mediaCommand, useMediaTools } from '../fixtures'
 import { createCreationDomain } from '../../../../src/host/native/business/creation'
 import { createNativeBusinessService } from '../../../../src/host/native/business/registry'
 import * as visual from '../../../../src/main/creation/providers'
-import type { CreationCommand, GenerationJob, OpenProject, Track } from '../../../../src/shared/creation'
+import type { Asset, CreationCommand, GenerationJob, OpenProject, Track } from '../../../../src/shared/creation'
 import { makeStaticPng } from '../../../fixtures/static-png'
 
 const local = it.runIf(hasMediaTools)
@@ -110,6 +110,15 @@ async function inspect(file: string, frames: number, audio = true) {
   return { colors, pixel, peak }
 }
 
+async function expectProjectCopy(source: string, projectFile: string, asset: Asset) {
+  expect(asset.path).toMatch(/^assets\//)
+  expect(basename(asset.path)).toBe(basename(source))
+  const copy = join(dirname(projectFile), asset.path)
+  const { dev, ino } = await stat(source)
+  expect(await stat(copy)).not.toMatchObject({ dev, ino })
+  expect((await readFile(copy)).equals(await readFile(source))).toBe(true)
+}
+
 function paired(video: Track, audio: Track) {
   expect(video.kind).toBe('video')
   expect(audio.kind).toBe('audio')
@@ -177,8 +186,11 @@ local('离线原件用代理播放，重连后按原素材 ID 导回 OTIO，保�
   const linked = await send('proxies.relink', { links: [{ id: film.id, path: original }] })
   expect(linked).toMatchObject({ project: { revision: revision + 1, assets: [{ id: film.id }] },
     proxies: { revision: revision + 1, items: [{ id: film.id, ready: false, offline: false }] } })
-  expect(linked.project.assets[0].path).not.toBe(film.path)
+  expect(linked.project.assets[0]).toMatchObject({ name: '镜头.mkv', path: 'assets/镜头.mkv' })
+  await expectProjectCopy(original, entry.file, linked.project.assets[0])
   expect(await send('proxies.clear')).toMatchObject({ proxies: { bytes: 0 } })
+  // Force OTIO to resolve the cut by ID, even when relinking reused the vacant filename.
+  await send('assets.update', { ids: [film.id], name: '重连镜头.mkv' })
   const { project: imported } = await send('exchange.import', exchange)
   const [kept, copy] = imported.sequences
   expect(kept).toEqual(sequence)
@@ -292,20 +304,23 @@ local('15 秒三镜六帧：改第二镜生成新版，回选首版剪出正中 
   const { project: empty } = await send('create', { directory: file('.'), name: '异地剪辑' })
   const sent = await send('transfer', { projectId: saved.id, revision: saved.revision, targetId: empty.id, sequenceId: 's', trackId })
   expect(sent.project).toEqual(saved)
-  await rename(dirname(entry.file), file('已移走的源工程'))
+  const moved = file('已移走的源工程')
+  await rename(dirname(entry.file), moved)
   const { project: target, entry: destination } = await send('open', { projectId: empty.id })
   expect(target.sequences).toHaveLength(1)
   const [{ id: sequenceId, tracks }] = target.sequences
   const board = tracks[0].generations![0]
   expect(sequenceId).not.toBe('s')
   expect(board.id).not.toBe(trackId)
-  const copyOf = (asset: typeof sound) => {
+  const copyOf = async (asset: Asset) => {
     const copy = target.assets.find(a => a.name === asset.name)!
     expect(copy.id).not.toBe(asset.id)
-    expect(copy.path).not.toBe(asset.path)
+    await expectProjectCopy(join(moved, asset.path), destination.file, copy)
     return copy
   }
-  const takes = [sound, silent].map(copyOf), refs = revised.map(copyOf), guide = copyOf(reference)
+  const takes = await Promise.all([sound, silent].map(copyOf))
+  const refs = await Promise.all(revised.map(copyOf))
+  const guide = await copyOf(reference)
   expect(tracks).toMatchObject([{ kind: 'video', duration: 360, generations: [{ kind: 'aiVideo', duration: 360, selectedId: takes[0].id, versions: takes.map(a => a.id),
     shots: story.shots!.map(({ start, prompt }) => ({ start, prompt })),
     frames: refs.map((a, i) => ({ at: seconds[i] * 24, assetId: a.id, submit: true })) }] }])

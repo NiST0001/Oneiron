@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.24',
+    changes: [
+      '创作工程自动同步 assets 目录中的新增、改名、移动和删除操作，关闭期间的变化会在下次打开时同步。',
+      '实体目录新增 entity.json，连同设定子目录一起复制，即可将实体和参考素材迁移到其他工程。'
+    ]
+  },
+  {
     version: '0.2.23',
     changes: [
       '实体可单独添加自定义属性，变体可继承或覆盖属性值。右键实体卡片可链接到图像、视频或画布目录。',
