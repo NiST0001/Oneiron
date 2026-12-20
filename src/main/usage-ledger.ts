@@ -9,7 +9,6 @@ import {
 } from './usage-ledger-store'
 
 const SETTLE_MS = 30_000
-const BACKGROUND_SCAN_MS = 5 * 60_000
 const BACKGROUND_YIELD_MS = 20
 interface Scan {
   paths: string[]
@@ -403,13 +402,14 @@ export class UsageLedger implements UsageLedgerCollector {
   }
 
   setBackgroundCollectionEnabled(enabled: boolean): void {
+    if (enabled === this.backgroundEnabled) return
     this.backgroundEnabled = enabled
     if (!enabled) {
       this.clearBackgroundTimers()
       this.dirty.clear()
       return
     }
-    if (!this.backgroundStopped) this.armBackgroundScan(SETTLE_MS)
+    if (!this.backgroundStopped) this.armBackgroundScan()
   }
 
   stopBackgroundCollection(): void {
@@ -428,22 +428,16 @@ export class UsageLedger implements UsageLedgerCollector {
     return this.backgroundEnabled && !this.backgroundStopped
   }
 
-  private armBackgroundScan(delay = BACKGROUND_SCAN_MS): void {
+  private armBackgroundScan(): void {
     if (!this.backgroundActive() || this.backgroundTimer) return
     this.backgroundTimer = setTimeout(() => {
       this.backgroundTimer = undefined
-      // One full discovery per interval, never overlapping a dirty-file pass.
-      if (this.scheduled) { this.armBackgroundScan(); return }
-      const operation = this.enqueue(async () => {
+      // Queue the single catch-up scan behind any active notification pass.
+      void this.enqueue(async () => {
         if (!this.backgroundActive()) return
         try { await this.collect(undefined, true) } catch { /* Foreground reports actual read failures. */ }
       })
-      this.scheduled = operation.finally(() => {
-        this.scheduled = undefined
-        if (this.dirty.size) this.arm()
-        this.armBackgroundScan()
-      })
-    }, delay)
+    }, SETTLE_MS)
     this.backgroundTimer.unref?.()
   }
 
@@ -500,7 +494,8 @@ export class UsageLedger implements UsageLedgerCollector {
     const yieldWork = () => this.yieldCollection(background)
     const shouldContinue = () => !background || this.backgroundActive() || this.foregroundRequests > 0
     const sources: AliasProof[] = []
-    const result = await this.store.transaction(async data => {
+    const partial = !required && (background || paths !== undefined)
+    const result = await this.store.transaction(async (data, hydrate) => {
       await assertCurrent?.()
       // Required archival needs an existing history root, including an empty directory.
       if (required && !paths) await directoryProof(this.root)
@@ -550,6 +545,8 @@ export class UsageLedger implements UsageLedgerCollector {
             const snapshot = await readSessionUsageSnapshot(path, undefined, { yield: yieldWork })
             const proof = snapshotProof(path, snapshot, directories)
             sources.push(proof)
+            const existing = transaction.sessions.get(proof.id)
+            if (partial && existing) hydrate(existing)
             dirty = mergeSnapshot(transaction, path, snapshot) || dirty
             proofs.set(pathHash(path), proof)
             const session = transaction.sessions.get(proof.id)!
@@ -567,7 +564,7 @@ export class UsageLedger implements UsageLedgerCollector {
             }
           }
           collection.successful.add(path)
-          this.dirty.delete(path)
+          // A notification arriving during this read belongs to the next batch.
           this.failures.delete(pathHash(path))
         } catch (error) {
           if (error !== null && (typeof error === 'object' || typeof error === 'function')
@@ -579,13 +576,13 @@ export class UsageLedger implements UsageLedgerCollector {
         }
       }
       dirty = bindLineage(transaction, proofs) || dirty
-      const resolution = dirty || required ? resolveLineage(data) : undefined
+      const resolution = required ? resolveLineage(data) : undefined
       if (required && (scan.failed || collection.failed || collection.unavailable > 0 || collection.successful.size !== scan.paths.length
         || [...proofs.values()].some(proof => !resolution!.resolved.has(proof.id)))) throw unavailable()
-      // Unchanged captures reuse receipts; only new durable data needs aggregate validation.
-      if (dirty) overview(data, collection, 0, undefined, resolution)
+      // Background changes validate individual receipts; full projections require all ancestors.
+      if (dirty && !partial) overview(data, collection, 0, undefined, resolution)
       return { dirty, value: collection }
-    }, async () => { await verifySources(sources); await assertCurrent?.() }, required)
+    }, async () => { await verifySources(sources); await assertCurrent?.() }, partial)
     return { data: result.data, collection: result.value }
   }
 

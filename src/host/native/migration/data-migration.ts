@@ -60,7 +60,7 @@ export interface NativeDataMigrationPorts {
   /** Pure complete validators. Return values are ignored to preserve original unknown fields. */
   validators?: Partial<Record<MigrationConfigFile, (value: unknown) => void>>
   /** Must complete durable capture using the existing ledger owner; no SDK factory here. */
-  captureUsage?: (sourceProfile: string, assertCurrent: () => Promise<void>) => Promise<{ sourceProfile: string; captured: true }>
+  captureUsage?: (sourceProfile: string, assertCurrent: () => Promise<void>) => Promise<{ sourceProfile: string; captured: true; raw?: string }>
   /** Optional trusted override of the default shared pure legacy layout converter. */
   convertLayout?: (value: unknown) => unknown
 }
@@ -208,11 +208,12 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
     return JSON.stringify({ version: 1, mode: 'display-only-import', sourceSnapshot: value,
       layouts: value.entries.filter((entry) => entry.kind === 'layout').map((entry) => ({ key: entry.key, value: convertLayout(JSON.parse(entry.value)) })) }) + '\n'
   }
-  async function capture(root: string, assertCurrent: () => Promise<void>): Promise<void> {
+  async function capture(root: string, assertCurrent: () => Promise<void>) {
     if (!ports.captureUsage) throw new Error('usageExcluded/blocked: durable capture port unavailable')
     await assertCurrent()
     const receipt = await ports.captureUsage(root, assertCurrent)
     if (receipt?.captured !== true || receipt.sourceProfile !== root) throw new Error('Usage capture receipt mismatch')
+    return receipt.raw
   }
   function intent(value: MigrationExportIntent | MigrationImportIntent): void {
     if (!value || typeof value.requestId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value.requestId)) throw new Error('Explicit migration requestId required')
@@ -241,6 +242,9 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
     void result.then(() => { pending = undefined }, () => { pending = undefined })
     return result
   }
+  function sourceFile(root: string, name: string, ledger?: string) {
+    return name === 'oneiron-usage-ledger.json' && ledger !== undefined ? ledger : read(join(root, name))
+  }
   async function exportData(input: MigrationExportIntent): Promise<{ bundlePath: string; sha256: string; usageExcluded: boolean }> {
     input = structuredClone(input)
     return run(async () => {
@@ -253,14 +257,11 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
         const destination = await directory(dirname(input.bundlePath))
         if (input.rendererSnapshot !== undefined) snapshot(input.rendererSnapshot)
         const usage = input.files.includes('oneiron-usage-ledger.json')
-        if (usage) {
-          if (!ports.captureUsage) throw new Error('usageExcluded/blocked: durable capture port unavailable')
-          await capture(input.sourceProfile, () => owner.assertOwned())
-        }
+        const ledger = usage ? await capture(input.sourceProfile, () => owner.assertOwned()) : undefined
         const files: MigrationBundle['files'] = []
         for (const name of input.files) {
           await owner.assertOwned()
-          const raw = await read(join(input.sourceProfile, name))
+          const raw = await sourceFile(input.sourceProfile, name, ledger)
           validate(name, raw)
           files.push({ name, raw, sha256: hash(raw) })
         }
@@ -288,9 +289,9 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
     }
     return { data, domains, bundleDirectory, bundleSha256: hash(raw) }
   }
-  async function verifyImportSource(input: MigrationImportIntent, data: MigrationBundle): Promise<void> {
+  async function verifyImportSource(input: MigrationImportIntent, data: MigrationBundle, ledger?: string): Promise<void> {
     for (const file of data.files) {
-      if (hash(await read(join(input.sourceProfile, file.name))) !== file.sha256) throw new Error(`Source differs from export: ${file.name}`)
+      if (hash(await sourceFile(input.sourceProfile, file.name, ledger)) !== file.sha256) throw new Error(`Source differs from export: ${file.name}`)
     }
   }
   async function requireNewTarget(path: string): Promise<void> {
@@ -342,9 +343,9 @@ export function createNativeDataMigration(ports: NativeDataMigrationPorts = {}) 
         if (reviewedPlan !== undefined && offlinePlan(input, prepared, source.id, targetParent.id).planSha256 !== reviewedPlan) {
           throw new Error('Import plan changed; review a new plan before executing')
         }
-        if (data.usage === 'captured') await capture(input.sourceProfile, () => owner.assertOwned())
+        const ledger = data.usage === 'captured' ? await capture(input.sourceProfile, () => owner.assertOwned()) : undefined
         // Verify bundle contents against individually observed source files while holding the cooperative marker.
-        await verifyImportSource(input, data)
+        await verifyImportSource(input, data, ledger)
         await owner.assertOwned()
         // mkdir without recursive is the exclusive admission for a brand-new target (even empty existing directories reject).
         await io.mkdir(input.targetProfile, { mode: 0o700 })

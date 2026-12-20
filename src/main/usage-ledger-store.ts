@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, rename } from 'node:fs/promises'
+import { lstat, mkdir, open } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import type { TokenUsage } from '../shared/operations'
@@ -117,100 +117,143 @@ export async function checkDirectories(snapshots: Awaited<ReturnType<typeof dire
   }
 }
 
-/** A short exclusive transaction, not an Electron-profile/PID/age-based lock. */
+/** Session metadata (including aliases) changes independently of immutable receipt rows. */
+class LedgerRows {
+  private readonly headers = new Map<string, string>()
+  private readonly lengths = new Map<string, number>()
+  private readonly receipts
+  constructor(private readonly db: DatabaseSync) {
+    this.receipts = db.prepare('SELECT body FROM receipts WHERE session = ? ORDER BY rowid')
+  }
+
+  load(partial: boolean): LedgerFile | undefined {
+    const row = this.db.prepare('SELECT body FROM ledger WHERE id = 1').get()
+    if (!row) return
+    const file: LedgerFile = JSON.parse(String(row.body))
+    const byId = new Map<string, LedgerSession>()
+    for (const row of this.db.prepare('SELECT body FROM sessions ORDER BY rowid').iterate()) {
+      const body = String(row.body)
+      const session: LedgerSession = { ...JSON.parse(body), receipts: [] }
+      this.headers.set(session.id, body)
+      file.data.sessions.push(session)
+      if (!partial) byId.set(session.id, session)
+    }
+    if (!partial) {
+      // Read the full history in insertion order without one sorted query per session.
+      for (const row of this.db.prepare('SELECT session, body FROM receipts ORDER BY rowid').iterate()) {
+        byId.get(String(row.session))!.receipts.push(JSON.parse(String(row.body)))
+      }
+      for (const session of file.data.sessions) this.lengths.set(session.id, session.receipts.length)
+    }
+    validate(file.data)
+    return file
+  }
+
+  hydrate(session: LedgerSession): void {
+    if (!this.headers.has(session.id) || this.lengths.has(session.id)) return
+    for (const row of this.receipts.iterate(session.id)) session.receipts.push(JSON.parse(String(row.body)))
+    this.lengths.set(session.id, session.receipts.length)
+  }
+
+  save(file: LedgerFile): void {
+    validate(file.data)
+    const put = this.db.prepare('INSERT INTO sessions(id, body) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body')
+    const append = this.db.prepare('INSERT INTO receipts(session, entry, body) VALUES (?, ?, ?)')
+    for (const { receipts, ...session } of file.data.sessions) {
+      const body = JSON.stringify(session)
+      if (this.headers.get(session.id) !== body) put.run(session.id, body)
+      for (let i = this.lengths.get(session.id) ?? 0; i < receipts.length; i++) {
+        const receipt = receipts[i]
+        append.run(session.id, receipt.entry, JSON.stringify(receipt))
+      }
+    }
+    const metadata = { ...file, data: { ...file.data, sessions: [] } }
+    this.db.prepare('INSERT OR REPLACE INTO ledger(id, body) VALUES (1, ?)').run(JSON.stringify(metadata))
+  }
+}
+
 export class UsageLedgerStore {
   private readonly path: string
-  constructor(path: string) { this.path = resolve(path) }
-
-  private async settleFileClose(handle: Handle): Promise<void> {
-    await handle.close()
+  private readonly database: string
+  constructor(path: string) {
+    this.path = resolve(path)
+    this.database = this.path.replace(/\.json$/, '') + '.sqlite'
   }
 
-  private async withClose<T>(handle: Handle, body: () => Promise<T>): Promise<T> {
-    try { return await body() } finally { await this.settleFileClose(handle) }
-  }
-
-  private async syncDirectory(): Promise<void> {
-    const directory = await open(dirname(this.path), constants.O_RDONLY | constants.O_NOFOLLOW)
-    await this.withClose(directory, () => directory.sync())
-  }
-
-  private async load(): Promise<LedgerFile> {
+  private async legacy(): Promise<LedgerFile> {
     let file: Handle
     try { file = await open(this.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { data: { version: 1, revision: 0, collectedAt: 0, sessions: [] } }
       throw error
     }
-    let text: string
-    await this.withClose(file, async () => {
-      const info = await file.stat()
-      if (!info.isFile()) throw new UsageLedgerError('collection-failed')
-      text = new TextDecoder('utf-8', { fatal: true }).decode(await file.readFile())
-    })
-    const envelope: unknown = JSON.parse(text!)
-    if (!object(envelope)) throw new UsageLedgerError('collection-failed')
-    validate(envelope.data)
-    // Legacy checksum and extension fields remain opaque and round-trip unchanged.
-    return envelope as LedgerFile
+    try {
+      if (!(await file.stat()).isFile()) throw new UsageLedgerError('collection-failed')
+      const envelope: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.readFile()))
+      if (!object(envelope)) throw new UsageLedgerError('collection-failed')
+      validate(envelope.data)
+      return envelope as LedgerFile
+    } finally { await file.close() }
   }
 
-  /** Atomic rename publishes complete documents. This read never takes or releases a writer's lock. */
+  readPublishedFile(): LedgerFile {
+    const db = new DatabaseSync(this.database, { readOnly: true })
+    try {
+      db.exec('BEGIN')
+      const file = new LedgerRows(db).load(false)
+      if (!file?.data.revision) throw new UsageLedgerError('collection-failed')
+      return file
+    } finally { db.close() }
+  }
+
   async readPublished(): Promise<LedgerDocument> {
-    const { data } = await this.load()
+    const exists = await lstat(this.database).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (exists?.size) return this.readPublishedFile().data
+    const { data } = await this.legacy()
     if (!data.revision) throw new UsageLedgerError('collection-failed')
     return data
   }
 
-  private async save(envelope: LedgerFile, verify?: () => Promise<void>): Promise<void> {
-    validate(envelope.data)
-    const content = JSON.stringify(envelope) + '\n'
-    const temporary = `${this.path}.tmp-${randomUUID()}`
-    const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-    await this.withClose(file, async () => { await file.writeFile(content, 'utf8'); await file.sync() })
-    // A failed private temporary is retained for recovery, never mistaken for the ledger.
-    // Source proofs must survive the actual write/sync/close, before publication.
-    if (verify) await verify()
-    await rename(temporary, this.path)
-  }
-
-  async transaction<T>(change: (data: LedgerDocument) => Promise<{ value: T; dirty: boolean }>, verify?: (value: T) => Promise<void>, durable = false): Promise<{ data: LedgerDocument; value: T }> {
+  async transaction<T>(change: (data: LedgerDocument, hydrate: (session: LedgerSession) => void) => Promise<{ value: T; dirty: boolean }>,
+    verify?: (value: T) => Promise<void>, partial = false): Promise<{ data: LedgerDocument; value: T }> {
     const lockPath = `${this.path}.lock`
     let lock: DatabaseSync | undefined
-    let result: { data: LedgerDocument; value: T } | undefined
-    let failure: unknown
+    let db: DatabaseSync | undefined
     try {
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })
-      // Reuse only the old empty regular file. Never unlink the carrier: competing
-      // processes must lock the same inode, even after an unclean shutdown.
+      // Share the writer slot with older JSON versions during the transition.
       const carrier = await lstat(lockPath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
       })
       if (carrier && (!carrier.isFile() || carrier.size !== 0n)) throw new UsageLedgerError('collection-failed')
       lock = new DatabaseSync(lockPath, { timeout: 0 })
-      // SQLite supplies the OS writer lock only. No schema, data or COMMIT.
-      try { lock.exec('BEGIN IMMEDIATE') } catch (error) {
-        if ((error as { errcode?: number }).errcode === 5) throw new UsageLedgerError('ledger-locked', error)
-        throw error
-      }
-      const envelope = await this.load()
-      const { data } = envelope
-      const changeResult = await change(data)
-      if (changeResult.dirty) {
-        if (!Number.isSafeInteger(data.revision + 1)) throw new UsageLedgerError('collection-failed')
+      lock.exec('BEGIN IMMEDIATE')
+      db = new DatabaseSync(this.database, { timeout: 0 })
+      db.exec(`BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS receipts(session TEXT NOT NULL, entry TEXT NOT NULL, body TEXT NOT NULL,
+          PRIMARY KEY(session, entry));`)
+      const rows = new LedgerRows(db)
+      const published = rows.load(partial)
+      const file = published ?? await this.legacy()
+      const { data } = file
+      const { dirty, value } = await change(data, session => rows.hydrate(session))
+      if (dirty) {
         data.revision++
         data.collectedAt = Date.now()
-        await this.save(envelope, verify ? () => verify(changeResult.value) : undefined)
-      } else if (verify) await verify(changeResult.value)
-      // Rename has published the change. Later durability/cleanup errors retain that fact.
-      result = { data, value: changeResult.value }
-      if (changeResult.dirty || durable) await this.syncDirectory()
+      }
+      if (dirty || !published) rows.save(file)
+      await verify?.(value)
+      db.exec('COMMIT')
+      return { data, value }
     } catch (error) {
-      failure = error
+      if ((error as { errcode?: number })?.errcode === 5) throw new UsageLedgerError('ledger-locked', error)
+      throw ledgerError(error)
     } finally {
-      try { lock?.close() } catch (error) { failure = error }
+      // Closing rolls back any uncommitted rows, including an interrupted import.
+      try { db?.close() } finally { lock?.close() }
     }
-    if (!result) throw ledgerError(failure)
-    if (failure) console.warn('[oneiron] usage ledger transaction published; durability/cleanup failed:', failure)
-    return result
   }
 }

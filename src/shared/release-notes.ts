@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.14',
+    changes: [
+      '用量统计改用 SQLite，按会话追加记录，避免反复写入整份 JSON 账本。首次采集会导入原 Oneiron 账本并保留原文件。',
+      '后台采集在启动后补扫一次，之后随会话变化更新，移除每五分钟的全量扫描。'
+    ]
+  },
+  {
     version: '0.2.13',
     changes: [
       '设置 → 通用支持切换简体中文和 English。',

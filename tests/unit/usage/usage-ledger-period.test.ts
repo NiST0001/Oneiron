@@ -28,7 +28,7 @@ async function fixture() {
   const sessionRoot = join(dir, 'sessions')
   await fs.mkdir(join(sessionRoot, 'bucket'), { recursive: true })
   const options = { ledgerPath: join(dir, 'ledger.json'), sessionRoot }
-  return { options, ledger: new UsageLedger(options), file: async (name: string, entries: unknown[]) => {
+  return { dir, options, ledger: new UsageLedger(options), file: async (name: string, entries: unknown[]) => {
     const path = join(sessionRoot, 'bucket', `${name}.jsonl`)
     await fs.writeFile(path, entries.map(value => JSON.stringify(value)).join('\n') + '\n')
     return path
@@ -155,7 +155,7 @@ describe('usage ledger monthly projection', () => {
       await expect(f.ledger.getOverview(query)).rejects.toThrow()
     }
     expect(reads).not.toHaveBeenCalled()
-    await expect(fs.stat(f.options.ledgerPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(join(f.dir, 'ledger.sqlite'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('shares one actual collection but keeps each query projection distinct and preserves no-args promise identity', async () => {

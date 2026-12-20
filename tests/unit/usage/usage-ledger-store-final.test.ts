@@ -40,6 +40,7 @@ it('recovers repaired JSON and retains extensions and long descriptive values', 
         usage: zeroUsage(), futureReceipt: { keep: true } }] }] } }
   await writeFile(path, JSON.stringify(envelope))
   await expect(store.transaction(async () => ({ value: 'ok', dirty: true }))).resolves.toMatchObject({ data: { revision: 5 }, value: 'ok' })
-  const saved = JSON.parse(await readFile(path, 'utf8'))
+  const saved = store.readPublishedFile()
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(envelope)
   expect(saved).toMatchObject({ checksum: envelope.checksum, future: envelope.future, data: { ...envelope.data, revision: 5, collectedAt: expect.any(Number) } })
 })

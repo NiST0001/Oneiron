@@ -1,127 +1,69 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { UsageLedgerError, UsageLedgerStore } from '../../../src/main/usage-ledger-store'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, expect, it } from 'vitest'
+import { UsageLedgerError, UsageLedgerStore, usageHash, zeroUsage } from '../../../src/main/usage-ledger-store'
 
-const io = vi.hoisted(() => ({ open: vi.fn(), lstat: vi.fn(), mkdir: vi.fn(), unlink: vi.fn(), rename: vi.fn() }))
-vi.mock('node:fs/promises', () => io)
+const dirs: string[] = []
+afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-ledger-import-'))
+  dirs.push(dir)
+  const path = join(dir, 'ledger.json')
+  const legacy = JSON.stringify({ data: { version: 1, revision: 4, collectedAt: 123, sessions: [
+    { id: usageHash('session'), createdAt: 0, cwd: '/p', aliases: [], receipts: [receipt('first')] }
+  ] } })
+  await writeFile(path, legacy)
+  return { dir, path, legacy, store: new UsageLedgerStore(path) }
+}
+function receipt(key: string) {
+  return { entry: usageHash(key), digest: usageHash(key), at: 0, cwd: '/p', source: 'tool-summary' as const, usage: zeroUsage() }
+}
+const clean = async () => ({ value: undefined, dirty: false })
 
-const dir = { isDirectory: () => true, isSymbolicLink: () => false, dev: 1n, ino: 2n }
-const stat = { isFile: () => true, dev: 1n, ino: 3n }
-const missing = Object.assign(new Error('missing'), { code: 'ENOENT' })
-const clean = async () => ({ value: 'ok', dirty: false })
-
-beforeEach(() => {
-  vi.resetAllMocks()
-  io.mkdir.mockResolvedValue(undefined)
-  io.lstat.mockImplementation(async (path: string) => path.endsWith('.lock') ? stat : dir)
-  io.unlink.mockResolvedValue(undefined)
+it('rolls back a failed first import and retries from the intact original', async () => {
+  const { store, path, dir, legacy } = await fixture()
+  const cause = new UsageLedgerError('collection-failed')
+  await expect(store.transaction(clean, async () => { throw cause })).rejects.toBe(cause)
+  expect(await readFile(path, 'utf8')).toBe(legacy)
+  await expect(store.transaction(clean)).resolves.toMatchObject({ data: { revision: 4 } })
+  await writeFile(path, 'obsolete')
+  await expect(new UsageLedgerStore(path).transaction(clean)).resolves.toMatchObject({ data: { revision: 4 } })
+  expect((await readdir(dir)).filter(name => name.includes('.tmp-'))).toEqual([])
 })
 
-function setup(close: () => Promise<void>) {
-  const handle = { stat: vi.fn().mockResolvedValue(stat), close: vi.fn(close) }
-  io.open.mockImplementation(async (path: string) => {
-    if (path.endsWith('.lock')) return handle
-    throw missing
-  })
-  return handle
-}
+it('holds the writer through verification, exposes only committed rows and releases on rejection', async () => {
+  const { store, path } = await fixture()
+  await store.transaction(clean)
+  const other = new UsageLedgerStore(path)
+  const cause = new Error('changed source')
+  await expect(store.transaction(async data => {
+    data.sessions[0].receipts.push(receipt('second'))
+    return { dirty: true, value: undefined }
+  }, async () => {
+    await expect(other.transaction(clean)).rejects.toMatchObject({ code: 'ledger-locked' })
+    expect((await other.readPublished()).sessions[0].receipts).toHaveLength(1)
+    throw cause
+  })).rejects.toMatchObject({ cause })
+  expect((await other.transaction(clean)).data.revision).toBe(4)
+  expect((await other.readPublished()).sessions[0].receipts).toHaveLength(1)
+})
 
-describe('usage ledger explicit unknown close', () => {
-  it('propagates a returned close failure and permits the next explicit transaction', async () => {
-    const cause = Object.assign(new Error('unknown'), { closeUnknown: true })
-    const handle = setup(async () => { throw cause })
-    const store = new UsageLedgerStore('/profile/ledger')
-    const error = await store.transaction(clean).catch(error => error)
-    expect(error).toBeInstanceOf(UsageLedgerError)
-    expect(error.closeUnknown).toBeUndefined()
-    expect(error.cause).toBe(cause)
-    handle.close.mockResolvedValueOnce(undefined)
-    await expect(store.transaction(clean)).resolves.toMatchObject({ value: 'ok' })
-    expect(handle.close).toHaveBeenCalledTimes(2)
-    expect(io.open).toHaveBeenCalledTimes(3)
-    expect(io.unlink).toHaveBeenCalledTimes(2)
-  })
-
-  it('waits for the original lock close Promise before releasing its lock', async () => {
-    let finish!: () => void
-    const closing = new Promise<void>(resolve => { finish = resolve })
-    const handle = setup(() => closing)
-    const store = new UsageLedgerStore('/profile/ledger')
-    let settled = false
-    const transaction = store.transaction(clean).then(result => { settled = true; return result })
-    while (!handle.close.mock.calls.length) await Promise.resolve()
-    expect(settled).toBe(false)
-    expect(io.unlink).not.toHaveBeenCalled()
-    finish()
-    await expect(transaction).resolves.toMatchObject({ value: 'ok' })
-    expect(io.unlink).toHaveBeenCalledOnce()
-  })
-
-  it('preserves an already normalized tagged error', async () => {
-    const cause = Object.assign(new Error('unknown'), { closeUnknown: true })
-    const tagged = new UsageLedgerError('collection-failed', cause)
-    setup(async () => {})
-    const store = new UsageLedgerStore('/profile/ledger')
-    await expect(store.transaction(clean, async () => { throw tagged })).rejects.toBe(tagged)
-    expect(io.unlink).toHaveBeenCalledOnce()
-  })
-
-  it('ends a returned migration verification failure without latching the store', async () => {
-    const cause = Object.assign(new Error('source unknown'), { closeUnknown: true })
-    const handle = setup(async () => {})
-    const store = new UsageLedgerStore('/profile/ledger')
-    await expect(store.transaction(clean, async () => { throw cause })).rejects.toMatchObject({ cause })
-    await expect(store.transaction(clean)).resolves.toMatchObject({ value: 'ok' })
-    expect(handle.close).toHaveBeenCalledTimes(2)
-    expect(io.unlink).toHaveBeenCalledTimes(2)
-  })
-
-  it.each([false, 1, 'true'])('treats closeUnknown=%s as an ordinary closed error', async tag => {
-    const cause = Object.assign(new Error('closed'), { closeUnknown: tag })
-    const handle = setup(async () => { throw cause })
-    const store = new UsageLedgerStore('/profile/ledger')
-    const error = await store.transaction(clean).catch(error => error)
-    expect(error.cause).toBe(cause)
-    expect(Object.hasOwn(error, 'closeUnknown')).toBe(false)
-    expect(io.unlink).toHaveBeenCalledTimes(1)
-    expect(handle.close).toHaveBeenCalledTimes(1)
-  })
-
-  it.each(['temporary', 'directory'])('ends returned %s close failure and retains post-publication facts', async kind => {
-    const cause = Object.assign(new Error('unknown close'), { closeUnknown: true })
-    const lock = { stat: vi.fn().mockResolvedValue(stat), close: vi.fn().mockResolvedValue(undefined) }
-    const file = { writeFile: vi.fn().mockResolvedValue(undefined), sync: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockRejectedValue(cause) }
-    io.open.mockImplementation(async (path: string) => {
-      if (path.endsWith('.lock')) return lock
-      if (kind === 'temporary' && path.includes('.tmp-')) return file
-      if (kind === 'directory' && path === '/profile') return file
-      throw missing
+it('appends just the new receipt without updating or reinserting existing evidence', async () => {
+  const { store, dir } = await fixture()
+  await store.transaction(clean)
+  const db = new DatabaseSync(join(dir, 'ledger.sqlite'))
+  try {
+    db.exec(`CREATE TABLE changes(kind TEXT);
+      CREATE TRIGGER inserted AFTER INSERT ON receipts BEGIN INSERT INTO changes VALUES ('insert'); END;
+      CREATE TRIGGER updated AFTER UPDATE ON receipts BEGIN INSERT INTO changes VALUES ('update'); END;
+      CREATE TRIGGER removed AFTER DELETE ON receipts BEGIN INSERT INTO changes VALUES ('delete'); END;`)
+    await store.transaction(async data => {
+      data.sessions[0].receipts.push(receipt('second'))
+      return { dirty: true, value: undefined }
     })
-    const store = new UsageLedgerStore('/profile/ledger')
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const transaction = store.transaction(async () => ({ value: 'ok', dirty: kind === 'temporary' }), undefined, true)
-    if (kind === 'temporary') await expect(transaction).rejects.toMatchObject({ cause })
-    else {
-      await expect(transaction).resolves.toMatchObject({ value: 'ok' })
-      expect(warning).toHaveBeenCalledOnce()
-    }
-    await expect(store.transaction(clean)).resolves.toMatchObject({ value: 'ok' })
-    expect(file.close).toHaveBeenCalledTimes(1)
-    expect(lock.close).toHaveBeenCalledTimes(2)
-    expect(io.unlink).toHaveBeenCalledTimes(2)
-    warning.mockRestore()
-  })
-
-  it('retries a settled release failure on the next explicit transaction', async () => {
-    const handle = setup(async () => {})
-    io.unlink.mockRejectedValueOnce(new Error('ordinary release failure')).mockResolvedValue(undefined)
-    const store = new UsageLedgerStore('/profile/ledger')
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    await expect(store.transaction(clean)).resolves.toMatchObject({ value: 'ok' })
-    expect(warning).toHaveBeenCalledOnce()
-    await expect(store.transaction(clean)).resolves.toMatchObject({ value: 'ok' })
-    warning.mockRestore()
-    expect(io.unlink).toHaveBeenCalledTimes(3)
-    expect(handle.close).toHaveBeenCalledTimes(2)
-  })
+    expect(db.prepare('SELECT kind FROM changes').all()).toEqual([{ kind: 'insert' }])
+    expect((await store.readPublished()).sessions[0].receipts).toEqual([receipt('first'), receipt('second')])
+  } finally { db.close() }
 })

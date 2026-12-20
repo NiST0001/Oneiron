@@ -203,6 +203,17 @@ describe('offline data migration foundation (pure mock)', () => {
     expect(f.nodes.has('/exports/bundle.json')).toBe(false)
   })
 
+  it('exports and rechecks the committed SQLite snapshot instead of stale legacy bytes', async () => {
+    const f = fixture()
+    const name = 'oneiron-usage-ledger.json'
+    f.put('/source/' + name, 'old copy')
+    const raw = JSON.stringify({ data: { version: 1, revision: 5, collectedAt: 123, sessions: [] } })
+    const tool = createNativeDataMigration({ ...f.ports, captureUsage: async sourceProfile => ({ sourceProfile, captured: true, raw }) })
+    await tool.exportData({ ...exporting, files: [name] })
+    await tool.importData(importing)
+    expect(f.nodes.get('/targets/native/' + name)!.data.toString()).toBe(raw)
+  })
+
   it('keeps capture promise and source admission until actual settlement', async () => {
     const f = fixture()
     f.put('/source/oneiron-usage-ledger.json', '{"data":{"version":1,"revision":0,"collectedAt":0,"sessions":[]},"checksum":"legacy","lineage":{"all":[1,2]},"unknown":true}')

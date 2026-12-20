@@ -3,7 +3,7 @@ const fixture = vi.hoisted(() => ({ close: vi.fn(), reads: vi.fn(async () => nul
   isDirectory: () => true, isSymbolicLink: () => false,
   dev: 1n, ino: 2n, mtimeNs: 3n, ctimeNs: 4n
 } }))
-vi.mock('node:fs/promises', () => ({ lstat: vi.fn(async () => fixture.stat),
+vi.mock('node:fs/promises', () => ({ open: vi.fn(), lstat: vi.fn(async () => fixture.stat),
   opendir: vi.fn(async () => ({ read: fixture.reads, close: fixture.close })) }))
 vi.mock('../../../src/main/usage-ledger-store', () => ({
   UsageLedgerError: class extends Error {},

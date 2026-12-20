@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMigrationUsageCapture } from '../../../../src/host/native/migration/migration-usage'
 
+vi.mock('../../../../src/main/usage-ledger-store', async original => {
+  const actual = await original<typeof import('../../../../src/main/usage-ledger-store')>()
+  return { ...actual, UsageLedgerStore: class extends actual.UsageLedgerStore {
+    override readPublishedFile() { return { data: { version: 1 as const, revision: 1, collectedAt: 0, sessions: [] } } }
+  } }
+})
 const mocks = vi.hoisted(() => ({ constructor: vi.fn(), capture: vi.fn(), realpath: vi.fn(), lstat: vi.fn(), opendir: vi.fn() }))
 vi.mock('node:fs/promises', async original => ({
   ...await original<typeof import('node:fs/promises')>(), realpath: mocks.realpath, lstat: mocks.lstat, opendir: mocks.opendir
@@ -29,7 +35,7 @@ describe('trusted offline usage capture owner', () => {
     expect(mocks.realpath).not.toHaveBeenCalled()
     expect(mocks.capture).not.toHaveBeenCalled()
     const assertCurrent = vi.fn(async () => undefined)
-    await expect(port.captureUsage(options.captureSourceProfile, assertCurrent)).resolves.toEqual({ sourceProfile: options.captureSourceProfile, captured: true })
+    await expect(port.captureUsage(options.captureSourceProfile, assertCurrent)).resolves.toMatchObject({ sourceProfile: options.captureSourceProfile, captured: true, raw: expect.any(String) })
     expect(assertCurrent.mock.calls.length).toBeGreaterThan(2)
     await port.drain()
     expect(mocks.capture).toHaveBeenCalledTimes(1)
@@ -43,7 +49,7 @@ describe('trusted offline usage capture owner', () => {
   })
 
   it.each(['ENOENT', 'EACCES'])('rejects %s sessions root rather than claiming empty history', async code => {
-    mocks.realpath.mockRejectedValue(Object.assign(new Error(code), { code }))
+    mocks.lstat.mockRejectedValue(Object.assign(new Error(code), { code }))
     const port = createMigrationUsageCapture(options)
     await expect(port.captureUsage(options.captureSourceProfile, async () => undefined)).rejects.toMatchObject({ code })
     expect(mocks.capture).not.toHaveBeenCalled()
@@ -53,8 +59,8 @@ describe('trusted offline usage capture owner', () => {
   it('refuses alias directories and overlapping explicit roots', async () => {
     expect(() => createMigrationUsageCapture({ ...options, captureSessionsRoot: '/migration/source/sessions' })).toThrow('overlap')
     const port = createMigrationUsageCapture(options)
-    mocks.realpath.mockResolvedValue('/another/canonical')
-    await expect(port.captureUsage(options.captureSourceProfile, async () => undefined)).rejects.toThrow('Canonical')
+    mocks.lstat.mockResolvedValue({ ...directory, isSymbolicLink: () => true })
+    await expect(port.captureUsage(options.captureSourceProfile, async () => undefined)).rejects.toThrow('Existing sessions directory required')
     expect(mocks.capture).not.toHaveBeenCalled()
   })
 
@@ -111,11 +117,11 @@ describe('UsageLedger durable migration API', () => {
     const { UsageLedgerStore } = await import('../../../../src/main/usage-ledger-store')
     const data = { version: 1 as const, revision: 7, collectedAt: 123, sessions: [], future: { preserved: true } }
     let dirty: boolean | undefined
-    const transaction = vi.spyOn(UsageLedgerStore.prototype, 'transaction').mockImplementation(async (change, verify, durable) => {
-      const result = await change(data)
+    const transaction = vi.spyOn(UsageLedgerStore.prototype, 'transaction').mockImplementation(async (change, verify, partial) => {
+      const result = await change(data, () => {})
       dirty = result.dirty
       await verify?.(result.value)
-      expect(durable).toBe(true)
+      expect(partial).toBe(false)
       return { data, value: result.value }
     })
     try {
@@ -131,7 +137,7 @@ describe('UsageLedger durable migration API', () => {
     const { UsageLedgerStore } = await import('../../../../src/main/usage-ledger-store')
     const transaction = vi.spyOn(UsageLedgerStore.prototype, 'transaction').mockImplementation(async change => {
       const data = { version: 1 as const, revision: 7, collectedAt: 123, sessions: [] }
-      const result = await change(data)
+      const result = await change(data, () => {})
       return { data, value: result.value }
     })
     mocks.lstat.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))

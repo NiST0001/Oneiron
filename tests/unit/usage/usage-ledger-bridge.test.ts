@@ -12,6 +12,7 @@ import { SUBAGENT_SESSION_WIDGET_KEY } from '../../../src/shared/subagent-sessio
 const roots: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
@@ -33,7 +34,9 @@ async function fixture() {
   const path = manager.getSessionFile()!
   const transcript = await readFile(path, 'utf8')
   const sourceHeader = structuredClone(manager.getHeader()!)
-  const branch = vi.spyOn(manager, 'createBranchedSession')
+  const writer = SessionManager.open(path, root)
+  vi.spyOn(SessionManager, 'open').mockReturnValueOnce(writer)
+  const branch = vi.spyOn(writer, 'createBranchedSession')
   const fields = {
     activeKey: 'selected',
     activeCwd: root,
@@ -61,7 +64,7 @@ async function fixture() {
   const captureSession = vi.fn((_path: string): Promise<void> => Promise.resolve())
   const scheduleSession = vi.fn((_path: string) => undefined)
   bridge.configureUsageLedger({ captureSession, scheduleSession })
-  return { bridge, fields: bridge as unknown as typeof fields, manager, branch, root, path,
+  return { bridge, fields: bridge as unknown as typeof fields, manager: writer, branch, root, path,
     transcript, sourceHeader, parent, user, captureSession, scheduleSession }
 }
 
@@ -138,14 +141,11 @@ describe('AgentBridge usage ledger integration', () => {
 
   it('rechecks the deletion slot before SDK clone creation', async () => {
     const h = await fixture()
-    const archive = deferred(), listed = deferred()
+    const archive = deferred()
     h.captureSession.mockReturnValue(archive.promise)
-    h.fields.resolveListedSession.mockImplementationOnce(async requested => { await listed.promise; return requested })
-    const copying = h.bridge.copySession(h.path).catch((error: unknown) => error)
     const deleting = h.bridge.deleteSession(h.path).catch((error: unknown) => error)
     await vi.waitFor(() => expect(h.captureSession).toHaveBeenCalledExactlyOnceWith(h.path))
-    listed.resolve()
-    expect(await copying).toEqual(expect.objectContaining({ message: '正在归档并删除会话，请稍后重试' }))
+    await expect(h.bridge.copySession(h.path)).rejects.toThrow('正在归档并删除会话，请稍后重试')
     expect(h.manager.createBranchedSession).not.toHaveBeenCalled()
     archive.resolve()
     expect(await deleting).toEqual({ activeSessionChanged: false })

@@ -25,6 +25,7 @@ const assistant = (id: string, totalTokens = 10, parentId: string | null = null)
     content: [{ type: 'text', text: 'PRIVATE-PROMPT' }], stopReason: 'stop', usage: usage(totalTokens) } })
 const independent = (id: string, totalTokens = 10) => ({ ...base('usage', id), provider: 'fixture', model: 'model', kind: 'cache_warm', usage: usage(totalTokens) })
 const jsonl = (entries: unknown[]) => entries.map(value => JSON.stringify(value)).join('\n') + '\n'
+const published = (path: string) => JSON.stringify(new ledgerStore.UsageLedgerStore(path).readPublishedFile())
 const dirs: string[] = []
 const directoryIo = createUsageLedgerDirectoryIo()
 const ledgers: UsageLedger[] = []
@@ -95,7 +96,7 @@ describe('durable local usage ledger', () => {
     // An explicit archival capture reads the complete source even when its stamp is unchanged.
     await ledger.captureSession(path)
     expect(snapshots).toHaveBeenCalledTimes(2)
-    const saved = await fs.readFile(f.ledgerPath, 'utf8')
+    const saved = published(f.ledgerPath)
     expect(saved).not.toContain('PRIVATE-PROMPT')
     expect(saved).not.toContain('1234abcd')
     expect(saved).not.toContain('root.jsonl')
@@ -159,7 +160,7 @@ describe('durable local usage ledger', () => {
     expect(value.byProject.find(project => project.cwd === '/fixture/moved')?.usage.total).toBe(20)
     expect(value.byProject.find(project => project.cwd === '/fixture/moved-again')?.usage.total).toBe(30)
     expect(value.byProject.find(project => project.cwd === '/fixture/child')?.usage.total).toBe(40)
-    const saved = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8'))
+    const saved = JSON.parse(published(f.ledgerPath))
     expect(saved.data.sessions).toHaveLength(3)
     expect(saved.data.sessions[0].aliases).toHaveLength(3)
     expect(saved.data.sessions[0].receipts).toHaveLength(3)
@@ -170,20 +171,20 @@ describe('durable local usage ledger', () => {
     const f = await fixture()
     const path = await f.file('source', [header('root'), assistant('first')])
     await f.ledger.captureSession(path)
-    const before = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8'))
+    const before = JSON.parse(published(f.ledgerPath))
     await fs.writeFile(path, jsonl([header('impostor'), assistant('other', 30)]))
     const value = await f.ledger.getOverview()
     expect(value).toMatchObject({ sessions: 1, records: 1, totals: { total: 10 }, coverage: { unavailableSessions: 1 } })
     expect(value.warnings).toContain('collection-failed')
-    const conflictedText = await fs.readFile(f.ledgerPath, 'utf8')
+    const conflictedText = published(f.ledgerPath)
     const conflicted = JSON.parse(conflictedText)
     expect(conflicted.data.sessions[0].aliases[0]).toEqual({ ...before.data.sessions[0].aliases[0], conflict: expect.any(String) })
     expect(conflicted.data.sessions[0].receipts).toEqual(before.data.sessions[0].receipts)
     await expect(f.ledger.captureSession(path)).rejects.toThrow('Usage ledger unavailable')
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(conflictedText)
+    expect(published(f.ledgerPath)).toBe(conflictedText)
     const moved = await f.file('moved', [header('root', undefined, '/fixture/moved'), assistant('first'), assistant('second', 20, 'first')])
     await f.ledger.captureSession(moved)
-    const saved = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8'))
+    const saved = JSON.parse(published(f.ledgerPath))
     expect(saved.data.sessions).toHaveLength(1)
     expect(saved.data.sessions[0].aliases).toHaveLength(2)
     expect(saved.data.sessions[0].aliases[0]).toEqual(conflicted.data.sessions[0].aliases[0])
@@ -191,10 +192,10 @@ describe('durable local usage ledger', () => {
     expect((await f.ledger.getOverview()).totals.total).toBe(30)
     await fs.writeFile(path, jsonl([header('root'), assistant('first', 30)]))
     await expect(f.ledger.captureSession(path)).rejects.toThrow('Usage ledger unavailable')
-    expect(JSON.parse(await fs.readFile(f.ledgerPath, 'utf8')).data.sessions[0].aliases[0].conflict).toBeDefined()
+    expect(JSON.parse(published(f.ledgerPath)).data.sessions[0].aliases[0].conflict).toBeDefined()
     await fs.writeFile(path, jsonl([header('root'), assistant('first')]))
     await f.ledger.captureSession(path)
-    const recovered = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8')).data.sessions[0]
+    const recovered = JSON.parse(published(f.ledgerPath)).data.sessions[0]
     expect(recovered.aliases[0]).not.toHaveProperty('conflict')
     expect(recovered.receipts).toEqual(saved.data.sessions[0].receipts)
     expect(await f.ledger.getOverview()).toMatchObject({ records: 2, totals: { total: 30 }, warnings: [] })
@@ -229,13 +230,13 @@ describe('durable local usage ledger', () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('same-entry')])
     await f.ledger.captureSession(path)
-    const before = await fs.readFile(f.ledgerPath, 'utf8')
+    const before = published(f.ledgerPath)
     await fs.writeFile(path, jsonl([header('root'), assistant('same-entry', 20)]))
     const value = await f.ledger.getOverview()
     expect(value).toMatchObject({ records: 1, totals: { total: 10 }, coverage: { unavailableSessions: 1 } })
     expect(value.warnings).toContain('collection-failed')
     await expect(f.ledger.captureSession(path)).rejects.toThrow('Usage ledger unavailable')
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(before)
+    expect(published(f.ledgerPath)).toBe(before)
   })
 
   it('quarantines conflicting inherited/native evidence rather than guessing a second charge', async () => {
@@ -271,12 +272,12 @@ describe('durable local usage ledger', () => {
     const f = await fixture()
     const path = await f.file('parent', [header('parent-a'), assistant('original')])
     await f.ledger.captureSession(path)
-    const before = await fs.readFile(f.ledgerPath, 'utf8')
+    const before = published(f.ledgerPath)
     const parentReads = vi.mocked(fs.open).mock.calls.filter(([file]) => String(file) === path).length
     await fs.writeFile(path, jsonl([header('parent-b'), assistant('different', 30)]))
     const child = await f.file('child', [header('child', path), assistant('different', 30), assistant('child-new', 20, 'different')])
     await expect(f.ledger.captureSession(child)).rejects.toThrow('Usage ledger unavailable')
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(before)
+    expect(published(f.ledgerPath)).toBe(before)
     expect(vi.mocked(fs.open).mock.calls.filter(([file]) => String(file) === path)).toHaveLength(parentReads)
     await fs.unlink(path)
     const value = await f.ledger.getOverview()
@@ -285,11 +286,11 @@ describe('durable local usage ledger', () => {
     expect(await new UsageLedger(f).getOverview()).toEqual(value)
   })
 
-  it.each(['file', 'directory'] as const)('rechecks parent %s identity after the actual temporary close, before publishing a new lineage edge', async changed => {
+  it.each(['file', 'directory'] as const)('rechecks parent %s identity after the child source close, before publishing a new lineage edge', async changed => {
     const f = await fixture()
     const path = await f.file('parent', [header('parent-a'), assistant('original')])
     await f.ledger.captureSession(path)
-    const before = await fs.readFile(f.ledgerPath, 'utf8')
+    const before = published(f.ledgerPath)
     const publications = vi.mocked(fs.rename).mock.calls.length
     const child = await f.file('child', [header('child', path), assistant('original'), assistant('child-new', 20, 'original')])
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
@@ -301,7 +302,7 @@ describe('durable local usage ledger', () => {
     })
     vi.mocked(fs.open).mockImplementation(async (file, flags, mode) => {
       const handle = await directoryIo.open(actual)(file, flags, mode)
-      if (String(file).startsWith(`${f.ledgerPath}.tmp-`)) {
+      if (String(file) === child) {
         const close = handle.close.bind(handle)
         vi.spyOn(handle, 'close').mockImplementation(async () => {
           await close()
@@ -314,21 +315,21 @@ describe('durable local usage ledger', () => {
     await expect(f.ledger.captureSession(child)).rejects.toThrow('Usage ledger unavailable')
     expect(reused).toBe(true)
     expect(fs.rename).toHaveBeenCalledTimes(publications)
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(before)
+    expect(published(f.ledgerPath)).toBe(before)
   })
 
-  it.each(['new', 'cached'] as const)('rechecks every %s source after temporary close, including sources without lineage edges', async mode => {
+  it.each(['new', 'cached'] as const)('rechecks every %s source after the last source close, including sources without lineage edges', async mode => {
     const f = await fixture()
     const source = await f.file('a-source', [header('source'), assistant('first')])
     await f.ledger.captureSession(source)
-    const before = await fs.readFile(f.ledgerPath, 'utf8')
+    const before = published(f.ledgerPath)
     const publications = vi.mocked(fs.rename).mock.calls.length
     if (mode === 'new') await fs.appendFile(source, jsonl([assistant('second', 20, 'first')]))
     await f.file('z-trigger', [header('trigger'), assistant('trigger')])
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
     vi.mocked(fs.open).mockImplementation(async (file, flags, permissions) => {
       const handle = await directoryIo.open(actual)(file, flags, permissions)
-      if (String(file).startsWith(`${f.ledgerPath}.tmp-`)) {
+      if (String(file) === join(f.root, 'bucket', 'z-trigger.jsonl')) {
         const close = handle.close.bind(handle)
         vi.spyOn(handle, 'close').mockImplementation(async () => {
           await close()
@@ -339,7 +340,7 @@ describe('durable local usage ledger', () => {
     })
     await expect(f.ledger.getOverview()).rejects.toThrow('Usage ledger unavailable')
     expect(fs.rename).toHaveBeenCalledTimes(publications)
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(before)
+    expect(published(f.ledgerPath)).toBe(before)
   })
 
   it('reads every file despite large byte counts and rejects a changed parent alias', async () => {
@@ -430,7 +431,7 @@ describe('durable local usage ledger', () => {
     expect(value.daily.every(day => day.usage.total === 0 && day.usage.costUsd === 0)).toBe(true)
   })
 
-  it('shares one main-process overview promise across concurrent callers until the actual save close settles', async () => {
+  it('shares one main-process overview promise across concurrent callers until the actual source close settles', async () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('first')])
     const started = deferred()
@@ -440,7 +441,7 @@ describe('durable local usage ledger', () => {
     vi.mocked(fs.open).mockImplementation(async (file, flags, mode) => {
       const handle = await directoryIo.open(actual)(file, flags, mode)
       if (String(file) === path) sourceReads++
-      if (String(file).startsWith(`${f.ledgerPath}.tmp-`)) {
+      if (String(file) === path) {
         const close = handle.close.bind(handle)
         vi.spyOn(handle, 'close').mockImplementation(async () => { started.resolve(); await release.promise; await close() })
       }
@@ -467,7 +468,7 @@ describe('durable local usage ledger', () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('first')])
     const prior = await f.ledger.getOverview()
-    const published = await fs.readFile(f.ledgerPath, 'utf8')
+    const saved = published(f.ledgerPath)
     await fs.appendFile(path, jsonl([assistant('second', 20, 'first')]))
     const lock = `${f.ledgerPath}.lock`
     const writer = new DatabaseSync(lock)
@@ -478,7 +479,7 @@ describe('durable local usage ledger', () => {
         revision: prior.revision, totals: prior.totals, period: { date: '2026-06-01' }, warnings: ['ledger-locked']
       })
       expect((await reader.getDisplayOverview({ year: '2025' })).records).toBe(0)
-      expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(published)
+      expect(published(f.ledgerPath)).toBe(saved)
     } finally { writer.close() }
     expect((await reader.getDisplayOverview()).totals.total).toBe(30)
   })
@@ -501,14 +502,17 @@ describe('durable local usage ledger', () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('first')])
     await f.ledger.captureSession(path)
-    const before = await fs.readFile(f.ledgerPath, 'utf8')
+    const before = published(f.ledgerPath)
     await fs.appendFile(path, jsonl([assistant('second', 20, 'first')]))
-    vi.mocked(fs.rename).mockRejectedValueOnce(new Error('PRIVATE-DIAGNOSTIC'))
+    const db = new DatabaseSync(join(f.dir, 'ledger.sqlite'))
+    db.exec("CREATE TRIGGER fail BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT, 'PRIVATE-DIAGNOSTIC'); END")
     await expect(f.ledger.captureSession(path)).rejects.toThrow('Usage ledger unavailable')
-    expect(await fs.readFile(f.ledgerPath, 'utf8')).toBe(before)
+    expect(published(f.ledgerPath)).toBe(before)
+    db.exec('DROP TRIGGER fail')
+    db.close()
     const value = await f.ledger.getOverview()
     expect(value).toMatchObject({ revision: 2, records: 2, totals: { total: 30 } })
-    expect((await fs.readdir(f.dir)).some(name => name.startsWith('ledger.json.tmp-'))).toBe(true)
+    expect((await fs.readdir(f.dir)).some(name => name.startsWith('ledger.json.tmp-'))).toBe(false)
   })
 
   it('separates a missing historical source from a new scan failure and clears a recovered source', async () => {
@@ -605,7 +609,7 @@ describe('durable local usage ledger', () => {
     expect(read).toHaveBeenCalledTimes(2)
   })
 
-  it('coalesces dirty files on a 30-second deadline and runs later full scans every five minutes', async () => {
+  it('coalesces dirty files on a 30-second deadline and performs only one startup scan', async () => {
     const f = await fixture()
     const path = await f.file('a', [header('a'), assistant('one')])
     const read = vi.spyOn(sessionUsage, 'readSessionUsageSnapshot')
@@ -620,11 +624,11 @@ describe('durable local usage ledger', () => {
     clock[0].fire()
     await f.ledger.flush()
     expect(read).toHaveBeenCalledTimes(1)
-    expect(clock.at(-1)?.delay).toBe(300_000)
+    expect(clock).toHaveLength(2)
     await f.file('b', [header('b'), assistant('two', 20)])
-    clock.at(-1)!.fire()
+    f.ledger.setBackgroundCollectionEnabled(true)
     await f.ledger.flush()
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledTimes(1)
     expect((await f.ledger.getOverview()).totals.total).toBe(30)
     f.ledger.stopBackgroundCollection()
     f.ledger.setBackgroundCollectionEnabled(true)
@@ -648,7 +652,7 @@ describe('durable local usage ledger', () => {
     await f.ledger.flush()
     expect(read.mock.calls.map(([path]) => path)).toEqual([first])
     expect(vi.mocked(fs.open).mock.calls.some(([path]) => String(path) === unnotified)).toBe(false)
-    const saved = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8'))
+    const saved = JSON.parse(published(f.ledgerPath))
     expect(saved.data.sessions).toHaveLength(1)
     expect(saved.data.sessions[0].receipts).toHaveLength(1)
     expect(saved.data.sessions[0].receipts[0].usage.total).toBe(10)
@@ -697,7 +701,7 @@ describe('durable local usage ledger', () => {
     expect(vi.mocked(fs.open).mock.calls.some(([path]) => String(path) === second)).toBe(false)
     expect(read).toHaveBeenCalledTimes(1)
     await f.ledger.flush()
-    const saved = JSON.parse(await fs.readFile(f.ledgerPath, 'utf8'))
+    const saved = JSON.parse(published(f.ledgerPath))
     expect(saved.data.sessions).toHaveLength(action === 'stop' ? 2 : 1)
     expect(read.mock.calls.map(([path]) => path)).toEqual(action === 'stop' ? [first, second] : [first])
     expect(clock).toHaveLength(2)
@@ -781,6 +785,26 @@ describe('durable local usage ledger', () => {
     expect((await f.ledger.getOverview()).totals.total).toBe(60)
     expect(read).toHaveBeenCalledTimes(3)
     expect(read.mock.calls[2][0]).toBe(first)
+  })
+
+  it('merges a notification into existing receipts and keeps unrelated archived sessions', async () => {
+    const f = await fixture()
+    const path = await f.file('a', [header('a'), assistant('one')])
+    const other = await f.file('b', [header('b'), assistant('two', 20)])
+    await f.ledger.getOverview()
+    await fs.unlink(other)
+    await fs.appendFile(path, jsonl([assistant('three', 30, 'one')]))
+    const read = vi.spyOn(sessionUsage, 'readSessionUsageSnapshot')
+    const add = vi.spyOn(ledgerStore, 'addUsage')
+    f.ledger.setBackgroundCollectionEnabled(true)
+    f.ledger.scheduleSession(path)
+    await f.ledger.flush()
+    expect(read.mock.calls.map(([file]) => file)).toEqual([path])
+    expect(add).not.toHaveBeenCalled()
+    await fs.unlink(path)
+    await expect(new UsageLedger(f).getOverview()).resolves.toMatchObject({
+      revision: 2, sessions: 2, records: 3, totals: { total: 60 }
+    })
   })
 
   it('projects unchanged overview reads once and skips aggregation in unchanged notification passes', async () => {

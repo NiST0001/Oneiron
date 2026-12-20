@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { UsageLedgerStore } from '../../../main/usage-ledger-store'
 import { UsageLedger } from '../../../main/usage-ledger'
 
 export interface MigrationUsageOptions {
@@ -27,7 +28,8 @@ export function migrationSeparate(a: string, b: string): void {
 export function createMigrationUsageCapture(options: MigrationUsageOptions) {
   const { captureSourceProfile: sourceProfile, captureSessionsRoot: sessionRoot } = options
   migrationSeparate(sourceProfile, sessionRoot)
-  const ledger = new UsageLedger({ ledgerPath: join(sourceProfile, 'oneiron-usage-ledger.json'), sessionRoot })
+  const ledgerPath = join(sourceProfile, 'oneiron-usage-ledger.json')
+  const ledger = new UsageLedger({ ledgerPath, sessionRoot })
   let pending: Promise<{ sourceProfile: string; captured: true }> | undefined
 
   async function captureUsage(root: string, assertCurrent?: () => Promise<void>) {
@@ -39,7 +41,9 @@ export function createMigrationUsageCapture(options: MigrationUsageOptions) {
       const before = await lstat(sessionRoot, { bigint: true })
       if (!before.isDirectory() || before.isSymbolicLink()) throw new Error('Existing sessions directory required')
       await ledger.captureAllForMigration(assertCurrent)
-      return { sourceProfile, captured: true as const }
+      const raw = JSON.stringify(new UsageLedgerStore(ledgerPath).readPublishedFile()) + '\n'
+      await assertCurrent()
+      return { sourceProfile, captured: true as const, raw }
     })()
     pending = operation
     try { return await operation } finally { pending = undefined }
