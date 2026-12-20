@@ -47,15 +47,19 @@ impl TagMenu {
 }
 
 impl CreationPanel {
+    pub(in crate::creation::assets) fn tag_items(&self) -> &'static str {
+        if self.page == CreationPage::Entities { "entities" } else { "assets" }
+    }
+
     pub(super) fn tag_color(&self, tag: &str) -> u32 {
-        label_rgb(label(&self.data["project"]["tagColors"][tag])).unwrap_or(WHITE)
+        label_rgb(label(&self.data["project"][if self.page == CreationPage::Entities { "entityTagColors" } else { "tagColors" }][tag])).unwrap_or(WHITE)
     }
 
     pub(super) fn draft_tag_color(&self, cx: &App) -> Option<u32> {
         label_rgb(&self.value(COLOR, cx))
     }
 
-    pub(in crate::creation::assets) fn tag_dot(&self, tag: &str) -> Div {
+    pub(in crate::creation) fn tag_dot(&self, tag: &str) -> Div {
         let ink = if self.palette == NativePalette::Contrast { WHITE } else { self.tag_color(tag) };
         div().flex_none().size(px(10.)).rounded_full().bg(rgb(ink))
     }
@@ -92,7 +96,7 @@ impl CreationPanel {
 
     pub(in crate::creation::assets) fn library_tags(&self) -> BTreeSet<&str> {
         let project = &self.data["project"];
-        rows(&project["libraryTags"]).iter().map(label).chain(rows(&project["assets"]).iter().flat_map(tags)).collect()
+        rows(&project[if self.page == CreationPage::Entities { "entityTags" } else { "libraryTags" }]).iter().map(label).chain(rows(&project[self.tag_items()]).iter().flat_map(tags)).collect()
     }
 
     pub(super) fn change_tag(&mut self, action: &str, tag: &str, next: Option<&str>, cx: &mut Context<Self>) {
@@ -102,12 +106,12 @@ impl CreationPanel {
             args["tagColor"] = json!(format!("#{rgb:06X}"));
         }
         if matches!(action, "add" | "remove") { args["ids"] = json!(self.selected_assets()); }
-        self.send("assets.update", args, cx);
+        self.send(if self.page == CreationPage::Entities { "entities.tags" } else { "assets.update" }, args, cx);
     }
 
     fn tag_counts(&self) -> BTreeMap<&str, usize> {
         let mut counts: BTreeMap<_, _> = self.library_tags().into_iter().map(|tag| (tag, 0)).collect();
-        for asset in rows(&self.data["project"]["assets"]) {
+        for asset in rows(&self.data["project"][self.tag_items()]) {
             if self.form["assetIds"][studio::id(asset)] == true {
                 for tag in tags(asset) { *counts.entry(tag).or_default() += 1; }
             }

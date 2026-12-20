@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { CREATION_BATCH_OPERATIONS } from '../../shared/capabilities'
 import type { CreationActor, CreationCommand, CreationGrant, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
+import { applyAssetEdit, updateTags, deleteAssets, folderDeletion, importRendered, ownEntityMedia, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
 import { trackSelection } from './assets-track'
 import { assetLayout, createAssetFolder, defaultCanvas, defaultFavorites, editFolder, videoFolder } from './folders'
 import { applyEntityEdit } from './entities'
@@ -175,6 +175,9 @@ export class CreationWorkspace {
       }, guard)
       return { ...await present(result), createdFolder }
     }
+    if (op === 'entities.tags' && !actor) {
+      return present(await projects.edit(id, revision, origin, project => updateTags(project, args, true), guard))
+    }
     if (op === 'entities.link' && !actor) {
       return present(await projects.edit(id, revision, origin, project => applyEntityEdit(project, op, args), guard))
     }
@@ -288,7 +291,7 @@ export class CreationWorkspace {
       }
       case 'save':
         await writeAtomicJson(entry.file, open.project, guard)
-        return present(open, `已保存「${open.project.name}」· 修订 ${revision}`)
+        return present(open)
       case 'copy': return present(await projects.copy(id, String(args.directory ?? ''), String(args.name ?? '')))
       case 'pack': {
         const { packProject } = await import('./archive')

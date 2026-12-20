@@ -213,7 +213,7 @@ fn folder_destination(folder: &Value) -> Option<String> {
 
 const MODULE_ROOTS: [&str; 4] = ["group:image", "video:", "canvas:", "entity:"];
 
-fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
+pub(super) fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
     let kind = label(&form["assetKind"]);
     let mut folders: Vec<_> = tree.iter().enumerate().filter(|(_, f)| f["parent"] == parent
         && (kind.is_empty() || kind == "dedicated" && MODULE_ROOTS.contains(&studio::id(f)))
@@ -346,6 +346,7 @@ impl CreationPanel {
             CreationPage::Video => current().or_else(|| Some(self.video.asset_folder())),
             CreationPage::Nodes => Some(format!("canvas:{}", self.board.canvas)),
             CreationPage::Assets => self.form["assetFolder"].as_str().map(str::to_owned),
+            CreationPage::Entities => Some(current().unwrap_or_else(|| "entity:".into())),
             _ => None,
         }
     }
@@ -489,8 +490,8 @@ impl CreationPanel {
         self.reset_asset_editor();
     }
 
-    fn selected_assets(&self) -> Vec<String> {
-        rows(&self.data["project"]["assets"]).iter().map(|a| label(&a["id"]))
+    pub(super) fn selected_assets(&self) -> Vec<String> {
+        rows(&self.data["project"][self.tag_items()]).iter().map(|a| label(&a["id"]))
             .filter(|&id| self.form["assetIds"][id] == true).map(str::to_owned).collect()
     }
 
@@ -610,6 +611,17 @@ impl CreationPanel {
             return;
         }
         self.audition.stop();
+        if self.page == CreationPage::Entities {
+            self.fields.remove("entity-search");
+            self.form["assetFolder"] = json!(id);
+            self.form["assetGroup"] = Value::Null;
+            self.form["createdFolder"] = Value::Null;
+            self.form["pickedFolder"] = Value::Null;
+            self.form["assetIds"] = Value::Null;
+            self.reset_asset_editor();
+            self.scroll.set_offset(Default::default());
+            return;
+        }
         let group = studio::find(&self.data["assetTree"], id).is_some_and(|f| f["group"] == true);
         self.form["assetGroup"] = if group { json!(id) } else { Value::Null };
         self.form["assetFolder"] = if group || id.is_empty() { Value::Null } else { json!(id) };
@@ -655,7 +667,7 @@ impl CreationPanel {
         Some(bar)
     }
 
-    fn library_folders(&self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn library_folders(&self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let current = label(&self.form["assetFolder"]);
         let group = label(&self.form["assetGroup"]);
         let p = self.palette;
@@ -667,7 +679,8 @@ impl CreationPanel {
             trail.push((key, label(&item["name"])));
             key = label(&item["parent"]);
         }
-        trail.extend([("folder:", "assets"), ("", project_directory(&self.data))]);
+        let entities = self.page == CreationPage::Entities;
+        if !entities { trail.extend([("folder:", "assets"), ("", project_directory(&self.data))]); }
         trail.reverse();
         let destination = |id: &str| {
             if id.is_empty() || id == "folder:" { return Some("folder:".to_owned()); }
@@ -680,13 +693,15 @@ impl CreationPanel {
             let button = self.action(format!("asset-crumb:{index}:{id}"), title, window, cx, move |this, _| {
                 if !active { this.visit_asset_folder(&target); }
             }).flex_none().max_w(px(260.)).truncate();
-            let button = button.when_some(destination(id), |b, folder| self.asset_destination(b, folder, cx));
+            let button = if entities { self.entity_drop(button, id.to_string(), cx) }
+                else { button.when_some(destination(id), |b, folder| self.asset_destination(b, folder, cx)) };
             if index > 0 { crumbs = crumbs.child("›"); }
             crumbs = crumbs.child(studio::active(button, active, p, window, cx));
         }
         let path = div().flex().flex_col().gap_2().w_full().child(crumbs.smooth_x(window, cx, None));
         let mut favorites = div().id("asset-favorites").min_w_0().flex_1().flex().items_center().gap_2();
         for id in rows(&self.data["folderFavorites"]) {
+            if entities && (!self.entity_directory(label(id)) || id == "entity:") { continue; }
             if let Some(folder) = studio::find(tree, label(id)) {
                 favorites = favorites.child(self.folder_card(folder, true, 0., counts, children, page_focus, window, cx));
             }
@@ -703,6 +718,8 @@ impl CreationPanel {
         let shortcut = folder["shortcut"] == true;
         let detail = if shortcut {
             format!("↗ {}", label(&self.data["assetDirectories"][id]))
+        } else if self.page == CreationPage::Entities {
+            crate::tr_format!("{} 项", "{} items", children.get(id).copied().unwrap_or_default())
         } else if folder["group"] == true {
             crate::tr_format!("{} 个目录", "{} folders", children.get(id).copied().unwrap_or_default())
         } else {
@@ -735,11 +752,12 @@ impl CreationPanel {
             }))
         };
         let focus = page_focus.clone();
-        let button = button.when_some(folder_destination(folder), |b, folder| self.asset_destination(b, folder, cx)
-            .drag_over::<drag::Drag>(|s, _, _, _| s.underline()))
+        let button = if self.page == CreationPage::Entities { self.entity_drop(button, target.clone(), cx) }
+            else { button.when_some(folder_destination(folder), |b, folder| self.asset_destination(b, folder, cx)
+                .drag_over::<drag::Drag>(|s, _, _, _| s.underline())) }
             .on_click(cx.listener(move |this, event, window, cx| {
                 let mods = window.modifiers();
-                if this.page == CreationPage::Assets && this.ready() && !shortcut && target.starts_with("folder:") && (mods.control || mods.platform) {
+                if matches!(this.page, CreationPage::Assets | CreationPage::Entities) && this.ready() && !shortcut && target.starts_with("folder:") && (mods.control || mods.platform) {
                     this.form["assetIds"] = Value::Null;
                     this.form["pickedFolder"] = if this.form["pickedFolder"] == target { Value::Null } else { json!(target) };
                     this.reset_asset_editor();
@@ -764,6 +782,42 @@ impl CreationPanel {
         div().flex().flex_col().gap_2().child(maintenance).child(self.proxy_controls(&selected, window, cx))
     }
 
+    pub(super) fn library_page(&mut self, focus: &gpui::FocusHandle, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let page_focus = focus.clone();
+        div().track_focus(focus)
+            .capture_any_mouse_down(cx.listener(move |_, event: &gpui::MouseDownEvent, window, cx| {
+                if event.button == gpui::MouseButton::Left && !page_focus.contains_focused(window, cx) { window.focus(&page_focus, cx); }
+            }))
+            .capture_key_down(cx.listener(Self::library_key)).w_full().min_w_0().flex().flex_col().flex_grow(1.).flex_shrink_0().gap_3()
+            .children(self.asset_popup(count, window, cx))
+            .children(self.folder_picker(window, cx))
+    }
+
+    pub(super) fn tag_filters(&self, tools: Div, filters: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let open = self.form["assetBrowse"] == "assetTag";
+        let active = open || self.form["assetTag"].is_string();
+        let title = self.form["assetTag"].as_str().map_or_else(|| crate::i18n::tr("标签").to_owned(), |tag| crate::tr_format!("标签 · {tag}", "Tag · {tag}"));
+        let toggle = self.action("assetTag", &title, window, cx, move |this, _| {
+            this.form["assetBrowse"] = if open { Value::Null } else { json!("assetTag") };
+        });
+        let filters = filters
+            .child(studio::active(toggle, active, self.palette, window, cx).when(active, |b| b.underline())
+                .gap_2().children(self.form["assetTag"].as_str().map(|tag| self.tag_dot(tag))));
+        let facets = open.then(|| {
+            let mut choices = style::actions().child(self.action("all-asset-values", crate::i18n::tr("全部"), window, cx, |this, _| {
+                this.form["assetTag"] = Value::Null; this.form["assetBrowse"] = Value::Null;
+            }));
+            for tag in self.library_tags() {
+                let choice = tag.to_owned();
+                choices = choices.child(self.action(format!("assetTag:{tag}"), tag, window, cx, move |this, _| {
+                    this.form["assetTag"] = json!(choice); this.form["assetBrowse"] = Value::Null;
+                }).selected(self.form["assetTag"] == tag).gap_2().child(self.tag_dot(tag)));
+            }
+            (1, choices)
+        });
+        tools.child(filters).children(motion::drawer("asset-filters", facets, self.palette, window, cx))
+    }
+
     pub(super) fn assets_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !self.selected.is_empty() {
             let id = std::mem::take(&mut self.selected);
@@ -785,14 +839,7 @@ impl CreationPanel {
         }
         let mut tools = style::settings_surface(self.palette, cx).child(self.library_folders(&counts, &children, &focus, window, cx));
         let selected = self.selected_assets();
-        let page_focus = focus.clone();
-        let mut page = div().track_focus(&focus)
-            .capture_any_mouse_down(cx.listener(move |_, event: &gpui::MouseDownEvent, window, cx| {
-                if event.button == gpui::MouseButton::Left && !page_focus.contains_focused(window, cx) { window.focus(&page_focus, cx); }
-            }))
-            .capture_key_down(cx.listener(Self::library_key)).w_full().min_w_0().flex().flex_col().flex_grow(1.).flex_shrink_0().gap_3()
-            .children(self.asset_popup(selected.len(), window, cx))
-            .children(self.folder_picker(window, cx));
+        let mut page = self.library_page(&focus, selected.len(), window, cx);
         let group = self.form["assetGroup"].is_string();
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
         let (search, query) = self.directory_search("asset-search", crate::i18n::tr("搜索名称、路径、目录和标签"), window, cx);
@@ -826,30 +873,10 @@ impl CreationPanel {
             return page.child(tools).child(area);
         }
 
-        let open = self.form["assetBrowse"] == "assetTag";
-        let active = open || self.form["assetTag"].is_string();
-        let title = self.form["assetTag"].as_str().map_or_else(|| crate::i18n::tr("标签").to_owned(), |tag| crate::tr_format!("标签 · {tag}", "Tag · {tag}"));
-        let toggle = self.action("assetTag", &title, window, cx, move |this, _| {
-            this.form["assetBrowse"] = if open { Value::Null } else { json!("assetTag") };
-        });
         let mut kinds = vec![("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频")];
         if root { kinds.insert(1, ("dedicated", "专属文件夹")); }
-        let filters = self.directory_kinds("assetKind", &kinds, window, cx)
-            .child(studio::active(toggle, active, self.palette, window, cx).when(active, |b| b.underline())
-                .gap_2().children(self.form["assetTag"].as_str().map(|tag| self.tag_dot(tag))));
-        let facets = open.then(|| {
-            let mut choices = style::actions().child(self.action("all-asset-values", crate::i18n::tr("全部"), window, cx, |this, _| {
-                this.form["assetTag"] = Value::Null; this.form["assetBrowse"] = Value::Null;
-            }));
-            for tag in self.library_tags() {
-                let choice = tag.to_owned();
-                choices = choices.child(self.action(format!("assetTag:{tag}"), tag, window, cx, move |this, _| {
-                    this.form["assetTag"] = json!(choice); this.form["assetBrowse"] = Value::Null;
-                }).selected(self.form["assetTag"] == tag).gap_2().child(self.tag_dot(tag)));
-            }
-            (1, choices)
-        });
-        tools = tools.child(search).child(filters).children(motion::drawer("asset-filters", facets, self.palette, window, cx));
+        let filters = self.directory_kinds("assetKind", &kinds, window, cx);
+        tools = self.tag_filters(tools.child(search), filters, window, cx);
         let mut actions = style::actions().child(crate::tr_format!("{} 项 · 已选 {}", "{} items · {} selected", count, selected.len()))
             .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
                 this.select_matching(&query);

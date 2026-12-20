@@ -266,7 +266,7 @@ impl RenderOnce for Surface {
 
 // The compositor owns the blurred desktop. Only composite the local coating
 // into the transparent window; the workspace's opaque wall would hide it.
-pub(super) fn coating(base: u32, lift: f32, direction: f32, tooltip: bool) -> gpui::Background {
+pub(crate) fn coating(base: u32, lift: f32, direction: f32, tooltip: bool) -> gpui::Background {
     use gpui::{linear_color_stop, linear_gradient, rgb};
     let style = oneiron_ui::material::derive_glass_style(base, 1.);
     let stop = |shine, position| {

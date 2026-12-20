@@ -574,17 +574,42 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         panel.update(cx, |p, cx| {
             p.page = CreationPage::Entities;
             p.form = json!({});
-            p.data["project"]["entities"] = json!([{"id":"actor","name":"演员"}]);
+            p.data["assetTree"] = json!([{"id":"entity:","name":"实体","parent":"","group":true},
+                {"id":"folder:s","name":"第一季","parent":"entity:","group":false}]);
+            p.data["project"]["entities"] = json!([{"id":"actor","name":"演员","tags":["角色"]}]);
             cx.notify();
         });
         draw(cx);
         let entity = |cx: &App| panel.read(cx).asset_grid.entities.measured.unwrap().0.bounds(0);
         let original = entity(cx);
+        assert!(blank.y > original.bottom());
+        wheel(blank, larger, ctrl, cx);
+        assert!(entity(cx).size.width > original.size.width);
+        wheel(blank, smaller, ctrl, cx);
+        assert_eq!(entity(cx).size, original.size);
         wheel(original.center(), larger, ctrl, cx);
         assert!(entity(cx).size.width > original.size.width);
         wheel(entity(cx).center(), smaller, ctrl, cx);
         assert_eq!(entity(cx).size, original.size);
         assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
+        let actor = panel.read(cx).asset_grid.entities.measured.unwrap().0.bounds(1);
+        click(MouseButton::Right, actor.center(), cx);
+        draw(cx);
+        assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
+        win.update(cx, |_, window, cx| panel.update(cx, |p, cx| {
+            p.asset_command(Command::Tags, window, cx);
+            cx.notify();
+        })).unwrap();
+        draw(cx);
+        let sub = cx.global::<Faces>().menu.get().unwrap();
+        click(MouseButton::Left, point(sub.center().x, sub.top() + px(64.)), cx);
+        finish("entities.tags", json!({"projectId":"p","revision":6,"ids":["actor"],"tag":"角色","tagAction":"remove"}), json!({}), cx);
+        key("escape", cx);
+        key("escape", cx);
+        draw(cx);
+        click(MouseButton::Left, entity(cx).center(), cx);
+        draw(cx);
+        assert_eq!(panel.read(cx).form["assetFolder"], "folder:s");
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }

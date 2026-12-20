@@ -22,6 +22,8 @@ impl CreationPanel {
             || self.asset_menu.as_ref().is_some_and(|m| m.editing.is_some() || m.deleting.is_some()) { return; }
         let key = event.keystroke.key.as_str();
         let command = mods.control ^ mods.platform;
+        if self.page == CreationPage::Entities && (matches!(key, "a" | "c" | "x" | "delete" | "f2")
+            && self.form["pickedFolder"].is_null() || key == "v" && self.asset_grid.clipboard.as_ref().is_none_or(|s| s.folder.is_none())) { return; }
         let project = &self.data["project"];
         let folder = match self.asset_menu.as_ref().and_then(|m| m.folder.as_ref()) {
             Some((id, false)) if id.starts_with("folder:") => Some(id.as_str()),
@@ -52,7 +54,7 @@ impl CreationPanel {
                 self.close_asset_menu();
                 self.send(op, args, cx);
             }
-            "a" if command && !mods.shift => {
+            "a" if self.page == CreationPage::Assets && command && !mods.shift => {
                 let query = self.value("asset-search", cx).trim().to_lowercase();
                 self.select_matching(&query);
             }

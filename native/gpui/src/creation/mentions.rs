@@ -113,7 +113,8 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
             let key = entity_key(entity, rows(&project["entities"]));
             let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
             if folder.is_some() && !local { continue; }
-            let ty = studio::find(&project["types"], label(&entity["typeId"])).map_or(crate::i18n::tr("实体"), |t| label(&t["name"]));
+            let tags = rows(&entity["tags"]).iter().map(label).collect::<Vec<_>>().join(" · ");
+            let ty = if tags.is_empty() { crate::i18n::tr("实体") } else { &tags };
             for (index, look) in std::iter::once(entity).chain(rows(&entity["variants"])).enumerate() {
                 let title = if index == 0 { name.to_owned() } else { format!("{name}·{}", label(&look["name"])) };
                 if !matches(&title) { continue; }

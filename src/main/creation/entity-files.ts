@@ -5,6 +5,7 @@ import { isDeepStrictEqual as equal } from 'node:util'
 import { writeAtomicJson } from '../atomic-json-file'
 import type { Asset, CreationEntity, CreationProject, EntityField, EntityLook, EntityType } from '../../shared/creation'
 import { assetDirectories, entityFolder } from './folders'
+import { localizeEntity } from './entities'
 import { entityMedia } from './assets'
 
 // The folder is portable on its own. Media paths are relative to this entity,
@@ -21,20 +22,19 @@ export function entityFiles(project: CreationProject, paths = assetDirectories(p
   const files = new Map<string, EntityFile>()
   if (!project.entityFolders || !project.entities.length) return files
   const byRoot = new Map<string, EntityFile['media']>()
+  for (const entity of project.entities) byRoot.set(paths.get('group:entity:' + entity.id)!, [])
   for (const asset of project.assets) {
     if (!asset.path.startsWith('assets/实体/')) continue
-    const end = asset.path.indexOf('/', asset.path.indexOf('/', 'assets/实体/'.length) + 1)
-    if (end < 0) continue
-    const root = asset.path.slice(0, end)
-    if (!byRoot.has(root)) byRoot.set(root, [])
-    byRoot.get(root)!.push({ id: asset.id, file: asset.path.slice(end + 1), tags: asset.tags })
+    let root = posix.dirname(asset.path)
+    while (root.startsWith('assets/实体/') && !byRoot.has(root)) root = posix.dirname(root)
+    byRoot.get(root)?.push({ id: asset.id, file: asset.path.slice(root.length + 1), tags: asset.tags })
   }
   const types = new Map(project.types.map(t => [t.id, t]))
   for (const source of project.entities) {
     const root = paths.get('group:entity:' + source.id)!
     const type = types.get(source.typeId)
     if (!type) continue
-    const { links: _links, ...entity } = source
+    const { links: _links, folderId: _folder, ...entity } = source
     const directories = Object.fromEntries(['', ...entity.variants.map(v => v.id)].map(id =>
       [id, posix.basename(paths.get(entityFolder(entity.id, id))!)]))
     const media = byRoot.get(root) ?? []
@@ -58,6 +58,7 @@ function validEntityFile(value: EntityFile) {
   if (!named(type?.id) || !named(type.name) || !Array.isArray(type.fields) || !type.fields.every(validField)
     || !named(entity?.id) || !named(entity.name) || entity.typeId !== type.id || !Number.isFinite(entity.updatedAt)
     || entity.baseName !== undefined && typeof entity.baseName !== 'string'
+    || entity.tags !== undefined && !strings(entity.tags)
     || entity.links !== undefined && !strings(entity.links)
     || entity.customFields !== undefined && (!Array.isArray(entity.customFields) || !entity.customFields.every(validField))) return false
   const definitions = [...type.fields, ...entity.customFields ?? []]
@@ -168,7 +169,8 @@ export async function publishEntityFiles(root: string, before: CreationProject |
 export function importEntity(project: CreationProject, file: EntityFile, path: string) {
   const entity = structuredClone(file.entity)
   const type = project.types.find(t => t.name === file.type.name && equal(t.fields, file.type.fields))
-  if (type) entity.typeId = type.id
+  if (project.entityTags) localizeEntity(project, entity, file.type)
+  else if (type) entity.typeId = type.id
   else {
     const id = project.types.some(t => t.id === file.type.id) ? randomUUID() : file.type.id
     project.types.push({ ...file.type, id })

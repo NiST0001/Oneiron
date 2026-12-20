@@ -4,8 +4,8 @@ import { copyFile, link, mkdir, readdir, realpath, rmdir, stat, unlink } from 'n
 import { basename, dirname, extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Asset, Clip, CreationEntity, CreationProject, Director, EntityLook, EntityRef, EntityType, GenerationJob, OpenProject, Sequence, Track } from '../../shared/creation'
-import { assetMentions, entityTokens, mentions, withCustomFields } from './entities'
-import { assetDestination, assetDirectories, assetLayout, entityFolder, createAssetFolder, folderBranch, forgetFolders, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
+import { assetMentions, entityTokens, localType, mentions, withCustomFields } from './entities'
+import { assetDestination, assetDirectories, assetLayout, entityFolder, checkEntityFolder, createAssetFolder, folderBranch, forgetFolders, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
 import { sources, subject } from './lanes'
 import { trackMarks } from './timeline'
 
@@ -94,6 +94,8 @@ export async function folderDeletion(open: OpenProject, id: string, preview: boo
   const originals = project.assets.filter(a => branch.has(primary(a)))
   const known = new Set(originals.map(a => a.path))
   const registered = new Set(layout.directories.values())
+  const manifests = new Set(project.entities.filter(e => branch.has('group:entity:' + e.id))
+    .map(e => layout.directories.get('group:entity:' + e.id) + '/entity.json'))
   const extra: string[] = [], files: string[] = [], dirs: string[] = []
   const root = await assetRoot(entry, [path], true)
   async function scan(dir: string) {
@@ -103,7 +105,7 @@ export async function folderDeletion(open: OpenProject, id: string, preview: boo
         if (!registered.has(child)) extra.push(child + '/')
         await scan(child)
       } else if (!known.has(child)) {
-        files.push(child)
+        if (!manifests.has(child)) files.push(child)
         extra.push(child)
       }
     }
@@ -117,10 +119,11 @@ export async function folderDeletion(open: OpenProject, id: string, preview: boo
   if (notice) return { notice }
   try {
     for (const file of files) await unlink(join(root, file))
-    for (const dir of dirs) await rmdir(join(root, dir))
+    for (const dir of dirs) if (![...manifests].some(file => file.startsWith(dir + '/'))) await rmdir(join(root, dir))
   } catch (error) {
     return { notice: '文件夹未完全删除：' + String(error) }
   }
+  project.entities = project.entities.filter(e => !branch.has('group:entity:' + e.id))
   forgetFolders(project, branch)
   return {}
 }
@@ -539,10 +542,25 @@ async function copyFolder({ project, entry }: OpenProject, source: string, paren
   let title = item.name
   for (let n = 2; names.has(diskKey(layout.directories.get(parent) + '/' + title)); n++) title = item.name + ' (' + n + ')'
   const folders = new Map<string, string>()
+  const copies: CreationEntity[] = []
+  const media = new Map<string, string>()
   for (const node of layout.tree) {
     if (node.shortcut || !branch.has(node.id)) continue
     const target = node.id === source ? parent : folders.get(node.parent)!
-    folders.set(node.id, createAssetFolder(project, node.id === source ? title : node.name, target))
+    if (node.id.startsWith('group:entity:')) {
+      checkEntityFolder(project, parent)
+      const entity = structuredClone(project.entities.find(e => 'group:entity:' + e.id === node.id)!)
+      const prior = entity.id
+      entity.id = randomUUID()
+      entity.folderId = target
+      for (const look of ['', ...entity.variants.map(v => v.id)]) {
+        folders.set(entityFolder(prior, look), entityFolder(entity.id, look))
+      }
+      copies.push(entity)
+      project.entities.push(entity)
+    } else if (!folders.has(node.id)) {
+      folders.set(node.id, createAssetFolder(project, node.id === source ? title : node.name, target))
+    }
   }
   for (const link of [...(project.folderLinks ?? [])]) {
     const target = folders.get(link.parent)
@@ -557,6 +575,7 @@ async function copyFolder({ project, entry }: OpenProject, source: string, paren
       if (folder) {
         const path = await copy(join(root, original.path), directories.get(folder))
         asset = independentCopy(original, randomUUID(), path, assetDestination(project, folder))
+        media.set(original.id, asset.id)
         project.assets.push(asset)
       }
       for (const id of original.links ?? []) {
@@ -564,7 +583,50 @@ async function copyFolder({ project, entry }: OpenProject, source: string, paren
         if (target) linkAsset(asset, target)
       }
     }
+    for (const entity of copies) {
+      entityMedia(project, entity, project.types.find(t => t.id === entity.typeId), id => media.get(id) ?? id, 'keep')
+    }
   })
+}
+
+export function updateTags(project: CreationProject, args: Record<string, unknown>, entities: boolean) {
+  const items: { id: string; tags?: string[]; updatedAt: number }[] = entities ? project.entities : project.assets
+  const catalog = entities ? 'entityTags' : 'libraryTags'
+  const palette = entities ? 'entityTagColors' : 'tagColors'
+  const tag = String(args.tag ?? '').trim()
+  const action = args.tagAction
+  const global = action === 'rename' || action === 'delete'
+  if (!global && action !== 'add' && action !== 'remove') throw new Error('请选择标签操作')
+  const next = action === 'rename' && typeof args.newTag === 'string' ? args.newTag.trim() : ''
+  if (!tag || action === 'rename' && !next) throw new Error('请填写标签名称')
+  const library = new Set([...(project[catalog] ?? []), ...items.flatMap(asset => asset.tags ?? [])])
+  if (global) library.delete(tag)
+  if (next) library.add(next)
+  if (action === 'add') library.add(tag)
+  const colors = new Map(Object.entries(project[palette] ?? {}))
+  const old = colors.get(tag)
+  if (global) colors.delete(tag)
+  const destination = next || tag
+  if (action === 'add' || next) {
+    const color = args.tagColor ?? colors.get(destination) ?? old
+    if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) colors.set(destination, color.toUpperCase())
+  }
+  const targets = global ? items : strings(args.ids).map(byId(items).get)
+  const updatedAt = Date.now()
+  for (const asset of targets) {
+    const tags = asset.tags ?? []
+    if (action === 'add') {
+      if (tags.includes(tag)) continue
+      asset.tags = [...tags, tag]
+    } else {
+      if (!tags.includes(tag)) continue
+      asset.tags = [...new Set(tags.map(value => value === tag ? next : value).filter(Boolean))]
+    }
+    asset.updatedAt = updatedAt
+  }
+  project[catalog] = [...library]
+  if (colors.size) project[palette] = Object.fromEntries(colors)
+  else delete project[palette]
 }
 
 export async function applyAssetEdit(open: OpenProject, op: string, args: Record<string, unknown>, progress?: ItemProgress,
@@ -586,39 +648,7 @@ export async function applyAssetEdit(open: OpenProject, op: string, args: Record
     case 'assets.move':
     case 'assets.update': {
       if (typeof args.tag === 'string') {
-        const tag = args.tag.trim()
-        const action = args.tagAction
-        const global = action === 'rename' || action === 'delete'
-        if (!global && action !== 'add' && action !== 'remove') throw new Error('请选择标签操作')
-        const next = action === 'rename' && typeof args.newTag === 'string' ? args.newTag.trim() : ''
-        if (!tag || action === 'rename' && !next) throw new Error('请填写标签名称')
-        const library = new Set([...(open.project.libraryTags ?? []), ...assets.flatMap(asset => asset.tags)])
-        if (global) library.delete(tag)
-        if (next) library.add(next)
-        if (action === 'add') library.add(tag)
-        const colors = new Map(Object.entries(open.project.tagColors ?? {}))
-        const old = colors.get(tag)
-        if (global) colors.delete(tag)
-        const destination = next || tag
-        if (action === 'add' || next) {
-          const color = args.tagColor ?? colors.get(destination) ?? old
-          if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) colors.set(destination, color.toUpperCase())
-        }
-        const targets = global ? assets : strings(args.ids).map(byId(assets).get)
-        const updatedAt = Date.now()
-        for (const asset of targets) {
-          if (action === 'add') {
-            if (asset.tags.includes(tag)) continue
-            asset.tags = [...asset.tags, tag]
-          } else {
-            if (!asset.tags.includes(tag)) continue
-            asset.tags = [...new Set(asset.tags.map(value => value === tag ? next : value).filter(Boolean))]
-          }
-          asset.updatedAt = updatedAt
-        }
-        open.project.libraryTags = [...library]
-        if (colors.size) open.project.tagColors = Object.fromEntries(colors)
-        else delete open.project.tagColors
+        updateTags(open.project, args, false)
         return
       }
       const selected = strings(args.ids).map(byId(assets).get)
@@ -746,10 +776,14 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   const entityFolders = new Map<string, string>()
   const entities = collect(project.entities, entity => {
     delete entity.links
+    delete entity.folderId
     const type = types.get(entity.typeId)
     if (!typeIds.has(type.id)) {
       const same = target.project.types.find(item => item.name === type.name && isDeepStrictEqual(item.fields, type.fields))
-      typeIds.set(type.id, same?.id ?? types.ref(type.id))
+      if (type.id === localType.id && !target.project.types.some(t => t.id === localType.id)) {
+        target.project.types.push(localType)
+      }
+      typeIds.set(type.id, type.id === localType.id ? localType.id : same?.id ?? types.ref(type.id))
     }
     entity.typeId = typeIds.get(type.id)!
     entityMedia(project, entity, type, assets.ref)
@@ -913,6 +947,13 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   })
   target.project.assets.push(...assets.copies.values())
   target.project.types.push(...types.copies.values())
+  if (target.project.entityTags) for (const entity of entities.copies.values()) {
+    for (const tag of entity.tags ?? []) {
+      if (!target.project.entityTags.includes(tag)) target.project.entityTags.push(tag)
+      const color = project.entityTagColors?.[tag]
+      if (color) (target.project.entityTagColors ??= {})[tag] ??= color
+    }
+  }
   target.project.entities.push(...entities.copies.values())
   target.project.sequences.push(...sequences.copies.values())
   target.project.jobs.push(...jobs.copies.values())

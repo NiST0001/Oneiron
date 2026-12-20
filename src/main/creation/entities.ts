@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { assetFolders } from './folders'
+import { assetFolders, assetLayout, setEntityFolder } from './folders'
 import { sources, subject } from './lanes'
 import { trackMarks } from './timeline'
 import type {
@@ -24,6 +24,48 @@ export function builtinTypes(): EntityType[] {
       { name: '画风', kind: 'longText' }, { name: '主色', kind: 'color' }, { name: '运镜参考', kind: 'video' }
     ] }
   ]
+}
+
+export const localType: EntityType = { id: 'oneiron:entity', name: '实体', fields: [] }
+
+// Old template IDs remain readable by saved requests. Each look now uses its
+// own definitions; changing a tag never changes a field or its value.
+export function localizeEntity(project: CreationProject, entity: CreationEntity, type: EntityType) {
+  if (!project.types.some(t => t.id === localType.id)) project.types.push(localType)
+  if (type.id !== localType.id) {
+    entity.customFields = structuredClone([...type.fields, ...entity.customFields ?? []])
+    entity.tags = [...new Set([type.name, ...entity.tags ?? []])]
+    entity.typeId = localType.id
+  }
+  if (project.entityTags) project.entityTags = [...new Set([...project.entityTags, ...entity.tags ?? []])]
+}
+
+export function migrateEntityTypes(project: CreationProject) {
+  if (project.entityTags) return
+  const layout = assetLayout(project)
+  const types = new Map(project.types.map(t => [t.id, t]))
+  project.entityTags = []
+  const remap = new Map<string, string>()
+  for (const type of types.values()) {
+    if (type.id === localType.id) continue
+    const old = 'type:' + type.id
+    const key = randomUUID(), id = 'folder:' + key
+    remap.set(old, id)
+    ;(project.libraryFolders ??= []).push(key)
+    ;(project.folderLocations ??= []).push({ id, parent: 'entity:', name: layout.tree.find(t => t.id === old)!.name })
+    project.entityTags.push(type.name)
+  }
+  for (const f of project.folderLocations ?? []) f.parent = remap.get(f.parent) ?? f.parent
+  for (const link of project.folderLinks ?? []) {
+    link.parent = remap.get(link.parent) ?? link.parent
+    link.id = remap.get(link.id) ?? link.id
+  }
+  if (project.folderFavorites) project.folderFavorites = project.folderFavorites.map(id => remap.get(id) ?? id)
+  for (const a of project.assets) if (a.folderId && remap.has(a.folderId)) a.folderId = remap.get(a.folderId)
+  for (const entity of project.entities) {
+    entity.folderId = remap.get('type:' + entity.typeId)
+    localizeEntity(project, entity, types.get(entity.typeId)!)
+  }
 }
 
 function required(value: unknown, label: string): string {
@@ -152,6 +194,7 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
   const assets = assetsById(project)
   if (op === 'types.save') {
     const type = template(args.type as EntityType)
+    if (type.id === localType.id) throw new Error('请在实体内编辑自定义属性')
     for (const entity of project.entities) {
       if (entity.typeId !== type.id) continue
       const combined = template(withCustomFields(type, entity))
@@ -164,7 +207,8 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
   if (op !== 'entities.save') throw new Error(`未知实体操作：${op}`)
   const source = args.entity as CreationEntity
   const previous = project.entities.find(item => item.id === source.id)
-  const shared = entityType(project, source.typeId)
+  const typeId = previous?.typeId === localType.id ? localType.id : source.typeId ?? previous?.typeId ?? localType.id
+  const shared = typeId === localType.id ? localType : entityType(project, typeId)
   const customFields = source.customFields ?? previous?.customFields ?? []
   const type = customFields.length ? template({ ...shared, fields: [...shared.fields, ...customFields] }) : shared
   const ids = new Set<string>()
@@ -178,6 +222,10 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     ...identity(source), typeId: type.id, description: '', values: {}, assetIds: [],
     ...readLook(source, type, assets, true), variants, updatedAt: Date.now()
   }
+  const folder = source.folderId ?? previous?.folderId
+  if (folder) setEntityFolder(project, entity, folder)
+  const tags = source.tags ?? previous?.tags
+  if (tags) entity.tags = [...new Set(tags.map(tag => required(tag, '标签名称')))]
   if (customFields.length) entity.customFields = type.fields.slice(shared.fields.length)
   const baseName = source.baseName === undefined ? previous?.baseName : source.baseName.trim()
   if (baseName && baseName !== '基础设定') entity.baseName = baseName
@@ -188,6 +236,19 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     entity.links = [...links]
   }
   if (previous?.variants.some(variant => !ids.has(variant.id))) checkTimelineRefs(project, entity.id, ids)
+  if (project.entityTags || shared === localType) {
+    if (!folder && shared !== localType) {
+      const found = project.folderLocations?.find(f => f.parent === 'entity:' && f.name === shared.name)
+      if (found) entity.folderId = found.id
+      else {
+        const key = randomUUID()
+        entity.folderId = 'folder:' + key
+        ;(project.libraryFolders ??= []).push(key)
+        ;(project.folderLocations ??= []).push({ id: entity.folderId, name: shared.name, parent: 'entity:' })
+      }
+    }
+    localizeEntity(project, entity, shared)
+  }
   save(project.entities, entity)
 }
 
@@ -206,7 +267,7 @@ function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<strin
     name: variant ? `${entity.name}·${variant.name}` : entity.name,
     description: '', values: {}, assetIds: [], ...readLook(merged, type, assets)
   }
-  return { type, look }
+  return { type: entity.tags?.length ? { ...type, name: entity.tags.join('、') } : type, look }
 }
 
 export function resolveEntity(project: CreationProject, ref: EntityRef): EntityLook & { name: string } {

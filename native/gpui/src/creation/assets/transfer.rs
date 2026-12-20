@@ -154,11 +154,21 @@ impl CreationPanel {
         let query = path.to_lowercase();
         let links = menu["links"] == true;
         let folder = menu["args"]["id"].as_str();
-        let moving = menu["args"]["action"] == "move";
+        let moving = menu["args"]["action"] == "move" || menu["args"]["action"] == "entityMove";
         let collect = menu["args"]["action"] == "collect";
         let unlink = menu["args"]["action"] == "unlink";
         let targets = if collect {
             link_sources(&self.data, label(&menu["args"]["folderId"]), self.page == CreationPage::Images, &query)
+        } else if self.page == CreationPage::Entities && folder.is_some() {
+            let branch = folder_branch(&self.data, folder.unwrap());
+            let current = self.asset_folder().unwrap_or_default();
+            rows(&self.data["assetTree"]).iter().filter(|f| f["shortcut"] != true)
+                .map(studio::id).filter(|&key| self.entity_directory(key) && key != current && !branch.contains(key))
+                .filter_map(|key| {
+                    let name = label(&self.data["assetDirectories"][key]);
+                    name.to_lowercase().contains(&query).then(|| Target { id: key.to_owned(), name: name.to_owned(),
+                        detail: crate::i18n::tr("移到这里").into(), field: "parent" })
+                }).collect()
         } else if let Some(id) = folder {
             let branch = folder_branch(&self.data, id);
             let current = self.asset_folder().unwrap_or_else(|| "folder:".into());
@@ -194,6 +204,7 @@ impl CreationPanel {
         let viewport = window.viewport_size();
         let count = rows(&menu["args"]["assetIds"]).len();
         let title = if unlink { crate::i18n::tr("删除链接") } else if collect { crate::i18n::tr("从素材库链接…") }
+            else if menu["args"]["action"] == "entityMove" { crate::i18n::tr("移到文件夹…") }
             else if folder.is_some() { if moving { crate::i18n::tr("移动文件夹") } else { crate::i18n::tr("链接文件夹") } }
             else if moving { crate::i18n::tr("移动到目录") } else if links { crate::i18n::tr("管理素材链接") } else { crate::i18n::tr(TITLE) };
         let title = if count > 1 { crate::tr_format!("{title} · {count} 项", "{title} · {count} items") } else { title.to_owned() };

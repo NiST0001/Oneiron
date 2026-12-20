@@ -2699,6 +2699,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("编辑", "Edit"),
     ("编辑与终端", "Editing and terminal"),
     ("编辑器已变化 · 草稿未覆盖", "Editor changed · Draft not overwritten"),
+    ("编辑实体", "Edit entity"),
     ("编辑收藏", "Edit bookmark"),
     ("编辑效果链", "Edit effects"),
     ("编辑类型", "Edit type"),

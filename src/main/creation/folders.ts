@@ -75,16 +75,7 @@ export function assetLayout(project: CreationProject) {
     add('outputs:' + canvasFolder(canvas), nodeOutput(node.id), name, '画布/' + names.get(canvas) + '/输出/' + name)
   }
   add('', 'entity:', '实体')
-  for (const type of project.types) add('entity:', 'type:' + type.id, type.name)
-  for (const entity of project.entities) {
-    const group = 'group:entity:' + entity.id
-    add('type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id))
-    for (const variant of [undefined, ...entity.variants]) {
-      const id = entityFolder(entity.id, variant?.id)
-      add(group, id, variant?.name ?? entity.baseName ?? '基础设定', '')
-      folders.set(id, directories.get(id)!.slice('assets/'.length))
-    }
-  }
+  if (!project.entityTags) for (const type of project.types) add('entity:', 'type:' + type.id, type.name)
   const ordinaryNames = new Set(project.libraryFolders)
   for (const a of project.assets) {
     if (!a.folderId && a.folder) ordinaryNames.add(a.folder)
@@ -105,9 +96,19 @@ export function assetLayout(project: CreationProject) {
     add(root === 'folder:' ? '' : root, id, name, '')
     folders.set(id, directories.get(id)!.slice('assets/'.length))
   }
+  for (const entity of project.entities) if (entity.folderId) attach(entity.folderId)
+  for (const entity of project.entities) {
+    const group = 'group:entity:' + entity.id
+    add(entity.folderId && directories.has(entity.folderId) ? entity.folderId : project.entityTags ? 'entity:' : 'type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id))
+    for (const variant of [undefined, ...entity.variants]) {
+      const id = entityFolder(entity.id, variant?.id)
+      add(group, id, variant?.name ?? entity.baseName ?? '基础设定', '')
+      folders.set(id, directories.get(id)!.slice('assets/'.length))
+    }
+  }
   for (const id of pending) attach(id)
   for (const link of project.folderLinks ?? []) {
-    if (!folders.has(link.id) || !folders.has(link.parent)) continue
+    if (!folders.has(link.id) || link.parent !== 'entity:' && !folders.has(link.parent)) continue
     tree.push({ id: link.id, parent: link.parent === 'folder:' ? '' : link.parent,
       name: directories.get(link.id)!.split('/').pop()!, group: false, shortcut: true })
   }
@@ -126,7 +127,7 @@ function folderName(layout: ReturnType<typeof assetLayout>, parent: string, valu
   const name = value.trim()
   if (!name || name === '.' || name === '..' || /[\\/<>:"|?*\x00-\x1f]/.test(name)) throw new Error('请填写有效的文件夹名称')
   const target = layout.directories.get(parent) + '/' + diskName(name)
-  if (!layout.folders.has(parent)) throw new Error('请重新选择目标目录')
+  if (parent !== 'entity:' && !layout.folders.has(parent)) throw new Error('请重新选择目标目录')
   if ([...layout.directories].some(([id, path]) => id !== except && diskKey(path) === diskKey(target))) throw new Error('已有同名文件夹')
   return name
 }
@@ -154,10 +155,29 @@ export function folderBranch(project: CreationProject, id: string) {
   return { layout, item, branch }
 }
 
+export function setEntityFolder(project: CreationProject, entity: CreationProject['entities'][number], id: string) {
+  checkEntityFolder(project, id)
+  if (id === 'entity:') delete entity.folderId
+  else entity.folderId = id
+}
+
+export function checkEntityFolder(project: CreationProject, id: string) {
+  const parents = new Map(project.folderLocations?.map(f => [f.id, f.parent]))
+  let current: string | undefined = id
+  while (current?.startsWith('folder:')) current = parents.get(current)
+  if (current !== 'entity:') throw new Error('请选择实体目录下的文件夹')
+}
+
 export const defaultFavorites = ['group:image', 'video:', 'canvas:', 'entity:']
 
 export function editFolder(project: CreationProject, args: Record<string, unknown>) {
   const id = String(args.id)
+  if (args.action === 'entityMove') {
+    const entity = project.entities.find(e => e.id === id)
+    if (!entity) throw new Error('找不到实体')
+    setEntityFolder(project, entity, String(args.parent))
+    return
+  }
   if (args.action === 'favorite') {
     const { tree } = assetLayout(project)
     if (!tree.some(node => node.id === id)) throw new Error('请重新选择素材目录')
@@ -174,13 +194,16 @@ export function editFolder(project: CreationProject, args: Record<string, unknow
     project.folderLinks = project.folderLinks?.filter(l => l.id !== id || l.parent !== parent)
     return
   }
-  if (!layout.folders.has(parent) || branch.has(parent)) throw new Error('请选择文件夹以外的目标目录')
+  if (parent !== 'entity:' && !layout.folders.has(parent) || branch.has(parent)) throw new Error('请选择文件夹以外的目标目录')
   if (args.action === 'link') {
     const links = project.folderLinks ??= []
     if (parent !== original && !links.some(l => l.id === id && l.parent === parent)) links.push({ id, parent })
     return
   }
   if (args.action !== 'move' && args.action !== 'rename') throw new Error('请选择文件夹操作')
+  if (args.action === 'move' && project.entities.some(e => e.folderId && branch.has(e.folderId))) {
+    checkEntityFolder(project, parent)
+  }
   const name = folderName(layout, parent, args.action === 'rename' ? String(args.name ?? '') : item.name, id)
   project.folderLocations = [...(project.folderLocations ?? []).filter(f => f.id !== id), { id, parent, name }]
   if (project.folderLinks) project.folderLinks = project.folderLinks.filter(l => l.id !== id || l.parent !== parent)
@@ -229,7 +252,7 @@ export function placeAsset(asset: Asset, { id, path }: { id: string; path: strin
 // Retire only that directory. Keep the asset and every other destination.
 export function reconcileFolders(project: CreationProject) {
   const folders = assetFolders(project)
-  if (project.folderLinks) project.folderLinks = project.folderLinks.filter(l => folders.has(l.parent) && folders.has(l.id))
+  if (project.folderLinks) project.folderLinks = project.folderLinks.filter(l => (l.parent === 'entity:' || folders.has(l.parent)) && folders.has(l.id))
   project.entities = project.entities.map(entity => {
     if (!entity.links) return entity
     const links = entity.links.filter(key => folders.has(key))

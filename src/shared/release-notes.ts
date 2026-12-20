@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.25',
+    changes: [
+      '创作实体支持用文件夹和独立彩色标签整理，可拖动移动、批量增减标签。旧类型目录转为普通文件夹，类型名保留为标签，模板字段转为实体自定义属性。',
+      '保存工程成功后，当前窗格顶部会短暂显示工程名和修订号。'
+    ]
+  },
+  {
     version: '0.2.24',
     changes: [
       '创作工程自动同步 assets 目录中的新增、改名、移动和删除操作，关闭期间的变化会在下次打开时同步。',

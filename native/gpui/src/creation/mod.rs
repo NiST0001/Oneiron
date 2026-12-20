@@ -62,6 +62,7 @@ pub(crate) struct CreationPanel {
     bodies: BTreeMap<String, Entity<TextareaState>>,
     error: Option<String>,
     notice: Option<String>,
+    #[cfg(feature = "creation")] saved: Option<progress::Saved>,
     refresh: bool,
     opening: Option<(CreationPage, String)>,
     #[cfg(feature = "creation")] mention: Option<mentions::Picker>,

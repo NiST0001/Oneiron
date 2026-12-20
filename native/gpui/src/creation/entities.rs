@@ -1,6 +1,12 @@
 use super::*;
 use gpui_base::input::InputEvent;
-use oneiron_native_dev::scroll::SmoothViewport;
+#[derive(Clone)]
+struct EntityDrag { project: Value, revision: Value, id: Value, name: String }
+impl Render for EntityDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().text_color(rgb(0xffffff)).text_size(type_px(17.)).child(self.name.clone())
+    }
+}
 use crate::controls::primary_activation;
 use oneiron_native_dev::{draft_persistence::new_local_id, row_band::RowBand};
 
@@ -18,8 +24,9 @@ fn entity_type<'a>(project: &'a Value, id: &Value) -> Option<&'a Value> {
 }
 
 fn legacy_media(base: &Value, look: &Value, kind: &str) -> Option<String> {
-    if base["typeId"] != "character" { return None; }
     let name = match kind { "image" => "三视图", "audio" => "声音样本", _ => return None };
+    if base["typeId"] != "character" && !rows(&base["customFields"]).iter()
+        .any(|f| f["name"] == name && f["kind"] == kind) { return None; }
     look["values"].get(name).unwrap_or(&base["values"][name]).as_str()
         .filter(|s| !s.is_empty()).map(str::to_owned)
 }
@@ -124,7 +131,9 @@ impl CreationPanel {
     }
 
     pub(super) fn entities_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        if self.form["type"].is_object() { return self.entity_type_editor(window, cx); }
+        if !self.entity_directory(label(&self.form["assetFolder"])) {
+            self.form["assetFolder"] = json!("entity:");
+        }
         if self.form["entity"].is_null() && !self.selected.is_empty()
             && let Some(entity) = rows(&self.data["project"]["entities"]).iter().find(|e| label(&e["id"]) == self.selected)
         {
@@ -132,131 +141,108 @@ impl CreationPanel {
         }
         if self.form["entity"].is_object() { return self.entity_editor(window, cx); }
 
+        let focus = window.use_keyed_state("entity-page-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let page = self.library_page(&focus, self.selected_assets().len(), window, cx);
         let (query, keyword) = self.directory_search("entity-search", crate::i18n::tr("搜索实体、变体或设定"), window, cx);
+        let current = label(&self.form["assetFolder"]);
         let project = &self.data["project"];
-        let filter = &self.form["category"];
-        let mut types = style::actions().child(self.action("entity-all", crate::i18n::tr("全部"), window, cx,
-            |this, _| this.form["category"] = Value::Null).selected(filter.is_null()).when(filter.is_null(), |b| b.underline()));
-        for ty in rows(&project["types"]) {
-            let id = ty["id"].clone();
-            let active = filter == &id;
-            types = types.child(self.action(format!("entity-type-{id}"), label(&ty["name"]), window, cx,
-                move |this, _| this.form["category"] = id.clone()).selected(active).when(active, |b| b.underline()));
-        }
-        let mut actions = style::actions();
-        if !rows(&project["types"]).is_empty() {
-            actions = actions.child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| {
-                let type_id = this.form["category"].clone();
+        let actions = style::actions()
+            .child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| {
                 this.browse_entity("");
-                this.form["entity"] = json!({"typeId":type_id,"description":"","values":{},"assetIds":[],"variants":[]});
-            }));
+                let tags: Vec<_> = this.form["assetTag"].as_str().into_iter().collect();
+                this.form["entity"] = json!({"folderId":this.form["assetFolder"],"tags":tags,
+                    "description":"","values":{},"assetIds":[],"variants":[]});
+            }))
+            .child(self.new_folder_button(window, cx))
+            .child(self.action("entity-assets", crate::i18n::tr("管理素材"), window, cx, |this, cx| this.show(CreationPage::Assets, cx)));
+        let tree = rows(&self.data["assetTree"]);
+        let mut counts = BTreeMap::new();
+        for node in tree {
+            *counts.entry(label(&node["parent"]).to_owned()).or_insert(0usize) += 1;
         }
-        actions = actions.child(self.action("entity-type-new", crate::i18n::tr("新建类型"), window, cx, |this, _| {
-            this.browse_entity("");
-            this.form["type"] = json!({"fields":[]});
-        }));
-        if let Some(ty) = entity_type(project, filter) {
-            let ty = ty.clone();
-            actions = actions.child(self.action("entity-type-edit", crate::i18n::tr("编辑类型"), window, cx, move |this, _| {
-                this.browse_entity("");
-                this.form["type"] = ty.clone();
-            }));
-        }
-        actions = actions.child(self.action("entity-assets", crate::i18n::tr("管理素材"), window, cx, |this, cx| this.show(CreationPage::Assets, cx)));
-        let mut page = div().w_full().min_w_0().flex().flex_col().gap_3().child(actions).child(query);
-        if !rows(&project["types"]).is_empty() {
-            let name = entity_type(project, filter).map_or(crate::i18n::tr("全部"), |t| label(&t["name"]));
-            page = page.child(self.section("entity-filter", &crate::tr_format!("实体类型 · {name}", "Entity type · {name}"), true, types, window, cx));
-        }
+        let paths = self.library_folders(&Default::default(), &counts, &focus, window, cx);
+        let tools = self.tag_filters(style::settings_surface(self.palette, cx).child(paths).child(query), actions, window, cx);
+        let mut folders = assets::matching_folders(tree, current, &self.form, &keyword);
+        folders.retain(|&i| self.entity_directory(studio::id(&tree[i])));
         let mut matches = Vec::new();
         for (i, entity) in rows(&project["entities"]).iter().enumerate() {
-            if !filter.is_null() && entity["typeId"] != *filter { continue; }
+            if entity["folderId"].as_str().unwrap_or("entity:") != current { continue; }
+            let tags = rows(&entity["tags"]);
+            if self.form["assetTag"].is_string() && !tags.contains(&self.form["assetTag"]) { continue; }
             if keyword.is_empty() || matches_look(entity, &keyword)
-                || entity_type(project, &entity["typeId"]).is_some_and(|t| label(&t["name"]).to_lowercase().contains(&keyword))
+                || tags.iter().any(|t| label(t).to_lowercase().contains(&keyword))
                 || rows(&entity["variants"]).iter().any(|v| matches_look(v, &keyword)) { matches.push(i); }
         }
-        if matches.is_empty() {
-            let empty = if keyword.is_empty() { crate::i18n::tr("此分类暂无实体。") } else { crate::i18n::tr("没有匹配的实体。") };
-            return page.child(creation_hint(empty, self.palette));
-        }
-        page.child(self.entity_grid(matches, None, cx)).children(self.entity_link_menu(window, cx))
+        let area = self.asset_grid_area(window, cx);
+        let area = if matches.is_empty() && folders.is_empty() {
+            area.child(creation_hint(crate::i18n::tr("没有匹配的实体。"), self.palette))
+        } else {
+            area.child(self.entity_grid(matches, None, Some((folders, counts, focus)), cx))
+        };
+        page.child(tools).child(assets::Surface::Entities.content(area, &self.scroll, cx))
     }
 
-    fn entity_link_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let menu = &self.form["entityMenu"];
-        let id = menu["id"].as_str()?;
-        let entity = studio::find(&self.data["project"]["entities"], id)?;
-        let at = gpui::point(px(menu["x"].as_f64()? as f32), px(menu["y"].as_f64()? as f32));
-        let focus = window.use_keyed_state("entity-menu-focus", cx, |window, cx| {
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            focus
-        }).read(cx).clone();
-        let links = rows(&entity["links"]);
-        let viewport = window.viewport_size();
-        let mut list = div().id("entity-link-options").flex().flex_col().gap_1()
-            .max_h((viewport.height - px(32.)).max(px(36.))).smooth_y(window, cx, None)
-            .child(studio::caption(&crate::tr_format!("链接到目录 · {}", "Link to folder · {}", links.len()), self.palette).px_3());
-        for (folder, name) in assets::folder_titles(&self.data) {
-            if folder != "image" && !folder.starts_with("video:") && !folder.starts_with("canvas:") { continue; }
-            let linked = links.iter().any(|v| v == folder);
-            let title = if linked { format!("✓ {name}") } else { name };
-            let entity = id.to_owned();
-            let target = folder.to_owned();
-            list = list.child(self.menu_item(format!("entity-link-{folder}"), title, window, cx)
-                .on_click(cx.listener(move |this, event, _, cx| {
-                    if !primary_activation(event) || !this.ready() || this.form["entityMenu"]["id"] != entity { return; }
-                    this.send("entities.link", json!({"id":entity,"folderId":target,"enabled":!linked}), cx);
-                    cx.stop_propagation();
-                })));
+    pub(super) fn entity_directory<'a>(&'a self, mut id: &'a str) -> bool {
+        let tree = &self.data["assetTree"];
+        while id != "folder:" && id.starts_with("folder:") {
+            let Some(folder) = studio::find(tree, id) else { return false };
+            id = label(&folder["parent"]);
         }
-        let body = style::context_menu("entity-menu", &focus, self.palette, window, cx)
-            .w((viewport.width - px(16.)).clamp(px(1.), px(340.))).child(list)
-            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
-                this.form["entityMenu"] = Value::Null;
-                cx.notify();
-            }))
-            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    this.form["entityMenu"] = Value::Null;
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }));
-        Some(motion::popup(body, at, self.palette, window, cx))
+        id == "entity:"
     }
 
-    fn browse_entity(&mut self, id: &str) {
+    pub(super) fn entity_drop<E: InteractiveElement>(&self, element: E, parent: String, cx: &Context<Self>) -> E {
+        element.on_drop(cx.listener(move |this, drag: &EntityDrag, _, cx| {
+            let project = &this.data["project"];
+            if this.ready() && project["id"] == drag.project && project["revision"] == drag.revision
+                && this.form["assetFolder"] != parent {
+                this.send("folders.edit", json!({"action":"entityMove","id":drag.id,"parent":parent}), cx);
+            }
+            cx.stop_propagation();
+        })).drag_over::<EntityDrag>(|s, _, _, _| s.underline())
+    }
+
+    pub(super) fn browse_entity(&mut self, id: &str) {
         let query = self.fields.remove("entity-search");
-        let category = self.form["category"].take();
+        let folder = self.form["assetFolder"].take();
+        let tag = self.form["assetTag"].take();
         self.select(id);
         if let Some(query) = query { self.fields.insert("entity-search".into(), query); }
-        self.form["category"] = category;
+        self.form["assetFolder"] = folder;
+        self.form["assetTag"] = tag;
         self.error = None;
         self.scroll.set_offset(Default::default());
     }
 
     // The library and the media chooser share the parent viewport and visible card layout.
-    fn entity_grid(&self, indices: Vec<usize>, property: Option<String>, cx: &mut Context<Self>) -> Div {
+    fn entity_grid(&self, indices: Vec<usize>, property: Option<String>,
+        directories: Option<(Vec<usize>, BTreeMap<String, usize>, gpui::FocusHandle)>, cx: &mut Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let p = self.palette;
         let (surface, zoom) = if property.is_some() { (assets::Surface::EntityMedia, &self.asset_grid.entity_media) }
             else { (assets::Surface::Entities, &self.asset_grid.entities) };
         let scroll = self.scroll.clone();
-        let band = RowBand::squares(indices.len(), zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
+        let prefix = directories.as_ref().map_or(0, |d| d.0.len());
+        let count = indices.len() + prefix;
+        let band = RowBand::squares(count, zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
-                surface.measure(view, grid, indices.len(), &scroll);
+                surface.measure(view, grid, count, &scroll);
                 let project = &view.data["project"];
                 let enabled = view.ready();
                 visible.map(|i| {
+                    if let Some((folders, counts, focus)) = &directories && i < prefix {
+                        return view.folder_card(&view.data["assetTree"][folders[i]], false, grid.bounds(i).size.width.as_f32(),
+                            &Default::default(), counts, focus, window, cx);
+                    }
+                    let index = indices[i - prefix];
                     let (item, path, detail) = if property.is_some() {
-                        let asset = &project["assets"][indices[i]];
+                        let asset = &project["assets"][index];
                         let detail = format!("{} · {}", kind_name(label(&asset["kind"])), label(&asset["path"]));
                         (asset, label(&asset["thumbnail"]), detail)
                     } else {
-                        let entity = &project["entities"][indices[i]];
+                        let entity = &project["entities"][index];
                         let count = rows(&entity["variants"]).len();
-                        let ty = entity_type(project, &entity["typeId"]).map_or("", |t| label(&t["name"]));
+                        let ty = rows(&entity["tags"]).iter().map(label).collect::<Vec<_>>().join(" · ");
                         let mut detail = if count == 0 { ty.to_owned() } else { crate::tr_format!("{ty} · {count} 个变体", "{ty} · {count} variants") };
                         let links = rows(&entity["links"]).len();
                         if links > 0 { detail.push_str(&crate::tr_format!(" · ↗ {links} 个目录", " · ↗ {links} folders")); }
@@ -266,7 +252,7 @@ impl CreationPanel {
                     };
                     let id = item["id"].clone();
                     let name = label(&item["name"]);
-                    let title = format!("#{} · {name}", indices[i] + 1);
+                    let title = format!("#{} · {name}", index + 1);
                     let field = property.clone();
                     let key = ElementId::from(format!("entity-tile-{field:?}-{id}"));
                     let w = (grid.bounds(i).size.width.as_f32() - 20.).max(1.);
@@ -283,24 +269,31 @@ impl CreationPanel {
                             .text_color(rgb(p.selection_ink())).child(name.chars().take(1).collect::<String>())
                     } else { view.thumb(path, w, h) };
                     let card = style::selection_card(Button::new(key.clone()).disabled(!enabled).accessibility_label(format!("{title}，{detail}，{id}"))
-                        .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline()), false, p)
+                        .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline()),
+                        field.is_none() && view.form["assetIds"][label(&id)] == true, p)
                         .p(px(10.)).text_left().child(cover)
                         .child(div().w_full().truncate().text_size(type_px(18.)).text_color(rgb(p.colors().text)).child(title))
-                        .when(!compact, |card| card.child(div().w_full().truncate().text_size(type_px(15.)).text_color(rgb(p.colors().muted)).child(detail)));
+                        .when(!compact, |card| card.child(div().w_full().truncate().text_size(type_px(15.)).text_color(rgb(p.colors().muted)).flex().items_center().gap_1()
+                            .when(field.is_none(), |d| d.children(rows(&item["tags"]).iter().map(|t| view.tag_dot(label(t)))))
+                            .child(div().truncate().child(detail))));
                     let card = if field.is_some() { view.asset_source(card, item, cx) } else {
                         let target = id.clone();
-                        card.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                            if !this.ready() || this.settings_composing(window, cx) { return; }
-                            this.form["entityMenu"] = json!({"id":target,"x":event.position.x.as_f32(),"y":event.position.y.as_f32()});
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            cx.notify();
-                        }))
+                        let drag = EntityDrag { project: project["id"].clone(), revision: project["revision"].clone(), id: id.clone(), name: name.to_owned() };
+                        card.on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                            .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                let focus = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
+                                this.open_asset_menu(target.as_str(), &focus, event.position, false, window, cx);
+                            }))
                     };
                     let card = style::selection_feedback(card, key, view.wire.scope().epoch, enabled, 15., p, window, cx)
                         .on_click(cx.listener(move |this, event, _, cx| {
                             if !this.ready() || !primary_activation(event) { return; }
                             match field.as_deref() {
+                                None if event.modifiers().control => {
+                                    let selected = this.form["assetIds"][label(&id)] == true;
+                                    this.form["assetIds"][label(&id)] = json!(!selected);
+                                    this.form["pickedFolder"] = Value::Null;
+                                }
                                 None => this.browse_entity(label(&id)),
                                 Some("") => edit_reference(&mut this.form, &id, true),
                                 Some(name) => {
@@ -318,7 +311,9 @@ impl CreationPanel {
                 }).collect()
             }).unwrap_or_default()
         });
-        surface.content(band, &self.scroll, cx)
+        if matches!(surface, assets::Surface::EntityMedia) {
+            surface.content(band, &self.scroll, cx)
+        } else { div().w_full().child(band) }
     }
 
     fn entity_live_input(&mut self, key: &str, title: &str, initial: &str, multiline: bool,
@@ -338,81 +333,13 @@ impl CreationPanel {
         self.action("entity-back", crate::i18n::tr("返回列表"), window, cx, |this, _| this.browse_entity(""))
     }
 
-    fn entity_type_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let ty = self.form["type"].clone();
-        let mut page = style::settings_surface(self.palette, cx).child(style::actions().child(self.entity_back(window, cx)))
-            .child(self.field("entity-type-name", crate::i18n::tr("类型名称"), label(&ty["name"]), window, cx));
-        // Keep each input at its original slot until save, including after another field is removed.
-        for (index, field) in rows(&ty["fields"]).iter().enumerate().filter(|(_, f)| !f.is_null()) {
-            let kind = label(&field["kind"]);
-            page = page.child(style::actions().child(self.field(&format!("field-{index}"),
-                &crate::tr_format!("{}字段名", "{} field name", kind_name(kind)), label(&field["name"]), window, cx).flex_1())
-                .child(self.action(("remove-field", index), crate::i18n::tr("移除字段"), window, cx, move |this, _| {
-                    this.form["type"]["fields"][index] = Value::Null;
-                })));
-            if kind == "choice" {
-                let options = rows(&field["options"]).iter().map(label).collect::<Vec<_>>().join("\n");
-                page = page.child(self.body_field(&format!("options-{index}"), crate::i18n::tr("枚举选项（每行一项）"), &options, window, cx));
-            }
-        }
-        let mut add = style::actions().child(crate::i18n::tr("添加字段"));
-        for (kind, title) in FIELD_KINDS {
-            let title = crate::i18n::tr(title);
-            add = add.child(self.action(format!("add-field-{kind}"), title, window, cx, move |this, _| {
-                this.form["type"]["fields"].as_array_mut().unwrap().push(json!({"kind":kind}));
-            }));
-        }
-        page.child(add).child(style::actions().child(self.action("entity-type-save", crate::i18n::tr("保存类型"), window, cx, |this, cx| {
-            let mut ty = this.form["type"].clone();
-            ty["name"] = json!(this.value("entity-type-name", cx).trim());
-            let fields = ty["fields"].as_array_mut().unwrap();
-            for (i, field) in fields.iter_mut().enumerate().filter(|(_, f)| !f.is_null()) {
-                field["name"] = json!(this.value(&format!("field-{i}"), cx).trim());
-                if field["kind"] == "choice" {
-                    let input = this.value(&format!("options-{i}"), cx);
-                    field["options"] = json!(input.lines().map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>());
-                }
-            }
-            fields.retain(|f| !f.is_null());
-            this.send("types.save", json!({"type":ty}), cx);
-        })))
-    }
-
     fn entity_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let entity = self.form["entity"].clone();
         let p = self.palette;
         let page = div().w_full().max_w(px(1100.)).min_w_0().self_center().flex().flex_col().gap_4();
         let back = self.entity_back(window, cx);
-        let Some(ty) = entity_type(&self.data["project"], &entity["typeId"]) else {
-            let mut choices = style::actions().gap_3();
-            for item in rows(&self.data["project"]["types"]) {
-                let id = item["id"].clone();
-                let name = label(&item["name"]);
-                let fields = rows(&item["fields"]);
-                let sample = fields.iter().take(3).map(|f| label(&f["name"])).collect::<Vec<_>>().join(" · ");
-                let key = ElementId::from(format!("entity-choose-{id}"));
-                let card = style::selection_card(Button::new(key.clone()).disabled(!self.ready())
-                    .accessibility_label(format!("{name}，{sample}")).cursor_pointer().focus_visible(|s| s.underline()), false, p)
-                    .min_w_0().max_w_full().flex_basis(px(230.)).flex_grow(1.).h(px(116.)).p_4().gap_3().text_left()
-                    .child(div().w_full().flex().items_center().justify_between()
-                        .child(studio::heading(name).text_size(type_px(22.)).truncate())
-                        .child(div().text_color(rgb(p.selection_ink())).child("›")))
-                    .child(studio::caption(&sample, p).w_full().truncate());
-                choices = choices.child(style::selection_feedback(card, key, self.wire.scope().epoch, self.ready(), 16., p, window, cx)
-                    .on_click(cx.listener(move |this, event, _, cx| {
-                        if this.ready() && crate::controls::primary_activation(event) {
-                            this.form["entity"]["typeId"] = id.clone();
-                            cx.notify();
-                        }
-                    })));
-            }
-            return page.child(style::settings_header(crate::i18n::tr("选择实体类型"), "", p).child(back)).child(choices);
-        };
-        let mut fields = rows(&ty["fields"]).to_vec();
-        if ty["id"] == "character" {
-            fields.retain(|f| !matches!((label(&f["name"]), label(&f["kind"])), ("三视图", "image") | ("声音样本", "audio")));
-        }
-        let title = format!("{}{}", if entity["id"].is_string() { crate::i18n::tr("编辑") } else { crate::i18n::tr("新建") }, label(&ty["name"]));
+        let mut fields = entity_type(&self.data["project"], &entity["typeId"]).map_or_else(Vec::new, |ty| rows(&ty["fields"]).to_vec());
+        let title = if entity["id"].is_string() { crate::i18n::tr("编辑实体") } else { crate::i18n::tr("新建实体") };
         let save = self.action("entity-save", crate::i18n::tr("保存实体"), window, cx, |this, cx| {
             match this.entity_payload(cx) {
                 Ok(entity) => this.send("entities.save", json!({"entity":entity,"imports":this.form["entityImports"]}), cx),
@@ -491,6 +418,7 @@ impl CreationPanel {
             fields.extend_from_slice(rows(&entity["customFields"]));
             let mut traits = div().w_full().flex().flex_wrap().gap_4();
             for (i, field) in fields.iter().enumerate() {
+                if matches!((label(&field["name"]), label(&field["kind"])), ("三视图", "image") | ("声音样本", "audio")) { continue; }
                 let wide = matches!(label(&field["kind"]), "longText" | "image" | "audio" | "video");
                 let mut property = self.entity_property(look, field, window, cx);
                 if i >= shared {
@@ -740,7 +668,7 @@ impl CreationPanel {
         });
         if !open { return body; }
         if choices.is_empty() { return body.child(creation_hint(crate::i18n::tr("暂无其他匹配素材。"), self.palette)); }
-        body.child(self.entity_grid(choices, Some(name.to_owned()), cx))
+        body.child(self.entity_grid(choices, Some(name.to_owned()), None, cx))
     }
 
     fn read_look_text(&self, look: &mut Value, base: bool, cx: &App) -> Option<String> {

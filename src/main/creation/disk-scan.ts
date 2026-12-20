@@ -30,7 +30,7 @@ export async function scan(root: string, previous: DiskIndex, dirty?: ReadonlySe
       if (!previous[parent]) probe(parent)
       // Published indexes omit manifests. Keep real sidecars visible to the
       // entity reader even when this batch only mentions an unrelated file.
-      if (info.content === undefined && !previous[path + '/entity.json'] && /^assets\/实体\/[^/]+\/[^/]+$/.test(path)) probe(path + '/entity.json')
+      if (info.content === undefined && !previous[path + '/entity.json'] && path.startsWith('assets/实体/')) probe(path + '/entity.json')
     }
     for (const path of dirty) {
       probe(path)

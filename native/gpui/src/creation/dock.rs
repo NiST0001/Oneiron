@@ -147,6 +147,8 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         pages(&[Entities, Assets], cx);
         assert!(entities.read(cx).ready() && !assets.read(cx).ready());
         reply("save", project(6), cx);
+        assert!(assets.read(cx).saved.is_some() && assets.read(cx).notice.is_none());
+        assert!(entities.read(cx).saved.is_none());
         assert_eq!(panel(Entities, cx), entities);
         assert_eq!(entities.read(cx).selected, "local");
         assert_eq!(entities.read(cx).data["project"]["revision"], 6);

@@ -218,7 +218,7 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
   expect(unpacked).toMatchObject({ grants: [], project: { entities: copy.entities } })
   expect(unpacked.project.id).not.toBe(b.id)
   const { assets, entities, jobs } = unpacked.project
-  const hero = entities.find(entity => entity.typeId === 'character')!, prop = entities.find(entity => entity.typeId === 'prop')!
+  const hero = entities.find(entity => entity.tags?.includes('角色'))!, prop = entities.find(entity => entity.tags?.includes('道具'))!
   expect(hero.id).not.toBe('hero')
   const bytes = (path: string) => readFile(join(dirname(unpacked.entry.file), path))
   const byId = (id?: string) => assets.find(asset => asset.id === id)!

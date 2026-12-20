@@ -9,7 +9,7 @@ import { assetDirectories, defaultCanvas, reconcileFolders } from './folders'
 import { publishedIndex, type DiskIndex } from './disk-identity'
 import { reconcileDisk } from './disk-sync'
 import { publishEntityFiles, type EntityFile } from './entity-files'
-import { builtinTypes } from './entities'
+import { builtinTypes, migrateEntityTypes } from './entities'
 import { lanes, subject } from './lanes'
 import { alignClips, checkTrackLocks } from './timeline'
 
@@ -246,7 +246,7 @@ export class CreationProjects {
     }
     const file = join(root, source ? basename(source.entry.file) : `project${PROJECT_EXT}`)
     const project: CreationProject = {
-      ...(source?.project ?? { assets: [], types: builtinTypes(), entityFolders: true, entityMediaRead: true, entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
+      ...(source?.project ?? { assets: [], types: builtinTypes(), entityTags: [], entityFolders: true, entityMediaRead: true, entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
       version: 1, id: randomUUID(), name, revision: 1, updatedAt: Date.now()
     }
     await createDirectories(root, assetDirectories(project).values())
@@ -291,6 +291,8 @@ export class CreationProjects {
       await ownEntityMedia({ entry, project }, project.entities, copy)
       if (project.folderFavorites && !project.folderFavorites.includes('entity:')) project.folderFavorites.push('entity:')
       project.entityFolders = true
+      delete project.entityTags
+      migrateEntityTypes(project)
       guard()
       return this.checkpoint({ entry, project })
     })

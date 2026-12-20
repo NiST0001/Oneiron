@@ -10,6 +10,7 @@ impl CreationPanel {
             page: CreationPage::Home, scroll: ScrollHandle::new(), settings: Value::Null, data: json!({}),
             people: vec![], selected: String::new(), form: json!({}), fields: BTreeMap::new(), bodies: BTreeMap::new(),
             error: None, notice: None, refresh: false, opening: None,
+            #[cfg(feature = "creation")] saved: None,
             #[cfg(feature = "creation")] mention: None,
             #[cfg(feature = "creation")] picker: style::PanelPicker::default().with_text_size(type_px(18.)),
             #[cfg(feature = "creation")] import: None,
@@ -46,6 +47,7 @@ impl CreationPanel {
     pub(super) fn release(&mut self, _cx: &mut Context<Self>) {
         self.select("");
         self.data = json!({});
+        #[cfg(feature = "creation")] { self.saved = None; }
         self.people.clear();
         self.opening = None;
         self.refresh = false;
@@ -144,6 +146,7 @@ impl CreationPanel {
         self.scroll.set_offset(Default::default());
         self.error = None;
         self.notice = None;
+        #[cfg(feature = "creation")] { self.saved = None; }
     }
     pub(crate) fn show(&mut self, page: CreationPage, cx: &mut Context<Self>) {
         #[cfg(feature = "creation")]
@@ -220,6 +223,10 @@ impl CreationPanel {
         if entering { self.refresh = false; }
         let success = !reply.error && !payload["error"].is_string();
         #[cfg(feature = "creation")]
+        if op == "save" {
+            self.saved = (success && !payload["notice"].is_string()).then(|| progress::Saved::new(&payload["project"], cx));
+        }
+        #[cfg(feature = "creation")]
         if self.form["cutPaste"] == op {
             if success { self.asset_grid.clear_cut(); }
             self.form["cutPaste"] = Value::Null;
@@ -260,7 +267,7 @@ impl CreationPanel {
                 self.properties_saved(&payload["project"], cx);
                 self.accept_nodes(op, &payload["project"]);
                 if op == "assets.import" && self.page == CreationPage::Entities { self.accept_entity_import(&payload["project"]); }
-                if matches!(op, "assets.update" | "assets.relink" | "assets.createFolder" | "folders.edit") {
+                if matches!(op, "entities.tags" | "assets.update" | "assets.relink" | "assets.createFolder" | "folders.edit") {
                     self.asset_edit_saved(payload["createdFolder"].as_str(), cx);
                 }
             }
@@ -278,7 +285,8 @@ impl CreationPanel {
                 #[cfg(feature = "creation")]
                 if matches!(op, "rename" | "pack") && self.form["projectsOpen"] == true {
                     self.edit_project(None, None);
-                } else { self.select(""); }
+                } else if self.page == CreationPage::Entities { self.browse_entity(""); }
+                else { self.select(""); }
                 #[cfg(not(feature = "creation"))]
                 self.select("");
             }
@@ -487,13 +495,14 @@ impl Render for CreationPanel {
             root = root.child(div().px_5().py_2().child(crate::i18n::message(text)));
         }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
-        let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images) {
+        let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images)
+            || self.page == CreationPage::Entities && !self.editing_entity() {
             body.flex_grow(1.).flex_shrink_0()
         } else { style::scroll_body(px(0.), body) };
         let root = root.child(div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col()
             .smooth_y(window, cx, Some(&self.scroll)).child(body));
         #[cfg(feature = "creation")]
-        let root = root.children(self.mention_panel(window, cx));
+        let root = root.relative().children(self.saved_bar(window, cx)).children(self.mention_panel(window, cx));
         root
     }
 }

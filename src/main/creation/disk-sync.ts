@@ -7,6 +7,7 @@ import type { Asset, CreationEntity, OpenProject } from '../../shared/creation'
 import { adoptLegacyCopies, appendEntityCopies, createDirectories, updatePaths } from './assets'
 import { assetLayout, entityFolder, forgetFolders, placeAsset, primary, clipOutput, nodeOutput } from './folders'
 import { entityFiles, importEntity, readEntityFile, remapEntity, type EntityFile } from './entity-files'
+import { migrateEntityTypes } from './entities'
 import { ai, sources } from './lanes'
 
 export async function reconcileDisk({ entry, project }: OpenProject, previous: DiskIndex, dirty?: ReadonlySet<string>) {
@@ -25,7 +26,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   const oldFiles = entityFiles(project, old.directories)
   const incoming = new Map<string, EntityFile>()
   for (const path of files) {
-    if (!/^assets\/实体\/[^/]+\/[^/]+\/entity\.json$/.test(path)) continue
+    if (!/^assets\/实体\/(?:[^/]+\/)+entity\.json$/.test(path)) continue
     try {
       const cached = oldFiles.get(path)
       const data = cached && previous[path] && equal(previous[path], index[path]) ? cached : await readEntityFile(join(root, path))
@@ -38,6 +39,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   const observed = new Map(incoming)
   const imported = new Map<CreationEntity, [string, EntityFile]>()
   const pending = new Set<string>()
+  const homes = new Map<CreationEntity, string>()
   project.entities = project.entities.filter(entity => {
     const original = old.directories.get('group:entity:' + entity.id)!
     const moved = find(original)
@@ -54,6 +56,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
       }
     }
     if (moved && moved !== original) entity.name = posix.basename(moved)
+    homes.set(entity, posix.dirname(posix.dirname(path)))
     entity.variants = entity.variants.filter(variant => {
       const dir = old.directories.get(entityFolder(entity.id, variant.id))
       if (!dir) return true
@@ -82,7 +85,8 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
       continue
     }
     const entity = importEntity(project, file, path)
-    imported.set(entity, [posix.dirname(path), file])
+    imported.set(entity, [dir, file])
+    homes.set(entity, posix.dirname(dir))
   }
 
   // The timeline and graph own their directories even when the directory was removed.
@@ -113,6 +117,27 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
     if (target && dirs.has(target)) paths.set(target, id)
     else if (previous[path]) missing.add(id)
   }
+  const locations = new Map(project.folderLocations?.map(item => [item.id, item]))
+  function home(path: string): string {
+    if (path === 'assets/实体') return 'entity:'
+    const parent = home(posix.dirname(path))
+    let id = paths.get(path)
+    if (!id) {
+      const key = randomUUID()
+      ;(project.libraryFolders ??= []).push(key)
+      id = 'folder:' + key
+      paths.set(path, id)
+    }
+    locations.set(id, { id, parent, name: posix.basename(path) })
+    return id
+  }
+  if (project.entityTags) {
+    for (const [entity, path] of homes) {
+      if (path === 'assets/实体') delete entity.folderId
+      else if (path.startsWith('assets/实体/')) entity.folderId = home(path)
+    }
+    if (locations.size) project.folderLocations = [...locations.values()]
+  }
   const layout = assetLayout(project)
   const destinations = new Map<string, string>()
   for (const [id, path] of layout.directories) {
@@ -123,7 +148,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   // directories and reassign their originals instead of creating duplicate cards.
   for (const [path, id] of paths) if (destinations.has(path)) missing.add(id)
   if (missing.size) forgetFolders(project, missing)
-  const locations = new Map(project.folderLocations?.map(item => [item.id, item]))
+  for (const id of missing) locations.delete(id)
   for (const path of dirs) {
     if (destinations.has(path) || pending.has(path) || hidden.has(path) && !paths.has(path)) continue
     const parent = destinations.get(posix.dirname(path))
@@ -196,6 +221,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
     }
     remapEntity(project, entity, file, dir)
   }
+  migrateEntityTypes(project)
   const after = assetLayout(project)
   const absent = [...after.directories.values()].filter(path => !dirs.has(path))
   if (absent.length) await createDirectories(root, absent)
