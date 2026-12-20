@@ -158,11 +158,15 @@ impl CreationPanel {
     }
 
     // The library and the media chooser share the parent viewport and visible card layout.
-    fn entity_grid(&self, indices: Vec<usize>, property: Option<String>, cx: &Context<Self>) -> Div {
+    fn entity_grid(&self, indices: Vec<usize>, property: Option<String>, cx: &mut Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let p = self.palette;
-        div().w_full().flex().flex_col().child(RowBand::squares(indices.len(), 170., 12., move |visible, grid, window, cx| {
+        let (surface, zoom) = if property.is_some() { (assets::Surface::EntityMedia, &self.asset_grid.entity_media) }
+            else { (assets::Surface::Entities, &self.asset_grid.entities) };
+        let scroll = self.scroll.clone();
+        let band = RowBand::squares(indices.len(), zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
+                surface.measure(view, grid, indices.len(), &scroll);
                 let project = &view.data["project"];
                 let enabled = view.ready();
                 visible.map(|i| {
@@ -187,7 +191,8 @@ impl CreationPanel {
                     let field = property.clone();
                     let key = ElementId::from(format!("entity-tile-{field:?}-{id}"));
                     let w = (grid.bounds(i).size.width.as_f32() - 20.).max(1.);
-                    let h = (w - 56.).max(1.);
+                    let compact = w < 110.;
+                    let h = (w - if compact { 30. } else { 56. }).max(1.);
                     let audio = field.is_some() && item["kind"] == "audio";
                     let cover = if audio {
                         let peaks = rows(&item["waveform"]);
@@ -202,7 +207,7 @@ impl CreationPanel {
                         .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline()), false, p)
                         .p(px(10.)).text_left().child(cover)
                         .child(div().w_full().truncate().text_size(type_px(18.)).text_color(rgb(p.colors().text)).child(title))
-                        .child(div().w_full().truncate().text_size(type_px(15.)).text_color(rgb(p.colors().muted)).child(detail));
+                        .when(!compact, |card| card.child(div().w_full().truncate().text_size(type_px(15.)).text_color(rgb(p.colors().muted)).child(detail)));
                     let card = if field.is_some() { view.asset_source(card, item, cx) } else { card };
                     let card = style::selection_feedback(card, key, view.wire.scope().epoch, enabled, 15., p, window, cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -220,11 +225,12 @@ impl CreationPanel {
                         })).with_images();
                     if !audio { return card.into_any_element(); }
                     div().relative().size_full().child(card)
-                        .child(div().absolute().bottom(px(66.)).right_3().occlude()
+                        .child(div().absolute().bottom(px(if compact { 40. } else { 66. })).right_3().occlude()
                             .child(view.audition_button(item, "candidate", window, cx))).into_any_element()
                 }).collect()
             }).unwrap_or_default()
-        }))
+        });
+        surface.content(band, &self.scroll, cx)
     }
 
     fn entity_live_input(&mut self, key: &str, title: &str, initial: &str, multiline: bool,
@@ -318,7 +324,7 @@ impl CreationPanel {
         let title = format!("{}{}", if entity["id"].is_string() { crate::i18n::tr("编辑") } else { crate::i18n::tr("新建") }, label(&ty["name"]));
         let save = self.action("entity-save", crate::i18n::tr("保存实体"), window, cx, |this, cx| {
             match this.entity_payload(cx) {
-                Ok(entity) => this.send("entities.save", json!({"entity":entity}), cx),
+                Ok(entity) => this.send("entities.save", json!({"entity":entity,"imports":this.form["entityImports"]}), cx),
                 Err(error) => this.error = Some(error),
             }
         });
@@ -382,7 +388,7 @@ impl CreationPanel {
         let links = rows(&entity["links"]);
         let mut destinations = style::actions();
         for (id, name) in assets::folder_titles(&self.data) {
-            if id.starts_with("folder:") || id.starts_with("output:") { continue; }
+            if id.starts_with("folder:") || id.starts_with("output:") || id.starts_with("entity:") { continue; }
             let target = json!(id);
             let active = links.contains(&target);
             let title = if active { format!("✓ {name}") } else { name };
@@ -424,6 +430,9 @@ impl CreationPanel {
         if self.form["entity"].is_object() && let Some(name) = target["name"].as_str()
             && let Some(asset) = rows(&project["assets"]).last()
         {
+            let mut imports = rows(&self.form["entityImports"]).to_vec();
+            imports.push(asset["id"].clone());
+            self.form["entityImports"] = json!(imports);
             if name.is_empty() { edit_reference(&mut self.form, &asset["id"], true); }
             else { current_look(&mut self.form)["values"][name] = asset["id"].clone(); }
             self.form["media"] = Value::Null;
@@ -624,6 +633,7 @@ mod tests {
         panel.accept_entity_import(&json!({"assets":[{"id":"portrait"},{"id":"sample","kind":"audio"}]}));
         let entity = &panel.form["entity"];
         assert_eq!(entity["variants"][0]["assetIds"], json!(["portrait","sample"]));
+        assert_eq!(panel.form["entityImports"], json!(["sample"]));
         assert_eq!(entity["assetIds"], json!(["portrait"]));
         assert_eq!(entity["voice"], "legacy");
     }

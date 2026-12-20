@@ -31,7 +31,7 @@ function portableProject(source: CreationProject) {
     return files.get(path)!
   }
   const project: CreationProject = {
-    version, id, name, revision, updatedAt, types, entities, sequences, jobs, retainedOutputs, libraryFolders, folderFavorites, folderLocations, folderLinks, libraryTags, tagColors, nodeCanvases, nodes, nodeFolders,
+    version, id, name, revision, updatedAt, types, entities, sequences, jobs, retainedOutputs, libraryFolders, entityFolders: source.entityFolders, folderFavorites, folderLocations, folderLinks, libraryTags, tagColors, nodeCanvases, nodes, nodeFolders,
     assets: assets.map(asset => ({ ...original(asset), ...store(asset) }))
   }
   for (const job of jobs) for (const ref of job.references ?? []) Object.assign(ref, store(ref))

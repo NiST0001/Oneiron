@@ -239,16 +239,21 @@ it('删除工程素材原件和所有链接，保留外部文件、独立副本�
   const project = await open(a.id)
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
   expect(await readFile(source)).toEqual(bytes)
-  expect(project.assets.map(a => a.id)).toEqual([copy.project.assets[1].id])
+  const owned = entity.project.assets.at(-1)!
+  expect(owned.id).not.toBe(asset.id)
+  expect(owned.path).toBe('assets/实体/道具/远景/基础设定/外部.png')
+  expect(owned.links).toBeUndefined()
+  expect(await readFile(join(dirname(imported.entry.file), owned.path))).toEqual(bytes)
+  expect(project.assets.map(a => a.id)).toEqual([copy.project.assets[1].id, owned.id])
   expect(await readFile(join(dirname(imported.entry.file), project.assets[0].path))).toEqual(bytes)
-  expect(project.entities[0].coverId).toBe(asset.id)
+  expect(project.entities[0].coverId).toBe(owned.id)
   expect(project.deletedAssets).toMatchObject([{ id: asset.id, name: asset.name }])
   const undone = await send<OpenProject>('undo', target(project))
   expect(undone.project.entities).toEqual([])
   expect(undone.project.assets.map(a => a.id)).toEqual([copy.project.assets[1].id])
   const redone = await send<OpenProject>('redo', target(undone.project))
-  expect(redone.project.entities[0].coverId).toBe(asset.id)
-  expect(redone.project.assets.map(a => a.id)).toEqual([copy.project.assets[1].id])
+  expect(redone.project.entities[0].coverId).toBe(owned.id)
+  expect(redone.project.assets).toEqual(project.assets)
 })
 
 it('复制文件夹保留空子目录，原件独立且内部链接跟随副本', async () => {
@@ -273,6 +278,93 @@ it('复制文件夹保留空子目录，原件独立且内部链接跟随副本'
   await expect(edit('assets.copy', { sourceFolder: parent, folderId: 'folder:图' })).rejects.toThrow('目标目录')
 })
 
+it('旧工程在窗口首次打开时整理现有实体，保留原图、旧任务与空变体，再次打开不重复复制', async () => {
+  const { root, a, send, open, grant, restart } = await fixture()
+  await grant(a, 'session')
+  const image = join(root, '封面.png')
+  await writeFile(image, makeStaticPng())
+  const { entry } = await send<OpenProject>('assets.import', { ...target(a), paths: [image] })
+  const old = JSON.parse(await readFile(entry.file, 'utf8'))
+  delete old.entityFolders
+  const [source] = old.assets
+  old.folderFavorites = ['group:image']
+  old.entities = [{ id: 'old', name: '旧卡', typeId: 'character', description: '', updatedAt: 1, values: { 三视图: source.id },
+    coverId: source.id, assetIds: [source.id], variants: [{ id: 'rain', name: '雨天', assetIds: [source.id] }, { id: 'sun', name: '晴天' }] }]
+  old.jobs = [{ id: 'job', status: 'done', input: { kind: 'image', prompt: '旧任务', assetIds: [source.id] } }]
+  await writeFile(entry.file, JSON.stringify(old))
+  const base = dirname(entry.file)
+  await rm(join(base, 'assets/实体'), { recursive: true })
+  await restart()
+  expect((await open(a.id, 'session')).revision).toBe(old.revision)
+  await expect(readdir(join(base, 'assets/实体'))).rejects.toMatchObject({ code: 'ENOENT' })
+  const result = await open(a.id)
+  expect(result.revision).toBe(old.revision + 1)
+  expect(result.folderFavorites).toEqual(['group:image', 'entity:'])
+  expect(result.assets).toHaveLength(3)
+  const [original, card, rain] = result.assets
+  expect(original.id).toBe(source.id)
+  expect(card.path).toBe('assets/实体/角色/旧卡/基础设定/封面.png')
+  expect(rain.path).toBe('assets/实体/角色/旧卡/雨天/封面.png')
+  expect(result.entities[0]).toMatchObject({ coverId: card.id, assetIds: [card.id], values: { 三视图: card.id } })
+  expect(result.entities[0].variants[0].assetIds).toEqual([rain.id])
+  expect(result.jobs).toEqual(old.jobs)
+  expect(await readdir(join(base, 'assets/实体/角色/旧卡/晴天'))).toEqual([])
+  for (const asset of result.assets) expect(await readFile(join(base, asset.path))).toEqual(makeStaticPng())
+  await restart()
+  expect(await open(a.id)).toEqual(result)
+  expect(await readdir(join(base, 'assets/实体/角色/旧卡/基础设定'))).toEqual(['封面.png'])
+})
+
+it('实体编辑从文件导入的原件在保存后直接归位，素材库选材仍保留源文件', async () => {
+  const { root, a, send } = await fixture()
+  const source = join(root, '选中.png')
+  await writeFile(source, makeStaticPng())
+  const { project } = await send<OpenProject>('assets.import', { ...target(a), paths: [source], entityKind: 'image' })
+  const [image] = project.assets
+  const saved = await send<OpenProject>('entities.save', { ...target(project), imports: [image.id],
+    entity: { name: '松林', typeId: 'scene', assetIds: [image.id], coverId: image.id } })
+  expect(saved.project.assets).toMatchObject([{ id: image.id, path: 'assets/实体/场景/松林/基础设定/选中.png' }])
+  await expect(readFile(join(dirname(saved.entry.file), image.path))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(source)).toEqual(makeStaticPng())
+})
+
+it('实体媒体按设定独立复制，封面、属性、标记和参考复用，改名保留副本 ID', async () => {
+  const { root, a, send } = await fixture()
+  const source = join(root, '原图.png')
+  await writeFile(source, makeStaticPng())
+  const { project } = await send<OpenProject>('assets.import', { ...target(a), paths: [source] })
+  const [asset] = project.assets
+  const { project: saved, entry } = await send<OpenProject>('entities.save', { ...target(project), entity: {
+    typeId: 'character', name: '夏', description: `@【图#${asset.id.slice(0, 8)}】`,
+    assetIds: [asset.id], coverId: asset.id, values: { 三视图: asset.id },
+    variants: [{ name: '雨', assetIds: [asset.id] }, { name: '晴' }]
+  } })
+  expect(saved.assets).toHaveLength(3)
+  const [, base, rain] = saved.assets
+  expect(base.path).toBe('assets/实体/角色/夏/基础设定/原图.png')
+  expect(rain.path).toBe('assets/实体/角色/夏/雨/原图.png')
+  expect(saved.entities[0]).toMatchObject({ coverId: base.id, assetIds: [base.id], values: { 三视图: base.id },
+    description: `@【图#${base.id.slice(0, 8)}】`, variants: [{ assetIds: [rain.id] }, { name: '晴' }] })
+  expect(saved.entities[0].variants[1].assetIds).toBeUndefined()
+  const renamed = await send<OpenProject>('entities.save', { ...target(saved), entity: { ...saved.entities[0], name: '暖' } })
+  expect(renamed.project.assets.map(a => a.id)).toEqual(saved.assets.map(a => a.id))
+  expect(await readFile(join(dirname(entry.file), 'assets/实体/角色/暖/雨/原图.png'))).toEqual(makeStaticPng())
+})
+
+it('实体按类型和设定创建目录，同名分开，改名和撤销沿实体 ID 接续', async () => {
+  const { a, send } = await fixture()
+  const entity = { id: 'actor', typeId: 'character', name: '林', variants: [{ id: 'night', name: '夜景' }] }
+  const first = await send<OpenProject>('entities.save', { ...target(a), entity })
+  const root = join(dirname(first.entry.file), 'assets/实体/角色')
+  expect((await readdir(join(root, '林'))).sort()).toEqual(['基础设定', '夜景'])
+  const second = await send<OpenProject>('entities.save', { ...target(first.project), entity: { ...entity, id: 'another' } })
+  expect(await readdir(root)).toContain('林 (2)')
+  const renamed = await send<OpenProject>('entities.save', { ...target(second.project), entity: { ...entity, name: '夏' } })
+  expect(await readdir(root)).toContain('夏')
+  await send('undo', target(renamed.project))
+  expect((await readdir(root)).sort()).toEqual(['林', '林 (2)'])
+})
+
 it('自建目录移动和改名沿真实父级，快捷入口只跳转，递归删除只处理子树原件', async () => {
   const { root, a, send } = await fixture()
   type View = OpenProject & { createdFolder: string; assetTree: { id: string; parent: string; shortcut?: boolean }[] }
@@ -285,9 +377,9 @@ it('自建目录移动和改名沿真实父级，快捷入口只跳转，递归�
   await step('assets.createFolder', { parent, name: '海' })
   const id = view.createdFolder
   await step('folders.edit', { action: 'favorite', id, enabled: true })
-  expect(view.project.folderFavorites).toEqual(['group:image', 'video:', 'canvas:', id])
+  expect(view.project.folderFavorites).toEqual(['group:image', 'video:', 'canvas:', 'entity:', id])
   await step('folders.edit', { action: 'favorite', id: 'group:image', enabled: false })
-  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:', id])
+  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:', 'entity:', id])
   const source = join(root, '海.png')
   await writeFile(source, makeStaticPng())
   await step('assets.import', { paths: [source], folderId: id })
@@ -306,8 +398,18 @@ it('自建目录移动和改名沿真实父级，快捷入口只跳转，递归�
   await step('assets.update', { ids: [outside.id], link: id })
   await step('assets.update', { ids: [inside.id], link: 'image' })
   await step('folders.edit', { id, action: 'link', parent: 'folder:' })
-  await step('folders.delete', { id: parent })
-  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:'])
+  const path = 'assets/图像/素材/自然'
+  const dir = join(dirname(view.entry.file), path)
+  await mkdir(join(dir, '额外'))
+  await writeFile(join(dir, '额外/.隐藏'), 'extra')
+  const request = { ...target(view.project), id: parent }
+  const { extra } = await send<{ extra: string[] }>('folders.deletePreview', request)
+  expect(extra).toEqual([path + '/额外/', path + '/额外/.隐藏'])
+  await writeFile(join(dir, '新增'), 'new')
+  await expect(send('folders.delete', { ...request, extra })).rejects.toThrow('重新确认')
+  expect(await readFile(join(dirname(view.entry.file), inside.path))).toEqual(makeStaticPng())
+  await step('folders.delete', { id: parent, ...await send<{ extra: string[] }>('folders.deletePreview', request) })
+  expect(view.project.folderFavorites).toEqual(['video:', 'canvas:', 'entity:'])
   expect(view.project.assets).toEqual([outside])
   expect(view.assetTree.some(t => t.id === id || t.id === parent)).toBe(false)
   await expect(readdir(join(dirname(view.entry.file), 'assets/图像/素材/自然'))).rejects.toMatchObject({ code: 'ENOENT' })
@@ -795,7 +897,7 @@ it('发送实体需要两端授权，复制变体原件并更新跨工程首页�
   expect(copy.entities[0].id).not.toBe(source.entities[0].id)
   expect(copy.entities[0].variants).toMatchObject([{ name: '冬装', coverId: copy.assets[0].id, assetIds: [copy.assets[0].id] }])
   expect(await send('home')).toMatchObject({ recent: expect.arrayContaining([source, copy].map(project => expect.objectContaining({
-    projectId: project.id, id: project.entities[0].id, kind: 'entity', thumbnail: project.assets[0].thumbnail
+    projectId: project.id, id: project.entities[0].id, kind: 'entity', thumbnail: project.assets.find(a => a.id === project.entities[0].variants[0].coverId)!.thumbnail
   }))) })
   const file = join(root, `短片${PACKAGE_EXT}`)
   await send('pack', { ...target(copy), file })
@@ -809,7 +911,7 @@ it('发送实体需要两端授权，复制变体原件并更新跨工程首页�
 
 it('会话与智能体在同一工程分别拟定草案，按阶段合并确认，重连后仍用原件且每项只提交一次', async () => {
   const { root, project, open, send, restart, grant, committed } = await withCast()
-  const [portrait, lamp] = project.assets
+  const [portrait, lamp] = project.entities.map(e => project.assets.find(a => a.id === e.coverId)!)
   for (const [caller, look, origin] of [['session', '冬装', '会话 · 片场 · 分镜'], ['bot', '夏装', '智能体 · 导演']] as const) {
     const current = await open(project.id, caller)
     const inputs = [{ provider: 'jimeng-novel', model: '画笔', kind: 'image', prompt: `@阿岚·${look} 举起 @提灯`, assetIds: [] }]
@@ -828,8 +930,9 @@ it('会话与智能体在同一工程分别拟定草案，按阶段合并确认�
   await restart()
   const relinked = await open(project.id)
   expect(relinked.jobs).toEqual(drafts.jobs)
-  expect(relinked.assets[0].path).not.toBe(portrait.path)
-  expect(await readFile(relinked.assets[0].thumbnail!)).toEqual(makeStaticPng(3))
+  const replaced = relinked.assets.find(a => a.id === portrait.id)!
+  expect(replaced.path).not.toBe(portrait.path)
+  expect(await readFile(replaced.thumbnail!)).toEqual(makeStaticPng(3))
   expect(runVisual).not.toHaveBeenCalled()
 
   const stages: (string | undefined)[][] = []
@@ -858,7 +961,7 @@ it('会话与智能体在同一工程分别拟定草案，按阶段合并确认�
     expect(job.input.prompt).toContain(job.origin?.startsWith('会话') ? '白斗篷' : '蓝短袖')
     expect(job.input.prompt).toContain('黄铜')
   }
-  expect(await readFile(drafts.assets[0].thumbnail!)).toEqual(makeStaticPng())
+  expect(await readFile(drafts.assets.find(a => a.id === portrait.id)!.thumbnail!)).toEqual(makeStaticPng())
 
   await expect(send('generate.confirm', { ...target(submitted), ids }, 'bot')).rejects.toThrow('窗口')
   await restart()
@@ -874,7 +977,7 @@ it('会话与智能体在同一工程分别拟定草案，按阶段合并确认�
   expect(stages).toEqual(stage('confirm', 'draft'))
   const { project: ready } = await send<OpenProject>('generate.status', query, 'session')
   expect(committed).toHaveBeenLastCalledWith(target(ready))
-  expect(ready.assets).toHaveLength(2)
+  expect(ready.assets).toHaveLength(project.assets.length)
   expect(ready.jobs.filter(j => ids.includes(j.id))).toMatchObject(ids.map(id => ({ status: 'submitted', remote: { runId: `run-${id}`, ready: 'true' } })))
   const retrieve = { ...target(ready), ids }
   await expect(send('generate.confirm', retrieve, 'session')).rejects.toThrow('窗口')
@@ -882,7 +985,7 @@ it('会话与智能体在同一工程分别拟定草案，按阶段合并确认�
   await restart()
   await send('generate.confirm', { ...target(done), ids })
   expect(await open(project.id)).toEqual(done)
-  expect(done.assets).toHaveLength(4)
+  expect(done.assets).toHaveLength(project.assets.length + 2)
   for (const job of done.jobs) {
     const output = done.assets.find(asset => asset.jobId === job.id)!
     expect(job).toMatchObject({ status: 'done', outputId: output.id })
@@ -911,13 +1014,13 @@ it('A 创建并整批编辑双造型角色和道具，迁移后恢复历史；B 
   expect(restored).toMatchObject({ entry: { file }, canUndo: true, grants: A.people })
   for (const [i, asset] of restored.project.assets.entries()) {
     expect(asset.thumbnail).toBe(join(moved, asset.path))
-    expect(await readFile(asset.thumbnail!)).toEqual(makeStaticPng(i + 1))
+    expect(await readFile(asset.thumbnail!)).toEqual(makeStaticPng(i % 2 + 1))
   }
   await A.restart()
   expect(await A.open(project.id, 'bot')).toEqual(project)
   const { project: undone } = await A.send<OpenProject>('undo', target(project), 'bot')
   expect(undone.entities).toEqual([])
-  expect(undone.assets).toEqual(project.assets)
+  expect(undone.assets).toEqual(project.assets.slice(0, imported.assets.length))
   const { project: redone } = await A.send<OpenProject>('redo', target(undone), 'session')
   expect(redone.entities).toEqual(project.entities)
   expect(A.committed.mock.calls).toEqual([[target(project)], [target(undone)], [target(redone)]])

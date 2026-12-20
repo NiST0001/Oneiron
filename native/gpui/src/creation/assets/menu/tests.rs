@@ -514,6 +514,17 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         key("enter", cx);
         finish("folders.edit", json!({"projectId":"p","revision":6,"action":"rename","id":"folder:远景","name":"山景"}), json!({}), cx);
         assert!(panel.read(cx).asset_menu.is_none());
+        draw(cx);
+        click(MouseButton::Right, at, cx);
+        draw(cx);
+        choose(cx.global::<Faces>().menu.get().unwrap(), -1, cx);
+        let folder = json!({"projectId":"p","revision":6,"id":"folder:远景"});
+        finish("folders.deletePreview", folder.clone(), json!({"extra":["assets/山景/.hidden"]}), cx);
+        draw(cx);
+        choose(cx.global::<Faces>().menu.get().unwrap(), -1, cx);
+        let mut confirmed = folder;
+        confirmed["extra"] = json!(["assets/山景/.hidden"]);
+        finish("folders.delete", confirmed, json!({}), cx);
         use crate::system::file_picker::{LocalFilePicker, Mode, WindowPicker};
         let picker = Rc::new(RefCell::new(LocalFilePicker::default()));
         cx.set_global(WindowPicker(picker.clone()));
@@ -522,6 +533,20 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert!(panel.read(cx).asset_menu.is_none() && requests.borrow().is_empty());
         assert!(matches!(picker.borrow().pending(), Some((_, Mode::Files))));
         picker.borrow_mut().begin_close();
+        panel.update(cx, |p, cx| {
+            p.page = CreationPage::Entities;
+            p.form = json!({});
+            p.data["project"]["entities"] = json!([{"id":"actor","name":"演员"}]);
+            cx.notify();
+        });
+        draw(cx);
+        let entity = |cx: &App| panel.read(cx).asset_grid.entities.measured.unwrap().0.bounds(0);
+        let original = entity(cx);
+        wheel(original.center(), larger, ctrl, cx);
+        assert!(entity(cx).size.width > original.size.width);
+        wheel(entity(cx).center(), smaller, ctrl, cx);
+        assert_eq!(entity(cx).size, original.size);
+        assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }

@@ -362,7 +362,7 @@ impl CreationPanel {
             .child(thumb)
             .child(div().w_full().text_left().truncate().text_size(type_px(15.)).line_height(px(20.))
                 .text_color(rgb(p.colors().text)).child(title.to_owned()));
-        let button = if history { self.module_asset_menu(button, Some(asset), cx) } else { button };
+        let button = if history { self.module_asset_menu(button, Some(asset), cx) } else { self.reference_menu(button, asset, cx) };
         let button = self.asset_source(button, asset, cx);
         self.asset_feedback(button, id, selected, window, cx)
             .on_click(cx.listener(move |this, event, window, cx| {

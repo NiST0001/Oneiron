@@ -195,7 +195,8 @@ impl CreationPanel {
                 let project = &this.data["project"];
                 let images_only = images_only(project, &key);
                 let folder = previous.as_ref().filter(|m| m.input == input && m.range.start == range.start)
-                    .map_or_else(|| this.asset_folder(), |m| m.folder.clone());
+                    .map_or_else(|| if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
+                        else { this.asset_folder() }, |m| m.folder.clone());
                 let choices = Rc::new(choices(project, &query, images_only, cast, folder.as_deref()));
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {

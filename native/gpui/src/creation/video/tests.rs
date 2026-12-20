@@ -236,6 +236,16 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     asset_menu(before.center(), window, cx);
                     zoom_in(before.center(), window, cx);
                     assert!(tile(cx).size.width > before.size.width);
+                    panel.update(cx, |p, _| {
+                        p.form["image"]["pickImages"] = json!(true);
+                        p.data["project"]["assets"][0]["folderId"] = json!("folder:source");
+                        p.data["project"]["assets"][0]["links"] = json!(["video:s","image"]);
+                    });
+                    draw(window, cx);
+                    let reference = panel.read(cx).asset_grid.references.measured.unwrap().0.bounds(0);
+                    asset_menu(reference.center(), window, cx);
+                    panel.update(cx, |p, _| p.form["image"]["pickImages"] = json!(false));
+                    draw(window, cx);
                 }
                 let across = point(stage.center().x, (stage.bottom() + gallery.top()) * 0.5);
                 let taller_gallery = across - point(px(0.), px(24.));
@@ -312,7 +322,15 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                 assert_eq!(draw(window, cx), [stage, editor, gallery]);
                 assert_eq!(panel.read(cx).bodies["image.prompt"], prompt);
 
-                panel.update(cx, |p, _| { p.clear_form(); p.page = CreationPage::Video; });
+                panel.update(cx, |p, _| {
+                    p.clear_form();
+                    p.page = CreationPage::Video;
+                    p.data["assetTree"] = json!([
+                        {"id":"group:video:s","name":"海","parent":"video:","group":true},
+                        {"id":"video:s","name":"素材","parent":"group:video:s"},
+                        {"id":"outputs:video:s","name":"输出","parent":"group:video:s","group":true},
+                        {"id":"output:video:s/clip","name":"片段","parent":"outputs:video:s"}]);
+                });
                 draw(window, cx);
                 let plates = draw(window, cx);
                 let [a, b, c, d] = plates[..] else { panic!("{plates:?}") };
@@ -324,6 +342,15 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     let tile = |cx: &App| panel.read(cx).asset_grid.video.measured.unwrap().0.bounds(0);
                     let before = tile(cx);
                     assert_eq!(before.size.width, before.size.height);
+                    panel.update(cx, |p, _| p.visit_asset_folder("outputs:video:s"));
+                    draw(window, cx);
+                    let clip = tile(cx).center();
+                    down(clip, 1, window, cx);
+                    up(clip, window, cx);
+                    draw(window, cx);
+                    assert_eq!(panel.read(cx).asset_folder().as_deref(), Some("output:video:s/clip"));
+                    panel.update(cx, |p, _| p.visit_asset_folder("video:s"));
+                    draw(window, cx);
                     asset_menu(before.center(), window, cx);
                     zoom_in(before.center(), window, cx);
                     assert!(tile(cx).size.width > before.size.width);

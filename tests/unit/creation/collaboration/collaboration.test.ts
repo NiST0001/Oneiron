@@ -159,8 +159,11 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
   const shared = await bot('open', { projectId: a.id })
   expect(shared.jobs[0].outputId).toEqual(expect.any(String))
   expect(shared.jobs[0]).not.toHaveProperty('references')
+  const winterCopy = shared.entities[0].variants[1].coverId!, lampCopy = shared.entities[1].coverId!
+  expect(winterCopy).not.toBe(winter.id)
+  expect(lampCopy).not.toBe(lamp.id)
   const second = await bot('generate.prepare', { ...target(shared), inputs: [
-    { provider: 'evolink', model: 'doubao-seedream-5.5', kind: 'image', prompt: '按前图改为 @小满·冬装 手持 @提灯', assetIds: [shared.jobs[0].outputId!, winter.id, lamp.id] }
+    { provider: 'evolink', model: 'doubao-seedream-5.5', kind: 'image', prompt: '按前图改为 @小满·冬装 手持 @提灯', assetIds: [shared.jobs[0].outputId!, winterCopy, lampCopy] }
   ] })
   expect(runVisual).not.toHaveBeenCalled()
   const ids = [second.jobs[1].id]
@@ -175,7 +178,7 @@ local('会话和智能体接力生图：仅发送最终图到已有工程，关�
   const ready = await bot('generate.status', { ...target(submitted), ids })
   const { project: done } = await send('generate.confirm', { ...target(ready), ids })
   expect(done.jobs[1]).toMatchObject({ status: 'done', outputId: expect.any(String), remote: { taskId: 'image' } })
-  const { project: source } = await send('assets.relink', { ...target(done), id: lamp.id, path: paths[3] })
+  const { project: source } = await send('assets.relink', { ...target(done), id: lampCopy, path: paths[3] })
   const transfer = { ...target(source), targetId: b.id, assetIds: [done.jobs[1].outputId!] }
   await expect(session('transfer', transfer)).rejects.toThrow('授权')
   const sent = await bot('transfer', transfer)

@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.21',
+    changes: [
+      '素材库新增实体专属目录，按类型、实体和变体整理素材。首次打开旧工程会自动补齐目录并复制所需素材，保留原文件。',
+      '视频素材栏可按路径浏览素材和各片段的输出。实体列表和选材面板支持 Ctrl 加滚轮缩放。'
+    ]
+  },
+  {
     version: '0.2.20',
     changes: [
       '心智模式的行动代理可直接使用已授权的工具、技能、MCP 和插件，也可将复杂任务交给工作代理。工作代理沿用父会话授权，独立保存历史。'

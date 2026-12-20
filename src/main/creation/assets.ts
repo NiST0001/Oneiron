@@ -3,9 +3,9 @@ import { constants } from 'node:fs'
 import { copyFile, link, mkdir, readdir, realpath, rmdir, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Asset, Clip, CreationEntity, CreationProject, Director, EntityRef, EntityType, GenerationJob, OpenProject, Sequence, Track } from '../../shared/creation'
+import type { Asset, Clip, CreationEntity, CreationProject, Director, EntityLook, EntityRef, EntityType, GenerationJob, OpenProject, Sequence, Track } from '../../shared/creation'
 import { assetMentions, entityTokens, mentions } from './entities'
-import { assetDestination, assetDirectories, createAssetFolder, folderBranch, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
+import { assetDestination, assetDirectories, assetLayout, entityFolder, createAssetFolder, folderBranch, forgetFolders, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
 import { sources, subject } from './lanes'
 import { trackMarks } from './timeline'
 
@@ -24,14 +24,14 @@ function byId<T extends { id: string }>(items: T[]) {
   return { index, get }
 }
 
-async function assetRoot(entry: OpenProject['entry'], paths: string[]) {
+async function assetRoot(entry: OpenProject['entry'], paths: string[], directories = false) {
   const root = await realpath(dirname(entry.file))
   for (const path of paths) {
     if (!path.startsWith('assets/') || path.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
       throw new Error('请选择工程 assets 目录内的素材文件')
     }
   }
-  for (const dir of new Set(paths.map(dirname))) {
+  for (const dir of new Set(directories ? paths : paths.map(dirname))) {
     const directory = join(root, dir)
     if (await realpath(directory) !== directory) throw new Error('请选择工程 assets 目录内的素材文件')
   }
@@ -86,10 +86,49 @@ export async function deleteAssets({ entry, project }: OpenProject, ids: unknown
   return errors.length ? '部分文件删除失败：' + errors.join('；') : undefined
 }
 
+// Scan actual entries, including hidden files. A symlink is an entry, never a subtree.
+export async function folderDeletion(open: OpenProject, id: string, preview: boolean, confirmed: unknown) {
+  const { entry, project } = open
+  const { branch, layout } = folderBranch(project, id)
+  const path = layout.directories.get(id)!
+  const originals = project.assets.filter(a => branch.has(primary(a)))
+  const known = new Set(originals.map(a => a.path))
+  const registered = new Set(layout.directories.values())
+  const extra: string[] = [], files: string[] = [], dirs: string[] = []
+  const root = await assetRoot(entry, [path], true)
+  async function scan(dir: string) {
+    for (const item of await readdir(join(root, dir), { withFileTypes: true })) {
+      const child = dir + '/' + item.name
+      if (item.isDirectory()) {
+        if (!registered.has(child)) extra.push(child + '/')
+        await scan(child)
+      } else if (!known.has(child)) {
+        files.push(child)
+        extra.push(child)
+      }
+    }
+    dirs.push(dir)
+  }
+  await scan(path)
+  extra.sort()
+  if (preview) return { extra }
+  if (!isDeepStrictEqual(confirmed, extra)) throw new Error('文件夹内容已变化，请重新确认删除')
+  const notice = originals.length ? await deleteAssets(open, originals.map(a => a.id)) : undefined
+  if (notice) return { notice }
+  try {
+    for (const file of files) await unlink(join(root, file))
+    for (const dir of dirs) await rmdir(join(root, dir))
+  } catch (error) {
+    return { notice: '文件夹未完全删除：' + String(error) }
+  }
+  forgetFolders(project, branch)
+  return {}
+}
+
 type Copy = (file: string, folder?: string, title?: string) => Promise<string>
 
 // Each import and relink gets new storage. Older revisions can still resolve their original files.
-async function withCopies<T>(root: string, work: (copy: Copy) => Promise<T>): Promise<T> {
+export async function withCopies<T>(root: string, work: (copy: Copy) => Promise<T>): Promise<T> {
   const created: string[] = []
   const folders = new Set<string>()
   await mkdir(root, { recursive: true })
@@ -197,18 +236,62 @@ function inlineMedia(project: CreationProject, ref: (id: string) => string) {
 }
 
 function entityMedia(project: CreationProject, entity: CreationEntity, type: EntityType | undefined, ref: (id: string) => string) {
+  for (const look of [entity, ...entity.variants]) lookMedia(project, look, type, ref)
+}
+
+function lookMedia(project: CreationProject, look: Partial<EntityLook>, type: EntityType | undefined, ref: (id: string) => string) {
   const inline = inlineMedia(project, ref)
-  for (const look of [entity, ...entity.variants]) {
-    if (look.description) look.description = inline(look.description)
-    if (look.coverId) look.coverId = ref(look.coverId)
-    if (look.assetIds) look.assetIds = look.assetIds.map(ref)
-    for (const field of type?.fields ?? []) {
-      const value = look.values?.[field.name]
-      if (field.kind === 'longText' && look.values && typeof value === 'string') look.values[field.name] = inline(value)
-      if (field.kind !== 'image' && field.kind !== 'video' && field.kind !== 'audio') continue
-      if (look.values && typeof value === 'string' && value) look.values[field.name] = ref(value)
+  if (look.description) look.description = inline(look.description)
+  if (look.coverId) look.coverId = ref(look.coverId)
+  if (look.assetIds) look.assetIds = look.assetIds.map(ref)
+  for (const field of type?.fields ?? []) {
+    const value = look.values?.[field.name]
+    if (field.kind === 'longText' && look.values && typeof value === 'string') look.values[field.name] = inline(value)
+    if (field.kind !== 'image' && field.kind !== 'video' && field.kind !== 'audio') continue
+    if (look.values && typeof value === 'string' && value) look.values[field.name] = ref(value)
+  }
+}
+
+// Only explicit media belong to this look. Sparse variants keep inheriting the base.
+export async function ownEntityMedia(open: OpenProject, entities: CreationEntity[], copy: Copy, imports: string[] = []) {
+  const { project, entry } = open
+  const { directories, folders } = assetLayout(project)
+  const assets = byId(project.assets).index
+  const types = byId(project.types).index
+  const fresh = new Set(imports)
+  for (const entity of entities) {
+    for (const variant of [undefined, ...entity.variants]) {
+      const id = entityFolder(entity.id, variant?.id)
+      const destination = { id, path: folders.get(id)! }
+      const pending = new Map<Asset, string>()
+      lookMedia(project, variant ?? entity, types.get(entity.typeId), key => {
+        const source = assets.get(key)
+        if (!source || primary(source) === id) return key
+        if (fresh.delete(key)) {
+          placeAsset(source, destination)
+          return key
+        }
+        if (!pending.has(source)) pending.set(source, randomUUID())
+        return pending.get(source)!
+      })
+      if (!pending.size) continue
+      const root = await assetRoot(entry, [...pending.keys()].map(asset => asset.path))
+      for (const [source, key] of pending) {
+        const path = await copy(join(root, source.path), directories.get(id))
+        const asset = independentCopy(source, key, path, destination)
+        delete asset.jobId
+        project.assets.push(asset)
+      }
     }
   }
+}
+
+function independentCopy(original: Asset, id: string, path: string, folder: ReturnType<typeof assetDestination>) {
+  const asset = { ...original, id, previewKey: randomUUID(), path, name: basename(path), updatedAt: Date.now() }
+  if (asset.thumbnail === original.path) asset.thumbnail = path
+  delete asset.links
+  placeAsset(asset, folder)
+  return asset
 }
 
 function sequenceMedia(project: CreationProject, sequence: Sequence, ref: (id: string) => string, keepTakes = false) {
@@ -438,9 +521,7 @@ async function copyFolder({ project, entry }: OpenProject, source: string, paren
       let asset = original
       if (folder) {
         const path = await copy(join(root, original.path), directories.get(folder))
-        asset = { ...original, id: randomUUID(), previewKey: randomUUID(), path, name: basename(path), updatedAt: Date.now() }
-        delete asset.links
-        placeAsset(asset, assetDestination(project, folder))
+        asset = independentCopy(original, randomUUID(), path, assetDestination(project, folder))
         project.assets.push(asset)
       }
       for (const id of original.links ?? []) {
@@ -627,6 +708,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   const assets = collect(project.assets, producer)
   const types = collect(project.types)
   const typeIds = new Map<string, string>()
+  const entityFolders = new Map<string, string>()
   const entities = collect(project.entities, entity => {
     delete entity.links
     const type = types.get(entity.typeId)
@@ -750,11 +832,19 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   for (const id of strings(args.jobIds ?? [])) if (jobs.index.get(id)?.outputId) jobs.ref(id)
   for (const visit of pending) visit()
 
+  for (const [old, entity] of entities.copies) {
+    entityFolders.set(entityFolder(old), entityFolder(entity.id))
+    for (const variant of entities.get(old).variants) {
+      entityFolders.set(entityFolder(old, variant.id), entityFolder(entity.id, child(entity.id, variant.id)))
+    }
+  }
   const root = dirname(source.entry.file)
   await withCopies(dirname(target.entry.file), async copy => {
     // One logical ID can have several frozen originals; multiple jobs can share one file.
     const paths = new Map<string, string>()
     const directories = assetDirectories({ ...target.project,
+      types: [...target.project.types, ...types.copies.values()],
+      entities: [...target.project.entities, ...entities.copies.values()],
       sequences: [...target.project.sequences, ...sequences.copies.values()],
       assets: [...target.project.assets, ...assets.copies.values()] })
     async function copyOriginal({ path, folderId, folder }: Asset) {
@@ -764,7 +854,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
     let completed = 0
     for (const asset of assets.copies.values()) {
       reportItem(progress, completed++, assets.copies.size)
-      transferFolders(asset, sequences.copies, child)
+      transferFolders(asset, sequences.copies, child, entityFolders)
       const path = await copyOriginal(asset)
       if (asset.thumbnail === asset.path) asset.thumbnail = path
       else if (asset.thumbnail) {
@@ -780,7 +870,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
     }
     for (const job of jobs.copies.values()) {
       for (const ref of job.references ?? []) {
-        transferFolders(ref, sequences.copies, child)
+        transferFolders(ref, sequences.copies, child, entityFolders)
         ref.path = await copyOriginal(ref)
         ref.name = basename(ref.path)
       }

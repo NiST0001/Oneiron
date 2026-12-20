@@ -153,6 +153,20 @@ fn video_libraries_follow_the_current_id_and_retire_unlinked_selection() {
     panel.sync_video_position();
     assert_eq!(panel.asset_folder().as_deref(), Some("video:a"));
     assert_eq!(panel.page_assets().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1]);
+    panel.data["assetTree"] = json!([
+        {"id":"group:video:a","parent":"video:","group":true},
+        {"id":"video:a","parent":"group:video:a"},
+        {"id":"outputs:video:a","parent":"group:video:a","group":true},
+        {"id":"output:video:a/clip","parent":"outputs:video:a"}]);
+    panel.data["project"]["assets"].as_array_mut().unwrap().push(json!({"id":"render","folderId":"output:video:a/clip"}));
+    assert_eq!(panel.page_assets().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1]);
+    for group in ["group:video:a", "outputs:video:a"] {
+        panel.visit_asset_folder(group);
+        assert_eq!(panel.page_assets().count(), 0);
+    }
+    panel.visit_asset_folder("output:video:a/clip");
+    assert_eq!(panel.page_assets().map(|(i, _)| i).collect::<Vec<_>>(), [3]);
+    panel.visit_asset_folder("video:a");
     panel.video.asset = "shared".into();
     panel.selected = "b".into();
     panel.sync_video_position();

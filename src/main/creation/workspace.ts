@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { CREATION_BATCH_OPERATIONS } from '../../shared/capabilities'
 import type { CreationActor, CreationCommand, CreationGrant, CreationGuard, GenerationJob, OpenProject, ProjectEntry } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { applyAssetEdit, deleteAssets, importRendered, transferAssets, type AssetRename, type ItemProgress } from './assets'
+import { applyAssetEdit, deleteAssets, folderDeletion, importRendered, ownEntityMedia, transferAssets, withCopies, type AssetRename, type ItemProgress } from './assets'
 import { trackSelection } from './assets-track'
-import { assetLayout, createAssetFolder, defaultCanvas, defaultFavorites, editFolder, folderBranch, forgetFolders, primary, videoFolder } from './folders'
+import { assetLayout, createAssetFolder, defaultCanvas, defaultFavorites, editFolder, videoFolder } from './folders'
 import { applyEntityEdit } from './entities'
 import { lanes, owner, subject } from './lanes'
 import { hoverPreview, libraryHome, projectView, sequencePoster } from './library'
@@ -89,6 +89,13 @@ export class CreationWorkspace {
     const grants = await this.permissions()
     const permission = (id: string) => actor && grants[id]?.find(item => matches(item, actor))
     const present = async (open: OpenProject, notice?: string) => {
+      if (!actor && !open.project.entityFolders && ['open', 'import', 'relocate', 'unpack', 'copy'].includes(op)) {
+        try { open = await projects.upgradeEntityFolders(open, guard) }
+        catch (error) {
+          guard()
+          notice = '实体素材尚未整理，重新打开工程时重试：' + String(error)
+        }
+      }
       const { id } = open.entry
       const history = projects.history(id)
       const project = { ...open.project, sequences: open.project.sequences.map(lanes) }
@@ -171,7 +178,18 @@ export class CreationWorkspace {
       return present(await projects.edit(id, revision, origin, project => editNodes(project, args.edits), guard))
     }
     if (op === 'undo' || op === 'redo') return present(await projects[op](id, revision, guard))
-    const merge = localEdits.includes(op) || op === 'batch'
+    if (op === 'entities.save' || op === 'batch') {
+      const imports = !actor && op === 'entities.save' && Array.isArray(args.imports) ? args.imports : []
+      const saved = await withCopies(dirname(entry.file), copy => projects.edit(id, revision, origin, async (project, moves) => {
+        const previous = new Set(project.entities)
+        const draft = { entry, project }
+        await edit(draft, command, moves, progress)
+        const changed = project.entities.filter(entity => !previous.has(entity))
+        if (changed.length) await ownEntityMedia(draft, changed, copy, imports)
+      }, guard, true))
+      return present(saved)
+    }
+    const merge = localEdits.includes(op)
     if (merge || op === 'rename' || op === 'assets.import' || op === 'assets.relink') {
       const open = await projects.edit(id, revision, origin, (project, moves) => edit({ entry, project }, command, moves, progress), guard, merge)
       return present(open)
@@ -204,13 +222,12 @@ export class CreationWorkspace {
         await writeAtomicJson(this.grantsFile, grants)
         return { ...await libraryHome(projects), deletedProject: id, deletion: null }
       }
+      case 'folders.deletePreview':
       case 'folders.delete': {
         if (actor) throw new Error('请在创作窗口删除文件夹')
-        const { branch } = folderBranch(open.project, String(args.id))
-        const ids = open.project.assets.filter(a => branch.has(primary(a))).map(a => a.id)
-        const notice = ids.length ? await deleteAssets(open, ids) : undefined
-        if (!notice) forgetFolders(open.project, branch)
-        return present(await projects.checkpoint(open), notice)
+        const preview = op === 'folders.deletePreview'
+        const result = await folderDeletion(open, String(args.id), preview, args.extra)
+        return preview ? result : present(await projects.checkpoint(open), result.notice)
       }
       case 'history.delete': {
         if (actor) throw new Error('请在创作窗口删除历史')

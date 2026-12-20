@@ -222,6 +222,8 @@ impl CreationPanel {
             if success { self.asset_grid.clear_cut(); }
             self.form["cutPaste"] = Value::Null;
         }
+        #[cfg(feature = "creation")]
+        if op == "folders.deletePreview" { self.folder_delete_preview(payload["extra"].take()); }
         if !success {
             let stale = &payload["staleProject"];
             if let (Some(id), Some(revision)) = (stale["id"].as_str(), stale["revision"].as_u64()) {
@@ -230,6 +232,9 @@ impl CreationPanel {
             } else {
                 self.error = Some(payload["error"].as_str().unwrap_or(crate::i18n::tr("创作操作失败，请刷新后再试")).to_owned());
             }
+        } else if op == "folders.deletePreview" {
+            self.resume(cx);
+            return false;
         } else if matches!(op, "settings" | "configure") {
             self.settings = payload["settings"].take();
             if !self.available() { self.release(cx); }

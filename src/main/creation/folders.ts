@@ -8,6 +8,7 @@ import { ai, sources } from './lanes'
 export const defaultCanvas = { id: 'default', name: '画布 1' }
 export const videoFolder = (id: string) => `video:${id}`
 export const canvasFolder = (id = defaultCanvas.id) => `canvas:${id}`
+export const entityFolder = (id: string, variant = '') => `entity:${encodeURIComponent(id)}/${variant}`
 const ordinary = (name: string) => `folder:${name}`
 export const primary = (a: Asset) => a.folderId ?? ordinary(a.folder)
 
@@ -73,6 +74,17 @@ export function assetLayout(project: CreationProject) {
     const name = node.name || String(index).padStart(2, '0') + '  ' + ({ image: '图像', video: '视频', audio: '音频' })[node.kind]
     add('outputs:' + canvasFolder(canvas), nodeOutput(node.id), name, '画布/' + names.get(canvas) + '/输出/' + name)
   }
+  add('', 'entity:', '实体')
+  for (const type of project.types) add('entity:', 'type:' + type.id, type.name)
+  for (const entity of project.entities) {
+    const group = 'group:entity:' + entity.id
+    add('type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id))
+    for (const variant of [undefined, ...entity.variants]) {
+      const id = entityFolder(entity.id, variant?.id)
+      add(group, id, variant?.name ?? '基础设定', '')
+      folders.set(id, directories.get(id)!.slice('assets/'.length))
+    }
+  }
   const ordinaryNames = new Set(project.libraryFolders)
   for (const a of project.assets) {
     if (!a.folderId && a.folder) ordinaryNames.add(a.folder)
@@ -137,7 +149,7 @@ export function folderBranch(project: CreationProject, id: string) {
   return { layout, item, branch }
 }
 
-export const defaultFavorites = ['group:image', 'video:', 'canvas:']
+export const defaultFavorites = ['group:image', 'video:', 'canvas:', 'entity:']
 
 export function editFolder(project: CreationProject, args: Record<string, unknown>) {
   const id = String(args.id)
@@ -242,8 +254,9 @@ export function resultFolder(job: GenerationJob) {
 }
 
 // A single-asset transfer carries no source canvas or unrelated video into the destination.
-export function transferFolders(asset: Asset, videos: Map<string, { id: string }>, child: (parent: string, id: string) => string) {
+export function transferFolders(asset: Asset, videos: Map<string, { id: string }>, child: (parent: string, id: string) => string, entities: Map<string, string>) {
   const remap = (key: string) => {
+    if (key.startsWith('entity:')) return entities.get(key)
     if (key.startsWith('canvas:') || key.startsWith('output:node:')) return
     if (key.startsWith('output:video:')) {
       const slash = key.indexOf('/')

@@ -22,6 +22,8 @@ const MAX_ZOOM: i32 = 4;
 pub(super) struct Grid {
     clipboard: Option<menu::clipboard::Selection>,
     library: Zoom,
+    pub(super) entities: Zoom,
+    pub(super) entity_media: Zoom,
     pub(super) gallery: Zoom,
     pub(super) references: Zoom,
     pub(super) video: Zoom,
@@ -37,11 +39,12 @@ pub(super) struct Zoom {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Surface { Library, Gallery, References, Video, List }
+pub(super) enum Surface { Library, Entities, EntityMedia, Gallery, References, Video, List }
 
 impl Surface {
     fn state(self, grid: &mut Grid) -> &mut Zoom {
         match self {
+            Self::Entities => &mut grid.entities, Self::EntityMedia => &mut grid.entity_media,
             Self::Library => &mut grid.library, Self::Gallery => &mut grid.gallery,
             Self::References => &mut grid.references, Self::Video => &mut grid.video, Self::List => &mut grid.list,
         }
@@ -49,6 +52,7 @@ impl Surface {
 
     fn size(self, zoom: i32) -> f32 {
         let base = match self {
+            Self::Entities | Self::EntityMedia => 170.,
             Self::Library => 204., Self::Gallery => 124., Self::References => 108.,
             Self::Video => 96., Self::List => 62.,
         };
@@ -56,7 +60,7 @@ impl Surface {
     }
 
     pub(super) fn gap(self) -> f32 {
-        match self { Self::Library => GAP, Self::List => 4., _ => 8. }
+        match self { Self::Library | Self::Entities | Self::EntityMedia => GAP, Self::List => 4., _ => 8. }
     }
 
     pub(super) fn measure(self, panel: &mut CreationPanel, grid: RowGrid, count: usize, scroll: &ScrollHandle) {
@@ -138,13 +142,13 @@ fn primary_folder(asset: &Value) -> String {
 }
 
 #[derive(Default)]
-struct FolderCounts {
+pub(super) struct FolderCounts {
     total: usize,
     images: usize,
     entries: BTreeMap<String, (usize, usize)>,
 }
 
-fn folder_counts<'a>(assets: impl Iterator<Item = &'a Value>) -> FolderCounts {
+pub(super) fn folder_counts<'a>(assets: impl Iterator<Item = &'a Value>) -> FolderCounts {
     let mut counts = FolderCounts::default();
     for asset in assets {
         counts.total += 1;
@@ -318,7 +322,7 @@ impl CreationPanel {
     }
 
     pub(super) fn module_outputs(&self, key: &str) -> BTreeSet<&str> {
-        if self.page == CreationPage::Assets { return BTreeSet::new(); }
+        if matches!(self.page, CreationPage::Assets | CreationPage::Video) { return BTreeSet::new(); }
         if key == IMAGE_FOLDER { return BTreeSet::from(["output:image"]); }
         let parent = format!("outputs:{key}");
         rows(&self.data["assetTree"]).iter().filter(|f| f["parent"] == parent).map(studio::id).collect()
@@ -539,12 +543,16 @@ impl CreationPanel {
         Some(div().w_full().flex_none().child(row.smooth_x(window, cx, None)))
     }
 
-    fn visit_asset_folder(&mut self, id: &str) {
+    pub(super) fn visit_asset_folder(&mut self, id: &str) {
         if matches!(self.page, CreationPage::Images | CreationPage::Video) {
-            let mut path = rows(&self.form["moduleFolders"]).to_vec();
-            if id.is_empty() { path.pop(); } else { path.push(json!(id)); }
-            self.form["assetFolder"] = path.last().cloned().unwrap_or_default();
-            self.form["moduleFolders"] = json!(path);
+            if self.page == CreationPage::Video {
+                self.form["assetFolder"] = json!(id);
+            } else {
+                let mut path = rows(&self.form["moduleFolders"]).to_vec();
+                if id.is_empty() { path.pop(); } else { path.push(json!(id)); }
+                self.form["assetFolder"] = path.last().cloned().unwrap_or_default();
+                self.form["moduleFolders"] = json!(path);
+            }
             self.form["assetIds"] = Value::Null;
             self.reset_asset_editor();
             if self.page == CreationPage::Video { self.video.reset_library(); }
@@ -559,6 +567,42 @@ impl CreationPanel {
         self.fields.remove("asset-search");
         self.reset_asset_editor();
         self.scroll.set_offset(Default::default());
+    }
+
+    pub(super) fn video_library_path(&self, current: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let tree = &self.data["assetTree"];
+        let input = self.video.asset_folder();
+        let root = format!("group:{input}");
+        let output = format!("outputs:{input}");
+        let video = studio::find(tree, &root)?;
+        let mut trail = Vec::new();
+        let mut key = current;
+        while key != root && key != input && key != output {
+            let Some(item) = studio::find(tree, key) else { break };
+            trail.push((key, label(&item["name"])));
+            key = label(&item["parent"]);
+        }
+        let mut row = div().id("video-library-path").min_w_0().flex_1().flex().items_center().gap_1();
+        if key == input { trail.push((&input, crate::i18n::tr("素材"))); }
+        if key == output { trail.push((&output, crate::i18n::tr("输出"))); }
+        trail.push((&root, label(&video["name"])));
+        for (index, (id, title)) in trail.into_iter().rev().enumerate() {
+            let target = id.to_owned();
+            let button = self.action(format!("video-crumb:{id}"), title, window, cx, move |this, _| {
+                this.visit_asset_folder(&target);
+            }).flex_none().max_w(px(if index == 0 { 116. } else { 160. })).truncate();
+            if index > 0 { row = row.child("›"); }
+            row = row.child(studio::active(button, id == current, self.palette, window, cx));
+        }
+        let mut bar = div().w_full().flex_none().flex().items_center().gap_1().child(row.smooth_x(window, cx, None));
+        if key != root {
+            let (sibling, title) = if key == output { (input, crate::i18n::tr("素材")) }
+                else { (output, crate::i18n::tr("输出")) };
+            bar = bar.child(self.action("video-library-sibling", title, window, cx, move |this, _| {
+                this.visit_asset_folder(&sibling);
+            }).flex_none());
+        }
+        Some(bar)
     }
 
     fn library_folders(&self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -601,7 +645,7 @@ impl CreationPanel {
             .child(favorites.smooth_x(window, cx, None)))
     }
 
-    fn folder_card(&self, folder: &Value, favorite: bool, side: f32, counts: &FolderCounts,
+    pub(super) fn folder_card(&self, folder: &Value, favorite: bool, side: f32, counts: &FolderCounts,
         children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let id = studio::id(folder);
@@ -626,12 +670,14 @@ impl CreationPanel {
             .accessibility_label(hint.clone()).tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into())
             .cursor_pointer().focus_visible(|s| s.underline()), selected, p)
             .rounded(px(12.)).items_center().gap_2().p_2()
-            .when(favorite, |b| b.flex_none().w(px(206.)).h(px(58.)).flex_row().text_left())
+            .when(favorite, |b| b.flex_none().flex_row().text_left()
+                .when(self.page == CreationPage::Video, |b| b.size_full())
+                .when(self.page != CreationPage::Video, |b| b.w(px(206.)).h(px(58.))))
             .when(!favorite, |b| b.size_full().flex_col().justify_center())
             .child(crate::sidebar::sized_entry_icon(true, if favorite { 32. } else { (side * 0.4).clamp(32., 88.) }))
             .child(div().min_w_0().flex().flex_col().when(favorite, |d| d.flex_1()).when(!favorite, |d| d.w_full().items_center())
                 .child(div().truncate().text_size(type_px(17.)).child(name))
-                .when(favorite || side > 142., |d| d.child(studio::caption(&detail, p).truncate())));
+                .when((favorite && self.page != CreationPage::Video) || side > 142., |d| d.child(studio::caption(&detail, p).truncate())));
         let button = {
             let folder = id.to_owned();
             button.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {

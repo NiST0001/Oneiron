@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { copyContents, createDirectories, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
+import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
 import { assetDirectories, defaultCanvas, reconcileFolders } from './folders'
 import { builtinTypes } from './entities'
 import { lanes, subject } from './lanes'
@@ -218,7 +218,7 @@ export class CreationProjects {
     }
     const file = join(root, source ? basename(source.entry.file) : `project${PROJECT_EXT}`)
     const project: CreationProject = {
-      ...(source?.project ?? { assets: [], types: builtinTypes(), entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
+      ...(source?.project ?? { assets: [], types: builtinTypes(), entityFolders: true, entities: [], sequences: [], jobs: [], nodeCanvases: [defaultCanvas] }),
       version: 1, id: randomUUID(), name, revision: 1, updatedAt: Date.now()
     }
     await createDirectories(root, assetDirectories(project).values())
@@ -247,6 +247,23 @@ export class CreationProjects {
     const open = await this.readEntry(entry)
     await this.loadCursor(open.project)
     return touch ? this.touch(entries, entry.file, open.project) : open
+  }
+
+  // Only a desktop open upgrades an existing project. Keep the original snapshot for history.
+  async upgradeEntityFolders(open: OpenProject, guard: CreationGuard) {
+    const { entry } = open
+    const project = structuredClone(open.project)
+    const root = dirname(entry.file)
+    const directories = assetDirectories(project)
+    await createDirectories(root, [...directories].filter(([id]) => id.startsWith('entity:') ||
+      id.startsWith('type:') || id.startsWith('group:entity:')).map(([, path]) => path))
+    return withCopies(root, async copy => {
+      await ownEntityMedia({ entry, project }, project.entities, copy)
+      if (project.folderFavorites && !project.folderFavorites.includes('entity:')) project.folderFavorites.push('entity:')
+      project.entityFolders = true
+      guard()
+      return this.checkpoint({ entry, project })
+    })
   }
 
   async readEntry(entry: ProjectEntry): Promise<OpenProject> {

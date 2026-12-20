@@ -118,6 +118,7 @@ export interface CreationProject {
   retainedOutputs?: { id: string; canvasId: string; name: string }[]
   libraryFolders?: string[]
   folderFavorites?: string[]
+  entityFolders?: true
   folderLocations?: { id: string; parent: string; name: string }[]
   folderLinks?: { id: string; parent: string }[]
   libraryTags?: string[]

@@ -203,7 +203,10 @@ impl CreationPanel {
     fn video_library(&self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let assets = &self.data["project"]["assets"];
-        let mut actions = self.asset_import(window, cx).gap_1();
+        let current = self.asset_folder().unwrap_or_else(|| self.video.asset_folder());
+        let tree = &self.data["assetTree"];
+        let group = find(tree, &current).is_some_and(|item| item["group"] == true);
+        let mut actions = if group { style::actions() } else { self.asset_import(window, cx).gap_1() };
         if let Some(asset) = find(assets, &self.video.asset) {
             actions = actions.child(self.action("video-place", crate::i18n::tr("插入片段"), window, cx, Self::place_asset));
             let target = owner(seq, &self.video.track).filter(|t| t["locked"] != true)
@@ -223,17 +226,31 @@ impl CreationPanel {
         }
         let owner = cx.weak_entity();
         let items: Vec<_> = self.page_assets().map(|(i, _)| i).collect();
-        let count = items.len();
+        let folders: Vec<_> = rows(tree).iter().enumerate().filter_map(|(i, f)| (f["parent"] == current).then_some(i)).collect();
+        let counts = assets::folder_counts(rows(assets).iter());
+        let mut children = std::collections::BTreeMap::new();
+        for f in rows(tree) { *children.entry(label(&f["parent"]).to_owned()).or_default() += 1; }
+        let focus = window.use_keyed_state("video-library-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let count = folders.len() + items.len();
         let list = self.form["videoAssetList"] == true;
         let (surface, zoom) = if list { (assets::Surface::List, &self.asset_grid.list) }
             else { (assets::Surface::Video, &self.asset_grid.video) };
         let side = zoom.size(surface);
         let scroll = self.video.desk.library.clone();
+        let page_focus = focus.clone();
         let build = move |visible: std::ops::Range<usize>, grid: crate::controls::RowGrid, window: &mut Window, cx: &mut App| {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, count, &scroll);
                 let assets = rows(&view.data["project"]["assets"]);
-                visible.map(|i| view.video_asset_card(&assets[items[i]], list, grid.bounds(i).size, window, cx)).collect()
+                visible.map(|i| {
+                    let size = grid.bounds(i).size;
+                    if let Some(&index) = folders.get(i) {
+                        view.folder_card(&view.data["assetTree"][index], list, size.height.as_f32(),
+                            &counts, &children, &page_focus, window, cx)
+                    } else {
+                        view.video_asset_card(&assets[items[i - folders.len()]], list, size, window, cx)
+                    }
+                }).collect()
             }).unwrap_or_default()
         };
         let band = if list { crate::controls::RowBand::new(count, side, surface.gap(), build) }
@@ -245,11 +262,13 @@ impl CreationPanel {
                 this.form["videoAssetList"] = json!(!list);
                 this.video.desk.library.set_offset(Default::default());
             });
-        self.module_asset_menu(pane(p, cx), None, cx).child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("素材")))
+        let pane = pane(p, cx).track_focus(&focus);
+        let pane = if group { pane } else { self.module_asset_menu(pane, None, cx) };
+        pane.child(style::actions().justify_between().child(studio::heading(crate::i18n::tr("素材")))
             .child(studio::caption(&crate::tr_format!("{count} 项", "{count} items"), p)).child(switch))
-            .child(actions.flex_none())
-            .children(self.module_folders(window, cx))
-            .when(count == 0, |panel| panel.child(studio::caption(crate::i18n::tr("可直接导入，或从素材库链接到本视频。"), p)))
+            .children(self.video_library_path(&current, window, cx))
+            .when(!group, |panel| panel.child(actions.flex_none()))
+            .when(count == 0 && !group, |panel| panel.child(studio::caption(crate::i18n::tr("可直接导入，或从素材库链接到本视频。"), p)))
             .child(library)
     }
 

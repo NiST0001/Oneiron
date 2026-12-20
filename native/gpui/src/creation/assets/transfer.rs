@@ -29,7 +29,11 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
         let (originals, linked) = counts.entries.get(id).copied().unwrap_or_default();
         let missing = counts.total - originals - linked;
         let mut add = |field, detail| targets.push(Target { id: id.to_owned(), name: name.clone(), detail, field });
-        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) { add("link", crate::tr_format!("链接到这里 · {missing} 项", "Link here · {missing} items")); }
+        if missing > 0 && id.starts_with("entity:") {
+            add("copy", crate::tr_format!("复制到这里 · {missing} 项", "Copy here · {missing} items"));
+        } else if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) {
+            add("link", crate::tr_format!("链接到这里 · {missing} 项", "Link here · {missing} items"));
+        }
         if linked > 0 { add("unlink", crate::tr_format!("移除链接 · {linked} 项", "Remove links · {linked} items")); }
     }
     targets
@@ -74,6 +78,11 @@ impl CreationPanel {
         let mut args = self.form[TRANSFER]["args"].take();
         self.close_transfer();
         match field {
+            "copy" => {
+                let ids: Vec<_> = rows(&self.data["project"]["assets"]).iter()
+                    .filter(|a| rows(&args["assetIds"]).contains(&a["id"]) && !in_folder(a, target)).map(studio::id).collect();
+                self.send("assets.copy", json!({"ids":ids,"folderId":target}), cx);
+            }
             "collect" => self.send("assets.update", json!({"ids":[target],"link":args["folderId"]}), cx),
             "move" => self.send("assets.move", json!({"ids":args["assetIds"],"from":args["from"],"folderId":target}), cx),
             "link" | "unlink" => self.send("assets.update", json!({"ids":args["assetIds"], (field):target}), cx),
