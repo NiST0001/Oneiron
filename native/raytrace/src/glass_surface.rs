@@ -39,6 +39,9 @@ impl GlassPose {
 
     /// Stronger Frost is independent of the card's position in the replay stack.
     pub fn selection_card(self) -> Self { Self(self.0 | (2 << 24)) }
+    pub(crate) const POPUP_PARENT: u32 = 1 << 30;
+    /// Shares the active popup's replay crop without changing its material.
+    pub fn popup_parent(self) -> Self { Self(self.0 | Self::POPUP_PARENT) }
     pub fn context_menu(self) -> Self { Self(self.0 | (4 << 24)) }
     pub fn sidebar_overlay(self) -> Self { Self(self.0 | (5 << 24)) }
     pub fn request_panel(self) -> Self { Self(self.0 | (6 << 24)) }

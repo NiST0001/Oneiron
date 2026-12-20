@@ -455,7 +455,8 @@ fn send_preview_yields_to_sdk_publication_on_either_side_of_ack() {
         let (mut chat, sample, _) = with_metrics();
         let draft = DraftReceipt { revision: 1, text: "hello".into(), attachment_ids: vec![], reference_ids: vec![] };
         let ticket = chat.send("a", draft, ConversationMode::Build).unwrap();
-        assert_eq!(chat.send_previews(), &[(ticket, "hello".to_owned())]);
+        let preview = &chat.send_previews()[0];
+        assert_eq!((preview.ticket, preview.text.as_str()), (ticket, "hello"));
         let ack = reply(ticket, Method::ConversationSend, json!({"phase":"accepted",
             "target":chat.selection().unwrap().target.wire(chat.selection_revision()), "info":sample}));
         let append = push(3, "oneiron:agent-event", json!({"type":"message_end", "_oneironLive":{
@@ -525,8 +526,37 @@ fn send_previews_count_each_sdk_entry_once_during_identical_sends() {
                 "_oneironLiveMessageId":id,"_oneironNativeEntryId":id}})));
         chat.reconcile_send_previews();
         assert_eq!(chat.history().unwrap().entries().len() + chat.send_previews().len(), 2);
-        if id == "one" { assert_eq!(chat.send_previews(), &[(second, "same".to_owned())]); }
+        if id == "one" {
+            let preview = &chat.send_previews()[0];
+            assert_eq!((preview.ticket, preview.text.as_str()), (second, "same"));
+        }
     }
+    assert!(chat.send_previews().is_empty());
+}
+
+#[test]
+fn send_preview_keeps_images_in_attachment_order_across_ack_and_late_thumbnail() {
+    use std::sync::Arc;
+    let (mut chat, sample, _) = with_metrics();
+    const FIRST: &str = "attachment-00000000-0000-4000-8000-000000000001";
+    const SECOND: &str = "attachment-00000000-0000-4000-8000-000000000002";
+    let draft = DraftReceipt { revision: 1, text: String::new(),
+        attachment_ids: vec![SECOND.into(), FIRST.into()], reference_ids: vec![] };
+    let ticket = chat.send("a", draft, ConversationMode::Build).unwrap();
+    let image = || Arc::new(gpui::RenderImage::new([image::Frame::new(image::RgbaImage::new(2, 1))]));
+    let first = image();
+    let second = image();
+    chat.fill_preview_images(|id| (id == FIRST).then(|| first.clone()));
+    let preview = &chat.send_previews()[0];
+    assert!(preview.text.is_empty() && preview.images[0].1.is_none());
+    chat.fill_preview_images(|id| (id == SECOND).then(|| second.clone()));
+    let target = chat.selection().unwrap().target.wire(chat.selection_revision());
+    chat.handle_event(reply(ticket, Method::ConversationSend,
+        json!({"phase":"accepted", "target":target, "info":sample})));
+    let preview = &chat.send_previews()[0];
+    assert!(Arc::ptr_eq(preview.images[0].1.as_ref().unwrap(), &second));
+    assert!(Arc::ptr_eq(preview.images[1].1.as_ref().unwrap(), &first));
+    chat.retire_display();
     assert!(chat.send_previews().is_empty());
 }
 

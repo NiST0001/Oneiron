@@ -327,6 +327,29 @@ fn unread_and_menu_frost_preserve_color_through_resolve() {
 }
 
 #[test]
+#[ignore = "explicit offscreen hardware Vulkan submenu regression"]
+fn submenu_replays_both_plates_but_not_the_gap() {
+    let (_, mut r, errors) = lens_hardware_fixture_with_options(FORMAT,
+        RenderOptions { glass_reflections: false, ui_lights: false, ..Default::default() });
+    setup(&mut r);
+    r.set_glass_panels(None, Some(slab(8., 0., 112., 18.))).unwrap();
+    r.set_svg_dot_background(W, H, &media_at(W, H, |_, _| [0, 0, 0, 255]), crate::dot_matrix::DotAnimation::Dawn).unwrap();
+    let probe = Probe::new(&r);
+    let inks = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|rgb| ink_pipeline(&r, rgb));
+    let menu = crate::glass_surface::GlassPose::default().context_menu();
+    let parent = ChatGlassSurface { surface: slab(16., 28., 40., 46.), clip: [16., 28., 56., 74.] };
+    let child = ChatGlassSurface { surface: slab(64., 28., 48., 46.), clip: [64., 28., 112., 74.] };
+    r.set_posed_layout_glass(&[], &[], &[(parent, 0.62, false), (child, 0.62, false)], &[], &[],
+        &[(parent, menu.popup_parent()), (child, menu)]).unwrap();
+    let owner = r.foreground_transcript_owner(2).unwrap();
+    let raw = source_draw_crops(&mut r, &probe, Some(owner), &inks, [LOWER, BAR, [16, 28, 96, 46]]);
+    source_witness(&raw, 36, 51, owner - 1, 104, 2);
+    source_witness(&raw, 88, 51, owner, 104, 2);
+    source_witness(&raw, 60, 51, 3000, 4, 0);
+    finish_hardware_fixture(&r, &errors);
+}
+
+#[test]
 #[ignore = "explicit offscreen hardware Vulkan request and menu regression"]
 fn request_frost_and_ink_coverage_survive_opening_a_context_menu() {
     use crate::glass_surface::GlassPose;

@@ -439,6 +439,7 @@ impl MainView {
                         .text_color(soft).child(empty)))
                 .children(rows.into_iter().enumerate().map(|(i, (command, gain))| {
                     let Command { description, source, .. } = command;
+                    let description = crate::i18n::tr(description);
                     let name = command.key();
                     let selected = i == selected;
                     let id = (ElementId::from(("slash-row", generation)), name);

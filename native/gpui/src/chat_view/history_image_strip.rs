@@ -24,9 +24,9 @@ impl Strip {
     }
 }
 
-pub(super) fn render(key: u64, strip: &Strip, foreground: Rgba, forced: bool) -> impl gpui::IntoElement {
+pub(super) fn render(key: Option<u64>, index: usize, strip: &Strip, foreground: Rgba, forced: bool) -> impl gpui::IntoElement {
     let outline = forced.then(|| rgb(0xffffff));
-    div().id(("history-image-strip", key)).role(Role::Group).aria_label(crate::i18n::tr("消息中的图像"))
+    div().id(key.map_or(("send-image-strip", index as u64), |key| ("history-image-strip", key))).role(Role::Group).aria_label(crate::i18n::tr("消息中的图像"))
         .flex().flex_wrap().items_start().min_w(px(0.)).gap(px(7.))
         .children(strip.slots.iter().enumerate().map(|(index, (part, image))| {
             tile(*part, index + 1, image.as_ref(), foreground, outline)

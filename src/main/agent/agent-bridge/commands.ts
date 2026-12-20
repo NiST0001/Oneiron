@@ -111,7 +111,7 @@ export async function prepareNativeCommandLease(
   }
   const final = await client.getState(); stateCheck(final)
   const leafId = await readLeaf()
-  let pending: Promise<void> | undefined
+  let pending: Promise<void | string> | undefined
   const controls = backend.controlDispatchPromises ??= new Set()
   const idle = (ownControl = false) => {
     check()
@@ -172,6 +172,10 @@ export async function prepareNativeCommandLease(
         if (await readLeaf() !== leafId) throw new Error('Native compact branch changed')
         operationIdle()
         if (trust !== 'trusted' || bridge.getProjectTrust(cwd).decision !== 'trusted') throw new Error('Native compact project is untrusted')
+        if (backend.botConnection) {
+          if (instructions) return '智能体请直接输入 /compact，无需摘要要求。'
+          return pipe.runDesktop({ name: 'bot-compact', argument: '', sessionId, sessionPath: path, leafId })
+        }
         return bridge.compactNow(instructions, { assertCurrent: operationCheck, assertIdle: operationIdle, ownsBackend })
       })
       pending = work; controls.add(work)

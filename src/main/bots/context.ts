@@ -41,7 +41,7 @@ export function windowStart<T>(items: T[], messageOf: (item: T) => Message | und
 
 export function botContext(messages: Message[], settings = defaultBotWindow) {
   const system = getCurrentSystemMessage(messages)
-  const recent: Message[] = messages.slice(windowStart(messages, m => m, settings)).filter(visible)
+  const recent: Message[] = settings.contextTurns ? messages.slice(windowStart(messages, m => m, settings)).filter(visible) : []
   if (system) recent.unshift(system)
   return recent
 }

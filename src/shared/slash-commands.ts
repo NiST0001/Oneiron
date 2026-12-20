@@ -16,7 +16,7 @@ export const DESKTOP_SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: 'tree', description: '浏览会话树，指定条目 ID 切换分支', source: 'builtin' },
   { name: 'fork', description: '打开会话整理，选择用户消息分叉', source: 'builtin' },
   { name: 'clone', description: '复制当前活动分支为新会话', source: 'builtin' },
-  { name: 'compact', description: '手动压缩上下文，可附加摘要要求', source: 'builtin' },
+  { name: 'compact', description: '智能体提炼记忆并重置近期窗口；项目会话压缩为摘要。可能产生费用', source: 'builtin' },
   { name: 'import', description: '导入当前项目的 JSONL 会话文件', source: 'builtin' },
   { name: 'copy', description: '复制最后一条助手回复', source: 'builtin' },
   { name: 'export', description: '导出当前会话，可指定 HTML 或 JSONL 路径', source: 'builtin' },

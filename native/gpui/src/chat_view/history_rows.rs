@@ -298,7 +298,7 @@ impl BackendHistoryRows {
             let Some(key) = unique_key else {
                 // No link or copy actions on rows without an unambiguous private key.
                 let search = self.selection.as_ref().filter(|s| !measure_only && s.marks.is_some());
-                if plain_user(row) && search.is_some() {
+                if plain_user(row) && (search.is_some() || row.user_images.is_some()) {
                     return transcript_user(row, row.text.clone().into(), index, search, &self.frame, self.forced, self.oneiron).into_any_element();
                 }
                 if plain_user(row) {
@@ -527,12 +527,12 @@ fn transcript_user(row: &BackendRow, text: SharedString, index: usize, selection
 }
 
 fn user_bubble(row: &BackendRow, content: impl IntoElement, index: usize, frame: &ChatGlassFrame, forced: bool, oneiron: bool) -> Div {
-    let (Some(key), Some(_), Some(images)) = (row.render_key, row.sdk_id.as_ref(), row.user_images.as_ref()) else {
+    let Some(images) = row.user_images.as_ref() else {
         return message_body(index, MessageBodyRole::User, content, frame, forced, oneiron);
     };
     let body = div().flex().flex_col().min_w(px(0.)).gap(px(7.))
         .when(!row.text.is_empty(), |d| d.child(content))
-        .child(history_image_strip::render(key, images, ink(forced, FOREGROUND), forced));
+        .child(history_image_strip::render(row.render_key, index, images, ink(forced, FOREGROUND), forced));
     message_body(index, MessageBodyRole::User, body, frame, forced, oneiron)
 }
 

@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.19',
+    changes: [
+      '智能体主会话空闲时可用 /compact 提炼记忆并重置近期对话窗口，保留历史。提炼可能产生模型费用。',
+      '发送图片后，对话气泡立即显示可用的附件缩略图。',
+      '从运行记录恢复的旧队列消息改为手动处理，可选择发送、取回或移除。'
+    ]
+  },
+  {
     version: '0.2.18',
     changes: [
       'Oneiron 自有代码改用 MITNC-1.0（MIT + NO CLAUDE），允许商业使用，排除 Anthropic 及许可第 2 条定义的其他主体。此前按 MIT 发布的代码保留原许可。',

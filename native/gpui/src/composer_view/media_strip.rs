@@ -141,7 +141,7 @@ impl MainView {
         let epoch = view.backend_media_epoch;
         let input = &view.editor.input;
         let links = draft_targets(&input.read(cx).value(), &view.editor.media).into_iter().map(|(range, item)| {
-            let image = self.thumbnails.get(&item.id).cloned().flatten().map(Into::into);
+            let image = self.draft_thumbnail(&item.id).map(Into::into);
             (range, Link { id: item.id.clone(), title: item.name.clone(), image })
         }).collect();
         let owner = cx.weak_entity();
@@ -157,6 +157,10 @@ impl MainView {
             && view.can_select_attachment(Some(epoch), window, cx)) {
             cx.emit(event);
         }
+    }
+
+    pub(crate) fn draft_thumbnail(&self, id: &str) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        self.thumbnails.get(id).cloned().flatten()
     }
 
     pub(crate) fn missing_thumbnail(&self, cx: &App) -> Option<String> {
@@ -200,7 +204,7 @@ impl MainView {
             .flex().items_center().gap(px(10.)).px(px(22.)).smooth_x(window, cx, None);
         for (i, item) in media.attachments.iter().chain(&media.references).enumerate() {
             let label = if i < media.attachments.len() { crate::tr_format!("图像 {} · {}", "Image {} · {}", i + 1, item.name) } else { item.name.clone() };
-            let image = self.thumbnails.get(&item.id).and_then(|image| image.clone());
+            let image = self.draft_thumbnail(&item.id);
             let chip_key = ElementId::NamedInteger(format!("draft-chip-{}", item.id).into(), epoch);
             let chip = div().id(chip_key.clone()).relative().h(px(52.)).flex_none().flex().items_center().rounded(px(13.)).px_1();
             let (chip, lift) = panel_style::feedback(chip, chip_key, epoch, enabled, palette, window, cx);

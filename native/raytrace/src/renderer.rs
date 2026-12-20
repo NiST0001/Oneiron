@@ -675,6 +675,7 @@ impl Renderer {
                 32.0*values.background_blur*values.background_blur*self.options.render_scale, values.glass_edge_width].map(f32::to_bits);
             chat_extra[0] = values.glass_brightness.to_bits();
             chat_extra[1] = self.chat_glass.foreground_start();
+            chat_extra[2] = self.chat_glass.popup_parent_id;
         }
         let uniforms = GpuUniforms {
             // The final four scene materials are the original F12 glass slots.

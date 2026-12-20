@@ -50,10 +50,16 @@ const STATE_READ_FAILED: &str = "session state read failed";
 
 use crate::project_catalog::{CatalogReader, CatalogSession as SessionRow};
 
+pub(crate) struct SendPreview {
+    pub ticket: u64,
+    pub text: String,
+    pub images: Vec<(String, Option<std::sync::Arc<gpui::RenderImage>>)>,
+}
+
 /// Local display only. One SDK entry can replace one provisional row per batch.
 #[derive(Default)]
 struct SendPreviews {
-    rows: Vec<(u64, String)>,
+    rows: Vec<SendPreview>,
     start: (u64, Option<u64>),
     matched: BTreeSet<String>,
     checked: Option<u64>,
@@ -853,9 +859,10 @@ impl BackendChat {
                 };
             }
             let text = if !draft.text.trim().is_empty() { draft.text.clone() }
-                else if !draft.attachment_ids.is_empty() { crate::tr_format!("图片 × {}", "Images × {}", draft.attachment_ids.len()) }
-                else { crate::tr_format!("文件引用 × {}", "File references × {}", draft.reference_ids.len()) };
-            self.send_previews.rows.push((ticket, text));
+                else if draft.attachment_ids.is_empty() { crate::tr_format!("文件引用 × {}", "File references × {}", draft.reference_ids.len()) }
+                else { String::new() };
+            let images = draft.attachment_ids.iter().cloned().map(|id| (id, None)).collect();
+            self.send_previews.rows.push(SendPreview { ticket, text, images });
         }
         let admitted = self.admission.begin(SendReceipt { ticket, epoch: self.epoch,
             selection: scope.revision, target: scope.target, draft });

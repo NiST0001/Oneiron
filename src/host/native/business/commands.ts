@@ -16,7 +16,7 @@ export interface NativeP4CommandLease {
   assertIdle(ownControl?: boolean): void
   /** Bind the captured backend/client through Bridge capabilityControl with its
    * beforeInvoke guard (assertCurrent + idle), retaining the original Promise. */
-  compact(instructions: string | undefined, assertOperationCurrent?: () => void): Promise<void>
+  compact(instructions: string | undefined, assertOperationCurrent?: () => void): Promise<void | string>
 }
 export interface NativeP4CommandsPorts {
   captureExisting(context: NativeBusinessContext): NativeP4CommandLease | null
@@ -79,7 +79,10 @@ export function createNativeP4DesktopCommandExecutor(bridge: NativeP4CommandBrid
         case 'export':
           lease.assertIdle()
           result = await bridge.exportSessionForCommand(target, argument || undefined, context.ownerId, check); break
-        case 'compact': lease.assertIdle(); await lease.compact(argument || undefined, context.assertCurrent); result = '压缩操作已收口。'; break
+        case 'compact':
+          lease.assertIdle()
+          result = await lease.compact(argument || undefined, context.assertCurrent) || '压缩操作已收口。'
+          break
         default: throw new Error('Unsupported desktop command')
       }
       if (name === 'session') check()

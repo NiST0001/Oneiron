@@ -141,7 +141,7 @@ fn exercise(w: &mut Workspace, ordering: &str, content: &Entity<MainView>, sideb
     pump(w, |w| w.model_selection().is_some());
     let renewed = w.chat.selection().unwrap().clone();
     assert_eq!(renewed.revision, a.revision + 1);
-    assert_eq!(w.chat.send_previews()[0].1, draft.text, "a registration alone cannot publish an SDK user");
+    assert_eq!(w.chat.send_previews()[0].text, draft.text, "a registration alone cannot publish an SDK user");
     assert_eq!(w.model_scope.as_ref(), Some(&renewed));
     assert_eq!(model(w, &renewed), Some("p/two · api"));
     assert_eq!(w.models.search(), Some(opening));

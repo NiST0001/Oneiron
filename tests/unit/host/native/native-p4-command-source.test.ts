@@ -19,6 +19,7 @@ function harness() {
   const bridge = Object.assign(Object.create(AgentBridge.prototype), {
     policyPipes: new WeakMap([[client, { async runDesktop({ name }: { name: string }) {
       if (name === 'session-leaf') return entries.leafId
+      if (name === 'bot-compact') return '记忆提炼完成，近期窗口已重置。'
       if (name === 'tree') return '● ' + entries.leafId
       throw new Error('unexpected desktop command')
     } }]]),
@@ -35,6 +36,13 @@ function harness() {
 }
 
 describe('native command exact existing-client receipts (source only)', () => {
+  it('routes permanent Bot compact to the existing runtime without calling SDK compact', async () => {
+    const h = harness()
+    Object.assign(h.backend, { botConnection: 'ready' })
+    const lease = await h.prepare()
+    await expect(lease.compact()).resolves.toBe('记忆提炼完成，近期窗口已重置。')
+    expect(h.client.compact).not.toHaveBeenCalled()
+  })
   it('capture is cache-only and explicit prepare returns SDK leaf and actual backend ID', async () => {
     const h = harness()
     expect(h.bridge.captureNativeCommandLease(h.target, () => {})).toBeNull()

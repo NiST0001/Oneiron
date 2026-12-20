@@ -30,7 +30,7 @@ struct ChatRowsKey {
     epoch: u64,
     selection: u64,
     display_revision: Option<u64>,
-    previews: Vec<u64>,
+    previews: Vec<(u64, usize)>,
     active: bool,
     interactive: bool,
     panel_active: bool,
@@ -409,6 +409,9 @@ impl Workspace {
             }
         }
         self.chat.reconcile_send_previews();
+        if self.chat.route() == Some(route) {
+            self.chat.fill_preview_images(|id| content.read(cx).draft_thumbnail(id));
+        }
         let history = self.chat.history();
         let previews = if self.chat.route() == Some(route) && !history.is_some_and(|h| h.can_newer()) {
             self.chat.send_previews()
@@ -429,7 +432,7 @@ impl Workspace {
             route: route.to_owned(), current_route: self.chat.route().map(str::to_owned),
             epoch: self.chat.epoch(), selection: self.chat.selection_revision(),
             display_revision: history.map(|view| view.display_revision()), active: self.active,
-            previews: previews.iter().map(|(ticket, _)| *ticket).collect(),
+            previews: previews.iter().map(|row| (row.ticket, row.images.iter().filter(|(_, image)| image.is_some()).count())).collect(),
             interactive: self.chat.interactive(), panel_active: self.chat.panel_active(),
             ready: self.owner.borrow().state() == OwnerState::Ready,
             show_duration: self.show_duration, show_cost: self.show_cost, loaded: history.is_some_and(|view| view.loaded()),
@@ -538,9 +541,11 @@ impl Workspace {
             rows
         });
         // Presentation only: no SDK key, clock, history actions or fabricated receipts.
-        rows.extend(previews.iter().map(|(_, text)| BackendRow {
-            user: true, text: text.clone(), latest_page: true, render_key: None, sdk_id: None,
-            message_time: None, turn_time: None, turn_files: None, user_images: None,
+        rows.extend(previews.iter().map(|row| BackendRow {
+            user: true, text: row.text.clone(), latest_page: true, render_key: None, sdk_id: None,
+            message_time: None, turn_time: None, turn_files: None,
+            user_images: (!row.images.is_empty()).then(|| history_image_strip::Strip::new(
+                row.images.iter().enumerate().map(|(i, (_, image))| (i as u64, image.clone())), 0)),
             tool_group: None, reasoning_summary: None,
         }));
         Some((row_key, rows, notes))

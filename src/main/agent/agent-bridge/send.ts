@@ -5,6 +5,7 @@ import type { ImageContent } from '../../../shared/types'
 import type { RunOperation } from '../../../shared/operations'
 import type { BackendRecord } from '../types'
 import type { BridgeRuntime } from './runtime'
+import { nextAutomaticIndex } from './queue'
 
 type SendPort = Pick<BridgeRuntime,
   | 'activeKey' | 'applyDesiredMode' | 'assertDispatchLease' | 'assertHistoryAvailable'
@@ -108,7 +109,7 @@ function enqueueCapturedBackend(bridge: SendPort, backend: BackendRecord, state:
   message: string, images: ImageContent[], onAccepted?: NativeSendAccepted): RunOperation {
   if (!bridge.backendStillOwned(backend)) throw new Error('Agent 会话已关闭')
   const idle = capabilityNeedsApplication(backend) && capabilityBackendIdle(backend)
-    && !backend.localFollowUps?.length && !backend.pendingRunIds.length
+    && nextAutomaticIndex(backend) < 0 && !backend.pendingRunIds.length
   const run = bridge.createRun(backend, state, message, images, 'follow-up', 'queued')
   backend.localFollowUps ??= []
   backend.localFollowUps.push({ runId: run.id, text: message, images })
@@ -122,7 +123,7 @@ function enqueueCapturedBackend(bridge: SendPort, backend: BackendRecord, state:
 function hasFollowUpWork(backend: BackendRecord): boolean {
   return Boolean(capabilityNeedsApplication(backend) || backend.busy || backend.compacting || backend.localQueueDispatching
     || backend.localQueueDispatchPromise || backend.promptDispatch || backend.runCompletionPromise
-    || backend.steeringDispatchPromises?.size || backend.controlDispatchPromises?.size || backend.localFollowUps?.length)
+    || backend.steeringDispatchPromises?.size || backend.controlDispatchPromises?.size || nextAutomaticIndex(backend) >= 0)
 }
 
 /** Tab appends immediately during a reply; idle Tab starts one new reply. */

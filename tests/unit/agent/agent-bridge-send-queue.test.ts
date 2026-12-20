@@ -763,6 +763,31 @@ describe('AgentBridge bounded queue admission notices', () => {
     await h.runStore.flush()
   })
 
+  it('keeps restored messages manual across later turns while fresh Tab still advances', async () => {
+    const h = await harness()
+    const old = h.addQueued('old')
+    await h.runStore.flush()
+    const restored = new RunStore(h.runStore.filePath)
+    await restored.load()
+    Object.assign(h.bridge, { runStore: restored })
+    h.backend.localFollowUps = []
+    h.backend.pendingRunIds = []
+    h.bridge.restoreQueuedRuns(h.backend)
+    await h.bridge.send('current')
+    await h.bridge.queue('fresh')
+    for (let i = 0; i < 2; i++) {
+      h.emit('agent_start')
+      h.emit('agent_end', { messages: [{ role: 'assistant', stopReason: 'stop', content: [] }] })
+      h.emit('agent_settled')
+      await dispatchGap()
+      expect(h.prompt.mock.calls.map(([text]) => text)).toEqual(['current', 'fresh'])
+    }
+    expect(h.backend.localFollowUps.map(item => item.runId)).toEqual([old.id])
+    await h.bridge.sendQueuedMessage({ runId: old.id, cwd: old.cwd, sessionFile: old.sessionPath }, 7)
+    expect(h.prompt.mock.calls.map(([text]) => text)).toEqual(['current', 'fresh', 'old'])
+    await restored.flush()
+  })
+
   it('leaves persisted queue errors retired when restoring unsent runs', async () => {
     const h = await harness()
     const run = h.addQueued('unsent')

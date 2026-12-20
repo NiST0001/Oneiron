@@ -3,7 +3,7 @@ import { capabilityNeedsApplication } from '../capability-state'
 import { RpcClient } from '@earendil-works/pi-coding-agent'
 import type { ImageContent, QueuedMessageEditRequest, QueuedMessageEditResult } from '../../../shared/types'
 import { QueuedMessageTargetError } from '../../../shared/types'
-import { BackendQueue, hasRunDispatchEvidence, usesNativeQueueFence } from './queue'
+import { BackendQueue, hasRunDispatchEvidence, nextAutomaticIndex, usesNativeQueueFence } from './queue'
 import { EVENT_CHANNEL } from '../constants'
 import type { BackendRecord } from '../types'
 import type { BridgeRuntime } from './runtime'
@@ -93,15 +93,16 @@ export function dispatchNextLocalFollowUp(bridge: FollowUpsPort, backend: Backen
     || backend.runCompletionPromise
     || backend.checkpointCreatePromise
     || backend.checkpointRefreshPromise
-    || (backend.localFollowUps?.length ?? 0) === 0
   ) return
+  const index = nextAutomaticIndex(backend)
+  if (index < 0) return
   const lease = bridge.reserveDispatch(backend)
   let invoked = false
   backend.localQueueDispatching = true
   backend.busy = true
   const promise = (async (): Promise<void> => {
     const localFollowUps = backend.localFollowUps ?? []
-    const item = localFollowUps.shift()
+    const [item] = localFollowUps.splice(index, 1)
     if (!item) {
       backend.busy = false
       backend.localQueueDispatching = false
@@ -489,7 +490,7 @@ export function restoreQueuedRuns(bridge: FollowUpsPort, backend: BackendRecord)
     bridge.pushQueueSnapshot(backend)
     return
   }
-  // Restoring a snapshot supplies no evidence that its previous writer settled.
+  // A later turn can rearm queueAutoReady, but only new inputs may auto-send.
   backend.queueAutoReady = false
   backend.localFollowUps ??= []
   const existing = new Set(backend.localFollowUps.map((item) => item.runId))
@@ -500,7 +501,7 @@ export function restoreQueuedRuns(bridge: FollowUpsPort, backend: BackendRecord)
       continue
     }
     if (existing.has(run.id)) continue
-    backend.localFollowUps.push({ runId: run.id, text: run.prompt.message, images: run.prompt.images })
+    backend.localFollowUps.push({ runId: run.id, text: run.prompt.message, images: run.prompt.images, manualOnly: true })
   }
   bridge.pushQueueSnapshot(backend)
 }

@@ -78,7 +78,7 @@ async function llama(session: AgentSession, argument: string): Promise<string> {
 
 /** Called exclusively by the parent over the captured runtime's private pipe. */
 export async function runDesktopCommand(session: AgentSession | undefined, request: DesktopRuntimeRequest,
-  taskEditor?: import('./task-planning').TaskEditor): Promise<string> {
+  taskEditor?: import('./task-planning').TaskEditor, compactBot?: () => Promise<string>): Promise<string> {
   if (!session || session.sessionId !== request.sessionId || session.sessionFile !== request.sessionPath) {
     throw new Error('Desktop session changed')
   }
@@ -113,6 +113,9 @@ export async function runDesktopCommand(session: AgentSession | undefined, reque
   }
   if (session.isStreaming || session.isCompacting || session.pendingMessageCount) throw new Error('Desktop session changed')
   switch (name) {
+    case 'bot-compact':
+      if (!compactBot) throw new Error('Bot session unavailable')
+      return compactBot()
     case 'tree': {
       if (!session.sessionManager.getEntry(argument)) return '未找到该条目，请重新查看 /tree。'
       const result = await session.navigateTree(argument, { summarize: false })

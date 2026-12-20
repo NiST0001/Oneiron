@@ -186,7 +186,7 @@ impl Workspace {
             other => other,
         };
         if matches!(&outcome, CommandOutcome::Name(_) | CommandOutcome::Renamed | CommandOutcome::Copied
-            | CommandOutcome::Exported(_) | CommandOutcome::Compacted | CommandOutcome::NoReply)
+            | CommandOutcome::Exported(_) | CommandOutcome::Compacted | CommandOutcome::BotMemory(_, true) | CommandOutcome::NoReply)
             && let Some(CommandIntent { selection, draft, .. }) = original
         {
             content.update(cx, |view, cx| view.clear_backend_command(&selection.route, &draft, window, cx));

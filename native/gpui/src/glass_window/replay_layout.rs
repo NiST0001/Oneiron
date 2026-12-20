@@ -119,6 +119,12 @@ impl DeferredGlass {
         self.menu.get().or_else(|| single_popup(popups)).or_else(|| self.tooltip.get())
     }
 
+    pub fn replay_bounds(&self, owner: ChatGlassSurface) -> Option<Bounds<Pixels>> {
+        let bounds = popup_replay_bounds(owner)?;
+        Some(self.parent_menu.get().and_then(|(face, _)| popup_replay_bounds(face))
+            .map_or(bounds, |parent| bounds.union(&parent)))
+    }
+
     pub fn layer(&self, corner: f32, menu: Option<GlassPose>) -> impl IntoElement + use<> {
         let face = if menu.is_some() { self.menu.clone() } else { self.tooltip.clone() };
         let pose = self.menu_pose.clone();
@@ -242,7 +248,7 @@ pub(super) fn popup_replay_barrier(glasses: [&OverlayGlass; 5], deferred: &Defer
     let deferred = deferred.clone();
     canvas(|_, _, _| (), move |_, _, window, _| {
         let popups = glasses.each_ref().map(|glass| glass.get());
-        if let Some(bounds) = deferred.owner(popups).and_then(popup_replay_bounds) {
+        if let Some(bounds) = deferred.owner(popups).and_then(|owner| deferred.replay_bounds(owner)) {
             let late = deferred.menu.get().is_some() || single_popup(popups).is_none();
             if late && end { return; }
             let bounds = topbar_replay_bounds(&bar.borrow()).map_or(bounds, |crop| bounds.union(&crop));
@@ -444,6 +450,8 @@ mod tests {
                 window.draw(cx).clear(cx);
                 let sub = tip.menu.get().unwrap();
                 assert_eq!(sub.surface.width, 166.);
+                assert_eq!(tip.replay_bounds(sub), Some(popup_replay_bounds(menu).unwrap()
+                    .union(&popup_replay_bounds(sub).unwrap())));
                 assert_eq!(tip.parent_menu.get(), Some((menu, GlassPose::default().context_menu())));
                 let (normal, _) = layout_foreground(&[], 0, foreground_faces(None, overlays, &tip));
                 assert_eq!(normal.collect::<Vec<_>>(), [(dialog, 0.62, false), (menu, 0.62, false),
@@ -451,6 +459,7 @@ mod tests {
                 root.update(cx, |probe, cx| { probe.sub = false; probe.show = false; cx.notify(); });
                 window.draw(cx).clear(cx);
                 assert_eq!(tip.parent_menu.get(), None);
+                assert_eq!(tip.replay_bounds(menu), popup_replay_bounds(menu));
                 assert_eq!(tip.tooltip.get(), None);
                 assert_eq!(tip.owner(overlays), Some(menu));
                 assert!(tip.closing.get().is_none());

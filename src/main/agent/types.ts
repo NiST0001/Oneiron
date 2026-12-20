@@ -63,6 +63,7 @@ export interface ProviderAuthOperation {
 }
 
 export interface QueuedBackendMessage {
+  manualOnly?: boolean
   runId: string
   text: string
   images: ImageContent[]

@@ -296,7 +296,7 @@ impl GraphicsState {
                     poses.push((normalize_patch(panel), deferred.requests.pose.get().request_panel()));
                 }
                 if let Some((panel, pose)) = deferred.parent_menu.get() {
-                    poses.push((normalize_patch(panel), pose));
+                    poses.push((normalize_patch(panel), pose.popup_parent()));
                 }
                 if let Some(panel) = deferred.menu.get() {
                     poses.push((normalize_patch(panel), deferred.menu_pose.get()));
@@ -339,7 +339,7 @@ impl GraphicsState {
                             chamfer: px(face.corner_radius).min(face.clip.size.width.min(face.clip.size.height) * 0.5) },
                         self.scale, |bytes| renderer.admits_transcript_source(bytes)));
                 let foreground_source = popup.and_then(|(popup, expected_front_count)| {
-                    let bounds = popup_replay_bounds(popup)?;
+                    let bounds = deferred.replay_bounds(popup)?;
                     // Resolve the actual guide ID after renderer clipping/packing.
                     // Count both kinds of submitted Raised faces and the legacy
                     // suffix. Any renderer cull still makes ownership ambiguous.

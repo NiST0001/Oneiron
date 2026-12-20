@@ -56,6 +56,7 @@ pub enum CommandOutcome {
     NoReply,
     Exported(String),
     Compacted,
+    BotMemory(&'static str, bool),
     Name(String),
     Renamed,
     Session(SessionStats),
@@ -79,6 +80,7 @@ impl CommandOutcome {
             Self::Copied => crate::i18n::tr("已向系统剪贴板提交最后一条助手正文。"),
             Self::NoReply => crate::i18n::tr(NO_REPLY),
             Self::Compacted => crate::i18n::tr(COMPACTED),
+            Self::BotMemory(message, _) => crate::i18n::tr(message),
             Self::Desktop(..) | Self::Navigate(_) | Self::OpenPane(_) | Self::Name(_) | Self::Session(_) | Self::Debug(_) | Self::Hotkeys | Self::Changelog(_) | Self::Exported(_) => return None,
         })
     }
@@ -685,6 +687,17 @@ fn project(command: &Command, selection: &Selection, value: &Value) -> Option<Co
         Command::Copy if text == COPIED => Some(CommandOutcome::Copied),
         Command::Copy if text == NO_REPLY => Some(CommandOutcome::NoReply),
         Command::Compact(_) if text == COMPACTED => Some(CommandOutcome::Compacted),
+        Command::Compact(_) => [
+            ("记忆提炼完成，近期窗口已重置。", true),
+            ("没有待提炼的对话，近期窗口已重置。", true),
+            ("近期窗口已为空。", true),
+            ("请先开启长期记忆。", false),
+            ("请先配置嵌入模型。", false),
+            ("请先配置记忆提炼模型。", false),
+            ("记忆整理失败，近期窗口已保留。", false),
+            ("智能体请直接输入 /compact，无需摘要要求。", false),
+        ].into_iter().find(|(message, _)| *message == text)
+            .map(|(message, success)| CommandOutcome::BotMemory(message, success)),
         Command::Export(_) if Path::new(text).is_absolute() && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) => {
             Some(CommandOutcome::Exported(text.to_owned()))
         }
@@ -805,6 +818,10 @@ mod tests {
         let compact = Command::Compact(Some("keep decisions".into()));
         assert_eq!(project(&compact, &s, &projected(&s, json!({"status":"display","text":COMPACTED}))), Some(CommandOutcome::Compacted));
         assert_eq!(project(&compact, &s, &projected(&s, json!({"status":"display","text":"正在压缩"}))), None);
+        for (text, success) in [("记忆提炼完成，近期窗口已重置。", true), ("记忆整理失败，近期窗口已保留。", false)] {
+            assert_eq!(project(&Command::Compact(None), &s, &projected(&s, json!({"status":"display","text":text}))),
+                Some(CommandOutcome::BotMemory(text, success)));
+        }
     }
 
     #[test]

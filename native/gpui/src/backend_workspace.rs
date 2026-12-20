@@ -427,6 +427,9 @@ impl Workspace {
                     self.drafts.send(&s, draft, || chat.submit(route, draft.clone(), mode, *queue))
                 } else { Err("missing draft identity") };
                 if result.is_ok() {
+                    if !queue && !draft.attachment_ids.is_empty() {
+                        self.chat.fill_preview_images(|id| content.read(cx).draft_thumbnail(id));
+                    }
                     if !queue && let Some(offer) = self.history_bottom_offer(content.read(cx)) {
                         self.return_to_history_bottom(&offer, content, cx);
                     }

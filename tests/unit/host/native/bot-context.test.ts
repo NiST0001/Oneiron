@@ -43,7 +43,7 @@ it('drops an oversized previous turn but retains the current user and live tools
 })
 
 async function round(mode: 'direct' | 'cognition', search: boolean,
-  options: { people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number; auto?: boolean; request?: boolean; aborted?: boolean; change?: boolean; noEmbedding?: boolean } = {}) {
+  options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number; auto?: boolean; request?: boolean; aborted?: boolean; change?: boolean; noEmbedding?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
   try {
     await mkdir(join(home, 'runtime'))
@@ -72,9 +72,9 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (op.action === 'cognition') return options.people ? cognitionContext(options.people, bot, op.query) :
         { social: [], strategy: [], character: [], revision: 0 }
       if (op.action === 'people') return observe(options.people!, { name: bot.name, userName: settings.userName }, settings.mind!, op)
-      if (op.action === 'retain') return { meter: [] }
+      if (op.action === 'retain') return { meter: [], error: options.fail ? 'fixture failure' : undefined }
       if (op.action === 'recall') return [{ id: 'match', revision: 1 }]
-    }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [] } as any), () => ({ getModel: () => model } as any),
+    }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
       if (task.name === 'understanding' && search) {
@@ -114,8 +114,17 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
         { type: 'message', id: 'a' + i, message: { role: 'assistant', content: [], stopReason: 'stop', usage: emptyUsage() } })
       await hooks.agent_settled!({ aborted: options.aborted }, ctx)
     }
+    let result, repeated
+    if (options.compact) {
+      result = await runtime.compact()
+      if (!options.fail) repeated = await runtime.compact()
+      const next = 'next'
+      await hooks.before_agent_start!({ messageType: 'user', prompt: next }, ctx)
+      await hooks.agent_start!({}, ctx)
+      projected = hooks.context!({ messages: [...branch.map(e => e.message), user(next)] })
+    }
     await hooks.session_shutdown!()
-    return { calls, stages, projected }
+    return { calls, stages, projected, result, repeated }
   } finally { await rm(home, { recursive: true, force: true }) }
 }
 
@@ -179,6 +188,32 @@ it.each(['direct', 'cognition'] as const)('batches %s at the configured turn cou
   expect(await run(2, 1)).toEqual([['u1', 'a1']])
 })
 
+it.each(['direct', 'cognition'] as const)('flushes %s once and starts the next turn without prior dialogue', async mode => {
+  const { result, repeated, stages, projected, calls } = await round(mode, false, { compact: true, count: 2, change: true, auto: false })
+  expect(result).toBe('记忆提炼完成，近期窗口已重置。')
+  expect(repeated).toBe('近期窗口已为空。')
+  expect(projected.messages).toHaveLength(1)
+  if (mode === 'direct') expect(calls.filter(op => op.action === 'retain')).toHaveLength(1)
+  else {
+    expect(stages.memory.turn.map((e: { id: string }) => e.id)).toEqual(['u1', 'a1', 'u2', 'a2'])
+    expect(calls.filter(op => op.action === 'commit')).toHaveLength(1)
+    expect(stages.understanding.recentDialogue).toEqual([])
+    expect(stages.decision.recentDialogue).toEqual([])
+  }
+})
+
+it('keeps the window on extraction failure or missing settings and skips already extracted turns', async () => {
+  const failed = await round('direct', false, { compact: true, fail: true })
+  expect(failed.result).toBe('记忆整理失败，近期窗口已保留。')
+  expect(failed.projected.messages).toHaveLength(3)
+  const disabled = await round('cognition', false, { compact: true, offlineMind: true })
+  expect(disabled.result).toBe('请先开启长期记忆。')
+  expect(disabled.projected.messages).toHaveLength(3)
+  const done = await round('direct', false, { compact: true, interval: 1 })
+  expect(done.calls.filter(op => op.action === 'retain')).toHaveLength(1)
+  expect(done.result).toBe('没有待提炼的对话，近期窗口已重置。')
+})
+
 it('resumes pending SDK IDs across restarts and avoids counting an early prefix twice', async () => {
   const root = await mkdtemp(join(tmpdir(), 'memory-batch-'))
   try {
@@ -192,5 +227,8 @@ it('resumes pending SDK IDs across restarts and avoids counting an early prefix 
         async entries => { seen.push(entries.map(e => e.id)) }, turn)
     }
     expect(seen).toEqual([['1'], ['2', '3']])
+    await memoryBatch(path)('sid', branch, 0, 3, async () => { throw Error('already extracted') }, undefined, 'manual')
+    expect(await memoryBatch(path).start('sid', branch)).toBe(3)
+    expect(await memoryBatch(path).start('sid', branch.slice(0, 2))).toBe(0)
   } finally { await rm(root, { recursive: true, force: true }) }
 })

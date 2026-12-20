@@ -104,7 +104,7 @@ function transport(stream: Duplex, receive: (value: Record<string, any>) => void
 
 export interface DesktopRuntimeRequest {
   name: import('../shared/slash-commands').PiRuntimeCommand | 'session-leaf'
-    | 'fork-points' | 'rewind-entry' | 'rewind-mode' | 'task-edit'
+    | 'fork-points' | 'rewind-entry' | 'rewind-mode' | 'task-edit' | 'bot-compact'
   task?: import('../shared/desktop-protocol/native-p4-tasks').TaskEdit
   argument: string
   sessionId: string

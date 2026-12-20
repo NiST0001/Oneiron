@@ -32,6 +32,7 @@ pub(super) struct ChatGlass {
     poses: Vec<u32>,
     /// The request panel reads the same transcript as the Composer, below any menu.
     pub(super) request_depth: Option<f32>,
+    pub(super) popup_parent_id: u32,
 }
 
 impl ChatGlass {
@@ -115,6 +116,7 @@ impl ChatGlass {
         let mut patches = Vec::new();
         let mut packed = Vec::new();
         let mut request_depth = None;
+        let mut popup_parent_id = 0;
         // Cards sit behind ordinary surfaces (including bubbles) and menus.
         for (input, kind, front_z) in session_cards.iter().copied().map(|s| (s, SESSION_CARD, None))
             .chain(surfaces.iter().copied().map(|s| (s, ROUNDED, None)))
@@ -175,6 +177,11 @@ impl ChatGlass {
             let pose = if front_z.is_some() || kind == SESSION_CARD {
                 poses.iter().find(|(face, _)| *face == input).map(|(_, pose)| *pose).unwrap_or_default()
             } else { GlassPose::default() };
+            // Resolve the second receiver after clipping; keep the material byte intact.
+            if kind == FOREGROUND && pose.0 & GlassPose::POPUP_PARENT != 0 {
+                popup_parent_id = 3100 + patches.len() as u32;
+            }
+            let pose = GlassPose(pose.0 & !GlassPose::POPUP_PARENT);
             let (z, half_z, profile) = if kind == MOUNTED {
                 // A compact mounted lens has a small physical shoulder. Using
                 // the parent panel's wide roll tilts several pixels away from
@@ -214,7 +221,7 @@ impl ChatGlass {
                 clip,
             });
         }
-        Ok(Self { patches, poses: packed, request_depth })
+        Ok(Self { patches, poses: packed, request_depth, popup_parent_id })
     }
 
     pub(super) fn count(&self) -> u32 { self.patches.len() as u32 }

@@ -177,7 +177,15 @@ impl BackendChat {
         target.session_path.is_some() && self.selection().is_some_and(|scope| &scope.target == target)
     }
 
-    pub(crate) fn send_previews(&self) -> &[(u64, String)] { &self.send_previews.rows }
+    pub(crate) fn send_previews(&self) -> &[SendPreview] { &self.send_previews.rows }
+
+    pub(crate) fn fill_preview_images(&mut self, thumbnail: impl Fn(&str) -> Option<std::sync::Arc<gpui::RenderImage>>) {
+        for row in &mut self.send_previews.rows {
+            for (id, image) in &mut row.images {
+                if image.is_none() { *image = thumbnail(id); }
+            }
+        }
+    }
 
     pub(crate) fn reconcile_send_previews(&mut self) {
         if self.send_previews.rows.is_empty() { return; }
@@ -185,7 +193,7 @@ impl BackendChat {
         // The final SDK page also resolves a stopped input with no visible append.
         if self.turn_runtime_settled() && !history.needs_source_refresh() && !history.pending()
             && let Some(root) = history.completed_read_ticket()
-            && self.send_previews.rows.last().is_some_and(|(ticket, _)| *ticket < root) {
+            && self.send_previews.rows.last().is_some_and(|row| row.ticket < root) {
             self.send_previews = SendPreviews::default();
             return;
         }
@@ -221,7 +229,7 @@ impl BackendChat {
         };
         if !current || !matches!(outcome, SendOutcome::Accepted(_))
             || value.as_ref().is_some_and(|v| matches!(v["diverted"].as_str(), Some("queued" | "handled"))) {
-            self.send_previews.rows.retain(|(id, _)| *id != ticket);
+            self.send_previews.rows.retain(|row| row.ticket != ticket);
         }
         // The parent owns the current draft comparison, not this transport slot.
         if self.admission.attempt.as_ref().is_some_and(|active| active.ticket == ticket) {

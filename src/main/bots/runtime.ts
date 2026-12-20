@@ -112,6 +112,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       tasks.push(task)
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
     } })
+  let compact: () => Promise<string>
   const extension: ExtensionFactory = pi => {
     let timer: NodeJS.Timeout | undefined
     let daily: Promise<void> | undefined, lastDay: number | undefined
@@ -219,11 +220,44 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       timer.unref()
     }
     workers.setUsageSink(usage => pi.appendUsage({ kind: 'bot_worker', ...usage }))
+    let contextTurns = bot.settings.contextTurns
+    async function settle() {
+      clearTimeout(timer)
+      if (review && !background) controller.abort()
+      if (daily) await call({ action: 'pauseDaily' })
+      await Promise.all([review, background, daily])
+      controller = new AbortController()
+    }
+    compact = async () => {
+      const ctx = session().extensionRunner!.createCommandContext()
+      await settle()
+      try {
+        bot = await profile()
+        if (cognitive && !mindOf(bot.settings).memory) return '请先开启长期记忆。'
+        if (!bot.embedding) return '请先配置嵌入模型。'
+        if (!cognitive && !bot.settings.memoryProfile.model) return '请先配置记忆提炼模型。'
+        await register(models())
+        const branch = ctx.sessionManager.getBranch()
+        const sid = ctx.sessionManager.getSessionId()
+        const from = await batch.start(sid, branch)
+        if (!branch.slice(from).some(e => e.type === 'message' && e.message.role === 'user')) return '近期窗口已为空。'
+        const extracted = await batch(sid, branch, from, bot.settings.contextTurns, extract, undefined, 'manual')
+        contextTurns = 0
+        memories.length = tasks.length = 0
+        return extracted ? '记忆提炼完成，近期窗口已重置。' : '没有待提炼的对话，近期窗口已重置。'
+      } catch (error) {
+        await report(ctx, error)
+        return '记忆整理失败，近期窗口已保留。'
+      } finally {
+        if (cognitive) idle(ctx)
+        else scheduleDaily(ctx)
+      }
+    }
     // Augment only the SDK's per-request projection. The user's stored message
     // and the next turn's context stay free of prior rules and recalled facts.
     pi.on('session_before_compact', () => ({ cancel: true }))
     pi.on('context', event => {
-      const messages = botContext(event.messages, bot.settings)
+      const messages = botContext(event.messages, { ...bot.settings, contextTurns })
       const index = messages.findLastIndex(m => m.role === 'user')
       const user = messages[index]
       if (input && user?.role === 'user') {
@@ -248,11 +282,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     pi.on('before_agent_start', async (event, ctx) => {
       prepareTurn = undefined
       if (event.messageType !== 'user') return
-      clearTimeout(timer)
-      if (review && !background) controller.abort()
-      if (daily) await call({ action: 'pauseDaily' })
-      await Promise.all([review, background, daily])
-      controller = new AbortController()
+      await settle()
       input = ''
       tasks.length = memories.length = 0
       source = undefined
@@ -286,9 +316,12 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const mind = mindOf(bot.settings)
         const prompt = (role: Stage) => get(role)?.prompt.trim() || responsibilities(role, mind, !!bot.embedding && !bot.settings.autoMemory)
         prepareTurn = async () => {
-          const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
+          const from = await batch.start(ctx.sessionManager.getSessionId(), branch)
+          const firstRecent = Math.max(from, windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
             role: 'user', content: [{ type: 'text', text: event.prompt }, ...event.images ?? []], timestamp: Date.now()
-          })
+          }))
+          contextTurns = from ? 1 + branch.slice(firstRecent).filter(e => e.type === 'message' && e.message.role === 'user').length
+            : bot.settings.contextTurns
           if (automatic()) {
             await batch(ctx.sessionManager.getSessionId(), branch, firstRecent, bot.settings.contextTurns, extract)
               .catch(error => report(ctx, error))
@@ -362,11 +395,20 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           await call({ action: 'people', update: contacts ?? {}, source: { turn: turn[0]!.id } }).catch(error => report(ctx, error))
         }
         if (!bot.embedding) return
+        const branch = ctx.sessionManager.getBranch()
+        const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings)
+        const sid = ctx.sessionManager.getSessionId()
         if (automatic()) {
-          const branch = ctx.sessionManager.getBranch()
-          const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings)
-          if (await batch(ctx.sessionManager.getSessionId(), branch, firstRecent, bot.settings.contextTurns, extract, turn)) return
-        } else if (cognitive && tasks.length) await refine(turn, false)
+          if (await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn)) return
+        } else {
+          if (cognitive && tasks.length) {
+            try { await refine(turn, false) }
+            catch (error) {
+              await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn, 'defer')
+              throw error
+            }
+          } else await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn, 'defer')
+        }
         // SOUL has its own UTC schedule, independent of the dialogue batch.
         if (!cognitive && bot.autoSoul) await collect([])
       }
@@ -379,7 +421,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       await Promise.all([workers.close(), review, background, daily])
     })
   }
-  return { extension, tools: cognitive ? [search, memoryTool, workers.tool, plugins.tool] : [plugins.tool],
+  return { extension, compact: () => compact(), tools: cognitive ? [search, memoryTool, workers.tool, plugins.tool] : [plugins.tool],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = select(runtime, actionModel())

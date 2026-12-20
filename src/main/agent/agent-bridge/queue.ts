@@ -9,6 +9,10 @@ import { LiveSessionProjection } from '../live-session-state'
 import { projectQueueSnapshot } from '../queue-projection'
 import type { BackendRecord } from '../types'
 
+export function nextAutomaticIndex(backend: BackendRecord): number {
+  return backend.localFollowUps?.findIndex(item => !item.manualOnly) ?? -1
+}
+
 export function hasRunDispatchEvidence(run: RunOperation): boolean {
   return run.dispatchedAt !== undefined || run.agentStartedAt !== undefined || run.tools.length > 0
 }

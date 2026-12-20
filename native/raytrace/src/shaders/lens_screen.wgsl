@@ -174,8 +174,11 @@ fn screen_inside_crop(pixel: vec2f, crop: vec4u) -> bool {
 fn screen_band(hit: ScreenHit, pixel: vec2f) -> LensSourceBand {
     if (hit.owner == 3003u && screen_inside_crop(pixel, lens_source.topbar_crop)) { return SOURCE_TOPBAR; }
     let foreground_id = u32(u.glass_optics.y);
-    if (foreground_id != 0u && hit.owner == foreground_id && hit.surface.half.w == CHAT_FOREGROUND &&
-        screen_inside_crop(pixel, lens_source.foreground_crop)) { return SOURCE_FOREGROUND; }
+    let popup_parent = u.reserved1.z;
+    if (foreground_id != 0u && (hit.owner == foreground_id || hit.owner == popup_parent) &&
+        hit.surface.half.w == CHAT_FOREGROUND && screen_inside_crop(pixel, lens_source.foreground_crop)) {
+        return SOURCE_FOREGROUND;
+    }
     if (lens_source.base.y == 4u) { return SOURCE_WALL; }
     if (!screen_inside_crop(pixel, lens_source.crop)) { return SOURCE_WALL; }
     if (hit.pose.w == CHAT_REQUEST_FROST) { return SOURCE_LOWER; }
