@@ -1227,6 +1227,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("工程清单不完整", "Incomplete project manifest"),
     ("工程版本已更新，请重新打开", "Project updated. Reopen it."),
     ("工程版本暂未支持", "Unsupported project version"),
+    ("工程画廊", "Project gallery"),
     ("工程管理", "Manage projects"),
     ("工程重名，请指定 ID", "Duplicate project name. Specify ID"),
     ("左 X", "Left X"),

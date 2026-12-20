@@ -160,6 +160,11 @@ export class CreationProjects {
     return entries
   }
 
+  async unregister(entries: ProjectEntry[], ids: Set<string>) {
+    await writeAtomicJson(this.registry, entries.filter(entry => !ids.has(entry.id)))
+    for (const id of ids) this.cursors.delete(id)
+  }
+
   async deleteProject(open: OpenProject) {
     const { id, file } = open.entry
     const entries = await this.list()
@@ -171,8 +176,7 @@ export class CreationProjects {
     })
     await removeProjectMedia(open)
     await unlink(file)
-    this.cursors.delete(id)
-    await writeAtomicJson(this.registry, entries.filter(entry => entry.id !== id))
+    await this.unregister(entries, new Set([id]))
     await rm(this.positionFile(id), { force: true })
     for (const step of steps) {
       if (step.startsWith(prefix) && /^\d+-\d+\.json$/.test(step.slice(prefix.length))) await unlink(join(history, step))

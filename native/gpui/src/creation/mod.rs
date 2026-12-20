@@ -94,7 +94,7 @@ impl CreationPanel {
         cx: &mut Context<Self>, f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button> {
         style::action_on(layer, id, title.to_owned(), self.ready(), self.wire.scope().epoch, self.palette, window, cx).text_size(type_px(18.))
             .when(matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Nodes), |b|
-                b.h(px(34.)).px_2().text_size(type_px(16.)).max_w_full())
+                b.h(px(34.)).px_2().text_size(type_px(16.)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if this.ready() { f(this, cx); cx.stop_propagation(); cx.notify(); }
             }))

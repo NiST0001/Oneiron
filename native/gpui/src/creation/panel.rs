@@ -281,6 +281,7 @@ impl CreationPanel {
             }
             if matches!(op, "proxies.build" | "proxies.clear" | "relocate") { self.data["playback"] = Value::Null; }
             self.notice = payload["notice"].as_str().map(str::to_owned);
+            self.release_missing(&payload, cx);
             if let Value::Object(fields) = payload {
                 #[cfg(feature = "creation")]
                 let project_changed = fields.contains_key("project");
@@ -368,7 +369,7 @@ impl CreationPanel {
             bar = bar.child(self.action("creation-switch", &format!("{name}  ▾"), window, cx, |this, cx| {
                 this.show(Home, cx);
                 this.form["projectsOpen"] = json!(true);
-            }).when(studio, |b| b.max_w(px(228.)).min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD)));
+            }).when(studio, |b| b.max_w(px(228.)).font_weight(gpui::FontWeight::SEMIBOLD)));
             tools = tools.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
                 |this, cx| this.show(Permissions, cx)).selected(self.page == Permissions));
             if studio {

@@ -18,7 +18,7 @@ async function fixture() {
 const image: Asset = { id: 'img', kind: 'image', name: '夜空', path: 'assets/图像/素材/sky.png', thumbnail: 'Cache/small.png',
   tags: [], folder: '图像/素材', folderId: 'image', updatedAt: 30 }
 
-it('首页按内容更新时间跨工程直达，保留缺失登记及已移出最近列表的工程', async () => {
+it('首页按内容更新时间跨工程直达，清除失效登记并保留已移出最近列表的工程', async () => {
   const { root, projects } = await fixture()
   expect(await libraryHome(projects)).toEqual({ entries: [], recent: [] })
   const a = await projects.create(root, '旧作')
@@ -39,10 +39,10 @@ it('首页按内容更新时间跨工程直达，保留缺失登记及已移出�
   await rename(dirname(missing.entry.file), join(root, '异地'))
   const entries = await projects.list()
   const home = await libraryHome(projects)
-  expect(home.entries).toEqual(entries)
-  expect(await projects.list()).toEqual(entries)
-  expect(home.notice).toContain(missing.entry.name)
-  expect(home.notice).toContain('定位')
+  expect(home.entries).toEqual(entries.filter(e => e.id !== missing.entry.id))
+  expect(await projects.list()).toEqual(home.entries)
+  expect(home.removedProjects).toEqual([missing.entry.id])
+  expect(home.notice).toBeUndefined()
   const old = { projectName: '旧作', projectId: a.entry.id }
   // No source file needed to list a film, retire a stale visit, or skip a non-video asset.
   expect(await hoverPreview(projects, { ...old, sequenceId: 'scene', revision: 1 })).toBeNull()
@@ -86,9 +86,10 @@ it('首页每次只读一次登记，按工程刷新卡片，保留最近顺序�
   await rename(dirname(a.entry.file), moved)
   await projects.register(join(moved, 'project.oneironproj'), aId)
   expect((await visit(aId)).recent).toMatchObject([{ thumbnail: join(moved, image.thumbnail!) }])
-  await rename(moved, join(root, '离线'))
-  expect(await visit()).toMatchObject({ notice: expect.stringContaining('改'), recent: [] })
-  await rename(join(root, '离线'), moved)
+  const file = join(moved, 'project.oneironproj')
+  await writeFile(file, '{')
+  expect(await visit(aId)).toMatchObject({ notice: expect.stringContaining('改'), recent: [] })
+  await writeFile(file, JSON.stringify({ ...edited.project, name: '改' }))
   const restored = await visit(aId)
   const reopened = new CreationProjects(join(root, 'profile'))
   const reload = vi.spyOn(reopened, 'readEntry')

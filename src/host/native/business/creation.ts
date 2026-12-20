@@ -124,9 +124,11 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       }
       const result = await workspace.run({ op, args }, guard, actor, !actor && ticket !== undefined && options.progress
         ? (frame, total) => { if (!retired) options.progress?.({ ticket, frame, total }) } : undefined)
-      if ('deletedProject' in result) {
+      if ('deletedProject' in result || 'removedProjects' in result) {
+        const removed = new Set('removedProjects' in result ? result.removedProjects : [])
+        if ('deletedProject' in result) removed.add(result.deletedProject)
         for (const [key, timer] of timers) {
-          if (JSON.parse(key)[0] !== result.deletedProject) continue
+          if (!removed.has(JSON.parse(key)[0])) continue
           clearTimeout(timer)
           timers.delete(key)
         }

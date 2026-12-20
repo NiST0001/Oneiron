@@ -50,7 +50,14 @@ impl CreationPanel {
         }
     }
 
+    pub(super) fn release_missing(&mut self, payload: &Value, cx: &mut Context<Self>) {
+        if payload["removedProjects"].as_array().is_some_and(|ids| ids.contains(&self.data["project"]["id"])) {
+            self.release(cx);
+        }
+    }
+
     pub(crate) fn share_reply(&mut self, payload: &Value, cx: &mut Context<Self>) {
+        self.release_missing(payload, cx);
         if let Some(deleted) = payload.get("deletedProject") {
             if self.data["project"]["id"] == *deleted { self.release(cx); }
             self.copy_project(payload);
@@ -204,6 +211,10 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         assert_eq!(entities.read(cx).data["project"]["revision"], 8);
         view.update(cx, |w, cx| w.creation_changed("a", 10, &json!({"id":"j","running":false}), cx));
         assert!(!image_active(cx));
+        let removed = json!({"removedProjects":["a"],"entries":[{"id":"b"}],"recent":[]});
+        entities.update(cx, |pane, cx| pane.share_reply(&removed, cx));
+        assert!(!entities.read(cx).has_project());
+        assert_eq!(entities.read(cx).data["entries"][0]["id"], "b");
         assert!(requests.borrow().is_empty());
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });

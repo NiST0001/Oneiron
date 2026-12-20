@@ -59,6 +59,8 @@ pub fn settings_row(label: &str, detail: &str, palette: NativePalette) -> Div {
             .when(!detail.is_empty(), |d| d.child(settings_hint(detail, palette))))
 }
 
+pub use super::controls::button_label;
+
 pub fn actions() -> Div {
     div().flex().flex_wrap().items_center().gap_2()
 }

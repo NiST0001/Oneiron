@@ -35,30 +35,79 @@ impl CreationPanel {
         self.edit_project(back.as_deref(), None);
     }
 
-    fn manage_project(&self, entry: &Value, option: &Option<studio::Surface>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let id = label(&entry["id"]);
-        let file = label(&entry["file"]).to_owned();
-        let mut actions = style::actions().child(self.project_button(format!("home-directory-{id}"), crate::i18n::tr("打开工程目录"), option, window, cx,
-            move |_, _, cx| cx.reveal_path(Path::new(&file))));
-        for &(op, title) in MANAGE {
-            let title = crate::i18n::tr(title);
-            let project = id.to_owned();
-            actions = actions.child(self.project_button(format!("home-{op}-{id}"), title, option, window, cx, move |this, _, cx| {
-                this.edit_project(Some(&project), Some(op));
+    fn project_actions(entry: &Value) -> impl Iterator<Item = (&'static str, &'static str)> {
+        std::iter::once(("directory", "打开工程目录")).chain(MANAGE.iter().copied())
+            .chain((opened_at(entry) > 0).then_some(("forget", "从最近移除")))
+    }
+
+    fn run_project_action(&mut self, project: &str, op: &str, cx: &mut Context<Self>) {
+        match op {
+            "directory" => {
+                if let Some(entry) = studio::find(&self.data["entries"], project) {
+                    cx.reveal_path(Path::new(label(&entry["file"])));
+                }
+            }
+            "forget" => {
+                self.edit_project(None, None);
+                self.send("forgetRecent", json!({"projectId":project}), cx);
+            }
+            _ => {
+                self.edit_project(Some(project), Some(op));
                 if op == "deleteProject" {
-                    this.data["deletion"] = Value::Null;
-                    this.send("deletePreview", json!({"projectId":project}), cx);
-                } else if op != "relocate" { this.open_project(&project, CreationPage::Home, "", cx); }
-            }));
+                    self.data["deletion"] = Value::Null;
+                    self.send("deletePreview", json!({"projectId":project}), cx);
+                } else if op != "relocate" { self.open_project(project, CreationPage::Home, "", cx); }
+            }
         }
-        if entry["openedAt"].as_u64().unwrap_or_default() > 0 {
+    }
+
+    fn manage_project(&self, entry: &Value, option: &Option<studio::Surface>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let id = studio::id(entry);
+        style::actions().children(Self::project_actions(entry).map(|(op, title)| {
             let project = id.to_owned();
-            actions = actions.child(self.project_button(format!("home-forget-{id}"), crate::i18n::tr("从最近移除"), option, window, cx, move |this, _, cx| {
-                this.edit_project(None, None);
-                this.send("forgetRecent", json!({"projectId": project}), cx);
+            self.project_button(format!("home-{op}-{id}"), crate::i18n::tr(title), option, window, cx,
+                move |this, _, cx| this.run_project_action(&project, op, cx))
+        }))
+    }
+
+    pub(super) fn project_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let menu = &self.form["projectMenu"];
+        let id = menu["id"].as_str()?;
+        let entry = studio::find(&self.data["entries"], id)?;
+        let at = gpui::point(px(menu["x"].as_f64()? as f32), px(menu["y"].as_f64()? as f32));
+        let focus = window.use_keyed_state("project-menu-focus", cx, |window, cx| {
+            let handle = cx.focus_handle();
+            window.focus(&handle, cx);
+            handle
+        }).read(cx).clone();
+        let viewport = window.viewport_size();
+        let body = style::context_menu("project-menu", &focus, self.palette, window, cx)
+            .w((viewport.width - px(16.)).clamp(px(1.), px(234.)))
+            .child(div().id("project-commands").flex().flex_col().gap_1()
+                .max_h((viewport.height - px(32.)).max(px(36.))).smooth_y(window, cx, None)
+                .children(Self::project_actions(entry).map(|(op, title)| {
+                    let project = id.to_owned();
+                    self.menu_item(format!("project-menu-{op}"), crate::i18n::tr(title).to_owned(), window, cx)
+                        .on_click(cx.listener(move |this, event, _, cx| {
+                            if !primary_activation(event) || !this.ready() || this.form["projectMenu"]["id"] != project { return; }
+                            this.form["projectMenu"] = Value::Null;
+                            this.run_project_action(&project, op, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                })))
+            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                this.form["projectMenu"] = Value::Null;
+                cx.notify();
+            }))
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    this.form["projectMenu"] = Value::Null;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }));
-        }
-        actions
+        Some(motion::popup(body, at, self.palette, window, cx))
     }
 
     pub(super) fn project_edit_title(&self) -> &'static str {

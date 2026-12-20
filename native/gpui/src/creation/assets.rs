@@ -243,7 +243,7 @@ impl CreationPanel {
         style::actions().children(choices.iter().map(|&(kind, name)| {
             let selected = label(&self.form[key]) == kind;
             let action = self.action(format!("{key}-{kind}"), crate::i18n::tr(name), window, cx, move |this, _| this.form[key] = json!(kind))
-                .when(self.page == CreationPage::Images, |b| b.px(px(6.)).w(px(if key == "provider" { 80. } else { 52. })).flex_grow(1.));
+                .when(self.page == CreationPage::Images, |b| b.px(px(6.)).flex_grow(1.));
             studio::active(action, selected, self.palette, window, cx).when(selected, |b| b.underline())
         }))
     }

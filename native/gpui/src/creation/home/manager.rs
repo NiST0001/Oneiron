@@ -172,17 +172,7 @@ impl CreationPanel {
         if indices.is_empty() {
             grid = grid.child(studio::caption(crate::i18n::tr("没有匹配的工程。"), p).py_4());
         } else {
-            let owner = cx.weak_entity();
-            let option = option.clone();
-            grid = grid.child(RowBand::squares(indices.len(), SIDE, GAP, move |visible, grid, window, cx| {
-                owner.update(cx, |view, cx| {
-                    let entries = rows(&view.data["entries"]);
-                    visible.map(|i| {
-                        let id = label(&entries[indices[i]]["id"]);
-                        view.project_card(id, &projects[id], grid.bounds(i).size.width.as_f32(), &option, window, cx)
-                    }).collect()
-                }).unwrap_or_default()
-            }));
+            grid = grid.child(self.project_tiles(indices, projects, option.clone(), cx));
         }
         div().w_full().min_w_0().min_h_0().flex().flex_col().gap_3()
             .child(crate::glass_window::session_dialog::name_field(search, p).text_size(type_px(18.)).flex_none()).child(bar).child(grid)
@@ -200,6 +190,20 @@ impl CreationPanel {
                     cx.stop_propagation();
                 }
             }))
+    }
+
+    pub(super) fn project_tiles(&self, indices: Vec<usize>, projects: Rc<BTreeMap<String, ProjectLabel>>,
+        option: Option<Surface>, cx: &Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        RowBand::squares(indices.len(), SIDE, GAP, move |visible, grid, window, cx| {
+            owner.update(cx, |view, cx| {
+                let entries = rows(&view.data["entries"]);
+                visible.map(|i| {
+                    let id = label(&entries[indices[i]]["id"]);
+                    view.project_card(id, &projects[id], grid.bounds(i).size.width.as_f32(), &option, window, cx)
+                }).collect()
+            }).unwrap_or_default()
+        }).into_any_element()
     }
 
     fn project_card(&self, id: &str, project: &ProjectLabel, side: f32, option: &Option<Surface>,

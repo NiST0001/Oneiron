@@ -900,7 +900,8 @@ it('A 创建并整批编辑双造型角色和道具，迁移后恢复历史；B 
   await expect(A.send('save', target(imported))).rejects.toThrow('版本已更新')
   const { entry } = await A.send<OpenProject>('open', target(project))
   const moved = join(B.root, '迁入'), file = await moveProject(entry.file, moved)
-  expect(await A.send('home')).toMatchObject({ notice: expect.stringContaining(project.name) })
+  expect(await A.send('home')).toMatchObject({ removedProjects: [project.id] })
+  expect(await A.send('home')).not.toHaveProperty('removedProjects')
   const restored = await A.send<OpenProject>('relocate', { projectId: project.id, file })
   expect(restored).toMatchObject({ entry: { file }, canUndo: true, grants: A.people })
   for (const [i, asset] of restored.project.assets.entries()) {

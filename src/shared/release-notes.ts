@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.15',
+    changes: [
+      '创作首页新增可折叠的工程画廊，可查看全部登记工程，右键工程卡片即可管理。',
+      '刷新创作首页时自动移除入口文件已不存在的工程记录，保留其他磁盘文件。移动过的工程可从新位置重新导入。'
+    ]
+  },
+  {
     version: '0.2.14',
     changes: [
       '用量统计改用 SQLite，按会话追加记录，避免反复写入整份 JSON 账本。首次采集会导入原 Oneiron 账本并保留原文件。',

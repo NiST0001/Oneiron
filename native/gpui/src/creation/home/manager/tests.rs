@@ -8,6 +8,7 @@ use std::cell::RefCell;
 struct Faces {
     actions: Vec<Bounds<Pixels>>,
     home: Vec<Bounds<Pixels>>,
+    menu: Option<Bounds<Pixels>>,
     plate: Option<Bounds<Pixels>>,
     options: Vec<Bounds<Pixels>>,
 }
@@ -33,7 +34,7 @@ fn floating_cards_keep_home_in_place_and_route_open_and_manage_separately() {
                 plate: face(|f, b| f.plate = Some(b)),
                 option: Rc::new(|_, _| face(|f, b| f.options.push(b))),
             }),
-            menu: |_, _, _| None, menu_item: |_, _| div().into_any_element(),
+            menu: |_, _, _| Some(face(|f, b| f.menu = Some(b))), menu_item: |_, _| div().into_any_element(),
         });
         for (width, height, count) in [(1220., 820., 26), (430., 520., 14), (430., 610., 1)] {
             let panel = cx.new(|_| {
@@ -80,6 +81,30 @@ fn floating_cards_keep_home_in_place_and_route_open_and_manage_separately() {
             let home = draw(cx);
             assert!(home.plate.is_none());
             let open = home.actions[1].center();
+            if width > 1000. {
+                let toggle = home.actions.iter().find(|b| b.size.height == px(34.) && b.size.width > px(800.)).unwrap();
+                click(toggle.center(), cx);
+                draw(cx);
+                assert!(requests.borrow().is_empty());
+                click(toggle.center(), cx);
+                draw(cx);
+            }
+            if width > 1000. {
+                let position = home.home.iter().find(|b| b.size.height == px(PROJECT_ROW)).unwrap().center();
+                win.update(cx, |_, window, cx| {
+                    let button = MouseButton::Right;
+                    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                }).unwrap();
+                let menu = draw(cx).menu.unwrap();
+                assert_eq!(panel.read(cx).form["projectMenu"]["id"], "p26");
+                assert!(requests.borrow().is_empty());
+                click(point(menu.center().x, menu.bottom() - px(66.)), cx);
+                assert_eq!(reply("deletePreview", json!({"deletion":{"projectId":"p26","revision":1,"assets":0,"videos":0}}), cx)["projectId"], "p26");
+                assert!(draw(cx).plate.is_some() && requests.borrow().is_empty());
+                key("escape", cx);
+                assert!(draw(cx).plate.is_none());
+            }
             if count == 1 {
                 let picker = Rc::new(RefCell::new(LocalFilePicker::default()));
                 cx.set_global(crate::system::file_picker::WindowPicker(picker.clone()));

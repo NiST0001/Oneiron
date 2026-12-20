@@ -121,12 +121,13 @@ export async function sequencePoster(projects: CreationProjects, entry: ProjectE
   return videoPoster(index.open, sequence)
 }
 
-export async function libraryHome(projects: CreationProjects): Promise<{ entries: ProjectEntry[]; recent: unknown[]; notice?: string }> {
+export async function libraryHome(projects: CreationProjects): Promise<{ entries: ProjectEntry[]; recent: unknown[]; removedProjects?: string[]; notice?: string }> {
   const entries = await projects.list()
   const previous = galleries.get(projects)
   const current = new Map<string, Gallery>()
   const recent: Recent[] = []
-  const missing: string[] = []
+  const unreadable: string[] = []
+  const removed = new Set<string>()
   // Reading the gallery never touches openedAt. GPUI applies recentLimit only to the project picker.
   for (const [index, entry] of entries.entries()) {
     try {
@@ -140,11 +141,15 @@ export async function libraryHome(projects: CreationProjects): Promise<{ entries
       current.set(entry.id, gallery)
       entries[index] = { ...entry, name: gallery.name }
       for (const item of gallery.items) recent.push(item)
-    } catch {
-      missing.push(entry.name)
+    } catch (error) {
+      const cause = error as NodeJS.ErrnoException
+      if (cause.code === 'ENOENT' && cause.path === entry.file) removed.add(entry.id)
+      else unreadable.push(entry.name)
     }
   }
+  if (removed.size) await projects.unregister(entries, removed)
   galleries.set(projects, current)
   recent.sort((a, b) => b.updatedAt - a.updatedAt)
-  return { entries, recent, ...(missing.length && { notice: `工程缺失或无法读取：${missing.join('、')}。请检查文件或选择「管理 → 重定位」。` }) }
+  return { entries: entries.filter(e => !removed.has(e.id)), recent, ...(removed.size && { removedProjects: [...removed] }),
+    ...(unreadable.length && { notice: `工程无法读取：${unreadable.join('、')}。请检查文件或选择「管理 → 重定位」。` }) }
 }

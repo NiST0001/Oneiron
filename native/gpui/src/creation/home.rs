@@ -135,12 +135,21 @@ impl CreationPanel {
             }
             page = page.child(shelf);
         }
+        let title = format!("{} · {}", crate::i18n::tr("工程画廊"), entries.len());
+        let (header, expanded) = self.section_header(None, "home-project-gallery", &title, false, window, cx);
+        let gallery = expanded.then(|| {
+            let indices = project_list(entries, true, 0, "").indices;
+            let grid = div().id("home-all-tiles").w_full().min_w_0().pt_2()
+                .child(self.project_tiles(indices, projects.clone(), None, cx));
+            (0, div().w_full().child(grid))
+        });
+        page = page.child(header.children(motion::drawer("home-project-gallery", gallery, p, window, cx)));
         for &(kind, title, target) in GALLERIES {
             let title = crate::i18n::tr(title);
             let items = gallery_indices(rows(&self.data["recent"]), kind);
             if !items.is_empty() { page = page.child(self.home_gallery(title, target, items, projects.clone(), window, cx)); }
         }
-        page.children(self.project_overlay(projects, limit, window, cx))
+        page.children(self.project_menu(window, cx)).children(self.project_overlay(projects, limit, window, cx))
     }
 
     fn recent_rows(&self, indices: Vec<usize>, projects: Rc<BTreeMap<String, ProjectLabel>>,
@@ -194,6 +203,16 @@ impl CreationPanel {
             let (button, lift) = style::feedback(button, key, epoch, enabled, self.palette, window, cx);
             style::Projected(button.relative().child(layer(15., lift)))
         } else { style::selection_feedback(button, key, epoch, enabled, 15., self.palette, window, cx) };
+        let card = if page == CreationPage::Assets && !self.managing_projects() {
+            let id = project.clone();
+            style::Projected(card.0.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                if !this.ready() || this.settings_composing(window, cx) { return; }
+                this.form["projectMenu"] = json!({"id":id,"x":event.position.x.as_f32(),"y":event.position.y.as_f32()});
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            })))
+        } else { card };
         card.on_click(cx.listener(move |this, event, window, cx| {
             if this.ready() && primary_activation(event) && !this.settings_composing(window, cx) {
                 this.open_project(&project, page, &object, cx);

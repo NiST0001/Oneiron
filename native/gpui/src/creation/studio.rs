@@ -168,12 +168,12 @@ impl CreationPanel {
         window: &mut Window, cx: &mut App) -> style::Projected<Button> {
         let key = id.into();
         let title = title.into();
-        let button = Button::new(key.clone()).disabled(!enabled).relative().rounded_full().h(px(38.)).px_4()
+        let button = Button::new(key.clone()).disabled(!enabled).relative().rounded_full().min_w_0().max_w_full().h(px(38.)).px_4()
             .when(enabled, |b| b.cursor_pointer()).accessibility_label(title.clone()).focus_visible(|s| s.underline());
         let (button, lift) = style::feedback(button, key, self.wire.scope().epoch, enabled, self.palette, window, cx);
         let ink = if enabled { self.palette.colors().text } else { self.palette.colors().muted };
         style::Projected(button.children(option.as_ref().map(|layer| layer(19., lift))))
-            .text_color(style::hover_ink(self.palette, ink, lift)).text_size(type_px(17.)).child(title)
+            .text_color(style::hover_ink(self.palette, ink, lift)).text_size(type_px(17.)).child(style::button_label(title))
     }
 
     pub(super) fn menu_item(&self, key: String, title: String, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
