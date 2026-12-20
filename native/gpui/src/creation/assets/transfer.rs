@@ -29,9 +29,7 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
         let (originals, linked) = counts.entries.get(id).copied().unwrap_or_default();
         let missing = counts.total - originals - linked;
         let mut add = |field, detail| targets.push(Target { id: id.to_owned(), name: name.clone(), detail, field });
-        if missing > 0 && id.starts_with("entity:") {
-            add("copy", crate::tr_format!("复制到这里 · {missing} 项", "Copy here · {missing} items"));
-        } else if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) {
+        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) {
             add("link", crate::tr_format!("链接到这里 · {missing} 项", "Link here · {missing} items"));
         }
         if linked > 0 { add("unlink", crate::tr_format!("移除链接 · {linked} 项", "Remove links · {linked} items")); }
@@ -71,21 +69,26 @@ impl CreationPanel {
     }
 
     pub(super) fn open_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_destination(json!({"action":"move","assetIds":self.selected_assets(),"from":self.asset_folder()}), true, window, cx);
+        let ids = self.selected_assets();
+        let from = if let [id] = ids.as_slice() {
+            studio::find(&self.data["project"]["assets"], id).and_then(|asset| self.entry_folder(asset))
+        } else { self.asset_folder() };
+        self.open_destination(json!({"action":"move","assetIds":ids,"from":from}), true, window, cx);
     }
 
     fn choose_destination(&mut self, field: &str, target: &str, cx: &mut Context<Self>) {
         let mut args = self.form[TRANSFER]["args"].take();
         self.close_transfer();
         match field {
-            "copy" => {
+            "unlink" => {
                 let ids: Vec<_> = rows(&self.data["project"]["assets"]).iter()
-                    .filter(|a| rows(&args["assetIds"]).contains(&a["id"]) && !in_folder(a, target)).map(studio::id).collect();
-                self.send("assets.copy", json!({"ids":ids,"folderId":target}), cx);
+                    .filter(|a| rows(&args["assetIds"]).contains(&a["id"]) && rows(&a["links"]).iter().any(|v| v == target))
+                    .map(studio::id).collect();
+                self.send("assets.update", json!({"ids":ids,"unlink":target}), cx);
             }
             "collect" => self.send("assets.update", json!({"ids":[target],"link":args["folderId"]}), cx),
             "move" => self.send("assets.move", json!({"ids":args["assetIds"],"from":args["from"],"folderId":target}), cx),
-            "link" | "unlink" => self.send("assets.update", json!({"ids":args["assetIds"], (field):target}), cx),
+            "link" => self.send("assets.update", json!({"ids":args["assetIds"], (field):target}), cx),
             _ => {
                 args[field] = json!(target);
                 self.send(if field == "parent" { "folders.edit" } else { "transfer" }, args, cx);
@@ -153,6 +156,7 @@ impl CreationPanel {
         let folder = menu["args"]["id"].as_str();
         let moving = menu["args"]["action"] == "move";
         let collect = menu["args"]["action"] == "collect";
+        let unlink = menu["args"]["action"] == "unlink";
         let targets = if collect {
             link_sources(&self.data, label(&menu["args"]["folderId"]), self.page == CreationPage::Images, &query)
         } else if let Some(id) = folder {
@@ -171,7 +175,13 @@ impl CreationPanel {
                 && (images || !matches!(*id, "image" | "output:image")))
                 .map(|(id, name)| Target { id: id.to_owned(), name, detail: crate::i18n::tr("移到这里").into(), field: "move" }).collect()
         } else if links {
-            link_targets(&self.data, &self.form["assetIds"], &query)
+            let args = &menu["args"];
+            let selected = rows(&args["assetIds"]).iter().map(|id| (label(id).to_owned(), Value::Bool(true))).collect::<Value>();
+            let mut targets = link_targets(&self.data, &selected, &query);
+            if unlink {
+                targets.retain(|t| t.field == "unlink" && rows(&args["paths"]).iter().any(|path| path == &t.id));
+            }
+            targets
         } else {
             let entries = rows(&self.data["entries"]);
             destinations(entries, &self.data["project"]["id"], &query).into_iter().map(|i| Target {
@@ -183,7 +193,7 @@ impl CreationPanel {
         let option = glass.as_ref().map(|g| g.option.clone());
         let viewport = window.viewport_size();
         let count = rows(&menu["args"]["assetIds"]).len();
-        let title = if collect { crate::i18n::tr("从素材库链接…") }
+        let title = if unlink { crate::i18n::tr("删除链接") } else if collect { crate::i18n::tr("从素材库链接…") }
             else if folder.is_some() { if moving { crate::i18n::tr("移动文件夹") } else { crate::i18n::tr("链接文件夹") } }
             else if moving { crate::i18n::tr("移动到目录") } else if links { crate::i18n::tr("管理素材链接") } else { crate::i18n::tr(TITLE) };
         let title = if count > 1 { crate::tr_format!("{title} · {count} 项", "{title} · {count} items") } else { title.to_owned() };

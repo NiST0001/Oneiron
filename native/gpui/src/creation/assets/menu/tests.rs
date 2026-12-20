@@ -13,6 +13,25 @@ struct Faces {
 impl gpui::Global for Faces {}
 
 #[test]
+fn merged_gallery_unlinks_visible_paths_and_reference_uses_only_the_hit_asset() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.page = CreationPage::Images;
+    panel.data = json!({"project":{"assets":[
+        {"id":"a","folderId":"entity:hero/","links":["output:image","video:v"]},
+        {"id":"b","folderId":"output:image","links":["image"]}]}});
+    panel.form["assetIds"] = json!({"a":true});
+    let (ids, paths) = panel.selected_links(None);
+    assert_eq!(ids, ["a"]);
+    assert_eq!(paths.into_iter().collect::<Vec<_>>(), ["output:image"]);
+    panel.form["assetIds"] = json!({"b":true});
+    let (ids, paths) = panel.selected_links(Some("a"));
+    assert_eq!(ids, ["a"]);
+    assert_eq!(paths.into_iter().collect::<Vec<_>>(), ["output:image", "video:v"]);
+    panel.data["project"]["assets"][1]["links"] = json!(["image","output:image2"]);
+    assert_eq!(panel.selected_links(None).1.into_iter().collect::<Vec<_>>(), ["image"]);
+}
+
+#[test]
 fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
     struct Host(Entity<CreationPanel>, Frame);
     impl Render for Host {
@@ -167,6 +186,9 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         let larger = ScrollDelta::Lines(point(0., 1.));
         let grid = |cx: &App| panel.read(cx).asset_grid.library.measured.unwrap().0;
         let before = grid(cx);
+        // The two favorites also occupy the first two slots in the root grid.
+        assert_eq!(cx.global::<Faces>().folders.borrow().len(), 4);
+        let first_asset = |cx: &App| grid(cx).bounds(2);
         let position = point(before.bounds(7).center().x, px(440.));
         panel.read(cx).scroll.set_offset(point(px(0.), position.y - before.bounds(7).center().y));
         draw(cx);
@@ -189,16 +211,16 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         draw(cx);
         let smaller = ScrollDelta::Lines(point(0., -1.));
         wheel(sky.center(), smaller, ctrl, cx);
-        let small = card(0);
+        let small = first_asset(cx);
         assert!(small.size.width < sky.size.width && grid(cx).columns > before.columns);
         wheel(small.center(), smaller, ctrl, cx);
-        let smallest = card(0);
+        let smallest = first_asset(cx);
         assert!(smallest.size.width < small.size.width);
         assert_eq!(frame.borrow().lights.len(), 8);
         wheel(smallest.center(), smaller, ctrl, cx);
-        assert_eq!(card(0), smallest);
+        assert_eq!(first_asset(cx), smallest);
         wheel(smallest.center(), larger, ctrl, cx);
-        assert_eq!(card(0).size, small.size);
+        assert_eq!(first_asset(cx).size, small.size);
         wheel(card(0).center(), larger, ctrl, cx);
         assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
 
@@ -331,8 +353,12 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         click(MouseButton::Left, point(px(2.), px(2.)), cx);
         assert!(panel.read(cx).asset_menu.is_none());
         for field in ["link", "unlink"] {
-            choose(menu(1, cx), -6, cx);
+            choose(menu(1, cx), if field == "link" { -6 } else { -2 }, cx);
             assert_eq!(panel.read(cx).form["creation-transfer"]["links"], true);
+            if field == "unlink" {
+                assert_eq!(panel.read(cx).form["creation-transfer"]["args"]["action"], "unlink");
+                assert_eq!(cx.global::<Faces>().buttons.borrow().len(), 1);
+            }
             let at = cx.global::<Faces>().buttons.borrow()[0].center();
             click(MouseButton::Left, at, cx);
             for asset in &mut project["assets"].as_array_mut().unwrap()[..2] {
@@ -436,7 +462,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         panel.update(cx, |p, _| p.form["testDrop"] = Value::Null);
         draw(cx);
         drag_batch(card(2).center(), cx);
-        finish("assets.update", json!({"projectId":"p","revision":4,"ids":["sky","sea"],"link":"video:a"}), json!({}), cx);
+        finish("assets.move", json!({"projectId":"p","revision":4,"ids":["sky","sea"],"from":null,"folderId":"video:a"}), json!({}), cx);
 
         choose(menu(1, cx), -1, cx);
         assert!(requests.borrow().is_empty());

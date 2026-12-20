@@ -77,7 +77,7 @@ impl CreationPanel {
                     self.open_asset_menu(Some(id), &focus, at, false, window, cx);
                 } else { return; }
                 let action = if key == "f2" { Command::Edit(Edit::Name) }
-                    else if self.selected_links().is_empty() { Command::Delete }
+                    else if self.selected_links(None).0.is_empty() { Command::Delete }
                     else { Command::Unlink };
                 self.asset_command(action, window, cx);
             }

@@ -211,6 +211,45 @@ fn folder_destination(folder: &Value) -> Option<String> {
     else { Some(studio::id(folder).to_owned()) }
 }
 
+const MODULE_ROOTS: [&str; 4] = ["group:image", "video:", "canvas:", "entity:"];
+
+fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
+    let kind = label(&form["assetKind"]);
+    let mut folders: Vec<_> = tree.iter().enumerate().filter(|(_, f)| f["parent"] == parent
+        && (kind.is_empty() || kind == "dedicated" && MODULE_ROOTS.contains(&studio::id(f)))
+        && label(&f["name"]).to_lowercase().contains(query)).map(|(i, _)| i).collect();
+    folders.sort_by_cached_key(|&i| {
+        let rank = MODULE_ROOTS.iter().position(|&id| tree[i]["id"] == id).unwrap_or(MODULE_ROOTS.len());
+        (rank, form["createdFolder"] != tree[i]["id"], label(&tree[i]["name"]).to_lowercase())
+    });
+    folders
+}
+
+fn folder_icon(id: &str, side: f32, palette: NativePalette) -> gpui::AnyElement {
+    if !MODULE_ROOTS.contains(&id) { return crate::sidebar::sized_entry_icon(true, side); }
+    let ink = palette.selection_ink();
+    // Pixel badges share the folder's projection and stay independent of the selected UI font.
+    let badge: [u8; 7] = match id {
+        "group:image" => [0x03, 0x03, 0x10, 0x38, 0x3a, 0x7f, 0x7f],
+        "video:" => [0x40, 0x70, 0x7c, 0x7f, 0x7c, 0x70, 0x40],
+        "canvas:" => [0x63, 0x63, 0x22, 0x3e, 0x08, 0x1c, 0x1c],
+        _ => [0x1c, 0x1c, 0x1c, 0x08, 0x3e, 0x7f, 0x7f],
+    };
+    div().relative().flex_none().size(px(side))
+        .child(crate::sidebar::place_icon(crate::sidebar::PlaceMark::Folder, ink).size(px(side)))
+        .child(canvas(|_, _, _| (), move |bounds, _, window, _| {
+            let bounds = style::projected_icon(bounds);
+            let unit = bounds.size.width / 21.;
+            for (y, bits) in badge.into_iter().enumerate() {
+                for x in 0..7 {
+                    if bits & (64 >> x) == 0 { continue; }
+                    let origin = bounds.origin + point(unit * (7 + x) as f32, unit * (8.5 + y as f32));
+                    window.paint_quad(fill(gpui::Bounds::new(origin, size(unit, unit)), rgb(ink)));
+                }
+            }
+        }).absolute().inset_0().size_full()).into_any_element()
+}
+
 fn matching_assets(data: &Value, form: &Value, query: &str) -> Vec<usize> {
     let kind = label(&form["assetKind"]);
     let mut linked = BTreeSet::new();
@@ -309,6 +348,17 @@ impl CreationPanel {
             CreationPage::Assets => self.form["assetFolder"].as_str().map(str::to_owned),
             _ => None,
         }
+    }
+
+    // Merged galleries render a single card. Keep its move tied to a visible
+    // entry, including links that exist only in an output directory.
+    fn entry_folder(&self, asset: &Value) -> Option<String> {
+        let folder = self.asset_folder()?;
+        if in_folder(asset, &folder) { return Some(folder); }
+        let links = rows(&asset["links"]);
+        if links.is_empty() { return None; }
+        let outputs = self.module_outputs(&folder);
+        links.iter().map(label).find(|id| outputs.contains(id)).map(str::to_owned)
     }
 
     // Pickers retain access to their own outputs; library navigation stays exact.
@@ -674,7 +724,7 @@ impl CreationPanel {
                 .when(self.page == CreationPage::Video, |b| b.size_full())
                 .when(self.page != CreationPage::Video, |b| b.w(px(206.)).h(px(58.))))
             .when(!favorite, |b| b.size_full().flex_col().justify_center())
-            .child(crate::sidebar::sized_entry_icon(true, if favorite { 32. } else { (side * 0.4).clamp(32., 88.) }))
+            .child(folder_icon(id, if favorite { 32. } else { (side * 0.4).clamp(32., 88.) }, p))
             .child(div().min_w_0().flex().flex_col().when(favorite, |d| d.flex_1()).when(!favorite, |d| d.w_full().items_center())
                 .child(div().truncate().text_size(type_px(17.)).child(name))
                 .when((favorite && self.page != CreationPage::Video) || side > 142., |d| d.child(studio::caption(&detail, p).truncate())));
@@ -749,10 +799,8 @@ impl CreationPanel {
         let parent = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str()).unwrap_or("");
         let parent = if parent == "folder:" { "" } else { parent };
         let tree = rows(&self.data["assetTree"]);
-        let mut folders: Vec<_> = tree.iter().enumerate().filter(|(_, f)| f["parent"] == parent
-            && (!parent.is_empty() || studio::id(f).starts_with("folder:") || !rows(&self.data["folderFavorites"]).contains(&f["id"]))
-            && label(&f["name"]).to_lowercase().contains(&query)).map(|(i, _)| i).collect();
-        folders.sort_by_cached_key(|&i| (self.form["createdFolder"] != tree[i]["id"], label(&tree[i]["name"]).to_lowercase()));
+        let root = parent.is_empty();
+        let folders = matching_folders(tree, parent, &self.form, &query);
         let visible = if group { Vec::new() } else { matching_assets(&self.data, &self.form, &query) };
         let count = folders.len() + visible.len();
         let owner = cx.weak_entity();
@@ -774,7 +822,7 @@ impl CreationPanel {
         let area = area.child(grid);
         page = page.on_scroll(cx.listener(move |view, event, window, cx|
             view.asset_wheel(Surface::Library, &scroll, event, window, cx)));
-        if group || rows(&self.data["project"]["assets"]).is_empty() {
+        if group || !root && rows(&self.data["project"]["assets"]).is_empty() {
             return page.child(tools).child(area);
         }
 
@@ -784,7 +832,9 @@ impl CreationPanel {
         let toggle = self.action("assetTag", &title, window, cx, move |this, _| {
             this.form["assetBrowse"] = if open { Value::Null } else { json!("assetTag") };
         });
-        let filters = self.directory_kinds("assetKind", &[("", crate::i18n::tr("全部")), ("image", crate::i18n::tr("图像")), ("video", crate::i18n::tr("视频")), ("audio", crate::i18n::tr("音频"))], window, cx)
+        let mut kinds = vec![("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频")];
+        if root { kinds.insert(1, ("dedicated", "专属文件夹")); }
+        let filters = self.directory_kinds("assetKind", &kinds, window, cx)
             .child(studio::active(toggle, active, self.palette, window, cx).when(active, |b| b.underline())
                 .gap_2().children(self.form["assetTag"].as_str().map(|tag| self.tag_dot(tag))));
         let facets = open.then(|| {
@@ -836,6 +886,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn moves_follow_output_links_in_merged_views_only() {
+        let mut panel = CreationPanel::new(Default::default());
+        panel.data = json!({"assetTree":[{"id":"output:node:n","parent":"outputs:canvas:a"},
+            {"id":"output:node:other","parent":"outputs:canvas:b"},
+            {"id":"video:v","parent":"group:video:v"}]});
+        let mut asset = json!({"id":"i","folderId":"entity:hero/",
+            "links":["output:node:other","output:image","output:node:n"]});
+        panel.page = CreationPage::Images;
+        assert_eq!(panel.entry_folder(&asset).as_deref(), Some("output:image"));
+        asset["links"].as_array_mut().unwrap().push(json!("image"));
+        assert_eq!(panel.entry_folder(&asset).as_deref(), Some("image"));
+        panel.page = CreationPage::Nodes;
+        panel.board.canvas = "a".into();
+        assert_eq!(panel.entry_folder(&asset).as_deref(), Some("output:node:n"));
+        panel.page = CreationPage::Video;
+        panel.form["assetFolder"] = json!("video:v");
+        assert_eq!(panel.entry_folder(&asset), None);
+        asset["links"].as_array_mut().unwrap().push(json!("video:v"));
+        assert_eq!(panel.entry_folder(&asset).as_deref(), Some("video:v"));
+    }
+
+    #[test]
     fn module_library_subfolders_keep_links_scoped_to_the_current_directory() {
         let mut panel = CreationPanel::new(Default::default());
         panel.page = CreationPage::Images;
@@ -869,6 +941,24 @@ mod tests {
         let linked = json!({"path":"assets/图像/浪.png","links":["video:a"]});
         assert_eq!(original_crumbs(&data, &linked), "海风 › assets › 图像");
         assert_eq!(original_crumbs(&data, &json!({"path":"assets/旧.png"})), "海风 › assets");
+    }
+
+    #[test]
+    fn dedicated_folders_stay_first_even_when_favorited() {
+        let tree = json!([
+            {"id":"folder:x","name":"外部参考","parent":""},
+            {"id":"entity:","name":"实体","parent":""},
+            {"id":"group:image","name":"图像","parent":""},
+            {"id":"video:","name":"视频","parent":""},
+            {"id":"canvas:","name":"画布","parent":""},
+            {"id":"image","name":"素材","parent":"group:image"}]);
+        let mut form = json!({"createdFolder":"folder:x"});
+        assert_eq!(matching_folders(rows(&tree), "", &form, ""), [2,3,4,1,0]);
+        form["assetKind"] = json!("dedicated");
+        assert_eq!(matching_folders(rows(&tree), "", &form, ""), [2,3,4,1]);
+        assert_eq!(matching_folders(rows(&tree), "", &form, "画"), [4]);
+        form["assetKind"] = json!("image");
+        assert!(matching_folders(rows(&tree), "", &form, "").is_empty());
     }
 
     #[test]

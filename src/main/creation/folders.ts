@@ -50,7 +50,7 @@ export function assetLayout(project: CreationProject) {
     else add(group, 'outputs:' + key, '输出')
   }
   module('', 'image', '图像', '图像')
-  if (project.sequences.length) add('', 'video:', '视频')
+  add('', 'video:', '视频')
   for (const video of project.sequences) {
     const key = videoFolder(video.id), title = '视频/' + video.name
     module('video:', key, video.name, title)
@@ -59,7 +59,7 @@ export function assetLayout(project: CreationProject) {
     }
   }
   const canvases = project.nodeCanvases ?? [defaultCanvas]
-  if (canvases.length) add('', 'canvas:', '画布')
+  add('', 'canvas:', '画布')
   for (const canvas of canvases) module('canvas:', canvasFolder(canvas.id), canvas.name, '画布/' + canvas.name)
   const names = new Map(canvases.map(c => [c.id, c.name]))
   for (const entry of project.retainedOutputs ?? []) {

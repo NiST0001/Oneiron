@@ -346,7 +346,17 @@ it('实体媒体按设定独立复制，封面、属性、标记和参考复用�
   expect(saved.entities[0]).toMatchObject({ coverId: base.id, assetIds: [base.id], values: { 三视图: base.id },
     description: `@【图#${base.id.slice(0, 8)}】`, variants: [{ assetIds: [rain.id] }, { name: '晴' }] })
   expect(saved.entities[0].variants[1].assetIds).toBeUndefined()
-  const renamed = await send<OpenProject>('entities.save', { ...target(saved), entity: { ...saved.entities[0], name: '暖' } })
+  const linked = await send<OpenProject>('assets.update', { ...target(saved), ids: [base.id], link: 'folder:' })
+  const both = await send<OpenProject>('assets.update', { ...target(linked.project), ids: [base.id], link: 'image' })
+  const output = await send<OpenProject>('assets.move', { ...target(both.project), ids: [base.id], from: 'folder:', folderId: 'output:image' })
+  expect(output.project.assets[1]).toMatchObject({ path: base.path, links: ['image', 'output:image'] })
+  const moved = await send<OpenProject>('assets.move', { ...target(output.project), ids: [base.id], from: 'output:image', folderId: 'canvas:default' })
+  expect(moved.project.assets[1]).toMatchObject({ path: base.path, links: ['image', 'canvas:default'] })
+  const removed = await send<OpenProject>('assets.update', { ...target(moved.project), ids: [base.id], unlink: 'canvas:default' })
+  expect(removed.project.assets[1]).toMatchObject({ id: base.id, path: base.path, links: ['image'] })
+  expect(removed.project.entities[0].coverId).toBe(base.id)
+  expect(await readFile(join(dirname(entry.file), base.path))).toEqual(makeStaticPng())
+  const renamed = await send<OpenProject>('entities.save', { ...target(removed.project), entity: { ...saved.entities[0], name: '暖' } })
   expect(renamed.project.assets.map(a => a.id)).toEqual(saved.assets.map(a => a.id))
   expect(await readFile(join(dirname(entry.file), 'assets/实体/角色/暖/雨/原图.png'))).toEqual(makeStaticPng())
 })
@@ -421,6 +431,7 @@ it('素材库保留空文件夹，撤销、重做、打包后仍可按目录导�
   const name = '远景', folder = { id: `folder:${name}`, name }
   type Library = OpenProject & { assetFolders: typeof folder[] }
   const created = await send<Library>('assets.createFolder', { ...target(a), name: ` ${name} ` })
+  expect(await readdir(join(dirname(created.entry.file), 'assets'))).toEqual(expect.arrayContaining(['图像', '视频', '画布', '实体']))
   const directory = (p: Library) => readdir(join(dirname(p.entry.file), 'assets', name))
   expect(await directory(created)).toEqual([])
   expect(created.assetFolders).toContainEqual(folder)

@@ -54,6 +54,8 @@ impl CreationPanel {
         let target = asset.map(|a| studio::id(a).to_owned());
         element.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
             let trigger = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
+            // The module menu belongs to one card, independent of the library batch.
+            if target.is_some() { this.form["assetIds"] = Value::Null; }
             this.open_asset_menu(target.as_deref(), &trigger, event.position, false, window, cx);
         }))
     }
@@ -106,11 +108,24 @@ impl CreationPanel {
         if let Some(menu) = &mut self.asset_menu { menu.folder = Some((id.to_owned(), shortcut)); }
     }
 
-    fn selected_links(&self) -> Vec<String> {
-        let Some(folder) = self.asset_folder() else { return Vec::new() };
-        rows(&self.data["project"]["assets"]).iter()
-            .filter(|a| self.form["assetIds"][studio::id(a)] == true && rows(&a["links"]).iter().any(|v| v == &folder))
-            .map(|a| studio::id(a).to_owned()).collect()
+    fn selected_links(&self, reference: Option<&str>) -> (Vec<String>, BTreeSet<String>) {
+        let folder = self.asset_folder();
+        let outputs = self.module_outputs(folder.as_deref().unwrap_or_default());
+        let mut paths = BTreeSet::new();
+        let mut ids = Vec::new();
+        for asset in rows(&self.data["project"]["assets"]) {
+            let id = studio::id(asset);
+            if !reference.map_or_else(|| self.form["assetIds"][id] == true, |target| id == target) { continue; }
+            let mut linked = false;
+            for path in rows(&asset["links"]).iter().map(label) {
+                if reference.is_some() || folder.as_deref().is_none_or(|f| f == path) || outputs.contains(path) {
+                    paths.insert(path.to_owned());
+                    linked = true;
+                }
+            }
+            if linked { ids.push(id.to_owned()); }
+        }
+        (ids, paths)
     }
 
     fn asset_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,13 +191,12 @@ impl CreationPanel {
                     cx.reveal_path(&path);
                 }
             }
-            (Command::Unlink, Some(id)) if menu.reference => {
-                self.send("assets.update", json!({"ids":[id],"unlink":IMAGE_FOLDER}), cx);
-            }
-            (Command::Unlink, Some(_)) => {
-                let ids = self.selected_links();
-                if !ids.is_empty() {
-                    self.send("assets.update", json!({"ids":ids,"unlink":self.asset_folder()}), cx);
+            (Command::Unlink, Some(id)) => {
+                let (ids, paths) = self.selected_links(menu.reference.then_some(id));
+                if paths.len() == 1 && (menu.reference || self.asset_folder().is_some()) {
+                    self.send("assets.update", json!({"ids":ids,"unlink":paths.first()}), cx);
+                } else if !paths.is_empty() {
+                    return self.open_destination(json!({"action":"unlink","assetIds":ids,"paths":paths}), true, window, cx);
                 }
             }
             (Command::Delete, Some(_)) => {
@@ -271,7 +285,7 @@ impl CreationPanel {
         if menu.reference && let Some(asset) = asset {
             return body.child(list.child(studio::caption(file_name(asset), p).truncate().px_3())
                 .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen))
-                .when(rows(&asset["links"]).iter().any(|link| link == IMAGE_FOLDER), |list|
+                .when(!rows(&asset["links"]).is_empty(), |list|
                     list.child(item("unlink", crate::i18n::tr("删除链接"), Command::Unlink))));
         }
         let module = matches!(self.page, CreationPage::Images | CreationPage::Video);
@@ -300,7 +314,7 @@ impl CreationPanel {
         if count > 1 {
             list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
         }
-        let linked = self.selected_links().len();
+        let linked = self.selected_links(None).0.len();
         body.child(list.child(item("links", crate::i18n::tr("链接到目录…"), Command::Links))
             .child(item("folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
             .child(item("tags", crate::i18n::tr("标签"), Command::Tags))

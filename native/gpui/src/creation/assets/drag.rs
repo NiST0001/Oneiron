@@ -20,17 +20,17 @@ pub(crate) fn dragging_asset(window: &Window, cx: &App) -> bool {
 struct Preview(String);
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let action = match operation(window.modifiers(), "") {
-            "assets.copy" => crate::i18n::tr("复制"), "assets.move" => crate::i18n::tr("移动"), _ => crate::i18n::tr("链接或复制"),
+        let action = match operation(window.modifiers()) {
+            "assets.copy" => crate::i18n::tr("复制"), "assets.move" => crate::i18n::tr("移动"), _ => crate::i18n::tr("链接"),
         };
         div().flex().flex_col().text_color(rgb(0xffffff)).text_size(type_px(16.))
             .child(div().max_w(px(300.)).truncate().child(format!("{action} · {}", self.0)))
-            .child(crate::i18n::tr("输入框 @ 引用 · Ctrl 复制 · Shift 移动"))
+            .child(crate::i18n::tr("输入框 @ 引用 · Ctrl 复制 · Shift 链接"))
     }
 }
 
-fn operation(mods: gpui::Modifiers, folder: &str) -> &'static str {
-    if mods.control || mods.platform || (!mods.shift && folder.starts_with("entity:")) { "assets.copy" } else if mods.shift { "assets.move" } else { "assets.update" }
+fn operation(mods: gpui::Modifiers) -> &'static str {
+    if mods.control || mods.platform { "assets.copy" } else if mods.shift { "assets.update" } else { "assets.move" }
 }
 
 impl CreationPanel {
@@ -38,7 +38,7 @@ impl CreationPanel {
         if !self.ready() { return element; }
         let project = &self.data["project"];
         let drag = Drag { project: studio::id(project).to_owned(), revision: project["revision"].clone(),
-            from: self.asset_folder().filter(|id| in_folder(asset, id)), ids: OnceCell::new(), token: Rc::new(()) };
+            from: self.entry_folder(asset), ids: OnceCell::new(), token: Rc::new(()) };
         let owner = cx.entity();
         let id = studio::id(asset).to_owned();
         let name = file_name(asset).to_owned();
@@ -71,7 +71,7 @@ impl CreationPanel {
 
     pub(in crate::creation) fn asset_destination<E: InteractiveElement>(&self, element: E, folder: String, cx: &Context<Self>) -> E {
         self.asset_receiver(element, cx, move |this, ids, from, mods, cx| {
-            let op = operation(mods, &folder);
+            let op = operation(mods);
             let Some(args) = drop_args(&this.data["project"], ids, from, &folder, op) else { return };
             this.send(op, args, cx);
         })
@@ -93,11 +93,12 @@ pub(super) fn drop_args(project: &Value, ids: &[String], from: Option<&str>, fol
 fn drop_uses_the_source_entry_and_skips_existing_links() {
     let project = json!({"assets":[{"id":"a","folder":"","links":["image"]},{"id":"b","folder":""}]});
     let ids = ["a".to_owned(), "b".to_owned()];
-    let link = operation(Default::default(), "image");
-    assert_eq!(operation(Default::default(), "entity:hero/"), "assets.copy");
+    let link = operation(gpui::Modifiers { shift:true, ..Default::default() });
+    assert_eq!(drop_args(&project, &ids, None, "entity:hero/", link), Some(json!({"ids":["a","b"],"link":"entity:hero/"})));
     assert_eq!(drop_args(&project, &ids, None, "image", link), Some(json!({"ids":["b"],"link":"image"})));
-    let mov = operation(gpui::Modifiers { shift:true, ..Default::default() }, "folder:");
+    let mov = operation(Default::default());
+    assert_eq!(mov, "assets.move");
     assert!(drop_args(&project, &ids, None, "folder:", mov).is_none());
     assert_eq!(drop_args(&project, &ids[..1], Some("image"), "folder:", mov).unwrap()["from"], "image");
-    assert_eq!(drop_args(&project, &ids, None, "folder:", operation(gpui::Modifiers::control(), "folder:")).unwrap()["ids"], json!(ids));
+    assert_eq!(drop_args(&project, &ids, None, "folder:", operation(gpui::Modifiers::control())), Some(json!({"ids":ids,"folderId":"folder:"})));
 }

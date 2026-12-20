@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.22',
+    changes: [
+      '同一工程内拖放素材默认移动当前目录项，按住 Shift 松手创建链接，按住 Ctrl 松手复制独立原件。移动链接时原件留在原处。',
+      '素材库「全部」视图支持按路径删除链接，保留原件和其他目录中的链接。'
+    ]
+  },
+  {
     version: '0.2.21',
     changes: [
       '素材库新增实体专属目录，按类型、实体和变体整理素材。首次打开旧工程会自动补齐目录并复制所需素材，保留原文件。',
