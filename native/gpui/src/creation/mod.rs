@@ -66,6 +66,7 @@ pub(crate) struct CreationPanel {
     refresh: bool,
     opening: Option<(CreationPage, String)>,
     #[cfg(feature = "creation")] mention: Option<mentions::Picker>,
+    #[cfg(feature = "creation")] path_return: Option<gpui::FocusHandle>,
     #[cfg(feature = "creation")] picker: style::PanelPicker<&'static str>,
     #[cfg(feature = "creation")] import: Option<AssetImport>,
     #[cfg(feature = "creation")] asset_menu: Option<assets::Menu>,
@@ -75,6 +76,7 @@ pub(crate) struct CreationPanel {
     #[cfg(feature = "creation")] audition: audition::Audition,
     #[cfg(feature = "creation")] image_desk: images::Desk,
     #[cfg(feature = "creation")] image_editor: Option<ImageEditor>,
+    #[cfg(feature = "creation")] library_location: Rc<Cell<Option<(String, bool)>>>,
     #[cfg(feature = "creation")] hover: hover::Hover,
     #[cfg(feature = "creation")] pub(crate) activity: progress::Shared,
 }
@@ -156,6 +158,7 @@ impl CreationPanel {
         #[cfg(feature = "creation")] {
             self.picker.retire();
             self.mention = None;
+            self.path_return = None;
             self.import = None;
             self.asset_menu = None;
             self.audition.stop();

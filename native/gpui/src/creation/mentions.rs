@@ -10,11 +10,16 @@ const HEIGHT: f32 = 196.;
 const GAP: f32 = 12.;
 const PATH: &str = "mention-directory";
 
+fn normalized(value: &str) -> String {
+    value.trim().replace('\\', "/").trim_start_matches("./").trim_end_matches('/').to_owned()
+}
+
 fn folders(data: &Value) -> Vec<(String, String)> {
-    rows(&data["assetTree"]).iter().filter(|f| f["shortcut"] != true).filter_map(|f| {
-        let key = id(f);
-        Some((key.to_owned(), data["assetDirectories"][key].as_str()?.to_owned()))
-    }).collect()
+    std::iter::once(("folder:".to_owned(), "assets".to_owned()))
+        .chain(rows(&data["assetTree"]).iter().filter(|f| f["shortcut"] != true && id(f) != "folder:").filter_map(|f| {
+            let key = id(f);
+            Some((key.to_owned(), data["assetDirectories"][key].as_str()?.to_owned()))
+        })).collect()
 }
 
 fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&str>) -> Vec<Choice> {
@@ -25,7 +30,7 @@ fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&s
             if let Some(key) = &item.entity {
                 studio::find(&project["entities"], key).is_some_and(|e| branch.contains(e["folderId"].as_str().unwrap_or("entity:"))
                     || rows(&e["links"]).iter().any(|l| branch.contains(label(l))))
-            } else { item.cover.is_some_and(|i| branch.iter().any(|key| assets::in_folder(&project["assets"][i], key))) }
+            } else { item.cover.is_some_and(|i| assets::in_branch(&project["assets"][i], &branch)) }
         }).collect();
     }
     choices(project, query, images, cast, folder)
@@ -80,6 +85,15 @@ fn variant_token(entity: &Value, index: usize) -> Option<String> {
     Some(format!("@{}·{}", label(&entity["name"]), entities::look_name(entity, look)))
 }
 
+fn replace_trigger(input: &Entity<TextareaState>, range: std::ops::Range<usize>, token: &str, window: &mut Window, cx: &mut App) {
+    input.update(cx, |editor, cx| {
+        let text = editor.value();
+        let utf16 = |i| text[..i].encode_utf16().count();
+        window.focus(&editor.focus_handle(cx), cx);
+        editor.replace_text_in_range(Some(utf16(range.start)..utf16(range.end)), token, window, cx);
+    });
+}
+
 fn mention_field(key: &str) -> Option<bool> {
     let cast = key == "image.prompt" || key.starts_with("node:") || key.starts_with("video:[");
     (cast || key.ends_with(":description") || key.contains(":value:")).then_some(cast)
@@ -101,12 +115,21 @@ fn drop_tokens(project: &Value, ids: &[String], pictures: bool) -> String {
     result
 }
 
+fn pasted_asset(project: &Value, query: &str, pictures: bool) -> Option<String> {
+    let asset = studio::find(&project["assets"], query)?;
+    if pictures && kind(asset) != "image" { return None; }
+    Some(drop_tokens(project, &[query.to_owned()], pictures))
+}
+
 #[test]
 fn dropped_assets_use_global_ids_in_drag_order() {
     let project = json!({"assets":[{"id":"12345678a","name":"海","kind":"image"},{"id":"12345678b","name":"风","kind":"audio"}]});
     let ids = ["12345678b".to_owned(), "12345678a".to_owned()];
     assert_eq!(drop_tokens(&project, &ids, false), "@【风#12345678b】 @【海#12345678a】 ");
     assert_eq!(drop_tokens(&project, &ids, true), "@【海#12345678a】 ");
+    assert_eq!(pasted_asset(&project, "12345678a", true).as_deref(), Some("@【海#12345678a】 "));
+    assert_eq!(pasted_asset(&project, "12345678", false), None);
+    assert_eq!(pasted_asset(&project, "12345678b", true), None);
 }
 
 fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: Option<&str>) -> Vec<Choice> {
@@ -159,7 +182,8 @@ fn module_shortcuts_include_their_children_and_ignore_folder_links() {
     let data = json!({"assetTree":[{"id":"entity:","group":true},{"id":"folder:s","parent":"entity:"},
         {"id":"alias","parent":"entity:","shortcut":true}],"assetDirectories":{"entity:":"assets/实体","folder:s":"assets/实体/春"},
         "project":{"entities":[{"id":"sky","name":"云","folderId":"folder:s"}]}});
-    assert_eq!(folders(&data).len(),2);
+    assert_eq!(folders(&data).len(),3);
+    assert_eq!(assets::trail(&data, "folder:s").iter().map(|v|v.0).collect::<Vec<_>>(), ["","folder:","entity:","folder:s"]);
     assert_eq!(scoped(&data, "", false, true, Some("entity:"))[0].title, "云");
 }
 
@@ -199,6 +223,97 @@ fn references_search_all_folders_and_leave_caret_context_intact() {
 }
 
 impl CreationPanel {
+    pub(crate) fn edit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.enabled || !self.has_project() || self.settings_composing(window, cx) { return; }
+        if self.mention.as_ref().and_then(|m| m.search.as_ref()).is_some_and(|s|
+            s.update(cx, |i,cx| i.marked_text_range(window,cx).is_some())) { return; }
+        if let Some(field) = self.fields.get("creation-transfer") {
+            field.update(cx, |s,cx| { s.focus(window,cx); s.select_all(window,cx); });
+            return;
+        }
+        let folder = if let Some(m) = &mut self.mention {
+            m.paths_open = true;
+            m.folder.clone()
+        } else {
+            if !self.fields.contains_key(PATH) { self.path_return = window.focused(cx); }
+            self.form["browserFolder"].as_str().or(self.form["assetGroup"].as_str())
+                .map(str::to_owned).or_else(|| self.asset_folder())
+        };
+        let current = folder.and_then(|id| self.data["assetDirectories"][id].as_str().map(str::to_owned))
+            .unwrap_or_else(|| "assets".into());
+        let input = self.search_input(PATH, "assets/", window, cx);
+        input.update(cx, |s,cx| {
+            s.set_value(current,window,cx);
+            s.focus(window,cx);
+            s.select_all(window,cx);
+        });
+        cx.notify();
+    }
+
+    fn close_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fields.remove(PATH);
+        if let Some(focus) = self.path_return.take() { focus.focus(window,cx); }
+        cx.notify();
+    }
+
+    fn go_path(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mention.is_some() {
+            self.visit_mention_folder(Some(id.into()), window, cx);
+            return;
+        }
+        self.close_path(window,cx);
+        match self.page {
+            CreationPage::Entities if self.editing_entity() => {
+                self.form["browserFolder"] = json!(id);
+                if !self.form["media"].is_string() { self.form["media"] = json!("ref:image"); }
+                self.fields.remove("entity-media-search");
+            }
+            CreationPage::Nodes => self.form["browserFolder"] = json!(id),
+            CreationPage::Images => {
+                self.form["moduleFolders"] = Value::Null;
+                self.visit_asset_folder(id);
+            }
+            CreationPage::Video => self.visit_asset_folder(id),
+            _ => {
+                if self.route() != CreationPage::Assets { self.switch_page(CreationPage::Assets, "", None); }
+                self.visit_asset_folder(id);
+            }
+        }
+    }
+
+    pub(super) fn path_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.mention.is_some() || !self.enabled { return None; }
+        let input = self.fields.get(PATH)?;
+        if !input.focus_handle(cx).is_focused(window) { return None; }
+        let area = window.viewport_size();
+        let w = (area.width - px(32.)).min(px(820.)).max(px(1.));
+        let h = (area.height * 0.42).min(px(360.));
+        let (shell, layer) = studio::floating("creation-path", self.palette, window, cx);
+        let path = normalized(&input.read(cx).value());
+        let options = folders(&self.data);
+        let exact = options.iter().find(|(_,title)| *title == path).map(|(key,_)|key.clone());
+        let query = path.to_lowercase();
+        let mut list = div().id("creation-path-list").w_full().max_h(h).flex().flex_col().gap_1().smooth_y(window,cx,None);
+        for (key,title) in options {
+            if !title.to_lowercase().contains(&query) { continue; }
+            let button = self.floating_action(format!("path:{key}"), title, true, &layer, window,cx);
+            list = list.child(style::Projected(button.0.focusable(false)).flex_none().w_full().truncate()
+                .on_click(cx.listener(move |this,_,window,cx| this.go_path(&key,window,cx))));
+        }
+        let panel = shell.w(w).child(style::input(input, self.palette,cx)).child(list)
+            .capture_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                if this.settings_composing(window,cx) { return; }
+                match event.keystroke.key.as_str() {
+                    "escape" => this.close_path(window,cx),
+                    "enter" => if let Some(key) = &exact { this.go_path(key,window,cx); },
+                    _ => return,
+                }
+                window.prevent_default(); cx.stop_propagation();
+            }))
+            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, window,cx| this.close_path(window,cx)));
+        Some(motion::popup(panel, point((area.width-w)/2.,area.height*0.15),self.palette,window,cx))
+    }
+
     pub(super) fn mention_drop(&self, body: Div, key: &str, input: Entity<TextareaState>, cx: &Context<Self>) -> Div {
         if mention_field(key).is_none() { return body; }
         let key = key.to_owned();
@@ -208,15 +323,11 @@ impl CreationPanel {
             let tokens = drop_tokens(project, ids, images_only(project, &key));
             if tokens.is_empty() { return; }
             this.mention = None;
-            input.update(cx, |editor, cx| {
-                if editor.marked_text_range(window, cx).is_some() { return; }
-                let text = editor.value();
-                let selection = editor.selected_range();
-                let range = trigger(&text, selection.clone()).map_or(selection, |(range, _)| range);
-                let utf16 = |i| text[..i].encode_utf16().count();
-                window.focus(&editor.focus_handle(cx), cx);
-                editor.replace_text_in_range(Some(utf16(range.start)..utf16(range.end)), &tokens, window, cx);
-            });
+            if input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
+            let editor = input.read(cx);
+            let selection = editor.selected_range();
+            let range = trigger(&editor.value(), selection.clone()).map_or(selection, |(range, _)| range);
+            replace_trigger(&input, range, &tokens, window, cx);
         })
     }
 
@@ -224,15 +335,24 @@ impl CreationPanel {
         let Some(cast) = mention_field(key) else { return };
         let host = window.window_handle();
         let key = key.to_owned();
-        cx.subscribe(input, move |this, input, event: &InputEvent, cx| {
-            if !matches!(event, InputEvent::Change) || this.bodies.get(&key) != Some(&input) { return; }
+        cx.subscribe_in(input, window, move |this, input, event: &InputEvent, window, cx| {
+            if !matches!(event, InputEvent::Change) || this.bodies.get(&key) != Some(input) { return; }
             let editor = input.read(cx);
             let current = trigger(&editor.value(), editor.selected_range());
             let previous = this.mention.take();
             if let Some((range, query)) = current {
                 let project = &this.data["project"];
                 let images_only = images_only(project, &key);
-                let folder = previous.as_ref().filter(|m| m.input == input && m.range.start == range.start)
+                // A pasted full project ID is an explicit reference, even outside the picker directory.
+                if previous.as_ref().is_some_and(|m| &m.input == input && m.range.start == range.start && m.query.is_empty())
+                    && !query.is_empty() && input.focus_handle(cx).is_focused(window)
+                    && let Some(token) = pasted_asset(project, &query, images_only)
+                    && input.update(cx, |e,cx| e.marked_text_range(window,cx).is_none()) {
+                    replace_trigger(input, range, &token, window, cx);
+                    cx.notify();
+                    return;
+                }
+                let folder = previous.as_ref().filter(|m| &m.input == input && m.range.start == range.start)
                     .map_or_else(|| if !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
                         else { this.asset_folder() }, |m| m.folder.clone());
                 let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref()));
@@ -242,7 +362,7 @@ impl CreationPanel {
                         let _ = owner.update(cx, |view, cx| view.mention_key(&event.keystroke, window, cx));
                     }
                 });
-                this.mention = Some(Picker { _keys: keys, key: key.clone(), input, range, filter: query.clone(), search: None, query, folder, paths_open: false, cell: 0,
+                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: input.clone(), range, filter: query.clone(), search: None, query, folder, paths_open: false, cell: 0,
                     images_only, cast, choices, columns: 1, active: 0, scroll: Default::default() });
             }
             if previous.is_some() || this.mention.is_some() { cx.notify(); }
@@ -251,6 +371,7 @@ impl CreationPanel {
 
     fn visit_mention_folder(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mention.as_mut() else { return };
+        self.fields.remove(PATH);
         m.input.focus_handle(cx).focus(window, cx);
         m.choices = Rc::new(scoped(&self.data, &m.filter, m.images_only, m.cast, folder.as_deref()));
         m.folder = folder;
@@ -295,15 +416,13 @@ impl CreationPanel {
 
     fn insert_token(&mut self, token: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = self.mention.take() else { return };
+        self.fields.remove(PATH);
         cx.notify();
         if self.bodies.get(&picker.key) != Some(&picker.input) { return; }
-        picker.input.update(cx, |editor, cx| {
-            let text = editor.value();
-            if editor.marked_text_range(window, cx).is_some() || trigger(&text, editor.selected_range()) != Some((picker.range.clone(), picker.query)) { return; }
-            let utf16 = |i| text[..i].encode_utf16().count();
-            window.focus(&editor.focus_handle(cx), cx);
-            editor.replace_text_in_range(Some(utf16(picker.range.start)..utf16(picker.range.end)), &format!("{token} "), window, cx);
-        });
+        let editor = picker.input.read(cx);
+        if trigger(&editor.value(), editor.selected_range()) != Some((picker.range.clone(), picker.query))
+            || picker.input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
+        replace_trigger(&picker.input, picker.range, &format!("{token} "), window, cx);
     }
 
     fn mention_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -311,10 +430,10 @@ impl CreationPanel {
         if m.paths_open && let Some(input) = self.fields.get(PATH) && input.focus_handle(cx).is_focused(window) {
             if input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
             match key.key.as_str() {
-                "escape" => { m.paths_open = false; m.input.focus_handle(cx).focus(window, cx); }
+                "escape" => { m.paths_open = false; self.fields.remove(PATH); m.input.focus_handle(cx).focus(window, cx); }
                 "enter" => {
-                    let query = input.read(cx).value().trim().replace('\\', "/");
-                    if let Some((key,_)) = folders(&self.data).into_iter().find(|(_, path)| path == query.trim_end_matches('/')) {
+                    let query = normalized(&input.read(cx).value());
+                    if let Some((key,_)) = folders(&self.data).into_iter().find(|(_, path)| path == &query) {
                         self.visit_mention_folder(Some(key), window, cx);
                     }
                 }
@@ -457,35 +576,35 @@ impl CreationPanel {
                 }).unwrap_or_default()
             }));
         }
-        let folders = folders(&self.data);
-        let name = folders.iter().find(|(id, _)| Some(id.as_str()) == folder.as_deref())
-            .map(|(_, title)| title.clone()).unwrap_or_else(|| crate::i18n::tr("切换目录").into());
         let search = paths_open.then(|| self.search_input(PATH, "assets/", window, cx));
-        let query = search.as_ref().map(|i| i.read(cx).value().trim().replace('\\', "/").to_lowercase()).unwrap_or_default();
+        let query = search.as_ref().map(|i| normalized(&i.read(cx).value()).to_lowercase()).unwrap_or_default();
         let path_button = |key: ElementId, title: String, window: &mut Window, cx: &mut App| {
             let button = self.floating_action(key, title, true, &layer, window, cx);
             style::Projected(button.0.focusable(false)).min_w_0().max_w_full().truncate()
         };
-        let root = path_button("mention-root".into(), crate::i18n::tr("全局素材库").into(), window, cx)
-            .flex_none().selected(folder.is_none())
-            .on_click(cx.listener(|this, _, window, cx| this.visit_mention_folder(None, window, cx)));
-        let current = path_button("mention-folder".into(), format!("{name} {}", if paths_open { "▴" } else { "▾" }),
-            window, cx).aria_expanded(paths_open)
+        let mut crumbs = div().id("mention-crumbs").min_w_0().flex_1().flex().items_center().gap_1();
+        for (index, (id, title)) in assets::trail(&self.data, folder.as_deref().unwrap_or("")).into_iter().enumerate() {
+            if index > 0 { crumbs = crumbs.child("›"); }
+            let target = (!id.is_empty()).then(|| id.to_owned());
+            crumbs = crumbs.child(path_button(format!("mention-crumb:{id}").into(), title.into(), window, cx)
+                .flex_none().max_w(px(260.)).selected(folder == target)
+                .on_click(cx.listener(move |this, _, window, cx| this.visit_mention_folder(target.clone(), window, cx))));
+        }
+        let edit = path_button("mention-folder".into(), crate::i18n::tr("编辑路径").into(), window, cx)
+            .flex_none().aria_expanded(paths_open)
             .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(m) = &mut this.mention {
-                    m.paths_open = !m.paths_open;
-                    if m.paths_open {
-                        this.fields.remove(PATH);
-                        this.search_input(PATH, "assets/", window, cx).focus_handle(cx).focus(window, cx);
-                    } else { m.input.focus_handle(cx).focus(window, cx); }
+                if this.mention.as_ref().is_some_and(|m| m.paths_open) {
+                    let m = this.mention.as_mut().unwrap();
+                    m.paths_open = false;
+                    m.input.focus_handle(cx).focus(window, cx);
                     cx.notify();
-                }
+                } else { this.edit_path(window, cx); }
             }));
-        let path = div().w_full().flex().items_center().gap_2().child(root).child("›").child(current);
+        let path = div().w_full().flex().items_center().gap_2().child(crumbs.smooth_x(window,cx,None)).child(edit);
         let mut panel = shell.w(px(width)).child(header).child(path);
-        let mut shortcuts = div().id("mention-shortcuts").w_full().flex().flex_none().gap_2();
+        let mut shortcuts = div().id("mention-shortcuts").min_w_0().flex_1().flex().gap_2();
         let mut seen = std::collections::BTreeSet::new();
-        for key in assets::MODULE_ROOTS.into_iter().chain(rows(&self.data["folderFavorites"]).iter().map(label)) {
+        for key in rows(&self.data["folderFavorites"]).iter().map(label).chain(assets::MODULE_ROOTS) {
             if !seen.insert(key) { continue; }
             let Some(node) = studio::find(&self.data["assetTree"], key) else { continue };
             let target = key.to_owned();
@@ -494,11 +613,12 @@ impl CreationPanel {
             shortcuts = shortcuts.child(path_button(format!("mention-shortcut:{key}").into(), name, window, cx).flex_none()
                 .on_click(cx.listener(move |this, _, window, cx| this.visit_mention_folder(Some(target.clone()), window, cx))));
         }
-        panel = panel.child(shortcuts.smooth_x(window,cx,None));
+        panel = panel.child(div().w_full().flex().items_center().gap_3()
+            .child(studio::caption(crate::i18n::tr("收藏"),p).flex_none()).child(shortcuts.smooth_x(window,cx,None)));
         if let Some(search) = search {
             panel = panel.child(style::input(&search, p, cx).on_mouse_down(gpui::MouseButton::Left, |_,_,cx| cx.stop_propagation()));
             let mut options = style::actions().w_full();
-            for (id, title) in folders {
+            for (id, title) in folders(&self.data) {
                 if !title.to_lowercase().contains(&query) { continue; }
                 let target = id.clone();
                 let active = folder.as_deref() == Some(id.as_str());

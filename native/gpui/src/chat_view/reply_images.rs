@@ -54,6 +54,8 @@ impl Images {
             if measure { return frame.into_any_element(); }
             let label = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             frame.image_cache(retain_all(format!("reply-image-{}", path.display())))
+                .id(("reply-image-frame", slot)).cursor_pointer()
+                .on_click(super::image_viewer::enlarge(path.clone()))
                 .child(img(path).id(("reply-picture", slot)).size_full().object_fit(ObjectFit::Contain)
                     .with_fallback(move || div().child(crate::tr_format!("无法预览：{label}", "Preview unavailable: {label}")).into_any_element()))
                 .into_any_element()

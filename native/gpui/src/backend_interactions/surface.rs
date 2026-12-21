@@ -19,14 +19,23 @@ impl InteractionPanel {
     }
 
     fn has_external_controls(&self, window: &Window) -> bool {
-        let input_active = self.input_generation != u64::MAX && window.is_visible() && window.is_window_active();
+        let input_active = self.input_generation != u64::MAX && self.window_input_active(window);
         input_active && self.inline_references.as_ref().is_some_and(InlineReferenceControls::present)
-            || self.controls.as_ref().is_some_and(|controls| {
-                controls.auth_label.is_some()
-                    || controls.recovery_notice().is_some()
-                    || input_active && controls.auth_revision != u64::MAX && self.auth_input_generation != u64::MAX && controls.auth_text.is_some()
-                    || controls.actions.iter().any(|(action, _)| action.is_external())
-            })
+            || self.has_workspace_controls(input_active)
+    }
+
+    pub(crate) fn references_only(&self) -> bool {
+        self.model.front().is_none() && !self.has_workspace_controls(true)
+            && self.inline_references.as_ref().is_some_and(InlineReferenceControls::present)
+    }
+
+    fn has_workspace_controls(&self, input_active: bool) -> bool {
+        self.controls.as_ref().is_some_and(|controls| {
+            controls.auth_label.is_some()
+                || controls.recovery_notice().is_some()
+                || input_active && controls.auth_revision != u64::MAX && self.auth_input_generation != u64::MAX && controls.auth_text.is_some()
+                || controls.actions.iter().any(|(action, _)| action.is_external())
+        })
     }
 
     pub(super) fn render_for(&mut self, surface: Surface, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {

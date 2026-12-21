@@ -21,12 +21,13 @@ pub(in crate::creation) struct Menu {
     focus: FocusHandle,
     trigger: FocusHandle,
     editing: Option<Edit>,
+    pending_rename: Option<String>,
     deleting: Option<Value>,
     tags: labels::TagMenu,
 }
 
 #[derive(Clone, Copy)]
-enum Command { Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { NewEntity, CopyId, Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -91,7 +92,7 @@ impl CreationPanel {
         self.close_transfer();
         self.close_asset_menu();
         window.prevent_default();
-        let menu = Menu { folder: None, reference: false, target: target.map(str::to_owned), anchor, focus: cx.focus_handle(), trigger: trigger.clone(), editing: None, deleting: None, tags: Default::default() };
+        let menu = Menu { folder: None, reference: false, target: target.map(str::to_owned), anchor, focus: cx.focus_handle(), trigger: trigger.clone(), editing: None, pending_rename: None, deleting: None, tags: Default::default() };
         if rename { self.quick_edit(menu, Edit::Name, window, cx); }
         else {
             window.focus(&menu.focus, cx);
@@ -162,6 +163,8 @@ impl CreationPanel {
             return;
         }
         match (command, menu.target.as_deref()) {
+            (Command::NewEntity, None) => self.new_entity(),
+            (Command::CopyId, Some(id)) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.to_owned())),
             (Command::Locate, Some(id)) => self.locate_item(id),
             (Command::EntityFiles, Some(id)) => {
                 self.visit_asset_folder(&format!("group:entity:{id}"));
@@ -299,7 +302,9 @@ impl CreationPanel {
         }
         if self.entity_target() {
             let Some(entity) = asset else {
-                return body.child(list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
+                return body.child(list
+                    .when(self.page == CreationPage::Entities, |list| list.child(item("new-entity", crate::i18n::tr("新建实体"), Command::NewEntity)))
+                    .child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
             };
             let mut list = list.child(item("tags", crate::i18n::tr("标签"), Command::Tags))
                 .child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate))
@@ -324,6 +329,7 @@ impl CreationPanel {
         if menu.reference && let Some(asset) = asset {
             return body.child(list.child(studio::caption(file_name(asset), p).truncate().px_3())
                 .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen))
+                .child(item("copy-id", crate::i18n::tr("复制 ID"), Command::CopyId))
                 .when(rows(&self.form["image"]["assetIds"]).contains(&asset["id"]), |list|
                     list.child(item("remove-reference", crate::i18n::tr("移除参考"), Command::RemoveReference)))
                 .when(!rows(&asset["links"]).is_empty(), |list|
@@ -348,6 +354,7 @@ impl CreationPanel {
         }
         let mut list = list.child(studio::caption(file_name(asset), p).truncate().px_3().py_1().flex_none())
             .child(item("name", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
+            .child(item("copy-id", crate::i18n::tr("复制 ID"), Command::CopyId))
             .when(self.page == CreationPage::Assets, |list| list.child(item("references", crate::i18n::tr("查看引用"), Command::References)))
             .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
             .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
@@ -369,8 +376,24 @@ impl CreationPanel {
             .child(item("delete", crate::i18n::tr("删除原件及全部链接…"), Command::Delete)))
     }
 
+    fn refreshing_rename(&self) -> bool {
+        self.enabled && self.opening.is_none() && self.wire.pending_args("open").is_some()
+            && self.asset_menu.as_ref().is_some_and(|m| m.editing == Some(Edit::Name) && m.target.is_some())
+    }
+
+    pub(in crate::creation) fn resume_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = &mut self.asset_menu else { return };
+        let Some(value) = menu.pending_rename.take() else { return };
+        let Some(id) = menu.target.clone() else { return };
+        if self.ready() && self.value(QUICK, cx) == value
+            && studio::find(&self.data["project"]["assets"], &id).is_some() {
+            let (op, args) = Edit::Name.request(&[id], &value);
+            self.send(op, args, cx);
+        }
+    }
+
     pub(super) fn asset_popup(&mut self, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.ready() { return None; }
+        if !self.ready() && !self.refreshing_rename() { return None; }
         self.asset_menu.as_mut()?.tags.tick(window, cx);
         let menu = self.asset_menu.as_ref()?;
         let asset = match &menu.target {
@@ -412,7 +435,19 @@ impl CreationPanel {
             let color = format!("#{:06X}", self.tag_color(&value));
             self.search_input(COLOR, "#RRGGBB", window, cx).update(cx, |s, cx| s.set_value(color, window, cx));
         }
-        let input = self.search_input(QUICK, edit.labels().1, window, cx);
+        let input = if edit == Edit::Name {
+            // The editor paints its own text. Only a change in submit eligibility affects the panel.
+            let input = cx.new(|cx| InputState::new(window,cx).placeholder(edit.labels().1));
+            let mut valid = !value.trim().is_empty();
+            cx.subscribe(&input, move |_, field, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let next = !field.read(cx).value().trim().is_empty();
+                    if next != valid { valid = next; cx.notify(); }
+                }
+            }).detach();
+            self.fields.insert(QUICK.into(), input.clone());
+            input
+        } else { self.search_input(QUICK, edit.labels().1, window, cx) };
         input.update(cx, |s, cx| {
             s.set_value(value, window, cx);
             s.set_selected_range(0..end, cx);
@@ -424,7 +459,8 @@ impl CreationPanel {
     }
 
     fn submit_quick_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready() { return; }
+        let refreshing = self.refreshing_rename();
+        if !self.ready() && !refreshing { return; }
         let Some(menu) = &self.asset_menu else { return };
         let Some(edit) = menu.editing else { return };
         let value = self.value(QUICK, cx);
@@ -452,6 +488,10 @@ impl CreationPanel {
         if edit == Edit::RenameTag {
             let tag = menu.tags.manage.clone().unwrap();
             return self.change_tag("rename", &tag, Some(value.trim()), cx);
+        }
+        if refreshing {
+            self.asset_menu.as_mut().unwrap().pending_rename = Some(value);
+            return;
         }
         let ids: Vec<_> = menu.target.iter().cloned().collect();
         let (op, args) = edit.request(&ids, &value);

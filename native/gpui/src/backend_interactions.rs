@@ -413,7 +413,7 @@ pub struct InteractionPanel {
     thinking_scale: Option<ThinkingScale>,
     thinking_slider: Option<ThinkingSlider>,
     #[cfg(test)]
-    headless_input: bool,
+    pub(crate) headless_input: bool,
 }
 impl EventEmitter<InteractionRequest> for InteractionPanel {}
 impl EventEmitter<WorkspaceRequest> for InteractionPanel {}

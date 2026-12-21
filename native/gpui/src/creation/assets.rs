@@ -169,6 +169,18 @@ pub(super) fn project_directory(data: &Value) -> &str {
         .or_else(|| data["project"]["name"].as_str()).unwrap_or(crate::i18n::tr("素材库"))
 }
 
+pub(super) fn trail<'a>(data: &'a Value, mut key: &'a str) -> Vec<(&'a str, &'a str)> {
+    let mut path = Vec::new();
+    while !key.is_empty() && key != "folder:" {
+        let Some(item) = studio::find(&data["assetTree"], key) else { break };
+        path.push((key, label(&item["name"])));
+        key = label(&item["parent"]);
+    }
+    path.extend([("folder:", "assets"), ("", project_directory(data))]);
+    path.reverse();
+    path
+}
+
 fn original_crumbs(data: &Value, asset: &Value) -> String {
     let mut parts = label(&asset["path"]).split('/');
     parts.next_back();
@@ -197,6 +209,10 @@ pub(super) fn folder_titles(data: &Value) -> impl Iterator<Item = (&str, String)
 pub(super) fn in_folder(asset: &Value, id: &str) -> bool {
     asset["folderId"].as_str().map_or_else(|| id.strip_prefix("folder:") == Some(label(&asset["folder"])), |key| key == id)
         || rows(&asset["links"]).iter().any(|link| link == id)
+}
+
+pub(super) fn in_branch(asset: &Value, scope: &BTreeSet<&str>) -> bool {
+    scope.contains(primary_folder(asset).as_str()) || rows(&asset["links"]).iter().any(|l| scope.contains(label(l)))
 }
 
 pub(super) fn folder_branch<'a>(data: &'a Value, id: &'a str) -> BTreeSet<&'a str> {
@@ -349,7 +365,7 @@ impl CreationPanel {
 
     pub(super) fn asset_folder(&self) -> Option<String> {
         let current = || self.form["assetFolder"].as_str()
-            .filter(|id| studio::find(&self.data["assetTree"], id).is_some()).map(str::to_owned);
+            .filter(|id| *id == "folder:" || studio::find(&self.data["assetTree"], id).is_some()).map(str::to_owned);
         match self.page {
             CreationPage::Images => current().or_else(|| Some(IMAGE_FOLDER.into())),
             CreationPage::Video => current().or_else(|| Some(self.video.asset_folder())),
@@ -373,10 +389,14 @@ impl CreationPanel {
 
     // Pickers retain access to their own outputs; library navigation stays exact.
     pub(super) fn page_assets(&self) -> impl DoubleEndedIterator<Item = (usize, &Value)> {
-        let folder = self.asset_folder();
+        let folder = self.form["browserFolder"].as_str().map(str::to_owned).or_else(|| self.asset_folder());
         let outputs = self.module_outputs(folder.as_deref().unwrap_or_default());
+        let branch = folder.as_deref().filter(|_| self.page != CreationPage::Video)
+            .and_then(|key| studio::find(&self.data["assetTree"], key)).filter(|f| f["group"] == true)
+            .map(|f| folder_branch(&self.data, studio::id(f)));
         rows(&self.data["project"]["assets"]).iter().enumerate()
             .filter(move |(_, a)| folder.as_deref().is_none_or(|key| in_folder(a, key))
+                || branch.as_ref().is_some_and(|scope| in_branch(a, scope))
                 || a["folderId"].as_str().is_some_and(|k| outputs.contains(k))
                 || rows(&a["links"]).iter().any(|l| outputs.contains(label(l))))
     }
@@ -601,7 +621,7 @@ impl CreationPanel {
         let current = self.asset_folder()?;
         let tree = rows(&self.data["assetTree"]);
         let mut folders = tree.iter().filter(|f| f["parent"] == current && studio::id(f).starts_with("folder:")).peekable();
-        let inside = current.starts_with("folder:");
+        let inside = current.starts_with("folder:") || !rows(&self.form["moduleFolders"]).is_empty();
         if !inside && folders.peek().is_none() { return None; }
         let focus = window.use_keyed_state("module-folders", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let mut row = div().id("module-directories").w_full().min_w_0().flex_none().flex().items_center().gap_2().track_focus(&focus);
@@ -658,6 +678,11 @@ impl CreationPanel {
         let root = format!("group:{input}");
         let output = format!("outputs:{input}");
         let video = studio::find(tree, &root)?;
+        if !trail(&self.data, current).iter().any(|(key,_)| *key == root) {
+            let title = label(&self.data["assetDirectories"][current]);
+            return Some(style::actions().child(self.action("video-path-return", title, window, cx,
+                move |this,_| this.visit_asset_folder(&input)).truncate()));
+        }
         let mut trail = Vec::new();
         let mut key = current;
         while key != root && key != input && key != output {
@@ -693,16 +718,8 @@ impl CreationPanel {
         let group = label(&self.form["assetGroup"]);
         let p = self.palette;
         let tree = &self.data["assetTree"];
-        let mut trail = Vec::new();
-        let mut key = if group.is_empty() { current } else { group };
-        while !key.is_empty() && key != "folder:" {
-            let Some(item) = studio::find(tree, key) else { break };
-            trail.push((key, label(&item["name"])));
-            key = label(&item["parent"]);
-        }
+        let trail = trail(&self.data, if group.is_empty() { current } else { group });
         let entities = self.page == CreationPage::Entities;
-        trail.extend([("folder:", "assets"), ("", project_directory(&self.data))]);
-        trail.reverse();
         let destination = |id: &str| {
             if id.is_empty() || id == "folder:" { return Some("folder:".to_owned()); }
             folder_destination(studio::find(tree, id)?)

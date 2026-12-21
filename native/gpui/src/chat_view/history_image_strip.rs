@@ -1,4 +1,4 @@
-//! Inline, display-only images in user bubbles and expanded tool details.
+//! Inline images in user bubbles and expanded tool details.
 use std::sync::Arc;
 
 use gpui::{AnyElement, Div, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderImage, Rgba, Role,
@@ -45,6 +45,7 @@ fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, foreground: 
         let (w, h) = (size.width.0.max(1) as f32, size.height.0.max(1) as f32);
         let width = w.min(460.).min(340. * w / h);
         tile.aria_label(alt).w(px(width)).aspect_ratio(w / h)
+            .cursor_pointer().on_click(super::image_viewer::enlarge(image.clone()))
             .child(preview_image(image))
     } else {
         let label = crate::tr_format!("{alt}不可用", "{alt} unavailable");
@@ -121,7 +122,8 @@ impl ToolStrip {
                     |frame| frame.child(surface(SurfaceLevel::Raised, PREVIEW_RADIUS)));
             let frame = if let Some(image) = &slot.thumbnail {
                 track(image);
-                frame.role(Role::Image).aria_label(alt).child(preview_image(image))
+                frame.role(Role::Image).aria_label(alt).cursor_pointer()
+                    .on_click(super::image_viewer::enlarge(image.clone())).child(preview_image(image))
             } else if slot.pending && self.inline_result.is_none() {
                 frame.role(Role::Image).aria_label(alt)
             } else {

@@ -19,6 +19,7 @@ impl CreationPanel {
         {
             pane.hover.set_scope(self.wire.scope().clone());
             pane.activity = self.activity.clone();
+            pane.library_location = self.library_location.clone();
         }
         pane.copy_project(&self.data);
         pane
@@ -29,6 +30,9 @@ impl CreationPanel {
             #[cfg(feature = "creation")]
             if self.page == CreationPage::Nodes && !self.selected.is_empty() {
                 other.locate_node(&self.selected, cx);
+            } else if self.route() == CreationPage::Assets && self.selected.is_empty() && !other.editing_entity()
+                && let Some(id) = self.form["assetGroup"].as_str().or(self.form["assetFolder"].as_str()) {
+                other.visit_asset_folder(id);
             } else if self.page == CreationPage::Entities {
                 if !other.editing_entity() {
                     other.switch_page(self.page, &self.selected, None);
@@ -79,7 +83,10 @@ impl CreationPanel {
                 return;
             }
             #[cfg(feature = "creation")]
-            self.accept_nodes("open", project);
+            {
+                self.select_delivered_image(payload);
+                self.accept_nodes("open", project);
+            }
             self.copy_project(payload);
         } else if self.page == CreationPage::Permissions && let Some(people) = payload["people"].as_array() {
             self.people = people.clone();

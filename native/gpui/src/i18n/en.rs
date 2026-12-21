@@ -1035,6 +1035,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("复制", "Copy"),
     ("复制 / 终端中断", "Copy / Interrupt terminal"),
     ("复制 / 终端复制", "Copy / Copy in terminal"),
+    ("复制 ID", "Copy ID"),
     ("复制…", "Copy…"),
     ("复制中", "Copying"),
     ("复制代码", "Copy code"),

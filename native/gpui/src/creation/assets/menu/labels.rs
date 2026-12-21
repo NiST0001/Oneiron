@@ -143,7 +143,7 @@ impl CreationPanel {
             if !primary_activation(event) || !this.ready() { return; }
             let trigger = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
             let menu = Menu { folder: None, reference: false, target: this.selected_assets().into_iter().next(), anchor: window.mouse_position(),
-                focus: cx.focus_handle(), trigger, editing: None, deleting: None, tags: TagMenu::default() };
+                focus: cx.focus_handle(), trigger, editing: None, pending_rename: None, deleting: None, tags: TagMenu::default() };
             this.quick_edit(menu, Edit::NewTag, window, cx);
             cx.notify();
         })))

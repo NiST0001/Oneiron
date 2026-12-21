@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.28',
+    changes: [
+      '双击会话图片可在独立窗口全屏查看，按 Esc、F11 或再次双击返回原阅读位置。',
+      '创作页可按 Ctrl+L 输入工程相对路径，按回车进入已有目录。@ 面板和素材库共用目录导航。'
+    ]
+  },
+  {
     version: '0.2.27',
     changes: [
       '在素材库单击实体可展开变体并选择展示项。旧工程首次编辑时沿用原有继承关系填入各变体，保存后各自独立。',

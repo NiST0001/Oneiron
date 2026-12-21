@@ -172,6 +172,7 @@ pub(super) struct FloatingConversation {
     pub navigation: Option<AnyElement>,
     pub composer: AnyElement,
     pub requests: Option<AnyElement>,
+    pub references_only: bool,
     pub request_glass: RequestGlass,
     pub request_lift: f32,
     pub reserve_navigation: bool,
@@ -228,7 +229,7 @@ impl Element for FloatingConversation {
                 }));
             (origin, measured.height + px(8.))
         });
-        let covered = composer.height + panel.map_or(px(0.), |(_, height)| height);
+        let covered = composer.height + panel.filter(|_| !self.references_only).map_or(px(0.), |(_, height)| height);
         let floats = history_floats(uncovered, self.topbar_inset);
         self.clearance.set(if floats { covered + px(8.) } else { px(0.) });
         let history_height = if floats { bounds.size.height } else { (bounds.size.height - covered).max(px(0.)) };

@@ -12,6 +12,7 @@ impl CreationPanel {
             error: None, notice: None, refresh: false, opening: None,
             #[cfg(feature = "creation")] saved: None,
             #[cfg(feature = "creation")] mention: None,
+            #[cfg(feature = "creation")] path_return: None,
             #[cfg(feature = "creation")] picker: style::PanelPicker::default().with_text_size(type_px(18.)),
             #[cfg(feature = "creation")] import: None,
             #[cfg(feature = "creation")] asset_menu: None,
@@ -21,6 +22,7 @@ impl CreationPanel {
             #[cfg(feature = "creation")] audition: Default::default(),
             #[cfg(feature = "creation")] image_desk: Default::default(),
             #[cfg(feature = "creation")] image_editor: None,
+            #[cfg(feature = "creation")] library_location: Default::default(),
         }
     }
 
@@ -58,6 +60,7 @@ impl CreationPanel {
             self.board = Default::default();
             self.image_desk.cancel();
             self.image_editor = None;
+            self.library_location.set(None);
             self.form = json!({});
         }
     }
@@ -116,6 +119,7 @@ impl CreationPanel {
         if !self.wire.busy() {
             #[cfg(feature = "creation")] {
                 self.video.pending_drop = None;
+                self.resume_rename(cx);
                 self.resume_properties(cx);
             }
             if self.refresh && self.enabled { self.refresh(cx); }
@@ -128,6 +132,11 @@ impl CreationPanel {
             CreationPage::Video => self.video.stop(),
             CreationPage::Nodes => { self.board.cancel(); self.video.stop(); }
             CreationPage::Images => { self.image_desk.cancel(); self.park_image_editor(); }
+            CreationPage::Assets | CreationPage::Entities => {
+                let folder = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str())
+                    .unwrap_or(if self.page == CreationPage::Entities { "entity:" } else { "" });
+                self.library_location.set(Some((folder.to_owned(), self.flat_library())));
+            }
             _ => {}
         }
         self.page = page;
@@ -135,6 +144,16 @@ impl CreationPanel {
         #[cfg(feature = "creation")]
         if _project.is_some_and(|id| self.data["project"]["id"] != id) {
             self.image_editor = None;
+            self.library_location.set(None);
+        } else if page == CreationPage::Assets && object.is_empty() {
+            if let Some((folder, flat)) = self.library_location.take()
+                && (matches!(folder.as_str(), "" | "folder:" | "entity:") || studio::find(&self.data["assetTree"], &folder).is_some()) {
+                self.visit_asset_folder(&folder);
+                if flat {
+                    self.page = CreationPage::Assets;
+                    self.form["flat"] = json!(true);
+                }
+            }
         } else if page == CreationPage::Images && let Some(editor) = self.image_editor.take() {
             if let Value::Object(values) = editor.values {
                 for (key, value) in values { self.form[key] = value; }
@@ -260,6 +279,7 @@ impl CreationPanel {
         } else {
             #[cfg(feature = "creation")]
             {
+                if opening.is_none() { self.select_delivered_image(&payload); }
                 if let Some(project) = payload.get("project") {
                     if op == "open" && opening.is_none() { self.merge_entity_copies(project); }
                     self.sync_jobs(project, cx);
@@ -293,9 +313,6 @@ impl CreationPanel {
             #[cfg(feature = "creation")]
             if op == "generate.prepare" && matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Nodes) {
                 self.show_jobs(true);
-            } else if op == "generate.confirm" && self.page == CreationPage::Images && !self.jobs_visible()
-                && let Some(id) = payload["imageOutputId"].as_str() {
-                self.selected = id.to_owned();
             }
             if matches!(op, "proxies.build" | "proxies.clear" | "relocate") { self.data["playback"] = Value::Null; }
             self.notice = payload["notice"].as_str().map(str::to_owned);
@@ -507,7 +524,7 @@ impl Render for CreationPanel {
         let root = root.child(div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col()
             .smooth_y(window, cx, Some(&self.scroll)).child(body));
         #[cfg(feature = "creation")]
-        let root = root.relative().children(self.saved_bar(window, cx)).children(self.mention_panel(window, cx));
+        let root = root.relative().children(self.saved_bar(window, cx)).children(self.mention_panel(window, cx)).children(self.path_popup(window,cx));
         root
     }
 }

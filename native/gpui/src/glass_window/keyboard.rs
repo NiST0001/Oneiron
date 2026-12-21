@@ -108,6 +108,16 @@ impl RootView {
             cx.stop_propagation(); return;
         }
         if !self.settings_open && self.topbar.read(cx).selected_tab().creation().is_some() {
+            #[cfg(feature = "creation")]
+            if key == "l" && mods.control && !mods.alt && !mods.shift && !mods.platform && !mods.function
+                && let Some(page) = self.topbar.read(cx).selected_tab().creation()
+                && let Some(view) = self.backend.as_ref().and_then(|b| b.workbench())
+                && let Some((_, panel)) = view.read(cx).creation_panes().into_iter().find(|&(p, _)| p == page) {
+                if !event.is_held { panel.update(cx, |pane,cx| pane.edit_path(window,cx)); }
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             self.workspace_shortcut(event, window, cx);
             return;
         }

@@ -21,6 +21,17 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
         let bounds = main.read(cx).bounds.clone();
         let face = main.read(cx).requests.face.clone();
         let editor = bounds.borrow().unwrap().bounds;
+        use crate::backend_interactions::{InlineReferenceAction, InlineReferenceControls};
+        panel.update(cx, |p, _| p.headless_input = true);
+        let history = main.update(cx, |view, _| view.chat.sample_history_scroll());
+        let before = (history.bounds(), history.max_offset(), history.offset());
+        panel.update(cx, |p, cx| p.set_inline_references(Some(InlineReferenceControls {
+            generation: 1, status: None, actions: vec![(InlineReferenceAction::List, "查找引用文件".into())],
+        }), cx));
+        draw(window, cx);
+        assert!(face.get().is_some());
+        assert_eq!((history.bounds(), history.max_offset(), history.offset()), before);
+        panel.update(cx, |p, cx| { p.headless_input = false; p.set_inline_references(None, cx); });
         let first = json!({"id":"p","cwd":"/demo","sessionPath":"/demo/chat",
             "toolName":"read","summary":"读取文件","detail":"src/lib.rs"});
         let second = json!({"id":"a","cwd":"/demo","sessionPath":"/demo/chat","toolName":"bash","detail":"pwd\n".repeat(40)});

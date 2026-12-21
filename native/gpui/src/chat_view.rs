@@ -50,6 +50,7 @@ mod native_markdown_reveal;
 mod native_chat_selection;
 pub(crate) mod history_rail;
 pub(crate) mod history_image_strip;
+mod image_viewer;
 pub(crate) mod turn_file_card;
 pub(crate) mod tool_group_view;
 pub(crate) mod reasoning_summary_view;

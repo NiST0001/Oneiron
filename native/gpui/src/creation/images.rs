@@ -166,6 +166,38 @@ impl CreationPanel {
         self.page_assets().rev().filter(|(_, asset)| asset["kind"] == "image")
     }
 
+    // Direct replies and background deliveries both publish the completed job and its originals.
+    pub(super) fn select_delivered_image(&mut self, payload: &Value) {
+        let active = self.page == CreationPage::Images;
+        if active && self.jobs_visible() || !active && self.image_editor.is_none() { return; }
+        let before = &self.data["project"];
+        let project = &payload["project"];
+        let mut output = payload["imageOutputId"].as_str();
+        if project.is_object() {
+            if project["id"] != before["id"] { return; }
+            let done: std::collections::BTreeSet<_> = rows(&before["jobs"]).iter()
+                .filter(|j| j["status"] == "done").map(studio::id).collect();
+            let fresh: Vec<_> = rows(&project["jobs"]).iter().filter(|j| j["status"] == "done"
+                && job_page(j) == CreationPage::Images && !done.contains(studio::id(j))).collect();
+            if fresh.is_empty() && output.is_none() { return; }
+            output = rows(&project["assets"]).iter().rev().find(|a| a["kind"] == "image"
+                && assets::in_folder(a, "output:image") && fresh.iter().any(|j| is_job_result(j, a)))
+                .map(studio::id).or(output);
+        }
+        let Some(id) = output else { return };
+        if active {
+            self.form["assetFolder"] = Value::Null;
+            self.form["browserFolder"] = Value::Null;
+            self.form["moduleFolders"] = Value::Null;
+            self.form["attachImage"] = Value::Null;
+            self.form["frameDestinations"] = Value::Null;
+            self.selected = id.to_owned();
+        } else if let Some(editor) = &mut self.image_editor {
+            editor.selected = id.to_owned();
+        }
+        self.asset_grid.gallery.scroll.set_offset(Default::default());
+    }
+
     pub(super) fn jobs_visible(&self) -> bool {
         self.form["jobsOpen"] == true || self.page == CreationPage::Images
             && focused_job(&self.data["project"], &self.selected).is_some()
@@ -1071,6 +1103,33 @@ mod tests {
         panel.selected = "batch".into();
         panel.show_jobs(false);
         assert_eq!(panel.selected, "new");
+    }
+
+    #[test]
+    fn delivered_images_follow_gallery_order_once_and_ignore_node_jobs() {
+        let mut p = CreationPanel::new(Default::default());
+        p.page = CreationPage::Images;
+        p.selected = "old".into();
+        p.form = json!({"assetFolder":"folder:other","compareImage":"old","image":{"assetIds":["old"]}});
+        p.data = json!({"project":{"id":"p","jobs":[{"id":"batch","status":"submitted"}]}});
+        let reply = json!({"imageOutputId":"a","project":{"id":"p","jobs":[
+            {"id":"batch","input":{"kind":"image"},"status":"done","outputIds":["a","b"]},
+            {"id":"node","input":{"kind":"image"},"nodeId":"n","status":"done","outputId":"c"}],
+            "assets":[{"id":"a","kind":"image","folderId":"output:image"},
+                {"id":"b","kind":"image","folderId":"output:image"},{"id":"c","kind":"image","folderId":"output:image"}]}});
+        let snapshot = json!({"project":reply["project"]});
+        p.select_delivered_image(&reply);
+        assert_eq!(p.selected,"b");
+        assert_eq!(p.form["compareImage"],"old");
+        assert_eq!(p.form["image"]["assetIds"],json!(["old"]));
+        assert!(p.form["assetFolder"].is_null());
+        p.selected = "old".into();
+        p.select_delivered_image(&snapshot);
+        assert_eq!(p.selected,"b");
+        p.data = snapshot.clone();
+        p.selected = "old".into();
+        p.select_delivered_image(&snapshot);
+        assert_eq!(p.selected,"old");
     }
 
     #[test]

@@ -265,6 +265,9 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert!(panel.read(cx).asset_menu.is_none());
         assert_eq!(panel.read(cx).selected_assets(), ["sky", "sea"]);
 
+        choose(menu(1, cx), 1, cx);
+        assert!(panel.read(cx).asset_menu.is_none());
+        assert_eq!(panel.read(cx).selected_assets(), ["sky", "sea"]);
         let rect = menu(1, cx);
         wheel(rect.center(), larger, ctrl, cx);
         assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
@@ -299,7 +302,12 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         key("enter", cx);
         assert!(requests.borrow().is_empty());
         type_text("海面", cx);
+        panel.update(cx, |p,cx| p.refresh(cx));
+        draw(cx);
+        assert_eq!(panel.read(cx).fields[QUICK], input);
         key("enter", cx);
+        let snapshot = panel.read(cx).data["project"].clone();
+        finish("open", json!({"projectId":"p"}), json!({"project":snapshot}), cx);
         let mut project = panel.read(cx).data["project"].clone();
         project["revision"] = json!(4);
         project["assets"][1]["name"] = json!("海面.png");
@@ -385,11 +393,11 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         key("escape", cx);
         choose(menu(2, cx), -3, cx);
         finish("previews.rebuild", json!({"projectId":"p","revision":4,"ids":["music"]}), json!({}), cx);
-        choose(menu(2, cx), 3, cx);
+        choose(menu(2, cx), 4, cx);
         type_text("/音乐/配乐.wav", cx);
         key("enter", cx);
         finish("assets.relink", json!({"projectId":"p","revision":4,"id":"music","path":"/音乐/配乐.wav"}), json!({}), cx);
-        choose(menu(0, cx), 1, cx);
+        choose(menu(0, cx), 2, cx);
         assert_eq!(panel.read(cx).form["assetReference"], "sky");
         assert_eq!(panel.read(cx).form["assetPanel"], "references");
         assert!(requests.borrow().is_empty());
@@ -669,6 +677,36 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         let last = grid(cx).bounds(panel.read(cx).asset_grid.library.measured.unwrap().1 - 1);
         assert!(panel.read(cx).scroll.bounds().contains(&last.center()), "{last:?}");
         assert_eq!(panel.read(cx).selected_assets(), ["deep-79"]);
+        let address = |cx: &mut App| win.update(cx, |_, window, cx| panel.update(cx, |p,cx| {
+            p.data["assetDirectories"]["folder:s"] = json!("assets/实体/第一季");
+            p.edit_path(window,cx);
+            p.fields["mention-directory"].update(cx, |s,cx| s.replace_text_in_range(None, "./assets/实体/第一季/", window,cx));
+        })).unwrap();
+        address(cx);
+        draw(cx);
+        key("escape",cx);
+        assert_eq!(panel.read(cx).selected_assets(), ["deep-79"]);
+        address(cx);
+        draw(cx);
+        key("enter",cx);
+        assert_eq!(panel.read(cx).page, CreationPage::Entities);
+        assert_eq!(panel.read(cx).form["assetFolder"], "folder:s");
+        panel.update(cx, |p, cx| {
+            p.mount_page(CreationPage::Images, false, cx);
+            p.mount_page(CreationPage::Assets, false, cx);
+            assert_eq!(p.page, CreationPage::Entities);
+            assert_eq!(p.form["assetFolder"], "folder:s");
+            p.toggle_flat();
+            p.mount_page(CreationPage::Home, false, cx);
+            p.mount_page(CreationPage::Assets, false, cx);
+            assert!(p.flat_library());
+            assert_eq!(p.form["assetFolder"], "folder:s");
+            p.toggle_flat();
+        });
+        draw(cx);
+        choose(blank_menu(blank, cx), -2, cx);
+        assert!(panel.read(cx).editing_entity());
+        assert_eq!(panel.read(cx).form["entity"]["folderId"], "folder:s");
         assert!(requests.borrow().is_empty());
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });

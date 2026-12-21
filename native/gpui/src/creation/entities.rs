@@ -170,6 +170,13 @@ impl CreationPanel {
         }
     }
 
+    pub(super) fn new_entity(&mut self) {
+        self.browse_entity("");
+        let tags: Vec<_> = self.form["assetTag"].as_str().into_iter().collect();
+        self.form["entity"] = json!({"folderId":self.form["assetFolder"],"tags":tags,
+            "variantMode":"only","description":"","values":{},"assetIds":[],"variants":[]});
+    }
+
     pub(super) fn entities_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !self.entity_directory(label(&self.form["assetFolder"])) {
             self.form["assetFolder"] = json!("entity:");
@@ -190,12 +197,7 @@ impl CreationPanel {
         let current = label(&self.form["assetFolder"]);
         let project = &self.data["project"];
         let actions = style::actions()
-            .child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| {
-                this.browse_entity("");
-                let tags: Vec<_> = this.form["assetTag"].as_str().into_iter().collect();
-                this.form["entity"] = json!({"folderId":this.form["assetFolder"],"tags":tags,
-                    "variantMode":"only","description":"","values":{},"assetIds":[],"variants":[]});
-            }))
+            .child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
             .child(self.new_folder_button(window, cx));
         let tree = rows(&self.data["assetTree"]);
         let mut counts = BTreeMap::new();
@@ -747,6 +749,9 @@ impl CreationPanel {
         let base = &self.form["entity"];
         let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
         let cover = &look["coverId"];
+        let folder = self.form["browserFolder"].as_str();
+        let branch = folder.filter(|key| studio::find(&self.data["assetTree"],key).is_some_and(|f| f["group"] == true))
+            .map(|key| assets::folder_branch(&self.data,key));
         let mut choices = Vec::new();
         for (i, asset) in rows(&self.data["project"]["assets"]).iter().enumerate() {
             if asset["kind"] != kind { continue; }
@@ -754,7 +759,8 @@ impl CreationPanel {
             let selected = if multi { refs.contains(id) || cover == id || legacy.as_deref() == id.as_str() } else { &look["values"][name] == id };
             let asset_name = assets::file_name(asset);
             if !selected {
-                if open && asset_name.to_lowercase().contains(&query) { choices.push(i); }
+                if open && asset_name.to_lowercase().contains(&query)
+                    && folder.is_none_or(|key| assets::in_folder(asset,key) || branch.as_ref().is_some_and(|b| assets::in_branch(asset,b))) { choices.push(i); }
                 continue;
             }
             let peaks = rows(&asset["waveform"]);
