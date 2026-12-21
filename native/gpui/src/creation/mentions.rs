@@ -8,8 +8,33 @@ use studio::{id, kind};
 
 const HEIGHT: f32 = 196.;
 const GAP: f32 = 12.;
+const PATH: &str = "mention-directory";
 
+fn folders(data: &Value) -> Vec<(String, String)> {
+    rows(&data["assetTree"]).iter().filter(|f| f["shortcut"] != true).filter_map(|f| {
+        let key = id(f);
+        Some((key.to_owned(), data["assetDirectories"][key].as_str()?.to_owned()))
+    }).collect()
+}
+
+fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&str>) -> Vec<Choice> {
+    let project = &data["project"];
+    if let Some(root) = folder && studio::find(&data["assetTree"], root).is_some_and(|f| f["group"] == true) {
+        let branch = assets::folder_branch(data, root);
+        return choices(project, query, images, cast, None).into_iter().filter(|item| {
+            if let Some(key) = &item.entity {
+                studio::find(&project["entities"], key).is_some_and(|e| branch.contains(e["folderId"].as_str().unwrap_or("entity:"))
+                    || rows(&e["links"]).iter().any(|l| branch.contains(label(l))))
+            } else { item.cover.is_some_and(|i| branch.iter().any(|key| assets::in_folder(&project["assets"][i], key))) }
+        }).collect();
+    }
+    choices(project, query, images, cast, folder)
+}
+
+#[derive(Clone)]
 struct Choice {
+    entity: Option<String>,
+    start: Option<usize>,
     title: String,
     detail: String,
     token: String,
@@ -22,8 +47,11 @@ pub(super) struct Picker {
     input: Entity<TextareaState>,
     range: std::ops::Range<usize>,
     query: String,
+    filter: String,
+    search: Option<Entity<InputState>>,
     folder: Option<String>,
     paths_open: bool,
+    cell: usize,
     images_only: bool,
     cast: bool,
     choices: Rc<Vec<Choice>>,
@@ -47,10 +75,9 @@ pub(super) fn referenced(text: &str, id: &Value) -> bool {
         .any(|(_, key)| !key.is_empty() && label(id).starts_with(key))
 }
 
-fn entity_key<'a>(item: &'a Value, siblings: &[Value]) -> &'a str {
-    let key = id(item);
-    let short = key.get(..8).unwrap_or(key);
-    if siblings.iter().any(|v| id(v) != key && id(v).starts_with(short)) { key } else { short }
+fn variant_token(entity: &Value, index: usize) -> Option<String> {
+    let look = entities::looks(entity).nth(index)?;
+    Some(format!("@{}·{}", label(&entity["name"]), entities::look_name(entity, look)))
 }
 
 fn mention_field(key: &str) -> Option<bool> {
@@ -104,28 +131,22 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
         let short = if prefixes[short] == 1 { short } else { key };
         let detail = format!("{} · {folder}  #{short}", images::media_title(kind(asset)));
         let title = name.replace(['【','】','\n','\r'], " ");
-        items.push(Choice { token: format!("@【{title}#{short}】"), title, detail, cover: Some(i) });
+        items.push(Choice { entity: None, start: None, token: format!("@【{title}#{short}】"), title, detail, cover: Some(i) });
     }
     if cast {
         let mut linked = Vec::new();
         for entity in rows(&project["entities"]) {
             let name = label(&entity["name"]);
-            let key = entity_key(entity, rows(&project["entities"]));
             let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
-            if folder.is_some() && !local { continue; }
-            let tags = rows(&entity["tags"]).iter().map(label).collect::<Vec<_>>().join(" · ");
-            let ty = if tags.is_empty() { crate::i18n::tr("实体") } else { &tags };
-            for (index, look) in std::iter::once(entity).chain(rows(&entity["variants"])).enumerate() {
-                let title = if index == 0 { name.to_owned() } else { format!("{name}·{}", label(&look["name"])) };
-                if !matches(&title) { continue; }
-                let cover = entities::featured_image(&project["assets"], entity, look)
-                    .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
-                let detail = format!("{}{}{}", if local { crate::i18n::tr("↗ 当前目录 · ") } else { "" }, ty, if index > 0 { crate::i18n::tr(" · 变体") } else { "" });
-                let list = if local { &mut linked } else { &mut items };
-                let suffix = if index == 0 { String::new() } else { format!("/{}", entity_key(look, rows(&entity["variants"]))) };
-                let caption = title.replace(['〔', '〕', '\n', '\r', '@'], " ");
-                list.push(Choice { token: format!("@〔{caption}#{key}{suffix}〕"), title, detail, cover });
-            }
+            if folder.is_some_and(|key| !local && entity["folderId"].as_str().unwrap_or("entity:") != key) { continue; }
+            if !matches(name) && !rows(&entity["tags"]).iter().any(|t| matches(label(t)))
+                && !entities::looks(entity).any(|v| matches(&format!("{name}·{}", entities::look_name(entity,v)))) { continue; }
+            let cover = entities::featured_image(&project["assets"], entity, entities::display_look(entity))
+                .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
+            let count = entities::looks(entity).count();
+            let detail = crate::tr_format!("实体 · {count} 个变体", "Entity · {count} variants");
+            let list = if local { &mut linked } else { &mut items };
+            list.push(Choice { entity: Some(id(entity).to_owned()), start: None, token: String::new(), title: name.into(), detail, cover });
         }
         items.splice(..0, linked);
     }
@@ -134,23 +155,39 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
 
 #[cfg(test)]
 #[test]
+fn module_shortcuts_include_their_children_and_ignore_folder_links() {
+    let data = json!({"assetTree":[{"id":"entity:","group":true},{"id":"folder:s","parent":"entity:"},
+        {"id":"alias","parent":"entity:","shortcut":true}],"assetDirectories":{"entity:":"assets/实体","folder:s":"assets/实体/春"},
+        "project":{"entities":[{"id":"sky","name":"云","folderId":"folder:s"}]}});
+    assert_eq!(folders(&data).len(),2);
+    assert_eq!(scoped(&data, "", false, true, Some("entity:"))[0].title, "云");
+}
+
+#[test]
 fn references_search_all_folders_and_leave_caret_context_intact() {
     let p = json!({"assets":[{"id":"12345678-a","name":"风","kind":"audio","folder":"视频/雨"},
         {"id":"12345678-b","name":"风","kind":"image","folder":"画布/林","tags":["晴"]}],
         "entities":[{"id":"actor","name":"小满","variants":[{"id":"night","name":"夜"}]}]});
     let all = choices(&p, "", false, true, None);
-    assert_eq!(all.len(), 4);
-    assert_eq!(all[3].token, "@〔小满·夜#actor/night〕");
+    assert_eq!(all.len(), 3);
+    assert_eq!(variant_token(&p["entities"][0], 1).unwrap(), "@小满·夜");
+    let e = json!({"name":"小满","variantMode":"only","variants":[{"id":"rain","name":"雨"}]});
+    assert_eq!(variant_token(&e, 0).as_deref(), Some("@小满·雨"));
+    assert_eq!(variant_token(&e, 1), None);
     let mut linked = p.clone();
     linked["entities"][0]["links"] = json!(["video:a", "image"]);
-    assert_eq!(choices(&linked, "", true, true, Some("image"))[0].token, "@〔小满#actor〕");
-    assert_eq!(choices(&linked, "", false, true, Some("video:a"))[1].token, "@〔小满·夜#actor/night〕");
+    assert_eq!(choices(&linked, "", true, true, Some("image"))[0].title, "小满");
+    assert_eq!(choices(&linked, "", false, true, Some("video:a"))[0].title, "小满");
     linked["assets"][0]["folderId"] = json!("video:a");
     linked["assets"][1]["links"] = json!(["video:a"]);
-    assert_eq!(choices(&linked, "", false, true, Some("video:a")).len(), 4);
+    assert_eq!(choices(&linked, "", false, true, Some("video:a")).len(), 3);
     assert_eq!(choices(&linked, "风", true, true, Some("video:a"))[0].token, all[1].token);
     assert!(choices(&linked, "", false, true, Some("canvas:b")).is_empty());
-    assert_eq!(choices(&linked, "", false, true, None).len(), 4);
+    assert_eq!(choices(&linked, "", false, true, None).len(), 3);
+    linked["entities"][0]["tags"] = json!(["演员"]);
+    assert_eq!(choices(&linked, "演员", true, true, Some("video:a"))[0].title, "小满");
+    assert_eq!(choices(&linked, "夜", true, true, Some("video:a"))[0].title, "小满");
+    assert!(choices(&linked, "夜", true, true, Some("canvas:b")).is_empty());
     let photos = choices(&p, "晴", true, true, None);
     assert_eq!(photos.len(), 1);
     assert!(referenced(&photos[0].token, &p["assets"][1]["id"]));
@@ -196,50 +233,104 @@ impl CreationPanel {
                 let project = &this.data["project"];
                 let images_only = images_only(project, &key);
                 let folder = previous.as_ref().filter(|m| m.input == input && m.range.start == range.start)
-                    .map_or_else(|| if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
+                    .map_or_else(|| if !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
                         else { this.asset_folder() }, |m| m.folder.clone());
-                let choices = Rc::new(choices(project, &query, images_only, cast, folder.as_deref()));
+                let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref()));
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {
                     if window.window_handle() == host {
                         let _ = owner.update(cx, |view, cx| view.mention_key(&event.keystroke, window, cx));
                     }
                 });
-                this.mention = Some(Picker { _keys: keys, key: key.clone(), input, range, query, folder, paths_open: false,
+                this.mention = Some(Picker { _keys: keys, key: key.clone(), input, range, filter: query.clone(), search: None, query, folder, paths_open: false, cell: 0,
                     images_only, cast, choices, columns: 1, active: 0, scroll: Default::default() });
             }
             if previous.is_some() || this.mention.is_some() { cx.notify(); }
         }).detach();
     }
 
-    fn visit_mention_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+    fn visit_mention_folder(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mention.as_mut() else { return };
-        m.choices = Rc::new(choices(&self.data["project"], &m.query, m.images_only, m.cast, folder.as_deref()));
+        m.input.focus_handle(cx).focus(window, cx);
+        m.choices = Rc::new(scoped(&self.data, &m.filter, m.images_only, m.cast, folder.as_deref()));
         m.folder = folder;
         m.paths_open = false;
         m.active = 0;
+        m.cell = 0;
         m.scroll.set_offset(Default::default());
         cx.notify();
     }
 
+    pub(super) fn insert_variant(&mut self, id: &Value, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(entity) = studio::find(&self.data["project"]["entities"], label(id))
+            && let Some(token) = variant_token(entity, index) { self.insert_token(token, window, cx); }
+    }
+
     fn insert_mention(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.mention.as_mut() else { return };
+        let Some(item) = m.choices.get(index).cloned() else { return };
+        if let Some(id) = &item.entity {
+            let Some(entity) = studio::find(&self.data["project"]["entities"], id) else { return };
+            if let Some(start) = item.start {
+                let cell = m.cell;
+                self.insert_variant(&json!(id), start + cell, window, cx);
+                return;
+            }
+            let open = m.choices.iter().any(|c| c.start.is_some() && c.entity == item.entity);
+            let list = Rc::make_mut(&mut m.choices);
+            list.retain(|c| c.start.is_none());
+            let at = list.iter().position(|c| c.entity == item.entity).unwrap();
+            m.active = at;
+            m.cell = 0;
+            if !open {
+                let count = entities::looks(entity).count();
+                list.splice(at+1..at+1, (0..count).step_by(4).map(|start| Choice { start: Some(start), ..item.clone() }));
+                if count > 0 { m.active += 1; }
+            }
+            cx.notify();
+            return;
+        }
+        self.insert_token(item.token, window, cx);
+    }
+
+    fn insert_token(&mut self, token: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = self.mention.take() else { return };
         cx.notify();
-        let Some(item) = picker.choices.get(index) else { return };
         if self.bodies.get(&picker.key) != Some(&picker.input) { return; }
         picker.input.update(cx, |editor, cx| {
             let text = editor.value();
             if editor.marked_text_range(window, cx).is_some() || trigger(&text, editor.selected_range()) != Some((picker.range.clone(), picker.query)) { return; }
             let utf16 = |i| text[..i].encode_utf16().count();
             window.focus(&editor.focus_handle(cx), cx);
-            editor.replace_text_in_range(Some(utf16(picker.range.start)..utf16(picker.range.end)), &format!("{} ", item.token), window, cx);
+            editor.replace_text_in_range(Some(utf16(picker.range.start)..utf16(picker.range.end)), &format!("{token} "), window, cx);
         });
     }
 
     fn mention_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mention.as_mut() else { return };
-        if key.modifiers.modified() || key.modifiers.shift
-            || !m.input.focus_handle(cx).is_focused(window) || m.input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
+        if m.paths_open && let Some(input) = self.fields.get(PATH) && input.focus_handle(cx).is_focused(window) {
+            if input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
+            match key.key.as_str() {
+                "escape" => { m.paths_open = false; m.input.focus_handle(cx).focus(window, cx); }
+                "enter" => {
+                    let query = input.read(cx).value().trim().replace('\\', "/");
+                    if let Some((key,_)) = folders(&self.data).into_iter().find(|(_, path)| path == query.trim_end_matches('/')) {
+                        self.visit_mention_folder(Some(key), window, cx);
+                    }
+                }
+                _ => return,
+            }
+            window.prevent_default(); cx.stop_propagation(); cx.notify(); return;
+        }
+        if key.modifiers.modified() || key.modifiers.shift { return; }
+        if let Some(search) = m.search.as_ref().filter(|s| s.focus_handle(cx).is_focused(window)) {
+            if search.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
+            match key.key.as_str() {
+                "escape" => m.input.focus_handle(cx).focus(window, cx),
+                "enter" | "tab" | "up" | "down" => (),
+                _ => return,
+            }
+        } else if !m.input.focus_handle(cx).is_focused(window) || m.input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
         let editor = m.input.read(cx);
         if editor.selected_range() != (m.range.end..m.range.end) {
             self.mention = None;
@@ -254,7 +345,16 @@ impl CreationPanel {
             "enter" | "tab" if !m.choices.is_empty() => { let index = m.active; self.insert_mention(index, window, cx); }
             "left" | "right" | "up" | "down" if !m.choices.is_empty() => {
                 let step = match key { "left" => -1, "right" => 1, "up" => -stride, _ => stride };
-                m.active = m.active.saturating_add_signed(step).min(m.choices.len() - 1);
+                let item = &m.choices[m.active];
+                let next = match key { "left" if m.cell % 2 == 1 => Some(m.cell-1), "right" if m.cell % 2 == 0 => Some(m.cell+1),
+                    "up" if m.cell > 1 => Some(m.cell-2), "down" if m.cell < 2 => Some(m.cell+2), _ => None };
+                if let (Some(start), Some(cell), Some(id)) = (item.start, next, &item.entity)
+                    && studio::find(&self.data["project"]["entities"], id).is_some_and(|e| entities::looks(e).count() > start + cell) {
+                    m.cell = cell;
+                } else {
+                    m.active = m.active.saturating_add_signed(step).min(m.choices.len() - 1);
+                    m.cell = 0;
+                }
                 let top = (window.pixel_snap(px(HEIGHT)) + window.pixel_snap(px(GAP))) * (m.active / m.columns) as f32;
                 let height = m.scroll.bounds().size.height;
                 let y = (-m.scroll.offset().y).min(top).max(top + px(HEIGHT).min(height) - height);
@@ -267,28 +367,50 @@ impl CreationPanel {
 
     pub(super) fn mention_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let m = self.mention.as_mut()?;
-        if !self.enabled || self.bodies.get(&m.key) != Some(&m.input) || !m.input.focus_handle(cx).is_focused(window) {
+        if !self.enabled || self.bodies.get(&m.key) != Some(&m.input) || !(m.input.focus_handle(cx).is_focused(window)
+            || m.search.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window))
+            || m.paths_open && self.fields.get(PATH).is_some_and(|i| i.focus_handle(cx).is_focused(window))) {
             self.mention = None;
             return None;
         }
+        let search = m.search.get_or_insert_with(|| {
+            let field = cx.new(|cx| InputState::new(window, cx).default_value(m.query.clone())
+                .placeholder(crate::i18n::tr("搜索素材、实体、变体和标签")));
+            cx.subscribe(&field, |this, field, event: &InputEvent, cx| {
+                if !matches!(event, InputEvent::Change) { return; }
+                let Some(m) = this.mention.as_mut().filter(|m| m.search.as_ref() == Some(&field)) else { return };
+                m.filter = field.read(cx).value().trim().to_owned();
+                m.choices = Rc::new(scoped(&this.data, &m.filter, m.images_only, m.cast, m.folder.as_deref()));
+                m.active = 0;
+                m.cell = 0;
+                m.scroll.set_offset(Default::default());
+                cx.notify();
+            }).detach();
+            field
+        }).clone();
         let viewport = window.viewport_size();
         let width = (viewport.width.as_f32() - 32.).clamp(1., 960.);
         let cols = (((width - 32. + GAP) / 222.) as usize).clamp(1, 4);
         m.columns = cols;
         let active = m.active;
+        let cell = m.cell;
         let items = m.choices.clone();
         let count = items.len();
         let folder = m.folder.clone();
         let paths_open = m.paths_open;
         let paths_height = if paths_open { (viewport.height.as_f32() * 0.25).clamp(44., 152.) } else { 0. };
-        let extra = if paths_open { paths_height + GAP } else { 0. };
+        let extra = 66. + if paths_open { paths_height + 64. } else { 0. };
         let height = (viewport.height.as_f32() - 166. - extra).clamp(1., (HEIGHT + GAP) * count.div_ceil(cols).clamp(1, 3) as f32 - GAP);
         let p = self.palette;
         let (shell, layer) = studio::floating("creation-mentions", p, window, cx);
         let heading = if m.cast {
             crate::i18n::tr("引用实体或素材")
         } else { crate::i18n::tr("引用素材") };
-        let title = format!("{heading}  ·  {count}    @{}", m.query);
+        let title = format!("{heading} · {count}");
+        let header = div().w_full().flex().items_center().gap_2()
+            .child(studio::heading(&title).min_w_0().truncate())
+            .child(style::input(&search, p, cx).min_w_0().flex_1()
+                .on_mouse_down(gpui::MouseButton::Left, |_,_,cx| cx.stop_propagation()));
         let mut grid = div().id("mention-grid").w_full().h(px(height)).flex().flex_col().smooth_y(window, cx, Some(&m.scroll));
         if items.is_empty() { grid = grid.child(studio::caption(crate::i18n::tr("没有匹配项"), p)); }
         else {
@@ -301,6 +423,12 @@ impl CreationPanel {
                         let mut line = div().size_full().flex().gap(px(GAP));
                         for i in row * cols..((row + 1) * cols).min(count) {
                             let item = &items[i];
+                            if let (Some(start), Some(id)) = (item.start, &item.entity)
+                                && let Some(e) = studio::find(&view.data["project"]["entities"], id) {
+                                let selected = if active == i { start + cell } else { usize::MAX };
+                                line = line.child(view.variant_tile(e, start, width, HEIGHT, Some((&layer, selected)), window, cx));
+                                continue;
+                            }
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
                             let mut media = studio::media_well().h(px(122.));
                             if let Some(a) = asset {
@@ -322,38 +450,61 @@ impl CreationPanel {
                                         this.insert_mention(i, window, cx);
                                     }
                                 }));
-                            line = line.child(button);
+                            line = line.child(button.with_images());
                         }
                         line.into_any_element()
                     }).collect()
                 }).unwrap_or_default()
             }));
         }
-        let folders: Vec<_> = assets::folder_titles(&self.data).collect();
-        let name = folders.iter().find(|(id, _)| Some(*id) == folder.as_deref())
-            .map(|(_, title)| title.replacen('/', " › ", 1)).unwrap_or_else(|| crate::i18n::tr("切换目录").into());
+        let folders = folders(&self.data);
+        let name = folders.iter().find(|(id, _)| Some(id.as_str()) == folder.as_deref())
+            .map(|(_, title)| title.clone()).unwrap_or_else(|| crate::i18n::tr("切换目录").into());
+        let search = paths_open.then(|| self.search_input(PATH, "assets/", window, cx));
+        let query = search.as_ref().map(|i| i.read(cx).value().trim().replace('\\', "/").to_lowercase()).unwrap_or_default();
         let path_button = |key: ElementId, title: String, window: &mut Window, cx: &mut App| {
             let button = self.floating_action(key, title, true, &layer, window, cx);
             style::Projected(button.0.focusable(false)).min_w_0().max_w_full().truncate()
         };
         let root = path_button("mention-root".into(), crate::i18n::tr("全局素材库").into(), window, cx)
             .flex_none().selected(folder.is_none())
-            .on_click(cx.listener(|this, _, _, cx| this.visit_mention_folder(None, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.visit_mention_folder(None, window, cx)));
         let current = path_button("mention-folder".into(), format!("{name} {}", if paths_open { "▴" } else { "▾" }),
             window, cx).aria_expanded(paths_open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(m) = &mut this.mention { m.paths_open = !m.paths_open; cx.notify(); }
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(m) = &mut this.mention {
+                    m.paths_open = !m.paths_open;
+                    if m.paths_open {
+                        this.fields.remove(PATH);
+                        this.search_input(PATH, "assets/", window, cx).focus_handle(cx).focus(window, cx);
+                    } else { m.input.focus_handle(cx).focus(window, cx); }
+                    cx.notify();
+                }
             }));
         let path = div().w_full().flex().items_center().gap_2().child(root).child("›").child(current);
-        let mut panel = shell.w(px(width)).child(studio::heading(&title).truncate()).child(path);
-        if paths_open {
+        let mut panel = shell.w(px(width)).child(header).child(path);
+        let mut shortcuts = div().id("mention-shortcuts").w_full().flex().flex_none().gap_2();
+        let mut seen = std::collections::BTreeSet::new();
+        for key in assets::MODULE_ROOTS.into_iter().chain(rows(&self.data["folderFavorites"]).iter().map(label)) {
+            if !seen.insert(key) { continue; }
+            let Some(node) = studio::find(&self.data["assetTree"], key) else { continue };
+            let target = key.to_owned();
+            let name = label(&node["name"]);
+            let name = if assets::MODULE_ROOTS.contains(&key) { name.to_owned() } else { format!("★ {name}") };
+            shortcuts = shortcuts.child(path_button(format!("mention-shortcut:{key}").into(), name, window, cx).flex_none()
+                .on_click(cx.listener(move |this, _, window, cx| this.visit_mention_folder(Some(target.clone()), window, cx))));
+        }
+        panel = panel.child(shortcuts.smooth_x(window,cx,None));
+        if let Some(search) = search {
+            panel = panel.child(style::input(&search, p, cx).on_mouse_down(gpui::MouseButton::Left, |_,_,cx| cx.stop_propagation()));
             let mut options = style::actions().w_full();
             for (id, title) in folders {
-                let target = id.to_owned();
-                let active = folder.as_deref() == Some(id);
+                if !title.to_lowercase().contains(&query) { continue; }
+                let target = id.clone();
+                let active = folder.as_deref() == Some(id.as_str());
                 let title = if active { format!("✓ {title}") } else { title };
                 options = options.child(path_button(format!("mention-path:{id}").into(), title, window, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.visit_mention_folder(Some(target.clone()), cx))));
+                    .on_click(cx.listener(move |this, _, window, cx| this.visit_mention_folder(Some(target.clone()), window, cx))));
             }
             panel = panel.child(div().id("mention-folders").w_full().h(px(paths_height))
                 .smooth_y(window, cx, None).child(options));

@@ -62,7 +62,8 @@ function projectItems({ project }: OpenProject): Recent[] {
   const fields = new Map(project.types.map(type => [type.id, type.fields.filter(field => field.kind === 'image')]))
   for (const entity of project.entities) {
     let cover: string | undefined
-    for (const look of [entity, ...entity.variants]) {
+    const display = entity.variants.find(v => v.id === entity.displayVariantId)
+    for (const look of display ? [display, entity, ...entity.variants] : [entity, ...entity.variants]) {
       cover = preview(look.coverId) || preview(look.assetIds?.find(preview))
       if (cover) break
       for (const field of [...(fields.get(entity.typeId) ?? []), ...(entity.customFields ?? [])]) {

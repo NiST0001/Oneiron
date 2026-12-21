@@ -10,6 +10,7 @@ struct Reference<'a> {
 
 fn look_uses(entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<String> {
     let mut uses = Vec::new();
+    let entity = if entity["variantMode"].is_string() { look } else { entity };
     let listed = rows(look.get("assetIds").unwrap_or(&entity["assetIds"])).contains(id);
     // A variant replacing the reference list also drops an omitted base cover outside that list.
     let cover = look.get("coverId").map_or_else(|| {

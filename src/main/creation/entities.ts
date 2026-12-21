@@ -170,9 +170,16 @@ function save<T extends { id: string }>(items: T[], item: T): void {
 }
 
 export function applyEntityEdit(project: CreationProject, op: string, args: Record<string, unknown>): void {
-  if (op === 'entities.link') {
+  if (op === 'entities.link' || op === 'entities.display') {
     const entity = project.entities.find(e => e.id === args.id)
     if (!entity) throw new Error('找不到实体')
+    if (op === 'entities.display') {
+      const variant = entity.variants.find(v => v.id === args.variantId)
+      if (variant) entity.displayVariantId = variant.id
+      else if (!args.variantId) delete entity.displayVariantId
+      else throw new Error('找不到实体变体')
+      return
+    }
     const folder = String(args.folderId)
     const links = new Set(entity.links)
     if (args.enabled) {
@@ -222,13 +229,18 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     ...identity(source), typeId: type.id, description: '', values: {}, assetIds: [],
     ...readLook(source, type, assets, true), variants, updatedAt: Date.now()
   }
+  const mode = source.variantMode ?? previous?.variantMode
+  if (mode) entity.variantMode = mode
+  const display = source.displayVariantId ?? previous?.displayVariantId
+  if (display && ids.has(display)) entity.displayVariantId = display
   const folder = source.folderId ?? previous?.folderId
   if (folder) setEntityFolder(project, entity, folder)
   const tags = source.tags ?? previous?.tags
   if (tags) entity.tags = [...new Set(tags.map(tag => required(tag, '标签名称')))]
   if (customFields.length) entity.customFields = type.fields.slice(shared.fields.length)
-  const baseName = source.baseName === undefined ? previous?.baseName : source.baseName.trim()
-  if (baseName && baseName !== '基础设定') entity.baseName = baseName
+  const baseName = mode === 'only' ? undefined : source.baseName === undefined ? previous?.baseName : source.baseName.trim()
+  if (mode === 'independent') entity.baseName = required(baseName, '变体名称')
+  else if (baseName && baseName !== '基础设定') entity.baseName = baseName
   const links = new Set(source.links ?? previous?.links)
   if (links.size) {
     const folders = assetFolders(project)
@@ -256,15 +268,17 @@ function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<strin
   const entity = project.entities.find(entity => entity.id === ref.entityId)
   if (!entity) throw new Error(`找不到实体：${ref.entityId}`)
   const variant = entity.variants.find(variant => variant.id === ref.variantId)
+    ?? (ref.variantId === undefined && entity.variantMode === 'only'
+      ? entity.variants.find(v => v.id === entity.displayVariantId) ?? entity.variants[0] : undefined)
   if (ref.variantId !== undefined && !variant) throw new Error(`「${entity.name}」没有该变体：${ref.variantId}`)
   const type = withCustomFields(entityType(project, entity.typeId), entity)
-  const merged = { ...entity, ...variant, values: { ...entity.values, ...variant?.values } }
+  const merged = variant && entity.variantMode ? variant : { ...entity, ...variant, values: { ...entity.values, ...variant?.values } }
   // The main reference belongs to its media selection. A variant can replace the entire selection.
   if (variant?.assetIds && !variant.coverId && merged.coverId && !variant.assetIds.includes(merged.coverId)) {
     delete merged.coverId
   }
   const look: EntityLook & { name: string } = {
-    name: variant ? `${entity.name}·${variant.name}` : entity.name,
+    name: variant ? `${entity.name}·${variant.name}` : entity.variantMode ? `${entity.name}·${entity.baseName ?? '变体 1'}` : entity.name,
     description: '', values: {}, assetIds: [], ...readLook(merged, type, assets)
   }
   return { type: entity.tags?.length ? { ...type, name: entity.tags.join('、') } : type, look }
@@ -303,8 +317,9 @@ export function mentions(project: CreationProject,
   input: Pick<GenerationInput, 'prompt' | 'entities' | 'mode' | 'trackId'> & { parents?: (EntityRef[] | undefined)[]; materialTags?: boolean },
   add: (ref: EntityRef, inherited: boolean) => void, tag?: (ref: EntityRef) => string): string {
   if (!input.prompt.includes('@')) return input.prompt
-  const labels: { name: string; ref: EntityRef }[] = project.entities.flatMap(entity => [
+  const labels: { name: string; ref: EntityRef; explicit?: boolean }[] = project.entities.flatMap(entity => [
     { name: entity.name, ref: { entityId: entity.id } },
+    ...(entity.variantMode === 'only' ? [] : [{ name: `${entity.name}·${entity.baseName ?? '变体 1'}`, ref: { entityId: entity.id }, explicit: true }]),
     ...entity.variants.map(variant => ({ name: `${entity.name}·${variant.name}`,
       ref: { entityId: entity.id, variantId: variant.id } }))
   ])
@@ -346,11 +361,11 @@ export function mentions(project: CreationProject,
     const byEntity = exact.filter(({ ref }) => scope?.some(id => id.entityId === ref.entityId))
     const choices = pinned.length ? pinned : byEntity.length ? byEntity : exact
     if (choices.length > 1) throw new Error(`「${choices[0].name}」重名，请用实体和变体 ID 指定`)
-    const { name, ref } = choices[0]
+    const { name, ref, explicit } = choices[0]
     // A single selected look also binds the bare name, without adding the base images a second time.
     const selected = scope?.filter(id => id.entityId === ref.entityId)
-    const look = ref.variantId === undefined && selected?.length === 1 ? selected[0] : ref
-    add(look, ref.variantId === undefined && scope !== undefined && scope !== input.entities)
+    const look = !explicit && ref.variantId === undefined && selected?.length === 1 ? selected[0] : ref
+    add(look, !explicit && ref.variantId === undefined && scope !== undefined && scope !== input.entities)
     prompt += tag ? tag(look) : input.mode === 'tts' ? '' : name
   }
   return prompt + input.prompt.slice(cursor)

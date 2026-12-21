@@ -199,7 +199,7 @@ pub(super) fn in_folder(asset: &Value, id: &str) -> bool {
         || rows(&asset["links"]).iter().any(|link| link == id)
 }
 
-fn folder_branch<'a>(data: &'a Value, id: &'a str) -> BTreeSet<&'a str> {
+pub(super) fn folder_branch<'a>(data: &'a Value, id: &'a str) -> BTreeSet<&'a str> {
     let mut branch = BTreeSet::from([id]);
     for item in rows(&data["assetTree"]) {
         if item["shortcut"] != true && branch.contains(label(&item["parent"])) { branch.insert(studio::id(item)); }
@@ -212,7 +212,7 @@ fn folder_destination(folder: &Value) -> Option<String> {
     else { Some(studio::id(folder).to_owned()) }
 }
 
-const MODULE_ROOTS: [&str; 4] = ["group:image", "video:", "canvas:", "entity:"];
+pub(super) const MODULE_ROOTS: [&str; 4] = ["group:image", "video:", "canvas:", "entity:"];
 
 pub(super) fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
     let kind = label(&form["assetKind"]);
@@ -644,6 +644,7 @@ impl CreationPanel {
         self.fields.remove("entity-search");
         let group = !entities && studio::find(&self.data["assetTree"], id).is_some_and(|f| f["group"] == true);
         self.form["assetGroup"] = if group { json!(id) } else { Value::Null };
+        self.form["expandedEntity"] = Value::Null;
         self.form["assetFolder"] = if group || id.is_empty() { Value::Null } else { json!(id) };
         for field in ["createdFolder", "pickedFolder", "assetBrowse", "assetTag", "assetKind", "assetIds"] { self.form[field] = Value::Null; }
         self.fields.remove("asset-search");
@@ -868,8 +869,14 @@ impl CreationPanel {
         let tree = rows(&self.data["assetTree"]);
         let root = parent.is_empty();
         let folders = if flat { Vec::new() } else { matching_folders(tree, parent, &self.form, &query) };
-        let (entities, visible) = if flat { flat::items(&self.data, &self.form, &query) }
+        let (entities, visible) = if group && parent.starts_with("group:entity:") {
+            let branch = folder_branch(&self.data, parent);
+            let images = rows(&self.data["project"]["assets"]).iter().enumerate().filter_map(|(i, a)|
+                (a["kind"] == "image" && branch.contains(primary_folder(a).as_str())).then_some(i)).collect();
+            (Vec::new(), images)
+        } else if flat { flat::items(&self.data, &self.form, &query) }
             else { (Vec::new(), if group { Vec::new() } else { matching_assets(&self.data, &self.form, &query) }) };
+        let entities = self.entity_tiles(entities);
         let count = folders.len() + entities.len() + visible.len();
         let locate = self.form["locateItem"].as_str().and_then(|id|
             visible.iter().position(|&i| self.data["project"]["assets"][i]["id"] == id))
@@ -885,8 +892,8 @@ impl CreationPanel {
                     let slot = grid.bounds(i);
                     if let Some(&index) = folders.get(i) {
                         view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, window, cx)
-                    } else if let Some(&index) = entities.get(i - folders.len()) {
-                        view.entity_card(index, None, slot.size.width.as_f32(), window, cx)
+                    } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
+                        view.entity_card(index, start, None, slot.size.width.as_f32(), window, cx)
                     } else {
                         view.asset_card(&view.data["project"]["assets"][visible[i - folders.len() - entities.len()]], branch.as_ref(), slot, window, cx)
                     }

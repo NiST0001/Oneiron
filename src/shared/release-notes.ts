@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.27',
+    changes: [
+      '在素材库单击实体可展开变体并选择展示项。旧工程首次编辑时沿用原有继承关系填入各变体，保存后各自独立。',
+      '创作 @ 面板支持按素材、实体、变体名称和标签搜索。选中变体即可插入 @实体名·变体名，旧编号引用仍可用。'
+    ]
+  },
+  {
     version: '0.2.26',
     changes: [
       '实体管理移至「素材库 → 实体」，单击选中，双击编辑。',

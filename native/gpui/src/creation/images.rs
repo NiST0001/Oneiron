@@ -33,12 +33,14 @@ struct Look<'a> {
 
 fn looks(project: &Value) -> Vec<Look<'_>> {
     let mut choices = Vec::new();
-    for (i, entity) in rows(&project["entities"]).iter().enumerate() {
+    for entity in rows(&project["entities"]) {
         let name = label(&entity["name"]);
-        choices.push(Look { title: format!("#{} · @{name}", i + 1), reference: json!({"entityId":entity["id"]}),
-            entity, variant: None });
-        for (j, variant) in rows(&entity["variants"]).iter().enumerate() {
-            choices.push(Look { title: format!("#{}/{} · @{name}·{}", i + 1, j + 1, label(&variant["name"])),
+        if entity["variantMode"] != "only" {
+            choices.push(Look { title: format!("@{name}·{}", entities::look_name(entity, entity)), reference: json!({"entityId":entity["id"]}),
+                entity, variant: None });
+        }
+        for variant in rows(&entity["variants"]) {
+            choices.push(Look { title: format!("@{name}·{}", label(&variant["name"])),
                 reference: json!({"entityId":entity["id"],"variantId":variant["id"]}), entity, variant: Some(variant) });
         }
     }
@@ -280,7 +282,7 @@ impl CreationPanel {
         for mut look in all {
             let checked = selected.contains(&look.reference);
             if !checked && !open { continue; }
-            let voice = look.variant.and_then(|v| v["voice"].as_str()).unwrap_or_else(|| label(&look.entity["voice"]));
+            let voice = entities::effective_text(look.entity, look.variant, "voice");
             if !voice.is_empty() { look.title.push_str(&format!(" · {voice}")); }
             if !checked && !look.title.to_lowercase().contains(query) { continue; }
             found = true;

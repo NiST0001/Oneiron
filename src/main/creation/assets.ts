@@ -245,7 +245,7 @@ export function appendEntityCopies(project: CreationProject, folder: string, add
     for (const look of [entity, ...entity.variants]) {
       if (folder !== entityFolder(entity.id, look === entity ? '' : look.id)) continue
       // Match the editor's first explicit addition to a previously inherited list.
-      look.assetIds = [...new Set([...(look.assetIds ?? entity.assetIds), ...added.map(a => a.id)])]
+      look.assetIds = [...new Set([...(look.assetIds ?? (entity.variantMode ? [] : entity.assetIds)), ...added.map(a => a.id)])]
       entity.updatedAt = Date.now()
       return
     }
@@ -296,7 +296,7 @@ export async function ownEntityMedia(open: OpenProject, entities: CreationEntity
   const types = byId(project.types).index
   const fresh = new Set(imports)
   for (const entity of entities) {
-    for (const variant of [undefined, ...entity.variants]) {
+    for (const variant of entity.variantMode === 'only' ? entity.variants : [undefined, ...entity.variants]) {
       const id = entityFolder(entity.id, variant?.id)
       const destination = { id, path: folders.get(id)! }
       const pending = new Map<Asset, string>()
@@ -798,6 +798,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
     }
     entity.typeId = typeIds.get(type.id)!
     entityMedia(project, entity, type, assets.ref)
+    if (entity.displayVariantId) entity.displayVariantId = child(entity.id, entity.displayVariantId)
     for (const variant of entity.variants) variant.id = child(entity.id, variant.id)
   })
   function entityRef(ref: EntityRef): EntityRef {

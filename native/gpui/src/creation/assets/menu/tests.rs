@@ -577,7 +577,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
             p.visit_asset_folder("entity:");
             p.data["assetTree"] = json!([{"id":"entity:","name":"实体","parent":"","group":true},
                 {"id":"folder:s","name":"第一季","parent":"entity:","group":false}]);
-            p.data["project"]["entities"] = json!([{"id":"actor","name":"演员","tags":["角色"]}]);
+            p.data["project"]["entities"] = json!([{"id":"actor","name":"演员","tags":["角色"],"variants":[{"id":"v1","name":"春"},{"id":"v2","name":"夏"},{"id":"v3","name":"秋"},{"id":"v4","name":"冬"}]}]);
             cx.notify();
         });
         draw(cx);
@@ -597,6 +597,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         click(MouseButton::Left, actor.center(), cx);
         draw(cx);
         assert!(!panel.read(cx).editing_entity());
+        assert_eq!(panel.read(cx).entity_tiles(vec![0]), [(0,None),(0,Some(0)),(0,Some(4))]);
         assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
         win.update(cx, |_, window, cx| {
             let position = actor.center();

@@ -341,6 +341,29 @@ it('实体编辑从文件导入的原件在保存后直接归位，素材库选�
   expect(await readFile(source)).toEqual(makeStaticPng())
 })
 
+it('并列变体独立保存、展示与按组合名引用，移除第一项后保留其他目录', async () => {
+  const { a, send } = await fixture()
+  const saved = await send<OpenProject>('entities.save', { ...target(a), entity: {
+    id: 'sky', name: '天色', variantMode: 'only', variants: [
+      { id: 'sun', name: '晴', description: '阳光' }, { id: 'rain', name: '雨', description: '水滴' }
+    ]
+  } })
+  const dir = join(dirname(saved.entry.file), 'assets/实体/天色')
+  expect((await readdir(dir)).sort()).toEqual(['entity.json', '晴', '雨'].sort())
+  const shown = await send<OpenProject>('entities.display', { ...target(saved.project), id: 'sky', variantId: 'rain' })
+  const input = { kind: 'image', provider: 'jimeng-novel', prompt: '@天色·晴出现', assetIds: [] } as const
+  const render = (project: CreationProject, prompt: string) => resolveGenerationInput(project, { ...input, assetIds: [], prompt }).prompt
+  expect(render(shown.project, input.prompt)).toContain('阳光')
+  expect(render(shown.project, input.prompt)).not.toContain('水滴')
+  const entity = shown.project.entities[0]
+  const next = await send<OpenProject>('entities.save', { ...target(shown.project), entity: { ...entity, variants: entity.variants.slice(1) } })
+  const opened = await send<OpenProject>('open', { projectId: a.id })
+  expect(opened.project.entities).toEqual(next.project.entities)
+  expect(render(opened.project, '@天色·雨')).toContain('水滴')
+  expect(render(opened.project, '@〔旧名#sky/rain〕')).toContain('水滴')
+  expect(() => render({ ...opened.project, entities: [...opened.project.entities, { ...entity, id: 'other' }] }, '@天色·雨')).toThrow(/重名/)
+})
+
 it('复制到实体设定立即加入参考，目录链接保留为入口', async () => {
   const { a, send, root } = await fixture()
   const source = join(root, '手选.png')
@@ -364,8 +387,13 @@ it('复制到实体设定立即加入参考，目录链接保留为入口', asyn
   expect(refreshed.project.entities[0].variants[0].assetIds).toBeUndefined()
   const redone = await send<OpenProject>('redo', target(refreshed.project))
   expect(redone.project.assets.map(a => a.id)).toEqual(variant.project.assets.map(a => a.id))
+  const display = await send<OpenProject>('entities.display', { ...target(redone.project), id: 'hero', variantId: 'rain' })
+  expect(display.project.entities[0]).toEqual({ ...redone.project.entities[0], displayVariantId: 'rain' })
+  expect(display.project.assets).toEqual(redone.project.assets)
+  const reopened = await send<OpenProject>('open', { projectId: a.id })
+  expect(reopened.project.entities[0].displayVariantId).toBe('rain')
   const link = { id: 'hero', folderId: 'image' }
-  const visible = await send<OpenProject>('entities.link', { ...target(redone.project), ...link, enabled: true })
+  const visible = await send<OpenProject>('entities.link', { ...target(reopened.project), ...link, enabled: true })
   expect(visible.project.entities[0].links).toEqual(['image'])
   const hidden = await send<OpenProject>('entities.link', { ...target(visible.project), ...link, enabled: false })
   expect(hidden.project.entities[0].links).toBeUndefined()

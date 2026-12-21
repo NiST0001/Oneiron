@@ -17,11 +17,13 @@ pub(super) fn asset_link(a: &Value) -> Link {
 }
 
 pub(super) fn look_link(project: &Value, entity: &Value, variant: Option<&Value>) -> Link {
+    let variant = variant.or_else(|| (entity["variantMode"] == "only").then(|| entities::display_look(entity)));
     let look = variant.unwrap_or(entity);
     let assets = &project["assets"];
     let mut title = label(&entity["name"]).to_owned();
-    if variant.is_some() { title.push('·'); title.push_str(label(&look["name"])); }
+    if variant.is_some() || entity["variantMode"].is_string() { title.push('·'); title.push_str(entities::look_name(entity, look)); }
     let media = entities::featured_image(assets, entity, look).or_else(|| {
+        let entity = if entity["variantMode"].is_string() { look } else { entity };
         rows(look.get("assetIds").unwrap_or(&entity["assetIds"])).iter()
             .chain([look, entity].into_iter().filter_map(|v| v["values"].as_object()).flat_map(|v| v.values()))
             .find_map(|key| studio::find(assets, key.as_str()?))
@@ -52,8 +54,9 @@ fn resolve(project: &Value, tail: &str) -> Option<(usize, Link)> {
     for e in rows(entities) {
         let name = label(&e["name"]);
         if !tail.starts_with(name) { continue; }
-        for v in std::iter::once(None).chain(rows(&e["variants"]).iter().map(Some)) {
-            let n = v.map_or_else(|| name.to_owned(), |v| format!("{name}·{}", label(&v["name"])));
+        for look in std::iter::once(None).chain(entities::looks(e).map(Some)) {
+            let n = look.map_or_else(|| name.to_owned(), |v| format!("{name}·{}", entities::look_name(e,v)));
+            let v = look.filter(|v| !std::ptr::eq(*v,e));
             let Some(rest) = tail.strip_prefix(&n) else { continue };
             if n.is_empty() || n.len() < best || rest.starts_with('·') || (n.ends_with(word) && rest.starts_with(word)) { continue; }
             found = (n.len() > best).then_some((e, v));

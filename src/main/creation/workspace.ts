@@ -178,7 +178,7 @@ export class CreationWorkspace {
     if (op === 'entities.tags' && !actor) {
       return present(await projects.edit(id, revision, origin, project => updateTags(project, args, true), guard))
     }
-    if (op === 'entities.link' && !actor) {
+    if ((op === 'entities.link' || op === 'entities.display') && !actor) {
       return present(await projects.edit(id, revision, origin, project => applyEntityEdit(project, op, args), guard))
     }
     if (op === 'folders.edit' && !actor) {

@@ -65,12 +65,15 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
       if (posix.basename(actual) !== posix.basename(dir)) variant.name = posix.basename(actual)
       return true
     })
+    if (entity.displayVariantId && !entity.variants.some(v => v.id === entity.displayVariantId)) delete entity.displayVariantId
+    if (entity.variantMode === 'only') return true
     const base = old.directories.get(entityFolder(entity.id))!
     const actual = find(base)
     if (actual && posix.basename(actual) !== posix.basename(base)) entity.baseName = posix.basename(actual)
     else if (!actual && previous[base] && !dirs.has(posix.dirname(path) + '/' + file?.directories[''])) {
       entity.values = {}; entity.description = ''; entity.assetIds = []
       delete entity.coverId; delete entity.voice; delete entity.baseName
+      if (entity.variantMode) entity.variantMode = 'only'
     }
     return true
   })

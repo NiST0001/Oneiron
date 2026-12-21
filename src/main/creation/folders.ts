@@ -99,8 +99,8 @@ export function assetLayout(project: CreationProject) {
   for (const entity of project.entities) if (entity.folderId) attach(entity.folderId)
   for (const entity of project.entities) {
     const group = 'group:entity:' + entity.id
-    add(entity.folderId && directories.has(entity.folderId) ? entity.folderId : project.entityTags ? 'entity:' : 'type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id))
-    for (const variant of [undefined, ...entity.variants]) {
+    add(entity.folderId && directories.has(entity.folderId) ? entity.folderId : project.entityTags ? 'entity:' : 'type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id, entity.variantMode === 'only' ? entity.variants[0]?.id : undefined))
+    for (const variant of entity.variantMode === 'only' ? entity.variants : [undefined, ...entity.variants]) {
       const id = entityFolder(entity.id, variant?.id)
       add(group, id, variant?.name ?? entity.baseName ?? '基础设定', '')
       folders.set(id, directories.get(id)!.slice('assets/'.length))

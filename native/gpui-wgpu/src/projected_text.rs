@@ -36,9 +36,11 @@ fn paint_span(window: &mut Window, source: Bounds<Pixels>, target: Bounds<Pixels
     paint: impl FnOnce(&mut Window)) {
     let [mut open, close] = markers(source, target, window.scale_factor());
     open.border_color.h = kind;
-    window.paint_layer(open.bounds, |w| w.paint_quad(open));
+    // Reserve both footprints: sorted batches must respect overlaps introduced by the lift.
+    let footprint = open.bounds.union(&target);
+    window.paint_layer(footprint, |w| w.paint_quad(open));
     paint(window);
-    window.paint_layer(close.bounds, |w| w.paint_quad(close));
+    window.paint_layer(footprint, |w| w.paint_quad(close));
 }
 
 pub(crate) fn markers(source: Bounds<Pixels>, target: Bounds<Pixels>, scale: f32) -> [gpui::PaintQuad; 2] {
@@ -97,12 +99,14 @@ impl Projections {
         self
     }
 
-    fn owner(&self, order: u32, bounds: Bounds<ScaledPixels>) -> Option<&Span> {
-        self.0.iter().rev().find(|s| s.start < order && order < s.end && s.area.intersects(&bounds))
+    fn owner(&self, order: u32, bounds: Rect, mask: Rect) -> Option<&Span> {
+        // An atlas quad can overhang a neighbouring scrollport. Only its visible ink belongs to a span.
+        self.0.iter().rev().find(|s| s.start < order && order < s.end
+            && s.area.intersect(&s.clip).intersects(&bounds.intersect(&mask)))
     }
 
     pub(crate) fn geometry(&self, order: u32, bounds: Rect, mask: Rect) -> (Rect, Rect) {
-        match self.owner(order, bounds) {
+        match self.owner(order, bounds, mask) {
             Some(span) => (span.map(bounds), span.mask(mask)),
             None => (bounds, mask),
         }
@@ -115,7 +119,7 @@ impl Projections {
         if self.0.is_empty() && self.1.is_none() { return result; }
         for (i, mut item) in items.iter().copied().enumerate() {
             let (order, bounds, mask, transform) = fields(&mut item);
-            let span = self.owner(order, *bounds);
+            let span = self.owner(order, *bounds, *mask);
             let area = span.map_or(*bounds, |s| s.map(*bounds));
             if let Some(span) = span {
                 if let Some(matrix) = transform {
@@ -215,6 +219,9 @@ mod tests {
             assert!((a.0 - b.0).abs() < 0.001);
         }
         assert_eq!(projections.geometry(2, label, clip).1, clip);
+        let overhang = rect(30., 9., 16., 13.).scale(scale);
+        let other = rect(0., 0., 240., 18.).scale(scale);
+        assert_eq!(projections.geometry(2, overhang, other), (overhang, other));
         assert_eq!(projections.geometry(4, label, clip), (label, clip));
         assert_eq!(projections.panels().geometry(2, label, clip), (label, clip));
         a.border_color.h = PANEL;

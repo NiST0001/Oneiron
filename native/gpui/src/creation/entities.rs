@@ -27,7 +27,8 @@ fn legacy_media(base: &Value, look: &Value, kind: &str) -> Option<String> {
     let name = match kind { "image" => "三视图", "audio" => "声音样本", _ => return None };
     if base["typeId"] != "character" && !rows(&base["customFields"]).iter()
         .any(|f| f["name"] == name && f["kind"] == kind) { return None; }
-    look["values"].get(name).unwrap_or(&base["values"][name]).as_str()
+    let values = if base["variantMode"].is_string() { &look["values"] } else { &base["values"] };
+    look["values"].get(name).unwrap_or(&values[name]).as_str()
         .filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
@@ -38,16 +39,54 @@ pub(super) fn matches_look(look: &Value, query: &str) -> bool {
         }))
 }
 
-fn effective_text<'a>(entity: &'a Value, variant: Option<&'a Value>, key: &str) -> &'a str {
+pub(super) fn effective_text<'a>(entity: &'a Value, variant: Option<&'a Value>, key: &str) -> &'a str {
+    if entity["variantMode"].is_string() { return label(&variant.unwrap_or(entity)[key]); }
     variant.and_then(|v| v[key].as_str()).unwrap_or_else(|| label(&entity[key]))
 }
 
+pub(super) fn display_look(entity: &Value) -> &Value {
+    rows(&entity["variants"]).iter().find(|v| v["id"] == entity["displayVariantId"]).or_else(|| looks(entity).next()).unwrap_or(entity)
+}
+
 pub(super) fn featured_image<'a>(assets: &'a Value, base: &Value, look: &Value) -> Option<&'a Value> {
+    let entity = base;
+    let base = if base["variantMode"].is_string() { look } else { base };
     let cover = look.get("coverId").unwrap_or(&base["coverId"]);
     let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
-    std::iter::once(cover).chain(refs).find_map(|id| {
+    let preferred = (look.get("coverId").is_none() && look.get("assetIds").is_some())
+        .then(|| refs.iter().find_map(|id| studio::find(assets, id.as_str()?).filter(|a| a["kind"] == "image"))).flatten();
+    preferred.or_else(|| std::iter::once(cover).chain(refs).find_map(|id| {
         studio::find(assets, id.as_str()?).filter(|a| a["kind"] == "image")
-    }).or_else(|| studio::find(assets, &legacy_media(base, look, "image")?))
+    })).or_else(|| studio::find(assets, &legacy_media(entity, look, "image")?))
+}
+
+pub(super) fn looks(entity: &Value) -> impl Iterator<Item=&Value> {
+    (entity["variantMode"] != "only").then_some(entity).into_iter().chain(rows(&entity["variants"]))
+}
+
+pub(super) fn look_name<'a>(entity: &Value, look: &'a Value) -> &'a str {
+    if std::ptr::eq(entity, look) { look["baseName"].as_str().unwrap_or("变体 1") } else { label(&look["name"]) }
+}
+
+// Freeze the effective legacy values before either sibling can be changed.
+fn independent(entity: &mut Value) {
+    if entity["variantMode"].is_string() { return; }
+    let original = entity.clone();
+    entity["variantMode"] = json!("independent");
+    if entity["baseName"].is_null() { entity["baseName"] = json!("变体 1"); }
+    if let Some(variants) = entity["variants"].as_array_mut() {
+        for v in variants {
+            for key in ["assetIds", "description", "voice", "coverId"] {
+                if v[key].is_null() && !original[key].is_null() {
+                    if key == "coverId" && !rows(&v["assetIds"]).contains(&original[key]) { continue; }
+                    v[key] = original[key].clone();
+                }
+            }
+            if let Some(values) = original["values"].as_object() {
+                for (key, value) in values { if v["values"][key].is_null() { v["values"][key] = value.clone(); } }
+            }
+        }
+    }
 }
 
 fn current_look(form: &mut Value) -> &mut Value {
@@ -86,7 +125,8 @@ impl CreationPanel {
         let description = text("description");
         info = info.child(crate::tr_format!("描述：{}", "Description: {}", if description.is_empty() { crate::i18n::tr("未设置") } else { description }));
         let assets = &self.data["project"]["assets"];
-        let refs = variant.and_then(|v| v.get("assetIds")).unwrap_or(&entity["assetIds"]);
+        let refs = if entity["variantMode"].is_string() { &variant.unwrap_or(entity)["assetIds"] }
+            else { variant.and_then(|v| v.get("assetIds")).unwrap_or(&entity["assetIds"]) };
         for id in rows(refs) {
             if let Some(audio) = studio::find(assets, label(id)).filter(|a| a["kind"] == "audio") {
                 info = info.child(crate::tr_format!("参考音频：{}", "Reference audio: {}", label(&audio["name"])));
@@ -139,6 +179,8 @@ impl CreationPanel {
         {
             self.form["assetFolder"] = json!(entity["folderId"].as_str().unwrap_or("entity:"));
             self.form["entity"] = entity.clone();
+            independent(&mut self.form["entity"]);
+            if entity["variantMode"] == "only" { self.form["variant"] = json!(0); }
         }
         if self.form["entity"].is_object() { return self.entity_editor(window, cx); }
 
@@ -152,7 +194,7 @@ impl CreationPanel {
                 this.browse_entity("");
                 let tags: Vec<_> = this.form["assetTag"].as_str().into_iter().collect();
                 this.form["entity"] = json!({"folderId":this.form["assetFolder"],"tags":tags,
-                    "description":"","values":{},"assetIds":[],"variants":[]});
+                    "variantMode":"only","description":"","values":{},"assetIds":[],"variants":[]});
             }))
             .child(self.new_folder_button(window, cx));
         let tree = rows(&self.data["assetTree"]);
@@ -230,29 +272,86 @@ impl CreationPanel {
         self.scroll.set_offset(Default::default());
     }
 
-    pub(super) fn entity_card(&self, index: usize, property: Option<String>, side: f32,
+    pub(super) fn entity_tiles(&self, indices: Vec<usize>) -> Vec<(usize, Option<usize>)> {
+        let mut tiles = Vec::new();
+        for i in indices {
+            let e = &self.data["project"]["entities"][i];
+            tiles.push((i, None));
+            if self.form["expandedEntity"].as_str() == e["id"].as_str() && e["id"].is_string() {
+                tiles.extend((0..looks(e).count()).step_by(4).map(|start| (i, Some(start))));
+            }
+        }
+        tiles
+    }
+
+    pub(super) fn variant_tile(&self, entity: &Value, start: usize, width: f32, height: f32,
+        popup: Option<(&Option<studio::Surface>, usize)>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let w = ((width - 6.) / 2.).max(1.);
+        let h = ((height - 6.) / 2.).max(1.);
+        let p = self.palette;
+        let mut group = div().w(px(width)).h(px(height)).flex_none().flex().flex_col().gap(px(6.));
+        let mut variants = looks(entity).skip(start);
+        for y in 0..2 {
+            let mut line = div().w_full().flex().gap(px(6.));
+            for x in 0..2 {
+                let Some(look) = variants.next() else {
+                    line = line.child(div().w(px(w)).h(px(h)));
+                    continue;
+                };
+                let index = start + y * 2 + x;
+                let name = look_name(entity, look).to_owned();
+                let id = entity["id"].clone();
+                let variant = if std::ptr::eq(entity, look) { Value::Null } else { look["id"].clone() };
+                let selected = popup.map_or_else(|| std::ptr::eq(display_look(entity), look), |(_, active)| active == index);
+                let key = ElementId::from(format!("variant-cell-{}-{id}-{index}", popup.is_some()));
+                let path = featured_image(&self.data["project"]["assets"], entity, look)
+                    .map_or("", |a| label(&a["thumbnail"]));
+                let card = style::selection_card(Button::new(key.clone()).focusable(popup.is_none()).cursor_pointer()
+                    .accessibility_label(format!("{}·{name}", label(&entity["name"]))), selected, p)
+                    .w(px(w)).h(px(h)).p(px(2.)).gap_0().overflow_hidden()
+                    .when(!path.is_empty(), |b| b.child(self.thumb(path, (w-4.).max(1.), (h-27.).max(1.))))
+                    .child(div().w_full().truncate().text_size(type_px(14.)).when(selected, |d| d.underline().text_color(rgb(p.selection_ink()))).child(name));
+                let card = if let Some((layer, _)) = popup {
+                    let (card, lift) = style::feedback(card, key, self.wire.scope().epoch, true, p, window, cx);
+                    style::Projected(card.relative().children(layer.as_ref().map(|g| g(10., lift))))
+                } else { style::selection_feedback(card, key, self.wire.scope().epoch, true, 10., p, window, cx) };
+                let mention = popup.is_some();
+                line = line.child(card.on_click(cx.listener(move |this, event, window, cx| {
+                    if !crate::controls::primary_activation(event) { return; }
+                    if mention { this.insert_variant(&id, index, window, cx); }
+                    else if this.ready() && !selected { this.send("entities.display", json!({"id":id,"variantId":variant}), cx); }
+                    cx.stop_propagation();
+                })).with_images());
+            }
+            group = group.child(line);
+        }
+        group.into_any_element()
+    }
+
+    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, property: Option<String>, side: f32,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let project = &self.data["project"];
         let enabled = self.ready();
         let p = self.palette;
+        if let Some(start) = start { return self.variant_tile(&project["entities"][index], start, side, side, None, window, cx); }
         let (item, path, detail) = if property.is_some() {
             let asset = &project["assets"][index];
             let detail = format!("{} · {}", kind_name(label(&asset["kind"])), label(&asset["path"]));
             (asset, label(&asset["thumbnail"]), detail)
         } else {
             let entity = &project["entities"][index];
-            let count = rows(&entity["variants"]).len();
+            let count = looks(entity).count();
             let ty = rows(&entity["tags"]).iter().map(label).collect::<Vec<_>>().join(" · ");
             let mut detail = if count == 0 { ty.to_owned() } else { crate::tr_format!("{ty} · {count} 个变体", "{ty} · {count} variants") };
             let links = rows(&entity["links"]).len();
             if links > 0 { detail.push_str(&crate::tr_format!(" · ↗ {links} 个目录", " · ↗ {links} folders")); }
-            let path = featured_image(&project["assets"], entity, entity)
+            let path = featured_image(&project["assets"], entity, display_look(entity))
                 .map_or("", |a| label(&a["thumbnail"]));
             (entity, path, detail)
         };
         let id = item["id"].clone();
         let name = label(&item["name"]);
-        let title = if self.flat_library() && property.is_none() { crate::tr_format!("实体 · {name}", "Entity · {name}") }
+        let title = if property.is_none() { format!("{name}·{}", look_name(item, display_look(item))) }
             else { format!("#{} · {name}", index + 1) };
         let field = property;
         let key = ElementId::from(format!("entity-tile-{field:?}-{id}"));
@@ -302,6 +401,7 @@ impl CreationPanel {
                         if mods.control || mods.platform {
                             this.form["assetIds"][label(&id)] = json!(!selected);
                         } else {
+                            this.form["expandedEntity"] = if this.form["expandedEntity"] == id { Value::Null } else { id.clone() };
                             this.form["assetIds"] = json!({(label(&id)):true});
                         }
                         this.form["pickedFolder"] = Value::Null;
@@ -330,9 +430,10 @@ impl CreationPanel {
             else { (assets::Surface::Entities, &self.asset_grid.entities) };
         let scroll = self.scroll.clone();
         let prefix = directories.as_ref().map_or(0, |d| d.0.len());
+        let indices = if property.is_some() { indices.into_iter().map(|i| (i,None)).collect() } else { self.entity_tiles(indices) };
         let count = indices.len() + prefix;
         let locate = self.form["locateItem"].as_str().and_then(|id|
-            indices.iter().position(|&i| self.data["project"]["entities"][i]["id"] == id))
+            indices.iter().position(|&(i,_)| self.data["project"]["entities"][i]["id"] == id))
             .map(|i| prefix + i);
         let band = RowBand::squares(count, zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
@@ -343,8 +444,8 @@ impl CreationPanel {
                         return view.folder_card(&view.data["assetTree"][folders[i]], false, grid.bounds(i).size.width.as_f32(),
                             &Default::default(), counts, focus, window, cx);
                     }
-                    let index = indices[i - prefix];
-                    view.entity_card(index, property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
+                    let (index, start) = indices[i - prefix];
+                    view.entity_card(index, start, property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
                 }).collect()
             }).unwrap_or_default()
         });
@@ -371,6 +472,10 @@ impl CreationPanel {
     }
 
     fn entity_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.form["entity"]["variantMode"] == "only" && rows(&self.form["entity"]["variants"]).is_empty() {
+            self.form["entity"]["variants"] = json!([{"id":new_local_id().unwrap(),"name":"变体 1","assetIds":[],"values":{}}]);
+            self.form["variant"] = json!(0);
+        }
         let entity = self.form["entity"].clone();
         let p = self.palette;
         let page = div().w_full().max_w(px(1100.)).min_w_0().self_center().flex().flex_col().gap_4();
@@ -388,34 +493,45 @@ impl CreationPanel {
         let variant = self.form["variant"].as_u64().map(|v| v as usize);
         let initial = entity["baseName"].as_str().unwrap_or_default();
         let base_name = if self.fields.contains_key("entity-base-name") { self.value("entity-base-name", cx) } else { initial.to_owned() };
-        let title = if base_name.trim().is_empty() { crate::i18n::tr("基础设定") } else { base_name.trim() };
-        let base = self.action("entity-base", title, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
-        let mut tabs = style::actions().child(studio::active(base, variant.is_none(), p, window, cx));
+        let only = entity["variantMode"] == "only";
+        let mut tabs = style::actions();
+        if !only {
+            let base = self.action("entity-base", &base_name, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
+            tabs = tabs.child(studio::active(base, variant.is_none(), p, window, cx));
+        }
         for (i, v) in rows(&entity["variants"]).iter().enumerate() {
             let id = label(&v["id"]);
             let key = format!("{id}:name");
             let name = self.fields.get(&key).map(|_| self.value(&key, cx)).unwrap_or_else(|| label(&v["name"]).to_owned());
-            let title = if name.is_empty() { crate::tr_format!("变体 {}", "Variant {}", i + 1) } else { format!("{} · {name}", i + 1) };
+            let title = name;
             let tab = self.action(format!("variant-{id}"), &title, window, cx,
                 move |this, _| this.switch_look(json!(i))).max_w(px(220.)).truncate();
             tabs = tabs.child(studio::active(tab, variant == Some(i), p, window, cx));
         }
-        tabs = tabs.child(self.action("variant-new", crate::i18n::tr("＋ 添加变体"), window, cx, |this, _| {
+        tabs = tabs.child(self.action("variant-new", crate::i18n::tr("＋ 添加变体"), window, cx, move |this, _| {
             let Some(id) = new_local_id() else { this.error = Some(crate::i18n::tr("生成变体编号失败").into()); return; };
             let variants = this.form["entity"]["variants"].as_array_mut().unwrap();
             let i = variants.len();
-            variants.push(json!({"id":id,"name":""}));
+            variants.push(json!({"id":id,"name":format!("变体 {}", i + if only { 1 } else { 2 }),"values":{},"assetIds":[],"coverId":""}));
             this.switch_look(json!(i));
         }));
-        if let Some(i) = variant {
+        if looks(&entity).count() > 1 {
             tabs = tabs.child(self.action("variant-remove", crate::i18n::tr("移除当前变体"), window, cx, move |this, _| {
-                this.form["entity"]["variants"].as_array_mut().unwrap().remove(i);
-                this.switch_look(Value::Null);
+                let e = &mut this.form["entity"];
+                if let Some(i) = variant { e["variants"].as_array_mut().unwrap().remove(i); }
+                else {
+                    e["variantMode"] = json!("only");
+                    for k in ["baseName","coverId","voice"] { remove_key(e, k); }
+                    e["values"] = json!({}); e["assetIds"] = json!([]); e["description"] = json!("");
+                }
+                let next = if e["variantMode"] == "only" { json!(0) } else { Value::Null };
+                this.switch_look(next);
             }));
         }
         let look = variant.map_or(&entity, |i| &entity["variants"][i]);
         let key = label(&look["id"]);
-        let name_title = if variant.is_some() { crate::i18n::tr("变体名称") } else { crate::i18n::tr("实体名称") };
+        let global = format!("{}:name", label(&entity["id"]));
+        let variant_key = if variant.is_some() { format!("{key}:name") } else { "entity-base-name".into() };
         let preview = match featured_image(&self.data["project"]["assets"], &entity, look) {
             Some(asset) => {
                 let role = if look.get("coverId").unwrap_or(&entity["coverId"]) == &asset["id"] {
@@ -437,11 +553,9 @@ impl CreationPanel {
             cx.notify();
         });
         let details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
-            .child(self.entity_live_input(&format!("{key}:name"), name_title, label(&look["name"]), false, window, cx))
-            .when(variant.is_none(), |d| d.child(self.entity_live_input("entity-base-name",
-                crate::i18n::tr("基础设定名称"), if initial.is_empty() { crate::i18n::tr("基础设定") } else { initial }, false, window, cx)))
-            .child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx))
-            .when(variant.is_some(), |d| d.child(creation_hint(crate::i18n::tr("留空的变体字段沿用基础设定。"), self.palette)));
+            .child(self.entity_live_input(&global, crate::i18n::tr("实体名称"), label(&entity["name"]), false, window, cx))
+            .child(self.entity_live_input(&variant_key, crate::i18n::tr("变体名称"), look_name(&entity, look), false, window, cx))
+            .child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx));
         let summary = div().w_full().flex().flex_wrap().gap_4()
             .child(style::settings_surface(p, cx).p_3().justify_center().flex_basis(px(320.)).flex_grow(2.).child(preview))
             .child(details);
@@ -616,7 +730,7 @@ impl CreationPanel {
         let base = &self.form["entity"];
         let legacy = legacy_media(base, look, kind);
         let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
-        let cover = look.get("coverId").unwrap_or(&base["coverId"]);
+        let cover = &look["coverId"];
         let selected = |id: &Value| refs.contains(id) || cover == id || legacy.as_deref() == id.as_str();
         let title = if multi {
             let count = rows(&self.data["project"]["assets"]).iter().filter(|a| a["kind"] == kind && selected(&a["id"])).count();
@@ -625,13 +739,6 @@ impl CreationPanel {
         } else { format!("{name} · {}", kind_name(kind)) };
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_3()
             .child(style::actions().justify_between().child(studio::heading(&title)).child(sources));
-        if multi && kind == "image" && self.form["variant"].is_number() && (look.get("assetIds").is_some() || look.get("coverId").is_some()) {
-            body = body.child(style::actions().child(self.action("entity-inherit-media", crate::i18n::tr("恢复基础参考素材"), window, cx, |this, _| {
-                let look = current_look(&mut this.form);
-                remove_key(look, "assetIds");
-                remove_key(look, "coverId");
-            })));
-        }
         let query = if open {
             let (search, query) = self.directory_search("entity-media-search", crate::i18n::tr("搜索素材"), window, cx);
             body = body.child(search);
@@ -639,7 +746,7 @@ impl CreationPanel {
         } else { String::new() };
         let base = &self.form["entity"];
         let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
-        let cover = look.get("coverId").unwrap_or(&base["coverId"]);
+        let cover = &look["coverId"];
         let mut choices = Vec::new();
         for (i, asset) in rows(&self.data["project"]["assets"]).iter().enumerate() {
             if asset["kind"] != kind { continue; }
@@ -712,6 +819,7 @@ impl CreationPanel {
         let id = label(&look["id"]).to_owned();
         self.fields.get(&format!("{id}:name"))?;
         look["name"] = json!(self.value(&format!("{id}:name"), cx).trim());
+        if !self.bodies.contains_key(&format!("{id}:description")) { return Some(id); }
         let input = self.value(&format!("{id}:description"), cx);
         if input != label(&look["description"]) {
             if base || !input.is_empty() { look["description"] = json!(input); }
@@ -745,11 +853,14 @@ impl CreationPanel {
             if !base && look["values"].as_object().is_none_or(|map| map.is_empty()) { remove_key(look, "values"); }
             Ok(())
         };
-        read(&mut entity, true)?;
-        if self.fields.contains_key("entity-base-name") {
+        if entity["variantMode"] == "only" {
+            let key = format!("{}:name", label(&entity["id"]));
+            entity["name"] = json!(self.value(&key, cx).trim());
+        } else { read(&mut entity, true)?; }
+        if entity["variantMode"] != "only" && self.fields.contains_key("entity-base-name") {
             let name = self.value("entity-base-name", cx);
             let name = name.trim();
-            entity["baseName"] = json!(if entity["baseName"].is_null() && name == crate::i18n::tr("基础设定") { "" } else { name });
+            entity["baseName"] = json!(name);
         }
         for variant in entity["variants"].as_array_mut().unwrap() { read(variant, false)?; }
         Ok(entity)
@@ -759,6 +870,19 @@ impl CreationPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_looks_are_independent_before_editing() {
+        let mut e = json!({"name":"山","baseName":"春","description":"青","assetIds":["a"],"values":{"季节":1},
+            "variants":[{"name":"夏","id":"summer"},{"name":"秋","assetIds":["b"],"values":{"季节":3}}]});
+        independent(&mut e);
+        e["values"]["季节"] = json!(0);
+        assert_eq!(looks(&e).map(|v| look_name(&e,v)).collect::<Vec<_>>(), ["春","夏","秋"]);
+        assert_eq!(e["variants"][0]["values"]["季节"], 1);
+        assert_eq!(e["variants"][0]["assetIds"], json!(["a"]));
+        assert_eq!(e["variants"][1]["assetIds"], json!(["b"]));
+        assert_eq!(e["variants"][1]["values"]["季节"], 3);
+    }
 
     #[test]
     fn legacy_character_media_and_local_fields_keep_distinct_owners() {

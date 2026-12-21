@@ -1695,6 +1695,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("搜索片段、提示词、模型或任务编号", "Search clip, prompt, model or task ID"),
     ("搜索画布名称或 ID", "Search canvas name or ID"),
     ("搜索素材", "Search assets"),
+    ("搜索素材、实体、变体和标签", "Search assets, entities, variants and tags"),
     ("搜索网页", "Search the web"),
     ("搜索范围、排序、分组和筛选 · Ctrl+Shift+F", "Scope, sorting, groups and filters · Ctrl+Shift+F"),
     ("搜索范围、筛选与排序", "Scope, filters and sorting"),

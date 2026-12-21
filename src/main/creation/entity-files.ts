@@ -35,7 +35,7 @@ export function entityFiles(project: CreationProject, paths = assetDirectories(p
     const type = types.get(source.typeId)
     if (!type) continue
     const { links: _links, folderId: _folder, ...entity } = source
-    const directories = Object.fromEntries(['', ...entity.variants.map(v => v.id)].map(id =>
+    const directories = Object.fromEntries([...(entity.variantMode === 'only' ? [] : ['']), ...entity.variants.map(v => v.id)].map(id =>
       [id, posix.basename(paths.get(entityFolder(entity.id, id))!)]))
     const media = byRoot.get(root) ?? []
     files.set(root + '/entity.json', { format: 'oneiron.entity/1', type, entity, directories, media })
@@ -77,7 +77,7 @@ function validEntityFile(value: EntityFile) {
   return entity.description !== undefined && entity.assetIds !== undefined && entity.values !== undefined && look(entity)
     && Array.isArray(entity.variants) && entity.variants.every(v => named(v?.id) && named(v.name) && look(v))
     && new Set(entity.variants.map(v => v.id)).size === entity.variants.length
-    && record(directories) && named(directories['']) && Object.values(directories).every(named)
+    && record(directories) && (entity.variantMode === 'only' || named(directories[''])) && Object.values(directories).every(named)
     && Array.isArray(media) && media.every(item => named(item?.id) && named(item.file) && strings(item.tags))
 }
 
