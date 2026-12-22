@@ -231,8 +231,8 @@ async function probe(source: string): Promise<Probe | undefined> {
 export async function describeMedia(root: string, relativePath: string): Promise<Media> {
   const source = resolve(root, relativePath)
   const ext = extname(source).slice(1).toLowerCase()
-  const format = textFormat(source)
-  if (format && (ext !== 'ts' || relativePath.startsWith('assets/文本/'))) return { kind: 'text', textFormat: format }
+  const documentFormat = textFormat(source)
+  if (documentFormat && (ext !== 'ts' || relativePath.startsWith('assets/文本/'))) return { kind: 'text', textFormat: documentFormat }
   const info = await probe(source)
   if (!info) {
     const kind = mediaExtension(source)
