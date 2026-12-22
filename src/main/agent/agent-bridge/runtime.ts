@@ -64,6 +64,7 @@ import * as providers from './providers'
 import * as runs from './runs'
 import * as projectTrust from './project-trust'
 import * as backendStart from './backend-start'
+import * as botReflection from './bot-reflection'
 import * as sessionTransfer from './session-transfer'
 import * as followUps from './follow-ups'
 import * as backendEvents from './backend-events'
@@ -656,6 +657,7 @@ export class BridgeRuntime {
   setActiveBackendStatus(): void { return backendStart.setActiveBackendStatus(this) }
   createBackend(...args: BridgeArgs<typeof backendStart.createBackend>) { return backendStart.createBackend(this, ...args) }
   startBackend(...args: BridgeArgs<typeof backendStart.startBackend>) { return backendStart.startBackend(this, ...args) }
+  reflectBot(...args: BridgeArgs<typeof botReflection.reflectBot>) { return botReflection.reflectBot(this, ...args) }
   waitForActiveBackend(): Promise<BackendRecord | null> { return backendStart.waitForActiveBackend(this) }
   ensureActiveBackend(...args: BridgeArgs<typeof backendStart.ensureActiveBackend>) { return backendStart.ensureActiveBackend(this, ...args) }
   syncBackendSession(backend: BackendRecord): Promise<void> { return backendStart.syncBackendSession(this, backend) }

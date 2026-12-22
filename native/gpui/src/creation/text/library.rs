@@ -1,0 +1,290 @@
+//! Text folder navigation and the document list, sharing the library's asset operations.
+use super::*;
+use crate::controls::{primary_activation, RowBand};
+use gpui::{AnyElement, KeyDownEvent, MouseButton, MouseDownEvent};
+use oneiron_native_dev::scroll::SmoothViewport;
+
+enum TextEntry {
+    Folder(String),
+    Document(String),
+}
+
+const NEW_FORMATS: [(&str, &str); 6] = [
+    ("md", "Markdown"), ("txt", "TXT"), ("rst", "reStructuredText"),
+    ("org", "Org"), ("adoc", "AsciiDoc"), ("tex", "LaTeX"),
+];
+
+impl CreationPanel {
+    pub(in crate::creation) fn open_text_new(&mut self) {
+        if !self.ready() { return; }
+        self.form["textNew"] = json!(true);
+        if self.form["textNewFormat"].is_null() { self.form["textNewFormat"] = json!("md"); }
+    }
+
+    fn text_trail(&self) -> Vec<(String, String)> {
+        let mut trail = Vec::new();
+        let mut key = self.text.folder.clone();
+        for _ in 0..64 {
+            if key == "text" {
+                trail.push(("text".to_owned(), crate::i18n::tr("文本").to_owned()));
+                break;
+            }
+            let Some(item) = studio::find(&self.data["assetTree"], &key) else { break; };
+            trail.push((key.clone(), label(&item["name"]).to_owned()));
+            key = label(&item["parent"]).to_owned();
+            if key == "group:text" {
+                trail.push(("text".to_owned(), crate::i18n::tr("文本").to_owned()));
+                break;
+            }
+        }
+        trail.reverse();
+        if trail.is_empty() { trail.push(("text".to_owned(), crate::i18n::tr("文本").to_owned())); }
+        trail
+    }
+
+    fn text_entries(&self, query: &str) -> Vec<TextEntry> {
+        let current = self.text.folder.as_str();
+        let mut entries = Vec::new();
+        for node in rows(&self.data["assetTree"]) {
+            if node["shortcut"] == true || label(&node["parent"]) != current || !studio::id(node).starts_with("folder:") {
+                continue;
+            }
+            let name = label(&node["name"]).to_lowercase();
+            if query.is_empty() || name.contains(query) {
+                entries.push(TextEntry::Folder(studio::id(node).to_owned()));
+            }
+        }
+        for asset in rows(&self.data["project"]["assets"]).iter().rev() {
+            if asset["kind"] != "text" || !assets::in_folder(asset, current) { continue; }
+            let matches = query.is_empty()
+                || ["name", "path", "folder"].iter().any(|key| label(&asset[*key]).to_lowercase().contains(query))
+                || rows(&asset["tags"]).iter().any(|tag| label(tag).to_lowercase().contains(query));
+            if matches { entries.push(TextEntry::Document(studio::id(asset).to_owned())); }
+        }
+        entries
+    }
+
+    fn text_list_row(&mut self, entry: &TextEntry, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window,
+        cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let ready = self.ready();
+        match entry {
+            TextEntry::Folder(id) => {
+                let Some(node) = studio::find(&self.data["assetTree"], id).cloned() else {
+                    return div().into_any_element();
+                };
+                let name = label(&node["name"]).to_owned();
+                let path = self.data["assetDirectories"][id.as_str()].as_str().unwrap_or("").to_owned();
+                let selected = self.form["pickedFolder"] == id.as_str();
+                let key = ElementId::from(format!("text-folder-{id}"));
+                let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+                let hint: gpui::SharedString = format!("{name} · {path}").into();
+                let target = id.to_string();
+                let click_target = id.to_string();
+                let focus_click = focus.clone();
+                let menu_id = id.to_string();
+                let focus_menu = focus.clone();
+                let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
+                    .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
+                    .accessibility_label(hint), selected, p)
+                    .h_full().w_full().flex_row().items_center().gap_2().px_3().py_0().rounded(px(12.))
+                    .child(assets::folder_icon(&target, 22., p))
+                    .child(div().min_w_0().flex_1().flex().flex_col()
+                        .child(div().w_full().truncate().text_size(type_px(17.)).child(name))
+                        .child(div().w_full().truncate().text_size(type_px(13.)).text_color(rgb(p.colors().muted)).child(path)));
+                let button = self.asset_destination(button, target.clone(), cx)
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        if !this.ready() { return; }
+                        this.open_folder_menu(&menu_id, false, &focus_menu, event.position, window, cx);
+                    }))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if !this.ready() || !primary_activation(event) { return; }
+                        this.text_visit_folder(&click_target);
+                        window.focus(&focus_click, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }));
+                style::selection_feedback(button, key, self.wire.scope().epoch, ready, 12., p, window, cx).into_any_element()
+            }
+            TextEntry::Document(id) => {
+                let Some(asset) = studio::find(&self.data["project"]["assets"], id).cloned() else {
+                    return div().into_any_element();
+                };
+                let name = assets::file_name(&asset).to_owned();
+                let path = label(&asset["path"]).to_owned();
+                let folder = label(&asset["folder"]);
+                let folder = folder.strip_prefix("assets/").unwrap_or(folder).to_owned();
+                let format = label(&asset["textFormat"]).to_owned();
+                let badge = short_badge(&path, &format);
+                let selected = self.text.selected == id.as_str();
+                let dirty = (self.text.loaded == id.as_str() && self.text.dirty) || self.text.drafts.contains_key(id.as_str());
+                let key = ElementId::from(format!("text-doc-{id}"));
+                let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+                let click_id = id.to_string();
+                let menu_id = id.to_string();
+                let menu_focus = focus.clone();
+                let key_id = id.to_string();
+                let key_focus = focus.clone();
+                let click_focus = focus.clone();
+                let mut button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
+                    .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
+                    .accessibility_label(format!("{name} · {path}")), selected, p)
+                    .h_full().w_full().flex_row().items_center().gap_2().px_3().py_0().rounded(px(12.))
+                    .child(div().flex_none().min_w(px(34.)).px_1().py_1().rounded(px(6.))
+                        .bg(rgb(p.colors().surface)).text_size(px(12.)).child(badge))
+                    .child(div().min_w_0().flex_1().flex().flex_col()
+                        .child(div().w_full().truncate().text_size(type_px(17.)).child(name))
+                        .child(div().w_full().truncate().text_size(type_px(13.)).text_color(rgb(p.colors().muted)).child(folder)))
+                    .when(dirty, |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(rgb(p.selection_ink()))));
+                button = self.asset_source(button, &asset, cx)
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        if !this.ready() { return; }
+                        this.select_kind(false);
+                        if this.form["assetIds"][menu_id.as_str()] != true {
+                            this.form["assetIds"] = json!({(menu_id.clone()):true});
+                            this.reset_asset_editor();
+                            this.text_select(&menu_id, cx);
+                        }
+                        this.open_asset_menu(Some(&menu_id), &menu_focus, event.position, false, window, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                        if event.is_held || event.keystroke.modifiers != Default::default() { return; }
+                        if event.keystroke.key == "f2" {
+                            this.select_kind(false);
+                            this.open_asset_menu(Some(&key_id), &key_focus, slot.center(), true, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if !this.ready() || !primary_activation(event) { return; }
+                        let mods = window.modifiers();
+                        if mods.control || mods.platform {
+                            if !this.form["assetIds"].is_object() { this.form["assetIds"] = json!({}); }
+                            let on = this.form["assetIds"][click_id.as_str()] != true;
+                            this.form["assetIds"][click_id.as_str()] = json!(on);
+                            if on {
+                                this.select_kind(false);
+                                this.reset_asset_editor();
+                                this.text_select(&click_id, cx);
+                            }
+                        } else {
+                            this.select_kind(false);
+                            this.form["assetIds"] = json!({(click_id.clone()):true});
+                            this.reset_asset_editor();
+                            this.text_select(&click_id, cx);
+                            window.focus(&click_focus, cx);
+                        }
+                        cx.notify();
+                    }));
+                self.asset_feedback(button, key, selected, window, cx).into_any_element()
+            }
+        }
+    }
+
+    fn text_submit_new(&mut self, cx: &mut Context<Self>) {
+        let name = self.value("text-new-name", cx).trim().to_owned();
+        if name.is_empty() {
+            self.error = Some(crate::i18n::tr("请填写文本名称").into());
+            cx.notify();
+            return;
+        }
+        let format = label(&self.form["textNewFormat"]).to_owned();
+        let format = if format.is_empty() { "md".to_owned() } else { format };
+        self.text_create(name, format, cx);
+    }
+
+    fn text_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let input = self.search_input("text-new-name", crate::i18n::tr("文件名（如 笔记.md）"), window, cx);
+        let format = label(&self.form["textNewFormat"]).to_owned();
+        let format = if format.is_empty() { "md".to_owned() } else { format };
+        let mut choices = style::actions();
+        for (key, title) in NEW_FORMATS {
+            let selected = format == key;
+            let button = self.action(format!("text-new-format-{key}"), title, window, cx, move |this, _| {
+                this.form["textNewFormat"] = json!(key);
+            }).h(px(28.)).px_2().text_size(type_px(13.));
+            choices = choices.child(studio::active(button, selected, p, window, cx));
+        }
+        let submit = style::actions()
+            .child(self.action("text-new-cancel", crate::i18n::tr("取消"), window, cx, |this, _| {
+                this.form["textNew"] = Value::Null;
+            }).h(px(32.)).px_3().text_size(type_px(15.)))
+            .child(self.action("text-new-create", crate::i18n::tr("创建"), window, cx,
+                |this, cx| this.text_submit_new(cx)).h(px(32.)).px_3().text_size(type_px(15.)));
+        style::raised(div().w_full().flex_none().flex().flex_col().gap_2().p_2(), p, p.colors().raised, 10., cx)
+            .child(style::input(&input, p, cx))
+            .child(div().w_full().overflow_hidden().child(choices))
+            .child(submit)
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.is_held || event.keystroke.modifiers != Default::default()
+                    || !matches!(event.keystroke.key.as_str(), "escape" | "enter")
+                    || this.settings_composing(window, cx) { return; }
+                if event.keystroke.key == "escape" { this.form["textNew"] = Value::Null; }
+                else if this.fields.get("text-new-name").is_some_and(|field| field.focus_handle(cx).is_focused(window)) {
+                    this.text_submit_new(cx);
+                } else { return; }
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    pub(super) fn text_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        if self.text.folder != "text" && !self.text_folder_in(&self.text.folder) {
+            self.text.folder = "text".into();
+        }
+        let search = self.search_input("text-search", crate::i18n::tr("搜索文本"), window, cx);
+        let query = search.read(cx).value().trim().to_lowercase();
+        let entries = self.text_entries(&query);
+        let mut top = style::actions();
+        top = top.child(self.action("text-new", crate::i18n::tr("新建文本"), window, cx, |this, _| this.open_text_new())
+            .h(px(32.)).px_2().text_size(type_px(15.)));
+        top = top.child(self.path_button(Choose::Import, window, cx));
+        top = top.child(self.new_folder_button(window, cx));
+        let mut crumbs = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_1();
+        let trail = self.text_trail();
+        for (index, (id, title)) in trail.iter().enumerate() {
+            let target = id.to_string();
+            let active = target == self.text.folder;
+            let button = self.action(format!("text-crumb-{index}-{id}"), title, window, cx, move |this, _| {
+                this.text_visit_folder(&target);
+            }).flex_none().max_w(px(140.)).truncate().h(px(28.)).px_1().text_size(type_px(14.));
+            if index > 0 { crumbs = crumbs.child("›"); }
+            crumbs = crumbs.child(studio::active(button, active, p, window, cx));
+        }
+        let current = self.text.folder.clone();
+        let list = if entries.is_empty() {
+            let detail = if query.is_empty() {
+                crate::i18n::tr("还没有文本，点击「新建文本」或导入 Markdown、TXT 等文件。")
+            } else { crate::i18n::tr("没有匹配的文本。") };
+            div().w_full().flex_1().min_h_0().flex().items_center().justify_center().p_4()
+                .child(creation_hint(detail, p)).into_any_element()
+        } else {
+            let count = entries.len();
+            let entries = Rc::new(entries);
+            let owner = cx.weak_entity();
+            let band = RowBand::new(count, 52., 4., move |visible, grid, window, cx| {
+                owner.update(cx, |view, cx| visible.filter_map(|index| entries.get(index)
+                    .map(|entry| view.text_list_row(entry, grid.bounds(index), window, cx))).collect()).unwrap_or_default()
+            });
+            div().id("creation-text-doc-scroll").w_full().flex_1().min_h_0().flex().flex_col()
+                .smooth_y(window, cx, Some(&self.text.docs_scroll)).child(band).into_any_element()
+        };
+        let list_focus = window.use_keyed_state("creation-text-list-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let list = self.asset_destination(div().w_full().flex_1().min_h_0().flex().flex_col().child(list), current, cx)
+            .track_focus(&list_focus)
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                if !this.ready() { return; }
+                this.open_asset_menu(None, &list_focus, event.position, false, window, cx);
+            }));
+        let mut panel = style::raised(div().w(px(288.)).flex_none().min_h_0()
+            .flex().flex_col().gap_2().p_3(), p, p.colors().surface, 14., cx);
+        if p == NativePalette::Contrast { panel = panel.border_1().border_color(rgb(p.colors().border)); }
+        panel = panel.child(top).child(crumbs).child(style::input(&search, p, cx));
+        if self.form["textNew"] == true { panel = panel.child(self.text_new_form(window, cx)); }
+        let panel = panel.child(list);
+        self.import_target(panel, cx)
+    }
+}

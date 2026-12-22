@@ -7,6 +7,7 @@ import type { Asset, Clip, CreationEntity, CreationProject, Director, EntityLook
 import { assetMentions, entityTokens, localType, mentions, withCustomFields } from './entities'
 import { assetDestination, assetDirectories, assetLayout, entityFolder, checkEntityFolder, createAssetFolder, folderBranch, forgetFolders, diskKey, diskName, linkAsset, placeAsset, primary, transferFolders } from './folders'
 import { sources, subject } from './lanes'
+import { textFormat } from './text-format'
 import { trackMarks } from './timeline'
 
 function strings(value: unknown): string[] {
@@ -24,7 +25,7 @@ function byId<T extends { id: string }>(items: T[]) {
   return { index, get }
 }
 
-async function assetRoot(entry: OpenProject['entry'], paths: string[], directories = false) {
+export async function assetRoot(entry: OpenProject['entry'], paths: string[], directories = false) {
   const root = await realpath(dirname(entry.file))
   for (const path of paths) {
     if (!path.startsWith('assets/') || path.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
@@ -193,6 +194,7 @@ async function stageMedia(open: OpenProject, paths: string[], previous?: Asset, 
       if (entityKind === 'image' && media.kind !== 'image') throw new Error('请选择图片文件')
       if (entityKind === 'video' && media.kind !== 'video') throw new Error('请选择视频文件')
       if ((folder?.id === 'image' || folder?.id === 'output:image') && media.kind !== 'image') throw new Error('图像目录只接收图片')
+      if (folder && (folder.id === 'text' || folder.path.startsWith('assets/文本/')) && media.kind !== 'text') throw new Error('文本目录只接收文本文件')
       const asset: Asset = {
         ...media, path, previewKey: randomUUID(), id: previous?.id ?? randomUUID(), name: basename(path),
         tags: previous ? [...previous.tags] : [], folder: previous?.folder ?? '', updatedAt: Date.now()
@@ -438,6 +440,11 @@ export function updatePaths(project: CreationProject, changes: Map<string, strin
     if (asset.thumbnail === asset.path) asset.thumbnail = to
     asset.path = to
     asset.name = basename(to)
+    if (asset.kind === 'text') {
+      const format = textFormat(to)
+      if (format) asset.textFormat = format
+      else delete asset.textFormat
+    }
   }
   project.assets.forEach(update)
   for (const job of project.jobs) job.references?.forEach(update)
@@ -527,6 +534,11 @@ async function renameOriginal({ entry, project }: OpenProject, asset: Asset, nam
   if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) throw new Error('请填写文件名，不含目录')
   const from = asset.path
   if (!extname(name)) name += extname(from)
+  if (asset.kind === 'text') {
+    const format = textFormat(name)
+    if (!format) throw new Error('请使用支持的文本扩展名')
+    asset.textFormat = format
+  }
   const to = `${dirname(from)}/${name}`
   if (from === to) return
   const move = { id: asset.id, from, to }
@@ -658,6 +670,15 @@ export async function applyAssetEdit(open: OpenProject, op: string, args: Record
       if (link !== undefined) assetDestination(open.project, link)
       if ([folder?.id, args.link].some(key => key === 'image' || key === 'output:image') && selected.some(a => a.kind !== 'image')) {
         throw new Error('图像目录只接收图片')
+      }
+      const directories = assetDirectories(open.project)
+      const inText = (key: unknown) => {
+        if (typeof key !== 'string') return false
+        const path = directories.get(key)
+        return key === 'text' || path === 'assets/文本' || path?.startsWith('assets/文本/') === true
+      }
+      if ([folder?.id, args.link].some(inText) && selected.some(a => a.kind !== 'text')) {
+        throw new Error('文本目录只接收文本文件')
       }
       const tags = args.tags === undefined ? undefined : [...new Set(strings(args.tags).map(tag => tag.trim()).filter(Boolean))]
       if (typeof args.name === 'string') {

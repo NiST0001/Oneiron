@@ -11,6 +11,7 @@ import { lanes, owner, subject } from './lanes'
 import { hoverPreview, libraryHome, projectView, sequencePoster } from './library'
 import { editNodes, nodeOutputs } from './nodes'
 import { CreationProjects } from './projects'
+import { applyTextEdit, readTextAsset, type TextSaved } from './texts'
 import { applyTimelineEdit } from './timeline'
 import { editable } from './trim'
 
@@ -150,6 +151,11 @@ export class CreationWorkspace {
     const caller = permission(id)
     const origin = caller ? `${caller.kind === 'bot' ? '智能体' : '会话'} · ${caller.name}` : 'window'
     guard()
+    if (op === 'text.read') {
+      if (actor) throw new Error('请在创作窗口编辑文本')
+      const open = await projects.open(id)
+      return { text: await readTextAsset(open, String(args.assetId)), projectId: id, revision: open.project.revision }
+    }
     if (!actor && op === 'deletePreview') {
       const { project } = await projects.readEntry(entry)
       return { deletion: { projectId: id, file: entry.file, revision: project.revision,
@@ -164,6 +170,15 @@ export class CreationWorkspace {
     const revision = args.revision as number
     if (op === 'preview' && !actor && args.poster === true) {
       return { poster: await sequencePoster(projects, entry, revision, String(args.sequenceId)) }
+    }
+    if (op === 'text.save' || op === 'text.create') {
+      if (actor) throw new Error('请在创作窗口编辑文本')
+      let meta: TextSaved | undefined
+      const saved = await projects.edit(id, revision, origin, async (project, _moves, texts) => {
+        meta = await applyTextEdit({ entry, project }, op, args, texts)
+      }, guard, op === 'text.save')
+      const view = await present(saved, op === 'text.create' ? '已新建文本' : '文本已保存')
+      return { ...view, ...(meta ? { text: meta } : {}) }
     }
     if ((op === 'assets.copy' || op === 'assets.move') && !actor) {
       return present(await projects.edit(id, revision, origin, project => applyAssetEdit({ entry, project }, op, args, progress), guard))

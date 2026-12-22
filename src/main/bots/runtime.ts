@@ -4,11 +4,11 @@ import { contentText, clampThinkingLevel, getSupportedThinkingLevels, type Assis
 import { defineTool, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { peopleFormat } from './cognition/people'
-import { botThinkingLevel, mindOf } from '../../shared/bots'
+import { botThinkingLevel, childTurnLimit, mindOf } from '../../shared/bots'
 import type { Bot, BotChannel, BotModel, BotRun, BotTurnEntry, Fact, MemoryChange, PeopleUpdate, Stage } from '../../shared/bots'
-import { DEFAULT_SUBAGENT_SETTINGS } from '../../shared/subagents'
 import { writeAtomicJson } from '../atomic-json-file'
 import { emptyUsage, type createSubagentRunner, type SubagentResult } from '../agent/subagents'
+import type { SubagentSettings } from '../../shared/subagents'
 import { sessionMode } from '../agent/wire'
 import { dailyDelay, localDay } from '../memory/maintenance'
 import { botContext, windowStart } from './context'
@@ -16,7 +16,6 @@ import { memoryBatch } from './memory-batch'
 import { dialogueEntry } from './dialogue'
 import { botStoragePaths } from './storage-layout'
 import { AUTO_MEMORY_INSTRUCTIONS, BOT_COGNITION_MEMORY_RESPONSIBILITY, responsibilities } from './prompts'
-import { botReflectionIdleDelay } from './cognition-reflection-schedule'
 import { botState, reviews, structured } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
@@ -113,6 +112,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
     } })
   let compact: () => Promise<string>
+  let runReflection: (() => Promise<string>) | undefined
   const extension: ExtensionFactory = pi => {
     let timer: NodeJS.Timeout | undefined
     let daily: Promise<void> | undefined, lastDay: number | undefined
@@ -136,9 +136,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const selected = select(models(), model)
       const requested = botThinkingLevel(settings, role)
       const level = requested ? clampThinkingLevel(selected, requested) : getSupportedThinkingLevels(selected)[0]
+      // Stages have their own turn cap and are bounded by the session signal,
+      // not the subagent batch limits. Their text feeds the next stage whole.
+      const limits: SubagentSettings = {
+        maxParallel: 1, timeoutMinutes: Number.MAX_SAFE_INTEGER,
+        maxTurns: childTurnLimit(bot.settings.stageMaxTurns),
+        maxResultChars: Number.MAX_SAFE_INTEGER, defaultThinkingLevel: level
+      }
       const { done, progress } = start({ role, model, thinkingLevel: level, reflection: !foreground && role !== 'memory' })
       const result = await runChild({ name: role, model, task: JSON.stringify(payload), botStage: { systemPrompt, read, memory: role === 'memory', images } },
-        foreground ?? controller.signal, progress, { ...DEFAULT_SUBAGENT_SETTINGS, defaultThinkingLevel: level }).catch(error => {
+        foreground ?? controller.signal, progress, limits).catch(error => {
           done('failed', undefined, String(error))
           throw error
         })
@@ -193,31 +200,34 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     }
     if (!cognitive) pi.on('session_start', (_, ctx) => scheduleDaily(ctx))
 
-    async function reflect(ctx: ExtensionContext) {
-      bot = await profile()
-      if (!canReview()) { clearTimeout(timer); return }
-      await register(models())
-      await state.review(stage, bot.settings.reflection === 'proactive', text => {
-        // The private action already reported its usage. Publish only its final
-        // words in the permanent SDK branch, then notify the mounted reader.
-        const action = session()
-        const message: AssistantMessage = { role: 'assistant', ...answeredBy!, timestamp: Date.now(),
-          content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
-        const entryId = action.sessionManager.appendMessage(message)
-        action.agent.state.messages = [...action.agent.state.messages, message]
-        pi.appendEntry('oneiron-bot-reflection', { entryId })
-      }, () => ctx.isIdle() && !controller.signal.aborted, mindOf(bot.settings), bot.settings.persona)
-    }
-    function idle(ctx: ExtensionContext) {
-      if (!canReview()) return
-      timer = setTimeout(() => {
-        if (!ctx.isIdle()) return
-        idle(ctx)
-        if (!review && !background) review = reflect(ctx).catch(error => {
-          if (!controller.signal.aborted) return report(ctx, error)
-        }).finally(() => { review = undefined })
-      }, botReflectionIdleDelay())
-      timer.unref()
+    async function reflectNow(): Promise<string> {
+      const ctx = session().extensionRunner?.createCommandContext()
+      if (!ctx) throw new Error('智能体会话不可用')
+      const active = controller
+      try {
+        bot = await profile()
+        if (!canReview()) return '当前未开启空闲反思或缺少嵌入模型'
+        if (!ctx.isIdle() || review || background || daily) return '当前会话不空闲，跳过本次反思'
+        await register(models())
+        const work = state.review(stage, bot.settings.reflection === 'proactive', text => {
+          // The private action already reported its usage. Publish only its final
+          // words in the permanent SDK branch, then notify the mounted reader.
+          const action = session()
+          const message: AssistantMessage = { role: 'assistant', ...answeredBy!, timestamp: Date.now(),
+            content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
+          const entryId = action.sessionManager.appendMessage(message)
+          action.agent.state.messages = [...action.agent.state.messages, message]
+          pi.appendEntry('oneiron-bot-reflection', { entryId })
+        }, () => ctx.isIdle() && !active.signal.aborted, mindOf(bot.settings), bot.settings.persona)
+        const outcome = work.then(() => '反思完成')
+        const tracked = work.then(() => {}, () => {})
+        review = tracked
+        void tracked.finally(() => { if (review === tracked) review = undefined })
+        return await outcome
+      } catch (error) {
+        if (!active.signal.aborted) { await report(ctx, error); throw error }
+        return '反思已中止'
+      }
     }
     workers.setUsageSink(usage => pi.appendUsage({ kind: 'bot_worker', ...usage }))
     let contextTurns = bot.settings.contextTurns
@@ -249,8 +259,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         await report(ctx, error)
         return '记忆整理失败，近期窗口已保留。'
       } finally {
-        if (cognitive) idle(ctx)
-        else scheduleDaily(ctx)
+        if (!cognitive) scheduleDaily(ctx)
       }
     }
     // Augment only the SDK's per-request projection. The user's stored message
@@ -386,7 +395,6 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       input = ''
       if (!cognitive) scheduleDaily(ctx)
       if (!completed || answer?.stopReason !== 'stop') return
-      idle(ctx)
       const history = dialogue(turnEntries(ctx, priorLeaf)), user = history.findIndex(m => m.role === 'user')
       if (user < 0) return
       const turn = history.slice(user)
@@ -420,8 +428,10 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (daily) await call({ action: 'pauseDaily' })
       await Promise.all([workers.close(), review, background, daily])
     })
+    runReflection = reflectNow
   }
-  return { extension, compact: () => compact(), tools: cognitive ? [search, memoryTool, workers.tool, plugins.tool] : [plugins.tool],
+  return { extension, compact: () => compact(), reflect: () => runReflection
+    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: cognitive ? [search, memoryTool, workers.tool, plugins.tool] : [plugins.tool],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = select(runtime, actionModel())

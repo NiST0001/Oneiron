@@ -146,6 +146,7 @@ fn primary_folder(asset: &Value) -> String {
 pub(super) struct FolderCounts {
     total: usize,
     images: usize,
+    texts: usize,
     entries: BTreeMap<String, (usize, usize)>,
 }
 
@@ -154,6 +155,7 @@ pub(super) fn folder_counts<'a>(assets: impl Iterator<Item = &'a Value>) -> Fold
     for asset in assets {
         counts.total += 1;
         counts.images += usize::from(asset["kind"] == "image");
+        counts.texts += usize::from(asset["kind"] == "text");
         let home = primary_folder(asset);
         counts.entries.entry(home.clone()).or_default().0 += 1;
         for link in rows(&asset["links"]).iter().map(label).collect::<BTreeSet<_>>() {
@@ -228,7 +230,7 @@ fn folder_destination(folder: &Value) -> Option<String> {
     else { Some(studio::id(folder).to_owned()) }
 }
 
-pub(super) const MODULE_ROOTS: [&str; 4] = ["group:image", "video:", "canvas:", "entity:"];
+pub(super) const MODULE_ROOTS: [&str; 5] = ["group:image", "group:text", "video:", "canvas:", "entity:"];
 
 pub(super) fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
     let kind = label(&form["assetKind"]);
@@ -242,12 +244,13 @@ pub(super) fn matching_folders(tree: &[Value], parent: &str, form: &Value, query
     folders
 }
 
-fn folder_icon(id: &str, side: f32, palette: NativePalette) -> gpui::AnyElement {
+pub(super) fn folder_icon(id: &str, side: f32, palette: NativePalette) -> gpui::AnyElement {
     if !MODULE_ROOTS.contains(&id) { return crate::sidebar::sized_entry_icon(true, side); }
     let ink = palette.selection_ink();
     // Pixel badges share the folder's projection and stay independent of the selected UI font.
     let badge: [u8; 7] = match id {
         "group:image" => [0x03, 0x03, 0x10, 0x38, 0x3a, 0x7f, 0x7f],
+        "group:text" => [0x00, 0x7f, 0x00, 0x7f, 0x00, 0x7f, 0x00],
         "video:" => [0x40, 0x70, 0x7c, 0x7f, 0x7c, 0x70, 0x40],
         "canvas:" => [0x63, 0x63, 0x22, 0x3e, 0x08, 0x1c, 0x1c],
         _ => [0x1c, 0x1c, 0x08, 0x3e, 0x5d, 0x14, 0x36],
@@ -284,7 +287,11 @@ fn matching_assets(data: &Value, form: &Value, query: &str) -> Vec<usize> {
 }
 
 pub(super) fn media_info(asset: &Value) -> String {
-    let mut info = match label(&asset["kind"]) { "image" => crate::i18n::tr("图像"), "audio" => crate::i18n::tr("音频"), _ => crate::i18n::tr("视频") }.to_owned();
+    let mut info = match label(&asset["kind"]) {
+        "image" => crate::i18n::tr("图像"), "audio" => crate::i18n::tr("音频"),
+        "text" => super::text::format_label(label(&asset["textFormat"])),
+        _ => crate::i18n::tr("视频"),
+    }.to_owned();
     if let (Some(w), Some(h)) = (asset["width"].as_u64(), asset["height"].as_u64()) {
         info.push_str(&format!(" · {w}×{h}"));
     }
@@ -370,6 +377,7 @@ impl CreationPanel {
             CreationPage::Images => current().or_else(|| Some(IMAGE_FOLDER.into())),
             CreationPage::Video => current().or_else(|| Some(self.video.asset_folder())),
             CreationPage::Nodes => Some(format!("canvas:{}", self.board.canvas)),
+            CreationPage::Text => Some(if self.text.folder.is_empty() { "text".into() } else { self.text.folder.clone() }),
             CreationPage::Assets => self.form["assetFolder"].as_str().map(str::to_owned),
             CreationPage::Entities => Some(current().unwrap_or_else(|| "entity:".into())),
             _ => None,
@@ -458,6 +466,12 @@ impl CreationPanel {
         let peaks = rows(&asset["waveform"]);
         let cover = label(&asset["thumbnail"]);
         let mut preview = div().w_full().min_h_0().flex_1().flex().flex_col().items_center().justify_center().gap_1();
+        if asset["kind"] == "text" {
+            preview = preview.child(div().flex_none().px_3().py_2().rounded(px(8.))
+                .bg(rgb(p.colors().surface)).text_size(type_px(16.))
+                .when(p == NativePalette::Contrast, |d| d.border_1().border_color(rgb(p.colors().text)))
+                .child(super::text::short_badge(label(&asset["path"]), label(&asset["textFormat"]))));
+        }
         let has_cover = !cover.is_empty() || asset["kind"] == "video";
         let details = if side < 150. { usize::from(show_original) } else if side < 192. { 1 } else { 2 };
         if has_cover {
@@ -640,6 +654,10 @@ impl CreationPanel {
     }
 
     pub(super) fn visit_asset_folder(&mut self, id: &str) {
+        if self.page == CreationPage::Text {
+            self.text_visit_folder(id);
+            return;
+        }
         if matches!(self.page, CreationPage::Images | CreationPage::Video) {
             if self.page == CreationPage::Video {
                 self.form["assetFolder"] = json!(id);
@@ -925,7 +943,7 @@ impl CreationPanel {
             return page.child(tools).child(area);
         }
 
-        let mut kinds = vec![("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频")];
+        let mut kinds = vec![("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频"), ("text", "文本")];
         if flat { kinds.insert(1, ("entity", "实体")); }
         else if root { kinds.insert(1, ("dedicated", "专属文件夹")); }
         let filters = self.directory_kinds("assetKind", &kinds, window, cx);

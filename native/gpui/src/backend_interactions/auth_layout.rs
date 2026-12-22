@@ -2,7 +2,8 @@
 //! button's activation, input generation and the masked challenge editor.
 use super::{AuthAction, WorkspaceAction, auth_input::AuthEditor};
 use crate::{backend_auth::LoginAuthType, p4_models::panel_style};
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, Div, Entity, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
+use gpui_base::input::InputState;
 use oneiron_native_dev::theme::NativePalette;
 use std::collections::BTreeMap;
 
@@ -91,6 +92,7 @@ impl Layout {
         status: Option<&SharedString>,
         code: Option<&SharedString>,
         editor: Option<&AuthEditor>,
+        search: Option<&Entity<InputState>>,
         palette: NativePalette,
         cx: &App,
     ) -> Option<Div> {
@@ -136,6 +138,9 @@ impl Layout {
         if !self.choices.is_empty() {
             card = card.child(panel_style::actions().children(self.choices));
         }
+        if let Some(search) = search {
+            card = card.child(panel_style::input(search, palette, cx));
+        }
         for (_, (name, buttons)) in self.providers {
             card = card
                 .child(panel_style::settings_row(&name, "", palette).child(panel_style::actions().children(buttons)));
@@ -173,7 +178,7 @@ fn methods_share_a_provider_row_and_wrap_in_a_narrow_card() {
                 layout.push(action, &name, measured.into_any_element());
             }
             assert_eq!(layout.providers.len(), 1);
-            layout.render(Some(&name), None, None, palette, cx).unwrap()
+            layout.render(Some(&name), None, None, None, palette, cx).unwrap()
         }
     }
 

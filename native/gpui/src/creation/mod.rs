@@ -34,10 +34,11 @@ mod dock;
 #[cfg(feature = "creation")] mod images;
 #[cfg(feature = "creation")] mod video;
 #[cfg(feature = "creation")] mod nodes;
+#[cfg(feature = "creation")] mod text;
 #[cfg(feature = "creation")] mod permissions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum CreationPage { Home, Assets, Entities, Images, Video, Nodes, Permissions, Settings }
+pub(crate) enum CreationPage { Home, Assets, Entities, Images, Video, Nodes, Text, Permissions, Settings }
 
 #[cfg(feature = "creation")]
 struct ImageEditor {
@@ -72,6 +73,7 @@ pub(crate) struct CreationPanel {
     #[cfg(feature = "creation")] asset_menu: Option<assets::Menu>,
     #[cfg(feature = "creation")] asset_grid: assets::Grid,
     #[cfg(feature = "creation")] video: video::VideoState,
+    #[cfg(feature = "creation")] text: text::Desk,
     #[cfg(feature = "creation")] board: nodes::Board,
     #[cfg(feature = "creation")] audition: audition::Audition,
     #[cfg(feature = "creation")] image_desk: images::Desk,
@@ -96,7 +98,7 @@ impl CreationPanel {
     fn action_on(&self, layer: Option<&style::ButtonLayer>, id: impl Into<ElementId>, title: &str, window: &mut Window,
         cx: &mut Context<Self>, f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button> {
         style::action_on(layer, id, title.to_owned(), self.ready(), self.wire.scope().epoch, self.palette, window, cx).text_size(type_px(18.))
-            .when(matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Nodes), |b|
+            .when(matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Nodes | CreationPage::Text), |b|
                 b.h(px(34.)).px_2().text_size(type_px(16.)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if this.ready() { f(this, cx); cx.stop_propagation(); cx.notify(); }

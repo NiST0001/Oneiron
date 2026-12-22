@@ -62,9 +62,10 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
   const root = resolve(initialCwd)
   const options = parseRuntimeArgs(args, root)
   let compactBot: (() => Promise<string>) | undefined
+  let reflectBot: (() => Promise<string>) | undefined
   let desktopRuntime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined
   const policy: PermissionRuntimeChannel | undefined =
-    process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel(request => runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit, compactBot)) : undefined
+    process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel(request => runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit, compactBot, reflectBot)) : undefined
   let policyEpoch: object = {}
   // Select only the exact application-produced module bytes; no user data is
   // evaluated or used as a factory. The compiled inline implementation owns it.
@@ -237,6 +238,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     if (!capabilityPolicy) loadout.initialize(created.session.getActiveToolNames())
     parent = created.session
     compactBot = bot?.compact
+    reflectBot = bot?.reflect
     nativeTasks?.attach(parent)
     if (scopedPolicy) boundary = installPermissionExecutionBoundary(parent, scopedPolicy, { cwd })
     models = services.modelRuntime

@@ -30,7 +30,7 @@ mod thinking_slider;
 mod workspace_buttons;
 
 use activation::{PickerPress, PickerTarget, explicit_click, workspace_activation_key, workspace_key_down};
-use auth_input::AuthEditor;
+use auth_input::{AuthEditor, AuthSearch};
 use button_frame::{ButtonFrame, Hover, HoverKey};
 use picker::model_row_key;
 use thinking_slider::ThinkingSlider;
@@ -404,6 +404,8 @@ pub struct InteractionPanel {
     auth_input_generation: u64,
     auth_pointer_press: Option<Activation>,
     auth_submit: Option<Activation>,
+    auth_search: Option<AuthSearch>,
+    auth_query: String,
     clone_drawer_generation: u64,
     clone_label: Option<SharedString>,
     model_search: Option<(SharedString, ModelSearch)>,
@@ -434,6 +436,7 @@ impl InteractionPanel {
             started: Instant::now(), input_generation: 0, controls: None, inline_references: None, workspace_key_press: None,
             resume_pointer_press: None,
             auth_editor: None, auth_device_code: None, auth_input_generation: 0, auth_pointer_press: None, auth_submit: None,
+            auth_search: None, auth_query: String::new(),
             clone_drawer_generation: 0, clone_label: None, model_search: None, model_query: String::new(),
             model_row_focus: BTreeMap::new(), picker_presentation: Default::default(), thinking_scale: None, thinking_slider: None,
             #[cfg(test)]

@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { defineTool, SessionManager, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { contentText, getSupportedThinkingLevels, type Usage } from '@earendil-works/pi-ai'
 import { Type } from 'typebox'
-import { SUBAGENT_THINKING_LEVELS } from '../../shared/subagents'
+import { SUBAGENT_THINKING_LEVELS, type SubagentSettings } from '../../shared/subagents'
 import type { Bot, BotChannel, BotRun, WorkerRecord } from '../../shared/bots'
-import { readRuntimeSubagentSettings, type createSubagentRunner, type SubagentResult } from '../agent/subagents'
+import type { createSubagentRunner, SubagentResult } from '../agent/subagents'
 import { registerLocalModels } from './local-models'
-import { botThinkingLevel } from '../../shared/bots'
+import { botThinkingLevel, childTurnLimit } from '../../shared/bots'
 import type { BotPaths } from './storage-layout'
 
 interface Run { controller: AbortController; work: Promise<SubagentResult> }
@@ -83,14 +83,19 @@ export function managedSessions(paths: BotPaths, call: BotChannel, profile: () =
         const dir = join(paths.sessions, 'work', id)
         await mkdir(dir, { recursive: true })
         const manager = worker.path ? SessionManager.open(worker.path, dir) : SessionManager.create(bot.cwd, dir)
-        const settings = await readRuntimeSubagentSettings()
+        // Bot-owned limits; the subagent settings file does not govern workers.
+        const limits: SubagentSettings = {
+          maxParallel: 1, timeoutMinutes: Number.MAX_SAFE_INTEGER,
+          maxTurns: childTurnLimit(bot.settings.workerMaxTurns),
+          maxResultChars: Number.MAX_SAFE_INTEGER, defaultThinkingLevel: worker.thinkingLevel
+        }
         await registerLocalModels(models(), [worker.model])
         const model = worker.model && models().getModel(worker.model.provider, worker.model.id)
         if (model) worker.thinkingLevel ??= getSupportedThinkingLevels(model)[0]
         const reply = await run({ name: id, task: message, model: worker.model, workerSession: manager,
           workerPrompt: `Bot coding workspace: ${bot.cwd}. Personal toolbox: ${join(paths.files, 'tools')}. Linked code projects: ${JSON.stringify(bot.projects)}. Follow the assigned task and report the result.`,
           workerPlugins: await preparePlugins() }, controller.signal,
-          progress, { ...settings, defaultThinkingLevel: worker.thinkingLevel })
+          progress, limits)
         if (reply.usage && worker.model) onUsage({ provider: worker.model.provider, model: worker.model.id, usage: reply.usage })
         if (manager.getBranch().some(entry => entry.type === 'message')) worker.path = manager.getSessionFile()
         await save(id)

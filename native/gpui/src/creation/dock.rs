@@ -88,6 +88,11 @@ impl CreationPanel {
                 self.accept_nodes("open", project);
             }
             self.copy_project(payload);
+            #[cfg(feature = "creation")]
+            {
+                self.text_sync_project();
+                self.text_resume(cx);
+            }
         } else if self.page == CreationPage::Permissions && let Some(people) = payload["people"].as_array() {
             self.people = people.clone();
         } else if payload.get("entries").is_some() || payload.get("grants").is_some() {

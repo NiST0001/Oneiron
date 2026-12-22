@@ -57,7 +57,8 @@ fn percent(value: &Value) -> Option<f64> {
 fn module(page: CreationPage) -> &'static str {
     match page {
         CreationPage::Images => crate::i18n::tr("图像"), CreationPage::Video => crate::i18n::tr("视频"), CreationPage::Nodes => crate::i18n::tr("节点"),
-        CreationPage::Assets => crate::i18n::tr("素材库"), CreationPage::Entities => crate::i18n::tr("实体"), _ => crate::i18n::tr("工程"),
+        CreationPage::Assets => crate::i18n::tr("素材库"), CreationPage::Entities => crate::i18n::tr("实体"),
+        CreationPage::Text => crate::i18n::tr("文本"), _ => crate::i18n::tr("工程"),
     }
 }
 

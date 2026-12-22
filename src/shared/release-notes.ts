@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.29',
+    changes: [
+      '创作工作台新增「文本」页，可在工程中创建、编辑和管理 Markdown、TXT 等文本素材。',
+      '已开启空闲反思的心智智能体可在应用启动后按计划后台执行，即使未打开对话也可能产生模型费用。'
+    ]
+  },
+  {
     version: '0.2.28',
     changes: [
       '双击会话图片可在独立窗口全屏查看，按 Esc、F11 或再次双击返回原阅读位置。',

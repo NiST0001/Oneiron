@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, resolve } from 'node:path'
-import type { Asset, Clip, MediaKind, OpenProject, Sequence } from '../../shared/creation'
+import type { Asset, AssetKind, Clip, MediaKind, OpenProject, Sequence } from '../../shared/creation'
+import { textFormat } from './text-format'
 import { writeAtomicJson } from '../atomic-json-file'
 import { runMedia } from './programs'
 import { activeLutId, mediaBatch, type ItemProgress } from './assets'
@@ -21,12 +22,13 @@ const extensions: Record<MediaKind, string[]> = {
   audio: ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'wma', 'ac3']
 }
 
-export function mediaExtension(name: string) {
+export function mediaExtension(name: string): AssetKind | undefined {
   const ext = extname(name).slice(1).toLowerCase()
-  return (Object.keys(extensions) as MediaKind[]).find(key => extensions[key].includes(ext))
+  const media = (Object.keys(extensions) as MediaKind[]).find(key => extensions[key].includes(ext))
+  return media ?? (textFormat(name) ? 'text' : undefined)
 }
 
-type Media = Partial<Asset> & { kind: MediaKind }
+type Media = Partial<Asset> & { kind: AssetKind }
 interface Stream extends ColorStream {
   codec_type: string; disposition?: { attached_pic: number }; duration?: string; sample_rate?: string
   width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string
@@ -229,6 +231,8 @@ async function probe(source: string): Promise<Probe | undefined> {
 export async function describeMedia(root: string, relativePath: string): Promise<Media> {
   const source = resolve(root, relativePath)
   const ext = extname(source).slice(1).toLowerCase()
+  const format = textFormat(source)
+  if (format && (ext !== 'ts' || relativePath.startsWith('assets/文本/'))) return { kind: 'text', textFormat: format }
   const info = await probe(source)
   if (!info) {
     const kind = mediaExtension(source)
@@ -274,6 +278,7 @@ export async function rebuildPreviews(open: OpenProject, ids?: string[], progres
   let changed = false
   const items = selected ? open.project.assets.filter(asset => selected.has(asset.id)) : open.project.assets
   for (const asset of mediaBatch(items, progress)) {
+    if (asset.kind === 'text') continue
     const source = resolve(root, asset.path)
     const key = asset.previewKey ?? asset.path
     const cached = previews[key]

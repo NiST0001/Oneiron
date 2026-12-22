@@ -377,10 +377,15 @@ export function resolveGenerationInput(project: CreationProject, input: Generati
   const add = (ref: EntityRef) => refs.set(JSON.stringify([ref.entityId, ref.variantId]), { ...ref })
   input.entities?.forEach(add)
   const descriptions: string[] = []
-  const chosen = new Set(input.assetIds.map(id => asset(assets, id, input.kind === 'image' ? 'image' : undefined).id))
+  const chosen = new Set(input.assetIds.map(id => {
+    const item = asset(assets, id, input.kind === 'image' ? 'image' : undefined)
+    if (item.kind === 'text') throw new Error('文本不可用作生成素材')
+    return item.id
+  }))
   const materialTags = (input.provider === 'evolink' || input.provider === 'evolink-cli') && input.kind === 'video'
   const material = (item: Asset) => {
     asset(assets, item.id, input.kind === 'image' ? 'image' : undefined)
+    if (item.kind === 'text') throw new Error('文本不可用作生成素材')
     chosen.add(item.id)
     if (input.mode === 'tts') return ''
     const index = [...chosen].filter(id => assets.get(id)?.kind === item.kind).indexOf(item.id) + 1
@@ -404,7 +409,7 @@ export function resolveGenerationInput(project: CreationProject, input: Generati
     if (input.mode === 'tts') continue
     const parts: string[] = []
     const media = new Map<string, string[]>()
-    const accepts = (item: Asset) => !local.has(item.id) &&
+    const accepts = (item: Asset) => item.kind !== 'text' && !local.has(item.id) &&
       (input.kind === 'video' || (input.kind === 'image' && item.kind === 'image'))
     const attach = (id: string, role: string) => {
       if (!accepts(asset(assets, id))) return

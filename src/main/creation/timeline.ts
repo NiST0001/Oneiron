@@ -285,6 +285,7 @@ function choose(seq: Sequence, track: Track, asset: Asset, pairAudio = true) {
 }
 
 function convert(seq: Sequence, track: Track, asset: Asset, { id, targetTrackId, start = track.start }: Args) {
+  if (asset.kind === 'text') throw new Error('文本素材不能用于时间线')
   // Keep the storyboard and its version history on the original track; hand its sound to the editable copy.
   const clip = { ...resultClip(track, asset.id), id: randomUUID(), name: track.name, start: frame(start) }
   if (targetTrackId === undefined) {
@@ -329,7 +330,7 @@ function editClip(seq: Sequence, track: Track, op: string, args: Args, assets: A
   if (track.linkedTrackId && op !== 'clip.unlink') throw new Error('请先解绑 AI 原声，或编辑对应的视频生成片段')
   if (op === 'clip.add') {
     const asset = item(assets, args.assetId, '素材')
-    if (laneKind(track.kind) !== laneKind(asset.kind)) throw new Error('素材和轨道类型不匹配')
+    if (asset.kind === 'text' || laneKind(asset.kind) !== laneKind(track.kind)) throw new Error('素材和轨道类型不匹配')
     const offset = args.offset ?? 0
     const duration = args.duration ?? retimeDuration(mediaFrames(seq, asset) - offset, args)
     const clip: Clip = { id: args.id ?? randomUUID(), assetId: asset.id, start: args.start ?? track.start, duration, offset }
@@ -533,7 +534,7 @@ function finish(seq: Sequence, byId: Assets) {
     } else {
       for (const clip of track.clips) {
         const asset = byId.get(clip.assetId)
-        if (!asset || (laneKind(asset.kind) !== laneKind(track.kind) && !(track.kind === 'audio' && asset.kind === 'video' && asset.audioStreams))) {
+        if (!asset || asset.kind === 'text' || (laneKind(asset.kind) !== laneKind(track.kind) && !(track.kind === 'audio' && asset.kind === 'video' && asset.audioStreams))) {
           throw new Error('片段素材与轨道类型不匹配')
         }
         if (clip.speed !== undefined || clip.speedKeys?.length) checkRange(seq, asset, clip)

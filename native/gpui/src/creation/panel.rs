@@ -18,6 +18,7 @@ impl CreationPanel {
             #[cfg(feature = "creation")] asset_menu: None,
             #[cfg(feature = "creation")] asset_grid: Default::default(),
             #[cfg(feature = "creation")] video: Default::default(),
+            #[cfg(feature = "creation")] text: Default::default(),
             #[cfg(feature = "creation")] board: Default::default(),
             #[cfg(feature = "creation")] audition: Default::default(),
             #[cfg(feature = "creation")] image_desk: Default::default(),
@@ -61,6 +62,7 @@ impl CreationPanel {
             self.image_desk.cancel();
             self.image_editor = None;
             self.library_location.set(None);
+            self.text_reset();
             self.form = json!({});
         }
     }
@@ -113,6 +115,7 @@ impl CreationPanel {
         #[cfg(feature = "creation")] self.finish_activity(ticket, cx);
         self.wire.rejected(ticket);
         self.opening = None;
+        #[cfg(feature = "creation")] { self.text_failed("text.read"); self.text_failed("text.save"); }
         self.resume(cx);
     }
     fn resume(&mut self, cx: &mut Context<Self>) {
@@ -123,6 +126,8 @@ impl CreationPanel {
                 self.resume_properties(cx);
             }
             if self.refresh && self.enabled { self.refresh(cx); }
+            #[cfg(feature = "creation")]
+            if !self.wire.busy() { self.text_resume(cx); }
         }
         cx.notify();
     }
@@ -142,9 +147,24 @@ impl CreationPanel {
         self.page = page;
         self.select(object);
         #[cfg(feature = "creation")]
-        if _project.is_some_and(|id| self.data["project"]["id"] != id) {
+        if page == CreationPage::Text {
+            if _project.is_some_and(|id| self.data["project"]["id"] != id || self.text.project != id) {
+                self.text_reset();
+                if let Some(id) = _project { self.text.project = id.to_owned(); }
+            }
+            if !object.is_empty() {
+                self.text.selected = object.to_owned();
+                self.text.need_read = self.text.loaded != self.text.selected;
+                self.form["assetIds"] = json!({(object):true});
+            } else if !self.text.selected.is_empty() {
+                self.form["assetIds"] = json!({(self.text.selected.clone()):true});
+            } else {
+                self.form["assetIds"] = Value::Null;
+            }
+        } else if _project.is_some_and(|id| self.data["project"]["id"] != id) {
             self.image_editor = None;
             self.library_location.set(None);
+            self.text_reset();
         } else if page == CreationPage::Assets && object.is_empty() {
             if let Some((folder, flat)) = self.library_location.take()
                 && (matches!(folder.as_str(), "" | "folder:" | "entity:") || studio::find(&self.data["assetTree"], &folder).is_some()) {
@@ -188,13 +208,17 @@ impl CreationPanel {
             self.switch_page(page, "", None);
         }
         if page == CreationPage::Images { self.form["catalogRead"] = Value::Null; }
+        #[cfg(feature = "creation")]
+        if page == CreationPage::Text && self.text.project.is_empty() && let Some(id) = self.data["project"]["id"].as_str() {
+            self.text.project = id.to_owned();
+        }
         if refresh && !self.editing_entity() { self.refresh(cx); }
         cx.notify();
     }
     pub(crate) fn has_project(&self) -> bool { self.data["project"]["id"].is_string() }
     fn needs_project(&self) -> bool {
         use CreationPage::*;
-        !self.has_project() && matches!(self.page, Assets | Entities | Images | Video | Nodes)
+        !self.has_project() && matches!(self.page, Assets | Entities | Images | Video | Nodes | Text)
     }
 
     #[cfg(feature = "creation")]
@@ -233,7 +257,12 @@ impl CreationPanel {
         if self.receive_preview(response, cx) { return false; }
         let Some(reply) = self.wire.receive(response) else { return false; };
         #[cfg(feature = "creation")] self.finish_activity(response.ticket, cx);
-        if !reply.current { self.resume(cx); return false; }
+        if !reply.current {
+            #[cfg(feature = "creation")]
+            self.text_failed(reply.operation.as_str());
+            self.resume(cx);
+            return false;
+        }
         let mut payload = reply.payload;
         let op = reply.operation.as_str();
         let opening = self.opening.take();
@@ -253,6 +282,8 @@ impl CreationPanel {
         #[cfg(feature = "creation")]
         if op == "folders.deletePreview" { self.folder_delete_preview(payload["extra"].take()); }
         if !success {
+            #[cfg(feature = "creation")]
+            self.text_failed(op);
             let stale = &payload["staleProject"];
             if let (Some(id), Some(revision)) = (stale["id"].as_str(), stale["revision"].as_u64()) {
                 self.project_changed(id, revision, cx);
@@ -341,6 +372,8 @@ impl CreationPanel {
                 }
             }
             #[cfg(feature = "creation")]
+            self.text_after_reply(op, cx);
+            #[cfg(feature = "creation")]
             if let Some((CreationPage::Nodes, key)) = opening && !key.is_empty() { self.locate_node(&key, cx); }
             #[cfg(feature = "creation")]
             if entering && op == "home" { self.open_recent(cx); }
@@ -396,6 +429,7 @@ impl CreationPanel {
         let project = &self.data["project"];
         let has_project = self.has_project();
         let studio = has_project && matches!(self.page, Images | Video | Nodes);
+        let desk = has_project && matches!(self.page, Images | Video | Nodes | Text);
         let inbox = studio && self.jobs_visible();
         let mut bar = style::actions().min_w_0();
         let mut tools = style::actions();
@@ -404,7 +438,7 @@ impl CreationPanel {
             bar = bar.child(self.action("creation-switch", &format!("{name}  ▾"), window, cx, |this, cx| {
                 this.show(Home, cx);
                 this.form["projectsOpen"] = json!(true);
-            }).when(studio, |b| b.max_w(px(228.)).font_weight(gpui::FontWeight::SEMIBOLD)));
+            }).when(desk, |b| b.max_w(px(228.)).font_weight(gpui::FontWeight::SEMIBOLD)));
             tools = tools.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
                 |this, cx| this.show(Permissions, cx)).selected(self.page == Permissions));
             if studio {
@@ -429,7 +463,7 @@ impl CreationPanel {
                 let action = match label(&edit["action"]) { "undo" => crate::i18n::tr("撤销"), "redo" => crate::i18n::tr("重做"), _ => crate::i18n::tr("编辑") };
                 version.push_str(&format!(" · {action} · {origin}"));
             }
-            tools = tools.child(if studio { studio::caption(&version, p) } else { creation_hint(&version, p) });
+            tools = tools.child(if desk { studio::caption(&version, p) } else { creation_hint(&version, p) });
         }
         tools = tools.child(self.action("creation-refresh", crate::i18n::tr("刷新"), window, cx, |this, cx| {
             if this.page == Images { this.form["catalogRead"] = Value::Null; }
@@ -444,9 +478,9 @@ impl CreationPanel {
         if self.page == Home || !has_project {
             body = body.max_w(px(home::HOME_WIDTH + 48.)).self_center();
         }
-        if studio {
+        if desk {
             body = body.px(px(18.)).py(px(12.)).gap_3().text_size(type_px(16.))
-                .when(matches!(self.page, Video | Nodes) && !inbox, |d| d.px_3().py_2().gap_2());
+                .when(matches!(self.page, Video | Nodes | Text) && !inbox, |d| d.px_3().py_2().gap_2());
         }
         if has_project {
             let open = self.form["projectTools"] == true;
@@ -476,7 +510,7 @@ impl CreationPanel {
             _ if inbox => self.jobs_view(window, cx),
             Assets => self.assets_page(window, cx), Entities => self.entities_page(window, cx),
             Images => self.images_page(window, cx), Video => self.video_page(window, cx),
-            Nodes => self.nodes_page(window, cx),
+            Nodes => self.nodes_page(window, cx), Text => self.text_page(window, cx),
             Permissions => self.permissions_page(window, cx), Home | Settings => self.home_page(window, cx),
         };
         let content = if studio { motion::page("creation-jobs", inbox as usize, content, p, window, cx) } else { content };
@@ -517,7 +551,7 @@ impl Render for CreationPanel {
             root = root.child(div().px_5().py_2().child(crate::i18n::message(text)));
         }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
-        let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images)
+        let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images | CreationPage::Text)
             || self.page == CreationPage::Entities && !self.editing_entity() {
             body.flex_grow(1.).flex_shrink_0()
         } else { style::scroll_body(px(0.), body) };

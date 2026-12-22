@@ -11,6 +11,7 @@ import { reconcileDisk } from './disk-sync'
 import { publishEntityFiles, type EntityFile } from './entity-files'
 import { builtinTypes, migrateEntityTypes } from './entities'
 import { lanes, subject } from './lanes'
+import { withTextWrites, type TextWrite } from './texts'
 import { alignClips, checkTrackLocks } from './timeline'
 
 // A revision owns two linked stacks. Each edit (including a batch) adds one inverse
@@ -18,7 +19,7 @@ import { alignClips, checkTrackLocks } from './timeline'
 type Direction = 'undo' | 'redo'
 export interface EditInfo { origin: string; action: 'edit' | Direction; revision: number; updatedAt: number }
 interface Cursor { undo?: string; redo?: string; lastEdit?: EditInfo }
-interface Step extends Cursor { origin?: string; before: CreationProject; next?: string; moves?: AssetRename[] }
+interface Step extends Cursor { origin?: string; before: CreationProject; next?: string; moves?: AssetRename[]; texts?: TextWrite[] }
 const revisionKey = (project: CreationProject) => `${project.revision}-${project.updatedAt}`
 
 type Position = { frame: number; trackId: string; zoom: number }
@@ -373,14 +374,15 @@ export class CreationProjects {
   }
 
   /** Only local edits opt into rebasing. Apply once to the exact revision the caller saw. */
-  async edit(id: string, revision: number, origin: string, apply: (draft: CreationProject, moves: AssetRename[]) => void | Promise<void>,
+  async edit(id: string, revision: number, origin: string, apply: (draft: CreationProject, moves: AssetRename[], texts: TextWrite[]) => void | Promise<void>,
     guard?: CreationGuard, merge = false): Promise<OpenProject> {
     const current = merge === true ? await this.open(id) : await this.current(id, revision)
     const base = await this.snapshot(current.project, revision)
     const draft = structuredClone(base)
     guard?.()
     const moves: AssetRename[] = []
-    await apply(draft, moves)
+    const texts: TextWrite[] = []
+    await apply(draft, moves, texts)
     let project = draft
     if (base !== current.project) {
       project = rebase(base, draft, current.project)
@@ -390,7 +392,7 @@ export class CreationProjects {
       }
     }
     return this.commit(current, project, { origin, before: current.project, next: this.cursors.get(id)!.undo,
-      ...(moves.length && { moves }) }, 'edit', guard)
+      ...(moves.length && { moves }), ...(texts.length && { texts }) }, 'edit', guard)
   }
 
   async undo(id: string, revision: number, guard?: CreationGuard): Promise<OpenProject> {
@@ -426,8 +428,11 @@ export class CreationProjects {
     else delete project.retiredEntityPaths
     const moves = step.moves?.reverse().filter(m => current.project.assets.some(a => a.id === m.id))
       .map(({ id, from, to }) => ({ id, from: to, to: from }))
+    const texts = step.texts?.map(item => ({ ...item, before: item.after, after: item.before }))
+      .filter(item => item.after === null || project.assets.some(a => a.id === item.id))
     return this.commit(current, project, {
-      origin: step.origin, before: current.project, next: cursor[inverse], [direction]: step.next, moves
+      origin: step.origin, before: current.project, next: cursor[inverse], [direction]: step.next, moves,
+      ...(texts?.length && { texts })
     }, direction, guard)
   }
 
@@ -446,11 +451,14 @@ export class CreationProjects {
     }
     // Write the inverse first. Only the published project's revision selects the active history.
     const moves = step.moves ?? []
+    const texts = step.texts ?? []
     await syncAssetTree(current, project, moves, async () => {
       if (moves.length) step.moves = moves
+      if (texts.length) step.texts = texts
       await writeAtomicJson(this.stepFile(entry.id, key), step, guard)
-      await withAssetRenames(entry, moves, () => publishEntityFiles(dirname(entry.file), before, project,
-        () => writeAtomicJson(entry.file, project, guard), false, observed))
+      await withAssetRenames(entry, moves, () => withTextWrites(entry, texts, () =>
+        publishEntityFiles(dirname(entry.file), before, project,
+          () => writeAtomicJson(entry.file, project, guard), false, observed)))
     })
     this.cursors.set(entry.id, { key, undo: step.undo, redo: step.redo, lastEdit: step.lastEdit })
     if (project.name !== entry.name) {

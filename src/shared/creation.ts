@@ -1,10 +1,14 @@
 // Oneiron project data. Media paths are relative to the directory containing the entry file.
+import type { TextFormat } from './creation-text'
+export type { TextFormat } from './creation-text'
 export const PROJECT_EXT = '.oneironproj'
 export const PACKAGE_EXT = '.oneironpack'
 export type MediaKind = 'image' | 'video' | 'audio'
+export type AssetKind = MediaKind | 'text'
 export interface Asset {
-  id: string; name: string; kind: MediaKind; path: string; updatedAt: number
+  id: string; name: string; kind: AssetKind; path: string; updatedAt: number
   tags: string[]; folder: string; folderId?: string; links?: string[]
+  textFormat?: TextFormat
   width?: number; height?: number; duration?: number; fps?: number
   videoDecoder?: 'libvpx-vp9' | 'libvpx'
   color?: { primaries: string; transfer: string; matrix: string; range: string }

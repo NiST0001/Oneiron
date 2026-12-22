@@ -86,6 +86,10 @@ impl InteractionPanel {
         let cursor = self.picker_presentation.cursor;
         let auth_input_generation = self.auth_input_generation;
         let has_tickets = self.tickets.is_some();
+        let auth_search_visible = external && self.controls.as_ref().is_some_and(|controls| controls.auth_label.is_some()
+            && (!self.auth_query.is_empty() || controls.actions.iter().any(|(action, _)|
+                matches!(action, WorkspaceAction::Auth(_, AuthAction::Login(..) | AuthAction::Logout(_))))));
+        let auth_search = auth_search_visible.then(|| self.auth_search_input(window, cx));
         let hover = match surface {
             Surface::External => &mut self.hover,
             Surface::Queue(_) => &mut self.queue_hover,
@@ -199,7 +203,7 @@ impl InteractionPanel {
                 panel = panel.child(div().text_size(px(12.)).text_color(rgb(c.text)).child(label.clone()));
             }
             let code = self.auth_device_code.as_ref().filter(|_| input_active && controls.auth_label.is_some());
-            panel = panel.children(auth_layout.render(controls.auth_label.as_ref(), code, self.auth_editor.as_ref(), palette, cx));
+            panel = panel.children(auth_layout.render(controls.auth_label.as_ref(), code, self.auth_editor.as_ref(), auth_search.as_ref(), palette, cx));
             if has_actions { panel = panel.child(actions); }
         }
         if !external { return panel; }

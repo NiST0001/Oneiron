@@ -1,0 +1,79 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+import { applyAssetEdit } from '../../../../src/main/creation/assets'
+import { CreationProjects } from '../../../../src/main/creation/projects'
+import { applyTextEdit, readTextAsset, type TextSaved } from '../../../../src/main/creation/texts'
+import type { OpenProject } from '../../../../src/shared/creation'
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-text-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const projects = new CreationProjects(join(root, 'profile'))
+  const open = await projects.create(join(root, 'work'), '写作')
+  return { root, projects, open }
+}
+
+it('新建、读写并保留文本编码与换行，撤销重做同时还原工程和文件', async () => {
+  const { projects, open } = await fixture()
+  let meta: TextSaved | undefined
+  const created = await projects.edit(open.project.id, open.project.revision, 'window', async (project, _moves, texts) => {
+    meta = await applyTextEdit({ entry: open.entry, project }, 'text.create', { name: '笔记', format: 'md' }, texts)
+  })
+  const asset = created.project.assets[0]
+  expect(asset).toMatchObject({ kind: 'text', name: '笔记.md', path: 'assets/文本/素材/笔记.md', textFormat: 'markdown', folderId: 'text' })
+  const file = join(dirname(created.entry.file), asset.path)
+  expect(await readFile(file, 'utf8')).toBe('')
+  expect(meta).toMatchObject({ assetId: asset.id, lineEnding: 'lf', bom: false })
+
+  await writeFile(file, '\uFEFF# 标题\r\n\r\n正文\r\n')
+  const before = await readTextAsset(created, asset.id)
+  expect(before).toMatchObject({ bom: true, lineEnding: 'crlf', content: '# 标题\n\n正文\n', path: asset.path })
+  const saved = await projects.edit(created.project.id, created.project.revision, 'window', async (project, _moves, texts) => {
+    meta = await applyTextEdit({ entry: created.entry, project }, 'text.save', {
+      assetId: asset.id, content: '# 标题\n\n新正文\n', base: before.hash,
+    }, texts)
+  })
+  expect(await readFile(file, 'utf8')).toBe('\uFEFF# 标题\r\n\r\n新正文\r\n')
+  expect(meta).toMatchObject({ assetId: asset.id, lineEnding: 'crlf', bom: true })
+  await expect(projects.edit(saved.project.id, saved.project.revision, 'window', async (project, _moves, texts) => {
+    await applyTextEdit({ entry: created.entry, project }, 'text.save', { assetId: asset.id, content: '旧版本', base: before.hash }, texts)
+  })).rejects.toThrow('已在磁盘上变更')
+
+  const undone = await projects.undo(saved.project.id, saved.project.revision)
+  expect(await readFile(file, 'utf8')).toBe('\uFEFF# 标题\r\n\r\n正文\r\n')
+  const redone = await projects.redo(undone.project.id, undone.project.revision)
+  expect(await readFile(file, 'utf8')).toBe('\uFEFF# 标题\r\n\r\n新正文\r\n')
+  const back = await projects.undo(redone.project.id, redone.project.revision)
+  const removed = await projects.undo(back.project.id, back.project.revision)
+  expect(removed.project.assets).toEqual([])
+  await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('文本导入复用素材目录、标签与重名规则', async () => {
+  const { root, projects, open } = await fixture()
+  const source = join(root, '章节.txt')
+  await writeFile(source, '第一章')
+  let draft: OpenProject = open
+  const imported = await projects.edit(open.project.id, open.project.revision, 'window', async (project, moves) => {
+    await applyAssetEdit({ entry: open.entry, project }, 'assets.import', { paths: [source], folderId: 'text' }, undefined, moves)
+  })
+  const first = imported.project.assets[0]
+  expect(first).toMatchObject({ name: '章节.txt', kind: 'text', folderId: 'text', textFormat: 'plain' })
+  expect(first.path).toBe('assets/文本/素材/章节.txt')
+  const secondSource = join(root, '章节.md')
+  await writeFile(secondSource, '# 章节')
+  const again = await projects.edit(imported.project.id, imported.project.revision, 'window', async (project, moves) => {
+    await applyAssetEdit({ entry: open.entry, project }, 'assets.import', { paths: [secondSource], folderId: 'text' }, undefined, moves)
+  })
+  expect(again.project.assets[1]).toMatchObject({ kind: 'text', textFormat: 'markdown', folderId: 'text' })
+  await expect(projects.edit(again.project.id, again.project.revision, 'window', async (project, moves) => {
+    await applyAssetEdit({ entry: open.entry, project }, 'assets.import', { paths: [secondSource], folderId: 'image' }, undefined, moves)
+  })).rejects.toThrow('图像目录只接收图片')
+  draft = again
+  expect(draft.project.assets.length).toBe(2)
+  await expect(projects.edit(draft.project.id, draft.project.revision, 'window', async (project, _moves, texts) => {
+    await applyTextEdit({ entry: open.entry, project }, 'text.create', { name: '笔记.md', format: 'md' }, texts)
+  })).resolves.toMatchObject({ project: { assets: expect.arrayContaining([expect.objectContaining({ name: '笔记.md' })]) } })
+})

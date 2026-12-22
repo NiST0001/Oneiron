@@ -22,7 +22,8 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
   capabilities?: {
     list(cwd: string | undefined, current: () => void): Promise<CapabilityItem[]>
     changed(path: string): void
-  }): NativeBusinessDomain {
+  },
+  changed?: () => void): NativeBusinessDomain {
   return {
     domain: 'bots', operations: ['list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'open', 'status', 'mind.edit', 'memory', 'detail', 'remember', 'update', 'forget'],
     async execute(operation, args, context) {
@@ -66,20 +67,27 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           if (repo && bot.sessionPath && JSON.stringify(previous) !== JSON.stringify(draft.settings.disabledCapabilities ?? [])) {
             capabilities?.changed(bot.sessionPath)
           }
+          changed?.()
           return { bot, items: await bots.list() }
         }
         const repo = await bots.get(input.botId)
         if (operation === 'mind.edit') await bots.memories(repo).editMind(input.change)
         if (operation === 'status' || operation === 'mind.edit') return await bots.status(repo, input.page)
         if (operation === 'read') return { bot: await repo.read() }
-        if (operation === 'archive') return { bot: await repo.archive(input.archived), items: await bots.list() }
+        if (operation === 'archive') {
+          const bot = await repo.archive(input.archived), response = { bot, items: await bots.list() }
+          changed?.()
+          return response
+        }
         if (operation === 'copy') {
           const bot = await repo.read()
           delete bot.settings.reflection
           bot.maintenance = dailyDefault
           bot.autoSoul = false
           bot.pluginIds = await repo.plugins()
-          return { bot: await bots.create({ ...bot, name: bot.name + ' 副本' }), items: await bots.list() }
+          const response = { bot: await bots.create({ ...bot, name: bot.name + ' 副本' }), items: await bots.list() }
+          changed?.()
+          return response
         }
         return await bots.memories(repo).manage(operation, input)
       } catch (error) {

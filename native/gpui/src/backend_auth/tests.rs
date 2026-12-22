@@ -441,3 +441,33 @@ fn challenges_allow_exact_select_only_and_opener_never_blocks_preclose() {
     assert!(!auth.busy(Request::OpenLink));
     assert!(!auth.visible());
 }
+
+#[test]
+fn provider_query_filters_display_rows_without_rebinding_snapshot_indices() {
+    let mut auth = adapter();
+    let mut idle = state("idle", false);
+    idle["operationId"] = Value::Null;
+    idle["authType"] = Value::Null;
+    idle["providersAvailability"] = json!("available");
+    idle["providers"] = json!([
+        {"id":"alpha","oauthInteractive":true,"apiKeyInteractive":false},
+        {"id":"key-one","oauthInteractive":false,"apiKeyInteractive":true},
+        {"id":"beta","oauthInteractive":true,"apiKeyInteractive":false},
+        {"id":"key-two","oauthInteractive":false,"apiKeyInteractive":true},
+        {"id":"gamma","oauthInteractive":true,"apiKeyInteractive":false}
+    ]);
+    event(&mut auth, 7, idle);
+    assert!(auth.set_provider_query("KEY"));
+    let (text, rows) = auth.controls().unwrap();
+    assert!(text.contains("提供商 1–2 / 2"), "{text}");
+    assert!(rows.iter().any(|(_, action, _)| *action == AuthAction::Login(1, LoginAuthType::ApiKey)));
+    assert!(rows.iter().any(|(_, action, _)| *action == AuthAction::Login(3, LoginAuthType::ApiKey)));
+    assert!(!rows.iter().any(|(_, action, _)| matches!(action, AuthAction::Login(i, _) if [0, 2, 4].contains(i))));
+    assert!(auth.set_provider_query("missing"));
+    let (text, rows) = auth.controls().unwrap();
+    assert!(text.contains("没有匹配的提供商。"), "{text}");
+    assert!(!rows.iter().any(|(_, action, _)| matches!(action, AuthAction::Login(..) | AuthAction::Logout(_))));
+    assert!(auth.set_provider_query(""));
+    assert!(offered(&auth, AuthAction::Login(0, LoginAuthType::OAuth)));
+    assert!(!auth.set_provider_query("  "));
+}

@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { sessionFileParts } from '../agent/agent-bridge/session-source'
 import { isDeepStrictEqual } from 'node:util'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
-import { botSettings, dailyDefault, defaultBotWindow, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
+import { botSettings, dailyDefault, defaultBotLimits, defaultBotWindow, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../atomic-json-file'
 import { PostgresRuntime, transaction } from '../postgres/runtime'
 import type { BotPaths } from './storage-layout'
@@ -65,6 +65,8 @@ export class BotRepository {
     }
     data.settings.contextTurns ??= defaultBotWindow.contextTurns
     data.settings.contextTokens ??= defaultBotWindow.contextTokens
+    data.settings.stageMaxTurns ??= defaultBotLimits.stageMaxTurns
+    data.settings.workerMaxTurns ??= defaultBotLimits.workerMaxTurns
     if (!direct) data.settings.autoMemory ??= true
     data.settings.mainThinkingLevel ??= null
     return { ...this.identity, ...data, cwd: this.paths.files, rule, soul, embedding }

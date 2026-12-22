@@ -4,6 +4,9 @@ export interface BotModel { provider: string; id: string }
 export type Stage = 'understanding' | 'decision' | 'action'
 export interface RoleProfile { model: BotModel | null; thinkingLevel: ThinkingLevel | null }
 export const defaultBotWindow = { contextTurns: 32, contextTokens: 128_000 }
+/** 0 leaves a child session unbounded. */
+export const defaultBotLimits = { stageMaxTurns: 0, workerMaxTurns: 0 }
+export const childTurnLimit = (turns: number | undefined) => turns && turns > 0 ? turns : Number.MAX_SAFE_INTEGER
 export const toolMind = {
   memory: true, organize: true, strategy: true, preference: true, people: false, network: false,
   personality: false, growth: false, mood: false, values: false, relationship: false, awareness: false
@@ -27,6 +30,9 @@ export interface BotSettings {
   disabledCapabilities?: string[]
   contextTurns: number
   contextTokens: number
+  /** Turn caps for the bot's own child sessions. Independent of subagent limits. */
+  stageMaxTurns: number
+  workerMaxTurns: number
   mode: 'direct' | 'cognition'
   mainThinkingLevel: ThinkingLevel | null
   models: Record<Stage, BotModel | null>
@@ -44,7 +50,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, ...defaultBotWindow, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }

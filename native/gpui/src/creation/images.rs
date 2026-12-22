@@ -114,7 +114,7 @@ fn mode_title(mode: &str) -> &str {
 }
 
 pub(super) fn media_title(kind: &str) -> &str {
-    match kind { "image" => crate::i18n::tr("图像"), "video" => crate::i18n::tr("视频"), "audio" => crate::i18n::tr("音频"), other => other }
+    match kind { "image" => crate::i18n::tr("图像"), "video" => crate::i18n::tr("视频"), "audio" => crate::i18n::tr("音频"), "text" => crate::i18n::tr("文本"), other => other }
 }
 
 pub(super) fn requested(job: &Value) -> String {

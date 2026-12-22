@@ -240,6 +240,10 @@ impl BotPanel {
                     Ok(n) if n > 0 => json!(n),
                     _ => { self.error = Some(crate::i18n::tr("近期对话轮数和 Token 预算请填写正整数。").into()); return; }
                 },
+                "/settings/stageMaxTurns" | "/settings/workerMaxTurns" => match value.trim().parse::<u32>() {
+                    Ok(n) => json!(n),
+                    Err(_) => { self.error = Some(crate::i18n::tr("轮次上限请填写非负整数。").into()); return; }
+                },
                 "/weight" | "/confidence" => match value.trim().parse::<u32>() {
                     Ok(n) => json!(n), Err(_) => { self.error = Some(crate::i18n::tr("权重和置信度请填写整数。").into()); return; }
                 },

@@ -44,6 +44,7 @@ impl TabId {
             Self::Creation(page) => match page {
                 CreationPage::Home => "creation",
                 CreationPage::Assets => "creation.assets",
+                CreationPage::Text => "creation.text",
                 CreationPage::Entities => "creation.entities",
                 CreationPage::Images => "creation.images",
                 CreationPage::Video => "creation.video",

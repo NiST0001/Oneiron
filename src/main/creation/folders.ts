@@ -50,6 +50,8 @@ export function assetLayout(project: CreationProject) {
     else add(group, 'outputs:' + key, '输出')
   }
   module('', 'image', '图像', '图像')
+  add('', 'group:text', '文本', undefined, 'text')
+  add('group:text', 'text', '素材', '文本/素材')
   add('', 'video:', '视频')
   for (const video of project.sequences) {
     const key = videoFolder(video.id), title = '视频/' + video.name
@@ -168,7 +170,7 @@ export function checkEntityFolder(project: CreationProject, id: string) {
   if (current !== 'entity:') throw new Error('请选择实体目录下的文件夹')
 }
 
-export const defaultFavorites = ['group:image', 'video:', 'canvas:', 'entity:']
+export const defaultFavorites = ['group:image', 'group:text', 'video:', 'canvas:', 'entity:']
 
 export function editFolder(project: CreationProject, args: Record<string, unknown>) {
   const id = String(args.id)

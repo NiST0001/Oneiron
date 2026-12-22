@@ -34,7 +34,8 @@ export function mapRequest(mapping: Mapping, input: GenerationInput, assets: Ass
   const index = new Map(assets.map(item => [item.id, item]))
   const references = input.assetIds.map(id => {
     const asset = index.get(id)
-    const name = asset && route.references[asset.kind]
+    const field = asset && asset.kind !== 'text' ? route.references[asset.kind] : undefined
+    const name = field
     if (!asset || !name) throw new Error(`请核对参考素材：${id}`)
     return { name, file: resolve(root, asset.path), asset }
   })

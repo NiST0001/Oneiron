@@ -62,6 +62,7 @@ export function compileTrack(project: CreationProject, sequenceId: string, track
     const previous = selected.get(assetId)
     if (previous) return previous
     const kind = assets.get(assetId) ?? 'image'
+    if (kind === 'text') throw new Error('文本不可用作生成素材')
     const label = kind === 'audio' ? '参考音频' : kind === 'video' ? '参考视频' : '参考图'
     const index = ++counts[kind]
     const title = mode === 'animatic' ? '参考视频画面' : evo ? `@${kind}${index}` : `${label} ${index}`

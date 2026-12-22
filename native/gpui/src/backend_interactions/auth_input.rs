@@ -1,10 +1,15 @@
-use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, EntityInputHandler, Focusable, Window};
-use gpui_base::input::InputState;
+use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, EntityInputHandler, Focusable, Role, Subscription, Window};
+use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 
 
 use crate::backend_auth::TextChallenge;
 
 use super::{AUTH_SUBMIT_ID, Activation, InteractionPanel, WorkspaceAction, WorkspaceRequest};
+
+pub(super) struct AuthSearch {
+    pub(super) input: Entity<InputState>,
+    _subscription: Subscription,
+}
 
 pub(super) struct AuthEditor {
     pub(super) challenge: TextChallenge,
@@ -48,6 +53,34 @@ impl AuthEditor {
 }
 
 impl InteractionPanel {
+    pub(super) fn auth_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(search) = &self.auth_search { return search.input.clone(); }
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(crate::i18n::tr("搜索提供商"));
+            input.set_accessibility(InputAccessibility::new(Some(Role::TextInput))
+                .with_label(Some(crate::i18n::tr("按名称或 ID 搜索提供商").into())));
+            input
+        });
+        let subscription = cx.subscribe(&input, |this: &mut Self, input, event: &InputEvent, cx| {
+            if !matches!(event, InputEvent::Change) { return; }
+            let query = input.read(cx).value().to_string();
+            if query == this.auth_query { return; }
+            this.auth_query = query;
+            cx.notify();
+        });
+        self.auth_search = Some(AuthSearch { input: input.clone(), _subscription: subscription });
+        input
+    }
+
+    pub(crate) fn auth_query(&self) -> &str { &self.auth_query }
+
+    pub(crate) fn reset_auth_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.auth_query.clear();
+        if let Some(search) = &self.auth_search {
+            search.input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
     pub(crate) fn auth_composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.window_input_active(window) && self.auth_editor.as_ref().is_some_and(|editor|
             editor.input.focus_handle(cx).is_focused(window) && editor.composing(window, cx))

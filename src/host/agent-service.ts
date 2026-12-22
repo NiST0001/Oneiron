@@ -48,6 +48,7 @@ import { createNativeSessionRewind } from './native/business/session-rewind'
 import { createNativeP4UsageDomain } from './native/business/usage'
 import { ProjectStore } from '../main/projects'
 import { BotCollection } from '../main/bots/collection'
+import { BotReflectionScheduler } from '../main/bots/reflection-scheduler'
 import { readCapabilityResources } from '../main/capability-catalogue'
 import { createBotsDomain } from './native/business/bots'
 import { createCreationDomain } from './native/business/creation'
@@ -227,6 +228,10 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     writeClipboardText: clipboard.writeClipboardText,
     openExternal: async () => { throw new Error('External URL unavailable') }
   }, runtimeFactory)
+  const botReflection = bots && new BotReflectionScheduler({
+    bots,
+    reflect: (cwd, sessionPath) => bridge.reflectBot(cwd, sessionPath)
+  })
   const git = new GitService()
   // The original service synchronously emits its own write readback. Conflict
   // routes publish only after the domain independently checks that snapshot.
@@ -557,7 +562,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           list: async (cwd, current) => (await bridge.getCapabilitySettings(
             cwd && bridge.getStatus().cwd === cwd ? cwd : undefined, current)).items,
           changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
-        })] : []),
+        }, () => botReflection?.changed())] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent
@@ -607,6 +612,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       : operation === 'queue.edit' ? () => owner.assertCurrent()
       : conversation.assertSelected(params.target as NativeConversationTarget))
   const retire = () => {
+    botReflection?.stop()
     projectCatalog?.retire()
     textTransport.retire()
     unsubscribeVerificationCompletion?.()
@@ -697,6 +703,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       nativeAuth = createNativeP4AuthController({ ...ports, changed: publishNativeAuth, openExternal: externalOpener?.openExternal, cancelExternal: () => externalOpener?.cancelCurrent() })
     }
     git.bind(events); verification.bind(events)
+    if (botReflection) void botReflection.start().catch(error => console.warn('[oneiron] bot reflection scheduler failed:', error))
   } catch (error) {
     try { await shutdown() } catch (closeError) { throw new AggregateError([error, closeError], 'Agent host initialization and shutdown failed') }
     throw error

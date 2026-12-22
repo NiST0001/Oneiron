@@ -29,7 +29,8 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
         let (originals, linked) = counts.entries.get(id).copied().unwrap_or_default();
         let missing = counts.total - originals - linked;
         let mut add = |field, detail| targets.push(Target { id: id.to_owned(), name: name.clone(), detail, field });
-        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total) {
+        if missing > 0 && (!matches!(id, IMAGE_FOLDER | "output:image") || counts.images == counts.total)
+            && (id != "text" || counts.texts == counts.total) {
             add("link", crate::tr_format!("链接到这里 · {missing} 项", "Link here · {missing} items"));
         }
         if linked > 0 { add("unlink", crate::tr_format!("移除链接 · {linked} 项", "Remove links · {linked} items")); }
@@ -37,9 +38,9 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
     targets
 }
 
-fn link_sources(data: &Value, folder: &str, images: bool, query: &str) -> Vec<Target> {
+fn link_sources(data: &Value, folder: &str, kind: Option<&str>, query: &str) -> Vec<Target> {
     let assets = &data["project"]["assets"];
-    let filter = if images { json!({"assetKind":"image"}) } else { Value::Null };
+    let filter = kind.map_or(Value::Null, |kind| json!({"assetKind": kind}));
     matching_assets(data, &filter, query).into_iter().filter_map(|i| {
         let asset = &assets[i];
         if in_folder(asset, folder) { return None; }
@@ -158,7 +159,8 @@ impl CreationPanel {
         let collect = menu["args"]["action"] == "collect";
         let unlink = menu["args"]["action"] == "unlink";
         let targets = if collect {
-            link_sources(&self.data, label(&menu["args"]["folderId"]), self.page == CreationPage::Images, &query)
+            let kind = match self.page { CreationPage::Images => Some("image"), CreationPage::Text => Some("text"), _ => None };
+            link_sources(&self.data, label(&menu["args"]["folderId"]), kind, &query)
         } else if self.entity_target() && folder.is_some() {
             let branch = folder_branch(&self.data, folder.unwrap());
             let current = self.asset_folder().unwrap_or_default();
@@ -181,8 +183,9 @@ impl CreationPanel {
             let current = menu["args"]["from"].as_str();
             let assets = rows(&self.data["project"]["assets"]);
             let images = assets.iter().filter(|a| self.form["assetIds"][studio::id(a)] == true).all(|a| a["kind"] == "image");
+            let texts = assets.iter().filter(|a| self.form["assetIds"][studio::id(a)] == true).all(|a| a["kind"] == "text");
             paths(&self.data).filter(|(id, name)| Some(*id) != current && name.to_lowercase().contains(&query)
-                && (images || !matches!(*id, "image" | "output:image")))
+                && (images || !matches!(*id, "image" | "output:image")) && (texts || *id != "text"))
                 .map(|(id, name)| Target { id: id.to_owned(), name, detail: crate::i18n::tr("移到这里").into(), field: "move" }).collect()
         } else if links {
             let args = &menu["args"];
@@ -293,7 +296,7 @@ mod tests {
             {"id":"c","kind":"image","path":"assets/山.png","tags":["夜景"]},
             {"id":"d","kind":"audio","path":"assets/山.wav"}
         ]}});
-        let ids = |folder, images, query| link_sources(&data, folder, images, query).into_iter().map(|t| t.id).collect::<Vec<_>>();
+        let ids = |folder, images: bool, query| link_sources(&data, folder, images.then_some("image"), query).into_iter().map(|t| t.id).collect::<Vec<_>>();
         assert_eq!(ids("image", true, ""), ["c"]);
         assert_eq!(ids("folder:外景", true, "夜景"), ["c"]);
         assert_eq!(ids("video:v", false, "山"), ["c","d"]);

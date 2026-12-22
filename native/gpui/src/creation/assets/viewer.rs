@@ -13,6 +13,12 @@ struct Viewer {
 
 impl CreationPanel {
     pub(in crate::creation) fn view_original(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = (!id.starts_with('@')).then(|| studio::find(&self.data["project"]["assets"], id)
+            .filter(|asset| asset["kind"] == "text").map(|asset| studio::id(asset).to_owned())).flatten();
+        if let Some(target) = text {
+            self.open_text_asset(&target, cx);
+            return;
+        }
         let (asset, path) = if let Some((base, variant)) = id.strip_prefix('@').and_then(|s| s.split_once('/')) {
             let Some(entity) = studio::find(&self.data["project"]["entities"], base) else { return };
             let look = studio::find(&entity["variants"], variant).unwrap_or(entity);

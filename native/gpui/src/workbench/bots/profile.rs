@@ -272,7 +272,8 @@ impl BotPanel {
                 custom, window, cx, move |p| p.form["settings"]["customStages"]["enabled"] = json!(!custom));
             body = body.child(self.mind_controls(window, cx))
                 .child(style::settings_card(crate::i18n::tr("心智阶段"), crate::i18n::tr("理解、决策和行动分别调用模型。"), palette, cx)
-                    .child(style::actions().child(stages)));
+                    .child(style::actions().child(stages))
+                    .child(self.field("/settings/stageMaxTurns", crate::i18n::tr("阶段轮次上限（0 为不限）"), false, window, cx)));
             macro_rules! stage {
                 ($role:literal, $title:expr) => {{
                     let mut card = style::settings_card($title, "", palette, cx)
@@ -296,6 +297,7 @@ impl BotPanel {
                 worker = worker.child(self.pick("/settings/workerProfile/model", crate::i18n::tr("模型"), true, window, cx))
                     .child(self.pick("/settings/workerProfile/thinkingLevel", crate::i18n::tr("思考"), false, window, cx));
             }
+            worker = worker.child(self.field("/settings/workerMaxTurns", crate::i18n::tr("工作代理轮次上限（0 为不限）"), false, window, cx));
             body = body.child(worker);
         }
         let mut memory = style::settings_card(crate::i18n::tr("长期记忆"), if cognitive { "pgvector" }

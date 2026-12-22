@@ -27,7 +27,7 @@ pub(in crate::creation) struct Menu {
 }
 
 #[derive(Clone, Copy)]
-enum Command { NewEntity, CopyId, Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { NewText, NewEntity, CopyId, Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -102,7 +102,7 @@ impl CreationPanel {
         cx.notify();
     }
 
-    pub(super) fn open_folder_menu(&mut self, id: &str, shortcut: bool, trigger: &FocusHandle,
+    pub(in crate::creation) fn open_folder_menu(&mut self, id: &str, shortcut: bool, trigger: &FocusHandle,
         anchor: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.ready() || self.settings_composing(window, cx) { return; }
         self.open_asset_menu(None, trigger, anchor, false, window, cx);
@@ -162,7 +162,16 @@ impl CreationPanel {
             window.focus(&menu.trigger, cx);
             return;
         }
+        let fullscreen_text = menu.target.as_deref()
+            .and_then(|id| studio::find(&self.data["project"]["assets"], id))
+            .is_some_and(|asset| asset["kind"] == "text");
         match (command, menu.target.as_deref()) {
+            (Command::NewText, _) => {
+                window.focus(&menu.trigger, cx);
+                self.open_text_new();
+                cx.notify();
+                return;
+            }
             (Command::NewEntity, None) => self.new_entity(),
             (Command::CopyId, Some(id)) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.to_owned())),
             (Command::Locate, Some(id)) => self.locate_item(id),
@@ -198,7 +207,9 @@ impl CreationPanel {
                 self.form["assetReference"] = json!(id);
                 self.scroll.set_offset(Default::default());
             }
-            (Command::Fullscreen, Some(id)) => self.view_original(id, window, cx),
+            (Command::Fullscreen, Some(id)) => {
+                if fullscreen_text { self.open_text_asset(id, cx); } else { self.view_original(id, window, cx); }
+            }
             (Command::Reveal, Some(id)) => {
                 if let Some(path) = studio::find(&project["assets"], id).and_then(|asset| self.original_path(asset)) {
                     cx.reveal_path(&path);
@@ -335,7 +346,9 @@ impl CreationPanel {
                 .when(!rows(&asset["links"]).is_empty(), |list|
                     list.child(item("unlink", crate::i18n::tr("删除链接"), Command::Unlink))));
         }
-        let module = matches!(self.page, CreationPage::Images | CreationPage::Video);
+        let module = matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Text);
+        let list = list.when(self.page == CreationPage::Text && menu.deleting.is_none(), |list|
+            list.child(item("new-text", crate::i18n::tr("新建文本…"), Command::NewText)));
         let list = list.when(module && menu.deleting.is_none(), |list| list
             .child(item("collect", crate::i18n::tr("从素材库链接…"), Command::FromLibrary))
             .child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
@@ -352,13 +365,14 @@ impl CreationPanel {
                 .child(item("cancel", crate::i18n::tr("取消"), Command::Cancel))
                 .child(item("confirm-delete", crate::i18n::tr("永久删除"), Command::ConfirmDelete)));
         }
+        let fullscreen = if asset["kind"] == "text" { crate::i18n::tr("打开文本") } else { crate::i18n::tr("全屏查看") };
         let mut list = list.child(studio::caption(file_name(asset), p).truncate().px_3().py_1().flex_none())
             .child(item("name", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
             .child(item("copy-id", crate::i18n::tr("复制 ID"), Command::CopyId))
             .when(self.page == CreationPage::Assets, |list| list.child(item("references", crate::i18n::tr("查看引用"), Command::References)))
             .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
             .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
-            .child(item("fullscreen", crate::i18n::tr("全屏查看"), Command::Fullscreen))
+            .child(item("fullscreen", fullscreen, Command::Fullscreen))
             .when(self.page == CreationPage::Assets, |list| list.child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate)));
         if count > 1 {
             list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
@@ -367,7 +381,7 @@ impl CreationPanel {
         body.child(list.child(item("links", crate::i18n::tr("链接到目录…"), Command::Links))
             .child(item("folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
             .child(item("tags", crate::i18n::tr("标签"), Command::Tags))
-            .child(item("previews", crate::i18n::tr("补齐预览"), Command::Previews))
+            .when(asset["kind"] != "text", |list| list.child(item("previews", crate::i18n::tr("补齐预览"), Command::Previews)))
             .when(self.page == CreationPage::Assets, |list| list.child(item("transfer", crate::i18n::tr("发送到其他工程…"), Command::Transfer)))
             .when(linked > 0, |list| {
                 let title = if count > 1 { crate::tr_format!("删除链接（{linked} 项）", "Delete links ({linked})") } else { crate::i18n::tr("删除链接").into() };
@@ -500,7 +514,7 @@ impl CreationPanel {
 
     pub(in crate::creation) fn asset_edit_saved(&mut self, created: Option<&str>, cx: &App) {
         if let Some(folder) = created {
-            if matches!(self.page, CreationPage::Images | CreationPage::Video) {
+            if matches!(self.page, CreationPage::Images | CreationPage::Video | CreationPage::Text) {
                 self.visit_asset_folder(folder);
                 return;
             }

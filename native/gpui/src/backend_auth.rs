@@ -98,6 +98,7 @@ pub struct BackendAuth {
     token: u64,
     revision: u64,
     provider_page: usize,
+    provider_query: String,
     option_page: usize,
     text: Option<TextChallenge>,
     device_reveal_ticket: Option<u64>,
@@ -111,7 +112,7 @@ impl BackendAuth {
     pub fn new(owner: Rc<RefCell<ReadOnlyOwner>>, tickets: Rc<Cell<u64>>) -> Self {
         let epoch = owner.borrow().connection_epoch();
         Self { owner, epoch, wire: Transport::new(tickets), flights: BTreeMap::new(),
-            snapshot: None, visible: false, token: 0, revision: 0, provider_page: 0,
+            snapshot: None, visible: false, token: 0, revision: 0, provider_page: 0, provider_query: String::new(),
             option_page: 0, text: None, device_reveal_ticket: None,
             revealed_device_code: None, submitted: BTreeMap::new(), notice: "", display_dirty_again: false }
     }
@@ -138,6 +139,20 @@ impl BackendAuth {
     }
 
     pub fn visible(&self) -> bool { self.visible }
+
+    /// Display-only provider filter. Indices stay bound to the full snapshot.
+    pub fn set_provider_query(&mut self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        if query == self.provider_query { return false; }
+        self.provider_query = query;
+        self.provider_page = 0;
+        self.invalidate_controls();
+        true
+    }
+
+    fn provider_matches(&self, provider: &oneiron_native_dev::p4_auth::AuthProvider) -> bool {
+        self.provider_query.is_empty() || provider.id.to_lowercase().contains(&self.provider_query)
+    }
 
     /// Retire a reveal on outer surface retirement without closing the auth panel.
     pub fn conceal_device_code(&mut self) -> bool {
@@ -291,12 +306,17 @@ impl BackendAuth {
                 });
                 if !self.wire.busy("login") {
                     if s.providers_availability == "available" {
-                        let total = s.providers.len();
-                        let start = self.provider_page;
+                        let matching: Vec<usize> = s.providers.iter().enumerate()
+                            .filter(|(_, provider)| self.provider_matches(provider))
+                            .map(|(index, _)| index).collect();
+                        let total = matching.len();
+                        let start = self.provider_page.min(total.saturating_sub(1) / PAGE * PAGE);
                         text.push_str(&crate::tr_format!("\n提供商 {}–{} / {total}", "\nProviders {}–{} / {total}", if total == 0 { 0 } else { start + 1 }, (start + PAGE).min(total)));
+                        if total == 0 && !self.provider_query.is_empty() { text.push_str(crate::i18n::tr("\n没有匹配的提供商。")); }
                         if s.open_url_availability != "available" { text.push_str(crate::i18n::tr("\n认证地址将显示供手动复制。")); }
                         // Login/logout share one provider heading. The typed action carries the method.
-                        for (i, provider) in s.providers.iter().enumerate().skip(start).take(PAGE) {
+                        for &i in matching.iter().skip(start / PAGE).take(PAGE) {
+                            let provider = &s.providers[i];
                             if provider.oauth_interactive {
                                 add(AuthAction::Login(i, LoginAuthType::OAuth), provider.id.clone());
                             }
@@ -573,7 +593,7 @@ impl BackendAuth {
             .is_some_and(|(a, b)| a.request_id == b.request_id);
         if !same_challenge || s.challenge.as_ref().and_then(|c| c.options.as_ref())
             .is_none_or(|options| self.option_page >= options.len()) { self.option_page = 0; }
-        if self.provider_page >= s.providers.len() { self.provider_page = 0; }
+        if self.provider_page >= s.providers.iter().filter(|provider| self.provider_matches(provider)).count() { self.provider_page = 0; }
         if s.device_code_identity() != self.snapshot.as_ref().and_then(Snapshot::device_code_identity) {
             self.clear_device_code();
         }

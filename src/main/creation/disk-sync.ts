@@ -17,8 +17,9 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   const find = match(previous, index)
   // Do not retire the source of a copy-and-delete while its destination is
   // still being written. Retry the same batch with the original identity map.
+  const manifest = (path: string) => /^assets\/实体\/(?:[^/]+\/)+entity\.json$/.test(path)
   for (const path of files) {
-    if (!mediaExtension(path) || index[path] === previous[path]) continue
+    if (!mediaExtension(path) || manifest(path) || index[path] === previous[path]) continue
     if (!await stable(join(root, path), index[path])) return { retry: true } as const
   }
   const old = assetLayout(project)
@@ -26,7 +27,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   const oldFiles = entityFiles(project, old.directories)
   const incoming = new Map<string, EntityFile>()
   for (const path of files) {
-    if (!/^assets\/实体\/(?:[^/]+\/)+entity\.json$/.test(path)) continue
+    if (!manifest(path)) continue
     try {
       const cached = oldFiles.get(path)
       const data = cached && previous[path] && equal(previous[path], index[path]) ? cached : await readEntityFile(join(root, path))
@@ -209,9 +210,11 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
   project.assets = live
   updatePaths(project, changes)
   for (const path of files) {
-    if (claimed.has(path) || !mediaExtension(path) || !destinations.has(posix.dirname(path))) continue
+    if (claimed.has(path) || manifest(path) || !mediaExtension(path) || !destinations.has(posix.dirname(path))) continue
     try {
-      const asset: Asset = { ...await describeMedia(root, path), id: randomUUID(), previewKey: randomUUID(),
+      const media = await describeMedia(root, path)
+      if (media.kind === 'text' && !path.startsWith('assets/文本/')) continue
+      const asset: Asset = { ...media, id: randomUUID(), previewKey: randomUUID(),
         name: posix.basename(path), path, tags: [], folder: '', updatedAt: Date.now() }
       if (!await stable(join(root, path), index[path])) return { retry: true } as const
       project.assets.push(asset)

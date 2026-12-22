@@ -20,6 +20,12 @@ impl Workspace {
         if self.auth_surface == visible { return false; }
         self.auth_surface = visible;
         self.retire_auth_display(cx);
+        // Entering the providers page expands sign-in; an explicit close keeps
+        // it closed while this surface stays visible.
+        if visible && !self.auth.visible() && self.auth_ready() {
+            self.auth_notice = self.auth.open().err().map(|_| crate::i18n::tr("暂时无法打开提供商登录管理。"));
+            self.dirty = true;
+        }
         true
     }
 
@@ -67,6 +73,8 @@ impl Workspace {
             }
             WorkspaceAction::CloseAuth if self.auth.visible() => {
                 self.clear_auth_provider_hint();
+                self.auth_panel.update(cx, |view, cx| view.reset_auth_search(window, cx));
+                self.auth.set_provider_query("");
                 self.retire_auth_display(cx);
                 self.auth.hide();
                 None
@@ -93,6 +101,10 @@ impl Workspace {
     }
 
     pub(crate) fn project_auth(&mut self, cx: &mut App) {
+        if self.auth_surface {
+            let query = self.auth_panel.read(cx).auth_query().to_owned();
+            self.auth.set_provider_query(&query);
+        }
         let mut actions = Vec::new();
         let mut auth_label = None;
         let auth_text = self.current_auth_text();

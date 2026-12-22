@@ -117,7 +117,7 @@ fn drop_tokens(project: &Value, ids: &[String], pictures: bool) -> String {
 
 fn pasted_asset(project: &Value, query: &str, pictures: bool) -> Option<String> {
     let asset = studio::find(&project["assets"], query)?;
-    if pictures && kind(asset) != "image" { return None; }
+    if kind(asset) == "text" || (pictures && kind(asset) != "image") { return None; }
     Some(drop_tokens(project, &[query.to_owned()], pictures))
 }
 
@@ -143,6 +143,7 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
         *prefixes.entry(key.get(..8).unwrap_or(key)).or_insert(0) += 1;
     }
     for (i, asset) in assets.iter().enumerate() {
+        if kind(asset) == "text" { continue; }
         if images_only && kind(asset) != "image" { continue; }
         if folder.is_some_and(|key| !assets::in_folder(asset, key)) { continue; }
         let name = asset["name"].as_str().unwrap_or_else(|| assets::file_name(asset));
@@ -236,8 +237,12 @@ impl CreationPanel {
             m.folder.clone()
         } else {
             if !self.fields.contains_key(PATH) { self.path_return = window.focused(cx); }
-            self.form["browserFolder"].as_str().or(self.form["assetGroup"].as_str())
-                .map(str::to_owned).or_else(|| self.asset_folder())
+            if self.page == CreationPage::Text {
+                Some(self.text.folder.clone())
+            } else {
+                self.form["browserFolder"].as_str().or(self.form["assetGroup"].as_str())
+                    .map(str::to_owned).or_else(|| self.asset_folder())
+            }
         };
         let current = folder.and_then(|id| self.data["assetDirectories"][id].as_str().map(str::to_owned))
             .unwrap_or_else(|| "assets".into());
@@ -274,6 +279,9 @@ impl CreationPanel {
                 self.visit_asset_folder(id);
             }
             CreationPage::Video => self.visit_asset_folder(id),
+            CreationPage::Text => {
+                if id == "group:text" || self.text_folder_in(id) { self.text_visit_folder(id); }
+            }
             _ => {
                 if self.route() != CreationPage::Assets { self.switch_page(CreationPage::Assets, "", None); }
                 self.visit_asset_folder(id);
@@ -290,7 +298,13 @@ impl CreationPanel {
         let h = (area.height * 0.42).min(px(360.));
         let (shell, layer) = studio::floating("creation-path", self.palette, window, cx);
         let path = normalized(&input.read(cx).value());
-        let options = folders(&self.data);
+        let options = if self.page == CreationPage::Text {
+            let branch = assets::folder_branch(&self.data, "group:text");
+            folders(&self.data).into_iter().filter(|(key, _)| {
+                let key = key.as_str();
+                key != "group:text" && (key == "text" || branch.contains(key))
+            }).collect()
+        } else { folders(&self.data) };
         let exact = options.iter().find(|(_,title)| *title == path).map(|(key,_)|key.clone());
         let query = path.to_lowercase();
         let mut list = div().id("creation-path-list").w_full().max_h(h).flex().flex_col().gap_1().smooth_y(window,cx,None);
