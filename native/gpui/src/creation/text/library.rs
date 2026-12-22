@@ -1,7 +1,7 @@
 //! Text folder navigation and the document list, sharing the library's asset operations.
 use super::*;
 use crate::controls::{primary_activation, RowBand};
-use gpui::{AnyElement, KeyDownEvent, MouseButton, MouseDownEvent};
+use gpui::{AnyElement, Focusable, KeyDownEvent, MouseButton, MouseDownEvent};
 use oneiron_native_dev::scroll::SmoothViewport;
 
 enum TextEntry {
