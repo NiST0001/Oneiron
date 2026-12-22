@@ -21,7 +21,9 @@ mod sample;
 mod snapshot;
 mod viewport;
 mod scroll_input;
-use scroll_input::{HistoryScrollInput, retire_history_wheel, scroll_region, scroll_region_with_reading, smooth_scroll_region};
+#[cfg(test)]
+use scroll_input::scroll_region;
+use scroll_input::{HistoryScrollInput, retire_history_wheel, scroll_region_with_reading, smooth_scroll_region};
 mod publication;
 mod activity;
 mod transcript;
