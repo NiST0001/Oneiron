@@ -27,6 +27,7 @@ use edit::*;
 use studio::{find, id, kind, uid};
 pub(super) use models::{model_details, model_title};
 pub(super) use playback::Playback as ResultPlayer;
+pub(in crate::creation) use playback::VideoPicture;
 
 #[derive(Default)]
 pub(super) struct VideoState {
@@ -81,9 +82,18 @@ impl VideoState {
     }
 
     fn seek(&mut self, frame: i64) {
-        self.stop();
+        self.menu = None;
+        self.catalog = None;
+        self.review = None;
+        self.playing = None;
+        self.scrub = None;
+        self.pan_wheel.cancel();
+        self.track_wheel.cancel();
+        self.desk.cancel();
+        self.drag = None;
+        self.preview_revision = None;
         self.cursor = frame.max(0);
-        self.playback.request_still(self.cursor);
+        self.playback.seek_still(self.cursor);
     }
 
     pub(super) fn reset_library(&mut self) {

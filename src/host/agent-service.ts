@@ -562,7 +562,8 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           list: async (cwd, current) => (await bridge.getCapabilitySettings(
             cwd && bridge.getStatus().cwd === cwd ? cwd : undefined, current)).items,
           changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
-        }, () => botReflection?.changed())] : []),
+        }, () => botReflection?.changed(),
+        sessionPath => bridge.withSessionOperation(() => bridge.stopSessionBackend(sessionPath)))] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent

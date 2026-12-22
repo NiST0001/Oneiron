@@ -44,8 +44,16 @@ impl CreationPanel {
         cx.notify();
     }
     pub(crate) fn settings_composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.fields.values().any(|field| field.update(cx, |input, cx| input.marked_text_range(window, cx).is_some()))
-            || self.bodies.values().any(|field| field.update(cx, |input, cx| input.marked_text_range(window, cx).is_some()))
+        if self.fields.values().any(|field| field.update(cx, |input, cx| input.marked_text_range(window, cx).is_some()))
+            || self.bodies.values().any(|field| field.update(cx, |input, cx| input.marked_text_range(window, cx).is_some())) {
+            return true;
+        }
+        #[cfg(feature = "creation")]
+        if self.text.editor.as_ref().is_some_and(|field|
+            field.update(cx, |input, cx| input.marked_text_range(window, cx).is_some())) {
+            return true;
+        }
+        false
     }
     pub(super) fn release(&mut self, _cx: &mut Context<Self>) {
         self.select("");
@@ -142,6 +150,7 @@ impl CreationPanel {
                     .unwrap_or(if self.page == CreationPage::Entities { "entity:" } else { "" });
                 self.library_location.set(Some((folder.to_owned(), self.flat_library())));
             }
+            CreationPage::Text => { self.text.focus_mode = false; }
             _ => {}
         }
         self.page = page;

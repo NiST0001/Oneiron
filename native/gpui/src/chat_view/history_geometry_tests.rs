@@ -84,7 +84,7 @@ fn compare(history: &BackendHistoryRows, rows_at: HistoryRowsAt<'_>, viewport: B
 
 fn row(i: usize, user: bool, id: Option<String>) -> BackendRow {
     BackendRow { text: String::new(), user, sdk_id: id, latest_page: true, render_key: Some(i as u64),
-        message_time: None, turn_time: None, turn_files: None, user_images: None, tool_group: None, reasoning_summary: None }
+        message_time: None, turn_time: None, user_images: None, tool_group: None, reasoning_summary: None }
 }
 
 #[test]

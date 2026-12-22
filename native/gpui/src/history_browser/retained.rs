@@ -14,7 +14,6 @@ struct Associations {
     end: u64,
     calls: Vec<ToolCallReceipt>,
     ambiguous: BTreeSet<String>,
-    changes: Vec<crate::turn_file_changes::HistoryTurnFileChanges>,
 }
 
 struct Slot {
@@ -107,13 +106,11 @@ impl Retained {
         let has_newer = cursor.end < cursor.total;
         let mut tool_calls = Vec::new();
         let mut ambiguous_tool_calls = BTreeSet::new();
-        let mut turn_file_changes = Vec::new();
         if collision {
             // Duplicate call/result IDs have branch-wide ambiguity semantics.
             let raw = self.slots.range(range).map(|(_, slot)| &slot.association);
             (tool_calls, ambiguous_tool_calls) = collect_complete_tool_receipts(raw.clone())
                 .map_err(|_| "invalid history tool receipts")?;
-            turn_file_changes = crate::turn_file_changes::project_history_turns(raw, &entries, !has_newer);
         } else {
             for start in spans {
                 let receipt = if let Some(turn) = self.turns.get(&start) {
@@ -125,27 +122,21 @@ impl Retained {
                     let raw = slots.clone().map(|slot| &slot.association);
                     let (calls, ambiguous) = collect_complete_tool_receipts(raw.clone())
                         .map_err(|_| "invalid history tool receipts")?;
-                    let closed = self.slots[&start].user && (end < cursor.end || !has_newer);
-                    let changes = if closed && raw.clone().any(|v| v["message"]["_oneironFileChange"].is_object()) {
-                        let rows = slots.filter_map(|s| s.row.as_ref());
-                        let mut changes = crate::turn_file_changes::project_history_turn_refs(raw, rows, true);
-                        for change in &mut changes { change.closed_by_user = end < cursor.end; }
-                        changes
-                    } else { Vec::new() };
-                    let turn = Arc::new(Associations { end, calls, ambiguous, changes });
-                    if closed { Arc::make_mut(&mut self.turns).insert(start, turn.clone()); }
+                    let turn = Arc::new(Associations { end, calls, ambiguous });
+                    if self.slots[&start].user && (end < cursor.end || !has_newer) {
+                        Arc::make_mut(&mut self.turns).insert(start, turn.clone());
+                    }
                     turn
                 };
                 tool_calls.extend_from_slice(&receipt.calls);
                 ambiguous_tool_calls.extend(receipt.ambiguous.iter().cloned());
-                turn_file_changes.extend_from_slice(&receipt.changes);
             }
         }
         let input_entries = (cursor.end - cursor.start) as usize;
         Ok((ProjectedHistory {
             skipped_entries: input_entries - entries.len(), input_entries, cursor, source_revision: revision,
             window: HistoryWindow { entries, has_newer }, times, thinking_summaries, costs, assistant_errors,
-            tool_calls, ambiguous_tool_calls, turn_file_changes, notices: Vec::new(), omitted_suffix_entries: 0,
+            tool_calls, ambiguous_tool_calls, notices: Vec::new(), omitted_suffix_entries: 0,
             user_images: BTreeMap::new(), tool_images: BTreeMap::new(),
         }, positions))
     }
@@ -171,20 +162,16 @@ fn closed_tool_turn_is_shared_across_seams_and_duplicate_ids_stay_ambiguous() {
     let left = supply(&mut cache, 1, &[user("u"), call("a")]);
     assert_eq!(left.tool_calls[0].result_entry_id, None);
     let joined = supply(&mut cache, 3, &[json!({"type":"message","id":"r","message":{
-        "role":"toolResult","toolCallId":"c","isError":false,
-        "_oneironFileChange":{"version":1,"userEntryId":"u","path":"foo","kind":"edit",
-            "additions":1,"deletions":0,"diff":"+line","omittedLines":0}}}), user("next")]);
+        "role":"toolResult","toolCallId":"c","isError":false}}), user("next")]);
     assert_eq!(joined.tool_calls[0].result_entry_id.as_deref(), Some("r"));
     assert_eq!(joined.tool_calls[0].path.as_deref(), Some("foo"));
     assert_eq!(joined.tool_calls[0].parameters.as_deref(), Some("替换项 2"));
-    assert!(joined.turn_file_changes[0].closed_by_user);
     let closed = cache.turns[&1].clone();
     let older = supply(&mut cache, 0, &[user("prior")]);
     assert!(Arc::ptr_eq(&closed, &cache.turns[&1]));
     assert_eq!(joined.tool_calls, older.tool_calls);
     let duplicate = supply(&mut cache, 5, &[call("last")]);
     assert!(duplicate.tool_calls.is_empty() && duplicate.ambiguous_tool_calls.contains("c"));
-    assert!(duplicate.turn_file_changes.is_empty());
 }
 
 #[test]

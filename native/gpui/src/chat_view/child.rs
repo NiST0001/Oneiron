@@ -48,7 +48,7 @@ impl ChildTranscript {
                 notes.insert(key, BackendNote::ChildActivity(format!("{tool}{state}").into()));
             }
             rows.push(BackendRow { render_key: Some(key), latest_page: true, sdk_id: None, user: false,
-                text: row.text.clone(), message_time: None, turn_time: None, turn_files: None, user_images: None,
+                text: row.text.clone(), message_time: None, turn_time: None, user_images: None,
                 tool_group: None, reasoning_summary: None });
         }
         view.truncated = body.truncated;

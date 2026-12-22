@@ -120,7 +120,6 @@ impl ChatView {
                 notes: backend.notes.clone(),
                 entities: scroll.entities.clone(),
                 image_atlas: self.history_image_atlas.clone(),
-                turn_cards: self.turn_cards.clone(),
                 frame: frame.clone(),
                 forced,
                 scroll: scroll.clone(),

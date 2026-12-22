@@ -33,7 +33,7 @@ pub use glass_frame::{ChatFrameState, ChatGlassFrame};
 pub(crate) use glass_frame::{OverlayGlass, measure_local_glass, overlay_glass_layer};
 use glass_frame::edges;
 use history_rows::{BackendHistoryRows, BackendScroll, HistoryGeometry, HistoryImageAtlas,
-    HistoryRailLayout, MergePlacement, TurnCardStates};
+    HistoryRailLayout, MergePlacement};
 pub(crate) use reading::{HistoryEdge, HistoryEdgeInput, HistoryPlacement, HistoryReadingGesture,
     HistoryReadingMeasurement, HistoryReadingPlacementResult, ReadingRelay, ReadingRestore, ReadingRestoreAnchor};
 use reading::{BottomInput, EdgeLatch, EdgeStroke, HistoryJumpMotion, PendingBottomInput, ReadingPlacement,
@@ -51,7 +51,6 @@ mod native_chat_selection;
 pub(crate) mod history_rail;
 pub(crate) mod history_image_strip;
 mod image_viewer;
-pub(crate) mod turn_file_card;
 pub(crate) mod tool_group_view;
 pub(crate) mod reasoning_summary_view;
 use native_chat_selection::TranscriptSelection;
@@ -316,7 +315,6 @@ impl RouteView {
 // Route-local display only. Input, paint receipts and requests belong to the active selection.
 struct ParkedTranscript {
     document: BackendChat,
-    cards: TurnCardStates,
     tools: tool_group_view::States,
     summaries: reasoning_summary_view::States,
 }
@@ -466,8 +464,6 @@ pub struct ChatView {
     views: HashMap<(bool, String), RouteView>,
     backend: Option<BackendChat>,
     history_image_atlas: HistoryImageAtlas,
-    turn_cards: TurnCardStates,
-    turn_card_anchor: Option<f64>,
     tool_groups: tool_group_view::States,
     tool_serial: u64,
     tool_anchor: Option<f64>,
@@ -546,7 +542,6 @@ impl ChatView {
                 document.busy = false;
                 let parked = ParkedTranscript {
                     document,
-                    cards: std::mem::take(&mut self.turn_cards),
                     tools: std::mem::take(&mut self.tool_groups),
                     summaries: std::mem::take(&mut self.reasoning_summaries),
                 };
@@ -557,7 +552,6 @@ impl ChatView {
             self.session_controls = None;
             if let Some(parked) = self.view().parked.take() {
                 self.backend = Some(parked.document);
-                self.turn_cards = parked.cards;
                 self.tool_groups = parked.tools;
                 self.reasoning_summaries = parked.summaries;
             } else if using_backend {

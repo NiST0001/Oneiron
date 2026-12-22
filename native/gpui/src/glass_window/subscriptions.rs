@@ -127,6 +127,10 @@ pub(super) fn workbench(
             cx.notify();
         }
     }).detach();
+    cx.subscribe_in(&bots, window, |this: &mut RootView, _, event: &crate::bots::BotDeleted, _, cx| {
+        if let Some(backend) = &mut this.backend { backend.forget_bot(&event.id); }
+        cx.notify();
+    }).detach();
     cx.subscribe_in(view, window, |this: &mut RootView, view, event: &crate::bots::BotOpen, window, cx| {
         if !this.bot_panes(window, cx)[0] || !this.workbench_overlay_clear(window, cx)
             || this.backend.as_ref().and_then(|b| b.workbench()) != Some(&view) { return; }

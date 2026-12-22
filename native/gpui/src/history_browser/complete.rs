@@ -24,7 +24,6 @@ pub(super) struct ContextPreview {
     pub(super) full_total: u64,
     pub(super) tool_calls: Vec<ToolCallReceipt>,
     pub(super) ambiguous_tool_calls: BTreeSet<String>,
-    pub(super) turn_file_changes: Vec<crate::turn_file_changes::HistoryTurnFileChanges>,
     root: u64,
 }
 
@@ -107,17 +106,6 @@ pub(super) fn association_entry(raw: &Value) -> Value {
                 && output["version"] == 1 && output["omitted"].is_boolean()
                 && output["text"].is_string() {
                 message["_oneironToolOutput"] = output.clone();
-            }
-            let change = &source["_oneironFileChange"];
-            if change["diff"].is_string() && change["path"].is_string()
-                && tool_id(&change["userEntryId"]).is_some() {
-                let mut receipt = json!({});
-                for key in ["version", "userEntryId", "path", "kind", "additions", "deletions", "diff", "omittedLines", "binary"] {
-                    if let Some(value) = change.get(key).filter(|value| value.is_string() || value.is_number() || value.is_boolean()) {
-                        receipt[key] = value.clone();
-                    }
-                }
-                message["_oneironFileChange"] = receipt;
             }
         }
         _ => {}
@@ -235,8 +223,7 @@ impl HistoryBrowser {
         chat.replace_history_errors(page.assistant_errors);
         self.context_preview = Some(Arc::new(ContextPreview { chat, root: pending.request.ticket,
             revision: page.source_revision, full_total: page.cursor.total, cursor: page.cursor,
-            tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls,
-            turn_file_changes: page.turn_file_changes }));
+            tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls }));
         Some(pending.request.params.clone())
     }
 
@@ -333,8 +320,7 @@ impl HistoryBrowser {
             display.replace_history_errors(page.assistant_errors);
             self.context_preview = Some(Arc::new(ContextPreview { chat: display, root: transfer.origin_wire_ticket,
                 revision: page.source_revision.clone(), cursor: page.cursor.clone(), full_total: total,
-                tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls,
-                turn_file_changes: page.turn_file_changes }));
+                tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls }));
             transfer.snapshot = Some(snapshot.to_owned());
             transfer.base = None;
             transfer.revision = Some(page.source_revision);
@@ -440,7 +426,6 @@ impl HistoryBrowser {
         cursor.end = total;
         let revision = transfer.revision.unwrap();
         let (calls, ambiguous) = collect_complete_tool_receipts(transfer.data.raw.iter().map(Arc::as_ref)).map_err(|_| "invalid complete tool receipts")?;
-        let files = crate::turn_file_changes::project_history_turns(transfer.data.raw.iter().map(Arc::as_ref), &transfer.data.rows, true);
         // The index was derived from the same accepted disk baseline as the
         // prefix rows, independent of later live display merges or reticketing.
         let baseline = self.index.as_ref().filter(|index| Some(index.source_revision.as_str()) == transfer.base.as_deref());
@@ -471,7 +456,6 @@ impl HistoryBrowser {
         }
         self.tool_calls = calls.into();
         self.ambiguous_tool_calls = ambiguous.into();
-        self.turn_file_changes = files.into();
         self.skipped = transfer.data.skipped;
         self.complete_cache = Some(Arc::new(transfer.data));
         self.cursor = Some(cursor);

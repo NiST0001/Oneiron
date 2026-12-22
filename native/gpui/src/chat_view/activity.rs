@@ -274,18 +274,7 @@ impl ChatView {
             let fold_changed = fold.advance(dt, fold_immediate);
             let fold_ticking = motion && !fold_immediate && fold.moving();
             self.status_anchor = fold_ticking.then_some(now);
-            let immediate_card = fold_immediate;
-            let dt = if motion && !immediate_card { status_delta(self.turn_card_anchor, now) } else { 0. };
-            let mut card_changed = false;
-            let mut card_moving = false;
-            for (_, state) in self.turn_cards.borrow().values() {
-                let (changed, moving) = state.borrow_mut().advance(dt, immediate_card);
-                card_changed |= changed;
-                card_moving |= moving;
-            }
-            let card_ticking = motion && !immediate_card && card_moving;
-            self.turn_card_anchor = card_ticking.then_some(now);
-            let tool_immediate = immediate_card || !motion;
+            let tool_immediate = fold_immediate || !motion;
             let dt = if tool_immediate { 0. } else { status_delta(self.tool_anchor, now) };
             let mut tool_changed = false;
             let mut tool_moving = false;
@@ -304,7 +293,7 @@ impl ChatView {
             let was_enabled = self.markdown_motion;
             if !motion || immediate || !now.is_finite() {
                 self.retire_markdown_motion();
-                return (scroll_changed || mode_changed || fold_changed || was_enabled || card_changed || tool_changed, false);
+                return (scroll_changed || mode_changed || fold_changed || was_enabled || tool_changed, false);
             }
             self.markdown_motion = true;
             let pending = self.markdown_receipts.pending();
@@ -314,8 +303,8 @@ impl ChatView {
             }
             self.markdown_anchor = pending.then_some(now);
             self.markdown_ticking = pending;
-            return (scroll_changed || mode_changed || fold_changed || !was_enabled || pending || card_changed || tool_changed,
-                scroll_ticking || fold_ticking || pending || card_ticking || tool_ticking);
+            return (scroll_changed || mode_changed || fold_changed || !was_enabled || pending || tool_changed,
+                scroll_ticking || fold_ticking || pending || tool_ticking);
         }
         let mode_changed = self.status_immediate != immediate;
         self.status_immediate = immediate;

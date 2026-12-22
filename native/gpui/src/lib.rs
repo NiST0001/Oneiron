@@ -11,7 +11,6 @@ pub mod chat_state;
 pub mod history_projection;
 pub mod private_preview;
 mod history_user_images;
-pub mod turn_file_changes;
 pub mod history_index;
 pub mod history_browser;
 pub mod live_projection;

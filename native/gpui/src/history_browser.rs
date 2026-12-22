@@ -60,7 +60,6 @@ pub struct HistoryBrowser {
     physical_positions: Frozen<BTreeMap<String, u64>>,
     tool_calls: Frozen<Vec<ToolCallReceipt>>,
     ambiguous_tool_calls: Frozen<BTreeSet<String>>,
-    turn_file_changes: Arc<Vec<crate::turn_file_changes::HistoryTurnFileChanges>>,
     user_images: BTreeMap<EntryId, ProjectedUserImages>,
     tool_images: BTreeMap<String, ProjectedToolImages>,
     image_page_ticket: Option<u64>,
@@ -100,7 +99,7 @@ impl HistoryBrowser {
         Ok(Self { target, chat, active: true, closed: false, pending: None, last_ticket: 0,
             cursor: None, revision: None, index: None, index_ticket: None, skipped: 0, index_pager: None, retained: None, physical_positions: Frozen::default(),
             tool_calls: Frozen::default(), ambiguous_tool_calls: Frozen::default(),
-            turn_file_changes: Arc::default(), user_images: BTreeMap::new(), tool_images: BTreeMap::new(), image_page_ticket: None,
+            user_images: BTreeMap::new(), tool_images: BTreeMap::new(), image_page_ticket: None,
             error: None, live: None, source_refresh: false, complete: false,
             complete_cache: None, context_preview: None, early_index: None, context_index_retired: false,
             complete_display_token: None, displayed_index_ticket: None, complete_base: None,
@@ -132,7 +131,7 @@ impl HistoryBrowser {
             revision: self.revision.clone(), index: self.index.clone(), index_ticket: self.index_ticket,
             skipped: self.skipped, index_pager: None, retained: self.retained.clone(), physical_positions: self.physical_positions.clone(),
             tool_calls: self.tool_calls.clone(), ambiguous_tool_calls: self.ambiguous_tool_calls.clone(),
-            turn_file_changes: self.turn_file_changes.clone(), user_images: BTreeMap::new(),
+            user_images: BTreeMap::new(),
             tool_images: BTreeMap::new(), image_page_ticket: self.image_page_ticket,
             error: self.error, live: self.live.clone(), source_refresh: self.source_refresh, complete: self.complete,
             complete_cache: self.complete_cache.clone(), context_preview: self.context_preview.clone(), early_index: None,
@@ -574,7 +573,6 @@ impl HistoryBrowser {
         self.retained = retained;
         self.cursor = Some(projected.cursor); self.revision = Some(projected.source_revision);
         self.physical_positions = Frozen::from(positions);
-        self.turn_file_changes = projected.turn_file_changes.into();
         self.tool_calls = projected.tool_calls.into();
         self.ambiguous_tool_calls = projected.ambiguous_tool_calls.into();
         self.user_images = projected.user_images;
@@ -676,9 +674,6 @@ impl HistoryBrowser {
     }
     pub fn ambiguous_tool_calls(&self) -> &BTreeSet<String> {
         self.context_preview.as_ref().map_or(&*self.ambiguous_tool_calls, |preview| &preview.ambiguous_tool_calls)
-    }
-    pub fn history_turn_file_changes(&self) -> &[crate::turn_file_changes::HistoryTurnFileChanges] {
-        self.context_preview.as_ref().map_or(&self.turn_file_changes[..], |preview| &preview.turn_file_changes)
     }
     fn retire_page_images(&mut self) {
         self.user_images.clear();

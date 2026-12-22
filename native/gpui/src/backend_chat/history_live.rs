@@ -15,7 +15,6 @@ use oneiron_native_dev::{
     history_projection::{ProjectedUserImages, ToolCallReceipt},
     live_projection::{LiveError, LiveOutcome, LiveProjection},
     tool_activity::{ToolActivityCall, ToolActivityGroup, ToolActivitySummary, ToolStatus},
-    turn_file_changes::TurnFileChanges,
 };
 use serde_json::{Value, json};
 
@@ -87,8 +86,6 @@ pub struct HistoryLive {
     groups_retired: bool,
     display_revision: u64,
     text_run: Option<(u64, u64, u64)>,
-    /// Content witness only. Settlement and image access use the current disk ticket.
-    last_changed_card_root: Option<u64>,
     /// Exact live render key -> admitted publication slot, rebuilt on structural publication.
     published_live: Frozen<BTreeMap<u64, usize>>,
     thinking_summaries: Frozen<BTreeMap<EntryId, ThinkingSummary>>,
@@ -162,7 +159,6 @@ impl HistoryLive {
             live_stamp: 0,
             groups_retired: false,
             display_revision: 0, text_run: None,
-            last_changed_card_root: None,
             published_live: Frozen::default(),
             thinking_summaries: Frozen::default(), costs: Frozen::default(),
             assistant_errors: Frozen::default(),
@@ -221,7 +217,6 @@ impl HistoryLive {
         let disk = self.disk.take_closed(epoch);
         let live = (self.scope.connection == epoch).then(|| {
             self.closed = true;
-            self.last_changed_card_root = None;
             (self.take_page_images(), self.worker_deltas.take(), self.live.take(), std::mem::take(&mut self.disclosures))
         });
         (disk, live)
@@ -257,8 +252,6 @@ impl HistoryLive {
         self.disk.invalidate_source();
         if !self.disk.pending() { self.retire_evidence(); }
     }
-    #[cfg(test)]
-    fn admission_failed(&mut self, ticket: u64) { drop(self.take_admission_failure(ticket)); }
     pub(super) fn take_admission_failure(&mut self, ticket: u64) -> impl Send + use<> {
         let evidence = if self.pending_probes.as_ref().is_some_and(|probes| probes.ticket == ticket) {
             self.pending_probes = None;
@@ -275,7 +268,6 @@ impl HistoryLive {
     }
     fn retire_evidence(&mut self) { drop(self.take_evidence()); }
     fn retire_page_images(&mut self) {
-        self.last_changed_card_root = None;
         // Keep derived pixels for retained slots or a certified prefix. The disk retires
         // its page ticket on hide/activate, so accessors expose none until the
         // next logical root commits and retickets the retained prefix.
@@ -373,9 +365,6 @@ impl HistoryLive {
         }
         let commit = HistoryPageCommit { context: false, evidence: std::mem::take(&mut self.transfer_evidence),
             new_revision, source_backend: self.source_backend.clone() };
-        if !self.disk.last_complete_reused() || self.last_changed_card_root.is_none() {
-            self.last_changed_card_root = self.disk.completed_read_ticket();
-        }
         self.publish_page_work(&commit);
         commit
     }
@@ -470,60 +459,6 @@ impl HistoryLive {
     }
     pub fn message_time(&self, id: &EntryId) -> Option<&MessageTime> {
         self.times.get(id)
-    }
-    fn turn_file_receipt_ticket(&self) -> Option<u64> {
-        if !self.active || self.closed || self.disk.is_context_preview()
-            || self.disk.history_turn_file_changes().is_empty() { return None; }
-        self.disk.completed_read_ticket()
-    }
-
-    /// A full projection can change just the file receipts. A certified reuse
-    /// keeps their content witness while renewing the ticket used for settlement.
-    pub(crate) fn turn_file_changes_key(&self, runtime_settled: impl FnOnce() -> bool) -> Option<(u64, bool)> {
-        let ticket = self.turn_file_receipt_ticket()?;
-        // Complete history retires its branch index on source invalidation,
-        // but retains the accepted body. Match the committed root so a failed
-        // or retired refresh cannot settle the old snapshot's final turn.
-        let latest_settled = !self.disk.pending() && self.disk.error().is_none() && !self.disk.needs_source_refresh()
-            && (!self.disk.is_complete_mode() || self.disk.index_ticket() == Some(ticket))
-            && runtime_settled();
-        Some((self.last_changed_card_root?, latest_settled))
-    }
-
-    /// Resolve accepted SDK anchors through the same identities used to place
-    /// live/disk rows. Unassociated live rows never supply file-change evidence.
-    pub(crate) fn turn_file_changes(&self, latest_settled: bool) -> Vec<TurnFileChanges> {
-        if self.turn_file_receipt_ticket().is_none() { return Vec::new(); }
-        let mut turns = BTreeMap::new();
-        let mut current = None;
-        let mut visible = None;
-        for (index, entry) in self.published.iter().enumerate() {
-            // Compact notices have physical positions but do not replace the
-            // message tail of the existing tool-record file card.
-            if entry.role == Role::Compaction { continue; }
-            if entry.role == Role::User {
-                current = Some(&entry.id);
-                visible = None;
-            }
-            if !entry.text.is_empty() || (entry.role == Role::User && matches!(&entry.id, EntryId::Sdk(_))) {
-                visible = Some(&entry.id);
-            }
-            if let Some(user) = current { turns.insert(user, (index, visible)); }
-        }
-        self.disk.history_turn_file_changes().iter().filter_map(|turn| {
-            let (index, visible_tail) = *turns.get(&turn.user)?;
-            // A projected-only suffix (or conflicting live user interleaved
-            // with the disk turn) cannot become a new anchor for a disk result.
-            if self.published[index].id != turn.tail { return None; }
-            let followed_by_sdk_user = self.published[index + 1..].iter().find(|next| next.role != Role::Compaction)
-                .is_some_and(|next| next.role == Role::User && matches!(&next.id, EntryId::Sdk(_)));
-            if !turn.closed_by_user && (self.disk.can_newer() || !(latest_settled || followed_by_sdk_user)) { return None; }
-            // Tool-only/empty assistants can delimit the real turn without
-            // producing a bubble. Walk back only to a row from the owned page.
-            let visible_tail = visible_tail.filter(|id| self.disk.render_key(id).is_some())?;
-            Some(TurnFileChanges { user_key: self.render_key(&turn.user)?, tail_key: self.render_key(visible_tail)?,
-                files: turn.files.clone() })
-        }).collect()
     }
 
     fn verified(&self, epoch: u64, selection: u64) -> Result<(), LiveError> {

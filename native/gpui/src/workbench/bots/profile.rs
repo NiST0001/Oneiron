@@ -165,11 +165,31 @@ impl BotPanel {
             identity = identity.child(div().text_color(gpui::rgb(palette.selection_ink()))
                 .child(if cognitive { crate::i18n::tr("心智模式") } else { crate::i18n::tr("普通模式") }));
             let archived = self.form["status"] == "archived";
-            identity = identity.child(style::actions()
+            let bot_id = label(&self.form["botId"]).to_owned();
+            let confirming = self.delete_confirm.as_deref() == Some(bot_id.as_str());
+            let mut actions = style::actions()
                 .child(self.action("copy-bot", crate::i18n::tr("复制已保存配置"), window, cx, |p,cx|
                     p.send("copy", json!({"botId":p.form["botId"]}), cx)))
                 .child(self.action("archive-bot", if archived { crate::i18n::tr("恢复") } else { crate::i18n::tr("归档") }, window, cx, move |p,cx|
-                    p.send("archive", json!({"botId":p.form["botId"],"archived":!archived}), cx))));
+                    p.send("archive", json!({"botId":p.form["botId"],"archived":!archived}), cx)));
+            if !confirming {
+                let target = bot_id.clone();
+                actions = actions.child(self.action("delete-bot", crate::i18n::tr("删除智能体…"), window, cx,
+                    move |p, _| p.delete_confirm = Some(target.clone())));
+            }
+            identity = identity.child(actions);
+            if confirming {
+                identity = identity.child(div().w_full().min_w_0().flex().flex_col().gap_2()
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(gpui::rgb(palette.selection_ink()))
+                        .child(crate::i18n::tr("删除智能体？")))
+                    .child(style::settings_hint(crate::i18n::tr("将永久删除此智能体及其会话、文件、记忆和配置，无法撤销。"), palette))
+                    .child(style::actions()
+                        .child(self.action("delete-confirm", crate::i18n::tr("确认删除"), window, cx,
+                            |p,cx| p.send("delete", json!({"botId":p.form["botId"]}), cx)))
+                        .child(self.action("delete-cancel", crate::i18n::tr("取消"), window, cx,
+                            |p,_| p.delete_confirm = None))));
+            }
         }
         identity = identity.child(self.field("/name", crate::i18n::tr("名称"), false, window, cx))
             .when(new, |card| card.child(self.directory_row(window, cx)))
@@ -451,6 +471,44 @@ fn reflection_and_proactive_save_independently() {
                     if mode == Some("quiet") { p.toggle_proactive(); } else { p.toggle_reflection(); }
                 }));
             }
+            cx.update(|cx| cx.quit());
+        }).detach();
+    });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn confirmed_delete_announces_the_removed_bot_and_returns_to_the_list() {
+    use oneiron_native_dev::agent_wire::AgentMethod;
+    use std::cell::RefCell;
+    gpui_platform::headless().run(|cx| {
+        let tickets = Rc::new(Cell::new(0));
+        let panel = cx.new(|_| BotPanel::new(tickets.clone(), false));
+        let deleted = Rc::new(RefCell::new(Vec::new()));
+        let deleted_sink = deleted.clone();
+        let deleted_sub = cx.subscribe(&panel, move |_, event: &BotDeleted, _| deleted_sink.borrow_mut().push(event.id.clone()));
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let sent_sink = sent.clone();
+        let request_sub = cx.subscribe(&panel, move |_, request: &BusinessRequest, _| sent_sink.borrow_mut().push(request.clone()));
+        cx.to_async().spawn(async move |cx| {
+            let _subs = (deleted_sub, request_sub);
+            cx.update(|cx| panel.update(cx, |p, cx| {
+                p.wire.set_scope(BusinessScope { epoch: 1, target: None, selection: 1, active: true });
+                p.bots = Rc::from([json!({"botId":"a","name":"A","status":"active"})]);
+                p.show(Page::Profile, json!({"botId":"a","name":"A","status":"active","settings":{"mode":"direct"}}));
+                assert_eq!(tickets.get(), 0);
+                p.delete_confirm = Some("a".into());
+                p.send("delete", json!({"botId":"a"}), cx);
+            }));
+            let request = sent.borrow_mut().pop().unwrap();
+            assert_eq!(request.params["operation"], "delete");
+            assert_eq!(request.params["args"], json!({"botId":"a"}));
+            cx.update(|cx| panel.update(cx, |p, cx| {
+                p.receive(&Response { connection_epoch: 1, ticket: request.ticket, id: request.ticket,
+                    method: AgentMethod::BusinessRequest, result: Ok(json!({"payload":{"items":[]}})) }, cx);
+                assert!(p.page == Page::List && p.bots.is_empty());
+            }));
+            assert_eq!(deleted.borrow().as_slice(), ["a".to_owned()].as_slice());
             cx.update(|cx| cx.quit());
         }).detach();
     });

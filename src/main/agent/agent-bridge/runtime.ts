@@ -699,6 +699,23 @@ export class BridgeRuntime {
   stopBackends(): Promise<void> { return backendStop.stopBackends(this) }
   interruptBackendRuns(backend: BackendRecord, message: string): Promise<void> { return backendStop.interruptBackendRuns(this, backend, message) }
   stopBackend(key: string): Promise<void> { return backendStop.stopBackend(this, key) }
+  async stopSessionBackend(sessionPath: string): Promise<void> {
+    const target = resolve(sessionPath)
+    const key = this.backendKeysBySessionPath.get(target) ?? target
+    await this.stopBackend(key)
+    if (this.backendPool.getStart(target) || this.backendPool.getStart(key) || this.backendKeysBySessionPath.has(target)
+      || [...this.backendPool.values()].some(backend => backend.sessionPath && resolve(backend.sessionPath) === target)) {
+      throw new Error('会话已重新启用，未删除')
+    }
+    if (this.activeSessionPath === target || this.activeKey === key) {
+      this.activeSessionPath = undefined
+      this.activeKey = null
+      this.activeCwd = undefined
+      this.setStatus({ phase: 'stopped', cwd: undefined })
+      this.pushRunCheckpoint()
+      await this.pushSessionInfo()
+    }
+  }
 
   // send
   send(...args: BridgeArgs<typeof send.send>) { return send.send(this, ...args) }

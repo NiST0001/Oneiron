@@ -10,7 +10,7 @@ pub(super) fn fixture(rows: TranscriptRows) -> BackendHistoryRows {
     BackendHistoryRows {
         show_metadata: false,
         merge_index: Rc::new(MergeRowIndex::new(&rows.base)), rows, notes: Default::default(),
-        entities: Default::default(), image_atlas: Default::default(), turn_cards: Default::default(),
+        entities: Default::default(), image_atlas: Default::default(),
         frame: ChatGlassFrame::new(true), forced: false, scroll: Default::default(),
         viewport: Default::default(), generation: 0, blocked: false, ready: true, context_preview: false,
         markdown_motion: false, markdown_now: 0., markdown_ticking: false, markdown_receipts: Default::default(),
@@ -69,7 +69,7 @@ fn stable_history_scroll_cpu() {
                 user: i % 8 == 0, render_key: Some(i as u64 + 1), latest_page: true,
                 sdk_id: (i % 64 != 8).then(|| format!("row-{i}")),
                 text: if i % 5 == 0 { "A longer synthetic row with some text. ".repeat(8) } else { "Short message".into() },
-                message_time: None, turn_time: None, turn_files: None,
+                message_time: None, turn_time: None,
                 user_images: None, tool_group: None, reasoning_summary: None,
             }).collect::<Vec<_>>().into();
             let history = Rc::new(RefCell::new(fixture(rows)));

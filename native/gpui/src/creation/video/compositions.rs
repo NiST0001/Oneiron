@@ -195,7 +195,7 @@ impl CreationPanel {
                 let button = self.action(format!("{prefix}/cut/{camera}"), if item.is_some() { &short } else { &title }, window, cx, move |this, cx| {
                     take.apply(this, Change::Pick(&camera), cx);
                 }).selected(active).when(active, |b| b.underline());
-                picture = if switching && let Some(frame) = self.video.playback.view(i) {
+                picture = if switching && let Some(frame) = self.video.playback.surface(i) {
                     compare::camera(picture, frame, button)
                 } else { compare::choice(picture, item, button) };
             }

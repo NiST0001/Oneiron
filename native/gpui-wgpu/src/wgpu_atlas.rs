@@ -3,12 +3,14 @@ use anyhow::{Context as _, Result};
 use etagere::{BucketedAtlasAllocator, size2};
 use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
+    AtlasTile, Bounds, DevicePixels, ImageId, PlatformAtlas, Point, Size, TileId,
 };
 use parking_lot::Mutex;
-use std::{borrow::Cow, ops, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, ops, sync::{Arc, atomic::Ordering}};
 
 use crate::WgpuContext;
+use crate::video::SlotPixels;
+use crate::video_convert::YuvConverter;
 
 fn device_size_to_etagere(size: Size<DevicePixels>) -> etagere::Size {
     size2(size.width.0, size.height.0)
@@ -29,6 +31,46 @@ struct PendingUpload {
     data: Vec<u8>,
 }
 
+const VIDEO_TEXTURE_INDEX_BASE: u32 = 1 << 24;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VideoFormat { Rgba, I420 }
+
+struct YuvPlanesGpu {
+    _y: wgpu::Texture, y_view: wgpu::TextureView,
+    _u: wgpu::Texture, u_view: wgpu::TextureView,
+    _v: wgpu::Texture, v_view: wgpu::TextureView,
+}
+
+struct VideoTextureGpu {
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    generation: u64,
+    planes: Option<YuvPlanesGpu>,
+}
+
+#[derive(Clone, Copy)]
+struct VideoSlotGpu {
+    texture_id: AtlasTextureId,
+    width: u32,
+    height: u32,
+    format: VideoFormat,
+    uploaded_version: u64,
+}
+
+fn plane_texture(device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("video_yuv_plane"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
 struct WgpuAtlasTextures {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -37,6 +79,10 @@ struct WgpuAtlasTextures {
     storage: WgpuAtlasStorage,
     pending_uploads: Vec<PendingUpload>,
     next_texture_generation: u64,
+    video_textures: HashMap<AtlasTextureId, VideoTextureGpu>,
+    video_slots: HashMap<ImageId, VideoSlotGpu>,
+    next_video_index: u32,
+    yuv_converter: Option<YuvConverter>,
 }
 
 pub struct WgpuTextureInfo {
@@ -60,6 +106,10 @@ impl WgpuAtlas {
             storage: WgpuAtlasStorage::default(),
             pending_uploads: Vec::new(),
             next_texture_generation: 0,
+            video_textures: HashMap::new(),
+            video_slots: HashMap::new(),
+            next_video_index: 0,
+            yuv_converter: None,
         })))
     }
 
@@ -73,6 +123,7 @@ impl WgpuAtlas {
 
     pub fn before_frame(&self) {
         let mut lock = self.0.lock();
+        lock.backend.prune_videos();
         lock.backend.flush_uploads();
     }
 
@@ -82,6 +133,9 @@ impl WgpuAtlas {
     /// those sprites rather than assume the texture exists.
     pub fn get_texture_info(&self, id: AtlasTextureId) -> Option<WgpuTextureInfo> {
         let lock = self.0.lock();
+        if let Some(texture) = lock.backend.video_textures.get(&id) {
+            return Some(WgpuTextureInfo { view: texture.view.clone(), generation: texture.generation });
+        }
         let texture = lock.backend.storage.get(id)?;
         Some(WgpuTextureInfo {
             view: texture.view.clone(),
@@ -95,6 +149,9 @@ impl WgpuAtlas {
         self.0.lock().clear(|textures| {
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
+            textures.video_textures.clear();
+            textures.video_slots.clear();
+            textures.yuv_converter = None;
         });
     }
 
@@ -107,6 +164,9 @@ impl WgpuAtlas {
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
+            textures.video_textures.clear();
+            textures.video_slots.clear();
+            textures.yuv_converter = None;
         });
     }
 }
@@ -117,6 +177,12 @@ impl PlatformAtlas for WgpuAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
+        if let AtlasKey::Image(params) = &key
+            && let Some(slot) = crate::video::lookup(params.image_id)
+        {
+            let tile = { self.0.lock().backend.video_tile(&slot) };
+            if let Some(tile) = tile { return Ok(Some(tile)); }
+        }
         // SVGs share the mono atlas. Keep provenance on the returned tile so
         // cached scene sprites need no key lookup or extra instance upload.
         let mono_glyph = matches!(&key, AtlasKey::Glyph(_))
@@ -132,7 +198,13 @@ impl PlatformAtlas for WgpuAtlas {
     }
 
     fn remove(&self, key: &AtlasKey) {
-        self.0.lock().remove(key);
+        let mut lock = self.0.lock();
+        if let AtlasKey::Image(params) = key
+            && lock.backend.remove_video(params.image_id)
+        {
+            return;
+        }
+        lock.remove(key);
     }
 }
 
@@ -171,6 +243,127 @@ impl AtlasBackend for WgpuAtlasTextures {
 }
 
 impl WgpuAtlasTextures {
+    fn prune_videos(&mut self) {
+        let stale: Vec<ImageId> = self.video_slots.keys().copied()
+            .filter(|image_id| crate::video::lookup(*image_id).is_none()).collect();
+        for image_id in stale {
+            if let Some(entry) = self.video_slots.remove(&image_id) {
+                self.video_textures.remove(&entry.texture_id);
+            }
+        }
+    }
+
+    fn video_tile(&mut self, slot: &Arc<crate::video::VideoSlot>) -> Option<AtlasTile> {
+        let state = slot.state.lock().unwrap();
+        let (width, height, version, image_id) = (state.width, state.height, state.version, slot.image_id);
+        if width == 0 || height == 0 || width > self.max_texture_size || height > self.max_texture_size {
+            return None;
+        }
+        let format = match &state.pixels { SlotPixels::Rgba(_) => VideoFormat::Rgba, SlotPixels::I420 { .. } => VideoFormat::I420 };
+        let recreate = self.video_slots.get(&image_id).is_none_or(|entry|
+            entry.width != width || entry.height != height || entry.format != format);
+        if recreate {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("video_texture"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let planes = (format == VideoFormat::I420).then(|| {
+                let cw = (width + 1) / 2;
+                let ch = (height + 1) / 2;
+                let (y, y_view) = plane_texture(&self.device, width, height);
+                let (u, u_view) = plane_texture(&self.device, cw, ch);
+                let (v, v_view) = plane_texture(&self.device, cw, ch);
+                YuvPlanesGpu { _y: y, y_view, _u: u, u_view, _v: v, v_view }
+            });
+            let generation = self.next_texture_generation;
+            self.next_texture_generation = self.next_texture_generation.wrapping_add(1);
+            let texture_id = AtlasTextureId {
+                index: VIDEO_TEXTURE_INDEX_BASE.wrapping_add(self.next_video_index),
+                kind: AtlasTextureKind::Polychrome,
+            };
+            self.next_video_index = self.next_video_index.wrapping_add(1);
+            if let Some(old) = self.video_slots.get(&image_id) {
+                self.video_textures.remove(&old.texture_id);
+            }
+            self.video_textures.insert(texture_id, VideoTextureGpu { _texture: texture, view, generation, planes });
+            self.video_slots.insert(image_id, VideoSlotGpu { texture_id, width, height, format, uploaded_version: 0 });
+        }
+        if format == VideoFormat::I420 && self.yuv_converter.is_none() {
+            self.yuv_converter = Some(YuvConverter::new(&self.device));
+        }
+        let entry = *self.video_slots.get(&image_id)?;
+        let uploaded_bytes = match &state.pixels {
+            SlotPixels::Rgba(pixels) => pixels.len() as u64,
+            SlotPixels::I420 { y, u, v, .. } => (y.len() + u.len() + v.len()) as u64,
+        };
+        if entry.uploaded_version != version {
+            match &state.pixels {
+                SlotPixels::Rgba(pixels) => {
+                    let texture = &self.video_textures.get(&entry.texture_id)?._texture;
+                    self.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All,
+                        },
+                        pixels,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height),
+                        },
+                        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    );
+                }
+                SlotPixels::I420 { y, y_stride, u, u_stride, v, v_stride, info } => {
+                    let cw = (width + 1) / 2;
+                    let ch = (height + 1) / 2;
+                    let video = self.video_textures.get_mut(&entry.texture_id)?;
+                    let planes = video.planes.as_ref()?;
+                    let write = |texture: &wgpu::Texture, data: &[u8], stride: usize, w: u32, h: u32| {
+                        self.queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All,
+                            },
+                            data,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0, bytes_per_row: Some(stride as u32), rows_per_image: Some(h),
+                            },
+                            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                        );
+                    };
+                    write(&planes._y, y, *y_stride, width, height);
+                    write(&planes._u, u, *u_stride, cw, ch);
+                    write(&planes._v, v, *v_stride, cw, ch);
+                    let converter = self.yuv_converter.as_ref()?;
+                    let (_params, group) = converter.bind_group(&self.device, &self.queue,
+                        &planes.y_view, &planes.u_view, &planes.v_view, *info);
+                    converter.convert(&self.device, &self.queue, &video.view, &group);
+                }
+            }
+            if let Some(stored) = self.video_slots.get_mut(&image_id) { stored.uploaded_version = version; }
+            slot.uploads.fetch_add(1, Ordering::Relaxed);
+            slot.uploaded_bytes.fetch_add(uploaded_bytes, Ordering::Relaxed);
+        }
+        Some(AtlasTile {
+            texture_id: entry.texture_id,
+            tile_id: TileId(0),
+            padding: 0,
+            bounds: Bounds {
+                origin: Point { x: DevicePixels(0), y: DevicePixels(0) },
+                size: Size { width: DevicePixels(width as i32), height: DevicePixels(height as i32) },
+            },
+        })
+    }
+
+    fn remove_video(&mut self, image_id: ImageId) -> bool {
+        let Some(entry) = self.video_slots.remove(&image_id) else { return false; };
+        self.video_textures.remove(&entry.texture_id);
+        true
+    }
+
     fn allocate(
         &mut self,
         size: Size<DevicePixels>,
@@ -560,12 +753,67 @@ mod tests {
     }
 
     #[test]
+    fn video_texture_accepts_i420_with_row_padding_and_reuses_the_upload() -> anyhow::Result<()> {
+        use crate::video::{ChromaSiting, Yuv420Info, YuvRange, YuvTransfer};
+        let (device, queue) = test_device_and_queue()?;
+        let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
+        let image = ImageId(9002);
+        let video = crate::video::VideoTexture::new(image, 4, 4);
+        let info = Yuv420Info { range: YuvRange::Limited, transfer: YuvTransfer::Bt709, siting: ChromaSiting::LeftTop };
+        assert!(video.update_i420(4, 4, &[63u8; 6 * 4], 6, &[102u8; 4 * 2], 4, &[240u8; 4 * 2], 4, info));
+        let key = AtlasKey::Image(RenderImageParams { image_id: image, frame_index: 0 });
+        let mut empty = || Ok(None);
+        let tile = atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_eq!((tile.bounds.size.width.0, tile.bounds.size.height.0), (4, 4));
+        assert_eq!(video.upload_count(), 1);
+        atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_eq!(video.upload_count(), 1);
+        assert!(!video.update_i420(4, 4, &[0u8; 1], 6, &[0u8; 8], 4, &[0u8; 8], 4, info));
+        drop(video);
+        atlas.before_frame();
+        assert!(atlas.get_texture_info(tile.texture_id).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn swizzle_upload_data_preserves_bgra_uploads() {
         let input = vec![0x10, 0x20, 0x30, 0x40];
         assert_eq!(
             swizzle_upload_data(&input, wgpu::TextureFormat::Bgra8Unorm),
             input
         );
+    }
+
+    #[test]
+    fn video_texture_uploads_only_changed_versions_and_reuses_tile() -> anyhow::Result<()> {
+        let (device, queue) = test_device_and_queue()?;
+        let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
+        let image = ImageId(9001);
+        let video = crate::video::VideoTexture::new(image, 2, 2);
+        video.update_rgba(2, 2, &[255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]);
+        let key = AtlasKey::Image(RenderImageParams { image_id: image, frame_index: 0 });
+        let mut empty = || Ok(None);
+        let first = atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_eq!((first.bounds.size.width.0, first.bounds.size.height.0), (2, 2));
+        assert_eq!(video.upload_count(), 1);
+        let repeat = atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_eq!(repeat.texture_id, first.texture_id);
+        assert_eq!(video.upload_count(), 1);
+        video.update_rgba(2, 2, &[0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255]);
+        let blue = atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_eq!(blue.texture_id, first.texture_id);
+        assert_eq!(video.upload_count(), 2);
+        let generation = atlas.get_texture_info(first.texture_id).expect("video texture").generation;
+        video.update_rgba(4, 2, &[0u8; 32]);
+        let resized = atlas.get_or_insert_with(key.clone(), &mut empty)?.expect("video tile");
+        assert_ne!(resized.texture_id, first.texture_id);
+        assert!(atlas.get_texture_info(first.texture_id).is_none());
+        assert_ne!(atlas.get_texture_info(resized.texture_id).expect("resized texture").generation, generation);
+        assert_eq!(video.upload_count(), 3);
+        drop(video);
+        atlas.before_frame();
+        assert!(atlas.get_texture_info(resized.texture_id).is_none());
+        Ok(())
     }
 
     #[test]

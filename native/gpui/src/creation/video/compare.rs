@@ -52,9 +52,9 @@ impl CreationPanel {
     }
 }
 
-pub(super) fn camera(bar: Div, frame: std::sync::Arc<gpui::RenderImage>, button: style::Projected<Button>) -> Div {
+pub(super) fn camera(bar: Div, frame: VideoPicture, button: style::Projected<Button>) -> Div {
     bar.child(tile().child(div().relative().w_full().aspect_ratio(16. / 9.).bg(rgb(0))
-        .child(img(frame).absolute().inset_0().size_full().object_fit(ObjectFit::Contain)))
+        .child(frame.element()))
         .child(button.px_1().text_size(type_px(15.)).h(px(32.))))
 }
 

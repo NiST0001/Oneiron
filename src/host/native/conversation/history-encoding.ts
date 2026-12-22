@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import type { NativeHistoryIndexResponse, NativeHistoryPageResponse } from '../../../shared/desktop-protocol/native-history'
-import { NATIVE_FILE_CHANGE, type NativeCapturedFileChange } from '../../../shared/desktop-protocol/native-file-change'
 import { NATIVE_TOOL_OUTPUT, NATIVE_TOOL_SUMMARY } from '../../../shared/desktop-protocol/native-tool-summary'
 import type { WireEntry } from '../../../shared/types'
 import { projectHistoryRow } from './display-payload'
@@ -29,12 +28,11 @@ export interface EncodedHistoryRow {
   media?: boolean
 }
 
-export function encodeHistoryRow(row: WireEntry, output?: ReturnType<typeof historyToolSummary>, change?: NativeCapturedFileChange): EncodedHistoryRow {
+export function encodeHistoryRow(row: WireEntry, output?: ReturnType<typeof historyToolSummary>): EncodedHistoryRow {
   const { output: projected } = projectHistoryRow(row, output)
   const { message, ...rest } = projected as WireEntry
   const slot = JSON.stringify(rest).slice(0, -1)
-  const messagePrefix = message === undefined ? undefined
-    : member('message', message).slice(0, -1) + (change ? member(NATIVE_FILE_CHANGE, change) : '')
+  const messagePrefix = message === undefined ? undefined : member('message', message).slice(0, -1)
   const outputField = messagePrefix && output?.output ? member(NATIVE_TOOL_OUTPUT, output.output) : undefined
   return { row, slot, message: messagePrefix,
     bytes: bytes(slot) + (messagePrefix ? bytes(messagePrefix) + 1 : 0) + 1 + (outputField ? bytes(outputField) : 0),

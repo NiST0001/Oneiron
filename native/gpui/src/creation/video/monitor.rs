@@ -223,7 +223,7 @@ impl CreationPanel {
         let has_audio = movie.is_some_and(|m| m["hasAudio"] == true);
         let live = movie.is_some_and(|m| m["live"].is_object());
         self.video.playback.update(movie, seq, &mut self.video.cursor, &mut self.error, window, cx);
-        let image = self.video.playback.view(self.program_angle(seq));
+        let image = self.video.playback.surface(self.program_angle(seq));
         let frame = self.video.cursor;
         let rate = fps(seq);
         let length = extent(seq);
@@ -241,7 +241,7 @@ impl CreationPanel {
         if let Some(dots) = dots {
             screen = screen.bg(gpui::transparent_black()).child(dots);
         } else if let Some(image) = image {
-            screen = screen.child(img(image).absolute().inset_0().size_full().object_fit(ObjectFit::Contain));
+            screen = screen.child(image.element());
         } else if let Some(path) = preview {
             // GPUI decodes local paths on its background executor. Scope the cache to
             // this still so changing frames or leaving the page releases its atlas image.

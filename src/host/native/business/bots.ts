@@ -23,9 +23,10 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
     list(cwd: string | undefined, current: () => void): Promise<CapabilityItem[]>
     changed(path: string): void
   },
-  changed?: () => void): NativeBusinessDomain {
+  changed?: () => void,
+  stopSession?: (sessionPath: string) => Promise<void>): NativeBusinessDomain {
   return {
-    domain: 'bots', operations: ['list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'open', 'status', 'mind.edit', 'memory', 'detail', 'remember', 'update', 'forget'],
+    domain: 'bots', operations: ['list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'delete', 'open', 'status', 'mind.edit', 'memory', 'detail', 'remember', 'update', 'forget'],
     async execute(operation, args, context) {
       const input = args as Input
       try {
@@ -69,6 +70,12 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           }
           changed?.()
           return { bot, items: await bots.list() }
+        }
+        if (operation === 'delete') {
+          await bots.remove(input.botId, stopSession)
+          const response = { items: await bots.list() }
+          changed?.()
+          return response
         }
         const repo = await bots.get(input.botId)
         if (operation === 'mind.edit') await bots.memories(repo).editMind(input.change)

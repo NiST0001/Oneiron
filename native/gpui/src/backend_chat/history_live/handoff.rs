@@ -18,7 +18,7 @@ impl HistoryLive {
             // Leave the front's Vec exclusively owned for the fast text patch.
             published: Frozen::default(), publication_prepared: false, worker_deltas: None,
             publication_deltas: None, display_revision: self.display_revision, text_run: None,
-            last_changed_card_root: self.last_changed_card_root, published_live: self.published_live.clone(),
+            published_live: self.published_live.clone(),
             thinking_summaries: self.thinking_summaries.clone(), costs: self.costs.clone(), assistant_errors: self.assistant_errors.clone(),
             tool_groups: self.tool_groups.clone(), tool_image_anchors: self.tool_image_anchors.clone(),
             times: self.times.clone(), user_images: self.user_images.clone(), tool_images: self.tool_images.clone(),

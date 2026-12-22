@@ -8,6 +8,7 @@ use std::{collections::VecDeque, io::{self, Read}, path::{Path, PathBuf},
     sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError}},
     thread::{self, JoinHandle}, time::Duration};
 use crate::video_clock::VideoClock;
+use gpui_wgpu::video::{ChromaSiting, Yuv420Info, YuvRange, YuvTransfer};
 
 pub struct VideoConfig { pub path: PathBuf, pub ffmpeg_path: PathBuf, pub ffprobe_path: PathBuf }
 #[cfg(feature = "creation")]
@@ -22,9 +23,9 @@ pub(crate) struct CompositeInput {
 }
 #[cfg(feature = "creation")]
 impl CompositeInput {
-    pub(crate) fn command(&self, ffmpeg: &Path, tail: &str) -> Command {
+    pub(crate) fn command(&self, ffmpeg: &Path, tail: &str, filter_threads: usize) -> Command {
         let mut command = ffmpeg_command(ffmpeg);
-        command.args(["-filter_complex_threads", "1"]);
+        command.args(["-filter_complex_threads"]).arg(filter_threads.to_string());
         // Keep the original media clock and keyframe preroll. The graph samples on the sequence grid.
         if !self.seeks.is_empty() { command.args(["-copyts", "-start_at_zero"]); }
         for (index, source) in self.sources.iter().enumerate() {
@@ -39,9 +40,26 @@ impl CompositeInput {
         command
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameFormat { Rgba, Yuv420 }
+
+impl FrameFormat {
+    fn showinfo(self) -> &'static str {
+        match self { Self::Rgba => "rgba", Self::Yuv420 => "yuv420p" }
+    }
+}
+
+pub struct Yuv420Frame {
+    pub data: Vec<u8>,
+    pub y_stride: usize, pub u_offset: usize, pub u_stride: usize,
+    pub v_offset: usize, pub v_stride: usize,
+    pub info: Yuv420Info,
+}
+
 pub struct VideoFrame {
     pub source: u64, pub sequence: u64, pub pts_seconds: f64,
     pub width: u32, pub height: u32, pub rgba: Vec<u8>,
+    pub yuv: Option<Yuv420Frame>,
 }
 struct Process {
     child: Child, stdout: Option<ChildStdout>, stderr: Option<ChildStderr>,
@@ -59,30 +77,34 @@ pub struct VideoSource {
 }
 impl VideoSource {
     pub fn start(config: VideoConfig) -> Result<Self, String> {
-        Self::start_inner(config, 0.)
+        Self::start_inner(config, 0., false, None)
     }
     #[cfg(feature = "creation")]
     pub(crate) fn start_monitor(config: VideoConfig, seek_seconds: f64) -> Result<Self, String> {
-        Self::start_inner(config, seek_seconds)
+        Self::start_inner(config, seek_seconds, false, None)
+    }
+    #[cfg(feature = "creation")]
+    pub(crate) fn start_monitor_yuv(config: VideoConfig, seek_seconds: f64) -> Result<Self, String> {
+        Self::start_inner(config, seek_seconds, true, None)
     }
     #[cfg(feature = "creation")]
     pub(crate) fn start_composite(ffmpeg: PathBuf, input: CompositeInput, width: u32, height: u32, first: i64) -> Result<Self, String> {
-        let info = VideoInfo { width, height };
+        let info = VideoInfo { width, height, format: FrameFormat::Rgba, yuv: None };
         info.frame_bytes()?;
         Self::start_worker(move |source, state, tx| {
             // Trim after compositing so showinfo retains the sequence's absolute PTS.
-            let command = input.command(&ffmpeg, &format!(",trim=start_frame={first},showinfo"));
-            decode_rgba(command, state, source, info, tx)
+            let command = input.command(&ffmpeg, &format!(",trim=start_frame={first},showinfo=checksum=0"), 4);
+            decode_raw(command, state, source, info, "rgba", tx)
         })
     }
-    fn start_inner(config: VideoConfig, seek_seconds: f64) -> Result<Self, String> {
+    fn start_inner(config: VideoConfig, seek_seconds: f64, allow_yuv: bool, hwaccel: Option<String>) -> Result<Self, String> {
         for path in [&config.path, &config.ffmpeg_path, &config.ffprobe_path] {
             if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) { return Err("video requires explicit absolute file/helper paths".into()); }
         }
         if !std::fs::metadata(&config.path).map_err(|e| format!("video source unavailable: {e}"))?.is_file() {
             return Err("video source must be a local regular file".into());
         }
-        Self::start_worker(move |source, state, tx| run_worker(&config, source, state, tx, seek_seconds))
+        Self::start_worker(move |source, state, tx| run_worker(&config, source, state, tx, seek_seconds, allow_yuv, hwaccel))
     }
     fn start_worker(run: impl FnOnce(u64, &Shared, SyncSender<VideoFrame>) -> Result<(), String> + Send + 'static) -> Result<Self, String> {
         static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
@@ -116,6 +138,13 @@ impl VideoSource {
     pub fn needs_tick(&self, playing: bool) -> bool {
         (!self.presented || playing) && (!self.shared.done.load(Ordering::Acquire) || self.next.is_some() || self.shared.queued.load(Ordering::Acquire) > 0)
     }
+    /// Sequential playback keeps only the newest frame already due at `now` and leaves
+    /// the future frame in the next slot. The wallpaper keeps its per-frame `poll_frame`.
+    pub(crate) fn poll_latest_due(&mut self, now: Duration, playing: bool) -> Result<Option<VideoFrame>, String> {
+        let mut latest = None;
+        while let Some(frame) = self.poll_frame(now, playing)? { latest = Some(frame); }
+        Ok(latest)
+    }
     pub fn error(&self) -> Option<String> {
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished) && !self.shared.done.load(Ordering::Acquire) {
             return Some("video worker stopped without a completion receipt".into());
@@ -143,13 +172,16 @@ impl Drop for VideoSource {
 }
 
 #[derive(Clone, Copy)]
-struct VideoInfo { width: u32, height: u32 }
+struct VideoInfo { width: u32, height: u32, format: FrameFormat, yuv: Option<Yuv420Info> }
 impl VideoInfo {
     fn frame_bytes(self) -> Result<usize, String> {
         if self.width == 0 || self.height == 0 { return Err("empty video frame".into()); }
-        (self.width as usize).checked_mul(self.height as usize)
-            .and_then(|pixels| pixels.checked_mul(4)).filter(|&size| size <= isize::MAX as usize)
-            .ok_or_else(|| "video frame size overflow".into())
+        let pixels = self.width as usize * self.height as usize;
+        let bytes = match self.format {
+            FrameFormat::Rgba => pixels.checked_mul(4),
+            FrameFormat::Yuv420 => (pixels / 4).checked_mul(6),
+        };
+        bytes.filter(|&size| size <= isize::MAX as usize).ok_or_else(|| "video frame size overflow".into())
     }
 }
 fn probe_info(bytes: &[u8]) -> Result<VideoInfo, String> {
@@ -157,7 +189,7 @@ fn probe_info(bytes: &[u8]) -> Result<VideoInfo, String> {
     let streams = json["streams"].as_array().filter(|s| s.len() == 1).ok_or("video requires one selected video stream")?;
     let s = &streams[0];
     let dimension = |key| s[key].as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("video dimensions unavailable".to_string());
-    let info = VideoInfo { width: dimension("width")?, height: dimension("height")? }; info.frame_bytes()?;
+    let info = VideoInfo { width: dimension("width")?, height: dimension("height")?, format: FrameFormat::Rgba, yuv: None }; info.frame_bytes()?;
     if s["color_primaries"].as_str() != Some("bt709")
         || !matches!(s["color_transfer"].as_str(), Some("bt709" | "iec61966-2-1"))
         || !matches!(s["color_space"].as_str(), Some("bt709" | "gbr" | "rgb")) {
@@ -173,6 +205,26 @@ fn probe_info(bytes: &[u8]) -> Result<VideoInfo, String> {
     }
     Ok(info)
 }
+
+#[cfg(feature = "creation")]
+fn yuv_video_info(bytes: &[u8]) -> Option<VideoInfo> {
+    let json: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let s = json["streams"].as_array()?.first()?;
+    if s["pix_fmt"].as_str() != Some("yuv420p") || s["field_order"].as_str() != Some("progressive") { return None; }
+    if s["tags"].as_object().is_some_and(|tags| tags.keys().any(|key| matches!(key.as_str(), "alpha_mode" | "ALPHA_MODE"))) { return None; }
+    let width = u32::try_from(s["width"].as_u64()?).ok()?;
+    let height = u32::try_from(s["height"].as_u64()?).ok()?;
+    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 { return None; }
+    let range = match s["color_range"].as_str()? { "tv" => YuvRange::Limited, "pc" => YuvRange::Full, _ => return None };
+    let transfer = match s["color_transfer"].as_str()? { "bt709" => YuvTransfer::Bt709, "iec61966-2-1" => YuvTransfer::Srgb, _ => return None };
+    let siting = match s["chroma_location"].as_str()? { "left" | "topleft" => ChromaSiting::LeftTop, "center" => ChromaSiting::Center, _ => return None };
+    if s["color_space"].as_str() != Some("bt709") || s["color_primaries"].as_str() != Some("bt709") { return None; }
+    let info = VideoInfo { width, height, format: FrameFormat::Yuv420,
+        yuv: Some(Yuv420Info { range, transfer, siting }) };
+    info.frame_bytes().ok()?;
+    Some(info)
+}
+
 fn helper_command(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     c.env_clear().env("LANG", "C").env("LC_ALL", "C")
@@ -259,29 +311,29 @@ fn poll_process(process: &mut Process, stop: bool) -> Result<(), String> {
     Ok(())
 }
 #[cfg(windows)]
-fn wait_pipes(process: &Process, read_stdout: bool, read_stderr: bool) -> Result<(), String> {
+fn wait_pipes(process: &Process, read_stdout: bool, read_stderr: bool, pending: bool) -> Result<(), String> {
     let out = read_stdout && !process.out_end;
     let err = read_stderr && !process.err_end;
     // Drain successive chunks immediately; only sleep when neither pipe can make progress.
     if out && peek_pipe(process.stdout.as_ref().unwrap())?.is_some()
         || err && peek_pipe(process.stderr.as_ref().unwrap())?.is_some() { return Ok(()); }
-    thread::sleep(Duration::from_millis(if out || err { 1 } else { 20 }));
+    thread::sleep(Duration::from_millis(if out || err { 1 } else if pending { 2 } else { 20 }));
     Ok(())
 }
 #[cfg(unix)]
-fn wait_pipes(process: &Process, read_stdout: bool, read_stderr: bool) -> Result<(), String> {
+fn wait_pipes(process: &Process, read_stdout: bool, read_stderr: bool, pending: bool) -> Result<(), String> {
     let mut fds = [
         libc::pollfd { fd: if read_stdout && !process.out_end { process.stdout.as_ref().unwrap().as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
         libc::pollfd { fd: if read_stderr && !process.err_end { process.stderr.as_ref().unwrap().as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
     ];
-    let rc = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) };
+    let rc = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, if pending { 2 } else { 20 }) };
     if rc < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted { return Err("video pipe poll completion unknown".into()); }
     Ok(())
 }
 fn probe(state: &Shared) -> Result<Vec<u8>, String> {
     let mut slot = state.process.lock().map_err(|_| "video process owner poisoned")?;
     let process = slot.as_mut().ok_or("video probe owner unavailable")?;
-    let mut output = Vec::new(); let mut scratch = [0; 8192];
+    let mut output = Vec::new(); let mut scratch = vec![0u8; 64 * 1024];
     loop {
         let stop = state.stop.load(Ordering::Acquire);
         poll_process(process, stop)?;
@@ -295,7 +347,7 @@ fn probe(state: &Shared) -> Result<Vec<u8>, String> {
             if let Some(n) = read_pipe(process.stderr.as_mut().unwrap(), &mut scratch)? { process.err_end = n == 0; }
         }
         if process.out_end && process.err_end && process.status.is_some() { break; }
-        wait_pipes(process, true, true)?;
+        wait_pipes(process, true, true, false)?;
     }
     let status = process.status.unwrap(); *slot = None;
     if state.stop.load(Ordering::Acquire) { return Ok(Vec::new()); }
@@ -306,7 +358,8 @@ fn probe(state: &Shared) -> Result<Vec<u8>, String> {
 #[derive(Clone, Copy, Debug)]
 struct Stamp { sequence: u64, seconds: f64 }
 #[derive(Default)]
-struct Stamps { scanned: usize, timebase: Option<(u64, u64)>, queue: VecDeque<Stamp>, next: u64, last_seconds: Option<f64> }
+struct Stamps { scanned: usize, timebase: Option<(u64, u64)>, queue: VecDeque<Stamp>, next: u64,
+    last_seconds: Option<f64>, expected_format: Option<&'static str> }
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.split_once(key)?.1.split_whitespace().next()
 }
@@ -340,7 +393,7 @@ impl Stamps {
         let shape = field(line, " s:").ok_or("video frame dimensions unavailable")?;
         let expected = format!("{}x{}", info.width, info.height);
         if sequence != self.next || !seconds.is_finite() || self.last_seconds.is_some_and(|last| seconds < last)
-            || shape != expected || field(line, " fmt:") != Some("rgba") || self.queue.len() >= 8 {
+            || shape != expected || field(line, " fmt:") != Some(self.expected_format.unwrap_or("rgba")) || self.queue.len() >= 8 {
             return Err("video frame identity, dimensions, PTS or metadata budget changed".into());
         }
         self.next = self.next.checked_add(1).ok_or("video sequence exhausted")?;
@@ -352,8 +405,9 @@ fn decode(state: &Shared, source: u64, info: VideoInfo, tx: SyncSender<VideoFram
     let process = slot.as_mut().ok_or("video decoder owner unavailable")?;
     let frame_bytes = info.frame_bytes()?;
     let mut data = Vec::with_capacity(frame_bytes); let mut pending = None;
-    let mut stamps = Stamps::default(); let mut lines = Vec::new();
-    let mut scratch = [0; 8192]; let mut failure = None; let mut produced = 0_u64;
+    let mut stamps = Stamps { expected_format: Some(info.format.showinfo()), ..Default::default() };
+    let mut lines = Vec::new();
+    let mut scratch = vec![0u8; 64 * 1024]; let mut failure = None; let mut produced = 0_u64;
     loop {
         let stop = state.stop.load(Ordering::Acquire) || failure.is_some();
         poll_process(process, stop)?;
@@ -396,8 +450,23 @@ fn decode(state: &Shared, source: u64, info: VideoInfo, tx: SyncSender<VideoFram
         }
         if !stop && failure.is_none() && pending.is_none() && data.len() == frame_bytes {
             if let Some(stamp) = stamps.queue.pop_front() {
-                pending = Some(VideoFrame { source, sequence: stamp.sequence, pts_seconds: stamp.seconds,
-                    width: info.width, height: info.height, rgba: std::mem::replace(&mut data, Vec::with_capacity(frame_bytes)) });
+                let pixels = std::mem::replace(&mut data, Vec::with_capacity(frame_bytes));
+                let frame = match info.format {
+                    FrameFormat::Rgba => VideoFrame { source, sequence: stamp.sequence, pts_seconds: stamp.seconds,
+                        width: info.width, height: info.height, rgba: pixels, yuv: None },
+                    FrameFormat::Yuv420 => {
+                        let cw = (info.width / 2) as usize;
+                        let ch = (info.height / 2) as usize;
+                        let y_size = info.width as usize * info.height as usize;
+                        let uv_size = cw * ch;
+                        VideoFrame { source, sequence: stamp.sequence, pts_seconds: stamp.seconds,
+                            width: info.width, height: info.height, rgba: Vec::new(),
+                            yuv: Some(Yuv420Frame { data: pixels, y_stride: info.width as usize,
+                                u_offset: y_size, u_stride: cw, v_offset: y_size + uv_size, v_stride: cw,
+                                info: info.yuv.expect("yuv metadata") }) }
+                    }
+                };
+                pending = Some(frame);
             }
         }
         if process.out_end && process.err_end && process.status.is_some() {
@@ -407,7 +476,7 @@ fn decode(state: &Shared, source: u64, info: VideoInfo, tx: SyncSender<VideoFram
                 break;
             }
         }
-        wait_pipes(process, stop || (read_stdout && data.len() < frame_bytes), read_stderr)?;
+        wait_pipes(process, stop || (read_stdout && data.len() < frame_bytes), read_stderr, pending.is_some())?;
     }
     let status = process.status.unwrap(); *slot = None;
     if let Some(error) = failure { return Err(error); }
@@ -415,29 +484,39 @@ fn decode(state: &Shared, source: u64, info: VideoInfo, tx: SyncSender<VideoFram
     if !status.success() || produced == 0 { return Err("video decoder failed or produced no complete frames".into()); }
     Ok(())
 }
-fn run_worker(config: &VideoConfig, source: u64, state: &Shared, tx: SyncSender<VideoFrame>, _seek_seconds: f64) -> Result<(), String> {
+fn run_worker(config: &VideoConfig, source: u64, state: &Shared, tx: SyncSender<VideoFrame>, _seek_seconds: f64, allow_yuv: bool, hwaccel: Option<String>) -> Result<(), String> {
     let mut probe_command = helper_command(&config.ffprobe_path);
     probe_command.args(["-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,avi"]);
     file_input(&mut probe_command, &config.path);
     probe_command.args(["-v", "error", "-select_streams", "v:0", "-show_entries",
-        "stream=width,height,color_primaries,color_transfer,color_space:stream_side_data=rotation", "-of", "json"]);
+        "stream=width,height,pix_fmt,color_range,color_primaries,color_transfer,color_space,chroma_location,field_order:stream_side_data=rotation:stream_tags=alpha_mode,ALPHA_MODE", "-of", "json"]);
     spawn_process(state, probe_command)?;
     let metadata = probe(state)?;
     if state.stop.load(Ordering::Acquire) { return Ok(()); }
-    let info = probe_info(&metadata)?;
+    let rgba_info = probe_info(&metadata)?;
+    #[cfg(feature = "creation")]
+    let info = if allow_yuv { yuv_video_info(&metadata).unwrap_or(rgba_info) } else { rgba_info };
+    #[cfg(not(feature = "creation"))]
+    let info = { let _ = allow_yuv; rgba_info };
     let mut decode_command = ffmpeg_command(&config.ffmpeg_path);
-    decode_command.args(["-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "file,pipe",
+    decode_command.args(["-threads", "1", "-filter_threads", "4", "-protocol_whitelist", "file,pipe",
         "-format_whitelist", "mov,matroska,avi", "-noautorotate", "-copyts"]);
     // Input-side accurate seek preserves the proxy's absolute sequence PTS with -copyts.
     #[cfg(feature = "creation")]
     if _seek_seconds > 0. { decode_command.arg("-ss").arg(format!("{_seek_seconds:.6}")); }
+    if info.format == FrameFormat::Yuv420 && let Some(hw) = hwaccel.as_deref() {
+        decode_command.args(["-hwaccel", hw]);
+    }
     file_input(&mut decode_command, &config.path);
-    decode_command.args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf",
-        "colorspace=all=bt709:trc=iec61966-2-1:format=yuv444p,format=rgba,showinfo"]);
-    decode_rgba(decode_command, state, source, info, tx)
+    let (filter, format) = match info.format {
+        FrameFormat::Rgba => ("colorspace=all=bt709:trc=iec61966-2-1:format=yuv444p,format=rgba,showinfo=checksum=0", "rgba"),
+        FrameFormat::Yuv420 => ("format=yuv420p,showinfo=checksum=0", "yuv420p"),
+    };
+    decode_command.args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filter]);
+    decode_raw(decode_command, state, source, info, format, tx)
 }
-fn decode_rgba(mut command: Command, state: &Shared, source: u64, info: VideoInfo, tx: SyncSender<VideoFrame>) -> Result<(), String> {
-    command.args(["-fps_mode", "passthrough", "-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]);
+fn decode_raw(mut command: Command, state: &Shared, source: u64, info: VideoInfo, format: &str, tx: SyncSender<VideoFrame>) -> Result<(), String> {
+    command.args(["-fps_mode", "passthrough", "-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", format, "-f", "rawvideo", "pipe:1"]);
     spawn_process(state, command)?;
     decode(state, source, info, tx)
 }
@@ -463,8 +542,8 @@ mod tests {
     }
     #[test]
     fn frame_layout_uses_real_byte_capacity() {
-        assert_eq!(VideoInfo { width: 9000, height: 2000 }.frame_bytes().unwrap(), 72_000_000);
-        assert!(VideoInfo { width: u32::MAX, height: u32::MAX }.frame_bytes().is_err());
+        assert_eq!(VideoInfo { width: 9000, height: 2000, format: FrameFormat::Rgba, yuv: None }.frame_bytes().unwrap(), 72_000_000);
+        assert!(VideoInfo { width: u32::MAX, height: u32::MAX, format: FrameFormat::Rgba, yuv: None }.frame_bytes().is_err());
     }
 
     #[cfg(feature = "creation")]
@@ -540,9 +619,126 @@ mod tests {
         assert!(blocked.shared.process.lock().unwrap().is_none());
     }
 
+    fn synthetic_source(points: &[f64]) -> VideoSource {
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        let (tx, frames) = mpsc::sync_channel(points.len());
+        for (index, &pts_seconds) in points.iter().enumerate() {
+            tx.send(VideoFrame { source: 1, sequence: index as u64, pts_seconds,
+                width: 1, height: 1, rgba: vec![0; 4] , yuv: None }).unwrap();
+        }
+        drop(tx);
+        let shared = Arc::new(Shared { stop: AtomicBool::new(false), paused: AtomicBool::new(false),
+            done: AtomicBool::new(true), closed: AtomicBool::new(true), error: Mutex::new(None),
+            queued: AtomicUsize::new(points.len()), process: Mutex::new(None) });
+        VideoSource { shared, frames, worker: None, next: None, clock: VideoClock::default(), presented: false }
+    }
+
+    #[test]
+    fn controlled_clock_keeps_future_frame_and_picks_latest_due() {
+        let mut source = synthetic_source(&[0.0, 0.033, 0.067, 0.100]);
+        assert_eq!(source.poll_frame(Duration::ZERO, true).unwrap().unwrap().pts_seconds, 0.0);
+        let latest = source.poll_latest_due(Duration::from_millis(80), true).unwrap().unwrap();
+        assert_eq!(latest.pts_seconds, 0.067);
+        assert!(source.poll_latest_due(Duration::from_millis(80), true).unwrap().is_none());
+        let last = source.poll_latest_due(Duration::from_millis(100), true).unwrap().unwrap();
+        assert_eq!(last.pts_seconds, 0.100);
+        assert!(source.poll_latest_due(Duration::from_millis(100), true).unwrap().is_none());
+    }
+
+    #[test]
+    fn variable_frame_rate_holds_future_frames_and_exact_steps_are_not_skipped() {
+        let mut source = synthetic_source(&[0.0, 0.040, 0.125]);
+        assert_eq!(source.poll_frame(Duration::ZERO, true).unwrap().unwrap().pts_seconds, 0.0);
+        let latest = source.poll_latest_due(Duration::from_millis(80), true).unwrap().unwrap();
+        assert_eq!(latest.pts_seconds, 0.040);
+        assert!(source.poll_latest_due(Duration::from_millis(110), true).unwrap().is_none());
+        let last = source.poll_latest_due(Duration::from_millis(130), true).unwrap().unwrap();
+        assert_eq!(last.pts_seconds, 0.125);
+        let mut exact = synthetic_source(&[0.0, 0.033, 0.067]);
+        assert_eq!(exact.poll_frame(Duration::ZERO, true).unwrap().unwrap().pts_seconds, 0.0);
+        assert!(exact.poll_frame(Duration::from_millis(20), true).unwrap().is_none());
+        assert_eq!(exact.poll_frame(Duration::from_millis(33), true).unwrap().unwrap().pts_seconds, 0.033);
+        assert_eq!(exact.poll_frame(Duration::from_millis(67), true).unwrap().unwrap().pts_seconds, 0.067);
+    }
+
+    #[cfg(feature = "creation")]
+    #[test]
+    #[ignore = "requires local FFmpeg CUDA decode and ONEIRON_CREATION_HW_FIXTURE"]
+    fn hardware_yuv_decode_matches_software_on_local_cuda() {
+        use std::time::Instant;
+        #[cfg(unix)]
+        fn child_cpu_ms() -> f64 {
+            let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+            unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage); }
+            usage.ru_utime.tv_sec as f64 * 1000. + usage.ru_utime.tv_usec as f64 / 1000.
+                + usage.ru_stime.tv_sec as f64 * 1000. + usage.ru_stime.tv_usec as f64 / 1000.
+        }
+        #[cfg(not(unix))]
+        fn child_cpu_ms() -> f64 { 0. }
+        let path = PathBuf::from(std::env::var_os("ONEIRON_CREATION_HW_FIXTURE").expect("fixture"));
+        let hw = std::env::var("ONEIRON_CREATION_HWACCEL").unwrap_or_else(|_| "cuda".into());
+        let config = || VideoConfig { path: path.clone(), ffmpeg_path: PathBuf::from("/usr/bin/ffmpeg"), ffprobe_path: PathBuf::from("/usr/bin/ffprobe") };
+        let run = |hwaccel: Option<String>| {
+            let cpu_before = child_cpu_ms();
+            let began = Instant::now();
+            let deadline = began + Duration::from_secs(60);
+            let mut source = VideoSource::start_inner(config(), 0., true, hwaccel).unwrap();
+            let mut first_ms = None;
+            let mut first_yuv = None;
+            let mut points = Vec::new();
+            loop {
+                let now = if points.is_empty() { Duration::ZERO } else { Duration::from_secs(100) };
+                if let Some(frame) = source.poll_frame(now, true).unwrap() {
+                    if first_ms.is_none() {
+                        first_ms = Some(began.elapsed().as_secs_f64() * 1000.);
+                        first_yuv = frame.yuv.as_ref().map(|yuv| (frame.width, frame.height, yuv.data.clone()));
+                    }
+                    points.push((frame.sequence, frame.pts_seconds));
+                } else if !source.needs_tick(true) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "timed out awaiting decode");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            source.finish_blocking().unwrap();
+            (points, first_yuv.expect("first frame"), first_ms.unwrap(), began.elapsed().as_secs_f64() * 1000.,
+                child_cpu_ms() - cpu_before)
+        };
+        let (software_points, (sw, sh, software_yuv), software_first, software_total, software_cpu) = run(None);
+        let (hardware_points, (hw_w, hh, hardware_yuv), hardware_first, hardware_total, hardware_cpu) = run(Some(hw.clone()));
+        assert_eq!((sw, sh), (hw_w, hh));
+        assert_eq!(software_points.len(), hardware_points.len());
+        for (software, hardware) in software_points.iter().zip(&hardware_points) {
+            assert_eq!(software.0, hardware.0);
+            assert!((software.1 - hardware.1).abs() < 1e-6, "PTS mismatch at {:?}", software.0);
+        }
+        let differing = software_yuv.iter().zip(&hardware_yuv).filter(|(a, b)| a != b).count();
+        eprintln!("[hwdecode {hw}] frames={} bytes={} differing={} first_sw={software_first:.1}ms first_hw={hardware_first:.1}ms total_sw={software_total:.1}ms total_hw={hardware_total:.1}ms cpu_sw={software_cpu:.1}ms cpu_hw={hardware_cpu:.1}ms",
+            hardware_points.len(), hardware_yuv.len(), differing);
+        assert_eq!(software_yuv.len(), hardware_yuv.len());
+        assert!(differing * 1000 <= hardware_yuv.len(), "hardware output differs in more than 0.1% of bytes");
+    }
+
+    #[cfg(feature = "creation")]
+    #[test]
+    fn yuv_probe_accepts_only_declared_even_sdr_i420_files() {
+        let metadata = br#"{"streams":[{"width":1920,"height":1080,"pix_fmt":"yuv420p","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709","chroma_location":"left","field_order":"progressive"}]}"#;
+        let info = yuv_video_info(metadata).expect("supported metadata");
+        assert_eq!(info.format, FrameFormat::Yuv420);
+        assert_eq!(info.frame_bytes().unwrap(), 1920 * 1080 * 3 / 2);
+        assert_eq!(info.yuv.unwrap().range, YuvRange::Limited);
+        for rejected in [
+            br#"{"streams":[{"width":1920,"height":1080,"pix_fmt":"yuv422p","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709","chroma_location":"left","field_order":"progressive"}]}"#.as_slice(),
+            br#"{"streams":[{"width":1921,"height":1080,"pix_fmt":"yuv420p","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709","chroma_location":"left","field_order":"progressive"}]}"#.as_slice(),
+            br#"{"streams":[{"width":1920,"height":1080,"pix_fmt":"yuv420p","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709","chroma_location":"left","field_order":"progressive","tags":{"alpha_mode":"1"}}]}"#.as_slice(),
+        ] {
+            assert!(yuv_video_info(rejected).is_none());
+        }
+    }
+
     #[test]
     fn actual_pts_pairing_and_color_metadata_are_strict() {
-        let info = VideoInfo { width: 16, height: 8 }; let mut stamps = Stamps::default();
+        let info = VideoInfo { width: 16, height: 8, format: FrameFormat::Rgba, yuv: None }; let mut stamps = Stamps::default();
         stamps.line("[Parsed_showinfo_2 @ 0x1] config in time_base: 1/1000, frame_rate: 0/0", info).unwrap();
         stamps.line("[Parsed_showinfo_2 @ 0x1] n: 0 pts: 120 pts_time:0.12 fmt:rgba s:16x8", info).unwrap();
         stamps.line("[Parsed_showinfo_2 @ 0x1] n: 1 pts: 180 pts_time:0.18 fmt:rgba s:16x8", info).unwrap();

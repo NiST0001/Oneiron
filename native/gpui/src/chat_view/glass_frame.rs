@@ -73,10 +73,6 @@ impl ChatGlassFrame {
         if forced || blocked || receipt { None } else { self.frame.clone() }
     }
 
-    pub(crate) fn surface(&self, radius: fn(f32, f32) -> f32) -> impl IntoElement + use<> {
-        self.surface_for(radius, None)
-    }
-
     pub(super) fn history_mark_surface(&self, collect: bool, radius: fn(f32, f32) -> f32,
         light: impl Fn(ChatGlassSurface) -> Option<UiLight> + 'static,
     ) -> gpui::Canvas<()> {

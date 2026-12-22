@@ -147,7 +147,7 @@ mod tests {
     fn input_history_tracks_real_keys_and_returns_to_draft() {
         let rows = [1, 2, 3, 4].map(|key| BackendRow { render_key: Some(key), latest_page: true,
             sdk_id: None, user: key != 2, text: if key == 3 { String::new() } else { "重复".into() },
-            message_time: None, turn_time: None, turn_files: None, user_images: None, tool_group: None, reasoning_summary: None });
+            message_time: None, turn_time: None, user_images: None, tool_group: None, reasoning_summary: None });
         let next = |key, up| step(&rows, key, up, |_| false);
         assert_eq!(next(None, true), Some(Some(&rows[3])));
         assert_eq!(next(Some(4), true), Some(Some(&rows[0])));

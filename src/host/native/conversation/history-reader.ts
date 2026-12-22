@@ -20,7 +20,7 @@ import { assistantErrorKind, historyAssistantErrors } from './assistant-error'
 import { userDisplayParts } from '../../../shared/user-image-hints'
 import { historyImageField, historyUserDraft, type HistoryJpegEncoder } from './history-user-images'
 import type { HistoryAssistantImagePrivacy } from './history-tool-images'
-import { captureHistoryFileChange, markFileChangeHistoryPage, scanHistoryTools, type HistoryToolLink } from './history-file-changes'
+import { markVerifiedHistoryPage, scanHistoryTools, type HistoryToolLink } from './history-tools'
 import { historyToolInput, historyToolSummary, privateToolDisplay } from './tool-summary'
 import type {
   NativeHistoryIndexParams, NativeHistoryIndexResponse, NativeHistoryPageParams,
@@ -499,9 +499,7 @@ export class NativeHistoryReader {
       const row = visible(entry, derived?.timings.get(entry.id), true, context || preview)
       const link = derived?.tools.get(entry.id)
       const summary = row.message?.role === 'toolResult' && link ? historyToolSummary(link, p.target.cwd, !p.windowed || p.toolResult === entry.id) : undefined
-      const change = row.message && (link?.name === 'edit' || link?.name === 'write')
-        ? captureHistoryFileChange(p.target.cwd, link, row.message) : undefined
-      const encoded = encodeHistoryRow(row, summary, change)
+      const encoded = encodeHistoryRow(row, summary)
       const content = entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'toolResult' && !!link)
         ? entry.message.content : undefined
       encoded.media = !!images && !!derived && !derived.imageSource.has(entry.id)
@@ -566,7 +564,7 @@ export class NativeHistoryReader {
     if (context) await this.contextTools(branch, start, end, rows, p.target.cwd, check, checkpoint)
     const entries = rows.map(row => row.row)
     const response = responseFor(entries, start, end)
-    if (derived) markFileChangeHistoryPage(response)
+    if (derived) markVerifiedHistoryPage(response)
     check()
     registerEncodedHistoryPage(response, rows, checkImages, windowed ? p.windowKeys : undefined)
     // Context is a preview; only losses in the full transfer disqualify its

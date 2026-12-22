@@ -213,10 +213,6 @@ impl ChatView {
             state.placement = if bottom { Some(HistoryPlacement::FollowBottom) } else { jump };
             state.merge_placement = merge;
         }
-        if !text_only {
-            self.turn_cards.borrow_mut().retain(|key, (model, _)| projection.rows.iter()
-                .filter_map(|row| row.turn_files.as_ref()).any(|card| card.changes.user_key == *key && card.as_ref() == model.as_ref()));
-        }
         if self.backend.is_none() { self.suspend_status(); }
         self.backend = Some(projection);
         true
@@ -242,10 +238,6 @@ impl ChatView {
             // Rebasing the seam is still the same wheel burst or touch pan.
             return;
         }
-        if !matches!(placement, HistoryPlacement::FollowBottom | HistoryPlacement::Keyword { .. }) {
-            self.turn_cards.borrow_mut().clear();
-            self.turn_card_anchor = None;
-        }
         if let Some(scroll) = self.backend_scroll.get(&(self.bot_mode, self.route.clone())) { scroll.smooth.cancel(); }
         let mut viewport = self.history_viewport.borrow_mut();
         viewport.invalidate();
@@ -270,7 +262,6 @@ impl ChatView {
         }
         let mut state = self.history_viewport.borrow_mut();
         if state.selection != selection {
-            self.turn_card_anchor = None;
             self.transcript_selection = None;
             if let Some(scroll) = self.backend_scroll.get(&(self.bot_mode, self.route.clone())) {
                 scroll.park_position(&state);
@@ -511,7 +502,6 @@ impl ChatView {
         self.set_activity_turn(None);
         self.history_rail_state.borrow_mut().retire();
         self.history_preview_glass.set(None);
-        self.turn_card_anchor = None;
         if let Some(scroll) = self.backend_scroll.get(&(self.bot_mode, self.route.clone())) {
             scroll.park_position(&self.history_viewport.borrow());
         }

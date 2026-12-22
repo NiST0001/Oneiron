@@ -126,7 +126,7 @@ impl Render for Viewer {
             screen = screen.child(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain)
                     .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()));
         } else if let Some(frame) = self.player.result_frame(&self.asset, &self.path, &mut self.error, window, cx) {
-            screen = screen.child(img(frame).size_full().object_fit(ObjectFit::Contain));
+            screen = screen.child(frame.element());
         } else if self.asset["kind"] == "audio" {
             screen = screen.child(div().w_full().px_12().child(waveform(rows(&self.asset["waveform"]), 0xff8732,
                 f32::from(window.viewport_size().height) * 0.45)));

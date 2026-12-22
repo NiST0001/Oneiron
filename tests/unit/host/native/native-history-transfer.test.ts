@@ -10,11 +10,10 @@ import { encodeNativePreviewPng } from '../../../../src/host/native/media/attach
 import { nativeDisplayPayload } from '../../../../src/host/native/conversation/display-payload'
 import { encodeHistoryEnvelope } from '../../../../src/host/native/conversation/history-encoding'
 import * as historyEncoding from '../../../../src/host/native/conversation/history-encoding'
-import { resolveHistoryTools, type HistoryToolLink } from '../../../../src/host/native/conversation/history-file-changes'
+import { resolveHistoryTools, type HistoryToolLink } from '../../../../src/host/native/conversation/history-tools'
 import { encodedHistoryIndexes, encodedHistoryPages, historyPublications, historyTransferFingerprints } from '../../../../src/host/native/conversation/history-transfer'
 import * as toolProjection from '../../../../src/host/native/conversation/tool-summary'
 import type { NativeHistoryPageParams, NativeHistoryPageResponse } from '../../../../src/shared/desktop-protocol/native-history'
-import { NATIVE_FILE_CHANGE } from '../../../../src/shared/desktop-protocol/native-file-change'
 import { NATIVE_TOOL_OUTPUT, NATIVE_TOOL_SUMMARY } from '../../../../src/shared/desktop-protocol/native-tool-summary'
 import { NATIVE_TOOL_IMAGES } from '../../../../src/shared/desktop-protocol/native-tool-images'
 import { NATIVE_USER_IMAGES } from '../../../../src/shared/desktop-protocol/native-user-images'
@@ -738,7 +737,6 @@ describe('fixed native history transfer over session.history.page', () => {
     const display = nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value: page }, 'session.history.page') as {
       value: { page: { entries: Array<{ message: Record<string, unknown> }> } }
     }
-    expect(display.value.page.entries[0]!.message[NATIVE_FILE_CHANGE]).toMatchObject({ userEntryId: 'u1', path: 'note.txt' })
     expect(display.value.page.entries[0]!.message[NATIVE_TOOL_OUTPUT]).toMatchObject({ text: 'private original output' })
     expect(f.source).toHaveBeenCalledTimes(2)
   })
@@ -768,24 +766,6 @@ describe('fixed native history transfer over session.history.page', () => {
     const mutated = fingerprints()
     expect(mutated[2]).not.toBe(original[2])
     expect(mutated[3]).not.toBe(original[3])
-  })
-
-  it('invalidates earlier tool-derived projections when a later duplicate result removes their receipt', async () => {
-    const assistant = row('a1', 'u1', 'assistant', [{ type: 'toolCall', id: 'call', name: 'write',
-      arguments: { path: 'note.txt', content: 'line' } }])
-    const result = { ...row('r1', 'a1', 'toolResult'), message: { role: 'toolResult', toolCallId: 'call',
-      toolName: 'write', isError: false, content: [{ type: 'text', text: 'private' }] } }
-    const f = fixture([row('u1', null), assistant, result, row('u2', 'r1')])
-    const original = await f.first()
-    delivered(original)
-    expect(display(original).value.page.entries[2]!.message[NATIVE_FILE_CHANGE]).toMatchObject({ userEntryId: 'u1' })
-    const duplicate = { ...result, id: 'r2', parentId: 'u2' }
-    f.snapshot.branch.push(duplicate as NativeHistorySourceSnapshot['branch'][number])
-    f.snapshot.entries.push(duplicate as NativeHistorySourceSnapshot['entries'][number])
-    f.snapshot.leafId = duplicate.id
-    const changed = await f.first(original.sourceRevision)
-    expect(changed.transfer!.prefix).toBe(0) // The duplicate is in a later user turn.
-    expect(JSON.stringify(display(changed))).not.toContain(NATIVE_FILE_CHANGE)
   })
 
   it('keeps tool images pinned across pages and blocks them after a same-revision private sibling mutation', async () => {
@@ -904,7 +884,6 @@ describe('fixed native history transfer over session.history.page', () => {
     } finally { summary.mockRestore() }
     const firstRows = display(page).value.page.entries
     expect(firstRows[2]!.message[NATIVE_TOOL_OUTPUT]).toMatchObject({ text: 'read preview' })
-    expect(firstRows[3]!.message[NATIVE_FILE_CHANGE]).toMatchObject({ userEntryId: 'u1', diff: '+1 written line' })
     const received: string[] = []
     for (;;) {
       expect(page.transfer).toMatchObject({ offset: page.page.start, next: page.page.end, total: ids.length })

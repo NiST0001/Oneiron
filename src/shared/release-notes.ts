@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.30',
+    changes: [
+      '智能体配置页支持复制已保存配置，创建独立空会话。确认永久删除智能体会一并删除其会话、文件和记忆，保留外部项目。',
+      '创作文本页新增可折叠目录树、跨目录搜索和三档正文字号。',
+      '会话移除每轮文件改动卡，保留工具记录和 Git 审查。'
+    ]
+  },
+  {
     version: '0.2.29',
     changes: [
       '创作工作台新增「文本」页，可在工程中创建、编辑和管理 Markdown、TXT 等文本素材。',

@@ -51,6 +51,20 @@ it('新建、读写并保留文本编码与换行，撤销重做同时还原工�
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
+it('新建文本时可写入初始模板内容并保留字节统计', async () => {
+  const { projects, open } = await fixture()
+  let meta: TextSaved | undefined
+  const content = '# 故事大纲\r\n\r\n## 第一章\r\n初遇\r\n'
+  const created = await projects.edit(open.project.id, open.project.revision, 'window', async (project, _moves, texts) => {
+    meta = await applyTextEdit({ entry: open.entry, project }, 'text.create', { name: '大纲', format: 'md', content }, texts)
+  })
+  const asset = created.project.assets[0]
+  const file = join(dirname(created.entry.file), asset.path)
+  expect(await readFile(file, 'utf8')).toBe('# 故事大纲\n\n## 第一章\n初遇\n')
+  expect(meta).toMatchObject({ assetId: asset.id, bytes: Buffer.byteLength('# 故事大纲\n\n## 第一章\n初遇\n'), lineEnding: 'lf', bom: false })
+  expect((await readTextAsset(created, asset.id)).content).toBe('# 故事大纲\n\n## 第一章\n初遇\n')
+})
+
 it('文本导入复用素材目录、标签与重名规则', async () => {
   const { root, projects, open } = await fixture()
   const source = join(root, '章节.txt')

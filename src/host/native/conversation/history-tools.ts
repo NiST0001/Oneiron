@@ -1,71 +1,20 @@
 import { objectRecord as record } from './object-record'
-import { posix, win32 } from 'node:path'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { WireEntry } from '../../../shared/types'
-import type { NativeCapturedFileChange } from '../../../shared/desktop-protocol/native-file-change'
 import { historyRedacted } from './history-branch'
 import { finishHistory } from './history-work'
 
-// Match legacy text-preview exclusions, including textual SVG.
-const nonText = new Set(`png jpg jpeg gif webp bmp ico svg avif heic heif tif tiff psd exr raw
-mp4 webm mov mkv avi m4v mpeg mpg wmv flv 3gp mp3 wav ogg flac aac m4a aiff opus mid midi
-pdf doc docx xls xlsx ppt pptx odt ods odp zip gz tgz bz2 xz 7z rar tar zst exe dll so dylib bin wasm o obj a lib class jar
-woff woff2 ttf otf eot db sqlite sqlite3 blend fbx glb`.split(/\s+/))
 export const sensitivePath = /(?:^|[\\/])(?:\.env(?:\.[^\\/]*)?|\.git|\.ssh|\.gnupg|\.aws|\.npmrc|\.netrc|\.pypirc|\.docker|\.config|auth\.json|id_(?:rsa|ed25519)|[^\\/]*(?:password|secret|credential|token)[^\\/]*)(?:[\\/]|$)|\.(?:pem|key|p12|pfx|jks|kdbx)$/i
 // Conservative display exclusions for known credential and media forms. This
 // is not a general-purpose secret detector. Never send a clipped unsafe prefix.
 export const unsafeText = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\uD800-\uDFFF\uFFFD\p{Bidi_Control}]|-----BEGIN[ -]|\b(?:sk[-_][\w-]{8,}|gh[pousr]_[\w-]{8,}|github_pat_[\w-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[\w-]+|Bearer[\t ]+\S+)|(?:api[_ -]?key|access[_ -]?key|authorization|password|passwd|secret|(?:access|refresh|auth)[_ -]?token|client[_ -]?secret|private[_ -]?key|token)["']?\s*[:=]\s*\S|:\/\/[^\s/@]+:[^\s/@]+@|data:[^\s,]{0,128},|<svg\b|[A-Za-z0-9+/]{96,}={0,2}/iu
 const id = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && !v.includes('\0')
 const nested = (r: Record<string, unknown>) => r.parentToolCallId != null || r.widgetKey !== undefined || r.widgetLines !== undefined
-const captures = new WeakMap<object, NativeCapturedFileChange>()
 const verifiedPages = new WeakSet<object>()
 
-export const isFileChangeHistoryPage = (value: object) => verifiedPages.has(value)
-export const fileChangeForToolResult = (message: object) => captures.get(message)
+export const isVerifiedHistoryPage = (value: object) => verifiedPages.has(value)
 
-function capture(cwd: string, userEntryId: string, call: Record<string, unknown>, result: Record<string, unknown>): NativeCapturedFileChange | undefined {
-  const kind = call.name
-  const args = call.arguments
-  const details = result.details
-  if ((kind !== 'edit' && kind !== 'write') || result.toolName !== kind || result.isError !== false
-    || historyRedacted(call) || historyRedacted(result) || nested(call) || nested(result) || !record(args) || nested(args)
-    || result.binary === true || args.binary === true || historyRedacted(args) || historyRedacted(details)
-    || (record(details) && (details.binary === true || nested(details)))
-    || !Array.isArray(result.content) || !result.content.every(part => record(part) && !historyRedacted(part) && !nested(part)
-      && part.type === 'text' && typeof part.text === 'string')) return
-  const path = args.path
-  const paths = process.platform === 'win32' ? win32 : posix
-  // Preserve the tool's spelling. Only the containment check uses native path rules.
-  if (typeof path !== 'string' || !path.trim()
-    || /[\r\n\t]|:\/\/|^~|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)
-    || (paths === win32 ? path.replace(/^[a-z]:[\\/]/i, '').includes(':') : path.includes('\\'))
-    || sensitivePath.test(path) || unsafeText.test(path) || unsafeText.test(userEntryId)) return
-  const within = paths.relative(cwd, paths.resolve(cwd, path))
-  if (!within || within === '..' || within.startsWith(`..${paths.sep}`) || paths.isAbsolute(within)) return
-  const name = path.split(/[\\/]/).at(-1) ?? ''
-  if (!name || (name.includes('.') && nonText.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase()))) return
-  const body = kind === 'write' ? args.content : record(details) ? details.diff : undefined
-  if (typeof body !== 'string' || (!body && kind === 'edit')
-    || (kind === 'write' && Object.keys(args).some(key => key !== 'path' && key !== 'content'))) return
-  let additions = 0, deletions = 0, lines = 0
-  const numbered: string[] = []
-  for (let start = 0; body;) {
-    const boundary = body.indexOf('\n', start)
-    const line = body.slice(start, boundary === -1 ? undefined : boundary)
-    lines++
-    // SDK edit display diff contains numbered +/-/context lines and its gap
-    // marker. Do not interpret a generic patch or extension result text as one.
-    const prefix = kind === 'edit' ? /^(?:[+\- ] *[1-9]\d* | +\.\.\.$)/.exec(line) : null
-    if (kind === 'edit' && !prefix) return
-    const text = prefix ? line.slice(prefix[0].length) : line
-    if (unsafeText.test(text) || /\r(?!$)/.test(text)) return
-    if (kind === 'write' || line.startsWith('+')) additions++
-    else if (line.startsWith('-')) deletions++
-    if (kind === 'write') numbered.push(`+${lines} ${line}`)
-    if (boundary === -1) break
-    start = boundary + 1
-  }
-  return { version: 1, userEntryId, path, kind, additions, deletions, diff: kind === 'edit' ? body : numbered.join('\n'), omittedLines: 0 }
+export function markVerifiedHistoryPage(page: object): void {
+  verifiedPages.add(page)
 }
 
 export interface HistoryToolLink {
@@ -139,17 +88,4 @@ export function* scanHistoryTools(branch: readonly SessionEntry[], wanted: Reado
       callPartIndex: call.callPartIndex, result: result.result })
   }
   return links
-}
-
-/** Keep the capture private to the projected result, even when it becomes the
- * pending row for the next physical page. */
-export function captureHistoryFileChange(cwd: string, link: HistoryToolLink, message: NonNullable<WireEntry['message']>) {
-  if (!link.userEntryId || historyRedacted(link.assistant) || message.role !== 'toolResult' || message.isError !== false) return
-  const change = capture(cwd, link.userEntryId, link.call, link.result)
-  if (change) captures.set(message, Object.freeze(change))
-  return change
-}
-
-export function markFileChangeHistoryPage(page: object): void {
-  verifiedPages.add(page)
 }

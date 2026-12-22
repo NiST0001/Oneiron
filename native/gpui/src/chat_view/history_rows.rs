@@ -8,7 +8,7 @@ use gpui::{AnyElement, App, Bounds, Div, Element, ElementId, Entity, GlobalEleme
 use super::{BackendNote, BackendRow, ChatGlassFrame, FOREGROUND, HistoryReadingGesture,
     HistoryPlacement, HistoryReadingMeasurement, HistoryViewport, MUTED, MarkdownLinkAction, MarkdownLinkIntent,
     MarkdownLinkScope, MergeRowIndex, MergeRowKey, MessageBodyRole, SmoothScrollHandle, TranscriptRows,
-    history_image_strip, history_rail, ink, message, message_body, transcript_clearance, turn_file_card};
+    history_image_strip, history_rail, ink, message, message_body, transcript_clearance};
 use super::native_chat_selection::{SelectableLabel, SelectionLeaf, TranscriptSelection};
 use super::native_markdown_blocks::{OwnedBlocks, RevealProgress};
 use super::native_markdown_reveal::PaintReceipts;
@@ -125,7 +125,6 @@ impl HistoryGeometry {
 
 pub(super) type BackendRowEntities = Rc<RefCell<HashMap<u64, Entity<BackendRowView>>>>;
 pub(super) type HistoryImageAtlas = Rc<RefCell<HashMap<gpui::ImageId, std::sync::Arc<gpui::RenderImage>>>>;
-pub(super) type TurnCardStates = Rc<RefCell<HashMap<u64, (Rc<turn_file_card::Card>, Rc<RefCell<turn_file_card::State>>)>>>;
 
 struct BackendRowContent {
     rows: TranscriptRows,
@@ -239,7 +238,6 @@ pub(super) struct BackendHistoryRows {
     pub(super) notes: Rc<HashMap<u64, BackendNote>>,
     pub(super) entities: BackendRowEntities,
     pub(super) image_atlas: HistoryImageAtlas,
-    pub(super) turn_cards: TurnCardStates,
     pub(super) frame: ChatGlassFrame,
     pub(super) forced: bool,
     pub(super) scroll: BackendScroll,
@@ -292,7 +290,7 @@ impl BackendHistoryRows {
         }
         let animate = self.animate_reply(window, cx);
         let body = (|| {
-            if !row.user && !row.has_body() && (row.turn_time.is_some() || row.turn_files.is_some()) {
+            if !row.user && !row.has_body() && row.turn_time.is_some() {
                 return div().into_any_element(); // Metadata-only fallback, no message bubble.
             }
             let Some(key) = unique_key else {
@@ -374,26 +372,7 @@ impl BackendHistoryRows {
             if !row.has_body() { detail.into_any_element() }
             else { div().min_w_0().flex().flex_col().gap(px(4.)).child(body).child(detail).into_any_element() }
         } else { body };
-        let Some(card) = row.turn_files.as_ref().filter(|_| self.row_actions && self.ready) else { return body; };
-        let key = card.changes.user_key;
-        let state = if measure_only {
-            self.turn_cards.borrow().get(&key).map(|(_, state)| state.clone()).unwrap_or_default()
-        } else {
-            self.turn_cards.borrow_mut().entry(key).or_insert_with(|| (card.clone(), Default::default())).1.clone()
-        };
-        let viewport = self.viewport.clone();
-        let generation = self.generation;
-        let states = self.turn_cards.clone();
-        let disclosure = state.clone();
-        let enabled = !self.blocked && !viewport.borrow().edge_pending;
-        let controls = turn_file_card::Controls { card: card.clone(), owner: self.link_owner.clone(), enabled,
-            immediate: !animate, forced: self.forced, current: Rc::new(move || {
-                let viewport = viewport.borrow();
-                viewport.generation == generation && viewport.input_enabled && !viewport.edge_pending
-                    && states.borrow().get(&key).is_some_and(|(_, state)| Rc::ptr_eq(state, &disclosure))
-            }) };
-        div().w_full().flex().flex_col().child(body)
-            .child(turn_file_card::render(&state, &self.frame, controls)).into_any_element()
+        body
     }
 }
 
@@ -539,7 +518,7 @@ fn user_bubble(row: &BackendRow, content: impl IntoElement, index: usize, frame:
 #[cfg(test)]
 pub(super) fn content_row(text: &str, user: bool) -> BackendRow {
     BackendRow { render_key: Some(1), latest_page: true, sdk_id: None, user, text: text.into(),
-        message_time: None, turn_time: None, turn_files: None, user_images: None,
+        message_time: None, turn_time: None, user_images: None,
         tool_group: None, reasoning_summary: None }
 }
 
@@ -623,7 +602,7 @@ mod tests {
         let mut chat = ChatView::default();
         chat.set_route(false, "a");
         let row = BackendRow { render_key: Some(1), latest_page: true, sdk_id: Some("sdk-a".into()),
-            user: true, text: "a".into(), message_time: None, turn_time: None, turn_files: None, user_images: None,
+            user: true, text: "a".into(), message_time: None, turn_time: None, user_images: None,
             tool_group: None, reasoning_summary: None };
         chat.set_backend_chat(false, "a", vec![row], BackendHistory::Ready, String::new(), false);
         let scroll = BackendScroll::default();

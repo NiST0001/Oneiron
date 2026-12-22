@@ -198,7 +198,7 @@ impl CreationPanel {
                 let history = self.board.history.as_mut().unwrap();
                 let frame = path.as_deref().and_then(|path| history.player.result_frame(asset, path, &mut history.error, window, cx));
                 let mut well = studio::media_well().h(px(h)).flex_none();
-                if let Some(frame) = frame { well = well.child(img(frame).size_full().object_fit(ObjectFit::Contain)); }
+                if let Some(frame) = frame { well = well.child(frame.element()); }
                 else if kind(asset) == "audio" {
                     well = well.child(assets::waveform(rows(&asset["waveform"]), p.colors().muted, h * 0.7));
                 } else if let Some(path) = asset["thumbnail"].as_str() {

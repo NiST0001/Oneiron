@@ -157,7 +157,7 @@ fn history_reading_placement_receipt_is_single_use_and_input_retires_pending() {
     chat.set_route(false, "a");
     chat.set_backend_chat(false, "a", vec![BackendRow {
         sdk_id: Some("sdk-a".into()), user: true, text: "hello".into(),
-        render_key: Some(1), latest_page: true, message_time: None, turn_time: None, turn_files: None, user_images: None,
+        render_key: Some(1), latest_page: true, message_time: None, turn_time: None, user_images: None,
         tool_group: None, reasoning_summary: None,
     }], BackendHistory::Ready, String::new(), false);
     let gesture = chat.history_reading_gesture("a").unwrap();
@@ -193,7 +193,7 @@ fn history_anchor_rejects_stale_offset_and_route_and_error_retires_placement() {
     chat.set_route(false, "a");
     let rows = vec![BackendRow {
         sdk_id: Some("sdk-a".into()), user: true, text: "hello".into(),
-        render_key: Some(1), latest_page: true, message_time: None, turn_time: None, turn_files: None, user_images: None,
+        render_key: Some(1), latest_page: true, message_time: None, turn_time: None, user_images: None,
         tool_group: None, reasoning_summary: None,
     }];
     chat.set_backend_chat(false, "a", rows.clone(), BackendHistory::Ready, String::new(), false);
@@ -226,7 +226,7 @@ fn history_anchor_rejects_stale_offset_and_route_and_error_retires_placement() {
 #[test]
 fn snapshot_sdk_lookup_counts_all_rows_and_live_tail_shadows_saved_user() {
     let saved = BackendRow { render_key: Some(1), latest_page: true, sdk_id: Some("saved".into()),
-        user: true, text: String::new(), message_time: None, turn_time: None, turn_files: None, user_images: None,
+        user: true, text: String::new(), message_time: None, turn_time: None, user_images: None,
         tool_group: None, reasoning_summary: None };
     let rows = [
         BackendRow { sdk_id: Some("dup".into()), render_key: None, ..saved.clone() },
@@ -253,7 +253,7 @@ fn latest_merge_retains_measured_live_key_through_disk_attachment_until_input() 
     let mut chat = ChatView::default();
     chat.set_route(false, "a");
     let live = BackendRow { render_key: Some(2), latest_page: true, sdk_id: None,
-        user: true, text: "live".into(), message_time: None, turn_time: None, turn_files: None, user_images: None,
+        user: true, text: "live".into(), message_time: None, turn_time: None, user_images: None,
         tool_group: None, reasoning_summary: None };
     let removed = BackendRow { render_key: Some(1), ..live.clone() };
     let rows = vec![removed, live.clone()];

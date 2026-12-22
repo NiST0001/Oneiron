@@ -507,9 +507,6 @@ impl BackendChat {
     pub fn tool_activity_groups(&self) -> &[oneiron_native_dev::tool_activity::ToolActivityGroup] {
         self.history().map_or(&[], HistoryLive::tool_activity_groups)
     }
-    pub(crate) fn turn_file_changes_settled(&self) -> bool {
-        self.turn_history_refresh == TurnHistoryRefresh::Current && self.turn_runtime_settled()
-    }
     pub fn error(&self) -> Option<&'static str> { self.error }
     pub fn interactive(&self) -> bool { self.interactive }
     pub fn trust_status(&self) -> TrustStatus { self.trust }

@@ -5,7 +5,7 @@ use crate::{
     backend_drafts::BackendDrafts,
     backend_interactions::{WorkspaceAction, WorkspaceControls},
     chat_view::{BackendHistory, BackendNote, BackendRow, history_image_strip, reasoning_summary_view,
-        tool_group_view, turn_file_card::{Card as TurnCard, Scope as TurnCardScope}},
+        tool_group_view},
     composer_view::{BackendComposerAdmission as Admit, MainView},
     reading_session::ReadingRows,
 };
@@ -15,7 +15,6 @@ use oneiron_native_dev::{
     conversation_time::{MessageTime, absolute},
     read_only_owner::OwnerState,
     tool_activity::{ToolActivityGroup, ToolStatus},
-    turn_file_changes::TurnFileChanges,
 };
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -42,9 +41,6 @@ struct ChatRowsKey {
     source: Option<String>,
     leaf: Option<String>,
     start: Option<u64>,
-    // Last change to the file receipts, plus settlement under the current root.
-    // display_revision separately covers the published rows and their anchors.
-    turn_files: Option<(u64, bool)>,
     outputs: Option<(u64, usize)>,
     intents: tool_group_view::OutputIntents,
 }
@@ -113,7 +109,7 @@ fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: 
                 user, text: entry.text.clone(), latest_page, render_key: key,
                 sdk_id: match &entry.id { EntryId::Sdk(id) => Some(id.clone()), _ => None },
                 message_time: time.and_then(|time| time.timestamp).map(absolute),
-                turn_time: None, turn_files: None, user_images: None, tool_group: inline.cloned(), reasoning_summary,
+                turn_time: None, user_images: None, tool_group: inline.cloned(), reasoning_summary,
             });
         }
         if let Some(group) = group.filter(|_| inline.is_none()) {
@@ -121,7 +117,7 @@ fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: 
             // key. SDK jumps and reading relays still address message rows.
             last_in_turn = Some(rows.len());
             rows.push(BackendRow { user: false, text: String::new(), latest_page, render_key: None, sdk_id: None,
-                message_time: None, turn_time: None, turn_files: None, user_images: None, tool_group: Some(Rc::clone(group)),
+                message_time: None, turn_time: None, user_images: None, tool_group: Some(Rc::clone(group)),
                 reasoning_summary: None });
         }
         let turn_end = entries.get(index + 1).map_or(!has_newer, |next| next.role == Role::User);
@@ -242,56 +238,6 @@ fn tool_projection_preserves_user_keys_and_assistant_slots() {
 #[cfg(test)]
 #[path = "chat_load_hotspots.rs"]
 mod chat_load_hotspots;
-
-/// The history model admits settled turns and supplies their exact private row
-/// keys. Verify both anchors survived the visible projection without aliasing.
-fn attach_turn_cards(rows: &mut [BackendRow], scope: Rc<TurnCardScope>, changes: Vec<TurnFileChanges>) {
-    let mut slots = BTreeMap::new();
-    for (index, row) in rows.iter().enumerate() {
-        if let Some(key) = row.render_key {
-            slots.entry(key).and_modify(|slot| *slot = None).or_insert(Some(index));
-        }
-    }
-    let mut owners = BTreeMap::<_, usize>::new();
-    let mut tails = BTreeMap::<_, usize>::new();
-    for change in &changes {
-        *owners.entry(change.user_key).or_default() += 1;
-        *tails.entry(change.tail_key).or_default() += 1;
-    }
-    for change in changes {
-        if change.files.is_empty() || owners[&change.user_key] != 1 || tails[&change.tail_key] != 1 { continue; }
-        let (Some(&Some(user)), Some(&Some(tail))) = (slots.get(&change.user_key), slots.get(&change.tail_key)) else { continue; };
-        if !rows[user].user || user > tail || rows[user..=tail].iter().skip(1).any(|row| row.user)
-        { continue; }
-        // If the admitted visible message tail is followed only by tool rows,
-        // the existing card still belongs below that same turn's final item.
-        let tail = tail + rows[tail + 1..].iter().take_while(|row| row.tool_group.is_some()).count();
-        if rows.get(tail + 1).is_some_and(|row| !row.user) { continue; }
-        rows[tail].turn_files = Some(Rc::new(TurnCard { scope: scope.clone(), changes: change }));
-    }
-}
-
-#[test]
-fn turn_card_projection_requires_unique_loaded_owner_and_exact_tail() {
-    use oneiron_native_dev::turn_file_changes::ChangedFile;
-    let row = |key, user| BackendRow { render_key: Some(key), sdk_id: Some(format!("sdk-{key}")),
-        latest_page: true, user, text: String::new(), message_time: None, turn_time: None, turn_files: None, user_images: None,
-        tool_group: None, reasoning_summary: None };
-    let change = |user_key, tail_key| TurnFileChanges { user_key, tail_key,
-        files: vec![ChangedFile { path: "a.txt".into(), operations: Vec::new(), additions: Some(1), deletions: Some(0) }] };
-    let scope = Rc::new(TurnCardScope { epoch: 1, selection: 1, revision: "source".into(),
-        leaf: "leaf".into(), window_start: 0, cwd: "/work".into() });
-    let rows = [row(1, true), row(2, false), row(3, false), row(4, true)];
-    let mut exact = rows.clone();
-    attach_turn_cards(&mut exact, scope.clone(), vec![change(1, 3)]);
-    assert_eq!(exact.iter().position(|row| row.turn_files.is_some()), Some(2));
-    let mut rejected = rows.clone();
-    attach_turn_cards(&mut rejected, scope.clone(), vec![change(1, 2), change(7, 3), change(4, 3)]);
-    assert!(rejected.iter().all(|row| row.turn_files.is_none()));
-    let mut ambiguous = [row(1, true), row(2, false), row(2, false)];
-    attach_turn_cards(&mut ambiguous, scope, vec![change(1, 2)]);
-    assert!(ambiguous.iter().all(|row| row.turn_files.is_none()));
-}
 
 #[test]
 fn timing_projection_keeps_footers_on_their_visible_turn_tail() {
@@ -440,12 +386,11 @@ impl Workspace {
             source: history.and_then(|view| view.source_revision().map(str::to_owned)),
             leaf: history.and_then(|view| view.cursor()?.leaf_id.clone()),
             start: history.and_then(|view| view.cursor().map(|cursor| cursor.start)),
-            turn_files: history.and_then(|view| view.turn_file_changes_key(|| self.chat.turn_file_changes_settled())),
             outputs: self.chat.output_key(),
             intents: self.tool_output_intents.clone(),
         };
         let publication = content.read(cx).backend_publication(route);
-        // Rebinding retires tickets before it renews images, tools and file cards.
+        // Rebinding retires tickets before it renews images and tools.
         // Keep the displayed document intact through that gap, including its heights.
         let retained = previews.is_empty() && history.is_some_and(|h| h.showing_retained_page())
             && !publication.as_ref().and_then(|(rows, _)| rows.upgrade())
@@ -525,25 +470,12 @@ impl Workspace {
                     }
                 }
             }
-            if self.active && self.chat.route() == Some(route) && view.loaded()
-                && self.owner.borrow().state() == OwnerState::Ready
-                && let (Some(revision), Some(cursor)) = (view.source_revision(), view.cursor())
-                && let Some(leaf) = &cursor.leaf_id
-                && let Some((_, latest_settled)) = row_key.turn_files
-            {
-                let changes = view.turn_file_changes(latest_settled);
-                if !changes.is_empty() {
-                    let scope = Rc::new(TurnCardScope { epoch: self.chat.epoch(), selection,
-                        revision: revision.to_owned(), leaf: leaf.clone(), window_start: cursor.start, cwd: view.target().cwd.clone() });
-                    attach_turn_cards(&mut rows, scope, changes);
-                }
-            }
             rows
         });
         // Presentation only: no SDK key, clock, history actions or fabricated receipts.
         rows.extend(previews.iter().map(|row| BackendRow {
             user: true, text: row.text.clone(), latest_page: true, render_key: None, sdk_id: None,
-            message_time: None, turn_time: None, turn_files: None,
+            message_time: None, turn_time: None,
             user_images: (!row.images.is_empty()).then(|| history_image_strip::Strip::new(
                 row.images.iter().enumerate().map(|(i, (_, image))| (i as u64, image.clone())), 0)),
             tool_group: None, reasoning_summary: None,

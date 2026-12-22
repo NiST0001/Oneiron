@@ -1,11 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { NativeHistoryPageResponse } from '../../../../src/shared/desktop-protocol/native-history'
-import { NATIVE_FILE_CHANGE } from '../../../../src/shared/desktop-protocol/native-file-change'
 import { NATIVE_TOOL_OUTPUT, NATIVE_TOOL_SUMMARY } from '../../../../src/shared/desktop-protocol/native-tool-summary'
 import { NATIVE_TOOL_IMAGES } from '../../../../src/shared/desktop-protocol/native-tool-images'
 import { NATIVE_USER_IMAGES } from '../../../../src/shared/desktop-protocol/native-user-images'
-import { resolveHistoryTools } from '../../../../src/host/native/conversation/history-file-changes'
+import { resolveHistoryTools } from '../../../../src/host/native/conversation/history-tools'
 import { NativeHistoryReader, type NativeHistorySourceSnapshot } from '../../../../src/host/native/conversation/history-reader'
 import { encodedHistoryPages } from '../../../../src/host/native/conversation/history-transfer'
 import { historyToolSummary } from '../../../../src/host/native/conversation/tool-summary'
@@ -88,7 +87,7 @@ it.each([false, true])('keeps redactions across context and full wire projection
       for (const id of ['r0', 'r1', 'r2', 'r3', 'r5', 'r8']) {
         const entry = find(id)
         if (page === first) expect(entry).not.toHaveProperty('message')
-        for (const key of [NATIVE_TOOL_IMAGES, NATIVE_TOOL_SUMMARY, NATIVE_TOOL_OUTPUT, NATIVE_FILE_CHANGE]) {
+        for (const key of [NATIVE_TOOL_IMAGES, NATIVE_TOOL_SUMMARY, NATIVE_TOOL_OUTPUT]) {
           expect(entry).not.toHaveProperty(`message.${key}`)
         }
       }
@@ -96,7 +95,6 @@ it.each([false, true])('keeps redactions across context and full wire projection
       expect(find('r6').message).toHaveProperty(NATIVE_TOOL_OUTPUT, { version: 1, omitted: false, text: 'shown preview' })
       expect(JSON.stringify(projected)).not.toMatch(/MASKED|Ymx1ZQ==/)
       if (page === full) {
-        expect(find('r7').message).toHaveProperty(NATIVE_FILE_CHANGE, expect.objectContaining({ diff: '+1 shown write' }))
         const thumbnail = { mimeType: 'image/png', width: 1, height: 1, data: Buffer.from(png).toString('base64') }
         expect(find('public-user').message).toHaveProperty(NATIVE_USER_IMAGES, { version: 1, omitted: 0, items: [{ partIndex: 1, thumbnail }] })
         expect(find('r9').message).toHaveProperty(NATIVE_TOOL_IMAGES, { version: 1, kind: 'inline', assistantEntryId: 'assistant', omitted: 0,

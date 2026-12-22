@@ -857,34 +857,6 @@ fn live_tools_leave_an_older_window_untouched() {
 }
 
 #[test]
-fn settled_file_card_uses_last_visible_row_before_hidden_turn_tail() {
-    let mut h = HistoryLive::new_windowed(HistoryTarget {
-        cwd: "/w".into(), session_path: "/sdk/a.jsonl".into(), session_id: "a".into(),
-    }, 1, 1).unwrap();
-    let req = h.begin(HistoryAction::Latest, 1).unwrap();
-    let mut response = page(&req, 0, 6, 6, json!([]));
-    response.result.as_mut().unwrap()["page"]["entries"] = json!([
-        {"type":"message","id":"u","message":{"role":"user","content":"edit a.txt"}},
-        {"type":"message","id":"parent","message":{"role":"assistant","stopReason":"toolUse",
-            "content":[{"type":"toolCall","id":"edit-call","name":"edit"}]}},
-        {"type":"message","id":"result","message":{"role":"toolResult","toolCallId":"edit-call",
-            "isError":false,"content":[],"_oneironFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
-                "kind":"edit","additions":1,"deletions":0,"diff":"+1 value","omittedLines":0}}},
-        {"type":"message","id":"answer","message":{"role":"assistant","content":"Edited.","stopReason":"stop"}},
-        {"type":"message","id":"tail","message":{"role":"assistant","stopReason":"toolUse",
-            "content":[{"type":"toolCall","id":"read-call","name":"read"}]}},
-        {"type":"message","id":"leaf","message":{"role":"toolResult","toolCallId":"read-call",
-            "isError":false,"content":[]}}
-    ]);
-    assert!(h.receive_preserving(response, None));
-    assert_eq!(h.entries().last().unwrap().id, EntryId::Sdk("tail".into()));
-    assert!(h.turn_file_changes(false).is_empty());
-    let cards = h.turn_file_changes(true);
-    assert_eq!(cards.len(), 1);
-    assert_eq!(Some(cards[0].tail_key), h.render_key(&EntryId::Sdk("answer".into())));
-}
-
-#[test]
 fn latest_omits_confirmed_old_and_abandoned_rows_but_keeps_unpersisted_order() {
     let sdk = |s: &str| EntryId::Sdk(s.into());
     let entry = |id| Entry {

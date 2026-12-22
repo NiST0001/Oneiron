@@ -95,7 +95,7 @@ fn replace_trigger(input: &Entity<TextareaState>, range: std::ops::Range<usize>,
 }
 
 fn mention_field(key: &str) -> Option<bool> {
-    let cast = key == "image.prompt" || key.starts_with("node:") || key.starts_with("video:[");
+    let cast = key == "image.prompt" || key == "text.editor" || key.starts_with("node:") || key.starts_with("video:[");
     (cast || key.ends_with(":description") || key.contains(":value:")).then_some(cast)
 }
 
@@ -119,6 +119,15 @@ fn pasted_asset(project: &Value, query: &str, pictures: bool) -> Option<String> 
     let asset = studio::find(&project["assets"], query)?;
     if kind(asset) == "text" || (pictures && kind(asset) != "image") { return None; }
     Some(drop_tokens(project, &[query.to_owned()], pictures))
+}
+
+#[test]
+fn text_editor_mentions_offer_cast_and_all_project_assets() {
+    assert_eq!(mention_field("text.editor"), Some(true));
+    assert_eq!(mention_field("image.prompt"), Some(true));
+    assert_eq!(mention_field("entity:value:note"), Some(false));
+    let project = json!({"nodes": []});
+    assert!(!images_only(&project, "text.editor"));
 }
 
 #[test]
@@ -368,7 +377,7 @@ impl CreationPanel {
                 }
                 let folder = previous.as_ref().filter(|m| &m.input == input && m.range.start == range.start)
                     .map_or_else(|| if !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
-                        else { this.asset_folder() }, |m| m.folder.clone());
+                        else if this.page == CreationPage::Text { None } else { this.asset_folder() }, |m| m.folder.clone());
                 let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref()));
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {

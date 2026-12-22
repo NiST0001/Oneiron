@@ -8,13 +8,12 @@ import { sessionDiscoveryDirectory } from '../../../../src/main/agent/session-di
 import { NativeHistoryReader, NATIVE_HISTORY_RESPONSE_BYTES, type NativeHistorySourceSnapshot } from '../../../../src/host/native/conversation/history-reader'
 import { encodedHistoryPages } from '../../../../src/host/native/conversation/history-transfer'
 import { nativeDisplayPayload } from '../../../../src/host/native/conversation/display-payload'
-import { NATIVE_FILE_CHANGE } from '../../../../src/shared/desktop-protocol/native-file-change'
 import type {
   NativeHistoryIndexResponse, NativeHistoryPageResponse, NativeHistoryResponses
 } from '../../../../src/shared/desktop-protocol/native-history'
 import { encodeNativePreviewPng } from '../../../../src/host/native/media/attachment-preview-codec'
 import * as turnProjection from '../../../../src/host/native/conversation/history-branch'
-import * as toolProjection from '../../../../src/host/native/conversation/history-file-changes'
+import * as toolProjection from '../../../../src/host/native/conversation/history-tools'
 
 // No SDK client/factory/runtime is loaded by this focused reader suite. Capture
 // the public inMemory boundary and emulate only getBranch's parent walk.
@@ -789,60 +788,6 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
       })))
       expect(JSON.stringify(page)).not.toMatch(/retained read output|raw-result|raw-details|raw-argument|_oneironFileChange/)
     }
-  })
-
-  it('charges complete file changes to their actual result rows across page boundaries', async () => {
-    const diff = '-1 old\n+1 new\n+2 ' + '样 '.repeat(40_000) + '\n+3 last'
-    const assistant = entry('assistant-sdk', 'u1', 'assistant', [
-      { type: 'toolCall', id: 'edit-call', name: 'edit', arguments: { path: 'src/example.ts', edits: [{ oldText: 'unused', newText: 'unused' }] } },
-      { type: 'toolCall', id: 'write-call', name: 'write', arguments: { path: 'README', content: '中文\n' } }])
-    const edit = entry('edit-result', 'assistant-sdk', 'toolResult', [{ type: 'text', text: 'private edit summary' }])
-    Object.assign(edit.message, { toolCallId: 'edit-call', toolName: 'edit', isError: false,
-      details: { diff, patch: 'private patch' } })
-    const write = entry('write-result', 'edit-result', 'toolResult', [{ type: 'text', text: 'private write summary' }])
-    Object.assign(write.message, { toolCallId: 'write-call', toolName: 'write', isError: false, [NATIVE_FILE_CHANGE]: { fake: true } })
-    const f = await fixture([header, entry('u1', null), assistant, edit, write])
-    const value = requireHistoryPage(await f.reader.page({ ...f.params, limit: 2 }, () => {}))
-    const wire = nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value }, 'session.history.page') as { value: typeof value }
-    expect(wire.value.page.entries.map(row => row.message?.[NATIVE_FILE_CHANGE])).toEqual([
-      { version: 1, userEntryId: 'u1', path: 'src/example.ts', kind: 'edit', additions: 3, deletions: 1, diff, omittedLines: 0 },
-      { version: 1, userEntryId: 'u1', path: 'README', kind: 'write', additions: 2, deletions: 0, diff: '+1 中文\n+2 ', omittedLines: 0 }
-    ])
-    // File-change receipts remain independent of the fixture's private output marker.
-    expect(wire.value.page.entries.map(row => row.message?._oneironToolSummary)).toEqual([undefined, undefined])
-    expect(JSON.stringify(wire)).not.toMatch(/private|fake|arguments|details|unused/)
-    expect(JSON.stringify(value)).not.toMatch(/private|fake|arguments|details|unused|_oneironFileChange/)
-    expect(JSON.stringify(nativeDisplayPayload({ kind: 'event', value }))).not.toContain(NATIVE_FILE_CHANGE)
-  })
-
-  it('omits unsafe, unlinked, ambiguous, failed, and off-branch file-change records', async () => {
-    const cases = [
-      { id: 'secret', path: 'src/example.ts', content: 'fine\n' + 'a '.repeat(3000) + '\nAPI_KEY=private-value' },
-      { id: 'dotenv', path: '.env.local', content: 'private-value' },
-      { id: 'svg', path: 'media/image.SVG', content: '<title>private-value</title>' },
-      { id: 'binary', result: { details: { binary: true } } },
-      { id: 'nested', result: { parentToolCallId: 'outer' } },
-      { id: 'failed', result: { isError: true } },
-      { id: 'unknown', result: { isError: undefined } },
-      { id: 'wrong', result: { toolName: 'edit' } },
-      { id: 'external', path: '/outside/file.txt' },
-      { id: 'duplicate' }
-    ]
-    const call = ({ id, path = 'src/example.ts', content = 'private-value' }: typeof cases[number]) =>
-      ({ type: 'toolCall', name: 'write', id, arguments: { path, content } })
-    const result = (id: string, parentId: string, toolCallId: string, extra?: object) => {
-      const row = entry(id, parentId, 'toolResult', [{ type: 'text', text: 'private-value' }])
-      Object.assign(row.message, { toolCallId, toolName: 'write', isError: false, ...extra })
-      return row
-    }
-    const rows = cases.map(({ id, result: extra }, index) => result(`r-${id}`, index ? `r-${cases[index - 1]!.id}` : 'a1', id, extra))
-    const f = await fixture([header, entry('u1', null),
-      entry('discarded', 'u1', 'assistant', [call({ id: 'off-branch' })]),
-      entry('a1', 'u1', 'assistant', [...cases.map(call), call({ id: 'duplicate' }), call({ id: 'another-turn' })]),
-      ...rows, result('orphan', rows.at(-1)!.id, 'off-branch'), entry('u2', 'orphan'), result('late', 'u2', 'another-turn')])
-    const value = requireHistoryPage(await f.reader.page(f.params, () => {}))
-    const wire = JSON.stringify(nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value }))
-    expect(wire).not.toMatch(/_oneironFileChange|private-value|arguments|details|discarded/)
   })
 
   it('projects full selected-branch tasks independently of history windows without replay', async () => {

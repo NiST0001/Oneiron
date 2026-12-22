@@ -226,7 +226,7 @@ fn real_history_code_is_scoped_but_model_and_thinking_keep_ordinary_raised() {
                 fixture.chat.set_backend_chat(false, "fixture", vec![BackendRow {
                     render_key: Some(1), sdk_id: Some("assistant".into()), latest_page: true, user: false,
                     text: "Use `value`.\n\n```rust\nlet value = 1;\n```".into(), message_time: None, turn_time: None,
-                    turn_files: None, user_images: None, tool_group: None, reasoning_summary: None,
+                    user_images: None, tool_group: None, reasoning_summary: None,
                 }], BackendHistory::Ready, String::new(), false);
                 cx.notify();
             });

@@ -3,10 +3,11 @@ use super::*;
 use crate::controls::{primary_activation, RowBand};
 use gpui::{AnyElement, Focusable, KeyDownEvent, MouseButton, MouseDownEvent};
 use oneiron_native_dev::scroll::SmoothViewport;
+use std::collections::BTreeSet;
 
 enum TextEntry {
-    Folder(String),
-    Document(String),
+    Folder { id: String, depth: usize, expanded: bool, has_children: bool },
+    Document { id: String, depth: usize },
 }
 
 const NEW_FORMATS: [(&str, &str); 6] = [
@@ -19,6 +20,7 @@ impl CreationPanel {
         if !self.ready() { return; }
         self.form["textNew"] = json!(true);
         if self.form["textNewFormat"].is_null() { self.form["textNewFormat"] = json!("md"); }
+        if self.form["textNewTemplate"].is_null() { self.form["textNewTemplate"] = json!("blank"); }
     }
 
     fn text_trail(&self) -> Vec<(String, String)> {
@@ -42,25 +44,70 @@ impl CreationPanel {
         trail
     }
 
-    fn text_entries(&self, query: &str) -> Vec<TextEntry> {
-        let current = self.text.folder.as_str();
-        let mut entries = Vec::new();
+    fn text_document_matches(&self, asset: &Value, query: &str) -> bool {
+        query.is_empty()
+            || ["name", "path", "folder"].iter().any(|key| label(&asset[*key]).to_lowercase().contains(query))
+            || rows(&asset["tags"]).iter().any(|tag| label(tag).to_lowercase().contains(query))
+    }
+
+    fn text_folder_has_children(&self, id: &str) -> bool {
+        rows(&self.data["assetTree"]).iter().any(|node| node["shortcut"] != true
+                && studio::id(node).starts_with("folder:") && label(&node["parent"]) == id)
+            || rows(&self.data["project"]["assets"]).iter().any(|asset|
+                asset["kind"] == "text" && assets::in_folder(asset, id))
+    }
+
+    fn text_search_expansion(&self, folder: &str, query: &str, expand: &mut BTreeSet<String>) -> bool {
+        let mut found = false;
         for node in rows(&self.data["assetTree"]) {
-            if node["shortcut"] == true || label(&node["parent"]) != current || !studio::id(node).starts_with("folder:") {
+            if node["shortcut"] == true || label(&node["parent"]) != folder || !studio::id(node).starts_with("folder:") {
                 continue;
             }
-            let name = label(&node["name"]).to_lowercase();
-            if query.is_empty() || name.contains(query) {
-                entries.push(TextEntry::Folder(studio::id(node).to_owned()));
+            let id = studio::id(node);
+            let descendant = self.text_search_expansion(id, query, expand);
+            if descendant { expand.insert(id.to_owned()); }
+            if descendant || label(&node["name"]).to_lowercase().contains(query) { found = true; }
+        }
+        for asset in rows(&self.data["project"]["assets"]).iter() {
+            if asset["kind"] == "text" && assets::in_folder(asset, folder) && self.text_document_matches(asset, query) {
+                found = true;
+            }
+        }
+        found
+    }
+
+    fn text_collect_entries(&self, folder: &str, depth: usize, query: &str, out: &mut Vec<TextEntry>) {
+        let searching = !query.is_empty();
+        for node in rows(&self.data["assetTree"]) {
+            if node["shortcut"] == true || label(&node["parent"]) != folder || !studio::id(node).starts_with("folder:") {
+                continue;
+            }
+            let id = studio::id(node);
+            let open = self.text.expanded.contains(id);
+            if searching {
+                let mut children = Vec::new();
+                self.text_collect_entries(id, depth + 1, query, &mut children);
+                if label(&node["name"]).to_lowercase().contains(query) || !children.is_empty() {
+                    let has_children = !children.is_empty();
+                    out.push(TextEntry::Folder { id: id.to_owned(), depth, expanded: open, has_children });
+                    if open { out.extend(children); }
+                }
+            } else {
+                let has_children = self.text_folder_has_children(id);
+                out.push(TextEntry::Folder { id: id.to_owned(), depth, expanded: open, has_children });
+                if open { self.text_collect_entries(id, depth + 1, query, out); }
             }
         }
         for asset in rows(&self.data["project"]["assets"]).iter().rev() {
-            if asset["kind"] != "text" || !assets::in_folder(asset, current) { continue; }
-            let matches = query.is_empty()
-                || ["name", "path", "folder"].iter().any(|key| label(&asset[*key]).to_lowercase().contains(query))
-                || rows(&asset["tags"]).iter().any(|tag| label(tag).to_lowercase().contains(query));
-            if matches { entries.push(TextEntry::Document(studio::id(asset).to_owned())); }
+            if asset["kind"] != "text" || !assets::in_folder(asset, folder) { continue; }
+            if searching && !self.text_document_matches(asset, query) { continue; }
+            out.push(TextEntry::Document { id: studio::id(asset).to_owned(), depth });
         }
+    }
+
+    fn text_entries(&self, query: &str) -> Vec<TextEntry> {
+        let mut entries = Vec::new();
+        self.text_collect_entries(&self.text.folder, 0, query, &mut entries);
         entries
     }
 
@@ -69,12 +116,16 @@ impl CreationPanel {
         let p = self.palette;
         let ready = self.ready();
         match entry {
-            TextEntry::Folder(id) => {
+            TextEntry::Folder { id, depth, expanded, has_children } => {
+                let depth = *depth;
+                let expanded = *expanded;
+                let has_children = *has_children;
                 let Some(node) = studio::find(&self.data["assetTree"], id).cloned() else {
                     return div().into_any_element();
                 };
                 let name = label(&node["name"]).to_owned();
-                let path = self.data["assetDirectories"][id.as_str()].as_str().unwrap_or("").to_owned();
+                let path = self.data["assetDirectories"][id.as_str()].as_str().unwrap_or("");
+                let path = path.strip_prefix("assets/").unwrap_or(path).to_owned();
                 let selected = self.form["pickedFolder"] == id.as_str();
                 let key = ElementId::from(format!("text-folder-{id}"));
                 let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
@@ -84,10 +135,15 @@ impl CreationPanel {
                 let focus_click = focus.clone();
                 let menu_id = id.to_string();
                 let focus_menu = focus.clone();
+                let left = 12. + depth.min(8) as f32 * 16.;
+                let chevron = if !has_children { "" } else if expanded { "▾" } else { "›" };
                 let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
                     .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
+                    .aria_expanded(expanded)
                     .accessibility_label(hint), selected, p)
-                    .h_full().w_full().flex_row().items_center().gap_2().px_3().py_0().rounded(px(12.))
+                    .h_full().w_full().flex_row().items_center().gap_2().pl(px(left)).pr_3().py_0().rounded(px(12.))
+                    .child(div().w(px(12.)).flex_none().text_center().text_size(type_px(14.)).text_color(rgb(p.colors().muted))
+                        .child(chevron))
                     .child(assets::folder_icon(&target, 22., p))
                     .child(div().min_w_0().flex_1().flex().flex_col()
                         .child(div().w_full().truncate().text_size(type_px(17.)).child(name))
@@ -99,14 +155,19 @@ impl CreationPanel {
                     }))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if !this.ready() || !primary_activation(event) { return; }
-                        this.text_visit_folder(&click_target);
+                        if event.click_count() > 1 {
+                            this.text_visit_folder(&click_target);
+                        } else {
+                            this.text_toggle_folder(&click_target);
+                        }
                         window.focus(&focus_click, cx);
                         cx.stop_propagation();
                         cx.notify();
                     }));
                 style::selection_feedback(button, key, self.wire.scope().epoch, ready, 12., p, window, cx).into_any_element()
             }
-            TextEntry::Document(id) => {
+            TextEntry::Document { id, depth } => {
+                let depth = *depth;
                 let Some(asset) = studio::find(&self.data["project"]["assets"], id).cloned() else {
                     return div().into_any_element();
                 };
@@ -129,7 +190,8 @@ impl CreationPanel {
                 let mut button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
                     .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
                     .accessibility_label(format!("{name} · {path}")), selected, p)
-                    .h_full().w_full().flex_row().items_center().gap_2().px_3().py_0().rounded(px(12.))
+                    .h_full().w_full().flex_row().items_center().gap_2()
+                    .pl(px(32. + depth.min(8) as f32 * 16.)).pr_3().py_0().rounded(px(12.))
                     .child(div().flex_none().min_w(px(34.)).px_1().py_1().rounded(px(6.))
                         .bg(rgb(p.colors().surface)).text_size(px(12.)).child(badge))
                     .child(div().min_w_0().flex_1().flex().flex_col()
@@ -190,7 +252,9 @@ impl CreationPanel {
         }
         let format = label(&self.form["textNewFormat"]).to_owned();
         let format = if format.is_empty() { "md".to_owned() } else { format };
-        self.text_create(name, format, cx);
+        let template = label(&self.form["textNewTemplate"]).to_owned();
+        let content = (format == "md").then(|| text_template(&template)).flatten().map(str::to_owned);
+        self.text_create(name, format, content, cx);
     }
 
     fn text_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -203,8 +267,24 @@ impl CreationPanel {
             let selected = format == key;
             let button = self.action(format!("text-new-format-{key}"), title, window, cx, move |this, _| {
                 this.form["textNewFormat"] = json!(key);
+                if key != "md" { this.form["textNewTemplate"] = json!("blank"); }
             }).h(px(28.)).px_2().text_size(type_px(13.));
             choices = choices.child(studio::active(button, selected, p, window, cx));
+        }
+        let template = label(&self.form["textNewTemplate"]).to_owned();
+        let template = if template.is_empty() { "blank".to_owned() } else { template };
+        let mut templates = style::actions();
+        for (key, title) in [
+            ("blank", crate::i18n::tr("空白")),
+            ("outline", crate::i18n::tr("故事大纲")),
+            ("script", crate::i18n::tr("剧本")),
+        ] {
+            let selected = template == key;
+            let button = self.action(format!("text-new-template-{key}"), title, window, cx, move |this, _| {
+                this.form["textNewTemplate"] = json!(key);
+                if key != "blank" { this.form["textNewFormat"] = json!("md"); }
+            }).h(px(28.)).px_2().text_size(type_px(13.));
+            templates = templates.child(studio::active(button, selected, p, window, cx));
         }
         let submit = style::actions()
             .child(self.action("text-new-cancel", crate::i18n::tr("取消"), window, cx, |this, _| {
@@ -215,6 +295,8 @@ impl CreationPanel {
         style::raised(div().w_full().flex_none().flex().flex_col().gap_2().p_2(), p, p.colors().raised, 10., cx)
             .child(style::input(&input, p, cx))
             .child(div().w_full().overflow_hidden().child(choices))
+            .child(studio::caption(crate::i18n::tr("模板"), p))
+            .child(div().w_full().overflow_hidden().child(templates))
             .child(submit)
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.is_held || event.keystroke.modifiers != Default::default()
@@ -237,6 +319,16 @@ impl CreationPanel {
         }
         let search = self.search_input("text-search", crate::i18n::tr("搜索文本"), window, cx);
         let query = search.read(cx).value().trim().to_lowercase();
+        let current = self.text.folder.clone();
+        if self.text.search_query != query || self.text.search_root != current {
+            self.text.search_query = query.clone();
+            self.text.search_root = current.clone();
+            if !query.is_empty() {
+                let mut expand = BTreeSet::new();
+                self.text_search_expansion(&current, &query, &mut expand);
+                self.text.expanded.extend(expand);
+            }
+        }
         let entries = self.text_entries(&query);
         let mut top = style::actions();
         top = top.child(self.action("text-new", crate::i18n::tr("新建文本"), window, cx, |this, _| this.open_text_new())
@@ -254,7 +346,6 @@ impl CreationPanel {
             if index > 0 { crumbs = crumbs.child("›"); }
             crumbs = crumbs.child(studio::active(button, active, p, window, cx));
         }
-        let current = self.text.folder.clone();
         let list = if entries.is_empty() {
             let detail = if query.is_empty() {
                 crate::i18n::tr("还没有文本，点击「新建文本」或导入 Markdown、TXT 等文件。")
@@ -286,5 +377,84 @@ impl CreationPanel {
         if self.form["textNew"] == true { panel = panel.child(self.text_new_form(window, cx)); }
         let panel = panel.child(list);
         self.import_target(panel, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(entry: &TextEntry) -> (&str, usize, bool, bool) {
+        match entry {
+            TextEntry::Folder { id, depth, expanded, has_children } => (id.as_str(), *depth, *expanded, *has_children),
+            TextEntry::Document { .. } => panic!("expected folder"),
+        }
+    }
+
+    fn document(entry: &TextEntry) -> (&str, usize) {
+        match entry {
+            TextEntry::Document { id, depth } => (id.as_str(), *depth),
+            TextEntry::Folder { .. } => panic!("expected document"),
+        }
+    }
+
+    #[test]
+    fn text_tree_folders_expand_and_enter_keep_depth() {
+        let mut panel = CreationPanel::new(Default::default());
+        panel.data = json!({
+            "assetTree": [
+                {"id":"group:text","parent":"","group":true},
+                {"id":"text","name":"素材","parent":"group:text"},
+                {"id":"folder:a","name":"甲","parent":"text"},
+                {"id":"folder:b","name":"乙","parent":"folder:a"},
+                {"id":"folder:c","name":"丙","parent":"text"}
+            ],
+            "project": {"assets": [
+                {"id":"doc","name":"笔记.md","kind":"text","path":"assets/文本/素材/甲/乙/笔记.md",
+                    "folderId":"folder:b","folder":"assets/文本/素材/甲/乙","tags":[]}
+            ]}
+        });
+        panel.text.folder = "text".into();
+
+        let rows = panel.text_entries("");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(folder(&rows[0]), ("folder:a", 0, false, true));
+        assert_eq!(folder(&rows[1]), ("folder:c", 0, false, false));
+
+        panel.text_toggle_folder("folder:a");
+        let rows = panel.text_entries("");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(folder(&rows[0]), ("folder:a", 0, true, true));
+        assert_eq!(folder(&rows[1]), ("folder:b", 1, false, true));
+        assert_eq!(folder(&rows[2]), ("folder:c", 0, false, false));
+
+        panel.text_toggle_folder("folder:b");
+        let rows = panel.text_entries("");
+        assert_eq!(rows.len(), 4);
+        assert_eq!(folder(&rows[0]), ("folder:a", 0, true, true));
+        assert_eq!(folder(&rows[1]), ("folder:b", 1, true, true));
+        assert_eq!(document(&rows[2]), ("doc", 2));
+        assert_eq!(folder(&rows[3]), ("folder:c", 0, false, false));
+
+        panel.text_toggle_folder("folder:a");
+        let rows = panel.text_entries("");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(folder(&rows[0]), ("folder:a", 0, false, true));
+
+        let mut expand = BTreeSet::new();
+        assert!(panel.text_search_expansion("text", "笔", &mut expand));
+        assert!(expand.contains("folder:a"));
+        assert!(expand.contains("folder:b"));
+        panel.text.expanded.extend(expand);
+        let rows = panel.text_entries("笔");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(folder(&rows[0]), ("folder:a", 0, true, true));
+        assert_eq!(folder(&rows[1]), ("folder:b", 1, true, true));
+        assert_eq!(document(&rows[2]), ("doc", 2));
+
+        panel.text_visit_folder("folder:b");
+        let rows = panel.text_entries("");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(document(&rows[0]), ("doc", 0));
     }
 }

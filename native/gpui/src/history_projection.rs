@@ -322,7 +322,6 @@ pub struct ProjectedHistory {
     pub tool_images: BTreeMap<String, ProjectedToolImages>,
     pub tool_calls: Vec<ToolCallReceipt>,
     pub(crate) ambiguous_tool_calls: BTreeSet<String>,
-    pub turn_file_changes: Vec<crate::turn_file_changes::HistoryTurnFileChanges>,
     pub cursor: HistoryCursor,
     /// Opaque producer receipt; neither parsed nor derived from leaf/offset/text.
     pub source_revision: String,
@@ -595,7 +594,6 @@ fn project_page(
     let exact_page = entries.len() as u64 == end - start;
     let mut bytes = 0usize;
     let mut has_tool_images = false;
-    let mut has_context_file_changes = false;
     for (index, raw) in entries.iter().enumerate() {
         // Even non-displayable entries participate in actual-ID collision checks.
         let id = match raw.get("id").and_then(Value::as_str).filter(|s| nonempty_string(s)) {
@@ -622,8 +620,7 @@ fn project_page(
             Some("assistant") => Role::Assistant,
             role => {
                 if role == Some("toolResult") {
-                    if context { has_context_file_changes |= message.get("_oneironFileChange").is_some(); }
-                    else { has_tool_images |= message.get("_oneironToolImages").is_some(); }
+                    if !context { has_tool_images |= message.get("_oneironToolImages").is_some(); }
                 }
                 notice(&mut notices, Some(index), Unsupported::MessageRole);
                 continue;
@@ -716,11 +713,8 @@ fn project_page(
         project_tool_images(entries, &ids, &tool_calls, &ambiguous_tool_calls, start > 0)
     } else { BTreeMap::new() };
     let skipped_entries = entries.len() - projected.len();
-    let turn_file_changes = if !transfer || has_context_file_changes {
-        crate::turn_file_changes::project_history_turns(entries.iter(), &projected, end == total && exact_page)
-    } else { Vec::new() };
     Ok(ProjectedHistory {
-        window: HistoryWindow { entries: projected, has_newer: end < total }, times, thinking_summaries, costs, assistant_errors, user_images, tool_images, tool_calls, ambiguous_tool_calls, turn_file_changes,
+        window: HistoryWindow { entries: projected, has_newer: end < total }, times, thinking_summaries, costs, assistant_errors, user_images, tool_images, tool_calls, ambiguous_tool_calls,
         cursor: HistoryCursor { start, end, total, leaf_id }, source_revision: revision.to_owned(),
         notices, input_entries: entries.len(), skipped_entries,
         omitted_suffix_entries: end - start - entries.len() as u64,

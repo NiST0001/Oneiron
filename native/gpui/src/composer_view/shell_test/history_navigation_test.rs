@@ -30,7 +30,7 @@ fn early_rail_intent_survives_empty_body_remeasurement_and_focus_return() {
             main.update(cx, |view, _cx| {
                 view.set_backend_chat(ROUTE, vec![BackendRow { render_key:Some(1), sdk_id:Some("sdk-1".into()),
                     latest_page:true, user:true, text:"newly adopted body".into(), message_time:None,
-                    turn_time:None, turn_files:None, user_images:None, tool_group:None, reasoning_summary:None }],
+                    turn_time:None, user_images:None, tool_group:None, reasoning_summary:None }],
                     BackendHistory::Ready, String::new(), false, None);
             });
             assert_eq!((rail.gesture)(window, cx), expected, "body remeasurement retains the same SDK intent");
@@ -51,7 +51,7 @@ fn keyword_places_separate_hits_in_one_long_code_block_and_cancels_in_place() {
             view.set_backend_chat("search", vec![BackendRow {
                 render_key: Some(2), sdk_id: Some("reply".into()), latest_page: true, user: false,
                 text: format!("```\nneedle\n{}needle\n```", "line\n".repeat(120)),
-                message_time: None, turn_time: None, turn_files: None, user_images: None,
+                message_time: None, turn_time: None, user_images: None,
                 tool_group: None, reasoning_summary: None,
             }], BackendHistory::Ready, String::new(), false, None);
             view.chat.present_history_layout_for_test();
@@ -81,7 +81,7 @@ fn split_chat_uses_the_actual_transcript_scroll_offset() {
             view.set_backend_chat(ROUTE, (0..80).map(|i| BackendRow {
                 render_key: Some(i + 1), sdk_id: Some(format!("header-{i}")), latest_page: true,
                 user: i % 2 == 0, text: "A real scrolling transcript row.".into(),
-                message_time: None, turn_time: None, turn_files: None, user_images: None,
+                message_time: None, turn_time: None, user_images: None,
                 tool_group: None, reasoning_summary: None,
             }).collect(), BackendHistory::Ready, String::new(), false, None);
             view.chat.present_history_layout_for_test();
@@ -125,7 +125,7 @@ fn full_history_real_root_preserves_tracked_range_and_mounts_early_rail() {
                     latest_page: true, sdk_id: Some(format!("sdk-{i}")), user: i % 26 == 0,
                     text: if i + 1 == ROWS { "Long synthetic answer line.\n\n".repeat(2048) }
                         else { "Synthetic transcript row".into() },
-                    message_time: None, turn_time: None, turn_files: None, user_images: None,
+                    message_time: None, turn_time: None, user_images: None,
                     tool_group: None, reasoning_summary: None }).collect();
                 view.set_backend_chat(ROUTE, rows, BackendHistory::Ready, String::new(), false, None);
                 view.set_history_rail(Some(history_rail::Projection { selection: 1, ticket: 3, display_ticket: 3,
@@ -200,7 +200,7 @@ fn full_history_wheel_and_click_place_the_visible_sdk_user() {
                 let rows = (0..ROWS).map(|i| BackendRow { render_key: Some(i as u64 + 1),
                     latest_page: true, sdk_id: Some(format!("sdk-{i}")), user: i % 25 == 0 && i <= (USERS - 1) * 25,
                     text: "Synthetic transcript row".into(), message_time: None, turn_time: None,
-                    turn_files: None, user_images: None, tool_group: None, reasoning_summary: None }).collect();
+                    user_images: None, tool_group: None, reasoning_summary: None }).collect();
                 assert!(view.set_backend_chat(ROUTE, rows, BackendHistory::Ready, String::new(), false, None));
                 let landmarks = (0..USERS).map(|i| Landmark { entry_id: format!("sdk-{}", i * 25),
                     entry_index: (i * 25) as u64, ordinal: i as u64 + 1, snippet: String::new(),

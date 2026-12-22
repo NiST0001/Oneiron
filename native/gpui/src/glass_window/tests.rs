@@ -154,8 +154,7 @@ fn bot_directory_and_profile_retire_the_chat_frame_before_another_prepaint() {
                     view.set_history_input(Some(selection), false, cx);
                     let rows = [true, false].into_iter().enumerate().map(|(i, user)| BackendRow {
                         render_key: Some(i as u64 + 1), latest_page: true, sdk_id: Some(format!("id-{}", i + 1)), user,
-                        text: route.into(), message_time: None, turn_time: None, turn_files: None,
-                        user_images: None, tool_group: None, reasoning_summary: None,
+                        text: route.into(), message_time: None, turn_time: None,                         user_images: None, tool_group: None, reasoning_summary: None,
                     }).collect();
                     view.set_backend_chat(route, rows, BackendHistory::Ready, String::new(), false, None);
                     view.set_history_rail(Some(history_rail::Projection { selection, ticket: selection, display_ticket: selection,

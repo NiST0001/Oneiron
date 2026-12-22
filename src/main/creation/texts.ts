@@ -90,8 +90,10 @@ export async function applyTextEdit(open: OpenProject, op: string, args: Record<
       updatedAt: Date.now(), textFormat: format }
     placeAsset(asset, folder)
     project.assets.push(asset)
-    writes.push({ id: asset.id, path, before: null, after: '' })
-    return { assetId: asset.id, hash: hash(Buffer.alloc(0)), bytes: 0, lineEnding: 'lf', bom: false }
+    const content = typeof args.content === 'string' ? args.content.replace(/\r\n?/g, '\n') : ''
+    const bytes = Buffer.from(content, 'utf8')
+    writes.push({ id: asset.id, path, before: null, after: content })
+    return { assetId: asset.id, hash: hash(bytes), bytes: bytes.length, lineEnding: 'lf', bom: false }
   }
   if (op !== 'text.save') throw new Error(`未知文本操作：${op}`)
   const asset = project.assets.find(item => item.id === args.assetId)

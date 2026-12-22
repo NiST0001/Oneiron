@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 #[derive(Clone)]
 pub(crate) struct BotOpen { pub id: String, pub target: ConversationTarget, pub name: String }
+pub(crate) struct BotDeleted { pub id: String }
 pub(crate) struct ShowBotPage;
 #[derive(Clone, Copy, PartialEq)]
 enum Page { List, Profile, Memories, Status, Fact }
@@ -38,6 +39,7 @@ pub(crate) struct BotPanel {
     picker: PanelPicker<&'static str>,
     focus: BTreeMap<&'static str, FocusHandle>,
     error: Option<String>,
+    delete_confirm: Option<String>,
     status_read: Option<std::time::Instant>,
     agent_folds: BTreeMap<String, oneiron_ui::animation::Disclosure>,
     fold_frame: Option<std::time::Instant>,
@@ -45,6 +47,7 @@ pub(crate) struct BotPanel {
 }
 impl EventEmitter<BusinessRequest> for BotPanel {}
 impl EventEmitter<BotOpen> for BotPanel {}
+impl EventEmitter<BotDeleted> for BotPanel {}
 impl EventEmitter<ShowBotPage> for BotPanel {}
 
 fn label(v: &Value) -> &str { v.as_str().unwrap_or_default() }
@@ -56,7 +59,7 @@ impl BotPanel {
             scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_projects: Value::Null, template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
-            picker: Default::default(), focus: Default::default(), error: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
+            picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
     }
     pub fn set_palette(&mut self, palette: NativePalette, cx: &mut Context<Self>) { self.palette = palette; cx.notify(); }
     pub fn set_input_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -109,6 +112,7 @@ impl BotPanel {
     }
     fn show(&mut self, page: Page, form: Value) {
         self.picker.retire();
+        self.delete_confirm = None;
         self.fields.clear();
         self.create_directory = None;
         self.plugins.clear();
@@ -190,6 +194,13 @@ impl BotPanel {
                     self.show(Page::Memories, Value::Null);
                 }
                 "detail" => self.show(Page::Fact, data["item"].take()),
+                "delete" => {
+                    let id = label(&self.form["botId"]).to_owned();
+                    if self.selected["botId"].as_str() == Some(id.as_str()) { self.selected = Value::Null; }
+                    self.bots = rows(&data["items"]).into();
+                    self.show(Page::List, Value::Null);
+                    cx.emit(BotDeleted { id });
+                }
                 _ => {
                     self.bots = rows(&data["items"]).into();
                     if reply.operation == "list" {

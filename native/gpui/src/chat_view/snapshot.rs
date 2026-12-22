@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, rc::Rc};
 use gpui::SharedString;
-use super::{history_image_strip, reasoning_summary_view, tool_group_view, turn_file_card};
+use super::{history_image_strip, reasoning_summary_view, tool_group_view};
 #[cfg(test)]
 use super::{ChatView, RefCell, history_rows};
 
@@ -33,7 +33,6 @@ pub(crate) struct BackendRow {
     pub text: String,
     pub message_time: Option<String>,
     pub turn_time: Option<String>,
-    pub turn_files: Option<Rc<turn_file_card::Card>>,
     pub user_images: Option<history_image_strip::Strip>,
     pub tool_group: Option<Rc<tool_group_view::Group>>,
     pub reasoning_summary: Option<reasoning_summary_view::Summary>,
@@ -97,21 +96,20 @@ pub(super) fn split_backend_activity(rows: &mut Vec<BackendRow>, notes: &HashMap
             row.tool_group = tool_group.as_ref().filter(|g| g.has_questions()).cloned();
             activities.push(BackendRow { user: false, text: String::new(), latest_page: row.latest_page,
                 render_key: row.render_key, sdk_id: None, message_time: None, turn_time: None,
-                turn_files: None, user_images: None, tool_group,
+                user_images: None, tool_group,
                 reasoning_summary: row.reasoning_summary.take() });
             if !row.user && !row.has_body() && row.user_images.is_none()
                 && row.render_key.and_then(|key| notes.get(&key)).is_none()
             {
-                // Timing and #99 were assigned on the full timeline. Move
-                // their placement only, never their owner or receipt.
+                // Timing was assigned on the full timeline. Move its placement
+                // only, never its owner or receipt.
                 if kept > 0 {
-                    let (time, files) = (row.turn_time.take(), row.turn_files.take());
+                    let time = row.turn_time.take();
                     let tail = &mut rows[kept - 1];
                     if time.is_some() { tail.turn_time = time; }
-                    if files.is_some() { tail.turn_files = files; }
                     continue;
                 }
-                if row.turn_time.is_none() && row.turn_files.is_none() { continue; }
+                if row.turn_time.is_none() { continue; }
             }
         }
         // The retained prefix stays in display order; swap only after a hole.
@@ -201,7 +199,7 @@ fn transcript_publication_reuses_row_buffer_without_losing_order_or_turn_timing(
     }), &ThinkingSummary { source: ThinkingSummarySource::OpenAiResponses, text: "Public".into(), partial: false });
     assert!(summary.is_some());
     let row = BackendRow { render_key: Some(1), latest_page: true, sdk_id: Some("user".into()),
-        user: true, text: "prompt".into(), message_time: None, turn_time: None, turn_files: None,
+        user: true, text: "prompt".into(), message_time: None, turn_time: None,
         user_images: None, tool_group: None, reasoning_summary: None };
     let activity = |key, time| BackendRow { render_key: Some(key), sdk_id: None, user: false,
         text: String::new(), reasoning_summary: summary.clone(), turn_time: time, ..row.clone() };

@@ -473,7 +473,7 @@ fn safe_text(text: &str) -> String {
 fn same_call_ids_reconcile_within_their_real_user_turn() {
     let row = |user_key| BackendRow {
         user: false, text: String::new(), latest_page: true, sdk_id: None, render_key: None,
-        message_time: None, turn_time: None, turn_files: None, user_images: None, reasoning_summary: None,
+        message_time: None, turn_time: None, user_images: None, reasoning_summary: None,
         tool_group: Some(Rc::new(Group::new(Scope { epoch: 1, selection: 1, source: None, leaf: None },
             vec![Call { id: Some("shared-call".into()), name: "bash".into(), path: None, parameters: None,
                 status: Status::Success, detail: Detail::Unavailable, images: None }])
@@ -503,7 +503,7 @@ fn same_call_ids_reconcile_within_their_real_user_turn() {
 fn occurrence_reuses_call_identity_only_within_the_admitted_source() {
     let row = |source, status| BackendRow {
         user: false, text: String::new(), latest_page: true, sdk_id: None, render_key: None,
-        message_time: None, turn_time: None, turn_files: None, user_images: None, reasoning_summary: None,
+        message_time: None, turn_time: None, user_images: None, reasoning_summary: None,
         tool_group: Some(Rc::new(Group::new(
             Scope { epoch: 1, selection: 1, source, leaf: Some(Rc::from("leaf")) },
             vec![Call { id: Some("call".into()), name: "bash".into(), path: None, parameters: None,

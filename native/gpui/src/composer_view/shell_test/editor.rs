@@ -161,7 +161,7 @@ fn sidebar_child_uses_an_independent_transcript_and_parks_the_parent_editor() {
             view.set_backend_composer_admission(route, BackendComposerAdmission::StopAndSend, cx);
             let rows = (0..40).map(|i| BackendRow { render_key: Some(i + 1), sdk_id: Some(format!("parent-{i}")),
                 latest_page: true, user: i % 2 == 0, text:"parent".into(), message_time:None, turn_time:None,
-                turn_files:None, user_images:None, tool_group:None, reasoning_summary:None }).collect();
+                user_images:None, tool_group:None, reasoning_summary:None }).collect();
             view.set_backend_chat(route, rows, BackendHistory::Ready, String::new(), false, None);
             view.chat.present_history_layout_for_test();
         });
@@ -238,7 +238,7 @@ fn input_history_restores_multiline_draft_in_the_original_editor() {
         let input = composer.read(cx).editor.input.clone();
         let rows = [(1, "早一条"), (2, "最近一条")].map(|(key, text)| crate::chat_view::BackendRow {
             render_key: Some(key), user: true, text: text.into(), latest_page: true, sdk_id: None,
-            message_time: None, turn_time: None, turn_files: None, user_images: None, tool_group: None, reasoning_summary: None,
+            message_time: None, turn_time: None, user_images: None, tool_group: None, reasoning_summary: None,
         });
         let draft = "保留\n草稿";
         input.update(cx, |editor, cx| {
@@ -270,7 +270,7 @@ fn input_history_swaps_whole_messages_and_restores_original_image_bindings() {
         let recalled = DraftMedia { attachments: vec![item("first.png"), item("second.gif")], references: vec![] };
         let rows = [(1, "早一条"), (2, "")].map(|(key, text)| BackendRow {
             render_key: Some(key), user: true, text: text.into(), latest_page: true, sdk_id: Some(key.to_string()),
-            message_time: None, turn_time: None, turn_files: None, tool_group: None, reasoning_summary: None,
+            message_time: None, turn_time: None, tool_group: None, reasoning_summary: None,
             user_images: (key == 2).then(|| Strip::new([(0, None), (1, None)].into_iter(), 0)),
         });
         main.update(cx, |view, cx| {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { TurnTiming } from '../../../shared/conversation-timing'
-import type { HistoryToolLink } from './history-file-changes'
+import type { HistoryToolLink } from './history-tools'
 import { finishHistory } from './history-work'
 
 /** The same host check within one lifetime needs one publication witness,

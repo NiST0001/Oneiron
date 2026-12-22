@@ -66,6 +66,28 @@ it('lists local homes and only the external Bot registered in this profile witho
 })
 
 // Full local service transport, disposable PostgreSQL, synthetic OpenAI-compatible replies.
+it('removes a Bot home and its external location pointer with the Bot entry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-bot-delete-'))
+  try {
+    const bots = new BotCollection(root, root)
+    const external = join(root, '外部', '旅伴')
+    await mkdir(join(bots.root, '本地'), { recursive: true })
+    await writeFile(join(bots.root, '本地', 'bot.json'), JSON.stringify({ botId: 'local', organizationId: 'o1', name: '本地' }))
+    await mkdir(external, { recursive: true })
+    await writeFile(join(external, 'bot.json'), JSON.stringify({ botId: 'chosen', organizationId: 'o2', name: '旅伴' }))
+    await writeFile(join(bots.root, 'chosen.location.json'), JSON.stringify({ root: external }))
+    expect((await bots.list()).map(row => row.botId).sort()).toEqual(['chosen', 'local'])
+    await bots.remove('chosen')
+    expect(existsSync(external)).toBe(false)
+    expect(existsSync(join(bots.root, 'chosen.location.json'))).toBe(false)
+    expect((await bots.list()).map(row => row.botId)).toEqual(['local'])
+    await expect(bots.remove('missing')).rejects.toThrow('找不到智能体')
+    await bots.remove('local')
+    expect(existsSync(join(bots.root, '本地'))).toBe(false)
+    expect(await bots.list()).toEqual([])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT && existsSync(assets.entry))('relays ordinary recall through the original Hindsight client', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-ordinary-'))
   const bots = new BotCollection(root, root)

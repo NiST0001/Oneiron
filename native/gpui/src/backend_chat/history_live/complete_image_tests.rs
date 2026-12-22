@@ -116,67 +116,6 @@ fn text_delta_reuses_persisted_bodies_and_only_revises_changed_display() {
 }
 
 #[test]
-fn turn_file_key_tracks_receipt_and_settlement_independently_of_display_revision() {
-    let mut h = HistoryLive::new(HistoryTarget { cwd: "/w".into(),
-        session_path: "/sdk/a.jsonl".into(), session_id: "a".into() }, 1, 1).unwrap();
-    assert_eq!(h.turn_file_changes_key(|| panic!("no file receipt")), None);
-    h.domain_state(1, 1, &json!({"sessionId":"a","sessionFile":"/sdk/a.jsonl","liveState":{
-        "revision":0,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl","events":[]}})).unwrap();
-    let response = |request: &HistoryRequest, diff: &str| chunk(request, "same-source", 0, 0, 4, vec![
-        user("u"),
-        json!({"type":"message","id":"assistant","message":{"role":"assistant","stopReason":"toolUse",
-            "content":[{"type":"toolCall","id":"call","name":"edit"}]}}),
-        json!({"type":"message","id":"result","message":{"role":"toolResult","toolCallId":"call",
-            "isError":false,"content":[],"_oneironFileChange":{"version":1,"userEntryId":"u","path":"a.txt",
-                "kind":"edit","additions":1,"deletions":0,"diff":diff,"omittedLines":0}}}),
-        json!({"type":"message","id":"answer","message":{"role":"assistant","content":"Edited.","stopReason":"stop"}}),
-    ]);
-    let key = |h: &HistoryLive| h.turn_file_changes_key(|| true);
-    let request = h.begin(HistoryAction::Latest, 1).unwrap();
-    assert!(h.receive_preserving(response(&request, "+1 before"), None));
-    assert_eq!(key(&h), Some((1, true)));
-    assert_eq!(h.turn_file_changes_key(|| false), Some((1, false)));
-    let display = h.display_revision();
-    let request = h.begin(HistoryAction::Latest, 2).unwrap();
-    assert!(h.receive_preserving(response(&request, "+1 after"), None));
-    assert_eq!(h.display_revision(), display);
-    assert_eq!(key(&h), Some((2, true)));
-    assert_eq!(h.turn_file_changes(true)[0].files[0].operations[0].preview.as_deref(), Some("+1 after"));
-
-    // An empty live assistant changes the exact turn tail even at the same receipt.
-    h.domain_event(1, 1, &json!({"type":"message_start","_oneironLive":{
-        "revision":1,"backendId":"live","cwd":"/w","sessionPath":"/sdk/a.jsonl"},
-        "message":{"role":"assistant","content":[],"_oneironLiveMessageId":"late"}})).unwrap();
-    assert_eq!(key(&h), Some((2, true)));
-    assert!(h.display_revision() > display);
-    assert!(h.turn_file_changes(true).is_empty());
-
-    let request = h.begin(HistoryAction::Latest, 3).unwrap();
-    h.admission_failed(request.ticket);
-    assert_eq!(key(&h), Some((2, false)));
-    let request = h.begin(HistoryAction::Latest, 4).unwrap();
-    assert_eq!(key(&h), Some((2, false)));
-    assert!(h.receive_preserving(chunk(&request, "same-source", 4, 4, 4, vec![]), None));
-    assert_eq!(h.completed_read_ticket(), Some(4));
-    assert_eq!(key(&h), Some((2, true)));
-    assert_eq!(h.turn_file_changes_key(|| false), Some((2, false)));
-    let request = h.begin(HistoryAction::Latest, 5).unwrap();
-    h.invalidate_source();
-    assert!(!h.receive_preserving(chunk(&request, "same-source", 4, 4, 4, vec![]), None));
-    assert_eq!(h.index_ticket(), None);
-    assert_eq!(key(&h), Some((2, false)));
-    h.set_active(false);
-    assert_eq!(key(&h), None);
-    h.activate(1, 3).unwrap();
-    let request = h.begin(HistoryAction::Latest, 6).unwrap();
-    assert!(request.params["transfer"]["baseRevision"].is_null());
-    // The retired request might have replaced the producer's comparison base.
-    assert!(h.receive_preserving(response(&request, "+1 after"), None));
-    assert!(!h.last_complete_reused());
-    assert_eq!(key(&h), Some((6, true)));
-}
-
-#[test]
 fn transfer_middle_has_no_display_revision() {
     let mut h = HistoryLive::new(HistoryTarget { cwd: "/w".into(),
         session_path: "/sdk/a.jsonl".into(), session_id: "a".into() }, 1, 1).unwrap();

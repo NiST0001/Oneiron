@@ -78,7 +78,7 @@ impl Audio {
     }
     fn start_live(input: &CompositeInput, pts: f64, until: Option<f64>, retained: Retained) -> Result<Self, String> {
         let tail = format!(",{},asetpts=N/SR/TB", trim_filter(pts, until));
-        let mut mix = input.command(&helper("ffmpeg")?, &tail);
+        let mut mix = input.command(&helper("ffmpeg")?, &tail, 1);
         mix.args(["-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut play = player(helper("ffplay")?);
         let mut audio = Self::new(retained);
@@ -188,6 +188,44 @@ mod tests {
         let mut bus = Transport::new(samples.position(now).unwrap(), now, Retained::default());
         assert_eq!(bus.tick("", now + Duration::from_millis(200), false, None).unwrap(), 3602.02);
         assert!(samples.receive(now, b"No more combinations to try, audio open failed\n").is_err());
+    }
+
+    #[test]
+    fn reports_hold_without_a_first_anchor_and_then_follow_report_time() {
+        let mut reports = Reports { origin: 2.0, ..Default::default() };
+        assert_eq!(reports.position(Duration::ZERO), None);
+        assert_eq!(reports.position(Duration::from_millis(250)), None);
+        reports.receive(Duration::from_millis(300), b"   0.0 M-A: 0.000 aq= 1KB\r").unwrap();
+        assert_eq!(reports.position(Duration::from_millis(300)), Some(2.0));
+        assert_eq!(reports.position(Duration::from_millis(350)), Some(2.05));
+        reports.receive(Duration::from_millis(400), b"   0.1 M-A: 0.000\r").unwrap();
+        assert_eq!(reports.position(Duration::from_millis(420)), Some(2.12));
+    }
+
+    #[test]
+    fn audio_start_failure_mutes_and_restarts_on_the_next_audible_edge() {
+        use std::cell::Cell;
+        let starts = Cell::new(0);
+        let mut bus = Transport::new(1.0, Duration::ZERO, Retained::default());
+        assert!((bus.advance(Duration::from_millis(50), false, |_, _| {
+            starts.set(starts.get() + 1); Err("no device".into())
+        }).unwrap() - 1.05).abs() < 1e-9);
+        assert_eq!(starts.get(), 0);
+        assert_eq!(bus.advance(Duration::from_millis(100), true, |_, _| {
+            starts.set(starts.get() + 1); Err("no device".into())
+        }).unwrap_err(), "no device");
+        assert_eq!(starts.get(), 1);
+        assert!((bus.advance(Duration::from_millis(150), false, |_, _| {
+            starts.set(starts.get() + 1); Err("no device".into())
+        }).unwrap() - 1.15).abs() < 1e-9);
+        assert_eq!(starts.get(), 1);
+        assert_eq!(bus.advance(Duration::from_millis(200), true, |_, _| {
+            starts.set(starts.get() + 1); Err("no device".into())
+        }).unwrap_err(), "no device");
+        assert_eq!(starts.get(), 2);
+        assert!((bus.advance(Duration::from_millis(250), false, |_, _| {
+            starts.set(starts.get() + 1); Err("no device".into())
+        }).unwrap() - 1.25).abs() < 1e-9);
     }
 
     #[test]

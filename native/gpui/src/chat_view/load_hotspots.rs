@@ -13,7 +13,7 @@ fn streamed_tail_preserves_index_and_measured_prefix() {
         let rows = (1..=count).map(|key| BackendRow {
             user: key % 2 == 1, text: "body".into(), render_key: Some(key),
             sdk_id: Some(key.to_string()), latest_page: true, message_time: None, turn_time: None,
-            turn_files: None, user_images: None, tool_group: None, reasoning_summary: None,
+            user_images: None, tool_group: None, reasoning_summary: None,
         }).collect();
         chat.set_backend_chat(false, "stream", rows, BackendHistory::Ready, String::new(), false);
         let first = chat.backend.as_ref().unwrap();
@@ -54,7 +54,7 @@ fn synthetic_chat_layout_hotspots() {
         user: i % 2 == 0, text: if i % 2 == 0 { "synthetic question".into() }
             else { "## Synthetic answer\n\nA **small** Markdown body.\n".into() },
         render_key: Some(i as u64 + 1), sdk_id: Some(format!("synthetic-{i}")), latest_page: true,
-        message_time: None, turn_time: None, turn_files: None, user_images: None, tool_group: None, reasoning_summary: None,
+        message_time: None, turn_time: None, user_images: None, tool_group: None, reasoning_summary: None,
     }).collect::<Vec<_>>().into();
     struct Probe(TranscriptRows);
     impl gpui::Render for Probe {

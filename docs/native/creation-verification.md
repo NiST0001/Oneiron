@@ -39,6 +39,118 @@
 - [色卡](../../tests/unit/creation/delivery/color-delivery.test.ts)、[多声流与透明代理](../../tests/unit/creation/media/proxy-parity.test.ts)、[WebM Alpha](../../tests/unit/creation/media/webm.test.ts)、[字幕](../../tests/unit/creation/post/captions.test.ts)、[示波](../../tests/unit/creation/post/analysis.test.ts)、[跟踪与动画](../../tests/unit/creation/collaboration/post-handoff.test.ts)、[合成输入录音](../../tests/unit/creation/post/recording.test.ts)覆盖对应的本地处理。MPEG-TS 单独取流、波形及变速沿[同一容器时钟](../../tests/unit/creation/timeline/retime.test.ts)。
 - [三镜六帧](../../tests/unit/creation/delivery/delivery.test.ts)、[预演附加原件](../../tests/unit/creation/generation/animatic-sync.test.ts)、[三类音轨](../../tests/unit/creation/delivery/audio-delivery.test.ts)和[双工程协作](../../tests/unit/creation/collaboration/collaboration.test.ts)核对请求、回执归属和本地合成。未向服务商发送请求。
 
+## 播放器基线（2026-12-22）
+
+[播放器方案](creation-playback-plan.md) P01 的无界面基线。Linux x86-64、AMD Ryzen 9 9950X3D（32 线程）、93 GiB 内存；Node 26.15.0、FFmpeg / ffprobe n9.1；Cargo 离线 debug 测试构建（`oneiron` opt-level 2）。所有素材为 `testsrc2` / `testsrc` 加正弦波，保存在临时目录，不写入工程资料。用 [基线脚本](../../scripts/creation-playback-baseline.mjs) 生成 4 秒 1080p60 H.264/AAC（240 帧）、3 秒 4K30 H.264 与 HEVC（各 90 帧）、96 帧 96×64 30000/1001 寻帧夹具；脚本内用 `livePlan` 生成直接合成、单机位 960×540、三机位 554×936（三视图各 554×312）的播放配方。
+
+复现命令：`node scripts/creation-playback-baseline.mjs --dir /tmp/oneiron-playback-baseline --run`，或 `ONEIRON_PLAYBACK_BASELINE_DIR=/tmp/oneiron-playback-baseline cargo test --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron creation::video::playback::baseline::creation_playback_baseline -- --ignored --exact --nocapture`。寻帧正确性沿原夹具：`ONEIRON_CREATION_SEEK_FIXTURE=/tmp/oneiron-playback-baseline/seek-96.mp4 cargo test --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron creation::video::playback::tests::creation_monitor_local_seek_matches_linear_decode_and_leaves_background_live -- --ignored --exact --nocapture`，本次 75–83 ms。
+
+**原件与整片缓存文件（当前 RGBA 管道）**
+
+| 样例 | 链路 | 有效/供给帧率 | 首帧 ms | 迟到均值/最大 ms | 子进程 CPU ms | 本进程 CPU ms | 子/本峰值 RSS KiB | 上传候选 MB/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p60 H.264 | 顺序解码+render_frame | 73.5 fps | 124 | — | 4,503（3.40 s） | 727 | 127,468 / 121,476 | 586 |
+| 1080p60 H.264 | 原件/静音实播 | 59.94 fps | 128 | 2.0 / 13.9 | 4,390（4.13 s） | 688 | 168,268 / 121,476 | 482 |
+| 4K30 H.264 | 顺序解码+render_frame | 18.7 fps | 190 | — | 6,411（4.96 s） | 993 | 291,476 / 121,476 | 602 |
+| 4K30 H.264 | 原件/静音实播 | 18.66 fps | 192 | 920 / 1,806 | 6,430（4.98 s） | 997 | 291,476 / 121,476 | 599 |
+| 4K30 HEVC | 顺序解码+render_frame | 18.3 fps | 198 | — | 6,866（5.09 s） | 1,036 | 358,976 / 121,476 | 587 |
+| 4K30 HEVC | 原件/静音实播 | 18.52 fps | 208 | 934 / 1,841 | 6,844（5.03 s） | 1,026 | 358,976 / 121,476 | 593 |
+
+**直接合成（`livePlan`，当前 FFmpeg 滤镜图，全部静音实播）**
+
+| 样例 | 合成尺寸 | 有效帧率 | 首帧 ms | 迟到均值/最大 ms | 总时长/媒体跨度 | 子进程 CPU ms | 上传候选 MB/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p60 单机位 | 960×540 | 46.48 fps | 91 | 589 / 1,170 | 5.25 / 3.98 s | 5,826 | 94.7 |
+| 4K30 H.264 单机位 | 960×540 | 12.91 fps | 157 | 1,966 / 3,926 | 7.08 / 2.97 s | 7,619 | 26.4 |
+| 4K30 HEVC 单机位 | 960×540 | 12.88 fps | 187 | 1,988 / 3,945 | 7.12 / 2.97 s | 8,006 | 26.2 |
+| 1080p30 三机位 | 554×936 | 20.99 fps | 184 | 891 / 1,753 | 5.87 / 3.97 s | 6,378 | 42.4 |
+
+**定位与声音**
+
+| 样例 | 定位到 RGBA 首帧 ms（3 次） | 首声音 ms | 1.30 s 时音频位置 ms | 备注 |
+| --- | ---: | ---: | ---: | --- |
+| 1080p60 H.264 | 147 / 215 / 201 | 96.3 | 1,245 | 每次定位 2 个 helper 启动；文件同次运行后 240 帧唯一到达、无 PTS 缺口 |
+| 4K30 H.264 | 226 / 249 / 274 | — | — | 每次定位 2 个 helper；静音实播 90 帧唯一到达但落后约 0.9 s |
+| 4K30 HEVC | 277 / 318 / 354 | — | — | 每次定位 2 个 helper；静音实播 90 帧唯一到达但落后约 0.9 s |
+| 1080p60 直接合成 | 未测（实时配方每次由 Node 重新交付） | 101.4 | 1,220 | 三机位首声音 96.3 ms、位置 1,225 ms |
+| Node 配方 | — | — | — | 四个 `livePlan` 同进程合计 1.95 ms（0.49 ms/个），不计业务 IPC |
+
+- 读数口径：供给帧率是同一 Rust 循环以加速时钟顺序收到完整 RGBA 再执行 `render_frame` 的供给能力，含 `into_bgra` 与 `RenderImage` 分配；实播由同一 `play` 循环约每 5 ms 观察一帧，迟到以首帧实际到达为时间原点、按 PTS 计算。上传候选按唯一到达帧 × 实际 RGBA 字节（1080p 8,294,400 B、4K 33,177,600 B、960×540 2,073,600 B、三机位 554×936 2,074,176 B）估得，**本次未进入 GPUI 窗口、图集上传、首次绘制提交或显存分配**，真实 GPU 上传/显存与实体音频留待 P13 和非 dummy 音频。当前播放循环只在首帧、到期和停止时才继续，5 ms 唤醒/轮询与测试自身 `render_frame` 会计入本进程 CPU；子进程 CPU 为 FFmpeg/ffprobe 的 `getrusage(RUSAGE_CHILDREN)` 差值，峰值 RSS 取各进程最大常驻而非并发合计，子进程峰值跨样例只增不减。
+- 瓶颈排序（在本次机器与 debug 构建下）：1080p60 原件刚好满足 60 fps（迟到 p95 约 21 ms），4K30 原件只有约 18.5 fps，首帧 190–208 ms；直接合成在 960×540 就低于实时（1080p60 46 fps、4K30 13 fps），三机位 30 fps 目标仅 21 fps，FFmpeg 单线程滤镜与末端 `format=rgba` 是主要耗时；拖动每次重启 ffprobe+ffmpeg 后首帧 147–354 ms。1080p60 原件顺序路径的 `render_frame` 约 1.49 ms/帧、4K 约 5.0–5.2 ms/帧，RGBA 上传候选 0.48–0.60 GB/s；声音首报约 0.10 s，短窗内推进比约 1.25/1.30，尚非首要瓶颈。以上仅固定合成样例的本机快照，不代表全部编码/素材、实际窗口或发行包表现。
+
+## 播放器管道优化（P03）
+
+在 P01 同一夹具、构建和机器上，只对创作播放相关的 FFmpeg 调用做三项调整：`showinfo=checksum=0`；滤镜线程 `-filter_threads 4` / 视频配方 `-filter_complex_threads 4`（音频混音仍为 1，输入解码仍 `-threads 1`）；解码和探测的管道暂存块 8 KiB → 64 KiB，复用槽满时等待 20 ms → 2 ms。没有改解码输出像素格式、缓冲顺序或时间戳解析；直接读入帧缓冲和取消拷贝留待后续。
+
+| 样例 | 指标 | P01 基线 | P03 后 |
+| --- | --- | ---: | ---: |
+| 1080p60 H.264 原件 | 顺序供给帧率 | 73.5 fps | 282.0 fps |
+| 1080p60 H.264 原件 | 静音实播有效帧率 / 最大迟到 | 59.94 fps / 13.9 ms | 59.95 fps / 4.8 ms |
+| 4K30 H.264 原件 | 顺序供给帧率 | 18.7 fps | 53.6 fps |
+| 4K30 H.264 原件 | 静音实播有效帧率 / 最大迟到 | 18.66 fps / 1,806 ms | 29.98 fps / 3.7 ms |
+| 4K30 HEVC 原件 | 顺序供给帧率 | 18.3 fps | 54.0 fps |
+| 4K30 HEVC 原件 | 静音实播有效帧率 / 最大迟到 | 18.52 fps / 1,841 ms | 29.98 fps / 5.9 ms |
+| 1080p60 直接合成 | 有效帧率 / 最大迟到 | 46.48 fps / 1,170 ms | 59.97 fps / 5.1 ms |
+| 4K30 H.264 直接合成 | 有效帧率 / 最大迟到 | 12.91 fps / 3,926 ms | 29.99 fps / 5.2 ms |
+| 4K30 HEVC 直接合成 | 有效帧率 / 最大迟到 | 12.88 fps / 3,945 ms | 29.98 fps / 5.3 ms |
+| 1080p30 三机位直接合成 | 有效帧率 / 最大迟到 | 20.99 fps / 1,753 ms | 29.98 fps / 4.6 ms |
+| 1080p60 / 4K30 H.264 / HEVC 定位 | 3 次定位中位数 | 201 / 249 / 318 ms | 178 / 205 / 264 ms |
+| 1080p60 原件 / 直接合成声音 | 首声音 | 96 / 101 ms | 96 / 152 ms |
+| 4K30 H.264 原件静音实播 | 子进程 CPU / 子进程峰值 RSS | 6,430 ms / 291,476 KiB | 7,327 ms / 488,296 KiB |
+| 1080p60 直接合成 | 子进程 CPU | 5,826 ms | 6,262 ms |
+
+- 全部实播样例无 PTS 缺失，首帧从 1080p 的 166 ms/4K 的 140–151 ms（顺序脚本含构建或调度波动，实播首帧 118–159 ms）进入；4K 原件与全部直接合成从未跟上目标转为达到 30/60 fps 目标。CPU 和内存有代价：4 滤镜线程在 4K 上每帧占用与子进程峰值 RSS 上升（4K 原件峰值约增加 0.2–0.3 GB），1080p 声音首报在直接合成样例有波动；本机为 32 线程，其他核心数环境需沿同一夹具复测。原夹具的 6 项单测通过，额外运行 5 项既有 FFmpeg 忽略用例（96 帧寻帧、直接层循环暂停/续播、三机位切台、无标签原件音画、背景层合成）也通过；`local_ffmpeg_pts_and_close_receipt` 需要 32×16 专用夹具，本次未提供未执行。
+
+### 播放追帧（P04）
+
+`VideoSource::poll_latest_due` 只在创作者的 `Target::Play` 使用，壁纸继续逐帧 `poll_frame`，静帧走单帧 `poll_frame`。可控时钟单测首次以 0 ms 建立时钟原点，在 80 ms 时取 0.067 s 帧、留下 0.100 s 帧，随后分别在 80 ms 和 100 ms 验证保留与到期；VFR 序列 0/40/125 ms 在 80 ms 取 40 ms，125 ms 在 110 ms 仍未到期、130 ms 才显示；逐帧 0/33/67 ms 不被跳过。声音报告未到时保持位置，300 ms 锚定后按报告到达时间推进；启动失败返回错误后静音时钟从上一位置继续，下一次有声边沿重新尝试启动（单测 `audio_start_failure_mutes_and_restarts_on_the_next_audible_edge`）。重跑 P03 基线：全部实播目标 59.95/29.96/29.96/29.97/29.98/29.99 fps，无缺少 PTS，最大迟到 3.5–7.0 ms，首帧与 P03 同量级；固定 5 ms 轮询与 UI 绘制仍留待后续唤醒/GPU 阶段处理。
+
+### 拖动与静帧缓存（P05）
+
+`VideoState::seek` 保留当前已显示画面和静帧缓存，另用 `Playback::seek_still` 退休进行中的 visit；同一目标的进行中请求不重复重启；`Playback::receive_frame` 对完成的静帧按源 JSON 哈希和帧号写入 64 MiB LRU 缓存（保留共享 `FrameViews`，源变化清空，超大单帧不缓存，`Playback::stop` 清空）。单测覆盖同目标保留、缓存命中/字节预算与源键隔离；`rapid_scrubs_keep_only_the_latest_target...` 与 monitor 5 项单测通过（P04 基线之外）。顺序播放的帧也按源键与 `round(pts × fps)` 写入同一缓存，单测验证播放帧可由同一键取回。同源前向解码会话复用与真实窗口拖动 P95 尚未实现/测量，留待后续。
+
+### GPUI 视频纹理（P06）
+
+`native/gpui-wgpu/src/video.rs` 新增 `VideoTexture`：以稳定占位 `RenderImage` 的 `ImageId` 注册专用 `Rgba8Unorm` 纹理，`update_rgba` 递增版本，图集只在被绘制时发现版本变化才 `queue.write_texture`。`WgpuAtlas::get_or_insert_with` 对该图片键直接返回专用纹理 tile，绕过普通图集分配与通道交换，`get_texture_info` 供原彩色图片批次绑定，移除/尺寸变化/清空时释放或重建；`WgpuAtlas::clear` 与设备丢失清空映射。新增 `wgpu_atlas::tests::video_texture_uploads_only_changed_versions_and_reuses_tile` 通过（本机 Vulkan 适配器）：红→重复绘制只上传 1 次，蓝帧上传到 2 次，尺寸变化重建新纹理与 generation，移除后查询为空。完整场景裁剪、玻璃重放、多窗口释放和实际呈现仍需 P07/P13 核对。
+
+### 统一视频绘制（P07）
+
+`Playback` 新增 `VideoSurface`/`VideoPicture`：一帧共享视图只调用一次 `VideoTexture.update_rgba`，`VideoPicture::element()` 用 GPUI `canvas` 的实测矩形做等比完整显示，再把源矩形映射为 `paint_image` 的 `image_bounds`；多机位整带只上传一次，各机位通过 `angle` 选源区（`[0, i·viewHeight, width, viewHeight]`）。节目监视器、机位卡、全屏原件和节点历史已改用该组件，生产路径不再逐帧构造旧 `RenderImage`、CPU 通道交换或 `crop_imm().to_image()`；旧 `view/render_frame` 适配保留在测试与离线基线。验证：playback 10 项、已跑 video 7 项、viewer 1 项单测通过，默认与基础版编译检查通过。完整窗口中的实际采样/裁剪、线性采样边界、玻璃重放与多窗口释放仍需 P13 实窗核对。
+
+### GPU SDR 色彩转换（P08）
+
+`gpui_wgpu::video` 增加 8 位、无 Alpha、逐行 SDR I420 入口 `update_i420(width,height,y,y_stride,u,u_stride,v,v_stride,Yuv420Info)`，支持受限/全幅量程、BT.709/sRGB 传递与中心/左上色度定位；行距可大于可见宽度。`video_convert.rs` 在 GPUI 同一设备与队列上用全屏三角形 WGSL 完成 BT.709 矩阵、量程展开、BT.709→线性→sRGB 编码，写入专用 `Rgba8Unorm` 视频纹理后再由原彩色批次采样；管线、平面纹理、uniform/bind group 随图集清理与设备丢失重建。CPU 参考与离屏最终像素测试 `i420_limited_and_full_colors_match_the_sdr_reference` 覆盖黑白、灰阶、红/蓝/肤色和受限/全幅，逐通道 ≤2/255；`video_texture_accepts_i420_with_row_padding_and_reuses_the_upload` 覆盖非紧密行距、重复绘制不重传、非法尺寸拒绝与退出清理。尚未接入真实 FFmpeg 解码选择，留待 P09。
+
+### YUV 原件与缓存传输（P09）
+
+`background_video.rs` 新增 `start_monitor_yuv`：仅对 ffprobe 证实为 8 位、无 Alpha、偶数尺寸、逐行、`yuv420p`、BT.709 原色/矩阵、`tv`/`pc` 量程、`bt709`/`iec61966-2-1` 传递、色度位置明确（`left`/中心）且无旋转的 SDR 文件，让 FFmpeg 解码直接输出 `yuv420p` rawvideo（`showinfo=checksum=0`），不经过 `format=rgba` 或 swscale；帧载荷用单块共享数据的平面偏移、行距和色度元数据表示，进入 P08 GPU 转换。其余文件、未知标签、透明 WebM、其他采样格式、奇数尺寸、场序不明及直接合成复杂配方继续走原 RGBA/FFmpeg 滤镜路径。`VideoFrame` 保留 RGBA 壁纸接口，测试夹具 `start_monitor` 继续走旧路径。验证：`yuv_probe_accepts_only_declared_even_sdr_i420_files` 通过；新增 ignored 用例 `creation_monitor_yuv_original_preserves_planes_and_pts` 用 96 帧 30000/1001 夹具验证 96×64 平面长度、Y/U/V 偏移与行距、受限 BT.709 色度元数据及全部 96 帧序号，通过。1080p 每帧有效管道/上传载荷由 8,294,400 B 降至 3,110,400 B，4K 由 33,177,600 B 降至 12,441,600 B（仍含应用侧 `VideoTexture` 复制）；真实窗口观感与完整色彩矩阵待 P13。
+
+### 本机硬件解码实验（P11）
+
+本机 Linux x86-64、NVIDIA GeForce RTX 5090（驱动 620.85，FFmpeg n9.1，CUDA/NVDEC 可用；VA-API 设备 `/dev/dri/renderD128` 存在但该组合下 VA-API 输出在编码器前失败）。仅在显式实验入口 `VideoSource::start_inner(..., allow_yuv=true, Some("cuda"))` 调用，生产默认 `start_monitor_yuv` 仍传 `None` 走软件解码。硬件解码帧先经 `format=yuv420p` 归一化后进入与 P09 相同的 I420 路径；三种样例输出与软件逐字节比较 **0 differing bytes**，PTS/帧序号全部一致。
+
+| 样例 | 软件首帧 / 总耗时 / 子进程 CPU | CUDA 首帧 / 总耗时 / 子进程 CPU |
+| --- | --- | --- |
+| 1080p60 H.264 240 帧 | 98.8 / 514.3 / 601.4 ms | 219.6 / 661.2 / 658.7 ms |
+| 4K30 H.264 90 帧 | 119.9 / 619.6 / 853.1 ms | 211.2 / 595.7 / 1166.6 ms |
+| 4K30 HEVC 90 帧 | 128.2 / 946.5 / 1220.2 ms | 194.8 / 588.7 / 1236.1 ms |
+
+- 结论：CUDA 首次解码有约 70–120 ms 上下文/下载开销，首帧变慢；1080p 短片总耗时更差；4K30 HEVC 稳态解码明显更快（总耗时 −38%），4K H.264 略快，子进程 CPU 没有同步下降（NV12→I420 归一化与 CUDA 开销抵消）。未测实际窗口呈现、音频设备与跨平台驱动；结论只覆盖本机 CUDA/NVDEC，**不建议默认启用**，若未来加 opt-in 选项也仅建议长片/4K HEVC 且需保留首次初始化回退与软件路径。生产默认仍走 P09 软件 YUV。
+
+### 播放器离线收口（P12）
+
+- 已交付范围：P01 基线、P02 共享解码帧、P03 管道与滤镜线程优化、P04 主时钟追帧、P05 静帧/播放帧 LRU 缓存与过渡保图、P06 专用 GPUI 视频纹理、P07 统一播放视图与多机位子区、P08 GPU I420→sRGB 转换、P09 原件/预渲染 YUV 传输、P11 本机 CUDA 硬解实验。P10 已由用户从任务面板删除，单视频时间线继续使用现有 `livePlan` 直接合成路径。
+- 本轮最终定向复核（默认构建、Linux x86-64、离线锁定依赖）：`creation::video::playback::tests` 10 通过 / 5 ignored；`background_video::tests` 6 通过 / 3 ignored；`gpui-pre-wgpu` 视频纹理与转换 3 通过；`cargo check --no-default-features --bin oneiron` 通过。此前各阶段已分别运行 5 项既有 FFmpeg 忽略用例（96 帧寻帧、直接层循环/暂停、三机位切台、无标签原件音画、背景合成）与 96 帧 YUV 原件用例，均通过；新增 `hardware_yuv_decode_matches_software_on_local_cuda` 的 3 个样例已在本机跑过。`local_ffmpeg_pts_and_close_receipt` 仍缺 32×16 专用夹具未执行。
+- 仍未验收：真实 GPUI 窗口中的纹理呈现、裁剪/线性采样边界、玻璃重放、多窗口释放、实体音频与长时音画同步；跨平台 CUDA/VAAPI/Metal/D3D11 硬解；实际创作资料与收费流程。需要用户另行授权窗口/音频设备后由 #14 核对。P01/P03 的旧 RGBA 基线含旧测试适配器成本，P09 后生产原件走 YUV 且 GPU 上传未在无窗口测试中计费；后续若改基线应统一按 GPU/窗口口径重测。
+
+### 实窗与实体音频核对（P13，部分完成）
+
+授权后使用隔离临时 profile/Pi 根与 640×360、30 fps、3 s 的合成 H.264/AAC 工程（白闪与 660 Hz 提示音在源时间 1.0 s 重合），通过开发启动器打开真实 GPUI 窗口，未写入用户配置或真实资料。已观察：
+- 创作首页 -> 临时工程 -> 视频页：节目监视器实际显示彩条/测试图；点击播放后启动 `ffmpeg` 直接合成与 `ffplay` 音频进程，播放头推进至片尾；默认构建实际走了 P07 视频纹理绘制，无旧逐帧 `RenderImage` 路径报错。
+- 实体音频输出：从 PipeWire 输出监视源 `parec --device=63` 录到唯一 0.20 s 提示音 burst，音频峰值 RMS 约 2062；同时以 `grim -g` 约 25 ms 间隔采集监视器区域，检测到唯一白色闪帧。以同一记录时钟计，音频 onset 2.490 s、画面白闪 onset 2.658 s，**输出端音频约领先画面 168 ms**（含约 25 ms 截图粒度与监视录音 10–20 ms 缓冲；未达到逐帧精确延迟测量）。
+- 素材库选中临时视频按 F11 打开独立全屏原件窗口「test.mp4 — Oneiron」（3440×1440），画面经 P09 YUV 原件路径正确显示彩条；Esc 关闭全屏窗口返回主窗口；再以窗口关闭关闭主窗，日志观察到 `sidecar stopped; process exit and stdout close observed`，无测试进程残留。
+- 未核项：节点历史播放器、并排窗格、菜单遮挡、连续拖动逐帧/P95、循环、多机位实时切台与保存、跨模块切换的实际窗口核对；平台仅 Linux Wayland / NVIDIA + PipeWire，Windows/macOS 与其他合成器/设备未测。P10 已删除，单视频直接合成优化不在此范围。
+
 ## 回归与构建
 
 - 创作 Vitest 加能力刷新、新稿工具切换：49 个文件、268 项通过；默认跳过的长片另用 `PION_CREATION_LONG_EDIT=1` 执行通过。另选工作代理与能力相关 4 项、[选装隔离样例](../../tests/native/creation-install.test.mjs) 3 项通过；不同集合有重合。

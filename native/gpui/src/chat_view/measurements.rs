@@ -610,10 +610,6 @@ impl BackendHistoryRows {
             let first = visible.start;
             let above = preload.following || anchor.is_some();
             for i in measurements.preload_candidates(top, viewport.size.height, visible, above) {
-                // An existing disclosure can change height on the host clock.
-                // Leave those rows to normal layout, including on re-exposure.
-                if self.rows[i].turn_files.as_ref().is_some_and(|card|
-                    self.turn_cards.borrow().contains_key(&card.changes.user_key)) { continue; }
                 if measurements.exact[i] {
                     // Rebuild an evicted parse in the same four-row budget. Its
                     // measured height remains valid and needs no layout trial.

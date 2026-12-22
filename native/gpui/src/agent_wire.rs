@@ -528,7 +528,7 @@ fn business_params(p: &Value) -> bool {
         && match p["domain"].as_str() {
             Some("creation") => p["target"].is_null(),
             Some("bots") => p["target"].is_null() && matches!(p["operation"].as_str(),
-                Some("list" | "banks" | "local" | "plugins" | "projects" | "read" | "create" | "save" | "copy" | "archive" | "open" | "status" | "memory" | "detail" | "remember" | "update" | "forget")),
+                Some("list" | "banks" | "local" | "plugins" | "projects" | "read" | "create" | "save" | "copy" | "archive" | "delete" | "open" | "status" | "memory" | "detail" | "remember" | "update" | "forget")),
             Some("plugins") => p["target"].is_null() && matches!(p["operation"].as_str(),
                 Some("snapshot" | "catalog" | "installed" | "prepare" | "apply" | "operation" | "open")),
             Some("terminal") => p["target"].is_null() && matches!(p["operation"].as_str(),

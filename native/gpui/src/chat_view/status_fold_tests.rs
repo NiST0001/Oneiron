@@ -289,7 +289,7 @@ fn long_activity_drawer_preserves_scroll_extent_during_disclosure() {
         }), &ThinkingSummary { source: ThinkingSummarySource::CodexResponses, text: "summary".into(), partial: false });
         chat.backend.as_mut().unwrap().activities = (0..512).map(|key| BackendRow {
             render_key: Some(key), latest_page: true, sdk_id: None, user: false, text: String::new(),
-            message_time: None, turn_time: None, turn_files: None, user_images: None,
+            message_time: None, turn_time: None, user_images: None,
             tool_group: None, reasoning_summary: summary.clone(),
         }).collect();
         let handle = cx.open_window(options(1280., 800.), |_, cx| cx.new(|_| FoldLayout {

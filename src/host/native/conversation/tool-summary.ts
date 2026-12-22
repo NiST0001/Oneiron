@@ -2,7 +2,7 @@ import { objectRecord as record } from './object-record'
 import { ONEIRON_TOOLS, PLAN_READ_ONLY_BUILTIN_TOOL_NAMES } from '../../../shared/capabilities'
 import type { NativeToolInput, NativeToolOutput, NativeToolSummary } from '../../../shared/desktop-protocol/native-tool-summary'
 import { historyRedacted } from './history-branch'
-import { sensitivePath, unsafeText } from './history-file-changes'
+import { sensitivePath, unsafeText } from './history-tools'
 
 const ordinary = new Set<string>([...PLAN_READ_ONLY_BUILTIN_TOOL_NAMES, 'edit', 'write', 'bash', 'powershell'])
 export const ordinaryToolName = (v: unknown): v is string => typeof v === 'string' && ordinary.has(v)

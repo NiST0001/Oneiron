@@ -244,6 +244,12 @@ impl Workspace {
         if self.workbench.bots.opening.is_some() { self.chat.retire_catalog_open(false); }
     }
 
+    pub(crate) fn forget_bot(&mut self, id: &str) {
+        if self.workbench.bots.opening.as_ref().is_some_and(|bot| bot.id == id) { self.cancel_bot_open(); }
+        if self.workbench.bots.last.as_ref().is_some_and(|bot| bot.id == id) { self.workbench.bots.last = None; }
+        self.dirty = true;
+    }
+
     pub(crate) fn switch_bot_mode(&mut self, bots: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) {
         if bots {
             // Only an explicit return to the tab can resume a previously opened Bot.

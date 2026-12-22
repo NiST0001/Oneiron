@@ -44,7 +44,7 @@ export type AgentBridge = Pick<BridgeRuntime,
   | 'queuedMessageImage' | 'editQueuedMessage' | 'moveQueuedMessage' | 'removeQueuedMessage'
   | 'sendQueuedMessage'
   // backend stop
-  | 'stop'
+  | 'stop' | 'stopSessionBackend'
   // send
   | 'send' | 'queue' | 'startVerificationRepair' | 'abort' | 'abortNativeConversation' | 'getStderr'
   // sessions
