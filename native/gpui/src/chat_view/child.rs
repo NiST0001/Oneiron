@@ -69,7 +69,7 @@ impl ChildTranscript {
             .child(div().flex_none().text_color(ink(forced, MUTED)).child(crate::tr_format!("{status} · 只读{suffix}", "{status} · Read-only{suffix}")));
         let mut body = div().size_full().min_h_0().flex().flex_col().pt(top).child(header);
         if self.chat.backend.as_ref().is_some_and(|snapshot| !snapshot.rows.is_empty()) {
-            body = body.child(self.chat.transcript_impl(frame, forced, blocked, owner, None, None, None, px(0.)));
+            body = body.child(self.chat.transcript_impl(frame, forced, blocked, owner, None, None, None, px(0.), false));
         }
         body
     }

@@ -33,7 +33,7 @@ impl ChatView {
         link_owner: gpui::WeakEntity<crate::composer_view::MainView>, clearance: Option<Rc<Cell<Pixels>>>,
         editor_wheel: Option<SmoothScrollHandle>,
     ) -> Div {
-        self.transcript_impl(frame, forced, blocked, link_owner, clearance, editor_wheel, None, px(0.))
+        self.transcript_impl(frame, forced, blocked, link_owner, clearance, editor_wheel, None, px(0.), false)
     }
 
     /// Reads this pane's same-frame Composer clip top in window logical pixels,
@@ -42,13 +42,15 @@ impl ChatView {
     pub(crate) fn transcript_with_composer_top(&mut self, frame: &ChatGlassFrame, forced: bool, blocked: bool,
         link_owner: gpui::WeakEntity<crate::composer_view::MainView>, clearance: Option<Rc<Cell<Pixels>>>,
         editor_wheel: Option<SmoothScrollHandle>, composer_top: Rc<dyn Fn() -> Option<Pixels>>, top_inset: Pixels,
+        reduced_motion: bool,
     ) -> Div {
-        self.transcript_impl(frame, forced, blocked, link_owner, clearance, editor_wheel, Some(composer_top), top_inset)
+        self.transcript_impl(frame, forced, blocked, link_owner, clearance, editor_wheel, Some(composer_top), top_inset, reduced_motion)
     }
 
     pub(super) fn transcript_impl(&mut self, frame: &ChatGlassFrame, forced: bool, blocked: bool,
         link_owner: gpui::WeakEntity<crate::composer_view::MainView>, clearance: Option<Rc<Cell<Pixels>>>,
         editor_wheel: Option<SmoothScrollHandle>, composer_top: Option<Rc<dyn Fn() -> Option<Pixels>>>, top_inset: Pixels,
+        reduced_motion: bool,
     ) -> Div {
         let oneiron = self.quiet_status && !self.bot_mode;
         if blocked { self.set_activity_turn(None); }
@@ -169,12 +171,17 @@ impl ChatView {
                 .pt(top_inset + px(if oneiron { 26. } else { 0. }))
                 .when(oneiron, |d| d.child(diagnostic_transcript_heading(forced)));
             return if top_inset > px(0.) {
-                scroll_region("chat-history", &self.view().transcript, blocked, empty.flex_none()).flex_1().min_h_0()
+                let animate = !blocked && !forced && !reduced_motion && !self.status_immediate;
+                let view = self.view();
+                view.transcript_smooth.set_animation_enabled(animate);
+                smooth_scroll_region("chat-history", &view.transcript_smooth, blocked, empty.flex_none()).flex_1().min_h_0()
             } else { empty.flex_1() };
         }
         let bot = self.bot_mode;
         let sample = Sample::for_route(bot, &self.route);
+        let animate = !blocked && !forced && !reduced_motion && !self.status_immediate;
         let view = self.view();
+        view.transcript_smooth.set_animation_enabled(animate);
         let mut messages = div().w_full().flex_shrink_0().flex().flex_col().gap(px(if oneiron { 26. } else { 18. }))
             .pt(top_inset + px(if oneiron { 26. } else { 18. })).pr(px(12.))
             .when(oneiron, |d| d.pl(px(16.)));
@@ -190,7 +197,8 @@ impl ChatView {
             }
         }
         let messages = SampleTranscriptContent { messages, clearance };
-        scroll_region("chat-history", &view.transcript, blocked, history_rail::transcript_column(messages)).flex_1().min_h(px(0.))
+        smooth_scroll_region("chat-history", &view.transcript_smooth, blocked,
+            history_rail::transcript_column(messages)).flex_1().min_h(px(0.))
     }
 
     pub(crate) fn history_preview_glass(&self) -> OverlayGlass { self.history_preview_glass.clone() }

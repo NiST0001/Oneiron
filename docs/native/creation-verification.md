@@ -151,6 +151,10 @@
 - 素材库选中临时视频按 F11 打开独立全屏原件窗口「test.mp4 — Oneiron」（3440×1440），画面经 P09 YUV 原件路径正确显示彩条；Esc 关闭全屏窗口返回主窗口；再以窗口关闭关闭主窗，日志观察到 `sidecar stopped; process exit and stdout close observed`，无测试进程残留。
 - 未核项：节点历史播放器、并排窗格、菜单遮挡、连续拖动逐帧/P95、循环、多机位实时切台与保存、跨模块切换的实际窗口核对；平台仅 Linux Wayland / NVIDIA + PipeWire，Windows/macOS 与其他合成器/设备未测。P10 已删除，单视频直接合成优化不在此范围。
 
+### 时间线缩略图与起播预热
+
+`clip.thumbnails` 以独立只读队列（不阻塞 `playback.live` 与编辑写入）为可见视频片段生成缓存的胶片条 PNG，按片段变速/裁边后的源帧采样并支持任意排序映射；时间线为视频片段居中绘制去饱和胶片条，图片片段使用已有缩略图。新增 Vitest `渲染时间线视频片段缩略图条并复用缓存` 通过。播放会话在静帧/暂停位置预热门控解码进程，`Playback::pause` 保留 visit，`toggle_monitor` 按循环区间匹配直接恢复同一会话；`play_pass` 使用暂停时冻结的单调时钟，恢复时从当前帧继续音频与视频。playback 10 项、video UI 7 项、Node 缩略图 1 项与既有 FFmpeg 忽略用例已复核，真实窗口临时工程确认时间线片段显示胶片缩略图、在帧 39 暂停位置预热后空格播放推进至片尾并启动实体音频进程。
+
 ## 回归与构建
 
 - 创作 Vitest 加能力刷新、新稿工具切换：49 个文件、268 项通过；默认跳过的长片另用 `PION_CREATION_LONG_EDIT=1` 执行通过。另选工作代理与能力相关 4 项、[选装隔离样例](../../tests/native/creation-install.test.mjs) 3 项通过；不同集合有重合。

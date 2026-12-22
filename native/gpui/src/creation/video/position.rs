@@ -14,7 +14,7 @@ struct Position {
     track: String,
     asset: String,
     cursor: i64,
-    zoom: i32,
+    zoom: f64,
     scale: bool,
     snap: bool,
     desk: layout::Desk,
@@ -65,6 +65,10 @@ impl VideoState {
 }
 
 impl CreationPanel {
+    fn zoom_value(zoom: f64) -> Value {
+        if zoom.fract() == 0. { json!(zoom as i64) } else { json!(zoom) }
+    }
+
     // Detach the page handle before the shared page resets its scroll and form.
     pub(in crate::creation) fn park_video(&mut self) {
         self.video.visit("", "", &mut self.form, &mut self.scroll);
@@ -84,7 +88,7 @@ impl CreationPanel {
             (&owner.last, parked.cursor, &parked.track, parked.zoom)
         };
         find(&self.data["project"]["sequences"], sequence)?;
-        Some(json!({"sequenceId":sequence, "frame":cursor, "trackId":track, "zoom":zoom}))
+        Some(json!({"sequenceId":sequence, "frame":cursor, "trackId":track, "zoom":Self::zoom_value(zoom)}))
     }
 
     // Jobs keep the generation ID, even when a different lane now owns it.
@@ -131,7 +135,7 @@ impl CreationPanel {
         if first_visit && let Some(slot) = saved.and_then(|s| s["sequences"].get(key)) {
             self.video.cursor = frame(&slot["frame"]);
             self.video.track = label(&slot["trackId"]).to_owned();
-            self.video.zoom = frame(&slot["zoom"]) as i32;
+            self.video.zoom = slot["zoom"].as_f64().unwrap_or_default();
         }
         self.video.cursor = self.video.cursor.clamp(0, (extent(seq) - 1).max(0));
         if super::owner(seq, &self.video.track).is_none() {
@@ -192,7 +196,7 @@ fn projects_restore_their_last_sequence_and_explicit_selection_without_restartin
     panel.video.snap = false;
     panel.video.track = "track".into();
     panel.video.cursor = 124;
-    panel.video.zoom = 3;
+    panel.video.zoom = 3.;
     panel.video.timeline.set_offset(gpui::point(px(-270.), px(0.)));
     panel.scroll.set_offset(gpui::point(px(0.), px(-310.)));
     panel.form["videoClips"] = json!({"project":"p", "sequence":"b", "revision":2, "ids":["one", "two"]});
@@ -207,7 +211,7 @@ fn projects_restore_their_last_sequence_and_explicit_selection_without_restartin
     panel.data["project"]["id"] = json!("q");
     panel.selected = "b".into();
     panel.sync_video_position();
-    assert_eq!((panel.video.cursor, panel.video.zoom), (0, 0));
+    assert_eq!((panel.video.cursor, panel.video.zoom), (0, 0.));
     assert!(panel.form["videoClips"].is_null());
     panel.video.cursor = 9;
     panel.data["project"]["id"] = json!("p");
@@ -215,7 +219,7 @@ fn projects_restore_their_last_sequence_and_explicit_selection_without_restartin
     assert_eq!(panel.video.sequence, "b");
     assert_eq!(panel.video.track, "track");
     assert!(!panel.video.snap);
-    assert_eq!((panel.video.cursor, panel.video.zoom), (124, 3));
+    assert_eq!((panel.video.cursor, panel.video.zoom), (124, 3.));
     assert_eq!(panel.video.timeline.offset().x, px(-270.));
     assert_eq!(panel.scroll.offset().y, px(-310.));
     assert_eq!(panel.form["videoClips"]["ids"], json!(["one", "two"]));
@@ -272,7 +276,7 @@ fn saved_positions_seed_each_sequence_once_and_follow_the_current_cut() {
     panel.sync_video_position();
     assert_eq!(panel.video_position().unwrap(), json!({"sequenceId":"b", "frame":90, "trackId":"t", "zoom":3}));
     panel.video.cursor = 76;
-    panel.video.zoom = 1;
+    panel.video.zoom = 1.;
     panel.sync_video_position();
     panel.park_video();
     assert_eq!(panel.video_position().unwrap()["frame"], 76);
@@ -283,7 +287,7 @@ fn saved_positions_seed_each_sequence_once_and_follow_the_current_cut() {
     panel.sync_video_position();
     panel.data["project"]["revision"] = json!(8);
     panel.sync_video_position();
-    assert_eq!((panel.video.cursor, panel.video.zoom), (76, 1));
+    assert_eq!((panel.video.cursor, panel.video.zoom), (76, 1.));
     panel.data["project"]["revision"] = json!(9);
     panel.data["project"]["sequences"][1]["tracks"].as_array_mut().unwrap().pop();
     panel.sync_video_position();

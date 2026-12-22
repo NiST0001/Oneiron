@@ -160,12 +160,19 @@ impl CreationPanel {
     }
 
     pub(super) fn toggle_monitor(&mut self, cx: &mut Context<Self>) {
-        if self.video.playback.playing() { self.video.playback.pause(); return; }
+        if self.video.playback.playing() { self.video.playback.pause(); cx.notify(); return; }
         if self.properties_pending() { self.flush_properties(cx); }
         let Some((first, repeat)) = self.playback_start() else {
             self.error = Some(crate::i18n::tr("时间线为空，请先添加片段。").into());
             return;
         };
+        if self.video.playback.resume_matching(repeat) {
+            self.video.playing = None;
+            self.video.preview_revision = None;
+            self.error = None;
+            cx.notify();
+            return;
+        }
         if repeat.is_some_and(|range| range.first == range.last) { self.timeline_seek(first); return; }
         if self.video.cursor != first { self.timeline_seek(first); }
         self.video.playing = None;

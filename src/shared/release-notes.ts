@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.31',
+    changes: [
+      '创作文本页新建文档统一使用 Markdown（.md），其他格式仍可导入和打开。',
+      '视频页在文字输入框外按空格可播放或暂停。时间线按住 Ctrl 滚轮缩放时间轴，按住 Alt 滚轮调整轨道高度。'
+    ]
+  },
+  {
     version: '0.2.30',
     changes: [
       '智能体配置页支持复制已保存配置，创建独立空会话。确认永久删除智能体会一并删除其会话、文件和记忆，保留外部项目。',

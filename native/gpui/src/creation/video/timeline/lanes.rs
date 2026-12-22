@@ -1,5 +1,6 @@
 //! Visible track headers, clips and markers on the same snapped row grid.
 use super::*;
+use gpui::img;
 
 fn frame_preview_size(lane_height: f32) -> (f32, f32) {
     let height = lane_height - 7. - 4.;
@@ -22,7 +23,7 @@ impl Lane {
 }
 
 impl CreationPanel {
-    fn video_block(&self, row: &Value, block: &Value, lane: Lane,
+    fn video_block(&mut self, row: &Value, block: &Value, lane: Lane,
         window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let track = if ai(block) { block } else { row };
         let clip = (!ai(block)).then_some(block);
@@ -42,12 +43,13 @@ impl CreationPanel {
             None if audio(track) && track["preview"] != true => track["selectedId"].as_str(),
             None => None,
         };
-        let asset = source.and_then(|key| find(&self.data["project"]["assets"], key));
-        let wave = asset.and_then(|a| self.audio_waveform(track, clip, a, lane.rate, height, color));
+        let asset = source.and_then(|key| find(&self.data["project"]["assets"], key)).cloned();
+        let thumb = asset.as_ref().and_then(|a| self.clip_thumb(track, block, a, width, height, window, cx));
+        let wave = asset.as_ref().and_then(|a| self.audio_waveform(track, clip, a, lane.rate, height, color));
         let title_height = if ai(track) && wave.is_some() { 18. } else { 20. };
         let title_left = left.max(lane.clip.left().as_f32());
         let title_width = (left + width).min(lane.clip.right().as_f32()) - title_left;
-        let name = clip_name(block, asset, row);
+        let name = clip_name(block, asset.as_ref(), row);
         let paired = audio(row) && self.generated_sound(block);
         let link = if paired { crate::i18n::tr("AI 原声 · ") } else if block["link"].is_string() { crate::i18n::tr("联 · ") }
             else if ai(block) && asset.is_some() { "AI · " } else { "" };
@@ -61,6 +63,23 @@ impl CreationPanel {
         let face = ElementId::from(format!("video-block-{}-{key}", id(track)));
         let enabled = self.ready() && row["locked"] != true && !row["linkedTrackId"].is_string();
         let mut content = div().relative().w_full().h(px(height)).flex().flex_col().justify_center().overflow_hidden();
+        if self.palette != NativePalette::Contrast
+            && let Some(entry) = thumb
+            && let Some(file) = entry.file.as_deref()
+            && entry.count > 0 && !entry.order.is_empty() {
+            let tile_h = height;
+            let tile_w = (tile_h * 16. / 9.).max(1.);
+            let tiles = ((width / tile_w).ceil() as usize).max(1);
+            let sheet_width = tile_w * entry.count as f32;
+            let mut strip = div().absolute().inset_0().flex().overflow_hidden().opacity(0.52);
+            for i in 0..tiles {
+                let tile = entry.order.get(i % entry.order.len()).copied().unwrap_or(0);
+                strip = strip.child(div().relative().h(px(height)).w(px(tile_w)).flex_none().overflow_hidden()
+                    .child(img(std::path::Path::new(file)).absolute().top_0().left(px(-(tile as f32) * tile_w))
+                        .h(px(tile_h)).w(px(sheet_width))));
+            }
+            content = content.child(strip);
+        }
         if ai(track) {
             if !audio(track) && rows(&track["frames"]).is_empty() && track["preview"] != true
                 && let Some(asset) = find(&self.data["project"]["assets"], label(&track["selectedId"])) {
@@ -97,6 +116,37 @@ impl CreationPanel {
                 .bg(rgb(color).opacity(if self.palette == NativePalette::Contrast { 1. } else { 0.62 + 0.38 * gain }))));
         }
         Some(element)
+    }
+
+    fn clip_thumb(&mut self, track: &Value, block: &Value, asset: &Value, width: f32, height: f32,
+        window: &mut Window, cx: &mut Context<Self>) -> Option<ThumbEntry> {
+        if ai(track) || audio(track) || !self.ready() { return None; }
+        if label(&asset["kind"]) == "image" {
+            let file = asset["thumbnail"].as_str().filter(|path| !path.is_empty())?;
+            return Some(ThumbEntry { file: Some(file.to_owned()), order: vec![0], count: 1, failed: false });
+        }
+        if label(&asset["kind"]) != "video" { return None; }
+        let tile_h = height.max(1.);
+        let tile_w = (tile_h * 16. / 9.).max(1.);
+        let count = ((width / tile_w).ceil() as usize).clamp(1, 24);
+        let (width_px, height_px) = (128u32, 72u32);
+        let key = format!("{}:{}:{}:{}:{}:{}:{}x{}", id(asset), asset["updatedAt"], frame(&block["offset"]),
+            duration(block), block["speed"], block["speedKeys"], count, width_px);
+        if let Some(entry) = self.video.thumbs.get(&key) {
+            return (!entry.failed).then(|| entry.clone());
+        }
+        if self.video.thumb_pending.contains(&key) { return None; }
+        let project = &self.data["project"];
+        if project["id"] != self.video.project || project["revision"].as_u64().is_none() { return None; }
+        let owner = json!({"projectId": project["id"], "revision": project["revision"],
+            "sequenceId": self.video.sequence, "trackId": id(track), "clipId": id(block),
+            "count": count, "width": width_px, "height": height_px, "key": key.clone()});
+        self.video.thumb_pending.insert(key.clone());
+        cx.defer_in(window, move |this, _, cx| {
+            if !this.video.thumb_pending.contains(&key) { return; }
+            if !this.request_thumbnail(owner.clone(), cx) { this.video.thumb_pending.remove(&key); }
+        });
+        None
     }
 
     fn video_marks(&self, mut lane: Div, t: &Value, view: Lane, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -148,8 +198,9 @@ impl CreationPanel {
         lane
     }
 
-    fn video_track_name(&self, track: &Value, number: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn video_track_name(&self, track: &Value, number: usize, timeline: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let key = id(track).to_owned();
+        let timeline = timeline.clone();
         let active = self.video.drag.as_ref().and_then(|d| d.destination.as_ref().map(Destination::key))
             .map_or_else(|| owns(track, &self.video.track), |to| key == to);
         let at = start(track);
@@ -179,19 +230,12 @@ impl CreationPanel {
                 .child(div().text_size(type_px(15.)).truncate().text_color(rgb(if active { color } else { ink.text })).child(name.to_owned()))
                 .when(height >= 56., |d| d.child(div().text_size(type_px(13.)).truncate().text_color(rgb(ink.muted)).child(detail))));
         div().size_full().min_w_0().flex().items_center().child(button)
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
-                if !this.ready() || this.video.drag.is_some() { return; }
-                this.video.stop();
-                this.video.track = manage.clone();
-                this.clear_clip_selection();
-                this.video.desk.timeline = Some(Controls::Tracks);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.open_track_menu(&manage, &timeline, event.position, window, cx);
             }))
     }
 
-    fn video_lane(&self, track: &Value, view: Lane, landing: Option<(i64, Placement)>,
+    fn video_lane(&mut self, track: &Value, view: Lane, landing: Option<(i64, Placement)>,
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = self.palette.colors();
         let mut lane = self.time_grab(div().relative().size_full().cursor(gpui::CursorStyle::Crosshair)
@@ -240,9 +284,11 @@ impl CreationPanel {
         let owner = cx.weak_entity();
         let gutter = || div().flex().flex_col().w(px(146.)).max_w(gpui::relative(0.35)).min_w_0().flex_none();
         let height = self.video.desk.lane_height();
+        let name_focus = focus.clone();
         let names = gutter()
             .child(RowBand::new(count, height, 0., move |visible, _, window, cx| {
-                owner.update(cx, |view, cx| visible.map(|i| view.video_track_name(&labels["tracks"][i], numbers[i], window, cx)
+                owner.update(cx, |view, cx| visible.map(|i|
+                    view.video_track_name(&labels["tracks"][i], numbers[i], &name_focus, window, cx)
                     .into_any_element()).collect()).unwrap_or_default()
             }));
         let owner = cx.weak_entity();

@@ -13,7 +13,7 @@ use super::{
     tree::{DisplayRow, NodeKey, Row, SessionKey},
 };
 
-pub(super) mod card;
+pub(crate) mod card;
 mod measured_row;
 pub(super) mod row_band;
 mod selected_glass;

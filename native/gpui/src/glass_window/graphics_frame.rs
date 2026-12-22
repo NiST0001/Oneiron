@@ -276,16 +276,18 @@ impl GraphicsState {
                 // sole admitted owner. Every class shares content_glass::MAX_LAYERS slots.
                 let overlays_front = foreground_faces(self.selected_session_glass.get(), overlays, deferred);
                 let legacy_front_count = overlays_front.iter().filter(|(surface, _)| surface.is_some()).count();
-                let cards = self.session_card_glass.borrow();
+                let sidebar_cards = self.session_card_glass.borrow();
+                let creation_cards = self.creation_card_glass.borrow();
                 let divider_count = dividers.iter().flatten().count();
                 let content = self.content_glass.borrow();
                 let layers = if self.preferences.forced_colors { &[][..] } else { content.surfaces.as_slice() };
                 let bases = layers.iter().filter_map(|&(face, level)| level.depth().is_none().then_some(face));
                 let base_count = bases.clone().count();
+                let card_count = if self.oneiron { sidebar_cards.len() + creation_cards.len() } else { 0 };
                 let budget = glass_budget(legacy_front_count + divider_count, chat.history_marks.len(),
-                    if self.oneiron { cards.len() } else { 0 }, chat.glass.len(), base_count, layers.len() - base_count);
+                    card_count, chat.glass.len(), base_count, layers.len() - base_count);
                 let normalize_patch = |p: ChatGlassSurface| ChatGlassSurface { surface: normalize(p.surface), ..p };
-                let cards = &cards[..budget.cards];
+                let cards: Vec<_> = sidebar_cards.iter().chain(creation_cards.iter()).take(budget.cards).copied().collect();
                 let mut poses: Vec<_> = content.poses.iter().chain(cards.iter().filter(|(_, pose)| pose.lifted()))
                     .map(|&(face, pose)| (normalize_patch(face), pose)).collect();
                 let project = overlays[0].filter(|_| self.project_picker_open);

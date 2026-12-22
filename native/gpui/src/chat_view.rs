@@ -21,7 +21,7 @@ mod sample;
 mod snapshot;
 mod viewport;
 mod scroll_input;
-use scroll_input::{HistoryScrollInput, retire_history_wheel, scroll_region, scroll_region_with_reading};
+use scroll_input::{HistoryScrollInput, retire_history_wheel, scroll_region, scroll_region_with_reading, smooth_scroll_region};
 mod publication;
 mod activity;
 mod transcript;
@@ -284,7 +284,6 @@ fn status_delta(previous: Option<f64>, now: f64) -> f64 {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum DetailPage { #[default] Auto, Activity, Queue }
 
-#[derive(Default)]
 struct RouteView {
     parked: Option<ParkedTranscript>,
     disclosure: Disclosure,
@@ -292,16 +291,36 @@ struct RouteView {
     detail_page: DetailPage,
     slash_detail: bool,
     transcript: ScrollHandle,
+    transcript_smooth: SmoothScrollHandle,
     detail: ScrollHandle,
-    activity_scroll: Option<SmoothScrollHandle>,
+    detail_smooth: SmoothScrollHandle,
     queue_scroll: SmoothScrollHandle,
     command_scroll: SmoothScrollHandle,
     record_scroll: ScrollHandle,
+    record_smooth: SmoothScrollHandle,
     focus: session_activity_view::ActivityFocus,
     toggle_focus: Option<gpui::FocusHandle>,
     selected_record: Option<RecordKey>,
     activity: ActivityLog,
     status: Status,
+}
+
+impl Default for RouteView {
+    fn default() -> Self {
+        let transcript = ScrollHandle::new();
+        let detail = ScrollHandle::new();
+        let record_scroll = ScrollHandle::new();
+        Self {
+            parked: None, disclosure: Disclosure::default(), detail_requested: false,
+            detail_page: DetailPage::default(), slash_detail: false,
+            transcript_smooth: SmoothScrollHandle::new(transcript.clone()), transcript,
+            detail_smooth: SmoothScrollHandle::new(detail.clone()), detail,
+            queue_scroll: SmoothScrollHandle::default(), command_scroll: SmoothScrollHandle::default(),
+            record_smooth: SmoothScrollHandle::new(record_scroll.clone()), record_scroll,
+            focus: session_activity_view::ActivityFocus::default(), toggle_focus: None,
+            selected_record: None, activity: ActivityLog::default(), status: Status::default(),
+        }
+    }
 }
 
 impl RouteView {

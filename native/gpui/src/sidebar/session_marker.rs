@@ -502,7 +502,7 @@ pub(super) fn file_icon() -> impl IntoElement + gpui::Styled {
     }).size(px(MARK_BOX)).flex_none()
 }
 
-pub(super) fn session_card_arrow(forced: bool) -> impl IntoElement {
+pub(crate) fn session_card_arrow(forced: bool) -> impl IntoElement {
     canvas(|_, _, _| (), |slot, _, window, _| {
         paint_icon(ControlIcon::ChevronDown, slot, -std::f32::consts::FRAC_PI_2, [1., 1.], window);
     }).size(px(14.)).flex_none().opacity(if forced { 1. } else { 0.52 })

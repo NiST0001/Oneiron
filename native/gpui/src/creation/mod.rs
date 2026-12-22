@@ -12,7 +12,7 @@ fn type_px(base: f32) -> gpui::Pixels { px(base + 2.) }
 
 #[cfg(feature = "creation")]
 fn creation_hint(text: &str, palette: NativePalette) -> Div {
-    style::settings_hint(text, palette).text_size(type_px(18.))
+    style::settings_hint(text, palette).min_w_0().max_w_full().text_size(type_px(18.))
 }
 
 mod panel;
@@ -190,4 +190,46 @@ impl CreationPanel {
             cx.notify();
         }
     }
+}
+
+#[cfg(all(test, feature = "creation"))]
+#[test]
+fn creation_hints_wrap_within_the_panel() {
+    let mut hint = creation_hint("还没有文本，点击「新建文本」或导入 Markdown、TXT 等文件。", NativePalette::DivisionDark);
+    assert_eq!(hint.style().min_size.width, Some(px(0.).into()));
+    assert_eq!(hint.style().max_size.width, Some(gpui::relative(1.).into()));
+}
+
+#[cfg(all(test, target_os = "linux", feature = "creation"))]
+#[test]
+fn long_creation_hint_wraps_inside_its_panel() {
+    use gpui::{AnyWindowHandle, Render, WindowBounds, WindowOptions, bounds, size};
+    use std::{cell::Cell, rc::Rc};
+
+    struct Probe(Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>);
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let measured = self.0.clone();
+            div().w(px(264.)).on_children_prepainted(move |children, _, _| {
+                if let Some(child) = children.first() { measured.set(Some(*child)); }
+            }).child(creation_hint("还没有文本，点击「新建文本」或导入 Markdown、TXT 等文件。", NativePalette::DivisionDark).text_center())
+        }
+    }
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        let measured = Rc::new(Cell::new(None));
+        let probe = measured.clone();
+        let win = cx.open_window(WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(400.), px(300.))))),
+            ..Default::default()
+        }, move |_, cx| cx.new(|_| Probe(probe))).unwrap();
+        AnyWindowHandle::from(win).update(cx, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }).unwrap();
+        let hint = measured.get().expect("hint bounds");
+        assert!(hint.size.width <= px(264.), "hint spills past its panel: {:?}", hint);
+        assert!(hint.size.height > px(26.), "long hint should wrap: {:?}", hint);
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
 }

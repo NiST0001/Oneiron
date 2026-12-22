@@ -88,7 +88,7 @@ impl CreationPanel {
     }
     pub(crate) fn can_dispatch(&self, request: &BusinessRequest) -> bool {
         #[cfg(feature = "creation")]
-        if self.hover.wire.can_dispatch(request) || self.hover.models.can_dispatch(request) { return true; }
+        if self.hover.wire.can_dispatch(request) || self.hover.models.can_dispatch(request) || self.hover.thumbs.can_dispatch(request) { return true; }
         self.wire.can_dispatch(request)
     }
     // Retain the editor's original revision for a three-way merge on Save.

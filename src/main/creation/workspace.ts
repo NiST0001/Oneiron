@@ -235,13 +235,13 @@ export class CreationWorkspace {
       return present(await projects.edit(id, revision, origin, project =>
         renderNodeAudio({ entry, project }, args.nodeId, args.join === true, guard), guard), '音频已加入素材库')
     }
-    const snapshot = !actor && (op === 'generate.preview' || op === 'providers.models')
+    const snapshot = !actor && (op === 'generate.preview' || op === 'providers.models' || op === 'clip.thumbnails')
     const open = snapshot ? await projects.readEntry(entry) : await projects.open(id)
     // Background delivery can publish between a window read and its turn in the queue.
     // The account catalog has no timeline input. Other reads must use a matching snapshot.
     if (open.project.revision !== revision && !(op === 'providers.models' && !actor)) {
       const staleProject = { id, revision: open.project.revision }
-      if (!actor && (op === 'playback.live' || op === 'generate.preview')) return { staleProject }
+      if (!actor && (op === 'playback.live' || op === 'generate.preview' || op === 'clip.thumbnails')) return { staleProject }
       throw Object.assign(new Error('工程版本已更新，请刷新后再操作'), { staleProject })
     }
     guard()
@@ -387,6 +387,15 @@ export class CreationWorkspace {
       case 'compare': {
         const { compareFrames } = await import('./compare')
         return { comparison: await compareFrames(open, args) }
+      }
+      case 'clip.thumbnails': {
+        const { renderClipThumbnails } = await import('./thumbnails')
+        const sequenceId = String(args.sequenceId)
+        guard()
+        const thumbs = await renderClipThumbnails(open, sequenceId, String(args.trackId), String(args.clipId),
+          args.count, args.width, args.height)
+        guard()
+        return { thumbs: { projectId: id, revision, sequenceId, trackId: args.trackId, clipId: args.clipId, ...thumbs } }
       }
       case 'frames.analyze': {
         const { analyzeFrames } = await import('./analysis')

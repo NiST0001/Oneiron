@@ -7,7 +7,7 @@ impl RouteView {
         match page {
             DrawerPage::Model | DrawerPage::Thinking => &self.command_scroll,
             DrawerPage::Queue => &self.queue_scroll,
-            DrawerPage::Activity => self.activity_scroll.get_or_insert_with(|| SmoothScrollHandle::new(self.detail.clone())),
+            DrawerPage::Activity => &self.detail_smooth,
         }
     }
 }
@@ -129,7 +129,13 @@ impl ChatView {
         // The header stays in the hit area from the first frame of opening,
         // before the clipped drawer's mutation buttons can take input.
         let view = self.view();
-        if (!activity_selected || !page_enabled) && let Some(scroll) = &view.activity_scroll { scroll.cancel(); }
+        let detail_fallback = page.is_none() && !command && view.selected_record.is_none();
+        let record_fallback = page.is_none() && !command && !bot && view.selected_record.is_some();
+        if !(activity_selected || detail_fallback) || !page_enabled { view.detail_smooth.cancel(); }
+        if !record_fallback || !page_enabled { view.record_smooth.cancel(); }
+        if !(command && page.is_none()) && !matches!(page, Some(DrawerPage::Model | DrawerPage::Thinking)) {
+            view.command_scroll.cancel();
+        }
         if !queue_selected || !page_enabled { view.queue_scroll.cancel(); }
         let amount = if can_disclose { view.disclosure.amount } else { 0. };
         let selected = backend.is_none() && !bot && view.selected_record.is_some() && amount > 0.;
@@ -298,12 +304,19 @@ impl ChatView {
                     DrawerPage::Queue => Some((view.queue_scroll.native().offset().y, queue(false))),
                 }).into_any_element()
             } else {
+                let blocked = !interactive || command && !drawer_effects;
+                let animate = !blocked && !immediate && !forced && !cx.reduce_motion();
                 let (scroll_id, scroll) = if command {
-                    ("chat-command-detail", &view.command_scroll.native())
+                    view.command_scroll.set_animation_enabled(animate);
+                    ("chat-command-detail", &view.command_scroll)
                 } else if !bot && view.selected_record.is_some() {
-                    ("session-record-detail", &view.record_scroll)
-                } else { ("chat-detail", &view.detail) };
-                scroll_region(scroll_id, scroll, !interactive || command && !drawer_effects, body)
+                    view.record_smooth.set_animation_enabled(animate);
+                    ("session-record-detail", &view.record_smooth)
+                } else {
+                    view.detail_smooth.set_animation_enabled(animate);
+                    ("chat-detail", &view.detail_smooth)
+                };
+                smooth_scroll_region(scroll_id, scroll, blocked, body)
                     .flex_1().min_w_0().min_h(px(0.)).into_any_element()
             };
             let detail = div().absolute().left_0().right_0().bottom(px(CAP_CLEARANCE))

@@ -775,7 +775,7 @@ fn chat_message_roles_remain_available_without_visible_role_labels() {
     let source = include_str!("../chat_view.rs").split("fn message_body(").nth(1).unwrap()
         .split("fn status_copy(").next().unwrap();
     assert!(source.contains(".role(gpui::Role::Group).aria_label(label)"));
-    assert!(source.contains("MessageBodyRole::Assistant => (\"chat-assistant-message\", \"助手\")"));
+    assert!(source.contains("MessageBodyRole::Assistant => (\"chat-assistant-message\", crate::i18n::tr(\"助手\"))"));
     assert!(source.contains("let avatar = (forced && !oneiron).then("));
     assert!(!source.contains("ContextSummary"));
     assert!(!source.contains("\"你\""));

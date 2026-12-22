@@ -7,6 +7,8 @@ mod pending_view;
 pub(crate) mod pending_navigation;
 mod project;
 pub(crate) use project::{Mark as PlaceMark, place_icon};
+pub(crate) use session_list::card::CardFace;
+pub(crate) use session_marker::session_card_arrow;
 mod row_drag;
 mod session_list;
 mod session_menu;

@@ -217,7 +217,7 @@ pub(crate) fn star(bounds: Bounds<Pixels>, window: &Window) {
     snapshot.pending_poses.push((face, GlassPose::STAR));
 }
 
-pub(super) fn light_frame(window: &Window) -> Option<Frame> {
+pub(crate) fn light_frame(window: &Window) -> Option<Frame> {
     current(window)?.active_frame(window).filter(|frame| frame.borrow().lighting)
 }
 

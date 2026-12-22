@@ -193,7 +193,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   const active = () => { if (retired) throw new Error('创作连接已关闭') }
   const tools: readonly string[] = CREATION_TOOL_OPERATIONS
   const operations = ['settings', 'configure', 'people', 'grants.set', 'create', 'import', 'copy', 'unpack', 'relocate',
-    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'entities.link', 'entities.display', 'entities.tags', 'assets.createFolder', 'folders.edit', 'folders.deletePreview', 'folders.delete', 'assets.delete', 'history.delete', 'assets.copy', 'assets.move', 'text.read', 'text.save', 'text.create', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'recording.take', 'save', ...tools]
+    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'entities.link', 'entities.display', 'entities.tags', 'assets.createFolder', 'folders.edit', 'folders.deletePreview', 'folders.delete', 'assets.delete', 'history.delete', 'assets.copy', 'assets.move', 'text.read', 'text.save', 'text.create', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'clip.thumbnails', 'recording.take', 'save', ...tools]
 
   async function execute({ op, args }: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number) {
     guard()
@@ -257,7 +257,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
     const before = command.op === 'configure' ? Promise.all([tail, ...reads]) : tail
     const operation = before.then(() => execute(command, guard, actor, ticket))
     const done = settleJsonQueue(operation)
-    if (!actor && (command.op === 'generate.preview' || command.op === 'providers.models')) {
+    if (!actor && (command.op === 'generate.preview' || command.op === 'providers.models' || command.op === 'clip.thumbnails')) {
       reads.add(done)
       void done.then(() => reads.delete(done))
     } else tail = done

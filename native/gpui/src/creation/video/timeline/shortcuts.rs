@@ -98,6 +98,15 @@ impl CreationPanel {
         }
     }
 
+    pub(crate) fn video_space_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let stroke = oneiron_native_dev::shortcuts::local_key(&event.keystroke);
+        if stroke.key != "space" || stroke.modifiers != Default::default() { return false; }
+        if self.page != CreationPage::Video || !self.enabled || !self.wire.scope().active { return false; }
+        if event.prefer_character_input || self.settings_composing(window, cx) { return false; }
+        if !event.is_held && self.transport_ready() { self.toggle_program(cx); }
+        true
+    }
+
     pub(super) fn timeline_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.transport_ready() { return; }
         let event = &oneiron_native_dev::shortcuts::local_event(event);

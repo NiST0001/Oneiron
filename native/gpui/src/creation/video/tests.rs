@@ -521,26 +521,30 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                 let shift = gpui::Modifiers { shift: true, ..Default::default() };
                 let ctrl = gpui::Modifiers { control: true, ..Default::default() };
                 let alt = gpui::Modifiers { alt: true, ..Default::default() };
-                wheel(0., -128., gpui::Modifiers { shift: true, ..ctrl }, window, cx);
+                // Plain wheel scrolls tracks vertically without panning the timeline.
+                wheel(0., -128., Default::default(), window, cx);
                 assert_eq!(tracks.offset().y, px(-128.));
                 assert_eq!(lanes.offset().x, px(0.));
-                wheel(0., -80., Default::default(), window, cx);
-                assert_eq!(lanes.offset().x, px(-80.));
+                // Shift+wheel pans horizontally, including platforms that rotate the axis early.
                 wheel(0., -48., shift, window, cx);
                 wheel(-16., 0., shift, window, cx);
+                wheel(0., -80., shift, window, cx);
                 assert_eq!(lanes.offset().x, px(-144.));
-                wheel(0., 32., alt, window, cx);
-                assert_eq!(panel.read(cx).video.zoom, 1);
-                assert_eq!(lanes.offset().x, px(-384.));
-                wheel(0., -32., alt, window, cx);
+                // Ctrl+wheel zooms horizontally around the pointer in fine steps.
+                wheel(0., 32., ctrl, window, cx);
+                assert!((panel.read(cx).video.zoom - 0.25).abs() < 1e-6);
+                wheel(0., -32., ctrl, window, cx);
+                assert_eq!(panel.read(cx).video.zoom, 0.);
+                assert!((lanes.offset().x - px(-144.)).abs() <= px(0.1));
+                // Alt+wheel adjusts track height while preserving the row under the pointer.
                 let row = |h: f32| (aperture.size.height * 0.5 - tracks.offset().y).as_f32() / h;
                 let before = row(64.);
-                wheel(0., 32., ctrl, window, cx);
+                wheel(0., 32., alt, window, cx);
                 assert_eq!(panel.read(cx).video.desk.lane_zoom, 1);
                 assert!((before - row(72.)).abs() < 0.02);
-                wheel(0., -32., ctrl, window, cx);
+                wheel(0., -32., alt, window, cx);
                 assert_eq!(panel.read(cx).video.desk.lane_zoom, 0);
-                assert_eq!(lanes.offset().x, px(-144.));
+                assert!((lanes.offset().x - px(-144.)).abs() <= px(0.1));
                 assert_eq!(tracks.offset().y, px(-128.));
                 assert_eq!(panel.read(cx).scroll.offset().y, px(0.));
 
@@ -1161,6 +1165,34 @@ fn timeline_menus(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx:
         panel.update(cx, |p, cx| p.rejected(req.ticket, cx));
         assert!(panel.read(cx).video.pending_drop.is_none());
     }
+
+    // Track headers open their own context menu; 锁定 submits one track.set edit.
+    let track_id = panel.read(cx).sequence().map(|seq| id(&seq["tracks"][0]).to_owned()).unwrap();
+    win.update(cx, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let cursor = panel.read(cx).video.cursor;
+        let at = {
+            let ui = &panel.read(cx).video;
+            let bounds = ui.desk.tracks.bounds();
+            point(bounds.left() + px(48.), bounds.top() - ui.desk.tracks.offset().y + px(24.))
+        };
+        cx.global::<MenuFace>().0.set(None);
+        click(MouseButton::Right, at, window, cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
+        assert!(panel.read(cx).video.menu.is_some());
+        assert!(panel.read(cx).sequence().and_then(|seq| owner(seq, &panel.read(cx).video.track))
+            .is_some_and(|lane| id(lane) == track_id));
+        assert_eq!(panel.read(cx).video.cursor, cursor);
+        let bounds = cx.global::<MenuFace>().0.take().unwrap();
+        click(MouseButton::Left, point(bounds.center().x, bounds.top() + px(56.)), window, cx);
+        assert!(panel.read(cx).video.menu.is_none());
+    }).unwrap();
+    let req = requests.borrow_mut().pop().unwrap();
+    assert_eq!(req.params["operation"], "timeline.edit");
+    assert_eq!(req.params["args"]["edits"], json!([command(&track_id, "track.set", json!({"locked": true}))]));
+    panel.update(cx, |p, _| p.wire.rejected(req.ticket));
 }
 
 #[test]

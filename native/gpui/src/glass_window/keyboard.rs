@@ -118,6 +118,19 @@ impl RootView {
                 cx.stop_propagation();
                 return;
             }
+            #[cfg(feature = "creation")]
+            if key == "space" && !mods.modified() && !mods.function && !event.prefer_character_input
+                && !window.context_stack().iter().any(|c| c.contains("Input") || c.contains("OneironTerminal"))
+                && self.topbar.read(cx).selected_tab().creation() == Some(crate::creation::CreationPage::Video)
+                && let Some(view) = self.backend.as_ref().and_then(|b| b.workbench())
+                && let Some((_, panel)) = view.read(cx).creation_panes().into_iter()
+                    .find(|&(page, _)| page == crate::creation::CreationPage::Video)
+                && panel.update(cx, |pane, cx| pane.video_space_key(event, window, cx))
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             self.workspace_shortcut(event, window, cx);
             return;
         }

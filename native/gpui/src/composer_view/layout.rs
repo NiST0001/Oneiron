@@ -139,7 +139,7 @@ impl MainView {
             .or_else(|| measured_composer.borrow().as_ref().map(|measurement| measurement.clip.top())));
         let transcript = transcript_visible.then(|| self.chat.transcript_with_composer_top(
             &frame, self.forced_colors, self.panel_open, cx.entity().downgrade(), clearance.clone(),
-            Some(self.composer.read(cx).editor.scroll.clone()), composer_top, topbar_inset));
+            Some(self.composer.read(cx).editor.scroll.clone()), composer_top, topbar_inset, cx.reduce_motion()));
         let navigation = if transcript_visible {
             self.chat.history_navigation(&frame, self.forced_colors, self.panel_open, cx.entity().downgrade())
                 // The body scrolls behind the topbar; buttons need its uncovered hit area.

@@ -44,33 +44,39 @@ enum Preview {
     Poster(EntityId, String),
     Models(&'static str, &'static str, Option<String>),
     Review(gpui::FocusHandle),
+    Thumb(Value),
 }
 
 // A cache read has its own ticket, so clicking a card while FFmpeg works still opens it.
 pub(super) struct Hover {
     pub(super) wire: BusinessPanelState,
     pub(super) models: BusinessPanelState,
+    pub(super) thumbs: BusinessPanelState,
     pending: BTreeMap<u64, Preview>,
 }
 
 impl Hover {
     pub(super) fn new(tickets: Rc<Cell<u64>>) -> Self {
         Self { wire: BusinessPanelState::new("creation", tickets.clone()),
-            models: BusinessPanelState::new("creation", tickets), pending: BTreeMap::new() }
+            models: BusinessPanelState::new("creation", tickets.clone()),
+            thumbs: BusinessPanelState::new("creation", tickets), pending: BTreeMap::new() }
     }
 
     pub(super) fn owner_closed(&mut self, epoch: u64) {
         self.wire.owner_closed(epoch);
         self.models.owner_closed(epoch);
+        self.thumbs.owner_closed(epoch);
         self.pending.retain(|_, target| match target {
             Preview::Models(..) => self.models.busy(),
+            Preview::Thumb(..) => self.thumbs.busy(),
             _ => self.wire.busy(),
         });
     }
 
     pub(super) fn set_scope(&mut self, scope: BusinessScope) {
         self.wire.set_scope(scope.clone());
-        self.models.set_scope(scope);
+        self.models.set_scope(scope.clone());
+        self.thumbs.set_scope(scope);
     }
 }
 
@@ -80,6 +86,13 @@ impl CreationPanel {
             self.hover.pending.insert(request.ticket, Preview::Live(owner));
             cx.emit(request);
         }
+    }
+
+    pub(super) fn request_thumbnail(&mut self, owner: Value, cx: &mut Context<Self>) -> bool {
+        let Some(request) = self.hover.thumbs.request("clip.thumbnails", owner.clone()) else { return false };
+        self.hover.pending.insert(request.ticket, Preview::Thumb(owner));
+        cx.emit(request);
+        true
     }
 
     pub(super) fn request_video_models(&mut self, provider: &'static str, cx: &mut Context<Self>) {
@@ -191,10 +204,12 @@ impl CreationPanel {
         let Some(target) = self.hover.pending.remove(&ticket) else { return false };
         self.hover.wire.rejected(ticket);
         self.hover.models.rejected(ticket);
+        self.hover.thumbs.rejected(ticket);
         match target {
             Preview::Live(owner) => self.live_reply(&owner, Value::Null),
             Preview::Review(focus) => self.review_reply(focus, Value::Null),
             Preview::Models(provider, kind, model) => self.receive_models(provider, kind, model, json!({})),
+            Preview::Thumb(owner) => self.video.thumb_cancel(&owner),
             Preview::Poster(editor, sequence) => self.video.poster_reply(editor, sequence, None),
             Preview::Visit(_) => {}
         }
@@ -202,22 +217,30 @@ impl CreationPanel {
     }
 
     pub(super) fn receive_preview(&mut self, response: &Response, cx: &mut Context<Self>) -> bool {
-        let Some(reply) = self.hover.wire.receive(response).or_else(|| self.hover.models.receive(response)) else { return false; };
-        if let Some(target) = self.hover.pending.remove(&response.ticket) && reply.current {
-            let stale = &reply.payload["staleProject"];
-            if let (Some(id), Some(revision)) = (stale["id"].as_str(), stale["revision"].as_u64()) {
-                if self.wire.pending_args("open").is_none() { self.project_changed(id, revision, cx); }
-                cx.notify();
-                return true;
-            }
-            match target {
-                Preview::Review(focus) => self.review_reply(focus, reply.payload),
-                Preview::Live(owner) => self.live_reply(&owner, reply.payload),
-                Preview::Models(provider, kind, model) => self.receive_models(provider, kind, model, reply.payload),
-                Preview::Poster(editor, sequence) => self.video.poster_reply(editor, sequence, reply.payload["poster"].as_str()),
-                Preview::Visit(visit) => if let Some(path) = reply.payload["hover"].as_str() {
-                    let _ = visit.update(cx, |state, _| *state = Visit::Playing(path.to_owned()));
-                },
+        let Some(reply) = self.hover.wire.receive(response).or_else(|| self.hover.models.receive(response))
+            .or_else(|| self.hover.thumbs.receive(response)) else { return false; };
+        let target = self.hover.pending.remove(&response.ticket);
+        if let Some(target) = target {
+            if !reply.current {
+                if let Preview::Thumb(owner) = &target { self.video.thumb_cancel(owner); }
+            } else {
+                let stale = &reply.payload["staleProject"];
+                if let (Some(id), Some(revision)) = (stale["id"].as_str(), stale["revision"].as_u64()) {
+                    if let Preview::Thumb(owner) = &target { self.video.thumb_cancel(owner); }
+                    if self.wire.pending_args("open").is_none() { self.project_changed(id, revision, cx); }
+                    cx.notify();
+                    return true;
+                }
+                match target {
+                    Preview::Review(focus) => self.review_reply(focus, reply.payload),
+                    Preview::Live(owner) => self.live_reply(&owner, reply.payload),
+                    Preview::Models(provider, kind, model) => self.receive_models(provider, kind, model, reply.payload),
+                    Preview::Thumb(owner) => self.video.thumb_reply(&owner, &reply.payload),
+                    Preview::Poster(editor, sequence) => self.video.poster_reply(editor, sequence, reply.payload["poster"].as_str()),
+                    Preview::Visit(visit) => if let Some(path) = reply.payload["hover"].as_str() {
+                        let _ = visit.update(cx, |state, _| *state = Visit::Playing(path.to_owned()));
+                    },
+                }
             }
         }
         self.request_review(cx);

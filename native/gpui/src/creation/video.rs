@@ -1,6 +1,7 @@
 //! Native video desk. The monitor and timeline use the same sequence frame.
 use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 mod catalog;
@@ -29,6 +30,14 @@ pub(super) use models::{model_details, model_title};
 pub(super) use playback::Playback as ResultPlayer;
 pub(in crate::creation) use playback::VideoPicture;
 
+#[derive(Clone, Default)]
+pub(super) struct ThumbEntry {
+    pub file: Option<String>,
+    pub order: Vec<usize>,
+    pub count: usize,
+    pub failed: bool,
+}
+
 #[derive(Default)]
 pub(super) struct VideoState {
     project: String,
@@ -44,7 +53,7 @@ pub(super) struct VideoState {
     preview_revision: Option<u64>,
     desk: layout::Desk,
     positions: BTreeMap<String, position::Project>,
-    zoom: i32,
+    zoom: f64,
     scale: bool,
     snap: bool,
     format: bool,
@@ -59,6 +68,8 @@ pub(super) struct VideoState {
     track_wheel: oneiron_native_dev::scroll::WheelAxis,
     lanes: Option<timeline::LaneViewport>,
     originals: BTreeMap<String, String>,
+    pub(super) thumbs: BTreeMap<String, ThumbEntry>,
+    pub(super) thumb_pending: BTreeSet<String>,
     save: inspector::Autosave,
 }
 
@@ -96,6 +107,25 @@ impl VideoState {
         self.playback.seek_still(self.cursor);
     }
 
+    pub(super) fn thumb_cancel(&mut self, owner: &Value) {
+        if let Some(key) = owner["key"].as_str() { self.thumb_pending.remove(key); }
+    }
+
+    pub(super) fn thumb_reply(&mut self, owner: &Value, payload: &Value) {
+        let Some(key) = owner["key"].as_str() else { return; };
+        self.thumb_pending.remove(key);
+        let thumbs = &payload["thumbs"];
+        if let Some(file) = thumbs["file"].as_str() {
+            let order = rows(&thumbs["order"]).iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
+            let count = thumbs["count"].as_u64().unwrap_or(0) as usize;
+            self.thumbs.insert(key.to_owned(), ThumbEntry {
+                file: Some(file.to_owned()), order, count, failed: false,
+            });
+        } else {
+            self.thumbs.insert(key.to_owned(), ThumbEntry { failed: true, ..Default::default() });
+        }
+    }
+
     pub(super) fn reset_library(&mut self) {
         self.asset.clear();
         self.desk.library.set_offset(Default::default());
@@ -107,6 +137,8 @@ impl VideoState {
         self.stop();
         self.format = false;
         self.switcher.clear();
+        self.thumbs.clear();
+        self.thumb_pending.clear();
         self.lanes = None;
         std::mem::replace(&mut self.sequence, sequence.to_owned())
     }

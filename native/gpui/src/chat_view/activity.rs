@@ -80,7 +80,10 @@ impl ChatView {
         if !v.disclosure.open || v.disclosure.amount < 1. || v.selected_record.is_some() == key.is_some()
             || key.is_some_and(|id| v.activity.get(id).is_none()) { return false; }
         v.selected_record = key;
-        if key.is_some() { v.record_scroll = ScrollHandle::new(); }
+        if key.is_some() {
+            v.record_scroll = ScrollHandle::new();
+            v.record_smooth = SmoothScrollHandle::new(v.record_scroll.clone());
+        }
         true
     }
 
@@ -215,6 +218,13 @@ impl ChatView {
         self.history_viewport.borrow_mut().cancel_jump_motion();
         if let Some(scroll) = self.backend_scroll.get(&(self.bot_mode, self.route.clone())) {
             scroll.smooth.set_animation_enabled(false);
+        }
+        for view in self.views.values() {
+            view.transcript_smooth.cancel();
+            view.detail_smooth.cancel();
+            view.record_smooth.cancel();
+            view.queue_scroll.cancel();
+            view.command_scroll.cancel();
         }
         self.session_feedback.clear();
         self.status_anchor.take();

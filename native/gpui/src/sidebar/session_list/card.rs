@@ -12,13 +12,13 @@ const CORNER_LIGHT_BASE: u64 = 12_100;
 const EXTRA_CORNER_BASE: u64 = 1 << 32;
 
 #[derive(Clone, Copy)]
-pub(in crate::sidebar) struct CardFace {
+pub(crate) struct CardFace {
     bounds: Bounds<Pixels>,
     cut: Pixels,
 }
 
 impl CardFace {
-    pub(in crate::sidebar) fn new(bounds: Bounds<Pixels>) -> Self {
+    pub(crate) fn new(bounds: Bounds<Pixels>) -> Self {
         let cut = px(session_card_cut(bounds.size.width.into(), bounds.size.height.into()));
         Self { bounds, cut }
     }
@@ -27,7 +27,7 @@ impl CardFace {
         chamfered_rect_points(self.bounds, self.cut)
     }
 
-    pub(in crate::sidebar) fn visible_clip(self, mask: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    pub(crate) fn visible_clip(self, mask: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
         let b = self.bounds;
         let clip = b.intersect(&mask);
         if clip.size.width <= px(0.) || clip.size.height <= px(0.) {
@@ -42,7 +42,7 @@ impl CardFace {
         (left.min(right) + top.min(bottom) > self.cut).then_some(clip)
     }
 
-    pub(in crate::sidebar) fn projected(self, mask: Bounds<Pixels>, viewport: Size<Pixels>, pointer: Point<Pixels>,
+    pub(crate) fn projected(self, mask: Bounds<Pixels>, viewport: Size<Pixels>, pointer: Point<Pixels>,
         lift: f32) -> Option<(Self, ChatGlassSurface, GlassPose)> {
         let face = self.layout(mask, viewport)?;
         if lift == 0. { return Some((self, face, GlassPose::default())); }
@@ -53,7 +53,9 @@ impl CardFace {
         Some((card, patch, pose))
     }
 
-    pub(in crate::sidebar) fn bounds(self) -> Bounds<Pixels> { self.bounds }
+    pub(crate) fn bounds(self) -> Bounds<Pixels> { self.bounds }
+
+    pub(crate) fn cut(self) -> Pixels { self.cut }
 
     fn layout(self, mask: Bounds<Pixels>, viewport: Size<Pixels>) -> Option<ChatGlassSurface> {
         let clip = mask.intersect(&bounds(point(px(0.), px(0.)), viewport));
@@ -83,7 +85,7 @@ impl CardFace {
         )
     }
 
-    pub(in crate::sidebar) fn paint_forced(self, clip: Bounds<Pixels>, selected: bool, window: &mut Window) {
+    pub(crate) fn paint_forced(self, clip: Bounds<Pixels>, selected: bool, window: &mut Window) {
         let [first, rest @ ..] = self.points();
         let mut path = PathBuilder::fill();
         path.move_to(first);

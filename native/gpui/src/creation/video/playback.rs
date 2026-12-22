@@ -28,6 +28,7 @@ struct Output {
     retained: Retained,
     frame: Option<(f64, FrameViews)>,
     muted: bool,
+    paused: bool,
     stop: bool,
     finished: bool,
     next: Option<Target>,
@@ -276,6 +277,8 @@ pub(in crate::creation) struct Playback {
     still_source: Option<u64>,
     still_request: Option<(u64, i64)>,
     play_source: Option<(u64, f64)>,
+    paused: bool,
+    wants_preroll: bool,
     pub(super) muted: bool,
 }
 
@@ -291,7 +294,7 @@ impl Playback {
         (angle < geometry.views as usize).then(|| VideoPicture { surface: surface.clone(), angle })
     }
 
-    pub(in crate::creation) fn playing(&self) -> bool { matches!(self.target, Some(Target::Play { .. })) }
+    pub(in crate::creation) fn playing(&self) -> bool { matches!(self.target, Some(Target::Play { .. })) && !self.paused }
 
     pub(super) fn requested_start(&self) -> Option<i64> {
         if self.started { return None; }
@@ -302,20 +305,42 @@ impl Playback {
 
     pub(super) fn needs_source(&self) -> bool { self.requested_start().is_some() }
 
-    pub(super) fn pause(&mut self) {
+    fn interrupt(&mut self) {
         self.target = None;
         self.still_request = None;
         self.play_source = None;
+        self.paused = false;
         if let Some(visit) = &self.active {
             let mut slot = visit.lock().unwrap();
             slot.stop = true;
+            slot.paused = false;
             slot.frame = None;
         }
     }
 
+    pub(super) fn pause(&mut self) {
+        if matches!(self.target, Some(Target::Play { .. })) && self.active.is_some() {
+            self.paused = true;
+            if let Some(visit) = &self.active { visit.lock().unwrap().paused = true; }
+        } else {
+            self.interrupt();
+        }
+    }
+
+    pub(super) fn resume_matching(&mut self, repeat: Option<Interval>) -> bool {
+        if !self.paused || self.active.is_none() { return false; }
+        let Some(Target::Play { repeat: old, .. }) = self.target else { return false; };
+        if old != repeat { self.interrupt(); return false; }
+        self.paused = false;
+        if let Some(visit) = &self.active { visit.lock().unwrap().paused = false; }
+        true
+    }
+
     pub(in crate::creation) fn stop(&mut self) {
-        self.pause();
+        self.interrupt();
         self.started = false;
+        self.paused = false;
+        self.wants_preroll = false;
         self.image = None;
         if let Some(surface) = &self.surface { surface.clear(); }
         self.stills.clear();
@@ -333,8 +358,9 @@ impl Playback {
         if self.target == Some(Target::Still(frame)) && self.active.is_some() {
             return;
         }
-        self.pause();
+        self.interrupt();
         self.started = false;
+        self.wants_preroll = true;
         self.target = Some(Target::Still(frame));
     }
 
@@ -344,8 +370,10 @@ impl Playback {
     }
 
     pub(super) fn start(&mut self, first: i64, repeat: Option<Interval>) {
-        self.pause();
+        self.interrupt();
         self.started = false;
+        self.paused = false;
+        self.wants_preroll = false;
         self.target = Some(Target::Play { first, repeat });
     }
 
@@ -357,7 +385,7 @@ impl Playback {
             }).detach();
         }
         let retained = cx.default_global::<Jobs>().retained.clone();
-        let visit = Arc::new(Mutex::new(Output { retained, muted: self.muted, ..Default::default() }));
+        let visit = Arc::new(Mutex::new(Output { retained, muted: self.muted, paused: self.paused, ..Default::default() }));
         self.active = Some(visit.clone());
         let output = visit.clone();
         self.started = true;
@@ -467,8 +495,19 @@ impl Playback {
                 self.target = None;
                 self.started = false;
                 self.still_request = None;
-                self.retain_image(window, cx);
-                return;
+            }
+        }
+        if self.target.is_none() && self.wants_preroll && self.active.is_none() && let Some(source) = source {
+            let cursor = *cursor;
+            if cursor >= 0 && cursor < extent(seq)
+                && let Ok(movie) = Movie::deserialize(source)
+                && !matches!(&movie, Movie::Composite { live } if live.start != cursor) {
+                self.wants_preroll = false;
+                self.paused = true;
+                self.started = true;
+                self.target = Some(Target::Play { first: cursor, repeat: None });
+                self.play_source = Some((source_key(source), fps(seq)));
+                self.launch(Source::Movie(movie), Target::Play { first: cursor, repeat: None }, fps(seq), cx);
             }
         }
         if let Some(target) = self.target {
@@ -493,7 +532,8 @@ impl Playback {
                     }
                 }
             }
-            window.request_animation_frame();
+            let waiting = !matches!(self.target, Some(Target::Play { .. })) || self.playing() || self.surface.is_none();
+            if waiting { window.request_animation_frame(); }
         }
         self.retain_image(window, cx);
     }
@@ -518,7 +558,7 @@ fn retire(pictures: Option<Pictures>, window: &mut Window) {
 }
 
 impl Drop for Playback {
-    fn drop(&mut self) { self.pause(); }
+    fn drop(&mut self) { self.stop(); }
 }
 
 // Match src/main/creation/programs.ts. Resolve before the decoder clears its environment.
@@ -651,18 +691,48 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
     let mut transport = None;
     let mut origin = 0.;
     let mut end = 0.;
+    let mut has_first = false;
+    let play_target = matches!(target, Target::Play { .. });
     let until = match target {
         Target::Play { repeat: Some(range), .. } => Some((range.last + 1) as f64 / rate),
         _ => None,
     };
-    let started = Instant::now();
+    // A monotonic playback clock that stops while paused so both video and audio
+    // resume at the exact position instead of counting the idle time.
+    let mut active = Duration::ZERO;
+    let mut segment: Option<Instant> = None;
+    let mut was_playing = false;
     loop {
-        let now = started.elapsed();
-        let sound = {
+        let (paused, sound) = {
             let slot = output.lock().unwrap();
             if slot.stop { break; }
-            matches!(target, Target::Play { .. }) && !slot.muted
+            (play_target && slot.paused, play_target && !slot.muted)
         };
+        if paused {
+            if was_playing {
+                let now = active + segment.map_or(Duration::ZERO, |start| start.elapsed());
+                if let Some(bus) = &mut transport {
+                    match movie.tick(bus, now, false, until) {
+                        Ok(_) => {}
+                        Err(error) => {
+                            let mut slot = output.lock().unwrap();
+                            slot.error = Some(crate::tr_format!("{error}，已静音", "{error}, muted"));
+                            slot.muted = true;
+                        }
+                    }
+                }
+                active = now;
+                segment = None;
+                was_playing = false;
+            }
+            wait().await;
+            continue;
+        }
+        if !was_playing {
+            segment = Some(Instant::now());
+            was_playing = true;
+        }
+        let now = active + segment.map_or(Duration::ZERO, |start| start.elapsed());
         let elapsed = if let Some(bus) = &mut transport {
             let position = match movie.tick(bus, now, sound, until) {
                 Ok(pts) => pts,
@@ -680,16 +750,17 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
             }
             Duration::from_secs_f64((position - origin).max(0.))
         } else { Duration::ZERO };
-        let frame = if matches!(target, Target::Still(_)) {
+        let frame = if !play_target {
             video.poll_frame(elapsed, true)?
         } else {
             video.poll_latest_due(elapsed, true)?
         };
         if let Some(frame) = frame {
             let pts = frame.pts_seconds;
-            if transport.is_none() {
+            if !has_first {
                 if (pts * rate).round() as i64 != first { return Err(crate::tr_format!("未找到第 {first} 帧", "Frame {first} not found")); }
                 origin = pts;
+                has_first = true;
                 transport = Some(Transport::new(pts, now, output.lock().unwrap().retained.clone()));
             }
             end = pts + 1. / rate;
@@ -698,7 +769,7 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
             let mut slot = output.lock().unwrap();
             if slot.stop { break; }
             slot.frame = Some((pts, views));
-            if matches!(target, Target::Still(_)) { break; }
+            if !play_target { break; }
         } else if transport.is_none() && !video.needs_tick(true) {
             return Err(video.error().unwrap_or_else(|| crate::tr_format!("未找到第 {first} 帧", "Frame {first} not found")));
         }
@@ -928,7 +999,7 @@ mod tests {
                     assert_eq!(pixels[2 - i], base + n as u8);
                 }
                 shown.borrow_mut().push((n, active));
-                if n == 7 { desk.video.playback.pause(); }
+                if n == 7 { visit.lock().unwrap().stop = true; }
             }
             std::thread::sleep(Duration::from_millis(3));
             std::future::ready(())
@@ -1118,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_retires_the_visit_and_holds_only_the_presented_image_until_seek() {
+    fn pause_keeps_the_visit_alive_for_resume_and_stop_retires_it() {
         let visit = Arc::new(Mutex::new(Output::default()));
         let mut playback = Playback::default();
         playback.start(0, None);
@@ -1128,9 +1199,12 @@ mod tests {
         playback.toggle_mute();
         assert!(visit.lock().unwrap().muted);
         playback.pause();
-        assert!(!playback.playing() && visit.lock().unwrap().stop);
+        assert!(!playback.playing() && !visit.lock().unwrap().stop && visit.lock().unwrap().paused);
+        assert!(playback.resume_matching(None));
+        assert!(playback.playing() && !visit.lock().unwrap().paused);
+        playback.pause();
         assert_eq!(playback.view(0).unwrap().as_bytes(0).unwrap(), &[36, 24, 12, 255]);
         playback.stop();
-        assert!(playback.image.is_none() && playback.muted);
+        assert!(playback.image.is_none() && playback.muted && visit.lock().unwrap().stop);
     }
 }

@@ -29,6 +29,12 @@ impl RootView {
         (root.sidebar == *owner).then(|| root.graphics.borrow().session_card_glass.clone())
     }
 
+    #[cfg(feature = "creation")]
+    pub(crate) fn creation_card_glass(window: &Window, cx: &App) -> Option<SessionCards> {
+        let root = Self::for_window(window, cx)?;
+        Some(root.read(cx).graphics.borrow().creation_card_glass.clone())
+    }
+
     /// Reads only the adopted catalog and workbench scope. Sidebar input owns
     /// its entity during this call, so do not reenter the sidebar here.
     pub(crate) fn row_task_history(owner: &Entity<SidebarView>, window: &Window, cx: &App, cwd: &str, route: &str) -> Option<RowTaskHistory> {

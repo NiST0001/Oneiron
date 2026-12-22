@@ -1,6 +1,7 @@
 //! Text workbench: project text assets share the asset folders, tags, links and history.
 mod editor;
 mod library;
+mod rich;
 
 use super::*;
 use gpui::Focusable;
@@ -8,7 +9,7 @@ use gpui_base::input::TextareaState;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Mode { #[default] Edit, Split, Preview }
+pub(super) enum Mode { #[default] Code, Render }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum TextSize { Small, #[default] Medium, Large }
@@ -268,6 +269,7 @@ pub(in crate::creation) struct Desk {
     pub(super) dirty: bool,
     pub(super) mode: Mode,
     pub(super) editor: Option<Entity<TextareaState>>,
+    pub(super) rich: Option<Box<rich::RichDoc>>,
     pub(super) style_palette: Option<NativePalette>,
     pub(super) editor_pending: Option<(String, String)>,
     pub(super) need_read: bool,
@@ -288,8 +290,8 @@ impl Default for Desk {
     fn default() -> Self {
         Self { project: String::new(), folder: "text".into(), expanded: BTreeSet::new(),
             search_query: String::new(), search_root: String::new(), selected: String::new(), loaded: String::new(),
-            docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Edit,
-            editor: None, style_palette: None, editor_pending: None, need_read: false,
+            docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
+            editor: None, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
             preview_scroll: ScrollHandle::new(), font_size: TextSize::default(), focus_mode: false,
             stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
@@ -333,23 +335,15 @@ impl CreationPanel {
     }
 
     pub(super) fn text_goto(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let preview = self.text.mode == Mode::Preview;
         self.text.outline_active = active_outline(&self.text.outline, offset);
-        if preview { self.text.mode = Mode::Split; }
-        let Some(editor) = self.text.editor.clone() else { return; };
-        if preview {
-            cx.defer_in(window, move |this, window, cx| {
-                if this.text.editor.as_ref() == Some(&editor) {
-                    editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
-                    let focus = editor.focus_handle(cx);
-                    window.focus(&focus, cx);
-                }
-            });
-        } else {
-            editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
-            let focus = editor.focus_handle(cx);
-            window.focus(&focus, cx);
+        if self.text.mode == Mode::Render && self.text_rich_goto(offset, window, cx) {
+            cx.notify();
+            return;
         }
+        let Some(editor) = self.text.editor.clone() else { return; };
+        editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
+        let focus = editor.focus_handle(cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -472,6 +466,7 @@ impl CreationPanel {
         self.text.outline_active = None;
         self.text.outline_scroll.set_offset(Default::default());
         self.text.editor_pending = Some((id.to_owned(), value));
+        self.text.rich = None;
     }
 
     pub(super) fn text_store_current(&mut self, cx: &mut Context<Self>) {
@@ -496,6 +491,7 @@ impl CreationPanel {
         if self.text.selected != id {
             self.text_store_current(cx);
             self.text.selected = id.to_owned();
+            self.text.rich = None;
         }
         if self.text.docs.contains_key(id) {
             if self.text.loaded != id || self.text.editor_pending.is_none() {
@@ -559,6 +555,7 @@ impl CreationPanel {
         let id = self.text.selected.clone();
         self.text.drafts.remove(&id);
         self.text.docs.remove(&id);
+        self.text.rich = None;
         if self.text.loaded == id {
             self.text.loaded.clear();
             self.text.dirty = false;

@@ -1,25 +1,67 @@
 //! Text folder navigation and the document list, sharing the library's asset operations.
 use super::*;
-use crate::controls::{primary_activation, RowBand};
-use gpui::{AnyElement, Focusable, KeyDownEvent, MouseButton, MouseDownEvent};
+use crate::controls::{content_glass, primary_activation, RowBand};
+use crate::glass_window::SessionCards;
+use crate::sidebar::CardFace;
+use gpui::{AnyElement, Focusable, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent};
 use oneiron_native_dev::scroll::SmoothViewport;
 use std::collections::BTreeSet;
+
+const TEXT_CARD_HEIGHT: f32 = 46.;
+const TEXT_CARD_GAP: f32 = 6.;
+const TEXT_FOLDER_STRIP: f32 = 34.;
+const TEXT_CARD_LIGHT_BASE: u64 = 1 << 42;
+
+fn attach_conversation_face(button: Button, key: ElementId, lift: f32, selected: bool,
+    cards: Option<SessionCards>, palette: NativePalette) -> Button {
+    let forced = palette == NativePalette::Contrast;
+    let corners_key = key.clone();
+    let overlay = gpui::canvas(move |slot, window, cx| {
+        let viewport = window.viewport_size();
+        let mask = window.content_mask().bounds.intersect(&gpui::bounds(gpui::point(px(0.), px(0.)), viewport));
+        let row = mask.intersect(&slot);
+        if row.size.width <= px(0.) || row.size.height <= px(0.) { return None; }
+        let face = CardFace::new(slot);
+        let (card, patch, pose) = face.projected(row, viewport, window.mouse_position(), lift)?;
+        if let Some(cards) = &cards { cards.borrow_mut().push((patch, pose)); }
+        if lift > 0. { style::project_label(slot, card.bounds()); }
+        let clip = card.visible_clip(row)?;
+        if !forced && let Some(frame) = content_glass::light_frame(window) {
+            let hovering = !cx.has_active_drag() && window.is_window_active() && window.is_window_hovered()
+                && row.contains(&window.mouse_position());
+            let target = if selected { 1. } else if hovering { 0.09 } else { 0. };
+            let timing = crate::controls::motion_timing(if target > 0. { 160 } else { 85 }, palette, window, cx);
+            let gain = gpui_base::motion::transition((corners_key.clone(), "text-card-corners"), target,
+                timing, window, cx);
+            if gain > 0. {
+                let mut frame = frame.borrow_mut();
+                let first = TEXT_CARD_LIGHT_BASE + 4 * frame.lights.len() as u64;
+                frame.lights.extend(crate::controls::orange_corner_lights_scaled(
+                    card.bounds(), card.cut(), clip, viewport, first, [gain, 1.]));
+            }
+        }
+        forced.then_some((card, clip))
+    }, move |_, mark, window, _| {
+        if let Some((card, clip)) = mark { card.paint_forced(clip, selected, window); }
+    }).absolute().inset_0().size_full();
+    button.relative().child(overlay)
+}
 
 enum TextEntry {
     Folder { id: String, depth: usize, expanded: bool, has_children: bool },
     Document { id: String, depth: usize },
 }
 
-const NEW_FORMATS: [(&str, &str); 6] = [
-    ("md", "Markdown"), ("txt", "TXT"), ("rst", "reStructuredText"),
-    ("org", "Org"), ("adoc", "AsciiDoc"), ("tex", "LaTeX"),
-];
+fn markdown_file_name(name: &str) -> bool {
+    std::path::Path::new(name).extension().and_then(|extension| extension.to_str())
+        .is_none_or(|extension| extension.eq_ignore_ascii_case("md"))
+}
 
 impl CreationPanel {
     pub(in crate::creation) fn open_text_new(&mut self) {
         if !self.ready() { return; }
         self.form["textNew"] = json!(true);
-        if self.form["textNewFormat"].is_null() { self.form["textNewFormat"] = json!("md"); }
+        self.form["textNewFormat"] = json!("md");
         if self.form["textNewTemplate"].is_null() { self.form["textNewTemplate"] = json!("blank"); }
     }
 
@@ -135,19 +177,19 @@ impl CreationPanel {
                 let focus_click = focus.clone();
                 let menu_id = id.to_string();
                 let focus_menu = focus.clone();
-                let left = 12. + depth.min(8) as f32 * 16.;
+                let inset = depth.min(8) as f32 * 12.;
                 let chevron = if !has_children { "" } else if expanded { "▾" } else { "›" };
-                let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
+                let button = Button::new(key.clone()).track_focus(&focus).disabled(!ready)
                     .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
-                    .aria_expanded(expanded)
-                    .accessibility_label(hint), selected, p)
-                    .h_full().w_full().flex_row().items_center().gap_2().pl(px(left)).pr_3().py_0().rounded(px(12.))
+                    .aria_expanded(expanded).aria_toggled(selected.into()).accessibility_label(hint)
+                    .flex_1().min_w_0().h(px(TEXT_FOLDER_STRIP)).flex_row().items_center().gap_2()
+                    .pl(px(8.)).pr(px(10.)).rounded(px(8.))
+                    .text_size(type_px(16.)).text_color(rgb(if selected { p.selection_ink() } else { p.colors().text }))
+                    .when(selected, |b| b.font_weight(FontWeight::MEDIUM))
                     .child(div().w(px(12.)).flex_none().text_center().text_size(type_px(14.)).text_color(rgb(p.colors().muted))
                         .child(chevron))
-                    .child(assets::folder_icon(&target, 22., p))
-                    .child(div().min_w_0().flex_1().flex().flex_col()
-                        .child(div().w_full().truncate().text_size(type_px(17.)).child(name))
-                        .child(div().w_full().truncate().text_size(type_px(13.)).text_color(rgb(p.colors().muted)).child(path)));
+                    .child(crate::sidebar::sized_entry_icon(true, 18.))
+                    .child(div().min_w_0().flex_1().truncate().child(name));
                 let button = self.asset_destination(button, target.clone(), cx)
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         if !this.ready() { return; }
@@ -164,7 +206,9 @@ impl CreationPanel {
                         cx.stop_propagation();
                         cx.notify();
                     }));
-                style::selection_feedback(button, key, self.wire.scope().epoch, ready, 12., p, window, cx).into_any_element()
+                div().w_full().h_full().flex().items_center().pl(px(inset))
+                    .child(style::selection_feedback(button, key, self.wire.scope().epoch, ready, 8., p, window, cx))
+                    .into_any_element()
             }
             TextEntry::Document { id, depth } => {
                 let depth = *depth;
@@ -187,18 +231,25 @@ impl CreationPanel {
                 let key_id = id.to_string();
                 let key_focus = focus.clone();
                 let click_focus = focus.clone();
-                let mut button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!ready)
+                let button = Button::new(key.clone()).track_focus(&focus).disabled(!ready)
                     .when(ready, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
-                    .accessibility_label(format!("{name} · {path}")), selected, p)
-                    .h_full().w_full().flex_row().items_center().gap_2()
-                    .pl(px(32. + depth.min(8) as f32 * 16.)).pr_3().py_0().rounded(px(12.))
-                    .child(div().flex_none().min_w(px(34.)).px_1().py_1().rounded(px(6.))
-                        .bg(rgb(p.colors().surface)).text_size(px(12.)).child(badge))
-                    .child(div().min_w_0().flex_1().flex().flex_col()
-                        .child(div().w_full().truncate().text_size(type_px(17.)).child(name))
-                        .child(div().w_full().truncate().text_size(type_px(13.)).text_color(rgb(p.colors().muted)).child(folder)))
-                    .when(dirty, |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(rgb(p.selection_ink()))));
-                button = self.asset_source(button, &asset, cx)
+                    .aria_toggled(selected.into()).accessibility_label(format!("{name} · {path} · {badge}"));
+                let (button, lift) = style::feedback(button, key.clone(), self.wire.scope().epoch, ready, p, window, cx);
+                let cards = crate::glass_window::RootView::creation_card_glass(window, cx);
+                let mut button = button.flex_1().min_w_0().h_full().flex_row().items_center().gap_2()
+                    .pl(px(10.)).pr(px(10.)).text_color(rgb(p.colors().text));
+                button = attach_conversation_face(button, key.clone(), lift, selected, cards, p);
+                button = button
+                    .child(crate::sidebar::sized_entry_icon(false, 20.))
+                    .child(div().min_w_0().flex_1().flex().flex_col().justify_center().overflow_hidden()
+                        .child(div().w_full().truncate().text_size(type_px(19.)).line_height(px(27.))
+                            .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD)).child(name))
+                        .child(div().w_full().truncate().text_size(type_px(13.)).line_height(px(16.))
+                            .text_color(rgb(p.colors().muted)).child(folder)))
+                    .when(dirty, |d| d.child(div().flex_none().size(px(8.)).rounded_full()
+                        .bg(rgb(if p == NativePalette::Contrast { 0xffffff } else { p.selection_ink() }))))
+                    .when(!dirty, |d| d.child(crate::sidebar::session_card_arrow(p == NativePalette::Contrast)));
+                let button = self.asset_source(button, &asset, cx)
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         if !this.ready() { return; }
                         this.select_kind(false);
@@ -238,7 +289,9 @@ impl CreationPanel {
                         }
                         cx.notify();
                     }));
-                self.asset_feedback(button, key, selected, window, cx).into_any_element()
+                let inset = depth.min(8) as f32 * 12.;
+                div().w_full().h_full().flex().items_center().pl(px(inset))
+                    .child(style::Projected(button)).into_any_element()
             }
         }
     }
@@ -250,27 +303,19 @@ impl CreationPanel {
             cx.notify();
             return;
         }
-        let format = label(&self.form["textNewFormat"]).to_owned();
-        let format = if format.is_empty() { "md".to_owned() } else { format };
+        if !markdown_file_name(&name) {
+            self.error = Some(crate::i18n::tr("文本仅支持 Markdown（.md）格式").into());
+            cx.notify();
+            return;
+        }
         let template = label(&self.form["textNewTemplate"]).to_owned();
-        let content = (format == "md").then(|| text_template(&template)).flatten().map(str::to_owned);
-        self.text_create(name, format, content, cx);
+        let content = text_template(&template).map(str::to_owned);
+        self.text_create(name, "md".to_owned(), content, cx);
     }
 
     fn text_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let input = self.search_input("text-new-name", crate::i18n::tr("文件名（如 笔记.md）"), window, cx);
-        let format = label(&self.form["textNewFormat"]).to_owned();
-        let format = if format.is_empty() { "md".to_owned() } else { format };
-        let mut choices = style::actions();
-        for (key, title) in NEW_FORMATS {
-            let selected = format == key;
-            let button = self.action(format!("text-new-format-{key}"), title, window, cx, move |this, _| {
-                this.form["textNewFormat"] = json!(key);
-                if key != "md" { this.form["textNewTemplate"] = json!("blank"); }
-            }).h(px(28.)).px_2().text_size(type_px(13.));
-            choices = choices.child(studio::active(button, selected, p, window, cx));
-        }
         let template = label(&self.form["textNewTemplate"]).to_owned();
         let template = if template.is_empty() { "blank".to_owned() } else { template };
         let mut templates = style::actions();
@@ -282,7 +327,6 @@ impl CreationPanel {
             let selected = template == key;
             let button = self.action(format!("text-new-template-{key}"), title, window, cx, move |this, _| {
                 this.form["textNewTemplate"] = json!(key);
-                if key != "blank" { this.form["textNewFormat"] = json!("md"); }
             }).h(px(28.)).px_2().text_size(type_px(13.));
             templates = templates.child(studio::active(button, selected, p, window, cx));
         }
@@ -294,7 +338,6 @@ impl CreationPanel {
                 |this, cx| this.text_submit_new(cx)).h(px(32.)).px_3().text_size(type_px(15.)));
         style::raised(div().w_full().flex_none().flex().flex_col().gap_2().p_2(), p, p.colors().raised, 10., cx)
             .child(style::input(&input, p, cx))
-            .child(div().w_full().overflow_hidden().child(choices))
             .child(studio::caption(crate::i18n::tr("模板"), p))
             .child(div().w_full().overflow_hidden().child(templates))
             .child(submit)
@@ -348,15 +391,15 @@ impl CreationPanel {
         }
         let list = if entries.is_empty() {
             let detail = if query.is_empty() {
-                crate::i18n::tr("还没有文本，点击「新建文本」或导入 Markdown、TXT 等文件。")
+                crate::i18n::tr("还没有文本，点击「新建文本」或导入 Markdown 文件。")
             } else { crate::i18n::tr("没有匹配的文本。") };
             div().w_full().flex_1().min_h_0().flex().items_center().justify_center().p_4()
-                .child(creation_hint(detail, p)).into_any_element()
+                .child(creation_hint(detail, p).text_center()).into_any_element()
         } else {
             let count = entries.len();
             let entries = Rc::new(entries);
             let owner = cx.weak_entity();
-            let band = RowBand::new(count, 52., 4., move |visible, grid, window, cx| {
+            let band = RowBand::new(count, TEXT_CARD_HEIGHT, TEXT_CARD_GAP, move |visible, grid, window, cx| {
                 owner.update(cx, |view, cx| visible.filter_map(|index| entries.get(index)
                     .map(|entry| view.text_list_row(entry, grid.bounds(index), window, cx))).collect()).unwrap_or_default()
             });
@@ -370,9 +413,9 @@ impl CreationPanel {
                 if !this.ready() { return; }
                 this.open_asset_menu(None, &list_focus, event.position, false, window, cx);
             }));
-        let mut panel = style::raised(div().w(px(288.)).flex_none().min_h_0()
-            .flex().flex_col().gap_2().p_3(), p, p.colors().surface, 14., cx);
-        if p == NativePalette::Contrast { panel = panel.border_1().border_color(rgb(p.colors().border)); }
+        let mut panel = div().w(px(288.)).flex_none().min_h_0()
+            .flex().flex_col().gap_2().p_3();
+        if p == NativePalette::Contrast { panel = panel.rounded(px(14.)).border_1().border_color(rgb(p.colors().border)); }
         panel = panel.child(top).child(crumbs).child(style::input(&search, p, cx));
         if self.form["textNew"] == true { panel = panel.child(self.text_new_form(window, cx)); }
         let panel = panel.child(list);
@@ -396,6 +439,21 @@ mod tests {
             TextEntry::Document { id, depth } => (id.as_str(), *depth),
             TextEntry::Folder { .. } => panic!("expected document"),
         }
+    }
+
+    #[test]
+    fn new_text_names_only_accept_markdown() {
+        for name in ["笔记", "笔记.md", "笔记.MD"] { assert!(markdown_file_name(name), "{name}"); }
+        for name in ["笔记.txt", "笔记.rst", "笔记.org", "笔记.md.txt", "笔记."] {
+            assert!(!markdown_file_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn text_docs_use_conversation_card_geometry() {
+        assert_eq!((TEXT_CARD_HEIGHT, TEXT_CARD_GAP, TEXT_FOLDER_STRIP), (46., 6., 34.));
+        let face = CardFace::new(gpui::bounds(gpui::point(px(10.), px(20.)), gpui::size(px(264.), px(TEXT_CARD_HEIGHT))));
+        assert_eq!(face.cut(), px(9.));
     }
 
     #[test]

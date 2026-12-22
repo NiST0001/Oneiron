@@ -1,16 +1,15 @@
 //! Text editing surface, Markdown preview and the workbench header.
 use super::*;
 use crate::controls::{RowBand, primary_activation};
-use gpui::{AnyElement, Focusable, FontWeight, KeyDownEvent, SharedString};
+use gpui::{AnyElement, Focusable, FontWeight, KeyDownEvent};
 use gpui_base::input::{InputAccessibility, InputEditorStyle, InputEvent, Textarea};
 use oneiron_native_dev::scroll::SmoothViewport;
 use std::rc::Rc;
-use std::sync::Arc;
 
 const READING_COLUMN: f32 = 820.;
 const OUTLINE_WIDTH: f32 = 236.;
 
-fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
+pub(super) fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
     let colors = palette.colors();
     InputEditorStyle {
         foreground: rgb(colors.text).into(),
@@ -20,17 +19,6 @@ fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
         caret: rgb(colors.accent).into(),
         ..Default::default()
     }
-}
-
-fn markdown_style(palette: NativePalette) -> gpui_base::TextViewStyle {
-    let colors = palette.colors();
-    gpui_base::TextViewStyle::default()
-        .with_dark(true)
-        .with_foreground(rgb(colors.text).into())
-        .with_muted_foreground(rgb(colors.muted).into())
-        .with_link(rgb(colors.accent).into())
-        .with_selection(style::highlight(palette, 0.35))
-        .with_code_background(rgb(colors.surface).into())
 }
 
 impl CreationPanel {
@@ -86,9 +74,11 @@ impl CreationPanel {
                     window.prevent_default();
                     cx.stop_propagation();
                     this.text_set_focus_mode(false, cx);
-                    if this.text.mode != Mode::Preview && let Some(editor) = this.text.editor.clone() {
+                    if this.text.mode == Mode::Code && let Some(editor) = this.text.editor.clone() {
                         let focus = editor.focus_handle(cx);
                         window.focus(&focus, cx);
+                    } else if this.text.mode == Mode::Render {
+                        this.text_focus_active_rich(window, cx);
                     }
                 }
             }));
@@ -99,54 +89,101 @@ impl CreationPanel {
     fn text_mode_button(&self, id: &'static str, title: &str, mode: Mode, window: &mut Window,
         cx: &mut Context<Self>) -> style::Projected<Button> {
         let selected = self.text.mode == mode;
-        studio::active(self.action(id, title, window, cx, move |this, _| this.text.mode = mode),
-            selected, self.palette, window, cx)
-            .h(px(32.)).px_2().text_size(type_px(15.))
+        let p = self.palette;
+        let button = style::action(id, title, self.ready(), self.wire.scope().epoch, p, window, cx)
+            .h(px(32.)).px_2().text_size(type_px(15.));
+        studio::active(button, selected, p, window, cx)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if !this.ready() || !primary_activation(event) { return; }
+                this.text_set_mode(mode, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }))
     }
 
-    fn text_editor_pane(&self, format: &str, cx: &mut Context<Self>) -> Div {
+    fn text_toolbar_button(&self, id: &'static str, label: &str, selected: bool, action: rich::FormatAction,
+        window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let p = self.palette;
+        let button = style::action(id, label, self.ready(), self.wire.scope().epoch, p, window, cx)
+            .h(px(30.)).px_2().text_size(type_px(13.));
+        studio::active(button, selected, p, window, cx)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if !this.ready() || !primary_activation(event) { return; }
+                this.text_apply_format(action, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    fn text_toolbar_color(&self, hex: u32, name: &'static str, selected: bool,
+        window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let id = ElementId::from(format!("text-color-{hex:06x}"));
+        let button = style::action(id, "", self.ready(), self.wire.scope().epoch, p, window, cx)
+            .w(px(30.)).h(px(30.)).px_0()
+            .accessibility_label(name)
+            .child(div().size(px(12.)).rounded_full().bg(rgb(hex)));
+        studio::active(button, selected, p, window, cx)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if !this.ready() || !primary_activation(event) { return; }
+                this.text_apply_format(rich::FormatAction::Color(Some(hex)), window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            })).into_any_element()
+    }
+
+    fn text_toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let state = self.text_toolbar_state(window, cx);
+        let mut bar = div().w_full().flex().flex_wrap().items_center().gap_1();
+        for (id, label, selected, action) in [
+            ("text-format-h1", "H1", state.heading == Some(1), rich::FormatAction::Heading(1)),
+            ("text-format-h2", "H2", state.heading == Some(2), rich::FormatAction::Heading(2)),
+            ("text-format-h3", "H3", state.heading == Some(3), rich::FormatAction::Heading(3)),
+            ("text-format-body", crate::i18n::tr("正文"), state.heading.is_none() && !state.quote && !state.bullet && !state.ordered, rich::FormatAction::Paragraph),
+            ("text-format-bold", "B", state.bold, rich::FormatAction::Bold),
+            ("text-format-italic", "I", state.italic, rich::FormatAction::Italic),
+            ("text-format-underline", "U", state.underline, rich::FormatAction::Underline),
+            ("text-format-strike", "S", state.strike, rich::FormatAction::Strike),
+            ("text-format-code", crate::i18n::tr("代码"), state.code, rich::FormatAction::InlineCode),
+            ("text-format-quote", crate::i18n::tr("引用"), state.quote, rich::FormatAction::Quote),
+            ("text-format-bullet", crate::i18n::tr("• 列表"), state.bullet, rich::FormatAction::Bullet),
+            ("text-format-ordered", crate::i18n::tr("1. 列表"), state.ordered, rich::FormatAction::Ordered),
+            ("text-format-clear", crate::i18n::tr("清除"), false, rich::FormatAction::Clear),
+        ] {
+            bar = bar.child(self.text_toolbar_button(id, label, selected, action, window, cx));
+        }
+        bar = bar.child(div().w(px(1.)).h(px(18.)).bg(rgb(p.colors().border)));
+        for (hex, name) in rich::TEXT_COLORS {
+            bar = bar.child(self.text_toolbar_color(hex, name, state.color == Some(hex), window, cx));
+        }
+        bar
+    }
+
+    fn text_editor_pane(&mut self, format: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let Some(editor) = self.text.editor.clone() else { return div(); };
         let font = self.text.font_size;
+        let markdown = format == "markdown";
         let mut pane = style::raised(div().flex_1().min_w_0().min_h_0()
             .flex().flex_col().p_4(), p, p.colors().surface, 14., cx);
         if p == NativePalette::Contrast { pane = pane.border_1().border_color(rgb(p.colors().border)); }
-        if is_code_format(format) { pane = pane.font_family(style::CodeFont::family(cx)); }
-        let links = self.mention_links(&editor, cx);
-        let column = div().relative().w_full().max_w(px(READING_COLUMN)).h_full().min_h_0().flex().flex_col()
-            .child(div().flex_1().min_h_0().flex().flex_col().child(Textarea::new(&editor)))
-            .children(links);
-        let column = self.mention_drop(column, "text.editor", editor, cx);
+        if !markdown && is_code_format(format) { pane = pane.font_family(style::CodeFont::family(cx)); }
+        let toolbar = markdown.then(|| self.text_toolbar(window, cx));
+        let body = if self.text.mode == Mode::Render && markdown {
+            self.text_rich_body(window, cx)
+        } else {
+            let links = self.mention_links(&editor, cx);
+            let column = div().relative().w_full().min_h_0().flex().flex_col().flex_1()
+                .child(div().flex_1().min_h_0().flex().flex_col().child(Textarea::new(&editor)))
+                .children(links);
+            self.mention_drop(column, "text.editor", editor, cx)
+        };
+        let column = div().w_full().max_w(px(READING_COLUMN)).flex_1().min_h_0().flex().flex_col().gap_2()
+            .when_some(toolbar, |column, toolbar| column.child(div().w_full().flex_none().child(toolbar)))
+            .child(body);
         pane.text_size(px(font.px())).line_height(px(font.line_height()))
             .child(div().flex_1().min_w_0().min_h_0().flex().justify_center().child(column))
-    }
-
-    fn text_preview_pane(&mut self, content: SharedString, format: &str, window: &mut Window,
-        cx: &mut Context<Self>) -> Div {
-        let p = self.palette;
-        let font = self.text.font_size;
-        let mut pane = style::raised(div().flex_1().min_w_0().min_h_0()
-            .flex().flex_col(), p, p.colors().surface, 14., cx);
-        if p == NativePalette::Contrast { pane = pane.border_1().border_color(rgb(p.colors().border)); }
-        let body = if format == "markdown" {
-            gpui_base::TextView::markdown(
-                ElementId::from(format!("creation-text-preview-{}", self.text.loaded)),
-                content,
-            ).style(markdown_style(p)).scrollable(false).selectable(true)
-                .image_source(|_| gpui::ImageSource::Custom(Arc::new(|_, _| None)))
-                .on_link_click(|_, _, _, _| {})
-                .into_any_element()
-        } else {
-            div().w_full().min_w_0().whitespace_normal()
-                .when(is_code_format(format), |d| d.font_family(style::CodeFont::family(cx))
-                    .text_size(px((font.px() - 1.).max(16.))))
-                .child(content).into_any_element()
-        };
-        let column = div().w_full().max_w(px(READING_COLUMN)).flex().flex_col()
-            .text_size(px(font.px())).line_height(px(font.line_height())).child(body);
-        pane.child(div().id("creation-text-preview-scroll").w_full().flex_1().min_h_0().flex().justify_center()
-            .p_5().text_size(px(font.px())).line_height(px(font.line_height()))
-            .smooth_y(window, cx, Some(&self.text.preview_scroll)).child(column))
     }
 
     fn text_empty_state(&self, title: &str, detail: &str, cx: &App) -> Div {
@@ -155,7 +192,7 @@ impl CreationPanel {
             .gap_2().p_6(), p, p.colors().surface, 14., cx)
             .when(p == NativePalette::Contrast, |d| d.border_1().border_color(rgb(p.colors().border)))
             .child(div().text_size(type_px(20.)).font_weight(FontWeight::SEMIBOLD).child(title.to_owned()))
-            .child(creation_hint(detail, p))
+            .child(creation_hint(detail, p).text_center())
     }
 
     fn text_outline_row(&self, index: usize, item: &OutlineItem, window: &mut Window,
@@ -217,9 +254,8 @@ impl CreationPanel {
         let mut header = div().w_full().flex_none().flex().items_center().gap_2().min_w_0();
         if asset.is_some() {
             let badge = short_badge(&path, &format);
-            let mode_edit = self.text_mode_button("text-mode-edit", crate::i18n::tr("编辑"), Mode::Edit, window, cx);
-            let mode_split = self.text_mode_button("text-mode-split", crate::i18n::tr("分屏"), Mode::Split, window, cx);
-            let mode_preview = self.text_mode_button("text-mode-preview", crate::i18n::tr("预览"), Mode::Preview, window, cx);
+            let mode_code = self.text_mode_button("text-mode-code", crate::i18n::tr("代码"), Mode::Code, window, cx);
+            let mode_render = self.text_mode_button("text-mode-render", crate::i18n::tr("渲染"), Mode::Render, window, cx);
             let can_save = ready_doc && self.text.dirty;
             let save = self.action("text-save", crate::i18n::tr("保存"), window, cx, |this, cx| this.text_save(cx))
                 .h(px(32.)).px_3().text_size(type_px(15.));
@@ -241,9 +277,13 @@ impl CreationPanel {
                     if !this.ready() || !primary_activation(event) { return; }
                     this.text_set_focus_mode(true, cx);
                     cx.defer_in(window, |this, window, cx| {
-                        if this.text.mode != Mode::Preview && let Some(editor) = this.text.editor.clone() {
-                            let focus = editor.focus_handle(cx);
-                            window.focus(&focus, cx);
+                        if this.text.mode == Mode::Code {
+                            if let Some(editor) = this.text.editor.clone() {
+                                let focus = editor.focus_handle(cx);
+                                window.focus(&focus, cx);
+                            }
+                        } else if this.text.mode == Mode::Render {
+                            this.text_focus_active_rich(window, cx);
                         }
                     });
                     cx.stop_propagation();
@@ -253,24 +293,15 @@ impl CreationPanel {
                 .child(div().min_w_0().flex_1().truncate().text_size(type_px(20.)).font_weight(FontWeight::SEMIBOLD)
                     .child(name))
                 .when(can_save, |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(rgb(p.selection_ink()))))
-                .child(mode_edit).child(mode_split).child(mode_preview).children(outline)
+                .child(mode_code).child(mode_render).children(outline)
                 .child(focus).child(save).child(reload);
         }
         let content_area = if asset.is_none() {
-            self.text_empty_state(crate::i18n::tr("文本"), crate::i18n::tr("从左侧选择文本，或新建 Markdown、TXT 等文本文件。"), cx)
+            self.text_empty_state(crate::i18n::tr("文本"), crate::i18n::tr("从左侧选择文本，或新建 Markdown 文本文件。"), cx)
         } else if !ready_doc {
             div().flex_1().min_w_0().min_h_0()
         } else {
-            let editor = self.text_editor_pane(&format, cx);
-            let content = (self.text.mode != Mode::Edit).then(|| self.text.editor.clone()
-                .map(|editor| editor.read(cx).value()).unwrap_or_default());
-            match self.text.mode {
-                Mode::Edit => div().flex_1().min_w_0().min_h_0().flex().child(editor),
-                Mode::Preview => div().flex_1().min_w_0().min_h_0().flex()
-                    .child(self.text_preview_pane(content.unwrap_or_default(), &format, window, cx)),
-                Mode::Split => div().flex_1().min_w_0().min_h_0().flex().gap_3().items_stretch()
-                    .child(editor).child(self.text_preview_pane(content.unwrap_or_default(), &format, window, cx)),
-            }
+            self.text_editor_pane(&format, window, cx)
         };
         let outline_open = ready_doc && self.text.outline_open && !self.text.outline.is_empty() && !self.text.focus_mode;
         let body = if outline_open {

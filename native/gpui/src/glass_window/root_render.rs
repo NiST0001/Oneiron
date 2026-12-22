@@ -442,6 +442,7 @@ impl Render for RootView {
         let sidebar_mounted = !home && (self.settings_open || !self.dock.creation_only());
         self.sidebar.update(cx, |view, cx| view.set_mounted(sidebar_mounted, window, cx));
         if !sidebar_mounted { self.graphics.borrow().session_card_glass.borrow_mut().clear(); }
+        self.graphics.borrow().creation_card_glass.borrow_mut().clear();
         // One pair of Topbar markers spans only the panes that scroll behind 3003.
         // The sidebar stays outside page motion, including when both panes replay.
         let bar = graphics.borrow().topbar.clone();

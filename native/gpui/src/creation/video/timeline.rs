@@ -149,10 +149,10 @@ impl layout::Desk {
 }
 
 #[derive(Clone, Copy)]
-enum Zoom { Step(i32), Fit, Frame }
+enum Zoom { Step(i32), Fine(f64), Fit, Frame }
 
 impl VideoState {
-    fn pixels_per_second(&self) -> f64 { 48. * 2.0f64.powi(self.zoom) }
+    fn pixels_per_second(&self) -> f64 { 48. * 2.0f64.powf(self.zoom) }
 
     // Captured drags may cross frame zero: a ripple head can reveal earlier
     // source frames while its timeline start stays at zero.
@@ -180,16 +180,17 @@ impl VideoState {
             .unwrap_or(if (0.0..viewport).contains(&cursor) { cursor } else { viewport * 0.5 });
         let frame_zoom = rate.log2().ceil() as i32; // At least 48 px per frame, also at high rates.
         self.zoom = match zoom {
-            Zoom::Fit if length == 0 => 0,
-            Zoom::Fit => (viewport * 0.95 * rate / (length as f64 * 48.)).log2().floor() as i32,
-            Zoom::Step(step) => self.zoom + step,
-            Zoom::Frame => frame_zoom,
-        }.clamp(-12, frame_zoom.max(5));
+            Zoom::Fit if length == 0 => 0.,
+            Zoom::Fit => (viewport * 0.95 * rate / (length as f64 * 48.)).log2().floor(),
+            Zoom::Step(step) => self.zoom + step as f64,
+            Zoom::Fine(step) => self.zoom + step,
+            Zoom::Frame => frame_zoom as f64,
+        }.clamp(-12., frame_zoom.max(5) as f64);
         // The ScrollHandle still reports the previous layout's range while zooming in.
         let next = match zoom {
             Zoom::Fit => 0.,
             Zoom::Frame => x - self.cursor as f64 * (self.pixels_per_second() / rate),
-            Zoom::Step(_) => x - (x - offset) * self.pixels_per_second() / old,
+            Zoom::Step(_) | Zoom::Fine(_) => x - (x - offset) * self.pixels_per_second() / old,
         };
         let min = (viewport - self.width(length, rate) as f64).min(0.);
         self.timeline.set_offset(point(px(next.clamp(min, 0.) as f32), px(0.)));
@@ -229,26 +230,35 @@ impl CreationPanel {
         if !self.ready() || self.video.drag.is_some() { return; }
         let d = event.delta.pixel_delta(window.line_height());
         // Some platforms already rotate Shift+wheel onto X.
-        let delta = if d.x.abs() > d.y.abs() { d.x } else { d.y };
-        if delta == px(0.) { return; }
-        let step = if delta > px(0.) { 1 } else { -1 };
+        let dominant = if d.x.abs() > d.y.abs() { d.x } else { d.y };
         let mods = event.modifiers;
         let immediate = cx.reduce_motion() || self.palette == NativePalette::Contrast || crate::controls::precise_scroll(event);
-        if mods.control && mods.shift {
-            let tracks = &self.video.desk.tracks;
-            let y = tracks.offset().y;
-            let next = self.video.track_wheel.wheel(y.as_f32(), delta.as_f32(), (-tracks.max_offset().y.as_f32(), 0.), immediate);
-            self.video.desk.scroll_tracks(px(next) - y);
-        } else if mods.control {
+        if mods.control {
+            if dominant == px(0.) { return; }
+            self.video.pan_wheel.cancel();
             self.video.track_wheel.cancel();
-            self.video.desk.zoom_tracks(step, event.position.y, window);
+            let step = if dominant > px(0.) { 0.25 } else { -0.25 };
+            self.timeline_zoom(Zoom::Fine(step), Some(event.position.x));
         } else if mods.alt {
-            self.timeline_zoom(Zoom::Step(step), Some(event.position.x));
-        } else {
+            if dominant == px(0.) { return; }
+            self.video.pan_wheel.cancel();
+            self.video.track_wheel.cancel();
+            let step = if dominant > px(0.) { 1 } else { -1 };
+            self.video.desk.zoom_tracks(step, event.position.y, window);
+        } else if mods.shift {
+            if dominant == px(0.) { return; }
+            self.video.track_wheel.cancel();
             let timeline = &self.video.timeline;
-            let next = self.video.pan_wheel.wheel(timeline.offset().x.as_f32(), delta.as_f32(),
+            let next = self.video.pan_wheel.wheel(timeline.offset().x.as_f32(), dominant.as_f32(),
                 (-timeline.max_offset().x.as_f32(), 0.), immediate);
             self.video.pan(next);
+        } else {
+            if d.y == px(0.) { return; }
+            self.video.pan_wheel.cancel();
+            let tracks = &self.video.desk.tracks;
+            let y = tracks.offset().y;
+            let next = self.video.track_wheel.wheel(y.as_f32(), d.y.as_f32(), (-tracks.max_offset().y.as_f32(), 0.), immediate);
+            self.video.desk.scroll_tracks(px(next) - y);
         }
         cx.notify();
     }

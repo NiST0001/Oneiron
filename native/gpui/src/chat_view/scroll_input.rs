@@ -1,8 +1,19 @@
 //! Transcript and status scrolling, including physical input and editor handoff.
 use super::*;
 
+#[cfg(test)]
 pub(super) fn scroll_region(id: &'static str, handle: &ScrollHandle, blocked: bool, content: impl IntoElement) -> Div {
     scroll_region_with_reading(id, handle, blocked, content, None)
+}
+
+pub(super) fn smooth_scroll_region(id: &'static str, scroll: &SmoothScrollHandle, blocked: bool, content: impl IntoElement) -> Div {
+    let viewport = div().id(id).w_full().flex_1().min_h(px(0.)).track_scroll(&scroll.native())
+        .when(!blocked, |d| d.overflow_y_scroll())
+        .when(blocked, |d| d.overflow_hidden())
+        .child(content);
+    div().relative().w_full().overflow_hidden().flex().flex_col().child(viewport)
+        .child(scroll.wheel_listener(blocked, |_| None))
+        .when(!blocked, |d| d.child(Scrollbar::vertical(&scroll.native()).viewport_from_layout()))
 }
 
 pub(super) fn scroll_region_with_reading(id: &'static str, handle: &ScrollHandle, blocked: bool,
