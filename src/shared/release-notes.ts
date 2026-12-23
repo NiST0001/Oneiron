@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.32',
+    changes: [
+      '创作文本页的滚动改为由页面内的目录和阅读区分别处理，滚轮不再把整个工作台移走。'
+    ]
+  },
+  {
     version: '0.2.31',
     changes: [
       '创作文本页新建文档统一使用 Markdown（.md），其他格式仍可导入和打开。',

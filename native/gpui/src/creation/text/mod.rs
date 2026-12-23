@@ -276,7 +276,6 @@ pub(in crate::creation) struct Desk {
     pub(super) pending_read: Option<String>,
     pub(super) pending_save: Option<(String, String)>,
     pub(super) docs_scroll: ScrollHandle,
-    pub(super) preview_scroll: ScrollHandle,
     pub(super) font_size: TextSize,
     pub(super) focus_mode: bool,
     pub(super) stats: WritingStats,
@@ -293,7 +292,7 @@ impl Default for Desk {
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
             editor: None, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
-            preview_scroll: ScrollHandle::new(), font_size: TextSize::default(), focus_mode: false,
+            font_size: TextSize::default(), focus_mode: false,
             stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
             outline_scroll: ScrollHandle::new() }
     }

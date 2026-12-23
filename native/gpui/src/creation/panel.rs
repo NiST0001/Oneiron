@@ -564,8 +564,11 @@ impl Render for CreationPanel {
             || self.page == CreationPage::Entities && !self.editing_entity() {
             body.flex_grow(1.).flex_shrink_0()
         } else { style::scroll_body(px(0.), body) };
-        let root = root.child(div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col()
-            .smooth_y(window, cx, Some(&self.scroll)).child(body));
+        let shell = div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col();
+        // Every wheel area of the text desk is owned inside the page; a page-level
+        // scroller would slide the whole desk away from under the pointer.
+        let shell = if self.page == CreationPage::Text { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
+        let root = root.child(shell.child(body));
         #[cfg(feature = "creation")]
         let root = root.relative().children(self.saved_bar(window, cx)).children(self.mention_panel(window, cx)).children(self.path_popup(window,cx));
         root

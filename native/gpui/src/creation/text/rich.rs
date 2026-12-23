@@ -708,6 +708,9 @@ fn new_rich_editor(text: &str, palette: NativePalette, label: SharedString, wind
             .indent_guides(false)
             .searchable(false)
             .soft_wrap(true)
+            // A block is exactly as tall as its rows: the wheel belongs to the
+            // surrounding reading viewport, never to one block's own text.
+            .scroll_beyond_last_line(Some(0))
             .default_value(SharedString::from(text.to_owned()));
         state.set_editor_style(text_editor_style(palette));
         state.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput))
@@ -1617,8 +1620,9 @@ impl CreationPanel {
             rows.push(row.into_any_element());
         }
         if changed { cx.notify(); }
-        let scroll = div().id("creation-text-rich-scroll").w_full().flex_1().min_h_0()
-            .smooth_y(window, cx, Some(&self.text.preview_scroll))
+        let scroll = div().id(ElementId::from(format!("creation-text-rich-scroll-{}", self.text.loaded)))
+            .w_full().flex_1().min_h_0()
+            .smooth_y(window, cx, None)
             .child(div().w_full().max_w(px(READING_COLUMN)).self_center().flex().flex_col()
                 .pb(px(80.)).children(rows));
         div().w_full().flex_1().min_h_0().flex().flex_col().child(scroll)
