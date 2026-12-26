@@ -1,6 +1,7 @@
 //! One set of stills for Appearance. Record on the background executor with
 //! mapped-at-creation uploads, so leaving the window can discard *unsubmitted* work.
-use super::{DotMatrix, DotSource, Landscape, Print, landscape};
+use super::{DotMatrix, DotSource, Landscape, Print, half_to_linear, landscape};
+use oneiron_ui::color::linear_to_srgb;
 use wgpu::util::DeviceExt;
 
 pub struct WallpaperGallery {
@@ -28,21 +29,23 @@ impl WallpaperGallery {
         let (width, height) = Self::SIZE;
         let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let label = Some("appearance wallpaper gallery");
-        let format = wgpu::TextureFormat::Bgra8UnormSrgb;
+        // Match the live target: encoding between translucent layers accumulates rounding errors.
+        let row_bytes = width * 8; // RGBA16Float
+        let frame_bytes = u64::from(row_bytes) * u64::from(height);
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label,
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format,
+            format: DotMatrix::FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
         let pixels = device.create_buffer(&wgpu::BufferDescriptor {
             label,
-            size: (Self::FRAME_BYTES * count) as u64,
+            size: frame_bytes * count as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -69,8 +72,8 @@ impl WallpaperGallery {
             encoder.copy_buffer_to_buffer(&params, 0, &dots.uniform, 0, params.size());
             dots.draw(&mut encoder, &view, None);
             let layout = wgpu::TexelCopyBufferLayout {
-                offset: (i * Self::FRAME_BYTES) as u64,
-                bytes_per_row: Some(width * 4),
+                offset: i * frame_bytes,
+                bytes_per_row: Some(row_bytes),
                 rows_per_image: None,
             };
             encoder.copy_texture_to_buffer(
@@ -81,10 +84,10 @@ impl WallpaperGallery {
             i += 1;
         };
         if let Some(seed) = seed {
-            capture(&DotMatrix::for_format(device, DotSource::DawnProcedural { seed }, format), &[]);
+            capture(&DotMatrix::new_dawn_procedural(device, seed), &[]);
             let canvas = DotMatrix::empty_canvas(device, landscape::STRIDE as u32, landscape::H as u32,
                 wgpu::TextureFormat::Rgba8Unorm);
-            let mut city = DotMatrix::for_format(device, DotSource::Landscape { canvas, scene: Landscape::Trail }, format);
+            let mut city = DotMatrix::new_fullscreen(device, DotSource::Landscape { canvas, scene: Landscape::Trail });
             for next in Landscape::ALL {
                 let DotSource::Landscape { scene, .. } = &mut city.source else { unreachable!() };
                 *scene = next;
@@ -94,7 +97,7 @@ impl WallpaperGallery {
         for text in prints {
             let print = Print::parse(text)?;
             let source = DotMatrix::print_source(device, &print)?;
-            capture(&DotMatrix::for_format(device, source, format), &print.pixels);
+            capture(&DotMatrix::new_fullscreen(device, source), &print.pixels);
         }
         Ok(Self { commands: encoder.finish(), pixels })
     }
@@ -117,7 +120,14 @@ impl WallpaperGallery {
         move || {
             wait(submission)?;
             rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-            let data = pixels.get_mapped_range(..).map_err(|e| e.to_string())?.to_vec();
+            let data = {
+                let mapped = pixels.get_mapped_range(..).map_err(|e| e.to_string())?;
+                let rgba: &[[u16; 4]] = bytemuck::cast_slice(&mapped);
+                let srgb = |v| (255. * linear_to_srgb(half_to_linear(v))).round() as u8;
+                rgba.iter()
+                    .flat_map(|&[r, g, b, a]| [srgb(b), srgb(g), srgb(r), (half_to_linear(a) * 255.).round() as u8])
+                    .collect()
+            };
             pixels.unmap();
             Ok(data)
         }

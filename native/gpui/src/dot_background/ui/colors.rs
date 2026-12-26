@@ -1,4 +1,5 @@
 //! One shared HEX draft for the selected appearance role. Only Apply/Reset emit edits.
+mod spectrum;
 use super::*;
 use crate::{i18n::tr, theme::{LABEL_COLORS, Role, UiColors, label_rgb}};
 
@@ -6,26 +7,35 @@ pub(super) struct ColorEditor {
     pub section: Section,
     pub input: Entity<InputState>,
     role: Role,
+    spectrum: spectrum::Spectrum,
 }
 
 impl ColorEditor {
+    pub(super) fn stop_drag(&mut self) { self.spectrum.stop(); }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<WallpaperEditor>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
         input.update(cx, |s, cx| s.set_value(format!("#{:06X}", Role::Accent.rgb()), window, cx));
         cx.subscribe_in(&input, window, |view, _, event: &InputEvent, window, cx| match event {
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                if let Some(value) = label_rgb(&view.colors.input.read(cx).value()) { view.colors.spectrum.load(value); }
+                cx.notify();
+            }
             InputEvent::PressEnter { shift: false, secondary: false } => view.apply_color(window, cx),
             _ => {}
         }).detach();
-        Self { input, role: Role::Accent, section: Section::new(false) }
+        let mut spectrum = spectrum::Spectrum::new(cx);
+        spectrum.load(Role::Accent.rgb());
+        Self { input, role: Role::Accent, section: Section::new(false), spectrum }
     }
 }
 
 impl EventEmitter<UiColors> for WallpaperEditor {}
 
 impl WallpaperEditor {
-    pub(crate) fn sync_color(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn sync_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rgb = self.colors.role.rgb();
+        self.colors.spectrum.load(rgb);
         self.colors.input.update(cx, |s, cx| s.set_value(format!("#{rgb:06X}"), window, cx));
         cx.notify();
     }
@@ -79,6 +89,7 @@ impl WallpaperEditor {
                 .when(p != NativePalette::Contrast, |b| b.child(swatch(color).absolute()))
                 .on_click(cx.listener(move |view, _, window, cx| {
                     if view.colors.section.open() && view.editing(window, cx) {
+                        view.colors.spectrum.load(color);
                         view.colors.input.update(cx, |s, cx| s.set_value(format!("#{color:06X}"), window, cx));
                         cx.notify();
                     }
@@ -99,8 +110,11 @@ impl WallpaperEditor {
         let state = if UiColors::current().custom(active).is_some() { "自定义" }
             else if active.follows_accent() { "跟随主强调色" } else { "默认" };
         body.child(group)
-            .child(panel_style::settings_row(tr(active.title()), tr(state), p)
-                .when_some(draft.filter(|_| p != NativePalette::Contrast), |row, color| row.child(swatch(color))))
+            .child(panel_style::settings_row(&format!("{} · {}", tr("色盘"), tr(active.title())), tr(state), p)
+                .when_some(draft.filter(|_| p != NativePalette::Contrast), |row, color| row.child(
+                    div().flex().items_center().gap_2().text_color(rgb(p.colors().muted))
+                        .child(swatch(active.rgb())).child("→").child(swatch(color)).child(format!("#{color:06X}")))))
+            .when(p != NativePalette::Contrast, |d| d.child(self.spectrum(cx)))
             .child(presets).child(panel_style::input(&self.colors.input, p, cx)).child(buttons)
     }
 }

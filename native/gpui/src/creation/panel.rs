@@ -492,11 +492,6 @@ impl CreationPanel {
                 .when(matches!(self.page, Video | Nodes | Text) && !inbox, |d| d.px_3().py_2().gap_2());
         }
         if has_project {
-            if matches!(self.page, Assets | Entities) && !self.editing_entity() && (self.selected.is_empty() || self.page == Assets) {
-                let flat = self.flat_library();
-                bar = bar.child(self.action("library-flat", crate::i18n::tr("扁平显示"), window, cx,
-                    |this, _| this.toggle_flat()).selected(flat));
-            }
             if self.page == Assets {
                 let media = self.form["libraryMedia"] == true;
                 bar = bar.child(self.path_button(Choose::Import, window, cx))

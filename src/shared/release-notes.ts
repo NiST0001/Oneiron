@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.35',
+    changes: [
+      '设置 → 外观 → 界面配色新增 HSV 色盘，可并排对比原色和预览色。',
+      '切换会话和创作目录时新增滑入动效，素材卡片缩放和实体变体展开更平滑。'
+    ]
+  },
+  {
     version: '0.2.34',
     changes: [
       '智能体支持群聊，可指定主持人、分配成员职责并切换讨论模式。多人讨论可能产生多次模型调用费用。',

@@ -27,7 +27,7 @@ pub(crate) struct Layer {
     wave: [f32; 4],      // root, tip, excursion, cycles
     surface: [f32; 4],   // atlas y offset, opacity, scattering, vertical laps
     silver: [f32; 4],    // silver RGB, atlas x offset
-    light: [f32; 4],
+    light: [f32; 4],     // light RGB, grain strength
 }
 
 impl Layer {
@@ -61,7 +61,7 @@ impl Print {
         let mut print = Self { pixels: Vec::new(), layers: Vec::new() };
         let mut skyline = Skyline::default();
         let mut canvas = Canvas::new(619, DECK);
-        let mut layer = Layer::new([1., 0.985, 1.02, 0.], [1., 0.375, 0.072, 0.]);
+        let mut layer = Layer::new([1., 0.985, 1.02, 0.], [1., 0.375, 0.072, 1.]);
         for (line, s) in source.lines().enumerate().skip(1) {
             let mut args = s.split_whitespace();
             let Some(op) = args.next() else { continue };
@@ -154,10 +154,10 @@ impl<'a> Args<'a> {
     fn ink(&mut self) -> Arg<Ink> {
         Ok(lit(self.byte()?, self.byte()?))
     }
-    fn rgb(&mut self) -> Arg<[f32; 4]> {
+    fn rgb(&mut self) -> Arg<[f32; 3]> {
         let word = self.word()?;
         let n = u32::from_str_radix(word, 16).ok().filter(|_| word.len() == 6).ok_or("expected RRGGBB")?;
-        Ok([16, 8, 0, 24].map(|s| ((n >> s) & 255) as f32 / 255.))
+        Ok([16, 8, 0].map(|s| ((n >> s) & 255) as f32 / 255.))
     }
     fn points(&mut self, n: usize) -> Arg<Vec<Point>> {
         let mut points = Vec::new();
@@ -178,9 +178,10 @@ fn paint(c: &mut Canvas, l: &mut Layer, op: &str, a: &mut Args) -> Arg<()> {
     match op {
         "seed" => c.seed = a.word()?.parse().map_err(|_| "expected u32")?,
         "palette" => {
-            l.silver = a.rgb()?;
-            l.light = a.rgb()?;
+            l.silver[..3].copy_from_slice(&a.rgb()?);
+            l.light[..3].copy_from_slice(&a.rgb()?);
         }
+        "grain" => l.light[3] = a.byte()? as f32 / 255.,
         "move" => l.placement[..2].copy_from_slice(&[a.num()?, a.num()?]),
         "spin" => {
             l.placement[2..].copy_from_slice(&[a.num()?, a.num()?]);
@@ -202,6 +203,7 @@ fn paint(c: &mut Canvas, l: &mut Layer, op: &str, a: &mut Args) -> Arg<()> {
             }
         }
         "sky" => c.sky(a.byte()?, a.size()?, a.byte()?),
+        "pixelate" => c.pixelate(a.size()?, a.size()?),
         "pool" => {
             let s = a.int()?;
             let f = a.int()?;
@@ -233,7 +235,7 @@ fn paint(c: &mut Canvas, l: &mut Layer, op: &str, a: &mut Args) -> Arg<()> {
         "clouds" => {
             let h = a.size()?;
             let tone = a.byte()?;
-            c.clouds(&a.points(2)?, h, tone);
+            c.clouds_with_grain(&a.points(2)?, h, tone, l.light[3]);
         }
         "skyline" => {
             let base = a.int()?;
@@ -251,7 +253,7 @@ fn paint(c: &mut Canvas, l: &mut Layer, op: &str, a: &mut Args) -> Arg<()> {
         "cable" => c.cable(a.point()?, a.point()?, a.int()?, a.size()?),
         "beam" => {
             let k = a.ink()?;
-            c.beam(a.point()?, a.point()?, a.size()?, a.size()?, k);
+            c.beam(a.point()?, a.point()?, a.size()?, a.size()?, k, l.light[3]);
         }
         "bubbles" => c.bubbles(a.point()?, a.size()?, a.size()?, a.size()?, a.size()?),
         "gleam" => c.gleam(a.point()?, a.size()?, a.size()?, a.byte()?),
@@ -266,10 +268,49 @@ fn paint(c: &mut Canvas, l: &mut Layer, op: &str, a: &mut Args) -> Arg<()> {
             let k = a.ink()?;
             c.veil(a.cubic()?, a.cubic()?, k);
         }
-        "koi" => c.koi(a.point()?),
+        "koi" => c.koi(a.point()?, l.light[3]),
         _ => return Err("unknown brush"),
     }
     Ok(())
+}
+
+#[test]
+fn pixelate_keeps_the_lit_material_and_allows_fine_overpainting() {
+    let print = Print::parse(
+        "oneiron-wallpaper 1 Tiles\nrect 10 0 0 0 4 2\nmaterial pulse\nrect 42 40 1 0 1 1\n\
+         pixelate 2 8\nmaterial still\nrect 11 5 1 1 1 1",
+    )
+    .unwrap();
+    for (x, y) in [(0, 0), (1, 0), (0, 1)] {
+        assert_eq!(print.pixels[idx(x, y)], [32, 24, 0, LAMP]);
+    }
+    assert_eq!(print.pixels[idx(1, 1)], [11, 5, 0, DECK]);
+    assert_eq!(print.pixels[idx(2, 1)], [8, 0, 0, DECK]);
+}
+
+#[test]
+fn grain_survives_palette_and_layer_changes() {
+    let print = Print::parse(
+        "oneiron-wallpaper 1 Silk\ngrain 0\nsky 24 310 63\n\
+         layer Water\npalette 405aca 63ffeb\nbeam 35 16 400 0 400 270 50 50\n\
+         layer Fish\ngrain 51\nkoi 461 349",
+    )
+    .unwrap();
+    assert_eq!(print.layers.iter().map(|l| l.light[3]).collect::<Vec<_>>(), [0., 0., 0.2]);
+}
+
+#[test]
+fn cloud_grain_changes_shading_without_moving_the_silhouette() {
+    let clouds = |setting| {
+        Print::parse(&format!("oneiron-wallpaper 1 Mist\n{setting}\nclouds 80 72 40 92 244 132"))
+            .unwrap()
+            .pixels
+    };
+    let original = clouds("");
+    let clean = clouds("grain 0");
+    assert!(original == clouds("grain 255"));
+    assert!(original != clean);
+    assert!(original.iter().map(|p| p[3]).eq(clean.iter().map(|p| p[3])));
 }
 
 #[test]
@@ -279,11 +320,13 @@ fn editable_example_uses_the_same_print_format() {
     assert_eq!(Print::title(source).unwrap(), "月台");
     assert_eq!(print.layers.len(), 3);
     assert_eq!(print.layers[1].surface[3], 3.);
+    assert!(print.layers.iter().all(|layer| layer.light[3] == 1.));
     assert_eq!(print.pixels, Print::parse(source).unwrap().pixels);
     for bad in [
         "oneiron-wallpaper 9 Future",
         "oneiron-wallpaper 1 Blank",
         "oneiron-wallpaper 1 Test\npoly 15 20 1 2",
+        "oneiron-wallpaper 1 Test\ngrain 256\nsky 30 300 60",
         "oneiron-wallpaper 1 Test\nrail 0 0 1100 300 4 0 40",
     ] {
         assert!(Print::parse(bad).is_err());

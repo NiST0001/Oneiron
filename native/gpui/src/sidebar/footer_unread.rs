@@ -205,6 +205,18 @@ impl UnreadSessions {
             prefix: entry.prefix() })
     }
 
+    // The next queued turn can start before the runtime ever reports idle.
+    // Only a following foreground view needs a new page for this generation.
+    pub(crate) fn tail_refresh(&self, target: &ConversationTarget, root: u64, attempted: Option<u64>) -> Option<u64> {
+        let path = target.session_path.as_deref()?;
+        let entry = self.summary.as_ref()?.entries.get(path)?;
+        if entry.first_generation.is_none() || root > entry.history_floor || attempted == Some(entry.generation) {
+            return None;
+        }
+        self.receipt_for(&target.cwd, path, target.session_id.as_deref())?;
+        Some(entry.generation)
+    }
+
     pub(crate) fn painted_tail(&self, target: &ConversationTarget, root: u64) -> Option<UnreadReceipt> {
         let path = target.session_path.as_deref()?;
         let entry = self.summary.as_ref()?.entries.get(path)?;
@@ -308,6 +320,29 @@ mod tests {
         let second = unread.painted_tail(&target, 13);
         assert!(!unread.confirm_visible(second.clone(), 2, at(12000)));
         assert!(unread.confirm_visible(second, 2, at(17000)));
+    }
+
+    #[test]
+    fn queued_turn_refreshes_once_and_reads_only_after_the_new_tail_paints() {
+        let mut unread = UnreadSessions::default();
+        let target = ConversationTarget { cwd: "/p".into(), session_path: Some("/s".into()), session_id: Some("a".into()) };
+        let snapshot = |n| json!({"entries":[{"sessionPath":"/s","cwd":"/p","sessionId":"a",
+            "generation":n,"firstGeneration":1,"completionCount":n}]});
+        let now = std::time::Instant::now();
+        unread.observe_at(&snapshot(1), 10);
+        let attempt = unread.tail_refresh(&target, 8, None);
+        assert_eq!(attempt, Some(1));
+        unread.observe_at(&snapshot(1), 12);
+        assert_eq!(unread.tail_refresh(&target, 8, attempt), None);
+        assert!(unread.painted_tail(&target, 8).is_none());
+        assert_eq!(unread.tail_refresh(&target, 11, None), None);
+        assert!(!unread.confirm_visible(unread.painted_tail(&target, 11), 1, now));
+        assert!(unread.confirm_visible(unread.painted_tail(&target, 11), 1, now + std::time::Duration::from_secs(5)));
+        assert!(!unread.contains("/s"));
+        unread.observe_at(&snapshot(2), 15);
+        assert_eq!(unread.tail_refresh(&target, 11, attempt), Some(2));
+        assert!(unread.painted_tail(&target, 11).is_none());
+        assert_eq!(unread.summary().unwrap().count, 1);
     }
 
     #[test]

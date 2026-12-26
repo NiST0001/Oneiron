@@ -407,7 +407,9 @@ impl CreationPanel {
                 .smooth_y(window, cx, Some(&self.text.docs_scroll)).child(band).into_any_element()
         };
         let list_focus = window.use_keyed_state("creation-text-list-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        let list = self.asset_destination(div().w_full().flex_1().min_h_0().flex().flex_col().child(list), current, cx)
+        let list = div().w_full().flex_1().min_h_0().flex().flex_col().child(list);
+        let list = self.folder_motion("text-navigation", &current, self.text.expanded.len().to_string(), list, window, cx);
+        let list = self.asset_destination(list, current, cx)
             .track_focus(&list_focus)
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 if !this.ready() { return; }

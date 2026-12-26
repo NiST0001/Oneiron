@@ -171,7 +171,8 @@ impl CreationPanel {
             grid = grid.child(self.project_tiles(indices, projects, option.clone(), cx));
         }
         div().w_full().min_w_0().min_h_0().flex().flex_col().gap_3()
-            .child(crate::glass_window::session_dialog::name_field(search, p).text_size(type_px(18.)).flex_none()).child(bar).child(grid)
+            .child(crate::glass_window::session_dialog::name_field(search, p).text_size(type_px(18.)).flex_none()).child(bar)
+            .child(motion::navigate("projects-navigation", "", 0, all.to_string(), grid, self.palette, window, cx))
             .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "enter" && event.keystroke.modifiers == Default::default() && !event.is_held
                     && !event.prefer_character_input && field.focus_handle(cx).is_focused(window)

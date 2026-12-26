@@ -8,6 +8,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 #[derive(Default)]
 pub(super) struct HistoryNavigation {
     selection: Option<u64>,
+    unread_attempt: Option<u64>,
     pub(super) index_attempt: Option<(u64, u64, String)>,
     active: Option<(u64, history_rail::ActiveEntry)>,
     cache: RefCell<Option<RailIndex>>,
@@ -87,6 +88,7 @@ impl HistoryNavigation {
         let mut changed = self.selection != Some(selection);
         if changed {
             self.selection = Some(selection);
+            self.unread_attempt = None;
             self.index_attempt = None;
             self.cache.get_mut().take();
             self.deferred_jump = None;
@@ -226,11 +228,11 @@ impl Workspace {
 
     /// Restore, refresh or fill the visible tail before loading the side rail.
     /// Actual read failures remain latched; no polling retry.
-    pub(super) fn prefetch_history_index(&mut self, allowed: bool, content: &Entity<MainView>, cx: &App) -> bool {
+    pub(super) fn prefetch_history_index(&mut self, allowed: bool, reading_chat: bool, content: &Entity<MainView>, cx: &App) -> bool {
         let selection = self.chat.selection_revision();
         if !allowed || self.history_navigation.selection != Some(selection) || self.history_navigation.index_read.is_some()
             || self.placement.is_some() || self.reading.restore_pending() { return false; }
-        if self.refresh_history_source(content, cx) { return true; }
+        if self.refresh_history_source(reading_chat, content, cx) { return true; }
         let Some(browser) = self.chat.history().filter(|b| !b.is_complete_mode() && !b.needs_source_refresh()
             && !b.pending() && b.error().is_none()) else { return false; };
         // Cold/reselected tails have no previous visible SDK row. Extend
@@ -254,10 +256,13 @@ impl Workspace {
 
     /// Resolve the measured SDK row against the fresh branch. Keep the
     /// accepted page visible until the new window is ready.
-    fn refresh_history_source(&mut self, content: &Entity<MainView>, cx: &App) -> bool {
+    fn refresh_history_source(&mut self, reading_chat: bool, content: &Entity<MainView>, cx: &App) -> bool {
         if !self.chat.history().is_some_and(|b| b.loaded() && !b.pending()) { return false; }
         let source_refresh = self.chat.history().is_some_and(|b| b.needs_source_refresh());
-        if !source_refresh && !self.chat.has_display_history_refresh() { return false; }
+        let unread = self.chat.history().filter(|h| reading_chat && !h.can_newer() && h.error().is_none())
+            .and_then(|h| self.unread.tail_refresh(&self.chat.selection()?.target,
+                h.completed_read_ticket()?, self.history_navigation.unread_attempt));
+        if !source_refresh && !self.chat.has_display_history_refresh() && unread.is_none() { return false; }
         let Some(route) = self.chat.route().map(str::to_owned) else { return false; };
         let view = content.read(cx);
         let (Some(gesture), Some(viewport)) = (
@@ -280,7 +285,9 @@ impl Workspace {
         }
         // Consume the display hint only after the pending slot and layout are ready.
         let display_refresh = self.chat.take_display_history_refresh();
-        if !source_refresh && !display_refresh { return false; }
+        if !source_refresh && !display_refresh && !(following && unread.is_some()) { return false; }
+        // Share a normal refresh if already due. Never retry a failed read on every pump.
+        if following && unread.is_some() { self.history_navigation.unread_attempt = unread; }
         let ticket = match anchor {
             Some((entry_id, relative_y)) if !following => {
                 let selection = self.chat.selection_revision();

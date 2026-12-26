@@ -282,7 +282,7 @@ impl CreationPanel {
         let list = self.form["videoAssetList"] == true;
         let (surface, zoom) = if list { (assets::Surface::List, &self.asset_grid.list) }
             else { (assets::Surface::Video, &self.asset_grid.video) };
-        let side = zoom.size(surface);
+        let side = zoom.sample(surface, &self.video.desk.library, count, p, window, cx);
         let scroll = self.video.desk.library.clone();
         let page_focus = focus.clone();
         let build = move |visible: std::ops::Range<usize>, grid: crate::controls::RowGrid, window: &mut Window, cx: &mut App| {
@@ -300,10 +300,11 @@ impl CreationPanel {
                 }).collect()
             }).unwrap_or_default()
         };
-        let band = if list { crate::controls::RowBand::new(count, side, surface.gap(), build) }
+        let band = if list { crate::controls::RowBand::new(count, side.height(), surface.gap(), build) }
             else { crate::controls::RowBand::squares(count, side, surface.gap(), build) };
+        let content = surface.content(band, &self.video.desk.library, cx);
         let library = pane_scroll("video-library", window, cx, Some(&self.video.desk.library))
-            .child(surface.content(band, &self.video.desk.library, cx));
+            .child(self.folder_motion("video-navigation", &current, list.to_string(), content, window, cx));
         let switch = self.action("video-library-layout", if list { crate::i18n::tr("网格") } else { crate::i18n::tr("列表") },
             window, cx, move |this, _| {
                 this.form["videoAssetList"] = json!(!list);
@@ -350,7 +351,7 @@ impl CreationPanel {
             .overflow_hidden().p(px(8.)).items_center().when(list, |b| b.flex_row().gap_2())
             .child(media)
             .child(div().min_w_0().flex().flex_col().text_left().when(list, |d| d.flex_1()).when(!list, |d| d.w_full())
-                .child(div().truncate().text_size(type_px(15.)).line_height(px(20.)).text_color(rgb(p.colors().text)).child(name))
+                .child(div().truncate().text_size(type_px(15.)).line_height(px(20.)).text_color(motion::asset_ink(&button_id, selected, p, window, cx)).child(name))
                 .when(show_detail, |d| d.child(div().truncate().text_size(type_px(14.)).line_height(px(20.)).text_color(rgb(p.colors().muted)).child(detail))));
         let card = self.module_asset_menu(card, Some(asset), cx);
         let card = self.asset_source(card, asset, cx);

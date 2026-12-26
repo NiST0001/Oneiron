@@ -314,12 +314,13 @@ impl CreationPanel {
             tools = tools.child(self.action("node-retry", crate::i18n::tr("重试保存"), window, cx, |this, cx| this.node_edit(None, cx)));
         }
         let bar = style::actions().justify_between().flex_none().child(tools).child(zoom);
-        let path = self.node_path(window, cx);
+        let (path, depth) = self.node_path(window, cx);
         let popup = self.node_popup(window, cx).or_else(|| self.history_panel(window, cx));
         // The editor is a sibling: its controls own their hits before the canvas capture handler.
         let desk = div().relative().flex().w_full().min_w_0().flex_grow(1.).flex_shrink_0()
             .h(px(368.)).overflow_hidden().child(self.node_board(window, cx))
             .when(popup.is_none() && !self.video.browsing(), |d| d.children(self.node_editor(window, cx)));
+        let desk = motion::navigate("board-navigation", &self.board.folder, depth, self.board.canvas.clone(), desk, p, window, cx);
         div().w_full().min_w_0().flex().flex_col().flex_grow(1.).flex_shrink_0().gap_2().text_color(rgb(p.colors().text))
             .child(bar).children(path).child(desk).children(popup)
     }

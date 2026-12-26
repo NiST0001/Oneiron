@@ -157,7 +157,7 @@ impl CreationPanel {
                 (a["kind"] == "image" && (ids.contains(&a["id"])
                     || image["pickImages"] == true && (assets::in_folder(a, assets::IMAGE_FOLDER) || assets::in_folder(a, "output:image")))).then_some(i)).collect();
             body = body.child(div().id("image-references").w_full().max_h(px(258.)).smooth_y(window, cx, Some(&self.asset_grid.references.scroll))
-                .flex().flex_col().child(self.image_grid(items, None, cx)));
+                .flex().flex_col().child(self.image_grid(items, None, window, cx)));
             for id in ids.iter().filter(|id| !rows(&project["assets"]).iter().any(|a| a["id"] == **id && a["kind"] == "image")) {
                 let id = id.clone();
                 body = body.child(self.action(format!("image-missing-{id}"), &crate::tr_format!("移除缺失的参考图 · {}", "Remove missing reference · {}", label(&id)),
@@ -238,12 +238,13 @@ impl CreationPanel {
             .tooltip(move |_, cx| cx.new(|_| tip.clone()).into()).into_any_element()
     }
 
-    fn image_grid(&self, items: Vec<usize>, current: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn image_grid(&self, items: Vec<usize>, current: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let (surface, zoom) = if current.is_some() { (assets::Surface::Gallery, &self.asset_grid.gallery) }
             else { (assets::Surface::References, &self.asset_grid.references) };
         let scroll = zoom.scroll.clone();
-        let band = RowBand::squares(items.len(), zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
+        let side = zoom.sample(surface, &scroll, items.len(), self.palette, window, cx);
+        let band = RowBand::squares(items.len(), side, surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, items.len(), &scroll);
                 let prompt = current.is_none().then(|| view.value("image.prompt", cx)).unwrap_or_default();
@@ -288,7 +289,7 @@ impl CreationPanel {
             .overflow_hidden().p(px(8.)).gap_1()
             .child(thumb)
             .child(div().w_full().text_left().truncate().text_size(type_px(15.)).line_height(px(20.))
-                .text_color(rgb(p.colors().text)).child(title.to_owned()));
+                .text_color(motion::asset_ink(&id, selected, p, window, cx)).child(title.to_owned()));
         let button = if history { self.module_asset_menu(button, Some(asset), cx) } else { self.reference_menu(button, asset, cx) };
         let button = self.asset_source(button, asset, cx);
         self.asset_feedback(button, id, selected, window, cx)

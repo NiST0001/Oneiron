@@ -69,11 +69,64 @@ fn dedicated_folders_stay_first_even_when_favorited() {
         {"id":"image","name":"素材","parent":"group:image"}]);
     let mut form = json!({"createdFolder":"folder:x"});
     assert_eq!(matching_folders(rows(&tree), "", &form, ""), [2,3,4,1,0]);
-    form["assetKind"] = json!("dedicated");
-    assert_eq!(matching_folders(rows(&tree), "", &form, ""), [2,3,4,1]);
+    form["assetKind"] = json!(["folder"]);
+    assert_eq!(matching_folders(rows(&tree), "", &form, ""), [2,3,4,1,0,5]);
     assert_eq!(matching_folders(rows(&tree), "", &form, "画"), [4]);
-    form["assetKind"] = json!("image");
+    form["assetKind"] = json!(["image"]);
     assert!(matching_folders(rows(&tree), "", &form, "").is_empty());
+}
+
+#[test]
+fn library_filters_reach_module_subfolders_and_respect_the_selected_branch() {
+    let mut pane = CreationPanel::new(Default::default());
+    pane.page = CreationPage::Assets;
+    pane.data = json!({"assetTree":[
+        {"id":"group:image","parent":"","name":"图像"},
+        {"id":"image","parent":"group:image","name":"素材"},
+        {"id":"folder:n","parent":"image","name":"海边"},
+        {"id":"video:v","parent":"","name":"视频"}],
+        "project":{"assets":[
+            {"id":"a","name":"Day.png","kind":"image","folderId":"folder:n","tags":["晴"]},
+            {"id":"b","name":"Day.png","kind":"image","folderId":"video:v"},
+            {"id":"c","name":"Day.wav","kind":"audio","folderId":"image"}]}});
+    pane.form = json!({"assetFolder":"folder:","assetKind":["image"]});
+    pane.select_matching("");
+    assert_eq!(pane.selected_assets(), ["a", "b"]);
+    pane.form = json!({"assetGroup":"group:image","searchingLibrary":true});
+    pane.select_matching("day");
+    assert_eq!(pane.selected_assets(), ["a", "c"]);
+    assert_eq!(matching_folders(rows(&pane.data["assetTree"]), "group:image", &pane.form, "海边"), [2]);
+    pane.form["assetTag"] = json!(["晴"]);
+    pane.select_matching("day");
+    assert_eq!(pane.selected_assets(), ["a"]);
+}
+
+#[test]
+fn all_toggles_flattening_and_preserves_combined_type_and_tag_filters() {
+    let mut pane = CreationPanel::new(Default::default());
+    pane.page = CreationPage::Assets;
+    pane.form = json!({"assetFolder":"folder:"});
+    pane.data = json!({"assetTree":[{"id":"image","parent":"","name":"素材"}],
+        "project":{"assets":[{"id":"a","kind":"image","folderId":"image","tags":["海"]},
+            {"id":"b","kind":"video","folderId":"image","tags":["山"]},
+            {"id":"c","kind":"audio","folderId":"image","tags":["海"]}]}});
+    pane.toggle_flat();
+    assert_eq!(pane.library_items("").1, [0, 1, 2]);
+    assert!(matching_folders(rows(&pane.data["assetTree"]), "", &pane.form, "").is_empty());
+    for kind in ["image", "video", "folder"] { images::toggle(&mut pane.form["assetKind"], &json!(kind)); }
+    assert_eq!(matching_folders(rows(&pane.data["assetTree"]), "", &pane.form, ""), [0]);
+    assert_eq!(pane.library_items("").1, [0, 1]);
+    images::toggle(&mut pane.form["assetTag"], &json!("山"));
+    assert_eq!(pane.library_items("").1, [1]);
+    images::toggle(&mut pane.form["assetTag"], &json!("海"));
+    assert_eq!(pane.library_items("").1, [0, 1]);
+    images::toggle(&mut pane.form["assetKind"], &json!("image"));
+    pane.toggle_flat();
+    assert_eq!(pane.library_items("").1, [1]);
+    for kind in ["video", "folder"] { images::toggle(&mut pane.form["assetKind"], &json!(kind)); }
+    for tag in ["海", "山"] { images::toggle(&mut pane.form["assetTag"], &json!(tag)); }
+    assert!(!pane.recursive_results());
+    assert!(pane.library_items("").1.is_empty());
 }
 
 #[test]
@@ -81,7 +134,7 @@ fn asset_search_combines_kind_exact_folder_tag_and_case_insensitive_query() {
     let data = json!({"assetFolders":[{"id":"video:v","name":"视频/远景"}],"project":{"assets":[
         {"kind":"video", "folder":"", "name":"Day 01.mov", "tags":["海边", "Wide Shot"], "links":["video:v"]}
     ]}});
-    let mut form = json!({"assetFolder":"folder:", "assetTag":"海边", "assetKind":"video"});
+    let mut form = json!({"assetFolder":"folder:", "assetTag":["海边"], "assetKind":["video"]});
     assert_eq!(matching_assets(&data, &form, "day"), [0]);
     assert_eq!(matching_assets(&data, &form, "wide shot"), [0]);
     form["assetFolder"] = json!("video:v");
@@ -89,6 +142,6 @@ fn asset_search_combines_kind_exact_folder_tag_and_case_insensitive_query() {
     form["assetFolder"] = json!("folder:海边");
     assert!(matching_assets(&data, &form, "").is_empty());
     form["assetFolder"] = Value::Null;
-    form["assetKind"] = json!("audio");
+    form["assetKind"] = json!(["audio"]);
     assert!(matching_assets(&data, &form, "").is_empty());
 }

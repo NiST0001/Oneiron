@@ -103,8 +103,13 @@ impl CreationPanel {
     }
 
     pub(in crate::creation::assets) fn library_tags(&self) -> BTreeSet<&str> {
+        self.tags_for(self.entity_target())
+    }
+
+    pub(in crate::creation::assets) fn tags_for(&self, entity: bool) -> BTreeSet<&str> {
         let project = &self.data["project"];
-        rows(&project[if self.entity_target() { "entityTags" } else { "libraryTags" }]).iter().map(label).chain(rows(&project[self.tag_items()]).iter().flat_map(tags)).collect()
+        let (list, items) = if entity { ("entityTags", "entities") } else { ("libraryTags", "assets") };
+        rows(&project[list]).iter().map(label).chain(rows(&project[items]).iter().flat_map(tags)).collect()
     }
 
     pub(super) fn change_tag(&mut self, action: &str, tag: &str, next: Option<&str>, cx: &mut Context<Self>) {

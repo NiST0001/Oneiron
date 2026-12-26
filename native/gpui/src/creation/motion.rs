@@ -6,6 +6,12 @@ use gpui_base::motion::{Interpolate, Presence, Transition, transition};
 pub(super) use crate::controls::TestForeground;
 pub(super) use crate::controls::motion_timing as timing;
 
+pub(super) fn asset_ink(key: &ElementId, selected: bool, p: NativePalette, window: &mut Window, cx: &mut App) -> gpui::Rgba {
+    let policy = timing(if selected { 160 } else { 85 }, p, window, cx);
+    let gain = transition((key.clone(), "asset-ink"), if selected { 1_f32 } else { 0. }, policy, window, cx);
+    rgb(p.colors().text).blend(rgb(p.selection_ink()).opacity(gain))
+}
+
 pub(super) fn tone(mut button: style::Projected<Button>, selected: bool, [idle, active]: [u32; 2], p: NativePalette,
     window: &mut Window, cx: &mut App) -> style::Projected<Button> {
     let key = button.interactivity().element_id.clone().unwrap();
@@ -36,6 +42,72 @@ pub(super) fn page(key: &'static str, order: usize, body: Div, p: NativePalette,
     body.when(offset != 0., |d| d.relative().top(px(8. * offset)).opacity(1. - 0.4 * offset.abs()))
 }
 
+// Keep navigation local to the content pane. Scroll handles, editors and
+// input ownership stay on the live destination throughout the transition.
+#[derive(Clone, PartialEq)]
+struct Route {
+    id: String,
+    depth: usize,
+    mode: String,
+    x: f32,
+    y: f32,
+}
+
+impl Interpolate for Route {
+    fn interpolate(&self, next: &Self, t: f32) -> Self {
+        let (x, y) = if self.x != 0. || self.y != 0. { (self.x, self.y) }
+            else if self.depth != next.depth { (if next.depth > self.depth { 26. } else { -22. }, 0.) }
+            else if self.id != next.id { (10., 3.) }
+            else if self.mode != next.mode { (0., 7.) }
+            else { (0., 0.) };
+        Self { x: x * (1. - t), y: y * (1. - t), ..next.clone() }
+    }
+}
+
+pub(super) fn navigate<D: Styled>(key: &'static str, id: &str, depth: usize, mode: String, body: D,
+    p: NativePalette, window: &mut Window, cx: &mut App) -> D {
+    let target = Route { id: id.into(), depth, mode, x: 0., y: 0. };
+    let pose = transition(key, target, timing(245, p, window, cx).ease(|t| 1. - (1. - t).powi(4)), window, cx);
+    if pose.x == 0. && pose.y == 0. { return body; }
+    let opacity = 1. - (pose.x.abs() * 0.014 + pose.y.abs() * 0.036).min(0.38);
+    body.relative().left(px(pose.x)).top(px(pose.y)).opacity(opacity)
+}
+
+impl CreationPanel {
+    pub(super) fn folder_motion<D: Styled>(&self, key: &'static str, folder: &str, mode: String, body: D,
+        window: &mut Window, cx: &mut App) -> D {
+        let depth = if folder.is_empty() { 0 } else if folder == "folder:" { 1 }
+            else { label(&self.data["assetDirectories"][folder]).split('/').count().max(2) };
+        navigate(key, folder, depth, mode, body, self.palette, window, cx)
+    }
+
+    pub(super) fn library_motion(&self, area: Div, window: &mut Window, cx: &mut App) -> Div {
+        let folder = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str()).unwrap_or("");
+        let mode = format!("{}:{}:{}", self.flat_library(), self.form["assetKind"], self.form["assetTag"]);
+        self.folder_motion("library-navigation", folder, mode, area, window, cx)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Variants {
+    pub id: Option<String>,
+    pub amount: f32,
+    pub open: bool,
+}
+
+impl Variants {
+    pub fn sample(key: &'static str, target: Option<&str>, p: NativePalette, window: &mut Window, cx: &mut App) -> Self {
+        let previous = window.use_keyed_state(key, cx, |_, _| None::<String>);
+        let open = target.is_some();
+        let Some(id) = target.or(previous.read(cx).as_deref()).map(str::to_owned) else { return Self::default() };
+        let sample = Presence::new(format!("{key}-{id}"), open)
+            .transition(timing(if open { 165 } else { 115 }, p, window, cx)).sample(window, cx);
+        let id = sample.should_render().then_some(id);
+        if *previous.read(cx) != id { previous.update(cx, |last, _| *last = id.clone()); }
+        Self { id, amount: sample.progress, open }
+    }
+}
+
 pub(super) fn drawer(key: &'static str, body: Option<(usize, Div)>, p: NativePalette,
     window: &mut Window, cx: &mut App) -> Option<Div> {
     let open = body.is_some();
@@ -58,6 +130,17 @@ pub(super) fn popup(mut body: gpui::Stateful<Div>, mut origin: gpui::Point<Pixel
     origin.y += px(10. * (1. - progress));
     gpui::deferred(gpui::anchored().position(origin).snap_to_window()
         .child(body.opacity(0.6 + 0.4 * progress))).into_any_element()
+}
+
+#[test]
+fn directory_motion_tracks_depth_and_retargets_from_the_displayed_pose() {
+    let root = Route { id: "root".into(), depth: 1, mode: String::new(), x: 0., y: 0. };
+    let sub = Route { id: "sub".into(), depth: 2, ..root.clone() };
+    let pose = root.interpolate(&sub, 0.4);
+    assert!(pose.x > 0. && sub.interpolate(&root, 0.).x < 0.);
+    assert_eq!(pose.interpolate(&root, 0.).x, pose.x);
+    assert_eq!(pose.interpolate(&root, 1.).x, 0.);
+    assert!(root.interpolate(&Route { mode: "flat".into(), ..root.clone() }, 0.).y > 0.);
 }
 
 #[test]

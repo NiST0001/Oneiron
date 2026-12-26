@@ -6,7 +6,7 @@ use super::{GraphicsState, RootView};
 use crate::{p4_models::panel_style::{self, PanelPicker, PickerChoice, PickerView}, theme::NativePalette, workbench_controls::button};
 use crate::controls::appearance::{self, Section};
 use crate::controls::slider::{Edit, Rail, SliderInput, drag_value};
-use gpui::{Bounds, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent,
+use gpui::{App, Bounds, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent,
     Pixels, Render, ScrollHandle, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, ElementExt};
 use oneiron_raytrace_lab::{appearance::{UI_TARGETS, message_strip_color, supported}, panel::{Control, PanelEdit, PanelValues, display, label, slider_range},
@@ -268,8 +268,12 @@ impl GraphicsSettings {
                 .when(p != NativePalette::Contrast, |d| d.child(div().size(px(18.)).rounded(px(4.)).bg(rgb(color))))
                 .child(format!("#{color:06X}"))
         });
+        // Match the heading's frost, with no pointer lift on the controls.
+        let backdrop = |cx: &App| div().w_full().min_w_0().flex_none()
+            .when(p != NativePalette::Contrast, |d| panel_style::floating(d, 16., 0., cx));
         let mut body = div().relative().w_full().min_w_0().flex_none().flex().flex_col().gap_3()
-            .child(div().flex().flex_wrap().items_center().justify_between().gap_2().child(target).children(swatch).child(reset));
+            .child(backdrop(cx).flex().flex_wrap().items_center().justify_between().gap_2().px_4().py_2()
+                .child(target).children(swatch).child(reset));
         panel_style::notifications::sync("graphics-notice", self.notice, window, cx);
         for category in CATEGORIES {
             let i = category.index();
@@ -291,7 +295,7 @@ impl GraphicsSettings {
             let mut card = div().w_full().min_w_0().flex_none().flex().flex_col().child(toggle);
             if amount > 0. {
                 let mut height = 0.;
-                let mut rows = div().w_full().min_w_0().flex().flex_col().overflow_hidden();
+                let mut rows = backdrop(cx).flex().flex_col().overflow_hidden();
                 for (title, controls) in sections {
                     height += 38.;
                     rows = rows.child(div().h(px(38.)).flex_none().flex().items_center().text_size(px(17.))

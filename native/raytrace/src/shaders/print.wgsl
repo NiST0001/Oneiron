@@ -17,7 +17,7 @@ struct Vertex {
     @location(4) @interpolate(flat) wave: vec4f,
     @location(5) @interpolate(flat) surface: vec4f,
     @location(6) @interpolate(flat) silver: vec4f,
-    @location(7) @interpolate(flat) light: vec3f,
+    @location(7) @interpolate(flat) light: vec4f,
     @location(8) @interpolate(flat) base: u32,
     @location(9) @interpolate(flat) moving: u32,
 }
@@ -42,7 +42,7 @@ fn phase(cycles: f32) -> f32 {
     out.wave = vec4f(layer.wave.xyz, phase(layer.wave.w));
     out.surface = layer.surface;
     out.silver = layer.silver;
-    out.light = layer.light.rgb;
+    out.light = layer.light;
     out.base = index;
     let corners = array<vec2f, 6>(vec2f(0,0), vec2f(1,0), vec2f(1,1), vec2f(1,1), vec2f(0,1), vec2f(0,0));
     let corner = corners[i];
@@ -72,7 +72,7 @@ fn shade(layer: Vertex, point: vec2f, tile: vec2f, grain: f32, t: f32, vignette:
     let ink = sample_plate(xy + vec2f(layer.silver.w, layer.surface.x));
     let mat = u32(ink.a);
     if mat == 0u && ink.z == 0.0 && layer.base != 0u { return vec4f(0.0); }
-    var stone = ink.x * (0.932 + 0.136 * grain);
+    var stone = ink.x * mix(1.0, 0.932 + 0.136 * grain, layer.light.w);
     var fire = ink.y;
     var glow = ink.z * select(1.0, layer.surface.z, layer.surface.z > 0.0);
     if mat == 1u { // Two eddies instead of a horizontal pan through the whole sky.
@@ -88,13 +88,13 @@ fn shade(layer: Vertex, point: vec2f, tile: vec2f, grain: f32, t: f32, vignette:
         let a = sin(dot(xy, vec2f(0.033, 0.046)) - 5.0*t + sin(0.045*xy.y + 3.0*t));
         let b = sin(dot(xy, vec2f(-0.026, 0.055)) + 6.0*t + sin(0.037*xy.x - 2.0*t));
         let gleam = max(0.0, 0.5*(a+b));
-        fire *= 0.965 + 0.21*gleam*gleam + 0.045*sin(7.0*grain + t*12.0);
+        fire *= 0.965 + 0.21*gleam*gleam + 0.045*layer.light.w*sin(7.0*grain + t*12.0);
     } else if mat == 6u { // wet tiles
         let crest = sin(t*10.0 + xy.y*0.84 + sin(xy.x*0.067-t*5.0));
         fire *= 0.72 + 0.54*crest;
         glow *= 0.84 + 0.24*crest;
     }
-    let dye = layer.silver.rgb * stone + layer.light * (1.22 * fire + 0.72 * glow) + vec3f(0.53 * max(0.0, fire - 109.0));
+    let dye = layer.silver.rgb * stone + layer.light.rgb * (1.22 * fire + 0.72 * glow) + vec3f(0.53 * max(0.0, fire - 109.0));
     let color = stage_linear(dye * vignette, fade);
     if layer.base == 0u { return vec4f(color,1.0); }
     if mat == 0u {
@@ -110,10 +110,12 @@ fn shade(layer: Vertex, point: vec2f, tile: vec2f, grain: f32, t: f32, vignette:
         if in.base == 0u { return vec4f(stage_linear(vec3f(12.0), 0.0), 1.0); }
         discard;
     }
-    let grid = floor((in.position.xy - in.view.xy) / in.view.w);
+    let pixel = in.position.xy - in.view.xy;
+    let grid = floor(pixel / in.view.w);
     let pitch = in.view.w / in.view.z;
     let center = (grid + 0.5) * pitch + STAGE * 0.5;
-    let q = select(floor(center), center - 0.5, in.moving != 0u);
+    // Static ink and grain stay on the mosaic. Resolve moving edges per output pixel.
+    let q = select(floor(center), pixel / in.view.z + STAGE * 0.5 - 0.5, in.moving != 0u);
     let t = phase(4.0);
     let d = q - in.offset.xy - in.rotation.zw;
     let rot = in.rotation.xy;
@@ -133,8 +135,8 @@ fn shade(layer: Vertex, point: vec2f, tile: vec2f, grain: f32, t: f32, vignette:
     let origin = floor(xy);
     var color = shade(in, origin, tile, grain, t, vignette, fade);
     if in.moving != 0u {
-        // A fixed output grid, but continuous source coordinates even at fractional zoom.
-        let f = fract(xy);
+        // Magnification widens the texel interior, not its one-pixel coverage ramp.
+        let f = saturate((fract(xy) - 0.5) * max(in.view.z, 1.0) + 0.5);
         let right = shade(in, origin + vec2f(1,0), tile, grain, t, vignette, fade);
         let bottom = shade(in, origin + vec2f(0,1), tile, grain, t, vignette, fade);
         let corner = shade(in, origin + vec2f(1,1), tile, grain, t, vignette, fade);

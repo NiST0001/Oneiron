@@ -24,9 +24,9 @@ impl RowGrid {
     }
 
     /// Predict the next layout in the current scroll space, including device-pixel rounding.
-    pub fn resized_squares(&self, side: f32, gap: f32) -> Self {
-        let (side, gap) = row_metrics(side, gap, self.scale);
-        let (columns, card) = grid(self.width, side, gap, self.scale);
+    pub fn resized_squares(&self, side: impl Into<SquareSide>, gap: f32) -> Self {
+        let (_, gap) = row_metrics(0., gap, self.scale);
+        let (columns, card) = side.into().grid(self.width, gap, self.scale);
         let edge = px(card / self.scale);
         Self { columns, pitch: card + gap, cell: size(edge, edge), ..*self }
     }
@@ -47,7 +47,32 @@ impl RowGrid {
 }
 
 #[derive(Clone, Copy)]
-enum Shape { Rows, Squares, Aspect(f32) }
+enum Shape { Rows, Squares(SquareSide), Aspect(f32) }
+
+/// Interpolate the fitted edges, not the nominal minimums: within one
+/// column count, different minimums often produce exactly the same grid.
+#[derive(Clone, Copy)]
+pub struct SquareSide { from: f32, to: f32, progress: f32 }
+
+impl From<f32> for SquareSide {
+    fn from(side: f32) -> Self { Self::between(side, side, 0.) }
+}
+
+impl SquareSide {
+    pub fn between(from: f32, to: f32, progress: f32) -> Self { Self { from, to, progress } }
+
+    pub fn height(self) -> f32 { self.from + (self.to - self.from) * self.progress }
+
+    fn grid(self, width: Pixels, gap: f32, scale: f32) -> (usize, f32) {
+        let fit = |side| grid(width, row_metrics(side, 0., scale).0, gap, scale);
+        let a = fit(self.from);
+        if self.progress == 0. { return a; }
+        let b = fit(self.to);
+        let edge = (a.1 + (b.1 - a.1) * self.progress).round();
+        let columns = (((width.as_f32() * scale).round() + gap) / (edge + gap)).floor() as usize;
+        (columns.clamp(a.0.min(b.0), a.0.max(b.0)), edge)
+    }
+}
 
 pub struct RowBand<F> {
     count: usize,
@@ -64,8 +89,9 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         Self { count, height, gap, build, shape: Shape::Rows }
     }
 
-    pub fn squares(count: usize, side: f32, gap: f32, build: F) -> Self {
-        Self { shape: Shape::Squares, ..Self::new(count, side, gap, build) }
+    pub fn squares(count: usize, side: impl Into<SquareSide>, gap: f32, build: F) -> Self {
+        let side = side.into();
+        Self { shape: Shape::Squares(side), ..Self::new(count, side.height(), gap, build) }
     }
 
     /// A single card whose final height follows its measured column width.
@@ -131,13 +157,13 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let layout = if let Shape::Aspect(ratio) = self.shape {
             style.aspect_ratio = Some(ratio);
             window.request_layout(style, [], cx)
-        } else if matches!(self.shape, Shape::Squares) {
+        } else if let Shape::Squares(side) = self.shape {
             window.request_measured_layout(style, move |known, available, _, _| {
                 let width = known.width.unwrap_or_else(|| match available.width {
                     AvailableSpace::Definite(width) => width,
                     _ => px(card / scale),
                 });
-                let (columns, side) = grid(width, card, gap, scale);
+                let (columns, side) = side.grid(width, gap, scale);
                 size(width, height(columns, side))
             })
         } else {
@@ -152,7 +178,7 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let (card, gap) = row_metrics(self.height, self.gap, scale);
         let (columns, card) = match self.shape {
             Shape::Rows => (1, card),
-            Shape::Squares => grid(bounds.size.width, card, gap, scale),
+            Shape::Squares(side) => side.grid(bounds.size.width, gap, scale),
             Shape::Aspect(_) => (1, bounds.size.height.as_f32() * scale),
         };
         let offset = window.pixel_snap(window.element_offset().y);
@@ -163,7 +189,7 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let clip = window.content_mask().bounds;
         let height = px(card / scale);
         let grid = RowGrid { columns, left: bounds.left(), width: bounds.size.width, device_top, scale, offset, pitch: card + gap,
-            cell: size(if matches!(self.shape, Shape::Squares) { height } else { bounds.size.width }, height) };
+            cell: size(if matches!(self.shape, Shape::Squares(_)) { height } else { bounds.size.width }, height) };
         let visible = if height > px(0.) && clip.size.height.as_f32().is_finite()
             && clip.size.width.as_f32().is_finite() && !bounds.intersect(&clip).is_empty() {
             let rows = visible_rows(self.count.div_ceil(columns), |row| grid.row_top(row), height, clip);

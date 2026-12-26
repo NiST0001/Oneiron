@@ -74,7 +74,7 @@ impl CreationPanel {
         let name = file_name(asset);
         let info = media_info(asset);
         let links = rows(&asset["links"]);
-        let linked = if self.flat_library() {
+        let linked = if self.recursive_results() {
             branch.is_some_and(|scope| !scope.contains(primary_folder(asset).as_str()))
         } else { self.form["assetFolder"].is_string() && links.contains(&self.form["assetFolder"]) };
         let mut location = Vec::new();
@@ -119,7 +119,7 @@ impl CreationPanel {
             .overflow_hidden().text_left().child(preview)
             .child(div().w_full().flex().items_center().gap_1()
                 .children(tags(asset).take(if side < 150. { 1 } else { 3 }).map(|tag| self.item_tag_dot(tag, false)))
-                .child(div().min_w_0().truncate().text_color(rgb(ink)).text_size(type_px(18.)).line_height(px(25.))
+                .child(div().min_w_0().truncate().text_color(motion::asset_ink(&key, selected, p, window, cx)).text_size(type_px(18.)).line_height(px(25.))
                     .when(linked, |d| d.child(crate::i18n::tr("↗ 链接 · "))).child(name.to_owned())))
             .children(lines.into_iter().take(details).map(|text| div().w_full().truncate().text_size(type_px(14.))
                 .line_height(px(20.)).text_color(rgb(p.colors().muted)).child(text)));
@@ -127,7 +127,7 @@ impl CreationPanel {
         let trigger = focus.clone();
         let keyboard = id.clone();
         let button = self.asset_source(button, asset, cx);
-        let folder = if self.flat_library() { primary_folder(asset) } else { self.asset_folder().unwrap_or_else(|| primary_folder(asset)) };
+        let folder = if self.recursive_results() { primary_folder(asset) } else { self.asset_folder().unwrap_or_else(|| primary_folder(asset)) };
         let button = self.asset_destination(button, folder, cx);
         let card = self.asset_feedback(button, key, selected, window, cx)
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {

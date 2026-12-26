@@ -123,13 +123,16 @@ impl CreationPanel {
         let header = style::actions().flex_none().justify_between().child(self.image_title(layout::Pane::Preview, window, cx));
         let pinned = history.iter().copied().find(|&i| assets[i]["id"] == self.form["compareImage"]);
         let index = image_index(project, &history, &self.selected);
+        let count = history.len();
+        let grid = self.image_grid(history, index.map(|i| studio::id(&assets[i]).to_owned()), window, cx);
+        let grid = self.folder_motion("gallery-navigation", &self.asset_folder().unwrap_or_default(), String::new(), grid, window, cx);
         let gallery = self.module_asset_menu(pane(p, cx), None, cx)
             .child(style::actions().flex_none().justify_between()
                 .child(div().flex_1().min_w_0().flex().items_center().gap_3().child(self.image_title(layout::Pane::Gallery, window, cx))
-                    .child(studio::caption(&crate::tr_format!("{} 张 · 最新在前", "{} images · Newest first", history.len()), p).truncate()))
+                    .child(studio::caption(&crate::tr_format!("{} 张 · 最新在前", "{} images · Newest first", count), p).truncate()))
                 .child(self.asset_import(window, cx)))
             .children(self.module_folders(window, cx))
-            .child(video::pane_scroll("image-history", window, cx, Some(&self.asset_grid.gallery.scroll)).child(self.image_grid(history, index.map(|i| studio::id(&assets[i]).to_owned()), cx)));
+            .child(video::pane_scroll("image-history", window, cx, Some(&self.asset_grid.gallery.scroll)).child(grid));
         let Some(index) = index else {
             let well = if let Some(dots) = self.image_generation(cx) {
                 studio::media_well().bg(gpui::transparent_black()).min_h(px(140.)).flex_grow(1.).child(dots)

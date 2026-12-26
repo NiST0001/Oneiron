@@ -57,6 +57,10 @@ impl MainView {
         self.chat.history_reading_gesture(route)
     }
 
+    pub(crate) fn following_history_tail(&self, route: &str) -> bool {
+        self.history_reading_gesture(route).is_some() && self.chat.following_history_tail()
+    }
+
     pub(crate) fn short_history_tail(&self, route: &str, root: u64) -> bool {
         self.chat.short_history_tail(root) && self.history_layout_measured(route)
     }

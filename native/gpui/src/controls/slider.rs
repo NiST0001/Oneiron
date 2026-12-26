@@ -28,6 +28,11 @@ pub(crate) fn capture_pointer(window: &mut Window, handle: impl Fn(SliderInput, 
 // Read at dispatch: down and up can share a frame. None follows unpressed motion.
 pub(crate) fn capture_pointer_for(window: &mut Window, button: impl Fn(&App) -> Option<MouseButton> + Clone + 'static,
     handle: impl Fn(SliderInput, gpui::Point<Pixels>, &mut App) -> bool + Clone + 'static) {
+    capture_with_window(window, button, move |input, position, _, cx| handle(input, position, cx));
+}
+
+pub(crate) fn capture_with_window(window: &mut Window, button: impl Fn(&App) -> Option<MouseButton> + Clone + 'static,
+    handle: impl Fn(SliderInput, gpui::Point<Pixels>, &mut Window, &mut App) -> bool + Clone + 'static) {
     let motion = handle.clone();
     let pressed = button.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
@@ -39,7 +44,7 @@ pub(crate) fn capture_pointer_for(window: &mut Window, button: impl Fn(&App) -> 
         } else {
             SliderInput::Cancel
         };
-        if motion(input, event.position, cx) {
+        if motion(input, event.position, window, cx) {
             window.refresh();
         }
     });
@@ -47,14 +52,14 @@ pub(crate) fn capture_pointer_for(window: &mut Window, button: impl Fn(&App) -> 
     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
         if phase == DispatchPhase::Capture
             && Some(event.button) == button(cx)
-            && release(SliderInput::Release(event.position.x), event.position, cx)
+            && release(SliderInput::Release(event.position.x), event.position, window, cx)
         {
             cx.stop_propagation();
             window.refresh();
         }
     });
     window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
-        if phase == DispatchPhase::Capture && handle(SliderInput::Cancel, window.mouse_position(), cx) {
+        if phase == DispatchPhase::Capture && handle(SliderInput::Cancel, window.mouse_position(), window, cx) {
             window.refresh();
         }
     });

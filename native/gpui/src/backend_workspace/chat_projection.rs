@@ -52,6 +52,25 @@ pub(super) struct ProjectedChat {
     rows: std::rc::Weak<crate::chat_view::Transcript>,
 }
 
+// Live state may republish the text before the retained window gets a new
+// image ticket. Carry only the already displayed strip, never a draft receipt.
+fn displayed_strips(rows: &[BackendRow]) -> BTreeMap<(u64, &str), &history_image_strip::Strip> {
+    rows.iter().filter(|r| r.user).filter_map(|r| {
+        Some(((r.render_key?, r.sdk_id.as_deref()?), r.user_images.as_ref()?))
+    }).collect()
+}
+
+#[test]
+fn reselect_keeps_displayed_strips_only_for_the_same_sdk_user_and_row() {
+    let entry = Entry { id: EntryId::Sdk("u".into()), role: Role::User, text: "photo".into(), final_body: true, truncated: false };
+    let mut rows = project_timed_chat_rows(&[entry], true, false, false, |_| Some(3), |_| None, &[], |_| None, false, |_| None);
+    rows[0].user_images = Some(history_image_strip::Strip::new(std::iter::once((0, None)), 0));
+    let strips = displayed_strips(&rows);
+    assert_eq!(strips.get(&(3, "u")).copied(), rows[0].user_images.as_ref());
+    assert!(!strips.contains_key(&(4, "u")));
+    assert!(!strips.contains_key(&(3, "other")));
+}
+
 /// The timeline determines footer placement; only the opener's own admitted
 /// clock and receipt can supply the label. Hidden rows still delimit the turn.
 fn project_timed_chat_rows<'a>(entries: &[Entry], latest_page: bool, has_newer: bool, show_duration: bool,
@@ -396,6 +415,8 @@ impl Workspace {
             && !publication.as_ref().and_then(|(rows, _)| rows.upgrade())
                 .is_some_and(|rows| rows.base.last().is_some_and(|r| r.user && r.render_key.is_none()))
             && matches!(publication, Some((_, BackendHistory::Ready)));
+        let previous = history.filter(|h| h.awaiting_window_confirmation())
+            .and_then(|_| publication.as_ref()?.0.upgrade());
         let mounted = self.projected_chat.as_mut().filter(|cache|
             publication.is_some_and(|(rows, stage)| cache.rows.ptr_eq(&rows) && stage == &history_state));
         let rows_changed = !retained && mounted.as_ref().is_none_or(|cache| cache.key != row_key);
@@ -457,6 +478,7 @@ impl Workspace {
                 // Attach the accepted page's slots at the same time as its text.
                 // The SDK ID proves ownership; the private key preserves the
                 // same bubble when a live row converges to that disk entry.
+                let displayed = previous.as_ref().map(|doc| displayed_strips(&doc.base));
                 let mut key_counts = BTreeMap::<_, usize>::new();
                 for key in rows.iter().filter_map(|row| row.render_key) {
                     *key_counts.entry(key).or_default() += 1;
@@ -467,6 +489,8 @@ impl Workspace {
                     if let Some(images) = self.chat.history_user_images(&EntryId::Sdk(id.clone())) {
                         row.user_images = Some(history_image_strip::Strip::new(
                             images.items.iter().map(|item| (item.part_index, item.thumbnail.clone())), images.omitted));
+                    } else if let Some(strips) = &displayed {
+                        row.user_images = strips.get(&(key, id.as_str())).copied().cloned();
                     }
                 }
             }

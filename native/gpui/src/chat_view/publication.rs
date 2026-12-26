@@ -357,6 +357,11 @@ impl ChatView {
         (self.route == route && self.backend.is_some()).then(|| self.history_viewport.borrow().gesture)
     }
 
+    pub(crate) fn following_history_tail(&self) -> bool {
+        let state = self.history_viewport.borrow();
+        state.latest_page && state.following && state.accepts_physical_scroll()
+    }
+
     /// The SDK page can contain only drawer activity, or too little text
     /// to fill a following viewport. A new page needs its own layout first.
     pub(crate) fn short_history_tail(&self, root: u64) -> bool {

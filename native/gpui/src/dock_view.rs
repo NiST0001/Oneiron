@@ -118,6 +118,7 @@ impl DockCloseLights {
 #[derive(Clone, Copy)]
 pub(crate) struct WorkspaceStyle {
     pub settings: bool,
+    pub session_offset: f32,
     pub oneiron: bool,
     pub ui_lights: bool,
     pub forced: bool,
@@ -208,7 +209,8 @@ pub(crate) fn workspace(
             TabId::Projects => unreachable!("projects are shell chrome"),
             TabId::Review | TabId::Terminal | TabId::GitTree => surfaces.render(tab, style, cx),
         };
-        panel = panel.child(body().child(element.unwrap_or_else(|| {
+        let body = body().when(tab == TabId::Chat, |d| d.left(px(style.session_offset)));
+        panel = panel.child(body.child(element.unwrap_or_else(|| {
             div().p_4().text_color(fg).child(crate::i18n::tr("当前窗格不可用。")).into_any_element()
         })));
         targets = targets.child(place(rect).child(panel));

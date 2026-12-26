@@ -321,9 +321,9 @@ impl Render for RootView {
             } else { super::page_motion::Page::Tab(self.topbar.read(cx).selected_tab()) };
         let viewport = window.viewport_size();
         let geometry = (viewport.width.as_f32().to_bits(), viewport.height.as_f32().to_bits(), window.scale_factor().to_bits());
-        let motion_admitted = eligible && window.is_visible() && !reduced && !forced
-            && !cx.has_active_drag() && !self.dock.resizing()
-            && (full_page || self.context_page.is_some() || self.dock.projection().dividers().is_empty());
+        let motion_enabled = eligible && window.is_visible() && !reduced && !forced
+            && !cx.has_active_drag() && !self.dock.resizing();
+        let motion_admitted = motion_enabled && (full_page || self.context_page.is_some() || self.dock.projection().dividers().is_empty());
         let page_order = match page {
             super::page_motion::Page::Tab(TabId::Memory) => 2,
             super::page_motion::Page::Tab(TabId::BotStatus) => 3,
@@ -331,8 +331,13 @@ impl Render for RootView {
                 (if creation_available { 11 } else { 4 }) + self.topbar.read(cx).selected_slot(),
             _ => page.order(),
         };
+        let motion_now = self.graphics.borrow().started.elapsed().as_secs_f64();
         let (page_offset, workspace_moving) = self.page_motion.advance_in_order(page, page_order,
-            self.graphics.borrow().started.elapsed().as_secs_f64(), motion_admitted, geometry);
+            motion_now, motion_admitted, geometry);
+        let route = self.backend.as_ref().and_then(|backend| backend.chat_route()).unwrap_or_default();
+        let (session_offset, session_moving) = self.session_motion.advance(route, motion_now,
+            motion_enabled && !workspace_moving && !home && !full_page && self.context_page.is_none()
+                && !bot_directory && !self.sidebar_child_open() && self.dock.pane_visible(TabId::Chat), geometry);
         let appearance = self.settings_destination() == Some(Destination::Appearance);
         let palette = if forced { crate::theme::NativePalette::Contrast } else {
             self.settings_metadata.as_ref().and_then(|m| m.palette()).unwrap_or_default()
@@ -362,7 +367,7 @@ impl Render for RootView {
             g.composer_hidden = hidden;
             g.project_picker_open = project_picker_open || file_open;
             g.advance_attachment(window);
-            g.page_animating = page_moving || workspace_moving || (opening.is_some() && window.is_visible());
+            g.page_animating = page_moving || workspace_moving || session_moving || (opening.is_some() && window.is_visible());
             g.status_animating = status_moving;
         }
         // Keyboard activation can stay on the same Settings button to close it.
@@ -446,7 +451,7 @@ impl Render for RootView {
                 git: workbench.as_ref().map(|view| view.read(cx).git()),
             };
             let workspace = dock_view::workspace(&self.dock, self.content.clone(), surfaces,
-                dock_view::WorkspaceStyle { settings: full_page, forced, visible: window.is_visible(), enabled: !blocked, reduced, now, oneiron, topbar_inset, ui_lights },
+                dock_view::WorkspaceStyle { settings: full_page, session_offset, forced, visible: window.is_visible(), enabled: !blocked, reduced, now, oneiron, topbar_inset, ui_lights },
                 &divider_glass, &close_lights, &mut self.divider_focus, cx);
             div().relative().size_full().flex().flex_col().child(workspace).children(recents)
         };

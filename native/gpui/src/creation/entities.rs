@@ -176,7 +176,7 @@ impl CreationPanel {
 
     pub(super) fn new_entity(&mut self) {
         self.browse_entity("");
-        let tags: Vec<_> = self.form["assetTag"].as_str().into_iter().collect();
+        let tags = rows(&self.form["assetTag"]);
         self.form["entity"] = json!({"folderId":self.form["assetFolder"],"tags":tags,
             "variantMode":"only","description":"","values":{},"assetIds":[],"variants":[]});
     }
@@ -195,36 +195,7 @@ impl CreationPanel {
         }
         if self.form["entity"].is_object() { return self.entity_editor(window, cx); }
 
-        let focus = window.use_keyed_state("entity-page-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        let page = self.library_page(&focus, self.selected_assets().len(), window, cx);
-        let (query, keyword) = self.directory_search("entity-search", crate::i18n::tr("搜索实体、变体或设定"), window, cx);
-        let current = label(&self.form["assetFolder"]);
-        let project = &self.data["project"];
-        let actions = style::actions()
-            .child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
-            .child(self.new_folder_button(window, cx));
-        let tree = rows(&self.data["assetTree"]);
-        let counts = assets::child_counts(tree);
-        let paths = self.library_folders(&assets::folder_counts(rows(&project["assets"]).iter()), &counts, &focus, window, cx);
-        let tools = self.tag_filters(style::settings_surface(self.palette, cx).child(paths).child(query), actions, window, cx);
-        let mut folders = assets::matching_folders(tree, current, &self.form, &keyword);
-        folders.retain(|&i| self.entity_directory(studio::id(&tree[i])));
-        let mut matches = Vec::new();
-        for (i, entity) in rows(&project["entities"]).iter().enumerate() {
-            if entity["folderId"].as_str().unwrap_or("entity:") != current { continue; }
-            let tags = rows(&entity["tags"]);
-            if self.form["assetTag"].is_string() && !tags.contains(&self.form["assetTag"]) { continue; }
-            if keyword.is_empty() || matches_look(entity, &keyword)
-                || tags.iter().any(|t| label(t).to_lowercase().contains(&keyword))
-                || rows(&entity["variants"]).iter().any(|v| matches_look(v, &keyword)) { matches.push(i); }
-        }
-        let area = self.asset_grid_area(window, cx);
-        let area = if matches.is_empty() && folders.is_empty() {
-            area.child(creation_hint(crate::i18n::tr("没有匹配的实体。"), self.palette))
-        } else {
-            area.child(self.entity_grid(matches, None, Some((folders, counts, focus)), cx))
-        };
-        page.child(tools).child(assets::Surface::Entities.content(area, &self.scroll, cx))
+        self.assets_page(window, cx)
     }
 
     pub(super) fn entity_directory(&self, id: &str) -> bool {
@@ -243,18 +214,23 @@ impl CreationPanel {
     }
 
     pub(super) fn browse_entity(&mut self, id: &str) {
-        let query = self.fields.remove("entity-search");
         let flat_search = self.fields.remove("asset-search");
         let folder = self.form["assetFolder"].take();
         let tag = self.form["assetTag"].take();
-        let back = if self.flat_library() {
-            json!({"folder":folder,"group":self.form["assetGroup"],"kind":self.form["assetKind"]})
+        let back = if self.recursive_results() {
+            json!({"folder":folder,"group":self.form["assetGroup"],"kind":self.form["assetKind"],
+                "flat":self.flat_library(),"search":self.form["searchingLibrary"],"tag":tag})
         } else { self.form["flatReturn"].take() };
         self.select(id);
         if let Some(search) = flat_search { self.fields.insert("asset-search".into(), search); }
         if back.is_object() && id.is_empty() {
-            self.page = CreationPage::Assets;
-            self.form["flat"] = json!(true);
+            self.page = if back["flat"] != true && self.entity_directory(label(&back["folder"])) {
+                CreationPage::Entities
+            } else { CreationPage::Assets };
+            self.form["flat"] = back["flat"].clone();
+            self.form["searchingLibrary"] = back["search"].clone();
+            self.form["assetTag"] = back["tag"].clone();
+            self.form["flatEntity"] = json!(true);
             self.form["assetFolder"] = back["folder"].clone();
             self.form["assetGroup"] = back["group"].clone();
             self.form["assetKind"] = back["kind"].clone();
@@ -263,19 +239,18 @@ impl CreationPanel {
             return;
         }
         self.form["flatReturn"] = back;
-        if let Some(query) = query { self.fields.insert("entity-search".into(), query); }
         self.form["assetFolder"] = folder;
         self.form["assetTag"] = tag;
         self.error = None;
         self.scroll.set_offset(Default::default());
     }
 
-    pub(super) fn entity_tiles(&self, indices: Vec<usize>) -> Vec<(usize, Option<usize>)> {
+    pub(super) fn entity_tiles(&self, indices: Vec<usize>, expanded: Option<&str>) -> Vec<(usize, Option<usize>)> {
         let mut tiles = Vec::new();
         for i in indices {
             let e = &self.data["project"]["entities"][i];
             tiles.push((i, None));
-            if self.form["expandedEntity"].as_str() == e["id"].as_str() && e["id"].is_string() {
+            if expanded == e["id"].as_str() && e["id"].is_string() {
                 tiles.extend((0..looks(e).count()).step_by(4).map(|start| (i, Some(start))));
             }
         }
@@ -283,7 +258,7 @@ impl CreationPanel {
     }
 
     pub(super) fn variant_tile(&self, entity: &Value, start: usize, width: f32, height: f32,
-        popup: Option<(&Option<studio::Surface>, usize)>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        popup: Option<(&Option<studio::Surface>, usize)>, fold: &motion::Variants, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let w = ((width - 6.) / 2.).max(1.);
         let h = ((height - 6.) / 2.).max(1.);
         let p = self.palette;
@@ -304,7 +279,7 @@ impl CreationPanel {
                 let key = ElementId::from(format!("variant-cell-{}-{id}-{index}", popup.is_some()));
                 let path = featured_image(&self.data["project"]["assets"], entity, look)
                     .map_or("", |a| label(&a["thumbnail"]));
-                let card = style::selection_card(Button::new(key.clone()).focusable(popup.is_none()).cursor_pointer()
+                let card = style::selection_card(Button::new(key.clone()).disabled(!fold.open).focusable(fold.open && popup.is_none()).cursor_pointer()
                     .accessibility_label(format!("{}·{name}", label(&entity["name"]))), selected, p)
                     .w(px(w)).h(px(h)).p(px(2.)).gap_0().overflow_hidden()
                     .when(!path.is_empty(), |b| b.child(self.thumb(path, (w-4.).max(1.), (h-27.).max(1.))))
@@ -323,15 +298,19 @@ impl CreationPanel {
             }
             group = group.child(line);
         }
-        group.into_any_element()
+        if fold.amount >= 1. { return group.into_any_element(); }
+        let dy = px(height * 0.12 * (1. - fold.amount));
+        div().w(px(width)).h(px(height)).flex_none().overflow_hidden()
+            .child(div().w(px(width * fold.amount)).h_full().overflow_hidden()
+                .child(group.relative().top(-dy).opacity(fold.amount))).into_any_element()
     }
 
-    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, order: Rc<Vec<(usize, Option<usize>)>>, property: Option<String>, side: f32,
+    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, order: Rc<Vec<(usize, Option<usize>)>>, fold: &motion::Variants, property: Option<String>, side: f32,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let project = &self.data["project"];
         let enabled = self.ready();
         let p = self.palette;
-        if let Some(start) = start { return self.variant_tile(&project["entities"][index], start, side, side, None, window, cx); }
+        if let Some(start) = start { return self.variant_tile(&project["entities"][index], start, side, side, None, fold, window, cx); }
         let (item, path, detail) = if property.is_some() {
             let asset = &project["assets"][index];
             let detail = format!("{} · {}", kind_name(label(&asset["kind"])), label(&asset["path"]));
@@ -424,20 +403,24 @@ impl CreationPanel {
     }
 
     // The library and the media chooser share the parent viewport and visible card layout.
-    fn entity_grid(&self, indices: Vec<usize>, property: Option<String>,
-        directories: Option<(Vec<usize>, BTreeMap<String, usize>, gpui::FocusHandle)>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn entity_grid(&self, indices: Vec<usize>, property: Option<String>,
+        directories: Option<(Vec<usize>, BTreeMap<String, usize>, gpui::FocusHandle)>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let (surface, zoom) = if property.is_some() { (assets::Surface::EntityMedia, &self.asset_grid.entity_media) }
             else { (assets::Surface::Entities, &self.asset_grid.entities) };
         let scroll = self.scroll.clone();
         let prefix = directories.as_ref().map_or(0, |d| d.0.len());
-        let indices = if property.is_some() { indices.into_iter().map(|i| (i,None)).collect() } else { self.entity_tiles(indices) };
+        let fold = if property.is_some() { motion::Variants::default() } else {
+            motion::Variants::sample("entity-variants", self.form["expandedEntity"].as_str(), self.palette, window, cx)
+        };
+        let indices = if property.is_some() { indices.into_iter().map(|i| (i,None)).collect() } else { self.entity_tiles(indices, fold.id.as_deref()) };
         let indices = Rc::new(indices);
         let count = indices.len() + prefix;
         let locate = self.form["locateItem"].as_str().and_then(|id|
             indices.iter().position(|&(i,_)| self.data["project"]["entities"][i]["id"] == id))
             .map(|i| prefix + i);
-        let band = RowBand::squares(count, zoom.size(surface), surface.gap(), move |visible, grid, window, cx| {
+        let side = zoom.sample(surface, &scroll, count, self.palette, window, cx);
+        let band = RowBand::squares(count, side, surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, count, &scroll);
                 view.locate_row(grid, locate, cx);
@@ -447,7 +430,7 @@ impl CreationPanel {
                             &Default::default(), counts, focus, window, cx);
                     }
                     let (index, start) = indices[i - prefix];
-                    view.entity_card(index, start, indices.clone(), property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
+                    view.entity_card(index, start, indices.clone(), &fold, property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
                 }).collect()
             }).unwrap_or_default()
         });
@@ -819,7 +802,7 @@ impl CreationPanel {
         });
         if !open { return body; }
         if choices.is_empty() { return body.child(creation_hint(crate::i18n::tr("暂无其他匹配素材。"), self.palette)); }
-        body.child(self.entity_grid(choices, Some(name.to_owned()), None, cx))
+        body.child(self.entity_grid(choices, Some(name.to_owned()), None, window, cx))
     }
 
     fn read_look_text(&self, look: &mut Value, base: bool, cx: &App) -> Option<String> {

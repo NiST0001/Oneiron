@@ -1,4 +1,4 @@
-use oneiron_native_dev::scroll::SmoothViewport;
+use oneiron_native_dev::{row_band::SquareSide, scroll::SmoothViewport};
 use super::*;
 use crate::controls::{RowBand, RowGrid, StatusHint, primary_activation};
 use gpui::{ExternalPaths, Pixels, ScrollDelta, ScrollEvent, canvas, fill, point, size};
@@ -40,6 +40,7 @@ pub(super) struct Grid {
 pub(super) struct Zoom {
     pub(super) scroll: ScrollHandle,
     zoom: i32,
+    anchor: Cell<Option<(usize, f32)>>,
     pixels: f32,
     pub(super) measured: Option<(RowGrid, usize, Pixels)>,
 }
@@ -81,7 +82,32 @@ impl Surface {
 }
 
 impl Zoom {
-    pub(super) fn size(&self, surface: Surface) -> f32 { surface.size(self.zoom) }
+    pub(super) fn sample(&self, surface: Surface, scroll: &ScrollHandle, count: usize, palette: NativePalette,
+        window: &mut Window, cx: &mut App) -> SquareSide {
+        let target = self.zoom as f32;
+        let timing = motion::timing(190, palette, window, cx).ease(|t| 1. - (1. - t).powi(3));
+        let level = gpui_base::motion::transition((ElementId::from(surface as usize), "asset-zoom"), target, timing, window, cx);
+        let lower = level.floor() as i32;
+        let side = SquareSide::between(surface.size(lower), surface.size(lower + 1), level - lower as f32);
+        // Correct only this frame's size change, keeping ordinary scrolling independent.
+        if let Some((index, fraction)) = self.anchor.get()
+            && let Some((grid, previous_count, offset)) = self.measured
+            && previous_count == count && scroll.offset().y == offset
+        {
+            let from = grid.bounds(index);
+            let dy = if matches!(surface, Surface::List) {
+                let scale = window.scale_factor();
+                let height = px((side.height() * scale - 0.5).ceil() / scale);
+                (from.size.height - height) * (index as f32 + fraction)
+            } else {
+                let to = grid.resized_squares(side, surface.gap()).bounds(index);
+                from.top() - to.top() + (from.size.height - to.size.height) * fraction
+            };
+            if dy != px(0.) { scroll.set_offset(point(px(0.), (offset + dy).min(px(0.)))); }
+        } else { self.anchor.set(None); }
+        if level == target { self.anchor.set(None); }
+        side
+    }
 
     fn steps(&mut self, delta: ScrollDelta) -> i32 {
         match delta {
@@ -137,6 +163,15 @@ pub(super) fn file_name(asset: &Value) -> &str {
         .and_then(|name| name.to_str()).unwrap_or_else(|| label(&asset["name"]))
 }
 
+fn filter_has(form: &Value, key: &str, value: &str) -> bool {
+    rows(&form[key]).iter().any(|item| item == value)
+}
+
+fn matches_filters(form: &Value, item: &Value, kind: &str) -> bool {
+    (rows(&form["assetKind"]).is_empty() || filter_has(form, "assetKind", kind))
+        && (rows(&form["assetTag"]).is_empty() || tags(item).any(|t| filter_has(form, "assetTag", t)))
+}
+
 fn tags(asset: &Value) -> impl Iterator<Item = &str> {
     rows(&asset["tags"]).iter().map(label)
 }
@@ -151,8 +186,15 @@ impl CreationPanel {
         cx: &mut Context<Self>) -> Entity<InputState> {
         self.fields.entry(key.to_owned()).or_insert_with(|| {
             let field = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-            cx.subscribe(&field, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) { cx.notify(); }
+            let library = key == "asset-search";
+            cx.subscribe(&field, move |this, field, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    if library {
+                        this.form["searchingLibrary"] = json!(!field.read(cx).value().trim().is_empty());
+                        this.reset_filter_selection();
+                    }
+                    cx.notify();
+                }
             }).detach();
             field
         }).clone()
@@ -164,17 +206,26 @@ impl CreationPanel {
         (self.field(key, title, "", window, cx), search.read(cx).value().trim().to_lowercase())
     }
 
+    fn reset_filter_selection(&mut self) {
+        self.form["assetIds"] = Value::Null;
+        self.form["pickedFolder"] = Value::Null;
+        self.form["assetAnchor"] = Value::Null;
+        self.form["flatEntity"] = json!(filter_has(&self.form, "assetKind", "entity"));
+        self.reset_asset_editor();
+        self.scroll.set_offset(Default::default());
+    }
+
     pub(super) fn directory_kinds(&self, key: &'static str, choices: &[(&'static str, &str)],
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         style::actions().children(choices.iter().map(|&(kind, name)| {
-            let selected = label(&self.form[key]) == kind;
+            let selected = if key != "assetKind" { label(&self.form[key]) == kind }
+                else if kind.is_empty() { self.flat_library() } else { filter_has(&self.form, key, kind) };
             let action = self.action(format!("{key}-{kind}"), crate::i18n::tr(name), window, cx, move |this, _| {
-                this.form[key] = json!(kind);
-                if this.flat_library() {
-                    this.form["assetIds"] = Value::Null;
-                    this.select_kind(kind == "entity");
-                    this.reset_asset_editor();
-                    this.scroll.set_offset(Default::default());
+                if key != "assetKind" { this.form[key] = json!(kind); }
+                else if kind.is_empty() { this.toggle_flat(); }
+                else {
+                    images::toggle(&mut this.form[key], &json!(kind));
+                    this.reset_filter_selection();
                 }
             })
                 .when(self.page == CreationPage::Images, |b| b.px(px(6.)).flex_grow(1.));
@@ -270,22 +321,26 @@ impl CreationPanel {
         self.form["assetAnchor"] = json!(id);
     }
 
+    fn library_items(&self, query: &str) -> (Vec<usize>, Vec<usize>) {
+        if self.recursive_results() { return flat::items(&self.data, &self.form, query); }
+        if self.page == CreationPage::Entities {
+            let current = label(&self.form["assetFolder"]);
+            let entities = rows(&self.data["project"]["entities"]).iter().enumerate().filter_map(|(i, entity)|
+                (entity["folderId"].as_str().unwrap_or("entity:") == current).then_some(i)).collect();
+            return (entities, Vec::new());
+        }
+        (Vec::new(), matching_assets(&self.data, &self.form, query))
+    }
+
     fn select_matching(&mut self, query: &str) {
         self.form["pickedFolder"] = Value::Null;
         self.form["assetIds"] = Value::Null;
-        if self.flat_library() {
-            let (entities, assets) = flat::items(&self.data, &self.form, query);
-            let entity = self.entity_target() && !entities.is_empty() || assets.is_empty();
-            self.select_kind(entity);
-            let key = self.tag_items();
-            for i in if entity { entities } else { assets } {
-                self.form["assetIds"][studio::id(&self.data["project"][key][i])] = json!(true);
-            }
-            self.reset_asset_editor();
-            return;
-        }
-        for index in matching_assets(&self.data, &self.form, query) {
-            self.form["assetIds"][studio::id(&self.data["project"]["assets"][index])] = json!(true);
+        let (entities, assets) = self.library_items(query);
+        let entity = self.entity_target() && !entities.is_empty() || assets.is_empty();
+        self.select_kind(entity);
+        let key = self.tag_items();
+        for i in if entity { entities } else { assets } {
+            self.form["assetIds"][studio::id(&self.data["project"][key][i])] = json!(true);
         }
         self.reset_asset_editor();
     }
@@ -335,7 +390,9 @@ impl CreationPanel {
 
     fn asset_wheel(&mut self, surface: Surface, scroll: &ScrollHandle, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.modifiers != gpui::Modifiers::control() {
-            surface.state(&mut self.asset_grid).pixels = 0.;
+            let state = surface.state(&mut self.asset_grid);
+            state.pixels = 0.;
+            state.anchor.set(None);
             return;
         }
         window.prevent_default();
@@ -356,20 +413,9 @@ impl CreationPanel {
         let zoom = (state.zoom.min(limit) + steps).clamp(if list { 0 } else { MIN_ZOOM }, limit);
         if zoom == state.zoom { return; }
         state.zoom = zoom;
-        let next = layout(zoom);
-        // Work from the last painted grid even if several wheel events arrive before redraw.
-        // GPUI clamps to the new scroll range during the next layout.
-        if event.position.y >= grid.bounds(0).top() {
-            let from = grid.bounds(index);
-            let to = next.bounds(index);
-            let fraction = ((event.position.y - from.top()) / from.size.height).clamp(0., 1.);
-            let dy = if list {
-                let scale = window.scale_factor();
-                let height = px((surface.size(zoom) * scale - 0.5).ceil() / scale);
-                (from.size.height - height) * (index as f32 + fraction)
-            } else { from.top() - to.top() + (from.size.height - to.size.height) * fraction };
-            scroll.set_offset(point(px(0.), (offset + dy).min(px(0.))));
-        }
+        let from = grid.bounds(index);
+        state.anchor.set((event.position.y >= grid.bounds(0).top() && offset == scroll.offset().y).then(||
+            (index, ((event.position.y - from.top()) / from.size.height).clamp(0., 1.))));
         cx.notify();
     }
 
@@ -392,25 +438,41 @@ impl CreationPanel {
             .children(self.folder_picker(window, cx))
     }
 
+    pub(super) fn library_filters(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.directory_kinds("assetKind", &[("", "全部"), ("folder", "文件夹"), ("entity", "实体"),
+            ("image", "图像"), ("video", "视频"), ("audio", "音频"), ("text", "文本")], window, cx)
+    }
+
     pub(super) fn tag_filters(&self, tools: Div, filters: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let open = self.form["assetBrowse"] == "assetTag";
-        let active = open || self.form["assetTag"].is_string();
-        let title = self.form["assetTag"].as_str().map_or_else(|| crate::i18n::tr("标签").to_owned(), |tag| crate::tr_format!("标签 · {tag}", "Tag · {tag}"));
+        let selected = rows(&self.form["assetTag"]);
+        let active = open || !selected.is_empty();
+        let title = match selected {
+            [] => crate::i18n::tr("标签").to_owned(),
+            [tag] => crate::tr_format!("标签 · {}", "Tag · {}", label(tag)),
+            _ => format!("{} · {}", crate::i18n::tr("标签"), selected.len()),
+        };
         let toggle = self.action("assetTag", &title, window, cx, move |this, _| {
             this.form["assetBrowse"] = if open { Value::Null } else { json!("assetTag") };
         });
         let filters = filters
             .child(studio::active(toggle, active, self.palette, window, cx).when(active, |b| b.underline())
-                .gap_2().children(self.form["assetTag"].as_str().map(|tag| self.tag_dot(tag))));
+                .gap_2().children(selected.iter().map(|tag| self.tag_dot(label(tag)))));
         let facets = open.then(|| {
             let mut choices = style::actions().child(self.action("all-asset-values", crate::i18n::tr("全部"), window, cx, |this, _| {
                 this.form["assetTag"] = Value::Null; this.form["assetBrowse"] = Value::Null;
+                this.reset_filter_selection();
             }));
-            for tag in self.library_tags() {
+            let mut tags = self.tags_for(false);
+            tags.extend(self.tags_for(true));
+            for tag in tags {
                 let choice = tag.to_owned();
-                choices = choices.child(self.action(format!("assetTag:{tag}"), tag, window, cx, move |this, _| {
-                    this.form["assetTag"] = json!(choice); this.form["assetBrowse"] = Value::Null;
-                }).selected(self.form["assetTag"] == tag).gap_2().child(self.tag_dot(tag)));
+                let checked = filter_has(&self.form, "assetTag", tag);
+                let button = self.action(format!("assetTag:{tag}"), tag, window, cx, move |this, _| {
+                    images::toggle(&mut this.form["assetTag"], &json!(choice));
+                    this.reset_filter_selection();
+                }).gap_2().child(self.tag_dot(tag));
+                choices = choices.child(studio::active(button, checked, self.palette, window, cx).when(checked, |b| b.underline()));
             }
             (1, choices)
         });
@@ -423,7 +485,8 @@ impl CreationPanel {
             self.target_asset(&id);
         }
         if let Some(folder) = self.form["assetFolder"].as_str()
-            && studio::find(&self.data["assetFolders"], folder).is_none() && !(self.flat_library() && folder == "entity:") {
+            && folder != "entity:" && studio::find(&self.data["assetFolders"], folder).is_none()
+            && studio::find(&self.data["assetTree"], folder).is_none() {
             self.form["assetFolder"] = Value::Null;
         }
         if let Some(group) = self.form["assetGroup"].as_str()
@@ -436,25 +499,39 @@ impl CreationPanel {
         let mut tools = style::settings_surface(self.palette, cx).child(self.library_folders(&counts, &children, &focus, window, cx));
         let selected = self.selected_assets();
         let mut page = self.library_page(&focus, selected.len(), window, cx);
-        let flat = self.flat_library();
-        let group = self.form["assetGroup"].is_string() && !flat;
+        let group = self.form["assetGroup"].is_string() && !self.flat_library();
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
         let (search, query) = self.directory_search("asset-search", crate::i18n::tr("搜索名称、路径、目录和标签"), window, cx);
+        let mut filters = self.library_filters(window, cx);
+        if self.page == CreationPage::Entities {
+            filters = filters.child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
+                .child(self.new_folder_button(window, cx));
+        }
+        tools = self.tag_filters(tools.child(search), filters, window, cx);
         let parent = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str()).unwrap_or("");
         let parent = if parent == "folder:" { "" } else { parent };
         let tree = rows(&self.data["assetTree"]);
-        let root = parent.is_empty();
-        let folders = if flat { Vec::new() } else { matching_folders(tree, parent, &self.form, &query) };
-        let (entities, visible) = if flat { flat::items(&self.data, &self.form, &query) }
-            else { (Vec::new(), matching_assets(&self.data, &self.form, &query)) };
-        let entities = Rc::new(self.entity_tiles(entities));
+        let flat = self.recursive_results();
+        let folders = matching_folders(tree, parent, &self.form, &query);
+        let (entities, visible) = self.library_items(&query);
+        if !flat && self.page == CreationPage::Entities {
+            let area = if entities.is_empty() && folders.is_empty() {
+                area.child(creation_hint(crate::i18n::tr("没有匹配的实体。"), self.palette))
+            } else {
+                area.child(self.entity_grid(entities, None, Some((folders, children, focus)), window, cx))
+            };
+            let area = self.library_motion(area, window, cx);
+            return page.child(tools).child(Surface::Entities.content(area, &self.scroll, cx));
+        }
+        let fold = motion::Variants::sample("entity-variants", self.form["expandedEntity"].as_str(), self.palette, window, cx);
+        let entities = Rc::new(self.entity_tiles(entities, fold.id.as_deref()));
         let visible = Rc::new(visible);
         let count = folders.len() + entities.len() + visible.len();
         let locate = self.form["locateItem"].as_str().and_then(|id|
             visible.iter().position(|&i| self.data["project"]["assets"][i]["id"] == id))
             .map(|i| folders.len() + i);
         let owner = cx.weak_entity();
-        let side = self.asset_grid.library.size(Surface::Library);
+        let side = self.asset_grid.library.sample(Surface::Library, &self.scroll, count, self.palette, window, cx);
         let grid = RowBand::squares(count, side, GAP, move |range, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 view.asset_grid.library.measured = Some((grid, count, view.scroll.offset().y));
@@ -465,7 +542,7 @@ impl CreationPanel {
                     if let Some(&index) = folders.get(i) {
                         view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, window, cx)
                     } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
-                        view.entity_card(index, start, entities.clone(), None, slot.size.width.as_f32(), window, cx)
+                        view.entity_card(index, start, entities.clone(), &fold, None, slot.size.width.as_f32(), window, cx)
                     } else {
                         view.asset_card(&view.data["project"]["assets"][visible[i - folders.len() - entities.len()]], visible.clone(), branch.as_ref(), slot, window, cx)
                     }
@@ -473,18 +550,9 @@ impl CreationPanel {
             }).unwrap_or_default()
         });
         let scroll = self.scroll.clone();
-        let area = area.child(grid);
+        let area = self.library_motion(area.child(grid), window, cx);
         page = page.on_scroll(cx.listener(move |view, event, window, cx|
             view.asset_wheel(Surface::Library, &scroll, event, window, cx)));
-        if group || !flat && !root && rows(&self.data["project"]["assets"]).is_empty() {
-            return page.child(tools).child(area);
-        }
-
-        let mut kinds = vec![("", "全部"), ("image", "图像"), ("video", "视频"), ("audio", "音频"), ("text", "文本")];
-        if flat { kinds.insert(1, ("entity", "实体")); }
-        else if root { kinds.insert(1, ("dedicated", "专属文件夹")); }
-        let filters = self.directory_kinds("assetKind", &kinds, window, cx);
-        tools = if flat { tools.child(search).child(filters) } else { self.tag_filters(tools.child(search), filters, window, cx) };
         let mut actions = style::actions().child(crate::tr_format!("{} 项 · 已选 {}", "{} items · {} selected", count, selected.len()))
             .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
                 this.select_matching(&query);

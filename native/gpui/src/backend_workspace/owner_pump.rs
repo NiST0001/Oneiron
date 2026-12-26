@@ -242,7 +242,10 @@ impl Workspace {
                 self.unread_selection = None;
                 changed = true;
             }
-        } else {
+        } else if !(self.active && reading_chat && window.is_window_active() && window.is_visible()
+            && self.chat.selection().is_some_and(|s| content.read(cx).following_history_tail(&s.route))) {
+            // Streaming reflow can temporarily withhold the exact painted version.
+            // Keep elapsed time only while the same foreground tail stays mounted.
             self.unread.interrupt_reading();
         }
         if let Some((selection, jump, result)) = pending_target
@@ -383,7 +386,7 @@ impl Workspace {
         changed |= self.advance_footer_jump(history_visible, content, cx);
         changed |= self.advance_keyword(history_visible);
         changed |= self.reading.tick(&mut self.chat, content, history_visible, cx);
-        changed |= self.prefetch_history_index(history_input_allowed && window.is_window_active(), content, cx);
+        changed |= self.prefetch_history_index(history_input_allowed && window.is_window_active(), reading_chat, content, cx);
         self.advance_slash_mode(history_input_allowed, content, window, cx);
         self.sync_inline_references(references_allowed, false, content, window, cx);
         changed |= self.recheck_slash_intent(history_input_allowed, content, window, cx);

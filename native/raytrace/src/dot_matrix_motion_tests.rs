@@ -1,5 +1,5 @@
 //! Opt-in wallpaper regressions using only test-owned GPU resources.
-use crate::dot_matrix::DotMatrix;
+use crate::dot_matrix::{DotMatrix, half_to_linear};
 use oneiron_ui::color::{linear_to_srgb, srgb_to_linear};
 use std::{fs::{self, File}, io::Write, ops::Range, path::{Path, PathBuf}, sync::mpsc};
 
@@ -166,16 +166,6 @@ fn assert_dawn_frame(frame: &[u8], (width, height): (u32, u32)) {
     let sea_level = (origin_x - pitch..origin_x + pitch, origin_y..origin_y + pitch);
     assert!(frame_pixels(frame, width as usize, sea_level).all(|pixel| pixel != left_core && pixel != right_core),
         "unexpected sun core on sea row 0 under the pair at {width}x{height}");
-}
-
-fn half_to_linear(bits: u16) -> f32 {
-    // Frame validation admits positive finite binary16 only. Widen normals
-    // by rebiasing the exponent, and scale subnormal significands by 2^-24.
-    if bits < 0x0400 {
-        f32::from(bits) * (1.0 / 16_777_216.0)
-    } else {
-        f32::from_bits((u32::from(bits) << 13) + ((127 - 15) << 23))
-    }
 }
 
 fn linear_rgb(pixel: &[u8]) -> [f32; 3] {
@@ -589,6 +579,18 @@ fn wallpaper_print_wraps_partial_coverage_between_the_last_and_first_rows() {
         assert!((a / top - (1. - fraction)).abs() < 0.002);
         assert!((b / bottom - fraction).abs() < 0.002);
     }
+
+    // At 2.5x the dot spans two full columns and half the next. Move it
+    // a quarter output pixel above stage center to check vertical coverage.
+    let zoom = offscreen_draw(&device, &queue, (2750, 1550));
+    let frame = zoom(&dots, 128. + 0.1 * 256. / 620.);
+    let light = |x, y| luma(linear_rgb(frame_pixel(&frame, 2750, x, y)));
+    let full = light(1375, 775);
+    assert!(full > 0.5);
+    assert_eq!(light(1374, 775), 0.);
+    assert!((light(1376, 775) / full - 1.).abs() < 0.002);
+    assert!((light(1377, 775) / full - 0.5).abs() < 0.002);
+    assert!((light(1375, 777) / full - 0.25).abs() < 0.002);
 }
 
 #[test]

@@ -118,10 +118,17 @@ pub(super) fn folder_destination(folder: &Value) -> Option<String> {
 pub(in crate::creation) const MODULE_ROOTS: [&str; 5] = ["group:image", "group:text", "video:", "canvas:", "entity:"];
 
 pub(in crate::creation) fn matching_folders(tree: &[Value], parent: &str, form: &Value, query: &str) -> Vec<usize> {
-    let kind = label(&form["assetKind"]);
-    let mut folders: Vec<_> = tree.iter().enumerate().filter(|(_, f)| f["parent"] == parent
-        && (kind.is_empty() || kind == "dedicated" && MODULE_ROOTS.contains(&studio::id(f)))
-        && label(&f["name"]).to_lowercase().contains(query)).map(|(i, _)| i).collect();
+    let include_folders = filter_has(form, "assetKind", "folder");
+    let recursive = form["searchingLibrary"] == true || include_folders;
+    if !include_folders && (form["flat"] == true || !rows(&form["assetKind"]).is_empty()
+        || !rows(&form["assetTag"]).is_empty()) { return Vec::new(); }
+    let mut scope = BTreeSet::from([parent]);
+    let mut folders: Vec<_> = tree.iter().enumerate().filter(|(_, f)| {
+        if !scope.contains(label(&f["parent"])) { return false; }
+        if recursive && f["shortcut"] != true { scope.insert(studio::id(f)); }
+        (form.is_null() || include_folders || !studio::id(f).starts_with("group:entity:"))
+            && label(&f["name"]).to_lowercase().contains(query)
+    }).map(|(i, _)| i).collect();
     folders.sort_by_cached_key(|&i| {
         let rank = MODULE_ROOTS.iter().position(|&id| tree[i]["id"] == id).unwrap_or(MODULE_ROOTS.len());
         (rank, form["createdFolder"] != tree[i]["id"], label(&tree[i]["name"]).to_lowercase())
@@ -156,16 +163,14 @@ pub(in crate::creation) fn folder_icon(id: &str, side: f32, palette: NativePalet
 }
 
 pub(super) fn matching_assets(data: &Value, form: &Value, query: &str) -> Vec<usize> {
-    let kind = label(&form["assetKind"]);
     let folder = form["assetFolder"].as_str().or(form["assetGroup"].as_str());
     let mut linked = BTreeSet::new();
     if !query.is_empty() {
         linked.extend(folder_titles(data).filter_map(|(id, name)| name.to_lowercase().contains(query).then_some(id)));
     }
     rows(&data["project"]["assets"]).iter().enumerate().filter(|(_, asset)| {
-        (kind.is_empty() || asset["kind"] == kind)
+        matches_filters(form, asset, label(&asset["kind"]))
             && folder.is_none_or(|folder| in_folder(asset, folder))
-            && form["assetTag"].as_str().is_none_or(|tag| tags(asset).any(|t| t == tag))
             && (query.is_empty() || ["name", "folder", "path"].map(|key| label(&asset[key])).into_iter()
                 .chain(tags(asset)).any(|s| s.to_lowercase().contains(query))
                 || rows(&asset["links"]).iter().any(|link| linked.contains(label(link))))
@@ -221,7 +226,7 @@ impl CreationPanel {
         self.form["locateItem"] = Value::Null;
         let entities = self.entity_directory(id);
         self.page = if entities { CreationPage::Entities } else { CreationPage::Assets };
-        self.fields.remove("entity-search");
+        self.form["searchingLibrary"] = Value::Null;
         let group = !entities && studio::find(&self.data["assetTree"], id).is_some_and(|f| f["group"] == true);
         self.form["assetGroup"] = if group { json!(id) } else { Value::Null };
         self.form["expandedEntity"] = Value::Null;

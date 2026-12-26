@@ -27,8 +27,8 @@ impl CreationPanel {
         self.board.frame_all = true;
     }
 
-    pub(super) fn node_path(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        if self.board.folder.is_empty() { return None; }
+    pub(super) fn node_path(&self, window: &mut Window, cx: &mut Context<Self>) -> (Option<Div>, usize) {
+        if self.board.folder.is_empty() { return (None, 0); }
         let folders = rows(&self.data["project"]["nodeFolders"]);
         let mut path = vec![];
         let mut key = self.board.folder.as_str();
@@ -39,6 +39,7 @@ impl CreationPanel {
         }
         let mut bar = style::actions().gap_1().flex_none()
             .child(self.action("node-root", crate::i18n::tr("根目录"), window, cx, |this, _| this.visit_folder("")));
+        let depth = path.len();
         for folder in path.into_iter().rev() {
             let key = id(folder).to_owned();
             let current = key == self.board.folder;
@@ -46,7 +47,7 @@ impl CreationPanel {
                 move |this, _| this.visit_folder(&key)).max_w(px(220.)).overflow_hidden();
             bar = bar.child("›").child(studio::active(button, current, self.palette, window, cx));
         }
-        Some(bar)
+        (Some(bar), depth)
     }
 
     pub(super) fn open_node_menu(&mut self, trigger: &FocusHandle, anchor: Point<Pixels>, world: Point<Pixels>,

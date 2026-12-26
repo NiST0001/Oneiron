@@ -38,6 +38,31 @@ impl Page {
 pub(super) struct PageMotion {
     page: Option<Page>,
     order: usize,
+    entrance: Entrance,
+}
+
+#[derive(Default)]
+pub(super) struct SessionMotion {
+    route: String,
+    previous: String,
+    entrance: Entrance,
+}
+
+impl SessionMotion {
+    pub(super) fn advance(&mut self, route: &str, now: f64, admitted: bool, geometry: (u32, u32, u32)) -> (f32, bool) {
+        let changed = self.route != route;
+        let back = self.previous == route;
+        let animate = admitted && !route.is_empty() && !self.route.is_empty();
+        if changed {
+            std::mem::swap(&mut self.previous, &mut self.route);
+            route.clone_into(&mut self.route);
+        }
+        self.entrance.advance(changed, back, now, animate, geometry)
+    }
+}
+
+#[derive(Default)]
+struct Entrance {
     curve: ScalarTransition,
     displayed: f32,
     geometry: Option<(u32, u32, u32)>,
@@ -57,13 +82,19 @@ impl PageMotion {
         let previous = self.page.replace(page);
         let previous_order = std::mem::replace(&mut self.order, order);
         let changed = previous.is_some_and(|previous| previous != page);
+        self.entrance.advance(changed, previous_order > order, now, admitted, geometry)
+    }
+}
+
+impl Entrance {
+    fn advance(&mut self, changed: bool, back: bool, now: f64, admitted: bool, geometry: (u32, u32, u32)) -> (f32, bool) {
         let same_geometry = self.geometry.replace(geometry).is_some_and(|old| old == geometry);
         if !admitted || !same_geometry {
             self.curve = ScalarTransition::default();
             self.displayed = 0.;
         } else if changed {
             let offset = if self.displayed.abs() > 0.01 { self.displayed }
-                else if previous_order > order { -64. }
+                else if back { -64. }
                 else { 64. };
             self.curve = ScalarTransition::new(offset);
             self.curve.retarget(now, 0., 0.26);
@@ -86,6 +117,20 @@ pub(super) fn viewport(child: AnyElement, offset: f32) -> Div {
 mod tests {
     use super::*;
     const GEOMETRY: (u32, u32, u32) = (1280, 800, 1000);
+
+    #[test]
+    fn session_switch_returns_from_the_other_side_and_ignores_republication() {
+        let mut motion = SessionMotion::default();
+        let mut sample = |route, now, enabled| motion.advance(route, now, enabled, GEOMETRY);
+        assert_eq!(sample("a", 0., true), (0., false));
+        assert_eq!(sample("b", 1., true), (64., true));
+        assert_eq!(sample("b", 1.3, true), (0., false));
+        assert_eq!(sample("a", 2., true), (-64., true));
+        let mid = sample("a", 2.1, true);
+        assert_eq!(sample("b", 2.11, true), mid);
+        assert_eq!(sample("c", 2.2, false), (0., false));
+        assert_eq!(sample("c", 2.3, true), (0., false));
+    }
 
     #[test]
     fn pages_enter_from_both_directions_and_settle_on_the_same_retained_target() {

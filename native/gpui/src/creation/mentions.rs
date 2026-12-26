@@ -598,7 +598,15 @@ impl CreationPanel {
         let active = m.active;
         let cell = m.cell;
         let items = m.choices.clone();
-        let count = items.len();
+        let expanded = items.iter().find(|c| c.start.is_some()).and_then(|c| c.entity.as_deref());
+        let fold = motion::Variants::sample("mention-variants", expanded, self.palette, window, cx);
+        // Retain only the closing slots. Keyboard selection and clicks use the live list.
+        let closing = fold.id.as_deref().filter(|_| !fold.open).and_then(|id| {
+            let at = items.iter().position(|c| c.entity.as_deref() == Some(id))? + 1;
+            let entity = studio::find(&self.data["project"]["entities"], id)?;
+            Some(at..at + entities::looks(entity).count().div_ceil(4))
+        }).unwrap_or(0..0);
+        let count = items.len() + closing.len();
         let folder = m.folder.clone();
         let paths_open = m.paths_open;
         let paths_height = if paths_open { (viewport.height.as_f32() * 0.25).clamp(44., 152.) } else { 0. };
@@ -625,11 +633,20 @@ impl CreationPanel {
                     range.map(|row| {
                         let mut line = div().size_full().flex().gap(px(GAP));
                         for i in row * cols..((row + 1) * cols).min(count) {
+                            if closing.contains(&i) {
+                                let id = fold.id.as_deref().unwrap();
+                                if let Some(e) = studio::find(&view.data["project"]["entities"], id) {
+                                    line = line.child(view.variant_tile(e, (i - closing.start) * 4, width, HEIGHT,
+                                        Some((&layer, usize::MAX)), &fold, window, cx));
+                                }
+                                continue;
+                            }
+                            let i = if i >= closing.end { i - closing.len() } else { i };
                             let item = &items[i];
                             if let (Some(start), Some(id)) = (item.start, &item.entity)
                                 && let Some(e) = studio::find(&view.data["project"]["entities"], id) {
                                 let selected = if active == i { start + cell } else { usize::MAX };
-                                line = line.child(view.variant_tile(e, start, width, HEIGHT, Some((&layer, selected)), window, cx));
+                                line = line.child(view.variant_tile(e, start, width, HEIGHT, Some((&layer, selected)), &fold, window, cx));
                                 continue;
                             }
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
@@ -694,7 +711,7 @@ impl CreationPanel {
                     cx.notify();
                 } else { this.edit_path(window, cx); }
             }));
-        let toggle = path_button("mention-flat".into(), crate::i18n::tr("扁平显示").into(), window, cx)
+        let toggle = path_button("mention-flat".into(), crate::i18n::tr("全部").into(), window, cx)
             .flex_none().selected(flat).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(m) = this.mention.as_mut() {
                     m.flat = !m.flat;
@@ -732,6 +749,7 @@ impl CreationPanel {
             panel = panel.child(div().id("mention-folders").w_full().h(px(paths_height))
                 .smooth_y(window, cx, None).child(options));
         }
+        let grid = self.folder_motion("mention-navigation", folder.as_deref().unwrap_or(""), format!("{flat}:{paths_open}"), grid, window, cx);
         let panel = panel.child(grid)
             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
             .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| { this.mention = None; cx.notify(); }));

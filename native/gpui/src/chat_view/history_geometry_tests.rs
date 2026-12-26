@@ -549,6 +549,12 @@ fn latest_end_and_no_motion_down_survive_measurement_and_live_growth() {
         assert!(state.settle_bottom_input(px(0.), max));
         assert!(state.following && !state.wheel_owns_scroll());
         assert!(!state.settle_bottom_input(-max, max), "the input is consumed once");
+        state.input_enabled = false;
+        state.measuring_visible = true;
+        drop(state);
+        assert!(chat.following_history_tail());
+        chat.history_viewport.borrow_mut().following = false;
+        assert!(!chat.following_history_tail());
     }
 }
 

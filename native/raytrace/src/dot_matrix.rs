@@ -8,6 +8,16 @@ pub(crate) const PRINT_SHADER: &str = concat!(include_str!("shaders/landscape_co
 mod gallery;
 pub use gallery::WallpaperGallery;
 
+pub(crate) fn half_to_linear(bits: u16) -> f32 {
+    // The wallpaper pass writes nonnegative, finite binary16. Widen normals
+    // by rebiasing the exponent, and scale subnormal significands by 2^-24.
+    if bits < 0x0400 {
+        f32::from(bits) * (1.0 / 16_777_216.0)
+    } else {
+        f32::from_bits((u32::from(bits) << 13) + ((127 - 15) << 23))
+    }
+}
+
 /// Identifies the authored SVG path. Both spellings install the same color canvas;
 /// the host supplies any animation frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +91,8 @@ pub(crate) struct DotMatrix {
     accepted: Option<FrameKey>,
 }
 impl DotMatrix {
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
     pub(crate) fn new_svg(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32,
         rgba: &[u8]) -> Result<Self, String> {
         let stride = validate_color(width, height, rgba, device.limits().max_texture_dimension_2d)?;
@@ -135,9 +147,6 @@ impl DotMatrix {
         Ok(())
     }
     fn new_fullscreen(device: &wgpu::Device, source: DotSource) -> Self {
-        Self::for_format(device, source, wgpu::TextureFormat::Rgba16Float)
-    }
-    fn for_format(device: &wgpu::Device, source: DotSource, format: wgpu::TextureFormat) -> Self {
         let (label, shader, view, uniform_size) = match &source {
             DotSource::Svg(canvas) => ("svg-background", include_str!("shaders/dot_matrix.wgsl"),
                 Some(canvas.create_view(&Default::default())), 8),
@@ -186,7 +195,7 @@ impl DotMatrix {
             label: Some(label), layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: if print { &instances } else { &[] } },
             fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: print.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+                targets: &[Some(wgpu::ColorTargetState { format: Self::FORMAT, blend: print.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Self { source, uniform, group, pipeline, accepted: None }

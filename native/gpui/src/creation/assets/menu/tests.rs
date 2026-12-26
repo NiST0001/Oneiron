@@ -205,7 +205,11 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         let position = point(before.bounds(7).center().x, px(440.));
         panel.read(cx).scroll.set_offset(point(px(0.), position.y - before.bounds(7).center().y));
         draw(cx);
+        cx.set_global(motion::TestForeground);
         wheel(position, larger, ctrl, cx);
+        assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
+        cx.remove_global::<motion::TestForeground>();
+        draw(cx);
         let enlarged = grid(cx);
         assert!(enlarged.columns < before.columns && enlarged.bounds(0).size.width > before.bounds(0).size.width);
         assert!((enlarged.bounds(7).center().y - position.y).abs() <= px(1.));
@@ -425,7 +429,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         let video = cx.global::<Faces>().folders.borrow()[1].center();
         panel.update(cx, |p, _| {
             p.data["project"]["assets"][0]["links"] = json!(["video:a"]);
-            p.form["assetKind"] = json!("video");
+            p.form["assetKind"] = json!(["video"]);
         });
         click(MouseButton::Left, video, cx);
         draw(cx);
@@ -612,7 +616,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         click(MouseButton::Left, actor.center(), cx);
         draw(cx);
         assert!(!panel.read(cx).editing_entity());
-        assert_eq!(panel.read(cx).entity_tiles(vec![0]), [(0,None),(0,Some(0)),(0,Some(4))]);
+        assert_eq!(panel.read(cx).entity_tiles(vec![0], panel.read(cx).form["expandedEntity"].as_str()), [(0,None),(0,Some(0)),(0,Some(4))]);
         assert_eq!(panel.read(cx).selected_assets(), ["actor"]);
         win.update(cx, |_, window, cx| {
             let position = actor.center();

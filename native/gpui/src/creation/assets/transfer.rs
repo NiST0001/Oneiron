@@ -40,7 +40,7 @@ fn link_targets(data: &Value, selection: &Value, query: &str) -> Vec<Target> {
 
 fn link_sources(data: &Value, folder: &str, kind: Option<&str>, query: &str) -> Vec<Target> {
     let assets = &data["project"]["assets"];
-    let filter = kind.map_or(Value::Null, |kind| json!({"assetKind": kind}));
+    let filter = kind.map_or(Value::Null, |kind| json!({"assetKind": [kind]}));
     matching_assets(data, &filter, query).into_iter().filter_map(|i| {
         let asset = &assets[i];
         if in_folder(asset, folder) { return None; }

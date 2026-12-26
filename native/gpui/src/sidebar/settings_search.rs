@@ -35,7 +35,7 @@ pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
         let mut add = |label: &'static str| {
             let aliases = match label {
                 "界面语言" => "English language 中文",
-                "界面配色" => "主题 颜色 灯光 强调色 选中文字 图标 HEX theme colors accent lighting icons",
+                "界面配色" => "主题 颜色 色盘 色相 饱和度 明度 HSV 灯光 强调色 选中文字 图标 HEX theme colors accent lighting icons",
                 _ => "",
             };
             let key = format!("{title} {label} {} {} {aliases}", crate::i18n::tr(title), crate::i18n::tr(label)).to_lowercase();
@@ -93,6 +93,7 @@ fn settings_search_respects_navigation_and_indexes_renderer_fields() {
     assert_eq!(results(true, "状态栏 像素动画")[0].0, 1);
     assert_eq!(results(false, "字体")[0].0, 1);
     assert_eq!(results(true, "强调图标")[0].0, 1);
+    assert_eq!(results(false, "色盘")[0].0, 1);
     assert_eq!(results(false, "发送 灯光")[0].0, 1);
     assert_eq!(results(false, "Maple Mono")[0].0, 1);
     assert_eq!(results(false, "Noto Color Emoji")[0].0, 1);

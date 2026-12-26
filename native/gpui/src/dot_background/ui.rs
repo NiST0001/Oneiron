@@ -198,6 +198,7 @@ impl WallpaperEditor {
     }
 
     pub(crate) fn set_active(&mut self, active: bool) {
+        if !active { self.colors.stop_drag(); }
         self.active = active;
     }
     /// Share the PreferencesPanel scroller while retaining the same inputs and drafts.
@@ -425,7 +426,7 @@ impl Render for WallpaperEditor {
                 }, window, cx))
             .child(self.colors.section.render("appearance-colors", crate::i18n::tr("界面配色"), crate::i18n::tr("强调色 · 选区 · 灯光").into(),
                 self.active, p, colors, |view, window, cx| {
-                    if view.editing(window, cx) { view.colors.section.toggle(cx); cx.notify(); }
+                    if view.editing(window, cx) { view.colors.stop_drag(); view.colors.section.toggle(cx); cx.notify(); }
                 }, window, cx))
             .child(self.fonts.render("appearance-fonts", crate::i18n::tr("页面字体"), crate::i18n::tr("界面 · 代码 · Emoji").into(),
                 self.active, p, fonts, |view, window, cx| {

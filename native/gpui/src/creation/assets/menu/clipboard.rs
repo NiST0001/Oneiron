@@ -54,7 +54,7 @@ impl CreationPanel {
                 self.close_asset_menu();
                 self.send(op, args, cx);
             }
-            "a" if self.page == CreationPage::Assets && command && !mods.shift => {
+            "a" if matches!(self.page, CreationPage::Assets | CreationPage::Entities) && command && !mods.shift => {
                 let query = self.value("asset-search", cx).trim().to_lowercase();
                 self.select_matching(&query);
             }

@@ -185,6 +185,10 @@ impl Canvas {
 
     /// Broken cumulus painted in stepped billows along a hand-drawn skyline.
     fn clouds(&mut self, path: &[Point], height: i32, tone: i32) {
+        self.clouds_with_grain(path, height, tone, 1.);
+    }
+
+    fn clouds_with_grain(&mut self, path: &[Point], height: i32, tone: i32, grain: f32) {
         self.layer = CLOUD;
         for pair in path.windows(2) {
             let [(x0, y0), (x1, y1)] = [pair[0], pair[1]];
@@ -195,7 +199,7 @@ impl Canvas {
                     let a = x + self.dice(j, x, 25) - 12;
                     let b = y + self.dice(y, j, 16) - 4;
                     let radius = if j == 0 { r } else { 5 + self.dice(x, j, 13) };
-                    let shade = tone + self.dice(x, b, 19) - 9;
+                    let shade = self.dice(x, b, 19) - 9;
                     let pitch = if j == 0 && radius > 18 { 8 } else { 4 };
                     for u in (-radius..=radius).step_by(pitch as usize) {
                         let h = ((radius * radius - u * u) as f32).sqrt() as i32;
@@ -203,13 +207,9 @@ impl Canvas {
                         let end = if j == 0 { y + height } else { b + h / 2 };
                         for v in (rim..end).step_by(pitch as usize) {
                             let light = (14 - (v - rim)).max(0) - ((v - y).max(0) / 2).min(35);
-                            self.rect(
-                                (a + u).div_euclid(4) * 4,
-                                v,
-                                pitch,
-                                pitch,
-                                grey(shade + light + self.dice(u, v, 10)),
-                            );
+                            let fleck = shade + self.dice(u, v, 10) - 5;
+                            let value = tone + light + 5 + (grain * fleck as f32).round() as i32;
+                            self.rect((a + u).div_euclid(4) * 4, v, pitch, pitch, grey(value));
                         }
                     }
                 }

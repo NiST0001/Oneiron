@@ -35,16 +35,59 @@ impl Canvas {
         }
     }
 
-    /// A tapered shaft of light with broken edges on the mosaic grid.
-    pub(super) fn beam(&mut self, (x, y): Point, (u, v): Point, a: i32, b: i32, [silver, light, _]: Ink) {
+    /// Cluster ink before scatter and motion. Give the brightest stroke half
+    /// the weight to keep thin rims, and take its material ID verbatim.
+    pub(super) fn pixelate(&mut self, size: i32, step: i32) {
+        let rank = |[s, f, g, m]: [u8; 4]| (m != 0, u16::from(s) + u16::from(f), g);
+        for y in (0..H).step_by(size as usize) {
+            let bottom = (y + size).min(H);
+            for x in (0..W).step_by(size as usize) {
+                let right = (x + size).min(W);
+                let area = (right - x) * (bottom - y);
+                let mut cell = [0; 4];
+                let mut total = [0; 3];
+                for row in y..bottom {
+                    for &ink in &self.pixels[idx(x, row)..idx(right, row)] {
+                        if rank(ink) > rank(cell) {
+                            cell = ink;
+                        }
+                        for (sum, c) in total.iter_mut().zip(ink) {
+                            *sum += i32::from(c);
+                        }
+                    }
+                }
+                if cell == [0; 4] {
+                    continue;
+                }
+                for (channel, sum) in cell.iter_mut().zip(total) {
+                    let value = (i32::from(*channel) * area + sum + area) / (2 * area);
+                    *channel = byte((value + step / 2) / step * step);
+                }
+                for row in y..bottom {
+                    self.pixels[idx(x, row)..idx(right, row)].fill(cell);
+                }
+            }
+        }
+    }
+
+    /// A tapered shaft of light with grain on the mosaic grid.
+    pub(super) fn beam(
+        &mut self,
+        (x, y): Point,
+        (u, v): Point,
+        a: i32,
+        b: i32,
+        [silver, light, _]: Ink,
+        grain: f32,
+    ) {
         for row in y.max(0)..v.min(H) {
             let t = (row - y) as f32 / (v - y) as f32;
             let centre = x as f32 + t * (u - x) as f32;
             let radius = a as f32 + t * (b - a) as f32;
             for col in ((centre - radius) as i32).max(0)..((centre + radius) as i32).min(W) {
                 let d = (col as f32 - centre) / radius;
-                let grain = self.dice(col / 4, row / 4, 24) as f32;
-                let f = (1. - d * d).max(0.).powi(2) * (1. - t) * (0.88 + grain * 0.01);
+                let texture = 0.88 + self.dice(col / 4, row / 4, 24) as f32 * 0.01;
+                let f = (1. - d * d).max(0.).powi(2) * (1. - t) * (1. + (texture - 1.) * grain);
                 let p = &mut self.pixels[idx(col, row)];
                 p[0] = p[0].saturating_add((f * silver as f32) as u8);
                 p[2] = p[2].saturating_add((f * light as f32) as u8);
@@ -177,33 +220,41 @@ impl Canvas {
         }
     }
 
-    /// A pleated silk membrane. Paired Beziers set the two edges; the rays
-    /// converge at the root and split into thin backlit filaments at the tip.
+    /// A pleated silk membrane between two Bezier curves.
     pub(super) fn veil(&mut self, upper: [Point; 4], lower: [Point; 4], [s, f, _]: Ink) {
-        let mut prev = (upper[0], lower[0]);
-        for i in 1..=640 {
-            let t = i as f32 / 640.;
-            let (a, b) = (cubic(upper, t), cubic(lower, t));
-            let span = (b.0 - a.0).abs().max((b.1 - a.1).abs()).max(1);
-            for j in 0..=span {
-                let q = j as f32 / span as f32;
-                let x = a.0 + ((b.0 - a.0) as f32 * q).round() as i32;
-                let y = a.1 + ((b.1 - a.1) as f32 * q).round() as i32;
-                let fold = 0.5 + 0.5 * (q * 31. + 5. * t).sin();
-                let thread = ((q * 13. + 0.7 * t + (q * 28.).sin() * 0.23).fract() - 0.5).abs();
-                let rim = (1. - q).powi(10) + 0.68 * q.powi(10);
-                let fire = (0.11 + 0.16 * fold + rim + if thread < 0.047 { 0.49 } else { 0. }) * (1.16 - 0.42 * t);
-                self.rect(x, y, 1, 1, lit((s as f32 * (0.81 + 0.35 * fold)) as i32, (f as f32 * fire) as i32));
+        const BANDS: i32 = 40;
+        const STEPS: usize = 64;
+        let rib = |j| {
+            std::array::from_fn(|k| {
+                let (a, b) = (upper[k], lower[k]);
+                (interpolate(a.0, b.0, j, BANDS), interpolate(a.1, b.1, j, BANDS))
+            })
+        };
+        // Each fold covers the remaining fabric, so rounding never opens a gap at a bend.
+        let mut strip = [(0, 0); 2 * (STEPS + 1)];
+        for (i, p) in strip.iter_mut().rev().take(STEPS + 1).enumerate() {
+            *p = cubic(lower, i as f32 / STEPS as f32);
+        }
+        for j in 0..BANDS {
+            let path = rib(j);
+            for (i, p) in strip[..=STEPS].iter_mut().enumerate() {
+                *p = cubic(path, i as f32 / STEPS as f32);
             }
-            self.line(prev.0, a, 1, lit(i32::from(s) + 40, i32::from(f) + 35));
-            self.line(prev.1, b, 1, lit(i32::from(s) + 22, i32::from(f) * 3 / 4));
-            prev = (a, b);
+            let q = (j as f32 + 0.5) / BANDS as f32;
+            let fold = 0.5 + 0.5 * (q * 26. + 1.3).cos();
+            let rim = (1. - q).powi(6) + 0.7 * q.powi(8);
+            let stone = f32::from(s) * (0.64 + 0.30 * fold + 0.48 * rim);
+            let fire = f32::from(f) * (0.13 + 0.19 * fold + 0.86 * rim);
+            self.poly(&strip, lit(stone as i32, fire as i32));
+        }
+        for (j, shine) in [(0, 1.62), (4, 0.91), (8, 0.88), (17, 0.70), (27, 0.64), (37, 0.83), (BANDS, 1.22)] {
+            self.curve(rib(j), 1, lit((f32::from(s) * shine) as i32, (f32::from(f) * shine) as i32));
         }
     }
 
     /// Local coordinates follow the spine from the lips to the caudal fin.
     /// Staggered scallops catch the rim independently of the body shading.
-    pub(super) fn koi(&mut self, (x, y): Point) {
+    pub(super) fn koi(&mut self, (x, y): Point, grain: f32) {
         for j in -216..58 {
             for i in -22..296 {
                 let along = 0.886 * i as f32 - 0.464 * j as f32;
@@ -223,7 +274,7 @@ impl Canvas {
                 let q = row.fract().abs() - 0.5;
                 let scallop = (along / 12. + 0.5 * row.floor() + 1.52 * q * q).rem_euclid(1.);
                 let scale = if t > 0.24 && t < 0.87 && scallop > 0.87 { 9 + self.dice(i / 8, j / 8, 48) } else { 0 };
-                let flash = if self.dice(i, j, 79) < 3 && v < -0.32 { 87 } else { 0 };
+                let flash = if self.dice(i, j, 79) < 3 && v < -0.32 { (87. * grain) as i32 } else { 0 };
                 let rim = (1. - edge / 11.).max(0.).powi(2);
                 let fire = 14. + (1. - v) * 7. + v * v * 44. + rim * 89. + (1. - t * 4.).max(0.) * 46.;
                 let s = 37. + v.abs() * 17. + rim * 51. + t.powi(5) * 28.;
@@ -241,4 +292,12 @@ impl Canvas {
         self.rect(eye.0 - 3, eye.1 - 4, 2, 2, lit(189, 70));
         self.rect(eye.0 + 2, eye.1 + 3, 2, 1, lit(110, 80));
     }
+}
+
+#[test]
+fn long_veil_keeps_continuous_coverage_between_the_edges() {
+    let mut canvas = Canvas::new(619, DECK);
+    let upper = [(60, 100), (360, 130), (660, 160), (960, 190)];
+    canvas.veil(upper, upper.map(|(x, y)| (x, y + 150)), lit(86, 97));
+    assert!((60..960).all(|x| canvas.pixels[idx(x, 220)][3] == DECK));
 }

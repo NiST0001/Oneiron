@@ -112,7 +112,7 @@ impl CreationPanel {
     fn selected_links(&self, reference: Option<&str>) -> (Vec<String>, BTreeSet<String>) {
         let folder = self.asset_folder();
         let outputs = self.module_outputs(folder.as_deref().unwrap_or_default());
-        let branch = self.flat_library().then(|| flat::scope(&self.data, &self.form));
+        let branch = self.recursive_results().then(|| flat::scope(&self.data, &self.form));
         let mut paths = BTreeSet::new();
         let mut ids = Vec::new();
         for asset in rows(&self.data["project"]["assets"]) {
@@ -222,7 +222,7 @@ impl CreationPanel {
             }
             (Command::Unlink, Some(id)) => {
                 let (ids, paths) = self.selected_links(menu.reference.then_some(id));
-                if paths.len() == 1 && (menu.reference || self.asset_folder().is_some() && !self.flat_library()) {
+                if paths.len() == 1 && (menu.reference || self.asset_folder().is_some() && !self.recursive_results()) {
                     self.send("assets.update", json!({"ids":ids,"unlink":paths.first()}), cx);
                 } else if !paths.is_empty() {
                     return self.open_destination(json!({"action":"unlink","assetIds":ids,"paths":paths}), true, window, cx);
@@ -373,7 +373,7 @@ impl CreationPanel {
             .child(item("reveal", crate::i18n::tr("在文件夹中显示"), Command::Reveal))
             .child(item("relink", crate::i18n::tr("重新链接…"), Command::Edit(Edit::Relink)))
             .child(item("fullscreen", fullscreen, Command::Fullscreen))
-            .when(self.page == CreationPage::Assets, |list| list.child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate)));
+            .when(matches!(self.page, CreationPage::Assets | CreationPage::Entities), |list| list.child(item("locate", crate::i18n::tr("打开所在目录"), Command::Locate)));
         if count > 1 {
             list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
         }
@@ -526,8 +526,12 @@ impl CreationPanel {
         }
         if let Some(menu) = &self.asset_menu
             && let Some(tag) = menu.tags.manage.as_deref()
-            && self.form["assetTag"] == tag && (menu.editing == Some(Edit::RenameTag) || menu.tags.deleting) {
-            self.form["assetTag"] = if menu.tags.deleting { Value::Null } else { json!(self.value(QUICK, cx).trim()) };
+            && filter_has(&self.form, "assetTag", tag) && (menu.editing == Some(Edit::RenameTag) || menu.tags.deleting) {
+            let next = (!menu.tags.deleting).then(|| self.value(QUICK, cx).trim().to_owned());
+            images::toggle(&mut self.form["assetTag"], &json!(tag));
+            if let Some(next) = next && !filter_has(&self.form, "assetTag", &next) {
+                images::toggle(&mut self.form["assetTag"], &json!(next));
+            }
         }
         if self.asset_menu.as_ref().is_some_and(|m| m.tags.deleting) { self.close_asset_menu(); }
         if let Some(edit) = self.asset_menu.as_ref().and_then(|m| m.editing) {
