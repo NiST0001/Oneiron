@@ -1,6 +1,6 @@
 # Rust · GPUI all-target lock inputs
 
-Input: `Cargo.lock` · SHA-256 `c40806f829e6fc8f4a7abd33777770e091fef715a263a789b590e8d6688746d4`. Source inventory, not a linked binary SBOM or a grant of rights.
+Input: `Cargo.lock` · SHA-256 `02d39fa0bf488217c3f803977d9d94e1207810d75b791c0ba83f4b98dab8fbea`. Source inventory, not a linked binary SBOM or a grant of rights.
 
 | Package | Version | Declared | Source |
 |---|---|---|---|
