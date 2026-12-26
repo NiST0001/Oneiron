@@ -4,10 +4,12 @@ import { basename, dirname, join } from 'node:path'
 import type { OpenProject } from '../../shared/creation'
 import { assetRoot } from './assets/files'
 
+export const backupDirectory = (file: string) => file + '.backups'
+
 // Keep one independently readable snapshot per saved revision, outside the watched asset tree.
-export async function backupProject(directory: string, { entry, project }: OpenProject, key: string, limit: number) {
+export async function backupProject({ entry, project }: OpenProject, key: string, limit: number) {
   if (!limit) return
-  const root = join(directory, 'backups', `project-${encodeURIComponent(entry.id)}`)
+  const root = backupDirectory(entry.file)
   await mkdir(root, { recursive: true })
   const versions = (await readdir(root, { withFileTypes: true }))
     .filter(item => item.isDirectory() && /^\d+-\d+-\d+$/.test(item.name)).map(item => item.name)

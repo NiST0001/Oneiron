@@ -155,6 +155,14 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         }).unwrap();
 
         draw(cx);
+        let compact_top = card(0).top();
+        assert_eq!(cx.global::<Faces>().folders.borrow().len(), 2);
+        panel.update(cx, |p, cx| {
+            p.asset_grid.toolbar = Some(crate::creation::assets::LibraryTools::Favorites);
+            cx.notify();
+        });
+        draw(cx);
+        assert!(card(0).top() > compact_top);
         win.update(cx, |_, window, cx| panel.update(cx, |p, cx| {
             p.form["image"] = json!({"assetIds":["sky","sea"],"prompt":"@【天空#sky】"});
             let focus = cx.focus_handle();

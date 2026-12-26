@@ -11,9 +11,11 @@ struct Edges {
 pub(super) struct Index {
     project: String,
     revision: Option<u64>,
+    pub(super) orbit: Option<Vec<Star>>,
     assets: BTreeMap<String, usize>,
     edges: BTreeMap<String, Edges>,
     outputs: Vec<Vec<String>>,
+    entity_jobs: BTreeMap<String, Vec<usize>>,
 }
 
 fn inputs(job: &Value) -> impl Iterator<Item = &str> {
@@ -34,6 +36,11 @@ impl Index {
             }
         }
         for (i, job) in rows(&project["jobs"]).iter().enumerate() {
+            for reference in rows(&job["input"]["entities"]) {
+                let Some(id) = reference["entityId"].as_str() else { continue };
+                let jobs = self.entity_jobs.entry(id.to_owned()).or_default();
+                if jobs.last() != Some(&i) { jobs.push(i); }
+            }
             for id in inputs(job) {
                 let users = &mut self.edges.entry(id.to_owned()).or_default().used_by;
                 if users.last() != Some(&i) { users.push(i); }
@@ -59,105 +66,54 @@ impl Index {
     }
 }
 
-fn branch(p: NativePalette, child: impl IntoElement) -> Div {
-    let ink = rgb(p.selection_ink());
-    div().relative().w_full().min_w_0().flex_none().pl(px(18.)).py_1()
-        .child(div().absolute().left(px(4.)).top_0().bottom_0().w(px(1.)).bg(ink))
-        .child(div().absolute().left(px(4.)).top(px(21.)).w(px(12.)).h(px(1.)).bg(ink))
-        .child(child)
-}
+mod orbit;
+pub(super) use orbit::Star;
 
 impl CreationPanel {
     pub(super) fn inspect_location(&self, asset: &Value, key: &str, title: &str, window: &mut Window,
         cx: &mut Context<Self>) -> style::Projected<Button> {
         let id = studio::id(asset).to_owned();
         self.action(format!("{key}-{id}"), title, window, cx, move |this, _| {
-            this.locate_item(&id);
+            this.locate_library_item(&id, false);
             this.form["assetAnchor"] = json!(id);
         }).h(px(34.)).px_2().text_size(type_px(15.))
     }
 
-    pub(super) fn inspect_job(&self, job: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let id = studio::id(job).to_owned();
+    fn open_graph_job(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(job) = studio::find(&self.data["project"]["jobs"], id) else { return };
         let page = jobs::job_page(job);
         let target = match page {
             CreationPage::Nodes => label(&job["nodeId"]), CreationPage::Video => label(&job["input"]["sequenceId"]), _ => "",
         }.to_owned();
+        if page == CreationPage::Images { self.switch_page(page, id, None); }
+        else {
+            self.switch_page(page, &target, None);
+            if page == CreationPage::Nodes { self.locate_node(&target, cx); }
+            self.show_jobs(true);
+        }
+        self.form["nodeJob"] = json!(id);
+    }
+
+    pub(super) fn inspect_job(&self, job: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let id = studio::id(job).to_owned();
         let name = job["remote"]["model"].as_str().or(job["input"]["model"].as_str())
             .unwrap_or_else(|| providers::title(label(&job["input"]["provider"])));
         let title = crate::tr_format!("任务 · {name} · {id}", "Job · {name} · {id}");
         div().w_full().min_w_0().child(self.action(format!("inspect-job-{id}"), &title, window, cx, move |this, cx| {
-            if page == CreationPage::Images {
-                this.switch_page(page, &id, None);
-            } else {
-                this.switch_page(page, &target, None);
-                if page == CreationPage::Nodes { this.locate_node(&target, cx); }
-                this.show_jobs(true);
-            }
-            this.form["nodeJob"] = json!(id);
+            this.open_graph_job(&id, cx);
         }).w_full().px_2().h(px(34.)).text_size(type_px(15.)).accessibility_label(title.clone()))
     }
 
-    fn relation_asset(&self, job: &Value, id: &str, input: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let p = self.palette;
-        let current = self.asset_grid.inspector.index.asset(&self.data["project"], id);
-        let snapshot = input.then(|| studio::find(&job["references"], id)).flatten();
-        let Some(asset) = current else {
-            let name = snapshot.map(file_name).unwrap_or(id);
-            return branch(p, studio::caption(&crate::tr_format!("{name} · 原件缺失", "{name} · Original missing"), p));
-        };
-        let key = format!("inspect-{input}-{}", studio::id(job));
-        let mut row = div().min_w_0().w_full().flex().flex_col().gap_1();
-        if let Some(old) = snapshot && (old["path"] != asset["path"] || old["updatedAt"] != asset["updatedAt"]) {
-            row = row.child(studio::caption(&crate::tr_format!("任务原件：{}", "Job original: {}", label(&old["path"])), p));
+    pub(super) fn entity_details(&self, entity: &Value, cx: &Context<Self>) -> Div {
+        let mut body = div().w_full().min_w_0().flex().flex_col().gap_2()
+            .child(studio::heading(label(&entity["name"])).text_color(rgb(self.palette.selection_ink())));
+        let tags = rows(&entity["tags"]).iter().filter_map(Value::as_str).collect::<Vec<_>>();
+        if !tags.is_empty() { body = body.child(studio::caption(&tags.join(" · "), self.palette)); }
+        for look in entities::looks(entity) {
+            let variant = (!std::ptr::eq(entity, look)).then_some(look);
+            body = body.child(self.look_summary(entity, variant, entities::look_name(entity, look), cx));
         }
-        let caption = format!("{} · {}", file_name(asset), media_info(asset));
-        branch(p, row.child(self.inspect_location(asset, &key, &caption, window, cx).w_full().accessibility_label(caption.clone())))
-    }
-
-    pub(super) fn relation_graph(&self, asset: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let p = self.palette;
-        let project = &self.data["project"];
-        let index = &self.asset_grid.inspector.index;
-        let id = studio::id(asset);
-        let mut graph = div().w_full().min_w_0().flex().flex_col().gap_1();
-        for job in index.producers(project, asset) {
-            graph = graph.child(studio::caption(tr("上游参考"), p));
-            let mut seen = BTreeSet::new();
-            for source in inputs(job).filter(|&a| a != id && seen.insert(a)) {
-                graph = graph.child(self.relation_asset(job, source, true, window, cx));
-            }
-            for reference in rows(&job["input"]["entities"]) {
-                let entity = label(&reference["entityId"]).to_owned();
-                let Some(item) = studio::find(&project["entities"], &entity) else { continue };
-                let mut title = format!("{} · {}", tr("实体"), label(&item["name"]));
-                let variant = label(&reference["variantId"]);
-                if let Some(look) = studio::find(&item["variants"], variant) { title.push_str(&format!(" · {}", label(&look["name"]))); }
-                graph = graph.child(branch(p, self.action(format!("inspect-entity-{}-{entity}-{variant}", studio::id(job)), &title, window, cx,
-                    move |this, _| this.switch_page(CreationPage::Entities, &entity, None)).w_full().text_size(type_px(15.))));
-            }
-            graph = graph.child(self.inspect_job(job, window, cx)).child(studio::caption("↓", p).self_center());
-        }
-        graph = graph.child(studio::heading(file_name(asset)).text_color(rgb(p.selection_ink())).self_center())
-            .child(studio::caption(&media_info(asset), p).self_center());
-        if let Some(edges) = index.edges.get(id).filter(|e| !e.used_by.is_empty()) {
-            graph = graph.child(studio::caption(tr("↓ 下游任务与结果"), p));
-            for &i in &edges.used_by {
-                let job = &project["jobs"][i];
-                if !edges.produced_by.contains(&i) { graph = graph.child(self.inspect_job(job, window, cx)); }
-                for output in index.outputs[i].iter().filter(|s| *s != id) {
-                    graph = graph.child(self.relation_asset(job, output, false, window, cx));
-                }
-            }
-        }
-        // Use the library's full slot resolver for variant inheritance, LUTs, trimmed
-        // keyframes and node prompts. It runs only on demand, never in the grid path.
-        if self.form["assetPanel"] != "references" {
-            let (header, open) = self.section_header(None, "inspect-uses", tr("实体、节点与视频引用"), false, window, cx);
-            let uses = open.then(|| (0, self.asset_references(id, window, cx).p_2().gap_2()));
-            graph = graph.child(header.children(motion::drawer("inspect-uses", uses, p, window, cx)));
-        }
-        graph
+        body
     }
 }
 
@@ -166,9 +122,10 @@ impl CreationPanel {
 fn references_follow_ids_and_revisions_including_legacy_deliveries() {
     let mut project = json!({"id":"p","revision":1,"assets":[{"id":"a"},{"id":"b","jobId":"historical"}],
         "jobs":[{"id":"historical","references":[{"id":"a"}],"input":{"assetIds":["a"]}},
-            {"id":"next","input":{"assetIds":["b"]},"outputIds":["c","d"]}]});
+            {"id":"next","input":{"assetIds":["b"],"entities":[{"entityId":"e"},{"entityId":"e","variantId":"v"}]},"outputIds":["c","d"]}]});
     let mut index = Index::default();
     index.sync(&project);
+    assert_eq!(index.entity_jobs["e"], [1]);
     assert_eq!(index.edges["a"].used_by, [0]);
     assert_eq!(index.edges["b"].produced_by, [0]);
     assert_eq!(index.edges["b"].used_by, [1]);
@@ -177,4 +134,5 @@ fn references_follow_ids_and_revisions_including_legacy_deliveries() {
     project["jobs"] = json!([]);
     index.sync(&project);
     assert!(index.edges.is_empty());
+    assert!(index.entity_jobs.is_empty());
 }

@@ -55,12 +55,13 @@ impl BotPanel {
     pub(super) fn badge(&self, name: &str, picture: Option<&Picture>, side: f32, running: bool) -> Div {
         use crate::{controls::{content_glass, ember}, theme::Role};
         use oneiron_raytrace_lab::ui_material::UiLightShape;
+        const STROKE: f32 = 1.;
         let face = portrait(name, picture, side, self.palette);
         if !running { return face; }
         let contrast = self.palette == NativePalette::Contrast;
         let start = self.pulse_origin;
         face.child(gpui::canvas(move |slot, window, cx| {
-            let face = style::projected_icon(slot).dilate(px(3.));
+            let face = style::projected_icon(slot).dilate(px(STROKE));
             if !face.intersects(&window.content_mask().bounds) { return None; }
             let lit = !contrast && content_glass::light_frame(window).is_some();
             let animate = lit && window.is_visible() && window.is_window_active() && !cx.reduce_motion();
@@ -69,18 +70,17 @@ impl BotPanel {
                 0.7 + 1.1 * ember::RUNNING_PULSE.sample(start.elapsed().as_secs_f64())
             } else { 1.65 };
             if lit {
-                let radius = face.size.width.as_f32() * 0.5 - 1.;
-                content_glass::shaped_light(window, face.center(), UiLightShape::Ring { radius, stroke: 2. },
-                    power, Role::Running.linear());
+                let radius = (face.size.width.as_f32() - STROKE) * 0.5;
+                content_glass::shaped_light(window, face.center(), UiLightShape::Ring { radius, stroke: STROKE },
+                    power * 0.01, Role::Running.linear());
             }
             Some((face, lit, power))
         }, move |_, mark, window, _| {
             let Some((face, lit, power)) = mark else { return; };
             let ink = gpui::rgb(if contrast { 0xffffff } else { Role::Running.rgb() });
-            if lit { ember::glow(Role::Running, window, face, 12., power * 0.36); }
             let ink = ink.opacity(if lit { power * 0.5 } else { 1. });
             window.paint_quad(gpui::outline(face, ink, gpui::BorderStyle::Solid)
-                .corner_radii(face.size.width * 0.5).border_widths(px(2.)));
+                .corner_radii(face.size.width * 0.5).border_widths(px(STROKE)));
         }).absolute().inset_0().size_full())
     }
 

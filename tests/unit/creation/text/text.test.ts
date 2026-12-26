@@ -19,7 +19,7 @@ it('按工程轮换撤销前的文本和工程，重复保存复用版本，关�
   let limit = 2
   const { projects, open, root } = await fixture(() => limit)
   const id = open.entry.id
-  const dir = join(root, 'profile', 'creation', 'backups', 'project-' + id)
+  const dir = join(dirname(open.entry.file), 'project.oneironproj.backups')
   const created = await projects.edit(id, open.project.revision, 'window', async (project, _, texts) => {
     await applyTextEdit({ entry: open.entry, project }, 'text.create', { name: '剧本', content: '大纲' }, texts)
   })
@@ -37,6 +37,9 @@ it('按工程轮换撤销前的文本和工程，重复保存复用版本，关�
     expect(JSON.parse(await readFile(join(path, 'project.oneironproj'), 'utf8'))).toEqual(view.project)
     expect(await readFile(join(path, asset.path), 'utf8')).toBe(['大纲', '完整剧本'][i])
   }
+  await expect(readdir(join(root, 'profile', 'creation', 'backups'))).rejects.toMatchObject({ code: 'ENOENT' })
+  const copy = await projects.copy(id, join(root, 'work'), '副本')
+  await expect(readdir(copy.entry.file + '.backups')).rejects.toMatchObject({ code: 'ENOENT' })
   limit = 0
   await projects.redo(id, undone.project.revision)
   expect((await readdir(dir)).sort()).toEqual(versions)

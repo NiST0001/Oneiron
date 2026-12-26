@@ -217,7 +217,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         });
         draw(cx);
         assert!(frame.borrow().lights.iter().any(|l| matches!(l.shape,
-            oneiron_raytrace_lab::ui_material::UiLightShape::Ring { .. } | oneiron_raytrace_lab::ui_material::UiLightShape::ClippedRing { .. })));
+            oneiron_raytrace_lab::ui_material::UiLightShape::Ring { stroke: 1., .. } | oneiron_raytrace_lab::ui_material::UiLightShape::ClippedRing { stroke: 1., .. })));
         panel.update(cx, |p,cx| {
             let args = json!({"groupId":"room","after":2});
             let mut page = json!({"after":2,"messages":[{"seq":3,"text":"已落盘"}],"revision":8});

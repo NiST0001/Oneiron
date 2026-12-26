@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.39',
+    changes: [
+      '创作工程的新备份保存在工程文件旁的 .backups 文件夹中，复制工程时跳过备份。',
+      '素材库的收藏、筛选和工具可分别展开，收起后保留筛选条件。',
+      '素材与实体的关系图谱改为放射状星图，点击节点可定位关联项，拖动分隔条可调整面板大小。'
+    ]
+  },
+  {
     version: '0.2.38',
     changes: [
       '侧栏支持长按拖动排序，群聊、智能体和已归档分组分别记住顺序。',

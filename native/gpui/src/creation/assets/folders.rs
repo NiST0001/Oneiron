@@ -279,7 +279,7 @@ impl CreationPanel {
         Some(bar)
     }
 
-    pub(in crate::creation) fn library_folders(&mut self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::creation) fn library_path(&mut self, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.asset_grid.navigation.focus = Some(page_focus.clone());
         let current = label(&self.form["assetFolder"]);
         let group = label(&self.form["assetGroup"]);
@@ -303,15 +303,18 @@ impl CreationPanel {
             if index > 0 { crumbs = crumbs.child("›"); }
             crumbs = crumbs.child(studio::active(button, active, p, window, cx));
         }
-        let path = div().flex().flex_col().gap_2().w_full().child(crumbs.smooth_x(window, cx, None));
+        div().min_w(px(140.)).flex_1().child(crumbs.smooth_x(window, cx, None))
+    }
+
+    pub(super) fn library_favorites(&self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let tree = &self.data["assetTree"];
         let mut favorites = div().id("asset-favorites").min_w_0().flex_1().flex().items_center().gap_2();
         for id in rows(&self.data["folderFavorites"]) {
             if let Some(folder) = studio::find(tree, label(id)) {
                 favorites = favorites.child(self.folder_card(folder, true, 0., 0., counts, children, page_focus, None, window, cx));
             }
         }
-        path.child(div().flex().items_center().gap_3().child(studio::caption(crate::i18n::tr("收藏"), p).flex_none())
-            .child(favorites.smooth_x(window, cx, None)))
+        div().flex().items_center().child(favorites.smooth_x(window, cx, None))
     }
 
 }

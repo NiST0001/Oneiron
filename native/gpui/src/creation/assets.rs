@@ -33,8 +33,12 @@ const GAP: f32 = 12.;
 const MIN_ZOOM: i32 = -2;
 const MAX_ZOOM: i32 = 4;
 
+#[derive(Clone, Copy, PartialEq)]
+enum LibraryTools { Favorites, Filters, Tools }
+
 #[derive(Default)]
 pub(super) struct Grid {
+    toolbar: Option<LibraryTools>,
     clipboard: Option<menu::clipboard::Selection>,
     library: Zoom,
     navigation: navigation::History,
@@ -203,8 +207,9 @@ impl CreationPanel {
     pub(super) fn search_input(&mut self, key: &str, placeholder: &'static str, window: &mut Window,
         cx: &mut Context<Self>) -> Entity<InputState> {
         self.fields.entry(key.to_owned()).or_insert_with(|| {
-            let field = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             let library = key == "asset-search";
+            let hint = if library { crate::i18n::tr("搜索名称、路径、目录和标签") } else { placeholder };
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
             let path = key == super::mentions::PATH;
             cx.subscribe(&field, move |this, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -513,6 +518,30 @@ impl CreationPanel {
         tools.child(filters).children(motion::drawer("asset-filters", facets, self.palette, window, cx))
     }
 
+    fn library_actions(&self, selected: &[String], query: String, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut actions = style::actions()
+            .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
+                this.select_matching(&query);
+            }));
+        if !selected.is_empty() {
+            actions = actions.child(self.action("clear-assets", crate::i18n::tr("清空选择"), window, cx, |this, _| {
+                this.form["assetIds"] = Value::Null;
+                this.reset_asset_editor();
+            }));
+            if self.entity_target() { return actions; }
+            for (key, title) in [("edit", crate::i18n::tr("整理")), ("references", crate::i18n::tr("查看引用"))] {
+                let active = self.form["assetPanel"] == key;
+                if key == "references" && selected.len() != 1 && !active { continue; }
+                actions = actions.child(self.action(format!("{key}-assets"), title, window, cx, move |this, _| {
+                    this.reset_asset_editor();
+                    if !active { this.form["assetPanel"] = json!(key); }
+                }).selected(active).when(active, |b| b.underline()));
+            }
+            actions = actions.child(self.transfer_row(json!({"assetIds": selected}), window, cx));
+        }
+        actions
+    }
+
     pub(super) fn assets_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.restore_navigation(window, cx);
         if let Some(compare) = self.comparison(window, cx) { return compare; }
@@ -532,25 +561,53 @@ impl CreationPanel {
         let focus = window.use_keyed_state("asset-page-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let counts = folder_counts(rows(&self.data["project"]["assets"]).iter());
         let children = child_counts(rows(&self.data["assetTree"]));
-        let mut tools = style::settings_surface(self.palette, cx).child(self.library_folders(&counts, &children, &focus, window, cx));
         let selected = self.selected_assets();
         let mut page = self.library_page(&focus, selected.len(), window, cx);
         page = self.navigation_keys(page, cx);
         let group = self.form["assetGroup"].is_string() && !self.flat_library();
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
-        let (search, query) = self.directory_search("asset-search", crate::i18n::tr("搜索名称、路径、目录和标签"), window, cx);
-        let mut filters = self.library_filters(window, cx);
+        use crate::i18n::tr;
+        let query = self.value("asset-search", cx).trim().to_lowercase();
+        let regular = self.page != CreationPage::Entities || self.recursive_results();
+        let open = self.asset_grid.toolbar;
+        let mut bar = style::actions().gap_1().child(self.navigation_bar(window, cx))
+            .child(self.library_path(&focus, window, cx))
+            .child(self.line_input("asset-search", "", window, cx).w(px(290.)).max_w_full().min_w(px(136.)));
         if self.page == CreationPage::Entities {
-            filters = filters.child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
+            bar = bar.child(self.action("entity-new", tr("新建实体"), window, cx, |this, _| this.new_entity()))
                 .child(self.new_folder_button(window, cx));
         }
-        let controls = style::actions().child(self.navigation_bar(window, cx))
-            .child(self.query_controls(window, cx));
-        let regular = self.page != CreationPage::Entities || self.recursive_results();
-        let controls = if regular { controls.child(self.layout_controls(window, cx))
-            .child(self.inspector_controls(window, cx)).child(self.compare_button(window, cx)) } else { controls };
-        tools = self.tag_filters(tools.child(search), filters, window, cx).child(controls);
-        if regular { tools = tools.child(self.organize_panel(window, cx)); }
+        let active = rows(&self.form["assetKind"]).len() + rows(&self.form["assetTag"]).len() + usize::from(self.flat_library());
+        for (group, title) in [(LibraryTools::Favorites, tr("收藏")), (LibraryTools::Filters, tr("筛选")), (LibraryTools::Tools, tr("工具"))] {
+            let expanded = open == Some(group);
+            let count = if group == LibraryTools::Filters && active > 0 { format!(" · {active}") } else { String::new() };
+            let title = format!("{title}{count} {}", if expanded { "▴" } else { "▾" });
+            let button = self.action(format!("library-tools-{}", group as usize), &title, window, cx, move |this, _| {
+                this.asset_grid.toolbar = (!expanded).then_some(group);
+            }).aria_expanded(expanded).px_2().h(px(34.)).text_size(type_px(16.));
+            bar = bar.child(studio::active(button, expanded, self.palette, window, cx));
+        }
+        bar = bar.child(self.inspector_controls(window, cx));
+        let extra = open.map(|group| {
+            let panel = match group {
+                LibraryTools::Favorites => self.library_favorites(&counts, &children, &focus, window, cx),
+                LibraryTools::Filters => self.tag_filters(div().flex().flex_col().gap_1(), self.library_filters(window, cx), window, cx),
+                LibraryTools::Tools => {
+                    let mut row = style::actions().child(self.query_controls(window, cx));
+                    if regular { row = row.child(self.layout_controls(window, cx)).child(self.compare_button(window, cx)); }
+                    row = row.child(self.search_history(window, cx));
+                    let mut panel = div().flex().flex_col().gap_1().child(row);
+                    if regular {
+                        panel = panel.child(self.library_actions(&selected, query.clone(), window, cx))
+                            .child(self.organize_panel(window, cx));
+                    }
+                    panel
+                }
+            };
+            (group as usize, panel.pt_1())
+        });
+        let tools = style::settings_surface(self.palette, cx).p_2().gap_0().child(bar)
+            .children(motion::drawer("library-tools", extra, self.palette, window, cx));
         let parent = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str()).unwrap_or("");
         let parent = if parent == "folder:" { "" } else { parent };
         let tree = rows(&self.data["assetTree"]);
@@ -564,6 +621,7 @@ impl CreationPanel {
                 area.child(self.entity_grid(entities, None, Some((folders, children, focus)), window, cx))
             };
             let area = self.library_motion(area, window, cx);
+            let area = self.with_inspector(area, window, cx);
             return page.child(tools).child(Surface::Entities.content(area, &self.scroll, cx));
         }
         let fold = motion::Variants::sample("entity-variants", self.form["expandedEntity"].as_str(), self.palette, window, cx);
@@ -617,27 +675,8 @@ impl CreationPanel {
         let area = self.with_inspector(area, window, cx);
         page = page.on_scroll(cx.listener(move |view, event, window, cx|
             view.asset_wheel(Surface::Library, &scroll, event, window, cx)));
-        let mut actions = style::actions()
-            .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
-                this.select_matching(&query);
-            }));
-        if !selected.is_empty() {
-            actions = actions.child(self.action("clear-assets", crate::i18n::tr("清空选择"), window, cx, |this, _| {
-                this.form["assetIds"] = Value::Null;
-                this.reset_asset_editor();
-            }));
-            if self.entity_target() { return page.child(tools.child(actions)).child(area).child(status); }
-            for (key, title) in [("edit", crate::i18n::tr("整理")), ("references", crate::i18n::tr("查看引用"))] {
-                let active = self.form["assetPanel"] == key;
-                if key == "references" && selected.len() != 1 && !active { continue; }
-                actions = actions.child(self.action(format!("{key}-assets"), title, window, cx, move |this, _| {
-                    this.reset_asset_editor();
-                    if !active { this.form["assetPanel"] = json!(key); }
-                }).selected(active).when(active, |b| b.underline()));
-            }
-            actions = actions.child(self.transfer_row(json!({"assetIds": selected}), window, cx));
-        }
-        page = page.child(tools.child(actions));
+        page = page.child(tools);
+        if self.entity_target() { return page.child(area).child(status); }
         let detail = if self.form["assetPanel"] == "edit" && !selected.is_empty() {
             Some((0, self.asset_editor(&selected, window, cx)))
         } else if self.form["assetPanel"] == "references"

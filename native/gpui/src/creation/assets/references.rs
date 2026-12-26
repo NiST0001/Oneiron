@@ -1,11 +1,11 @@
 //! Group uses by the object the editor can open, keeping the individual locations visible.
 use super::*;
 
-struct Reference<'a> {
-    page: CreationPage,
-    object: &'a str,
-    title: String,
-    detail: String,
+pub(super) struct Reference<'a> {
+    pub(super) page: CreationPage,
+    pub(super) object: &'a str,
+    pub(super) title: String,
+    pub(super) detail: String,
 }
 
 fn look_uses(entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<String> {
@@ -50,7 +50,7 @@ fn track_uses(track: &Value, id: &Value) -> Vec<String> {
     uses
 }
 
-fn references<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
+pub(super) fn placements<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
     let id = &asset["id"];
     let mut result = Vec::new();
     let types: BTreeMap<_, _> = rows(&project["types"]).iter()
@@ -83,6 +83,12 @@ fn references<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
         result.push(Reference { page: CreationPage::Nodes, object: label(&node["id"]),
             title: crate::tr_format!("节点 · {}{}", "Node · {}{}", images::media_title(label(&node["kind"])), if node["assetId"] == *id { crate::i18n::tr("输出") } else { crate::i18n::tr("引用") }), detail: label(&node["prompt"]).to_owned() });
     }
+    result
+}
+
+fn references<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
+    let id = &asset["id"];
+    let mut result = placements(project, asset);
     for job in rows(&project["jobs"]) {
         let input = &job["input"];
         let source = rows(&input["assetIds"]).contains(id) || rows(&job["references"]).iter().any(|a| a["id"] == *id);

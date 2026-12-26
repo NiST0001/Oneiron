@@ -104,7 +104,10 @@ impl CreationPanel {
     }
 
     pub(super) fn folder_picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        (self.ready() && self.form[TRANSFER]["args"]["action"].is_string()).then(|| self.transfer_picker(window, cx))
+        let args = &self.form[TRANSFER]["args"];
+        let from_library = matches!(self.page, CreationPage::Assets | CreationPage::Entities)
+            && args["assetIds"].is_array() && args["assetIds"] == json!(self.selected_assets());
+        (self.ready() && (args["action"].is_string() || from_library)).then(|| self.transfer_picker(window, cx))
     }
 
     pub(super) fn open_destination(&mut self, args: Value, links: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -140,7 +143,9 @@ impl CreationPanel {
                     cx.stop_propagation();
                 }
             }));
-        row.child(button).when(open, |row| row.child(self.transfer_picker(window, cx)))
+        // The library mounts the picker on the page, even when its tools are folded.
+        let inline = open && !(matches!(self.page, CreationPage::Assets | CreationPage::Entities) && self.form[TRANSFER]["args"]["assetIds"].is_array());
+        row.child(button).when(inline, |row| row.child(self.transfer_picker(window, cx)))
     }
 
     fn transfer_picker(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {

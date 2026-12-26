@@ -188,11 +188,16 @@ impl CreationPanel {
             (Direction::Forward, "asset-forward", crate::tr_format!("前进 →", "Forward →"), &history.forward),
         ] {
             let enabled = self.ready() && !visits.is_empty();
-            bar = bar.child(style::action(key, title, enabled, self.wire.scope().epoch, self.palette, window, cx)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.travel_library(direction, window, cx))));
+            bar = bar.child(style::action(key, if matches!(direction, Direction::Back) { "←" } else { "→" }, enabled, self.wire.scope().epoch, self.palette, window, cx)
+                .accessibility_label(title).px_2().h(px(34.)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.travel_library(direction, window, cx))));
         }
+        bar
+    }
+
+    pub(super) fn search_history(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let history = &self.asset_grid.navigation;
         let open = history.expanded;
-        bar = bar.child(self.action("asset-search-history", &crate::tr_format!("搜索历史", "Search history"), window, cx, move |this, _| {
+        let bar = style::actions().child(self.action("asset-search-history", &crate::tr_format!("搜索历史", "Search history"), window, cx, move |this, _| {
             this.asset_grid.navigation.expanded = !open;
         }).aria_expanded(open).selected(open));
         if !open { return bar; }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
-import { backupProject } from './backups'
+import { backupDirectory, backupProject } from './backups'
 import { DEFAULT_BACKUP_LIMIT, PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
 import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
@@ -167,7 +167,7 @@ export class CreationProjects {
   async backup(open: OpenProject) {
     const { id } = open.entry
     try {
-      await backupProject(dirname(this.registry), open, revisionKey(open.project), this.backupLimit())
+      await backupProject(open, revisionKey(open.project), this.backupLimit())
       this.backupErrors.delete(id)
     } catch (error) {
       this.backupErrors.set(id, '工程自动备份失败：' + String(error))
@@ -269,7 +269,7 @@ export class CreationProjects {
     await mkdir(root)
     if (source) {
       await cp(dirname(source.entry.file), root, {
-        recursive: true, filter: path => path !== source.entry.file
+        recursive: true, filter: path => path !== source.entry.file && path !== backupDirectory(source.entry.file)
       })
     }
     const file = join(root, source ? basename(source.entry.file) : `project${PROJECT_EXT}`)

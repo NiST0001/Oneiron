@@ -446,7 +446,7 @@ impl CreationPanel {
                         _ => this.error = Some(crate::i18n::tr("请填写非负整数").into()),
                     }
                 })))
-            .child(crate::i18n::tr("自动备份工程文件和已保存文本，按工程保留在配置目录 creation/backups 下。")));
+            .child(crate::i18n::tr("自动备份工程文件和已保存文本，存放在工程文件旁的同名 .backups 文件夹。")));
         body
     }
 
