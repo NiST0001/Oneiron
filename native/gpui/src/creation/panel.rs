@@ -440,14 +440,23 @@ impl CreationPanel {
         let desk = has_project && matches!(self.page, Images | Video | Nodes | Text);
         let inbox = studio && self.jobs_visible();
         let mut bar = style::actions().min_w_0();
-        let mut tools = style::actions();
         if has_project {
             let name = label(&project["name"]);
-            bar = bar.child(self.action("creation-switch", &format!("{name}  ▾"), window, cx, |this, cx| {
-                this.show(Home, cx);
+            let edit = &self.data["lastEdit"];
+            let origin = match label(&edit["origin"]) { "window" => crate::i18n::tr("本人"), other => other };
+            let mut version = crate::tr_format!("修订 {}", "Revision {}", project["revision"]);
+            if !origin.is_empty() {
+                let action = match label(&edit["action"]) { "undo" => crate::i18n::tr("撤销"), "redo" => crate::i18n::tr("重做"), _ => crate::i18n::tr("编辑") };
+                version.push_str(&format!(" · {action} · {origin}"));
+            }
+            let hint = gpui::SharedString::from(version);
+            let forced = p == NativePalette::Contrast;
+            let switch = self.action("creation-switch", &format!("{name}  ▾"), window, cx, |this, cx| {
                 this.form["projectsOpen"] = json!(true);
-            }).when(desk, |b| b.max_w(px(228.)).font_weight(gpui::FontWeight::SEMIBOLD)));
-            tools = tools.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
+                this.send("home", json!({}), cx);
+            }).when(desk, |b| b.max_w(px(228.)).font_weight(gpui::FontWeight::SEMIBOLD));
+            bar = bar.child(style::Projected(switch.0.tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), forced)).into())));
+            bar = bar.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
                 |this, cx| this.show(Permissions, cx)).selected(self.page == Permissions));
             if studio {
                 let count = self.module_jobs().count();
@@ -464,21 +473,13 @@ impl CreationPanel {
                     bar = bar.child(self.action(format!("creation-{op}"), title, window, cx, move |this, cx| this.send(op, json!({}), cx)));
                 }
             }
-            let edit = &self.data["lastEdit"];
-            let origin = match label(&edit["origin"]) { "window" => crate::i18n::tr("本人"), other => other };
-            let mut version = crate::tr_format!("修订 {}", "Revision {}", project["revision"]);
-            if !origin.is_empty() {
-                let action = match label(&edit["action"]) { "undo" => crate::i18n::tr("撤销"), "redo" => crate::i18n::tr("重做"), _ => crate::i18n::tr("编辑") };
-                version.push_str(&format!(" · {action} · {origin}"));
-            }
-            tools = tools.child(if desk { studio::caption(&version, p) } else { creation_hint(&version, p) });
         }
-        tools = tools.child(self.action("creation-refresh", crate::i18n::tr("刷新"), window, cx, |this, cx| {
+        bar = bar.child(self.action("creation-refresh", crate::i18n::tr("刷新"), window, cx, |this, cx| {
             if this.page == Images { this.form["catalogRead"] = Value::Null; }
             this.refresh(cx);
         }));
         if has_project && self.page == Images && !inbox {
-            tools = tools.child(self.action("image-reset-layout", crate::i18n::tr("恢复布局"), window, cx, |this, _| {
+            bar = bar.child(self.action("image-reset-layout", crate::i18n::tr("恢复布局"), window, cx, |this, _| {
                 this.image_desk.reset();
                 this.scroll.set_offset(Default::default());
             }));
@@ -491,9 +492,6 @@ impl CreationPanel {
                 .when(matches!(self.page, Video | Nodes | Text) && !inbox, |d| d.px_3().py_2().gap_2());
         }
         if has_project {
-            let open = self.form["projectTools"] == true;
-            bar = bar.child(self.action("creation-tools", if open { crate::i18n::tr("工程工具 ▾") } else { crate::i18n::tr("工程工具 ›") }, window, cx,
-                move |this, _| this.form["projectTools"] = json!(!open)).aria_expanded(open));
             if matches!(self.page, Assets | Entities) && !self.editing_entity() && (self.selected.is_empty() || self.page == Assets) {
                 let flat = self.flat_library();
                 bar = bar.child(self.action("library-flat", crate::i18n::tr("扁平显示"), window, cx,
@@ -508,12 +506,12 @@ impl CreationPanel {
                     .child(self.new_folder_button(window, cx));
                 if !self.form["assetGroup"].is_string() { bar = self.import_target(bar, cx); }
             }
-            body = body.child(bar).children(motion::drawer("project-tools", open.then_some((0, tools)), p, window, cx));
+            body = body.child(bar);
             if self.page == Assets {
                 let panel = (self.form["libraryMedia"] == true).then(|| (0, self.library_media(window, cx)));
                 body = body.children(motion::drawer("library-media-controls", panel, p, window, cx));
             }
-        } else { body = body.child(tools); }
+        } else { body = body.child(bar); }
         let content = match if has_project { self.page } else { Home } {
             _ if inbox => self.jobs_view(window, cx),
             Assets => self.assets_page(window, cx), Entities => self.entities_page(window, cx),
@@ -571,7 +569,8 @@ impl Render for CreationPanel {
         let shell = if self.page == CreationPage::Text { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
         let root = root.child(shell.child(body));
         #[cfg(feature = "creation")]
-        let root = root.relative().children(self.mention_panel(window, cx)).children(self.path_popup(window,cx));
+        let root = root.relative().children(self.mention_panel(window, cx)).children(self.path_popup(window,cx))
+            .children(self.project_manager(window, cx));
         root
     }
 }

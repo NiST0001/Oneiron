@@ -444,7 +444,7 @@ impl SidebarView {
         if let Row::Child { label: child, .. } = row {
             let status = match child.status {
                 _ if forced => 0xffffff,
-                "运行中" | "启动中" => crate::theme::SIGNAL_ORANGE,
+                "运行中" | "启动中" => crate::theme::Role::Running.rgb(),
                 "失败" => 0xff776a,
                 _ => 0xc8c4bf,
             };

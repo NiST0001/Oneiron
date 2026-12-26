@@ -14,7 +14,7 @@ use super::{SidebarView, session_list::card::CardFace};
 
 pub(super) const MARK_BOX: f32 = 20.;
 pub(super) const ROW_INSET: f32 = 3.;
-pub(super) const UNREAD_INK: u32 = 0x55baff;
+
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum DocumentSignal { Pending, Unread, Running }
@@ -405,7 +405,7 @@ impl SidebarView {
                 if let Some(area) = frame.group_glass {
                     if frame.mark_enabled && gain > 0. {
                         if frame.immediate {
-                            window.paint_quad(fill(gpui::Bounds::new(area.origin, gpui::size(px(2.), area.size.height)), rgb(crate::theme::SIGNAL_ORANGE)));
+                            window.paint_quad(fill(gpui::Bounds::new(area.origin, gpui::size(px(2.), area.size.height)), rgb(crate::theme::Role::Text.rgb())));
                         } else { content_glass::paint_lift(area, 8., gain, window); }
                     }
                 } else if !frame.mark_enabled {
@@ -450,9 +450,9 @@ impl SidebarView {
         use DocumentSignal::*;
         let forced = self.forced_colors;
         let (color, light) = match signal {
-            Some(Pending) => (0xff3730, Some([1., 0.013, 0.008])),
-            Some(Unread) => (UNREAD_INK, Some([0.045, 0.40, 1.])),
-            Some(Running) => (ember::RUNNING_INK, Some(ember::RUNNING_LIGHT)),
+            Some(Pending) => (crate::theme::Role::Alert.rgb(), Some(crate::theme::Role::Alert.linear())),
+            Some(Unread) => (crate::theme::Role::Unread.rgb(), Some(crate::theme::Role::Unread.linear())),
+            Some(Running) => (crate::theme::Role::Running.rgb(), Some(crate::theme::Role::Running.linear())),
             None => (0xd3c7be, None),
         };
         let inset = self.top_inset;
@@ -560,12 +560,12 @@ fn paint_session_wash(window: &mut Window, slot: Bounds<Pixels>, gain: f32, sele
     // Concentrate the bright orange shoulder beside the core; the longer,
     // dark saturated wash leaves the label readable. Both retain the row's
     // content mask and full canvas geometry, including at clip edges.
-    fade_right(window, wash, rgb(0xc94b00), 0.48 * gain);
+    fade_right(window, wash, rgb(crate::theme::Role::Light.rgb()), 0.48 * gain);
     let shoulder = Bounds {
         size: size(wash.size.width.min(px(32.)), wash.size.height), ..wash
     };
-    fade_right(window, shoulder, rgb(0xff7908), 0.50 * gain);
-    window.paint_quad(fill(session_strip(slot), rgb(0xff8a16).opacity(gain)));
+    fade_right(window, shoulder, rgb(crate::theme::Role::Light.rgb()), 0.50 * gain);
+    window.paint_quad(fill(session_strip(slot), rgb(crate::theme::Role::Light.rgb()).opacity(gain)));
 }
 
 struct MarkFrame {

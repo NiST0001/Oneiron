@@ -1246,8 +1246,12 @@ fn scrolling_releases_only_distant_entities_and_keeps_measured_slots() {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             canvas(|_, window, cx| {
                 let viewport = rect(0., 0., 600., 480.);
+                let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(image::RgbaImage::new(8, 8))]));
                 let mut history = fixture((0..100).map(|i| BackendRow {
-                    text: format!("**reply {i}**"), ..row(i, false, Some(i.to_string()))
+                    text: format!("**reply {i}**"),
+                    user_images: (i == 1).then(|| crate::chat_view::history_image_strip::Strip::new(
+                        std::iter::once((0, Some(image.clone()))), 0)),
+                    ..row(i, i == 1, Some(i.to_string()))
                 }).collect::<Vec<_>>().into());
                 history.viewport.borrow_mut().synthetic_layout = true;
                 history.scroll.showed_rows.set(true);
@@ -1278,12 +1282,14 @@ fn scrolling_releases_only_distant_entities_and_keeps_measured_slots() {
                 scroll(&history);
                 paint(&history, 5);
                 assert_eq!(history.entities.borrow()[&0].entity_id(), first, "the buffer keeps nearby rows");
+                assert!(history.image_atlas.borrow().contains_key(&image.id));
                 // A new parent extent may clamp the handle without a scroll event.
                 paint(&history, 55);
                 assert_eq!(history.entities.borrow()[&0].entity_id(), first, "reflow must keep resident rows");
                 scroll(&history);
                 paint(&history, 60);
                 assert!(!history.entities.borrow().contains_key(&0));
+                assert!(history.image_atlas.borrow().is_empty());
                 let far = history.entities.borrow()[&60].entity_id();
                 {
                     let mut ms = history.scroll.measurements.borrow_mut();

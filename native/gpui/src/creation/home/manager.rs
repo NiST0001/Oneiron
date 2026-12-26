@@ -60,7 +60,6 @@ impl CreationPanel {
 
     pub(super) fn project_overlay(&mut self, projects: Rc<BTreeMap<String, ProjectLabel>>, limit: usize,
         window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.managing_projects() { return None; }
         let manager = window.use_keyed_state("creation-project-manager", cx, |window, cx| Manager {
             focus: cx.focus_handle(), close: cx.focus_handle(), previous: window.focused(cx),
             target: None, scroll: ScrollHandle::new(), filter: Default::default(),
@@ -218,8 +217,7 @@ impl CreationPanel {
         let card = self.open_card(id, CreationPage::Assets, "", hint, option.as_ref(), window, cx)
             .child(preview).child(name).child(studio::caption(&project.file, p).w_full().truncate()).with_images();
         let target = id.to_owned();
-        let manage = self.project_button(format!("home-manage-{id}"), crate::i18n::tr("管理"), option, window, cx, move |this, _, cx| {
-            if this.page != CreationPage::Home { this.show(CreationPage::Home, cx); }
+        let manage = self.project_button(format!("home-manage-{id}"), crate::i18n::tr("管理"), option, window, cx, move |this, _, _| {
             this.form["projectsOpen"] = json!(true);
             this.edit_project(Some(&target), None);
         }).px_2().h(px(30.)).text_size(type_px(15.)).accessibility_label(crate::tr_format!("管理工程 {}，{}", "Manage project {}, {}", project.title, project.file));

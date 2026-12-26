@@ -122,7 +122,7 @@ impl RootView {
         let forced = self.graphics.borrow().preferences.forced_colors;
         let palette = if forced { NativePalette::Contrast } else { NativePalette::default() };
         let trap = modal.trap.clone();
-        let accent = rgb(if forced { 0xffffff } else { crate::theme::SIGNAL_ORANGE });
+        let accent = rgb(if forced { 0xffffff } else { crate::theme::Role::Text.rgb() });
         let muted = rgb(if forced { 0xffffff } else { 0xcccccc });
         let close = modal_button("close-project-picker", crate::i18n::tr("关闭"), false, modal, palette, window, cx, |this, window, cx| this.close_project_picker(window, cx))
             .track_focus(&modal.close);

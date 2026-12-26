@@ -305,9 +305,11 @@ impl Workspace {
         self.sync_sidebar_organizer(sidebar, cx);
     }
 
+    pub(crate) fn interrupt_unread_timer(&mut self) { self.unread.interrupt_reading(); }
+
     pub fn set_active(&mut self, active: bool, cx: &mut App) -> bool {
         if active == self.active { return false; }
-        if !active { self.cancel_keyword(); }
+        if !active { self.interrupt_unread_timer(); self.cancel_keyword(); }
         self.active = active;
         if !active {
             self.pending_sidebar_open = None;

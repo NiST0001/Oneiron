@@ -489,21 +489,30 @@ fn capture_dir(env: &str) -> Option<PathBuf> {
 
 #[test]
 #[ignore = "offscreen Vulkan readback; run explicitly"]
-fn wallpaper_gallery_matches_the_five_live_shaders() {
-    use crate::{dot_matrix::WallpaperGallery, landscape::Landscape};
+fn wallpaper_gallery_matches_live_shaders() {
+    use crate::{dot_matrix::WallpaperGallery, landscape::{Landscape, PRINTS, Print}};
     let dir = capture_dir("ONEIRON_GALLERY_TEST_DIR");
     let (device, queue) = vulkan_device();
-    let gpu = device.clone();
-    let read = WallpaperGallery::prepare(&device, 42).submit(&queue, move |index| {
-        gpu.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: None }).map(|_| ()).map_err(|e| e.to_string())
-    });
-    let frames = read().unwrap();
+    let capture = |gallery: WallpaperGallery| {
+        let gpu = device.clone();
+        let read = gallery.submit(&queue, move |index| {
+            gpu.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: None }).map(|_| ()).map_err(|e| e.to_string())
+        });
+        read().unwrap()
+    };
+    let frames = capture(WallpaperGallery::prepare(&device, 42).unwrap());
     let draw = offscreen_draw(&device, &queue, WallpaperGallery::SIZE);
-    assert_eq!(frames.len(), WallpaperGallery::FRAME_BYTES * (1 + Landscape::ALL.len()));
-    for (scene, bgra) in std::iter::once(None).chain(Landscape::ALL.map(Some)).zip(frames.chunks_exact(WallpaperGallery::FRAME_BYTES)) {
-        let dots = match scene {
-            None => DotMatrix::new_dawn_procedural(&device, 42),
-            Some(scene) => DotMatrix::new_landscape(&device, &queue, scene),
+    assert_eq!(frames.len(), WallpaperGallery::FRAME_BYTES * WallpaperGallery::BUILTINS);
+    for (index, bgra) in frames.chunks_exact(WallpaperGallery::FRAME_BYTES).enumerate() {
+        let (scene, dots) = if index == 0 {
+            ("dawn", DotMatrix::new_dawn_procedural(&device, 42))
+        } else if let Some(city) = Landscape::ALL.get(index - 1) {
+            (city.key(), DotMatrix::new_landscape(&device, &queue, *city))
+        } else {
+            let (key, text) = PRINTS[index - 1 - Landscape::ALL.len()];
+            let imported = capture(WallpaperGallery::imported(&device, text).unwrap());
+            assert!(imported == bgra, "{key} differs after import");
+            (key, DotMatrix::new_print(&device, &queue, &Print::parse(text).unwrap()).unwrap())
         };
         let source = draw(&dots, 0.);
         for (a, b) in source.chunks_exact(PIXEL_BYTES).zip(bgra.chunks_exact(4)) {
@@ -515,10 +524,70 @@ fn wallpaper_gallery_matches_the_five_live_shaders() {
         }
         if let Some(dir) = &dir {
             let (w, h) = WallpaperGallery::SIZE;
-            let mut file = File::create_new(dir.join(format!("{}.ppm", scene.map_or("dawn", Landscape::key)))).unwrap();
+            let mut file = File::create_new(dir.join(format!("{scene}.ppm"))).unwrap();
             writeln!(file, "P6\n{w} {h}\n255").unwrap();
             file.write_all(&bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect::<Vec<_>>()).unwrap();
         }
+    }
+}
+
+#[test]
+#[ignore = "offscreen Vulkan readback; run explicitly"]
+fn wallpaper_prints_animate_on_the_shared_clock() {
+    use crate::landscape::{PRINTS, Print};
+    const LOOP: u32 = 64;
+    const FPS: u32 = 60;
+    let dir = capture_dir("ONEIRON_PRINT_TEST_DIR");
+    let (device, queue) = vulkan_device();
+    let size = (1100, 620);
+    let draw = offscreen_draw(&device, &queue, size);
+    for (key, text) in PRINTS {
+        let dots = DotMatrix::new_print(&device, &queue, &Print::parse(text).unwrap()).unwrap();
+        let first = draw(&dots, 0.);
+        let next = draw(&dots, 1.5);
+        assert!(first == draw(&dots, f64::from(LOOP)), "{key} loop");
+        assert!(next == draw(&dots, f64::from(LOOP) + 1.5), "{key} motion after loop");
+        assert!(first == draw(&dots, 256.), "{key} host clock");
+        let changed = |area: (Range<usize>, Range<usize>)| frame_pixels(&first, 1100, area.clone()).zip(frame_pixels(&next, 1100, area))
+            .filter(|(a,b)| (luma_code(a) - luma_code(b)).abs() > 9.).count();
+        if key == "rose-aquarium" {
+            assert!(changed((449..690, 215..360)) > 800);
+            assert!(changed((754..1000, 25..235)) > 800);
+            assert_eq!(changed((422..437, 482..499)), 0);
+        } else if key == "rose-clocktower" {
+            assert!(changed((600..771, 54..116)) > 100);
+            assert!(changed((80..200, 430..579)) > 100);
+            assert_eq!(changed((720..741, 397..424)), 0);
+        }
+        if let Some(path) = &dir {
+            // One full loop at playback speed. Exclude the repeated first frame.
+            for i in 0..LOOP * FPS {
+                let frame = draw(&dots, f64::from(i) / f64::from(FPS));
+                write_preview(&path.join(format!("{key}-{i:04}.ppm")), &frame, size, None);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "offscreen Vulkan readback; run explicitly"]
+fn wallpaper_print_wraps_partial_coverage_between_the_last_and_first_rows() {
+    use crate::landscape::Print;
+    let (device, queue) = vulkan_device();
+    let print = Print::parse("oneiron-wallpaper 1 Drop\nrect 0 0 0 0 1100 620\nlayer\nrise 1\nrect 255 0 550 0 1 1").unwrap();
+    let dots = DotMatrix::new_print(&device, &queue, &print).unwrap();
+    let draw = offscreen_draw(&device, &queue, (1100, 620));
+    let rows = |distance: f64| {
+        let frame = draw(&dots, distance * 256. / 620.);
+        [0, 619].map(|y| luma(linear_rgb(frame_pixel(&frame, 1100, 550, y))))
+    };
+    let top = rows(0.)[0];
+    let bottom = rows(1.)[1];
+    assert!(top > 0.5 && bottom > 0.5);
+    for fraction in [0.25, 0.5, 0.75] {
+        let [a, b] = rows(f64::from(fraction));
+        assert!((a / top - (1. - fraction)).abs() < 0.002);
+        assert!((b / bottom - fraction).abs() < 0.002);
     }
 }
 

@@ -7,7 +7,7 @@ use crate::{
     controls::appearance::Section,
     controls::slider::{Edit, Rail, SliderInput, drag_value},
     p4_models::panel_style as style,
-    theme::{NativePalette, SIGNAL_ORANGE},
+    theme::{NativePalette, Role},
     workbench_controls::button,
 };
 use gpui::{
@@ -372,7 +372,7 @@ impl Editor {
                     .h(px(42.))
                     .gap_2()
                     .rounded(px(14.))
-                    .child(motif(direction, if selected && !contrast { SIGNAL_ORANGE } else { p.colors().text }));
+                    .child(motif(direction, if selected && !contrast { Role::Icon.rgb() } else { p.colors().text }));
                 row = row.child(choice);
             }
             directions = directions.child(row);

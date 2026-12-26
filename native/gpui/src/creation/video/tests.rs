@@ -538,9 +538,19 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                 wheel(-16., 0., shift, window, cx);
                 wheel(0., -80., shift, window, cx);
                 assert_eq!(lanes.offset().x, px(-144.));
+                // Discrete packets only move the target. The following pixel input takes over immediately.
+                for modifiers in [ctrl, shift, Default::default()] {
+                    window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                        position: point(x, aperture.center().y), delta: ScrollDelta::Lines(point(0., -1.)),
+                        modifiers, ..Default::default()
+                    }), cx);
+                    assert_eq!(panel.read(cx).video.zoom, 0.);
+                    assert_eq!(lanes.offset().x, px(-144.));
+                    assert_eq!(tracks.offset().y, px(-128.));
+                }
                 // Ctrl+wheel zooms horizontally around the pointer in fine steps.
                 wheel(0., 32., ctrl, window, cx);
-                assert!((panel.read(cx).video.zoom - 0.25).abs() < 1e-6);
+                assert!((panel.read(cx).video.zoom - 0.125).abs() < 1e-6);
                 wheel(0., -32., ctrl, window, cx);
                 assert_eq!(panel.read(cx).video.zoom, 0.);
                 assert!((lanes.offset().x - px(-144.)).abs() <= px(0.1));

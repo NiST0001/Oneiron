@@ -3,7 +3,7 @@ use alacritty_terminal::{grid::Indexed, index::{Column, Line, Point as GridPoint
     term::cell::Flags, vte::ansi::{Color, CursorShape, NamedColor}};
 use gpui::*;
 use crate::{p4_models::panel_style::CodeFont, p6_terminal_state::Size, terminal_grid::ReplayGrid,
-    theme::{DEEP_BLACK, GRAPHITE, SIGNAL_ORANGE, WHITE}};
+    theme::{DEEP_BLACK, Role, WHITE}};
 
 const FONT_SIZE: Pixels = px(16.);
 pub(super) const LINE_HEIGHT: Pixels = px(23.);
@@ -72,7 +72,7 @@ impl Cells {
         }
         if focused && grid.cursor.line.0 >= 0 && (grid.cursor.line.0 as usize) < grid.rows.len() && grid.cursor.column.0 < grid.columns {
             let caret = self.caret(bounds, grid.cursor);
-            let accent = if forced { 0xffffff } else { SIGNAL_ORANGE };
+            let accent = if forced { 0xffffff } else { Role::Text.rgb() };
             window.paint_quad(fill(Bounds::new(caret.origin, size(px(2.), LINE_HEIGHT)), rgb(accent)));
             if !marked.is_empty() {
                 // Native IME preedit is display-only; sanitize controls before shaping.
@@ -101,7 +101,7 @@ fn cell_colors(fg: Color, bg: Color, flags: Flags, selected: bool, forced: bool)
         return if selected ^ inverse { (rgb(0), Some(rgb(0xffffff))) } else { (rgb(0xffffff), None) };
     }
     if selected {
-        return (rgb(WHITE), Some(rgb(GRAPHITE).blend(rgb(SIGNAL_ORANGE).opacity(0.48))));
+        return (rgb(WHITE), Some(rgb(Role::Selection.rgb())));
     }
     let (fg, bg) = if inverse { (bg, fg) } else { (fg, bg) };
     (ink(fg), (bg != Color::Named(NamedColor::Background)).then(|| ink(bg)))
@@ -110,13 +110,13 @@ fn cell_colors(fg: Color, bg: Color, flags: Flags, selected: bool, forced: bool)
 fn ink(color: Color) -> Rgba {
     // Oneiron owns the base 16 colours, including the prompt's SGR 93.
     // Applications specifying the xterm cube or true colour keep their RGB.
-    const ANSI: [u32; 16] = [
+    let ansi: [u32; 16] = [
         DEEP_BLACK, 0xff8072, 0xacd496, 0xeec078, 0x8cbaf0, 0xd9a6de, 0x82d2c7, 0xe5dbce,
-        0xa39b92, 0xffa193, 0xc7efa9, SIGNAL_ORANGE, 0xb3d9ff, 0xf6c5ea, 0xa9f0de, WHITE,
+        0xa39b92, 0xffa193, 0xc7efa9, Role::Text.rgb(), 0xb3d9ff, 0xf6c5ea, 0xa9f0de, WHITE,
     ];
     let value = match color {
         Color::Spec(c) => (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b),
-        Color::Indexed(i @ 0..=15) => ANSI[i as usize],
+        Color::Indexed(i @ 0..=15) => ansi[i as usize],
         Color::Indexed(i @ 16..=231) => {
             let i = u32::from(i) - 16;
             let channel = |v| if v == 0 { 0 } else { 55 + 40 * v };
@@ -127,8 +127,8 @@ fn ink(color: Color) -> Rgba {
             NamedColor::Background => DEEP_BLACK,
             NamedColor::DimForeground => 0xbdb4aa,
             NamedColor::BrightForeground => WHITE,
-            NamedColor::Cursor => SIGNAL_ORANGE,
-            _ => ANSI.get(name as usize).copied().unwrap_or(PAPER),
+            NamedColor::Cursor => Role::Text.rgb(),
+            _ => ansi.get(name as usize).copied().unwrap_or(PAPER),
         },
     };
     rgb(value)
@@ -136,12 +136,12 @@ fn ink(color: Color) -> Rgba {
 
 #[cfg(test)]
 mod tests {
-    use super::{Color, Flags, NamedColor, SIGNAL_ORANGE, cell_colors, ink, rgb};
+    use super::{Color, Flags, NamedColor, Role, cell_colors, ink, rgb};
 
     #[test]
     fn prompt_uses_signal_orange_and_selection_preserves_reverse_video() {
         let accent = Color::Named(NamedColor::BrightYellow);
-        assert_eq!(ink(accent), rgb(SIGNAL_ORANGE));
+        assert_eq!(ink(accent), rgb(Role::Text.rgb()));
         assert_eq!(ink(Color::Indexed(11)), ink(accent));
         assert_eq!(ink(Color::Indexed(196)), rgb(0xff0000));
         let bg = Color::Named(NamedColor::Background);

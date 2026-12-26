@@ -222,7 +222,7 @@ it('素材改名同步工程原件，重名保留两份，撤销重做沿真实�
 })
 
 it('删除工程素材原件和所有链接，保留外部文件、独立副本和实体引用', async () => {
-  const { root, a, send, open } = await fixture()
+  const { root, a, send, open, restart } = await fixture()
   const source = join(root, '外部.png')
   const bytes = makeStaticPng()
   await writeFile(source, bytes)
@@ -254,11 +254,38 @@ it('删除工程素材原件和所有链接，保留外部文件、独立副本�
   expect(project.entities[0].coverId).toBe(owned.id)
   expect(project.deletedAssets).toMatchObject([{ id: asset.id, name: asset.name }])
   const undone = await send<OpenProject>('undo', target(project))
-  expect(undone.project.entities).toEqual([])
-  expect(undone.project.assets.map(a => a.id)).toEqual([copy.project.assets[1].id])
+  expect(undone.project.entities).toEqual(entity.project.entities)
+  expect(undone.project.assets).toEqual(entity.project.assets)
+  expect(await readFile(file)).toEqual(bytes)
+  await restart()
   const redone = await send<OpenProject>('redo', target(undone.project))
   expect(redone.project.entities[0].coverId).toBe(owned.id)
   expect(redone.project.assets).toEqual(project.assets)
+  await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  await restart()
+  const again = await send<OpenProject>('undo', target(redone.project))
+  expect(again.project.assets).toEqual(entity.project.assets)
+  expect(await readFile(file)).toEqual(bytes)
+})
+
+it('批量恢复遇到同名文件时原样回滚，移开后可再次撤销', async () => {
+  const { root, a, send, restart } = await fixture()
+  const source = join(root, '云.png')
+  const bytes = makeStaticPng()
+  await writeFile(source, bytes)
+  const { entry, project } = await send<OpenProject>('assets.import', { ...target(a), paths: [source, source] })
+  const [first, second] = project.assets.map(item => join(dirname(entry.file), item.path))
+  const deleted = await send<OpenProject>('assets.delete', { ...target(project), ids: project.assets.map(item => item.id) })
+  await restart()
+  await writeFile(second, '占用')
+  await expect(send('undo', target(deleted.project))).rejects.toThrow()
+  await expect(readFile(first)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(second, 'utf8')).toBe('占用')
+  await rm(second)
+  const restored = await send<OpenProject>('undo', target(deleted.project))
+  expect(restored.project.assets).toEqual(project.assets)
+  expect(await readFile(first)).toEqual(bytes)
+  expect(await readFile(second)).toEqual(bytes)
 })
 
 it('复制文件夹保留空子目录，原件独立且内部链接跟随副本', async () => {
@@ -428,14 +455,17 @@ it('实体页原地登记磁盘媒体，跳过链接，移除参考后刷新保�
   expect((await send<OpenProject>('open', args)).project.entities[0].variants[0].assetIds).toEqual([])
 })
 
-it('撤销或重新链接留下的旧文件不会再次入库，原位换成新文件后可重新登记', async () => {
+it('撤销导入移走原件，重做恢复，重新链接留下的旧文件换新后可重新登记', async () => {
   const { a, root, send, open } = await fixture()
   const file = join(root, '原图.png')
   await writeFile(file, makeStaticPng())
   const first = await send<OpenProject>('assets.import', { ...target(a), paths: [file] })
+  const original = join(dirname(first.entry.file), first.project.assets[0].path)
   const undone = await send<OpenProject>('undo', target(first.project))
+  await expect(readFile(original)).rejects.toMatchObject({ code: 'ENOENT' })
   expect((await open(a.id)).assets).toEqual([])
   const restored = await send<OpenProject>('redo', target(undone.project))
+  expect(await readFile(original)).toEqual(await readFile(file))
   const image = restored.project.assets[0]
   const linked = await send<OpenProject>('assets.relink', { ...target(restored.project), id: image.id, path: file })
   expect((await open(a.id)).assets.map(a => a.id)).toEqual([image.id])

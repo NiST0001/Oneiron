@@ -5,7 +5,7 @@ use oneiron_raytrace_lab::{
     ui_material::UiLight,
 };
 
-use crate::controls::{chamfered_rect_points, orange_corner_lights_scaled};
+use crate::controls::{chamfered_rect_points, accent_corner_lights_scaled};
 
 // Keep the original four slots; extra visible selections have their own ID range.
 const CORNER_LIGHT_BASE: u64 = 12_100;
@@ -79,7 +79,7 @@ impl CardFace {
         // Signed mixes let a secondary selection sit below the hover floor.
         let selection_gain = (0.09 + 0.91 * selected_mix).clamp(0., 1.);
         let base = if slot < 4 { CORNER_LIGHT_BASE } else { EXTRA_CORNER_BASE };
-        orange_corner_lights_scaled(
+        accent_corner_lights_scaled(
             self.bounds, self.cut, clip, viewport, base + (slot * 4) as u64,
             [gain, selection_gain],
         )
@@ -146,7 +146,7 @@ mod tests {
             for gain in [0., 0.5, 1.] {
                 for clip in [face, rect(40., 14., 25., 10.), rect(40., 20., 200., 40.)] {
                     let card_lights: Vec<_> = card.corner_lights(0, clip, viewport, gain, 1.).collect();
-                    let composer_lights: Vec<_> = crate::controls::orange_corner_lights(
+                    let composer_lights: Vec<_> = crate::controls::accent_corner_lights(
                         face, card.cut, clip, viewport, CORNER_LIGHT_BASE, gain,
                     ).collect();
                     assert_eq!(card_lights, composer_lights);

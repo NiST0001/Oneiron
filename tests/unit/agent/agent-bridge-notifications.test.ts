@@ -148,6 +148,20 @@ describe('AgentBridge notification payloads', () => {
     ] })
   })
 
+  it('keeps a background completion without telemetry as status only, once per SDK turn', async () => {
+    const h = await fixture(true)
+    const snapshots = () => h.send.mock.calls.filter(([name]) => name === IPC_EVENTS.AgentUnreadSessions)
+    h.background.emit({ type: 'agent_start' })
+    h.background.emit({ type: 'message_end', message: assistant() })
+    end(h)
+    h.background.emit({ type: 'agent_settled' })
+    expect(snapshots()).toHaveLength(2) // Initial snapshot, then one completion.
+    expect(snapshots().at(-1)?.[1]).toEqual({ entries: [{
+      cwd: h.background.record.cwd, sessionPath: h.background.record.sessionPath,
+      sessionId: 'background-id', title: 'background name', firstGeneration: 1, generation: 1, completionCount: 1
+    }] })
+  })
+
   it('projects only admitted root finals on G1 and drops preview text on the next unread failure', async () => {
     const h = await fixture(true)
     const channel = IPC_EVENTS.AgentUnreadSessions

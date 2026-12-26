@@ -33,7 +33,11 @@ pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
             continue;
         }
         let mut add = |label: &'static str| {
-            let aliases = if label == "界面语言" { "English language 中文" } else { "" };
+            let aliases = match label {
+                "界面语言" => "English language 中文",
+                "界面配色" => "主题 颜色 灯光 强调色 选中文字 图标 HEX theme colors accent lighting icons",
+                _ => "",
+            };
             let key = format!("{title} {label} {} {} {aliases}", crate::i18n::tr(title), crate::i18n::tr(label)).to_lowercase();
             if query.split_whitespace().all(|word| key.contains(word)) {
                 hits.push((index, None, label));
@@ -54,6 +58,8 @@ pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
                 }
             }
         } else if index == 1 {
+            for label in ["导入程序化壁纸", "移除当前壁纸", "界面配色", "强调色 · 选区 · 灯光", "文字与图标", "控件与状态灯", "消息与附件灯"] { add(label); }
+            for role in crate::theme::Role::ALL { add(role.title()); }
             crate::dot_background::ui::landscape_names().for_each(&mut add);
             for category in CATEGORIES {
                 add(category.label());
@@ -81,9 +87,13 @@ fn settings_search_respects_navigation_and_indexes_renderer_fields() {
     assert_eq!(results(true, "新会话 最下")[0].0, 0);
     assert_eq!(results(true, "子代理 并发")[0].0, 9);
     assert_eq!(results(true, "base url")[0].0, 7);
-    assert_eq!(results(true, "守望者")[0].0, 1);
+    for term in ["守望者", "金鱼", "钟塔", "导入程序化壁纸"] {
+        assert_eq!(results(true, term)[0].0, 1);
+    }
     assert_eq!(results(true, "状态栏 像素动画")[0].0, 1);
     assert_eq!(results(false, "字体")[0].0, 1);
+    assert_eq!(results(true, "强调图标")[0].0, 1);
+    assert_eq!(results(false, "发送 灯光")[0].0, 1);
     assert_eq!(results(false, "Maple Mono")[0].0, 1);
     assert_eq!(results(false, "Noto Color Emoji")[0].0, 1);
     assert!(results(true, "反光曝光").iter().any(|hit| hit.0 == 1));

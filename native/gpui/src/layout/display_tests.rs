@@ -49,7 +49,7 @@ fn manual_palette_wins_and_old_ticket_cannot_consume_new_restore() {
     }
     assert_eq!(NativePalette::from_theme_id("tidal"), None);
     assert_eq!(NativePalette::from_theme_id("pearl"), None);
-    assert_eq!(NativePalette::from_theme_id("division-dark").unwrap().colors().accent, 0xff7a1a);
+    assert_eq!(NativePalette::from_theme_id("division-dark").unwrap().colors().accent, 0xff681f);
     assert_eq!(NativePalette::from_theme_id("plain-light"), Some(NativePalette::DivisionDark));
 }
 #[test]

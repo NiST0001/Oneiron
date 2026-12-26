@@ -55,7 +55,7 @@ fn measure_glyph_glow(text: Bounds<Pixels>, clip: Bounds<Pixels>, scale: f32, st
     let [l, t, r, b] = clip_edges.map(|v| v * scale);
     let bounds = [l.floor(), t.floor(), r.ceil(), b.ceil()];
     (bounds.into_iter().all(f32::is_finite) && bounds[0] < bounds[2] && bounds[1] < bounds[3])
-        .then_some(SenderGlow { bounds, strength })
+        .then_some(SenderGlow { color: crate::theme::Role::Send.rgb(), bounds, strength })
 }
 
 struct GlowLabel {
@@ -119,7 +119,7 @@ impl Mark {
             if gain <= 0. { return None; }
             UiLight {
                 id: LIGHT_ID + index + i as u64,
-                center: xy(a), viewport, color: [1., 0.23, 0.035], power: 0.95 * gain,
+                center: xy(a), viewport, color: crate::theme::Role::Send.linear(), power: 0.95 * gain,
                 // Wider than the crisp foreground stroke so the emitter stays visible around it.
                 shape: UiLightShape::Segment { end: xy(b), stroke: 2.8 },
             }.clipped_to(clip)
@@ -196,7 +196,7 @@ mod tests {
         let text = rect(7.25, 5.5, 39.75, 19.75);
         let clip = rect(8.25, 5.5, 39.75, 17.75);
         let scope = measure_glyph_glow(text, clip, 1.5, 0.5);
-        assert_eq!(scope, Some(SenderGlow { bounds: [12., 8., 60., 27.], strength: 0.5 }));
+        assert_eq!(scope, Some(SenderGlow { color: crate::theme::Role::Send.rgb(), bounds: [12., 8., 60., 27.], strength: 0.5 }));
         assert!(measure_glyph_glow(rect(1., 2., 3., 4.), clip, 1.5, 1.).is_none());
         assert!(measure_glyph_glow(text, clip, 1.5, 0.).is_none());
         assert!(measure_glyph_glow(text, clip, f32::NAN, 1.).is_none());
@@ -224,7 +224,7 @@ mod tests {
         assert!(clipped.iter().all(|light| matches!(light.shape, UiLightShape::ClippedSegment { .. })));
         lights.push(UiLight { id: 9_100, ..lights[0] });
         frame.borrow_mut().status_lights = lights;
-        frame.borrow_mut().sender_glow = Some(SenderGlow { bounds, strength: 0.5 });
+        frame.borrow_mut().sender_glow = Some(SenderGlow { color: crate::theme::Role::Send.rgb(), bounds, strength: 0.5 });
         retire_lights(&frame);
         assert!(frame.borrow().sender_glow.is_none());
         assert_eq!(frame.borrow().status_lights.iter().map(|light| light.id).collect::<Vec<_>>(), [9_100]);

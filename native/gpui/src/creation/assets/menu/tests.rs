@@ -123,10 +123,11 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
             window.refresh();
             window.draw(cx).clear(cx);
         }).unwrap();
-        let click = |button, position, cx: &mut App| win.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+        let modified_click = |button, position, modifiers, cx: &mut App| win.update(cx, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, ..Default::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1, ..Default::default() }), cx);
         }).unwrap();
+        let click = |button, position, cx: &mut App| modified_click(button, position, Default::default(), cx);
         let key = |key, cx: &mut App| win.update(cx, |_, window, cx| {
             window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
                 keystroke: Keystroke::parse(key).unwrap(), is_held: false, prefer_character_input: false,
@@ -181,7 +182,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
             assert_eq!(frame.lights.len(), 8);
             let plane = corner_light_plane(SurfaceLevel::Raised.depth().unwrap(), 880.);
             for (face, lamps) in [sky, sea].into_iter().zip(frame.lights.chunks_exact(4)) {
-                let expected = crate::controls::orange_corner_lights(face, px(9.), face, size(px(1080.), px(880.)), 0, 1.);
+                let expected = crate::controls::accent_corner_lights(face, px(9.), face, size(px(1080.), px(880.)), 0, 1.);
                 for (lamp, corner) in lamps.iter().zip(expected) {
                     assert_eq!((lamp.center, lamp.color, lamp.power), (corner.center, corner.color, corner.power));
                     assert!(matches!(lamp.shape, UiLightShape::MountedSegment { plane_z, .. } if plane_z == plane));
@@ -241,11 +242,11 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert_eq!(frame.borrow().lights.len(), 4, "only the two bottom corners of each selected asset remain");
         panel.read(cx).scroll.set_offset(Point::default());
         draw(cx);
-        click(MouseButton::Left, sky.center(), cx);
+        modified_click(MouseButton::Left, sky.center(), ctrl, cx);
         draw(cx);
         assert_eq!(panel.read(cx).selected_assets(), ["sea"]);
         assert_eq!(frame.borrow().lights.len(), 4);
-        click(MouseButton::Left, card(0).center(), cx);
+        modified_click(MouseButton::Left, card(0).center(), ctrl, cx);
         frame.borrow_mut().lighting = false;
         draw(cx);
         assert!(frame.borrow().lights.is_empty());

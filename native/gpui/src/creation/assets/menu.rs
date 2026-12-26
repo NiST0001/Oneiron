@@ -361,9 +361,9 @@ impl CreationPanel {
                 .map(|a| studio::caption(file_name(a), p).truncate().px_3().flex_none());
             return body.child(list.child(studio::heading(&crate::tr_format!("删除 {} 个工程文件？", "Delete {} project files?", rows(&args["ids"]).len())))
                 .children(names)
-                .child(studio::caption(crate::i18n::tr("永久删除工程原件及全部目录链接，无法撤销。保留外部源文件及时间线、实体和节点等已有引用记录。"), p))
+                .child(studio::caption(crate::i18n::tr("删除工程原件及全部目录链接，可撤销。原件保存在本机工程历史中，外部源文件和已有引用保留。"), p))
                 .child(item("cancel", crate::i18n::tr("取消"), Command::Cancel))
-                .child(item("confirm-delete", crate::i18n::tr("永久删除"), Command::ConfirmDelete)));
+                .child(item("confirm-delete", crate::i18n::tr("确认删除"), Command::ConfirmDelete)));
         }
         let fullscreen = if asset["kind"] == "text" { crate::i18n::tr("打开文本") } else { crate::i18n::tr("全屏查看") };
         let mut list = list.child(studio::caption(file_name(asset), p).truncate().px_3().py_1().flex_none())

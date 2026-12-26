@@ -13,7 +13,7 @@ fn memory_follows_confirmed_bot_and_discards_late_pages() {
             let panel = cx.new(|_| if status { BotPanel::status_panel(tickets.clone()) } else { BotPanel::new(tickets.clone(), true) });
             let request = |ticket: u64, id: &str| BusinessRequest { ticket, method: AgentMethod::BusinessRequest,
                 params: json!({"domain":"bots","operation":if status { "status" } else { "memory" },"target":null,
-                    "args":if status { json!({"botId":id}) } else { json!({"botId":id,"offset":0,"query":null}) },"intentRevision":ticket}) };
+                    "args":if status { json!({"botId":id,"page":null}) } else { json!({"botId":id,"offset":0,"query":null}) },"intentRevision":ticket}) };
             panel.update(cx, |p, cx| {
                 p.set_scope(BusinessScope { target: None, epoch: 1, selection: 1, active: true }, cx);
                 assert_eq!(tickets.get(), 0);

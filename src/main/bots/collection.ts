@@ -9,6 +9,7 @@ import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-lay
 import type { CognitionPage } from './cognition/store'
 import { mindOf } from '../../shared/bots'
 import { readMood, reviews } from './reflection'
+import { WakeSchedule } from './wakeup'
 import { BotMemory } from '../memory/bot-memory'
 
 type Entry = { paths: BotPaths; identity: Identity; location?: string }
@@ -57,6 +58,31 @@ export class BotCollection {
     return pending
   }
 
+  private readonly schedules = new Map<string, WakeSchedule>()
+  private wake?: (cwd: string, path: string, id: string) => Promise<string>
+
+  schedule(id: string) {
+    let schedule = this.schedules.get(id)
+    if (!schedule) {
+      schedule = new WakeSchedule(this.entries.get(id)!.paths.runtime, async plan => {
+        const bot = await this.open(id)
+        return this.wake?.(bot.cwd, bot.sessionPath!, plan) ?? 'retired'
+      })
+      this.schedules.set(id, schedule)
+    }
+    return schedule
+  }
+
+  async startWakeups(wake: NonNullable<BotCollection['wake']>) {
+    this.wake = wake
+    for (const row of await this.list()) if (this.wake === wake && row.status === 'active') this.schedule(row.botId).activate(true)
+  }
+
+  stopWakeups() {
+    this.wake = undefined
+    for (const schedule of this.schedules.values()) schedule.activate(false)
+  }
+
   async get(id: string) {
     if (this.deleting.has(id)) throw new Error('智能体正在删除')
     if (!this.entries.has(id)) await this.list()
@@ -78,6 +104,8 @@ export class BotCollection {
         const paths = [...this.sessions].filter(([, owner]) => owner.identity.botId === id).map(([path]) => path)
         for (const path of paths) await stopSession(path)
       }
+      await this.schedules.get(id)?.shutdown()
+      this.schedules.delete(id)
       if (repo) {
         await this.memory.get(repo)?.drain()
         await repo.pg.shutdown()
@@ -116,10 +144,22 @@ export class BotCollection {
     const bot = await repo.save(draft, true)
     if (external) await writeAtomicJson(join(this.root, identity.botId + locationSuffix), { root: paths.root })
     this.entries.set(identity.botId, { paths, identity })
+    if (this.wake) this.schedule(identity.botId).activate(true)
     return bot
   }
 
-  async open(id: string) {
+  private readonly opening = new Map<string, Promise<Bot>>()
+
+  open(id: string) {
+    let pending = this.opening.get(id)
+    if (!pending) {
+      pending = this.openSession(id).finally(() => this.opening.delete(id))
+      this.opening.set(id, pending)
+    }
+    return pending
+  }
+
+  private async openSession(id: string) {
     const repo = await this.get(id)
     const bot = await repo.open()
     this.sessions.set(bot.sessionPath!, repo)
@@ -146,7 +186,8 @@ export class BotCollection {
     const runs = this.activity.get(repo)
     const agents = roles.map(role => ({ role, model: (role === 'memory' ? settings.memoryProfile.model : settings.models[role]) ?? bot.model,
       thinkingLevel: botThinkingLevel(settings, role), run: runs?.get(role) }))
-    const common = { cognitive, agents, lastError: await meta('last-error'), now: Date.now() }
+    const wake = runs?.get('wakeup')
+    const common = { cognitive, agents: wake ? [...agents, { role: 'wakeup', run: wake }] : agents, lastError: await meta('last-error'), now: Date.now() }
     if (!cognitive) {
       const { enabled, state, lastDay } = await repo.soulPolicy()
       return { ...common, daily: (await repo.memorySettings()).progress, soul: { enabled, state, lastDay },
@@ -176,10 +217,13 @@ export class BotCollection {
         runs.set(run.session ?? run.role, run)
         return null
       }
+      if (operation.action === 'wakeup') return this.schedule(repo.identity.botId).update(operation.edit)
+      if (operation.action === 'wake.claim') return this.schedule(repo.identity.botId).claim(operation.id)
       if (operation.action === 'profile') {
         profile = await repo.read()
         if (profile.status !== 'active') throw new Error('智能体已归档')
         profile.pluginIds = await repo.plugins()
+        profile.wakeup = await this.schedule(repo.identity.botId).read()
         return profile
       }
       return this.memories(repo).execute(profile, operation)
@@ -187,6 +231,8 @@ export class BotCollection {
   }
 
   async shutdown() {
+    this.stopWakeups()
+    await Promise.all([...this.schedules.values()].map(schedule => schedule.shutdown()))
     await Promise.all([...this.memory.values()].map(memory => memory.drain()))
     const opened = await Promise.allSettled(this.opened.values())
     await Promise.all(opened.flatMap(result => result.status === 'fulfilled' ? [result.value.pg.shutdown()] : []))

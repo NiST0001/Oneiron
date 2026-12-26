@@ -368,9 +368,9 @@ describe('native draft owner-bound composition', () => {
     await expect(f.service.execute('drafts.save', save(original, originalKey, 1))).rejects.toThrow()
   })
 
-  it.each(['same allocation', 'A-B-A'] as const)('fences a clear already in flight across %s', async order => {
+  it.each(['same allocation', 'A-B-A', 'saved A-B-A'] as const)('finishes an accepted clear already in flight across %s', async order => {
     const f = fixture()
-    const local = { ...a, sessionPath: null, sessionId: null }
+    const local = order === 'saved A-B-A' ? a : { ...a, sessionPath: null, sessionId: null }
     const originalKey = key(local)
     const fresh = { ...a, selectionRevision: 3 }
     const request = (target: NativeConversationTarget) => raw({ target, key: originalKey, expectedRevision: 7 })
@@ -391,22 +391,18 @@ describe('native draft owner-bound composition', () => {
     })
     const pending = f.service.execute('drafts.clear', request(a))
     expect(f.service.hasPending()).toBe(true)
-    if (order === 'A-B-A') f.choose(b)
+    if (order !== 'same allocation') f.choose(b)
     f.choose(fresh)
     await expect(f.service.execute('drafts.clear', request(a))).rejects.toThrow()
     await expect(f.service.execute('drafts.clear', request(fresh))).rejects.toThrow()
     await expect(f.service.execute('drafts.discardLocal', raw({ key: originalKey, expectedRevision: 7 }))).rejects.toThrow()
     expect(f.store.clear).toHaveBeenCalledOnce()
     release()
-    if (order === 'same allocation') {
-      await expect(pending).resolves.toEqual({ key: originalKey, revision: 8, present: false, target: a })
-    } else {
-      await expect(pending).rejects.toThrow()
-    }
+    await expect(pending).resolves.toEqual({ key: originalKey, revision: 8, present: false, target: a })
     expect(f.service.hasPending()).toBe(false)
   })
 
-  it('retires non-Send ABA clears and revokes accepted inheritance across another actual scope', async () => {
+  it('retires non-Send ABA clears but keeps the accepted original across another scope', async () => {
     const f = fixture()
     f.choose(a)
     await f.service.execute('drafts.load', raw({ target: a, key: key() }))
@@ -420,8 +416,9 @@ describe('native draft owner-bound composition', () => {
     f.choose({ ...b, selectionRevision: 4 })
     const returned = { ...a, selectionRevision: 5 }
     f.choose(returned)
-    await expect(f.service.execute('drafts.clear', raw({ target: returned, key: key(), expectedRevision: 0 }))).rejects.toThrow()
-    expect(f.store.clear).not.toHaveBeenCalled()
+    await expect(f.service.execute('drafts.clear', raw({ target: returned, key: key(), expectedRevision: 0 })))
+      .resolves.toMatchObject({ revision: 1, present: false, target: returned })
+    expect(f.store.clear).toHaveBeenCalledOnce()
   })
 
   it('rejects accepted old clear after the same key is freshly loaded and written', async () => {

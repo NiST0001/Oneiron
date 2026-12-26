@@ -8,6 +8,7 @@ export const ONEIRON_TOOLS = {
   subagents: 'oneiron_subagents',
   creation: 'oneiron_creation',
   sessions: 'oneiron_sessions',
+  wakeup: 'oneiron_wakeup',
   pluginTool: 'oneiron_plugin_tool',
   memorySearch: 'oneiron_cognition_memory_search',
   memoryRequest: 'oneiron_cognition_memory_request'

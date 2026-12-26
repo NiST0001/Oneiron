@@ -336,15 +336,16 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
         let initial = title(cx);
         assert!(initial.0 > px(0.));
         let mut arrivals = UnreadSessions::default();
-        arrivals.observe(&serde_json::json!({"entries":[{"cwd":"/fixture", "sessionPath":PATH, "generation":1}]}));
+        arrivals.observe(&serde_json::json!({"entries":[{"cwd":"/fixture", "sessionPath":PATH,
+            "sessionId":"fixture", "generation":1, "firstGeneration":1, "completionCount":1}]}));
         let request = PendingRow {
             group: PendingGroup { scope: PendingScope { cwd: "/fixture".into(), path: PATH.into() }, token: 1,
                 counts: PendingCounts { permissions: 1, questions: 0 } },
             jump: None, route: None, title: "Session".into(), unavailable: "",
         };
-        let blue = [0.045, 0.40, 1.];
-        let orange = [1., 0.23, 0.025];
-        let red = [1., 0.013, 0.008];
+        let blue = crate::theme::Role::Unread.linear();
+        let orange = crate::theme::Role::Running.linear();
+        let red = crate::theme::Role::Alert.linear();
         for (running, unread, pending, color) in [
             (true, false, false, Some(orange)), (true, true, false, Some(blue)), (true, true, true, Some(red)),
             (false, false, true, Some(red)), (false, true, false, Some(blue)), (false, false, false, None),
@@ -412,6 +413,13 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
             view.project_session_facts("/fixture", [(DRAFT.into(), Some(false), None, None)]);
         });
         sample(cx, 1.8, 0);
+        sidebar.update(cx, |view, cx| {
+            view.running = false;
+            view.set_session_indicators(arrivals.summary(), Some(Default::default()), cx);
+        });
+        cx.update_window(handle.into(), |_, win, cx| { win.refresh(); win.draw(cx).clear(cx); }).unwrap();
+        assert_eq!(frame.borrow().lights.len(), 6);
+        assert!(frame.borrow().lights.iter().all(|lamp| lamp.color == blue));
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }

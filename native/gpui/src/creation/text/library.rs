@@ -36,7 +36,7 @@ fn attach_conversation_face(button: Button, key: ElementId, lift: f32, selected:
             if gain > 0. {
                 let mut frame = frame.borrow_mut();
                 let first = TEXT_CARD_LIGHT_BASE + 4 * frame.lights.len() as u64;
-                frame.lights.extend(crate::controls::orange_corner_lights_scaled(
+                frame.lights.extend(crate::controls::accent_corner_lights_scaled(
                     card.bounds(), card.cut(), clip, viewport, first, [gain, 1.]));
             }
         }

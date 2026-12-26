@@ -1,6 +1,6 @@
 //! A short, rotating caption. Only a change of activity restarts the reading interval.
 use super::{Cycle, RunPhase, bump};
-use crate::{chat_view::MESSAGE_TEXT_SIZE, theme::SIGNAL_ORANGE};
+use crate::{chat_view::MESSAGE_TEXT_SIZE, theme::Role};
 use gpui::{Div, FontWeight, HighlightStyle, SharedString, StyledText, div, prelude::*, px, rgb};
 use oneiron_ui::effects::motion::Pulse;
 
@@ -65,15 +65,15 @@ pub(crate) fn render(text: SharedString, height: f32, seconds: f64, gain: f32, i
     let label = div().min_w_0().max_w_full().truncate().text_center().text_size(px(size))
         .font_weight(FontWeight::SEMIBOLD).line_height(px(height));
     if immediate || forced {
-        return label.text_color(rgb(if forced { 0xffffff } else { SIGNAL_ORANGE })).child(text);
+        return label.text_color(rgb(if forced { 0xffffff } else { Role::Running.rgb() })).child(text);
     }
     // Keep the glyph positions fixed. A warm crest crosses the line once per
     // cycle; the three dots breathe in sequence without changing its width.
     let full: SharedString = format!("{text}...").into();
     let length = text.chars().count() as f32;
     let crest = Cycle { period: 1.8, phase: 0. }.progress(seconds) * (length + 5.) - 3.;
-    let highlight = rgb(0xffa43d);
-    let base = rgb(SIGNAL_ORANGE).blend(highlight.alpha(0.4 * gain));
+    let highlight = rgb(Role::Running.rgb()).blend(rgb(0xffffff).opacity(0.4));
+    let base = rgb(Role::Running.rgb()).blend(highlight.alpha(0.4 * gain));
     let styles = full.char_indices().enumerate().map(|(i, (at, c))| {
         let offset = i as f32;
         let color = if at < text.len() {

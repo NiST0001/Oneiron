@@ -46,7 +46,7 @@ impl ComposerView {
             input.set_editor_style(InputEditorStyle {
                 foreground: rgb(if forced { 0xffffff } else { 0xe1d7cb }).into(),
                 muted_foreground: rgb(if forced { 0xffffff } else { 0xbcb0a3 }).into(),
-                selection: rgb(if forced { 0x005fcc } else { 0x766759 }).into(),
+                selection: if forced { rgb(0x005fcc).into() } else { Default::default() },
                 caret: rgb(if forced { 0xffffff } else { 0xe1d7cb }).into(),
                 ..Default::default()
             });

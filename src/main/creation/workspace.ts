@@ -301,8 +301,8 @@ export class CreationWorkspace {
       }
       case 'assets.delete': {
         if (actor) throw new Error('请在创作窗口删除素材')
-        const notice = await deleteAssets(open, args.ids)
-        return present(await projects.checkpoint(open), notice)
+        const deleted = await projects.deleteMedia(open, args.ids, origin, guard)
+        return present(deleted.open, deleted.notice)
       }
       case 'save':
         await writeAtomicJson(entry.file, open.project, guard)

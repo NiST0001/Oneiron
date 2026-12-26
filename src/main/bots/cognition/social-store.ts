@@ -68,7 +68,8 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     if (!id || id === 'self') continue
     let p = refs.get(id)
     if (!p && direct && label) {
-      if (!id.startsWith('distinct:')) {
+      const peer = source.peers?.includes(id)
+      if (!peer && !id.startsWith('distinct:')) {
         const matches = (await db.query(`SELECT id FROM social.people WHERE lower(name)=lower($1)
           UNION SELECT person FROM social.aliases WHERE lower(name)=lower($1)`, [label])).rows.map(r => r.id)
         for (const key of ['self','user']) if (refs.get(key)?.name.toLowerCase() === label.toLowerCase() && !matches.includes(key)) matches.push(key)
@@ -76,7 +77,7 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
         if (matches.length) p = refs.get(matches[0]) ?? (await persons(db,owner,matches))[0]
       }
       if (!p) {
-        const key = (await db.query("SELECT 'p'||nextval('social.person_id') AS id")).rows[0].id
+        const key = peer ? id : (await db.query("SELECT 'p'||nextval('social.person_id') AS id")).rows[0].id
         p = { id: key, name: label, aliases: [], met: false }
         created.add(key)
       }

@@ -118,7 +118,7 @@ Windows 安装时勾选「智能体运行环境」，或在 macOS 和 Linux 上�
 
 ![设置中的外观页：五种内置背景和本机 SVG 入口](docs/images/oneiron/appearance.webp)
 
-在「设置 → 外观」切换五种动态背景或加载本机 SVG，调整开场动画、字体和输入框。按 `F12` 可调玻璃的磨砂、透射、反光和消息光条。
+在「设置 → 外观」切换七种动态背景或加载本机 SVG，调整开场动画、字体和输入框。在「背景」中点「导入程序化壁纸」可添加自己的 `.oneiron-wallpaper` 文件，见[制作手册和可编辑示例](native/raytrace/wallpapers/README.md)。按 `F12` 可调玻璃的磨砂、透射、反光和消息光条。
 
 ## 权限与费用
 

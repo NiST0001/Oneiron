@@ -7,6 +7,26 @@ pub(super) fn primary_folder(asset: &Value) -> String {
     asset["folderId"].as_str().map(str::to_owned).unwrap_or_else(|| format!("folder:{}", label(&asset["folder"])))
 }
 
+pub(in crate::creation) fn child_counts(tree: &[Value]) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for node in tree {
+        *counts.entry(label(&node["parent"]).to_owned()).or_default() += 1;
+    }
+    counts
+}
+
+pub(in crate::creation) fn entity_directory<'a>(tree: &'a Value, mut id: &'a str) -> bool {
+    while id != "folder:" && id.starts_with("folder:") {
+        let Some(folder) = studio::find(tree, id) else { return false };
+        id = label(&folder["parent"]);
+    }
+    id == "entity:"
+}
+
+pub(in crate::creation) fn entity_count(children: &BTreeMap<String, usize>, id: &str) -> String {
+    crate::tr_format!("{} 项", "{} items", children.get(id).copied().unwrap_or_default())
+}
+
 #[derive(Default)]
 pub(in crate::creation) struct FolderCounts {
     pub(super) total: usize,
@@ -111,7 +131,7 @@ pub(in crate::creation) fn matching_folders(tree: &[Value], parent: &str, form: 
 
 pub(in crate::creation) fn folder_icon(id: &str, side: f32, palette: NativePalette) -> gpui::AnyElement {
     if !MODULE_ROOTS.contains(&id) { return crate::sidebar::sized_entry_icon(true, side); }
-    let ink = palette.selection_ink();
+    let ink = palette.icon_ink();
     // Pixel badges share the folder's projection and stay independent of the selected UI font.
     let badge: [u8; 7] = match id {
         "group:image" => [0x03, 0x03, 0x10, 0x38, 0x3a, 0x7f, 0x7f],
@@ -137,13 +157,14 @@ pub(in crate::creation) fn folder_icon(id: &str, side: f32, palette: NativePalet
 
 pub(super) fn matching_assets(data: &Value, form: &Value, query: &str) -> Vec<usize> {
     let kind = label(&form["assetKind"]);
+    let folder = form["assetFolder"].as_str().or(form["assetGroup"].as_str());
     let mut linked = BTreeSet::new();
     if !query.is_empty() {
         linked.extend(folder_titles(data).filter_map(|(id, name)| name.to_lowercase().contains(query).then_some(id)));
     }
     rows(&data["project"]["assets"]).iter().enumerate().filter(|(_, asset)| {
         (kind.is_empty() || asset["kind"] == kind)
-            && form["assetFolder"].as_str().is_none_or(|folder| in_folder(asset, folder))
+            && folder.is_none_or(|folder| in_folder(asset, folder))
             && form["assetTag"].as_str().is_none_or(|tag| tags(asset).any(|t| t == tag))
             && (query.is_empty() || ["name", "folder", "path"].map(|key| label(&asset[key])).into_iter()
                 .chain(tags(asset)).any(|s| s.to_lowercase().contains(query))

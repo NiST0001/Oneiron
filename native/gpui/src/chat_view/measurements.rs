@@ -507,7 +507,7 @@ impl BackendHistoryRows {
         drop(state);
         let max_y = handle.max_offset().y;
 
-        let (top, preload) = window.with_element_offset(offset - old_offset, |window| {
+        let (top, preload, mut images) = window.with_element_offset(offset - old_offset, |window| {
             let mut preload = None;
             let rows_at = layouts.at(window);
             let top = clip.top() - rows_at.project_top(px(0.));
@@ -585,11 +585,23 @@ impl BackendHistoryRows {
                     }
                 }
             }
-            for (id, image) in self.image_atlas.replace(images) {
-                if !self.image_atlas.borrow().contains_key(&id) { let _ = window.drop_image(image); }
-            }
-            (top, preload)
+            (top, preload, images)
         });
+        // Keep already painted thumbnails warm over the same band as parsed
+        // messages. Never upload or render a new image just for preloading.
+        if paint_visible && !self.image_atlas.borrow().is_empty() {
+            let previous = self.image_atlas.borrow();
+            for i in measurements.buffered_rows(top, viewport.size.height) {
+                if let Some(strip) = &self.rows[i].user_images {
+                    for image in strip.images().filter(|image| previous.contains_key(&image.id)) {
+                        images.entry(image.id).or_insert_with(|| image.clone());
+                    }
+                }
+            }
+        }
+        for (id, image) in self.image_atlas.replace(images) {
+            if !self.image_atlas.borrow().contains_key(&id) { let _ = window.drop_image(image); }
+        }
         // Compare final offsets only within a single visible scroll scope.
         // Returning to a route or changing pane size establishes a new baseline.
         if paint_visible && self.ready {

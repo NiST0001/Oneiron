@@ -1,4 +1,5 @@
 //! Appearance editor: drafts and explicit intents only; Root owns preparation and persistence.
+mod colors;
 use oneiron_native_dev::scroll::SmoothViewport;
 use std::sync::Arc;
 use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitter, Focusable, FontWeight,
@@ -6,22 +7,32 @@ use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitte
 use gpui_base::{Button, input::{InputEvent, InputState}};
 use oneiron_native_dev::p4_models::panel_style;
 use crate::{composer_view::RunStyle, controls::appearance::Section, theme::NativePalette};
-use super::{Landscape, WallpaperSettings, WallpaperSource, DEFAULT_DAWN_SEED};
+use super::{Landscape, PRINTS, Print, WallpaperSettings, WallpaperSource};
+use oneiron_raytrace_lab::dot_matrix::WallpaperGallery;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Choice { Dawn, Landscape(Landscape), Svg }
+enum Choice { Dawn, Landscape(Landscape), Print(usize), Svg }
 
-const CHOICES: [(Choice, &str); 6] = [
+const CHOICES: [(Choice, &str); 1 + Landscape::ALL.len()] = [
     (Choice::Dawn, "黎明海面"),
     (Choice::Landscape(Landscape::Trail), "赛博废墟中的思考路径"),
     (Choice::Landscape(Landscape::Foundry), "橙光笼罩的巨型工业核心"),
     (Choice::Landscape(Landscape::Watch), "奥术环城与孤独守望者"),
     (Choice::Landscape(Landscape::Sanctum), "废墟圣环之心"),
-    (Choice::Svg, "SVG 背景"),
 ];
 
 pub(crate) fn landscape_names() -> impl Iterator<Item = &'static str> {
     CHOICES.into_iter().filter_map(|(choice, name)| matches!(choice, Choice::Landscape(_)).then_some(name))
+        .chain(PRINTS.map(|(_, text)| Print::title(text).unwrap()))
+}
+
+fn cards(settings: &WallpaperSettings) -> impl Iterator<Item = (Choice, &str)> {
+    let prints = settings.prints().enumerate().map(|(i, text)| {
+        let name = Print::title(text).unwrap_or("?");
+        (Choice::Print(i), if i < PRINTS.len() { crate::i18n::tr(name) } else { name })
+    });
+    let fixed = CHOICES.map(|(choice, label)| (choice, crate::i18n::tr(label)));
+    fixed.into_iter().chain(prints).chain([(Choice::Svg, crate::i18n::tr("SVG 背景"))])
 }
 
 const DEFAULT_FONT: &str = "Fusion Pixel 10px Mono zh-Hans";
@@ -104,13 +115,15 @@ pub(crate) struct WallpaperEditor {
     pub(crate) rows: Entity<InputState>,
     pub(crate) run_style: RunStyle,
     svg: Entity<InputState>,
-    dawn_seed: u32,
-    choice: Choice,
+    settings: WallpaperSettings,
     background: Section,
+    colors: colors::ColorEditor,
     fonts: Section,
     composer: Section,
-    previews: [Option<Arc<RenderImage>>; CHOICES.len()],
+    previews: Vec<Option<Arc<RenderImage>>>,
+    svg_preview: Option<Arc<RenderImage>>,
     pub(crate) previews_started: bool,
+    pub(crate) pending_previews: Vec<Arc<str>>,
     active: bool,
     status: Option<String>,
     topbar_inset: Pixels,
@@ -118,23 +131,31 @@ pub(crate) struct WallpaperEditor {
     palette: NativePalette,
 }
 impl EventEmitter<WallpaperSettings> for WallpaperEditor {}
+pub(crate) struct ImportPrint;
+impl EventEmitter<ImportPrint> for WallpaperEditor {}
 pub(crate) struct RowChoice(pub usize);
 impl EventEmitter<RowChoice> for WallpaperEditor {}
 impl EventEmitter<RunStyle> for WallpaperEditor {}
 impl EventEmitter<FontChoice> for WallpaperEditor {}
 
 impl Choice {
-    fn index(self) -> usize {
-        CHOICES.iter().position(|&(c, _)| c == self).unwrap()
+    fn current(settings: &WallpaperSettings) -> Self {
+        match &settings.source {
+            WallpaperSource::DawnProcedural => Self::Dawn,
+            WallpaperSource::Landscape(scene) => Self::Landscape(*scene),
+            WallpaperSource::Print(i) => Self::Print(*i),
+            WallpaperSource::Svg(_) => Self::Svg,
+        }
     }
 
-    fn settings(self, seed: u32, svg: &str) -> WallpaperSettings {
+    fn settings(self, current: &WallpaperSettings, svg: &str) -> WallpaperSettings {
         let source = match self {
             Self::Dawn => WallpaperSource::DawnProcedural,
             Self::Landscape(scene) => WallpaperSource::Landscape(scene),
             Self::Svg => WallpaperSource::Svg(svg.trim().into()),
+            Self::Print(i) => WallpaperSource::Print(i),
         };
-        WallpaperSettings { source, dawn_seed: seed }
+        WallpaperSettings { source, ..current.clone() }
     }
 }
 
@@ -149,12 +170,14 @@ impl WallpaperEditor {
         Self {
             font: cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("系统字体名称或本机字体文件绝对路径", window, cx))),
             rows: cx.new(|cx| InputState::new(window, cx).placeholder("20")),
+            colors: colors::ColorEditor::new(window, cx),
             run_style: RunStyle::default(),
             code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_CODE_FONT)),
             emoji_font: cx.new(|cx| InputState::new(window, cx).placeholder(gpui_wgpu::DEFAULT_EMOJI_FAMILY)),
-            svg, dawn_seed: DEFAULT_DAWN_SEED, choice: Choice::Dawn,
+            svg, settings: WallpaperSettings::default(),
             background: Section::new(true), fonts: Section::new(false), composer: Section::new(false),
-            previews: Default::default(), previews_started: false,
+            previews: vec![None; WallpaperGallery::BUILTINS], svg_preview: None,
+            previews_started: false, pending_previews: Vec::new(),
             active: false, status: None, topbar_inset: px(0.), embedded: false,
             palette: if forced_colors { NativePalette::Contrast } else { NativePalette::DivisionDark },
         }
@@ -193,16 +216,25 @@ impl WallpaperEditor {
         if let WallpaperSource::Svg(path) = &settings.source {
             self.svg.update(cx, |input, cx| input.set_value(path.to_string_lossy().into_owned(), window, cx));
         }
-        self.dawn_seed = settings.dawn_seed;
-        self.adopt(&settings.source, cx);
+        self.adopt(settings, window, cx);
     }
 
-    pub(crate) fn adopt(&mut self, source: &WallpaperSource, cx: &mut Context<Self>) {
-        self.choice = match source {
-            WallpaperSource::DawnProcedural => Choice::Dawn,
-            WallpaperSource::Landscape(scene) => Choice::Landscape(*scene),
-            WallpaperSource::Svg(_) => Choice::Svg,
-        };
+    pub(crate) fn adopt(&mut self, settings: &WallpaperSettings, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.imports != settings.imports {
+            let old = self.previews.split_off(WallpaperGallery::BUILTINS);
+            let mut previous: Vec<_> = self.settings.imports.iter().zip(old).collect();
+            for text in &settings.imports {
+                let image = match previous.iter().position(|(s, _)| Arc::ptr_eq(s, text)) {
+                    Some(i) => previous.swap_remove(i).1,
+                    None => { self.pending_previews.push(text.clone()); None }
+                };
+                self.previews.push(image);
+            }
+            for (_, image) in previous {
+                if let Some(image) = image { let _ = window.drop_image(image); }
+            }
+        }
+        self.settings = settings.clone();
         cx.notify();
     }
 
@@ -211,15 +243,17 @@ impl WallpaperEditor {
         cx.notify();
     }
 
-    pub(crate) fn show_gallery(&mut self, result: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
-        use oneiron_raytrace_lab::dot_matrix::WallpaperGallery;
+    pub(crate) fn show_gallery(&mut self, imported: Option<&Arc<str>>, result: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
+        let start = if let Some(text) = imported {
+            let Some(i) = self.settings.imports.iter().position(|s| Arc::ptr_eq(s, text)) else { return };
+            WallpaperGallery::BUILTINS + i
+        } else { 0 };
         match result {
             Ok(bytes) => {
                 let (w, h) = WallpaperGallery::SIZE;
-                let sources = std::iter::once(Choice::Dawn).chain(Landscape::ALL.map(Choice::Landscape));
-                for (choice, pixels) in sources.zip(bytes.chunks_exact(WallpaperGallery::FRAME_BYTES)) {
+                for (slot, pixels) in self.previews[start..].iter_mut().zip(bytes.chunks_exact(WallpaperGallery::FRAME_BYTES)) {
                     let image = image::RgbaImage::from_raw(w, h, pixels.to_vec()).unwrap();
-                    self.previews[choice.index()] = Some(Arc::new(RenderImage::new([image::Frame::new(image)])));
+                    *slot = Some(Arc::new(RenderImage::new([image::Frame::new(image)])));
                 }
             }
             Err(error) => self.status = Some(crate::tr_format!("背景预览失败：{error}", "Background preview failed: {error}")),
@@ -228,7 +262,7 @@ impl WallpaperEditor {
     }
 
     pub(crate) fn set_svg_preview(&mut self, image: Arc<RenderImage>, window: &mut Window) {
-        if let Some(old) = self.previews[Choice::Svg.index()].replace(image) {
+        if let Some(old) = self.svg_preview.replace(image) {
             let _ = window.drop_image(old);
         }
     }
@@ -236,6 +270,7 @@ impl WallpaperEditor {
     fn visible_inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.background.open().then_some(&self.svg).into_iter()
             .chain(self.fonts.open().then_some([&self.font, &self.code_font, &self.emoji_font]).into_iter().flatten())
+            .chain(self.colors.section.open().then_some(&self.colors.input))
             .chain(self.composer.open().then_some(&self.rows))
     }
 
@@ -262,7 +297,7 @@ impl WallpaperEditor {
             self.svg.focus_handle(cx).focus(window, cx);
             return;
         }
-        let settings = choice.settings(self.dawn_seed, path.as_ref());
+        let settings = choice.settings(&self.settings, path.as_ref());
         match settings.validate() {
             Ok(()) => cx.emit(settings),
             Err(error) => self.set_status(Some(error), cx),
@@ -273,21 +308,22 @@ impl WallpaperEditor {
         let p = self.palette;
         let enabled = self.active && self.background.open();
         let mut grid = div().w_full().min_w_0().flex().flex_wrap().gap_3();
-        for (i, (choice, label)) in CHOICES.into_iter().enumerate() {
-            let label = crate::i18n::tr(label);
+        for (i, (choice, label)) in cards(&self.settings).enumerate() {
+            let label = gpui::SharedString::from(label.to_owned());
             let id = ElementId::from(("wallpaper-source", i));
-            let selected = self.choice == choice;
+            let selected = Choice::current(&self.settings) == choice;
             let ink = if selected { p.selection_ink() } else { p.colors().text };
             let mut preview = div().relative().w_full().aspect_ratio(16. / 9.).rounded(px(10.))
                 .flex().items_center().justify_center();
-            if let Some(image) = self.previews[i].clone() {
+            let image = if choice == Choice::Svg { &self.svg_preview } else { &self.previews[i] };
+            if let Some(image) = image.clone() {
                 preview = preview.bg(rgb(0)).child(gpui::img(image).absolute().inset_0().size_full()
                     .object_fit(gpui::ObjectFit::Contain).rounded(px(10.)));
             } else if choice == Choice::Svg {
                 preview = preview.text_color(rgb(p.colors().muted)).text_size(px(18.)).child(crate::i18n::tr("＋  本机 SVG"));
             }
             let button = panel_style::selection_card(Button::new(id.clone()).disabled(!enabled)
-                .when(enabled, |b| b.cursor_pointer()).accessibility_label(label)
+                .when(enabled, |b| b.cursor_pointer()).accessibility_label(label.clone())
                 .focus_visible(|s| s.underline()), selected, p)
                 .w(px(270.)).h_auto().flex_grow(1.).gap_2()
                 .child(preview)
@@ -301,7 +337,23 @@ impl WallpaperEditor {
         let grid = grid.on_children_prepainted(|cards, _, cx| {
             if let Some(layout) = cx.try_global::<tests::GalleryLayout>() { layout.0.replace(cards.to_vec()); }
         });
-        div().w_full().flex().flex_col().gap_3().child(grid)
+        let mut actions = panel_style::actions().child(panel_style::action("wallpaper-import",
+            crate::i18n::tr("导入程序化壁纸"), enabled, 0, p, window, cx)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.background.open() && this.editing(window, cx) { cx.emit(ImportPrint); }
+            })));
+        if let WallpaperSource::Print(i) = self.settings.source && i >= PRINTS.len() {
+            actions = actions.child(panel_style::action("wallpaper-remove",
+                crate::i18n::tr("移除当前壁纸"), enabled, 0, p, window, cx)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.settings.source != WallpaperSource::Print(i) || !this.background.open() || !this.editing(window, cx) { return; }
+                    let mut settings = this.settings.clone();
+                    settings.imports.remove(i - PRINTS.len());
+                    settings.source = WallpaperSource::DawnProcedural;
+                    cx.emit(settings);
+                })));
+        }
+        div().w_full().flex().flex_col().gap_3().child(actions).child(grid)
             .child(panel_style::settings_row(crate::i18n::tr("本机 SVG 路径"), "", p))
             .child(panel_style::input(&self.svg, p, cx))
     }
@@ -361,12 +413,19 @@ impl Render for WallpaperEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         let gallery = self.background.visible().then(|| self.gallery(window, cx));
+        let colors = self.colors.section.visible().then(|| self.color_controls(window, cx));
         let fonts = self.fonts.visible().then(|| self.font_controls(window, cx));
         let rows = self.composer.visible().then(|| self.row_controls(window, cx));
+        let current = Choice::current(&self.settings);
+        let name = cards(&self.settings).find(|(choice, _)| *choice == current).unwrap().1.to_owned();
         let form = div().w_full().min_w_0().flex().flex_col().gap_4()
-            .child(self.background.render("appearance-background", crate::i18n::tr("背景"), crate::i18n::tr(CHOICES[self.choice.index()].1).into(),
+            .child(self.background.render("appearance-background", crate::i18n::tr("背景"), name,
                 self.active, p, gallery, |view, window, cx| {
                     if view.editing(window, cx) { view.background.toggle(cx); cx.notify(); }
+                }, window, cx))
+            .child(self.colors.section.render("appearance-colors", crate::i18n::tr("界面配色"), crate::i18n::tr("强调色 · 选区 · 灯光").into(),
+                self.active, p, colors, |view, window, cx| {
+                    if view.editing(window, cx) { view.colors.section.toggle(cx); cx.notify(); }
                 }, window, cx))
             .child(self.fonts.render("appearance-fonts", crate::i18n::tr("页面字体"), crate::i18n::tr("界面 · 代码 · Emoji").into(),
                 self.active, p, fonts, |view, window, cx| {
@@ -440,7 +499,7 @@ mod tests {
                     window.refresh();
                     window.draw(cx).clear(cx);
                     let cards = cx.global::<GalleryLayout>().0.take();
-                    assert_eq!(cards.len(), CHOICES.len());
+                    assert_eq!(cards.len(), WallpaperGallery::BUILTINS + 1);
                     assert_eq!(cards[0].top() == cards[1].top(), width > 700., "{cards:?}");
                     assert!(cards.iter().all(|r| r.size.height > px(140.) && r.right() <= px(width)), "{cards:?}");
                     let position = cards[1].center();
@@ -457,9 +516,25 @@ mod tests {
                         assert!(!view.visible_inputs().any(|input| *input == view.font));
                         view.fonts.reveal();
                         assert_eq!(view.font.read(cx).value().as_ref(), "In progress");
+
+                        let mut copies = view.settings.clone();
+                        copies.import("oneiron-wallpaper 1 A\nsky 12 300 23".into());
+                        copies.import("oneiron-wallpaper 1 B\nsky 21 300 42".into());
+                        view.adopt(&copies, window, cx);
+                        let requested = std::mem::take(&mut view.pending_previews);
+                        assert_eq!(requested, copies.imports);
+                        copies.imports.remove(0);
+                        copies.source = WallpaperSource::Print(PRINTS.len());
+                        view.adopt(&copies, window, cx);
+                        assert!(view.pending_previews.is_empty());
+                        let frame = || Ok(vec![64; WallpaperGallery::FRAME_BYTES]);
+                        view.show_gallery(Some(&requested[0]), frame(), cx);
+                        assert!(view.previews.last().unwrap().is_none());
+                        view.show_gallery(Some(&requested[1]), frame(), cx);
+                        assert!(view.previews.last().unwrap().is_some());
                     });
                 }).unwrap();
-                assert_eq!(*selected.borrow(), [WallpaperSettings { source: WallpaperSource::Landscape(Landscape::Trail), dawn_seed: 42 }], "width {width}");
+                assert_eq!(*selected.borrow(), [WallpaperSettings { source: WallpaperSource::Landscape(Landscape::Trail), dawn_seed: 42, ..Default::default() }], "width {width}");
             }
             cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
         });
@@ -467,15 +542,17 @@ mod tests {
 
     #[test]
     fn each_thumbnail_selects_its_source_with_the_existing_dawn_seed() {
-        for (index, (choice, label)) in CHOICES.into_iter().enumerate() {
-            assert_eq!(choice.index(), index);
-            let settings = choice.settings(42, "/local/test.svg");
+        let current = WallpaperSettings { dawn_seed: 42, ..Default::default() };
+        for (index, (choice, label)) in cards(&current).enumerate() {
+            let settings = choice.settings(&current, "/local/test.svg");
+            assert!(Choice::current(&settings) == choice);
             assert_eq!(settings.dawn_seed, 42);
             assert!(settings.validate().is_ok());
             match settings.source {
                 WallpaperSource::DawnProcedural => assert_eq!(label, "黎明海面"),
                 WallpaperSource::Landscape(scene) => assert_eq!(scene, Landscape::ALL[index - 1]),
                 WallpaperSource::Svg(path) => assert_eq!(path.to_str(), Some("/local/test.svg")),
+                WallpaperSource::Print(i) => assert_eq!(label, Print::title(PRINTS[i].1).unwrap()),
             }
         }
     }

@@ -15,7 +15,7 @@ pub(super) fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
         foreground: rgb(colors.text).into(),
         muted_foreground: rgb(colors.muted).into(),
         background: gpui::transparent_black().into(),
-        selection: style::highlight(palette, 0.35),
+        selection: style::editor_selection(palette),
         caret: rgb(colors.accent).into(),
         ..Default::default()
     }

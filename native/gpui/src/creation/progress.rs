@@ -263,19 +263,30 @@ fn matrix(value: Option<f64>, palette: NativePalette, cx: &App) -> Div {
     let motion = !forced && !cx.reduce_motion();
     let since = *START.get_or_init(|| cx.background_executor().now());
     let title = generation_label(value);
-    let scene = gpui::canvas(|_, _, _| (), move |rect, _, window, cx| {
-        if rect.intersect(&window.content_mask().bounds).is_empty() { return; }
-        let phase = if motion && window.is_window_active() && window.is_visible() {
+    let scene = gpui::canvas(move |rect, window, cx| {
+        let rect = style::projected_icon(rect);
+        if rect.intersect(&window.content_mask().bounds).is_empty() { return Vec::new(); }
+        let phase = (motion && value != Some(0.) && window.is_window_active() && window.is_visible()).then(|| {
             window.request_animation_frame();
             CYCLE.angle(cx.background_executor().now().saturating_duration_since(since).as_secs_f64())
-        } else { 0. };
-        dawn::paint(rect, phase, forced, window);
-    }).w(relative(0.9)).max_w(px(dawn::WIDTH)).aspect_ratio(dawn::WIDTH / dawn::HEIGHT).max_h(px(dawn::HEIGHT)).min_h_0();
+        });
+        let key = if value.is_some() { "generation-impact" } else { "generation-wake" };
+        window.with_global_id(key.into(), |id, window| {
+            window.with_element_state(id, |prior: Option<dawn::Spray>, window| {
+                let mut spray = prior.unwrap_or_default();
+                let ink = dawn::measure(rect, value.map(|n| n / 100.), phase, forced, &mut spray, window);
+                (ink, spray)
+            })
+        })
+    }, |_, ink, window, _| {
+        for (bounds, color) in ink { window.paint_quad(gpui::fill(bounds, color)); }
+    }).w(relative(0.9)).max_w(px(dawn::WIDTH)).h(px(dawn::HEIGHT)).min_h_0();
     div().absolute().inset_0().size_full().overflow_hidden().when(forced, |d| d.bg(rgb(0)))
-        .flex().flex_col().items_center().justify_center().gap(px(6.)).child(scene)
+        .flex().flex_col().items_center().justify_center().gap(px(3.)).child(scene)
         .child(div().id("generation-wave-caption").role(Role::ProgressIndicator).aria_label(title.clone())
-            .flex_none().w_full().text_center().text_size(type_px(15.)).line_height(px(22.))
-            .text_color(rgb(if forced { 0xffffff } else { 0xffd49e })).child(title))
+            .when_some(value, |d, n| d.aria_min_numeric_value(0.).aria_max_numeric_value(100.).aria_numeric_value(n))
+            .flex_none().w_full().truncate().text_center().text_size(type_px(18.)).line_height(px(24.))
+            .text_color(rgb(if forced { 0xffffff } else { palette.colors().text })).child(title))
 }
 
 fn meter(id: String, title: &'static str, value: Option<f64>, p: NativePalette, window: &mut Window, cx: &mut App) -> Div {
@@ -291,6 +302,57 @@ fn meter(id: String, title: &'static str, value: Option<f64>, p: NativePalette, 
         .child(style::slider_track(p, Some(n as f32 / 100.), rgb(p.slider_colors().fill))
             .id(id).flex_1().min_w_0().h(px(6.)).overflow_hidden().role(Role::ProgressIndicator)
             .aria_label(text).aria_min_numeric_value(0.).aria_max_numeric_value(100.).aria_numeric_value(n))
+}
+
+#[test]
+fn generation_track_emits_only_visible_cells_and_retires_on_zero_or_lights_off() {
+    use crate::controls::content_glass::{self, Frame};
+    use oneiron_raytrace_lab::ui_material::UiLightShape;
+
+    struct Probe(Frame, Option<f64>, NativePalette, f32);
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let panel = div().relative().w(px(400.)).h(px(96.)).flex_none().child(matrix(self.1, self.2, cx));
+            content_glass::collect(div().w(px(self.3)).h(px(96.)).overflow_hidden().child(panel), self.0.clone(), true)
+        }
+    }
+
+    gpui_platform::headless().run(|cx| {
+        let frame = Frame::default();
+        let bounds = gpui::bounds(Default::default(), gpui::size(px(400.), px(96.)));
+        let options = gpui::WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
+        let win = cx.open_window(options, |_, cx| cx.new(|_| Probe(frame.clone(), None, NativePalette::DivisionDark, 400.))).unwrap();
+        gpui::AnyWindowHandle::from(win).update(cx, |view, window, cx| {
+            let view = view.downcast::<Probe>().ok().unwrap();
+            let mut draw = |p, width, enabled, palette| {
+                view.update(cx, |probe, _| { probe.1 = p; probe.2 = palette; probe.3 = width; });
+                frame.borrow_mut().lighting = enabled;
+                window.refresh();
+                window.draw(cx).clear(cx);
+                let frame = frame.borrow();
+                if !enabled || palette == NativePalette::Contrast || p == Some(0.) { assert!(frame.lights.is_empty()); }
+                frame.lights.iter().map(|lamp| {
+                    assert!(lamp.color[0] > lamp.color[1] && lamp.color[1] > lamp.color[2]);
+                    let UiLightShape::FilmBand { left, right } = lamp.shape else { panic!("expected a pixel face") };
+                    assert!(lamp.power > 0. && left[0] < right[0] && right[0] <= width);
+                    (left[0], right[0], left[2] - left[1])
+                }).filter(|&(_, _, h)| h > 2.).collect::<Vec<_>>()
+            };
+            let dark = NativePalette::DivisionDark;
+            assert!(!draw(None, 400., true, dark).is_empty());
+            assert!(draw(Some(0.), 400., true, dark).is_empty());
+            let lit = draw(Some(43.), 400., true, dark);
+            assert_eq!(lit.len(), 22);
+            assert_eq!(lit[21].1 - lit[21].0, 2.);
+            let clip = lit[7].0 + 1.;
+            let clipped = draw(Some(100.), clip, true, dark);
+            assert_eq!(clipped.len(), 8);
+            assert_eq!(clipped[7].1, clip);
+            assert!(draw(Some(100.), 400., false, dark).is_empty());
+            assert!(draw(Some(100.), 400., true, NativePalette::Contrast).is_empty());
+        }).unwrap();
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
 }
 
 #[test]
@@ -342,7 +404,7 @@ impl Render for Busy {
         let track = style::slider_track(self.palette, None, rgb(self.palette.slider_colors().fill))
             .flex_1().min_w_0().h(px(6.)).relative().overflow_hidden()
             .child(div().absolute().left(relative(0.76 * gain)).w(relative(0.24)).h_full().rounded_full()
-                .bg(rgb(if forced { 0xffffff } else { ember::RUNNING_INK })));
+                .bg(rgb(if forced { 0xffffff } else { crate::theme::Role::Running.rgb() })));
         div().id("creation-busy").flex_1().min_w_0().flex().gap_2().items_center()
             .role(Role::ProgressIndicator).aria_label(self.title)
             .child(crate::composer_view::run_caption(text, 20., seconds, gain, !animate, forced).flex_none())

@@ -13,6 +13,7 @@ export default defineConfig({
       test: {
         name: file,
         environment: 'node',
+        setupFiles: ['./tests/pi-agent-dir.ts'],
         include: [file],
         pool: 'threads',
         restoreMocks: true,

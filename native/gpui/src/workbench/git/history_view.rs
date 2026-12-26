@@ -420,7 +420,7 @@ fn draw_lanes(row: GraphRow, last_lane: usize, confirmed: impl Fn(&str) -> bool,
         let at = |lane: usize, y: f32| point(bounds.left() + px(INSET + lane as f32 * PITCH), bounds.top() + px(y));
         let center = at(lane, MID);
         if palette != NativePalette::Contrast && let Some(panel_style::PanelLight(emit)) = cx.try_global() {
-            let warm = [1., 0.26, 0.04];
+            let warm = crate::theme::Role::Branch.linear();
             if branch { emit(window, center, None, 9.2, if head { 2.2 } else { 1.25 }, warm); }
             let segment = |a, b| emit(window, a, Some(b), 2.6, 1.05, warm);
             for &(edge, active) in lamps.iter() {

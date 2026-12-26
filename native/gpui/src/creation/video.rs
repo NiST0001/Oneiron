@@ -64,6 +64,8 @@ pub(super) struct VideoState {
     inspector_bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     catalog: Option<catalog::Catalog>,
     timeline: ScrollHandle,
+    zoom_wheel: oneiron_native_dev::scroll::WheelAxis,
+    zoom_anchor: gpui::Pixels,
     pan_wheel: oneiron_native_dev::scroll::WheelAxis,
     track_wheel: oneiron_native_dev::scroll::WheelAxis,
     lanes: Option<timeline::LaneViewport>,
@@ -85,6 +87,7 @@ impl VideoState {
         self.playing = None;
         self.playback.stop();
         self.scrub = None;
+        self.zoom_wheel.cancel();
         self.pan_wheel.cancel();
         self.track_wheel.cancel();
         self.desk.cancel();
@@ -98,6 +101,7 @@ impl VideoState {
         self.review = None;
         self.playing = None;
         self.scrub = None;
+        self.zoom_wheel.cancel();
         self.pan_wheel.cancel();
         self.track_wheel.cancel();
         self.desk.cancel();

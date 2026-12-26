@@ -32,6 +32,8 @@ export interface SubagentTask {
   workerSession?: SessionManager
   workerPlugins?: string
   workerPrompt?: string
+  botWakeup?: boolean
+  botGroup?: boolean
   botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: import('@earendil-works/pi-ai').ImageContent[] }
 }
 function captureModel(value: unknown): SubagentModelSelection | null {
@@ -284,7 +286,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const metadata = parent.getAllTools()
     const available = new Set(metadata.filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
     const stage = task.botStage
-    const memorySearch = (name: string) => stage?.memorySearch && name === ONEIRON_TOOLS.memorySearch
+    const memorySearch = (name: string) => (stage?.memorySearch || task.botGroup) && name === ONEIRON_TOOLS.memorySearch
     const boundary = task.workerSession && !stage ? getBoundary?.() : undefined
     const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
     const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
@@ -293,7 +295,8 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const tools = parent.agent.state.tools.filter(({ name }) => stage
       ? memorySearch(name)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
-        (name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
+        ((task.botGroup && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest)) ||
+          (task.botWakeup && name === ONEIRON_TOOLS.wakeup) || name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
           (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
     const active = new Set(parent.getActiveToolNames())
     const scripts = boundary ? nativeScriptExtensions().filter(entry =>
@@ -463,7 +466,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
         : last?.stopReason === 'error' ? 'failed' : 'completed'
       finalStatus = status
       const text = last?.errorMessage || session.getLastAssistantText() || '未返回文本结果'
-      const answeredBy = stage && last ? { api: last.api, provider: last.provider, model: last.model } : undefined
+      const answeredBy = (stage || task.botWakeup) && last ? { api: last.api, provider: last.provider, model: last.model } : undefined
       return { name: task.name, status, ...(answeredBy ? { answeredBy } : {}), text: (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : ''), usage }
     } catch (error) {
       finalStatus = signal.aborted ? 'aborted' : 'failed'

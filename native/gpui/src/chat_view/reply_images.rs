@@ -1,9 +1,65 @@
 //! Local previews from the same Markdown tree as the displayed reply.
-use gpui::{Div, ObjectFit, StyledImage, div, img, prelude::*, px, retain_all};
+use gpui::{AnyImageCache, App, Div, Entity, ImageCacheProvider, ObjectFit, RetainAllImageCache,
+    StyledImage, Window, div, img, prelude::*, px};
 use gpui_base::text::markdown_ast::Node;
 use oneiron_native_dev::image_attachment::image_attachment_mime;
-use std::{collections::HashMap, path::{Path, PathBuf}};
+use std::{cell::{Cell, RefCell}, collections::HashMap, path::{Path, PathBuf}, rc::Rc, time::SystemTime};
 use url::Url;
+
+// Row elements disappear on scroll. Keep the GPUI decoder and its in-flight
+// request with the route instead; only check file changes on a fresh mount.
+#[derive(Clone, Default)]
+pub(super) struct Cache(Rc<RefCell<HashMap<PathBuf, Rc<Picture>>>>);
+
+struct Picture {
+    pixels: Entity<RetainAllImageCache>,
+    stamp: Cell<Option<Option<(SystemTime, u64)>>>,
+    checking: Cell<bool>,
+}
+
+impl Cache {
+    fn picture(&self, path: &Path, cx: &mut App) -> Rc<Picture> {
+        if let Some(hit) = self.0.borrow().get(path) { return hit.clone(); }
+        let picture = Rc::new(Picture {
+            pixels: RetainAllImageCache::new(cx), stamp: Cell::new(None), checking: Cell::new(false),
+        });
+        self.0.borrow_mut().insert(path.to_owned(), picture.clone());
+        picture
+    }
+}
+
+struct Mounted(Cache, PathBuf);
+
+impl ImageCacheProvider for Mounted {
+    fn provide(&mut self, window: &mut Window, cx: &mut App) -> AnyImageCache {
+        let picture = self.0.picture(&self.1, cx);
+        let key = ("reply-picture-cache", picture.pixels.entity_id());
+        window.with_global_id(key.into(), |id, window| {
+            window.with_element_state(id, |mounted: Option<()>, window| {
+                if mounted.is_none() && !picture.checking.replace(true) {
+                    let path = self.1.clone();
+                    let weak = Rc::downgrade(&picture);
+                    window.spawn(cx, async move |cx| {
+                        let stamp = cx.background_executor().spawn(async move {
+                            let file = path.metadata().ok()?;
+                            Some((file.modified().ok()?, file.len()))
+                        }).await;
+                        let Some(picture) = weak.upgrade() else { return; };
+                        picture.checking.set(false);
+                        if picture.stamp.replace(Some(stamp)).is_some_and(|old| old != stamp) {
+                            let _ = cx.update(|window, cx| {
+                                picture.pixels.update(cx, |cache, cx| cache.clear(window, cx));
+                                window.refresh();
+                            });
+                        }
+                    }).detach();
+                }
+                ((), ())
+            });
+        });
+        picture.pixels.clone().into()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Images(Vec<String>);
@@ -53,13 +109,13 @@ impl Images {
         }
     }
 
-    pub(super) fn append(&self, body: Div, cwd: &str, measure: bool) -> Div {
+    pub(super) fn append(&self, body: Div, cwd: &str, measure: bool, cache: &Cache) -> Div {
         body.children(self.paths(cwd).into_iter().enumerate().map(|(slot, path)| {
             // Keep the same extent during anchor measurement, loading and playback.
             let frame = div().w(px(480.)).max_w_full().h(px(300.)).flex_none().overflow_hidden();
             if measure { return frame.into_any_element(); }
             let label = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            frame.image_cache(retain_all(format!("reply-image-{}", path.display())))
+            frame.image_cache(Mounted(cache.clone(), path.clone()))
                 .id(("reply-image-frame", slot)).cursor_pointer()
                 .on_click(super::image_viewer::enlarge(path.clone()))
                 .child(img(path).id(("reply-picture", slot)).size_full().object_fit(ObjectFit::Contain)
@@ -97,6 +153,39 @@ impl Images {
 #[cfg(test)]
 mod tests {
     use super::super::native_markdown_blocks::OwnedBlocks;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reply_image_cache_survives_unmount_and_is_scoped_to_the_route() {
+        use super::*;
+        struct Probe(Option<Cache>);
+        impl gpui::Render for Probe {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let Some(cache) = &self.0 else { return div(); };
+                Images(vec![concat!(env!("CARGO_MANIFEST_DIR"), "/icons/lily.png").into()])
+                    .append(div(), "/", false, cache)
+            }
+        }
+        gpui_platform::headless().run(|cx| {
+            gpui_base::init(cx);
+            let route = Cache::default();
+            let other = Cache::default();
+            let win = cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(None))).unwrap();
+            let draw = |cache, cx: &mut App| win.update(cx, |view, window, _| {
+                view.0 = cache;
+                window.refresh();
+            }).and_then(|_| gpui::AnyWindowHandle::from(win).update(cx, |_, w, cx| w.draw(cx).clear(cx))).unwrap();
+            let id = |cache: &Cache| cache.0.borrow().values().next().unwrap().pixels.entity_id();
+            draw(Some(route.clone()), cx);
+            let first = id(&route);
+            draw(None, cx);
+            draw(Some(other.clone()), cx);
+            assert_ne!(id(&other), first);
+            draw(Some(route.clone()), cx);
+            assert_eq!(id(&route), first);
+            cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
+        });
+    }
 
     #[test]
     fn filenames_in_prose_are_not_image_requests() {

@@ -42,7 +42,7 @@ impl RootView {
             *displayed = gain;
             let key = key.clone();
             panel = panel.child(Button::new(("oneiron-recent", i as u64)).w_full().h(px(48.))
-                .px(px(8.)).rounded(px(0.)).border_0().bg(rgba(0xff873c00 | ((gain * 23.).round() as u32)))
+                .px(px(8.)).rounded(px(0.)).border_0().bg(rgba((crate::theme::Role::Text.rgb() << 8) | ((gain * 23.).round() as u32)))
                 .flex().items_center().gap(px(12.)).text_color(ink).text_size(px(19.))
                 .disabled(!enabled).accessibility_label(title.clone())
                 .focus_visible(|style| style.border_1().border_color(ink))

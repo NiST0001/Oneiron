@@ -563,7 +563,8 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
             cwd && bridge.getStatus().cwd === cwd ? cwd : undefined, current)).items,
           changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
         }, () => botReflection?.changed(),
-        sessionPath => bridge.withSessionOperation(() => bridge.stopSessionBackend(sessionPath)))] : []),
+        sessionPath => bridge.withSessionOperation(() => bridge.stopSessionBackend(sessionPath)),
+        (bot, turn, signal) => bridge.groupBot(bot, turn, signal))] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent
@@ -613,6 +614,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       : operation === 'queue.edit' ? () => owner.assertCurrent()
       : conversation.assertSelected(params.target as NativeConversationTarget))
   const retire = () => {
+    bots?.stopWakeups()
     botReflection?.stop()
     projectCatalog?.retire()
     textTransport.retire()
@@ -704,6 +706,8 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       nativeAuth = createNativeP4AuthController({ ...ports, changed: publishNativeAuth, openExternal: externalOpener?.openExternal, cancelExternal: () => externalOpener?.cancelCurrent() })
     }
     git.bind(events); verification.bind(events)
+    if (bots) void bots.startWakeups((cwd, path, id) => bridge.wakeBot(cwd, path, id))
+      .catch(error => console.warn('[oneiron] bot wakeup scheduler failed:', error))
     if (botReflection) void botReflection.start().catch(error => console.warn('[oneiron] bot reflection scheduler failed:', error))
   } catch (error) {
     try { await shutdown() } catch (closeError) { throw new AggregateError([error, closeError], 'Agent host initialization and shutdown failed') }

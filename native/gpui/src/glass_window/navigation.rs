@@ -336,6 +336,9 @@ impl RootView {
             }
             if !allowed { backend.set_workbench_input_enabled(false, cx); }
             backend.sync_workbench(presented, cx);
+            if bots[0] && allowed && let Some(view) = backend.workbench() {
+                view.read(cx).bots.clone().update(cx, |pane, cx| pane.refresh_group(Instant::now(), cx));
+            }
             if bots[2] && allowed && let Some(view) = backend.workbench() {
                 view.read(cx).bot_status.clone().update(cx, |pane, cx| pane.refresh_status(Instant::now(), cx));
             }

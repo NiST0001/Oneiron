@@ -7,7 +7,8 @@ use gpui::{
     BorderStyle, Bounds, ContentMask, IntoElement, PathBuilder, Pixels, Rgba, Window, canvas,
     fill, point, prelude::*, px, quad, rgb, rgba, size,
 };
-use oneiron_raytrace_lab::ui_material::{UI_BLUE, UI_BLUE_SRGB, UI_GOLD, UI_GOLD_SRGB, UiLight};
+use oneiron_raytrace_lab::ui_material::UiLight;
+use crate::theme::Role;
 use oneiron_ui::color::linear_to_srgb;
 
 use super::{ChatFrameState, edges};
@@ -288,8 +289,8 @@ impl Field {
     fn lamp(self) -> (u64, [f32; 3], f32) {
         // Authored linear radiance, before the SDR resolve clamps the bright core.
         match self {
-            Self::Gold => (9100, UI_GOLD, 2.56),
-            Self::Blue => (9200, UI_BLUE, 2.32),
+            Self::Gold => (9100, Role::Gold.linear(), 2.56),
+            Self::Blue => (9200, Role::Blue.linear(), 2.32),
         }
     }
 
@@ -472,7 +473,7 @@ impl Rail {
         }
         body.close();
         if let Ok(path) = body.build() {
-            let color = match self.field { Field::Gold => UI_GOLD_SRGB, Field::Blue => UI_BLUE_SRGB };
+            let color = match self.field { Field::Gold => Role::Gold.rgb(), Field::Blue => Role::Blue.rgb() };
             window.paint_path(path, with_alpha(color, 0.89));
         }
     }
@@ -639,7 +640,8 @@ fn visit_film(guide: &Guide, rails: &[Option<Rail>; 2], clip: [f32; 4], mut emit
 }
 
 fn film_color(mix: f32) -> [f32; 3] {
-    std::array::from_fn(|i| lerp(UI_GOLD[i], UI_BLUE[i], mix))
+    let (gold, blue) = (Role::Gold.linear(), Role::Blue.linear());
+    std::array::from_fn(|i| lerp(gold[i], blue[i], mix))
 }
 
 struct Track {
@@ -773,7 +775,7 @@ fn paint_track(window: &mut Window, bounds: Bounds<Pixels>, track: &Track, cente
     let [start, baseline] = track.fixed[0];
     let end = track.fixed[GUIDE_STEPS][0];
     let progress = centers.len() > 1;
-    let cyan = if forced { 0xffffff } else { UI_BLUE_SRGB };
+    let cyan = if forced { 0xffffff } else { Role::Blue.rgb() };
     let muted = if forced { 0xbbbbbb } else { PENDING };
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         if !frame.marker_only && (progress || track.rails.iter().any(Option::is_some)) {
@@ -812,7 +814,7 @@ fn paint_track(window: &mut Window, bounds: Bounds<Pixels>, track: &Track, cente
             let Some(x) = x.filter(|x| x.is_finite()) else { continue; };
             let completed = i < active;
             if i == active || !progress {
-                let color = if forced { 0xffffff } else { UI_GOLD_SRGB };
+                let color = if forced { 0xffffff } else { Role::Gold.rgb() };
                 let strength = if !progress || forced { 1. } else if frame.retiring { 0.76 } else { 0.76 + 0.24 * frame.strength };
                 circle(window, x, dot_y, dot_radius, with_alpha(color, strength), None);
             } else {

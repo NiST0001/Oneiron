@@ -170,10 +170,16 @@ export function captureNativeUnreadCompletion(bridge: NotificationsPort, backend
   const { cwd, sessionPath, client } = backend
   if (!sessionPath || !isAbsolute(sessionPath) || !isAbsolute(cwd) || cwd.includes('\0') || sessionPath.includes('\0')) return
   const run = bridge.notificationRun(backend)
-  if (!run) return
   const context = bridge.notificationSessionContext(backend)
   const sdkIdentity = bridge.nativeStderrSources?.get(backend)
   const knownId = context?.sessionId ?? (sdkIdentity?.client === client && sdkIdentity.path === sessionPath ? sdkIdentity.id : undefined)
+  if (!run) {
+    // A settled SDK turn can outlive its telemetry. Only the exact live
+    // session may report the status; never borrow a preview or a different run.
+    if (!knownId || !turn?.settled || !turn.owned(backend)) return
+    if (backend.activeRunId && bridge.runStore.get(backend.activeRunId)) return
+    return { cwd, sessionPath, sessionId: knownId, runId: backend.activeRunId, title: context?.sessionName }
+  }
   if (knownId && run.sessionId && knownId !== run.sessionId) return
   const text = run.sessionId && backend.completionState === 'completed' && turn?.settled ? turn.summary(backend) : undefined
   return { cwd, sessionPath, runId: run.id, sessionId: run.sessionId ?? knownId, title: context?.sessionName,

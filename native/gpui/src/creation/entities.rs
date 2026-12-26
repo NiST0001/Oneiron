@@ -204,10 +204,7 @@ impl CreationPanel {
             .child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
             .child(self.new_folder_button(window, cx));
         let tree = rows(&self.data["assetTree"]);
-        let mut counts = BTreeMap::new();
-        for node in tree {
-            *counts.entry(label(&node["parent"]).to_owned()).or_insert(0usize) += 1;
-        }
+        let counts = assets::child_counts(tree);
         let paths = self.library_folders(&assets::folder_counts(rows(&project["assets"]).iter()), &counts, &focus, window, cx);
         let tools = self.tag_filters(style::settings_surface(self.palette, cx).child(paths).child(query), actions, window, cx);
         let mut folders = assets::matching_folders(tree, current, &self.form, &keyword);
@@ -230,13 +227,8 @@ impl CreationPanel {
         page.child(tools).child(assets::Surface::Entities.content(area, &self.scroll, cx))
     }
 
-    pub(super) fn entity_directory<'a>(&'a self, mut id: &'a str) -> bool {
-        let tree = &self.data["assetTree"];
-        while id != "folder:" && id.starts_with("folder:") {
-            let Some(folder) = studio::find(tree, id) else { return false };
-            id = label(&folder["parent"]);
-        }
-        id == "entity:"
+    pub(super) fn entity_directory(&self, id: &str) -> bool {
+        assets::entity_directory(&self.data["assetTree"], id)
     }
 
     pub(super) fn entity_drop<E: InteractiveElement>(&self, element: E, parent: String, cx: &Context<Self>) -> E {
@@ -334,7 +326,7 @@ impl CreationPanel {
         group.into_any_element()
     }
 
-    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, property: Option<String>, side: f32,
+    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, order: Rc<Vec<(usize, Option<usize>)>>, property: Option<String>, side: f32,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let project = &self.data["project"];
         let enabled = self.ready();
@@ -411,15 +403,10 @@ impl CreationPanel {
                     None => {
                         this.select_kind(true);
                         let mods = event.modifiers();
-                        let selected = this.form["assetIds"][label(&id)] == true;
-                        if mods.control || mods.platform {
-                            this.form["assetIds"][label(&id)] = json!(!selected);
-                        } else {
+                        if !mods.control && !mods.platform && !mods.shift {
                             this.form["expandedEntity"] = if this.form["expandedEntity"] == id { Value::Null } else { id.clone() };
-                            this.form["assetIds"] = json!({(label(&id)):true});
                         }
-                        this.form["pickedFolder"] = Value::Null;
-                        this.reset_asset_editor();
+                        this.pick_library_item(label(&id), mods, order.iter().filter_map(|&(i, start)| start.is_none().then_some(i)));
                     }
                     Some("") => edit_reference(&mut this.form, &id, true),
                     Some(name) => {
@@ -445,6 +432,7 @@ impl CreationPanel {
         let scroll = self.scroll.clone();
         let prefix = directories.as_ref().map_or(0, |d| d.0.len());
         let indices = if property.is_some() { indices.into_iter().map(|i| (i,None)).collect() } else { self.entity_tiles(indices) };
+        let indices = Rc::new(indices);
         let count = indices.len() + prefix;
         let locate = self.form["locateItem"].as_str().and_then(|id|
             indices.iter().position(|&(i,_)| self.data["project"]["entities"][i]["id"] == id))
@@ -459,7 +447,7 @@ impl CreationPanel {
                             &Default::default(), counts, focus, window, cx);
                     }
                     let (index, start) = indices[i - prefix];
-                    view.entity_card(index, start, property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
+                    view.entity_card(index, start, indices.clone(), property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
                 }).collect()
             }).unwrap_or_default()
         });

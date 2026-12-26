@@ -654,6 +654,31 @@ fn matched_unknown_send_keeps_the_full_draft_and_releases_the_slot() {
 }
 
 #[test]
+fn saved_send_clear_uses_the_confirmed_reselection_before_editor_projection() {
+    let s = selection();
+    let draft = DraftReceipt { revision: 1, text: "sent".into(), attachment_ids: vec![], reference_ids: vec![] };
+    let mut drafts = loaded_journal(&s, &draft);
+    drafts.send(&s, &draft, || Ok(10)).unwrap();
+    let sent = drafts.source(&s).unwrap().sending.clone().unwrap();
+    drafts.set_selection(None).unwrap();
+    assert_eq!(drafts.acknowledge_send(&s.route, &sent, &SendOutcome::Accepted(None), None), SendAck::ClearPending);
+    let back = Selection { revision: 3, ..s.clone() };
+    let tickets = Cell::new(10);
+    assert_eq!(drafts.flush_clear_via(&tickets, &s, Some((&back, false)), |_, _, _| panic!("unconfirmed")), Ok(None));
+    let ticket = drafts.flush_clear_via(&tickets, &s, Some((&back, true)), |method, params, _| {
+        assert_eq!(method, Method::DraftsClear);
+        assert_eq!(params["target"], back.target.wire(back.revision));
+        assert_eq!(params["expectedRevision"], 4);
+        Ok(())
+    }).unwrap().unwrap();
+    drafts.set_selection(Some(&back)).unwrap();
+    assert!(drafts.handle_event(1, &journal_reply(&back, Method::DraftsClear, ticket, 5, false)).is_none());
+    assert!(drafts.pending_clears().is_empty());
+    assert!(drafts.source(&back).unwrap().journal.needs_bind);
+    assert_eq!(drafts.error(&back), None);
+}
+
+#[test]
 fn accepted_send_during_save_keeps_new_text_and_media_usable() {
     let s = selection();
     let saved = DraftReceipt { revision: 1, text: "saved".into(), attachment_ids: vec![], reference_ids: vec![] };

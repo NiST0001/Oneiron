@@ -1,0 +1,27 @@
+oneiron-wallpaper 1 月台
+# Two inks: moonlight and gold.
+palette bdd6ff ff944e
+seed 619
+material mist
+sky 20 485 94
+pool 40 5  703 195 340 277
+beam 58 34  703 193 446 562 18 114
+material pulse
+oval 145 65 0  703 195 63 63
+oval 75 34 1  703 195 90 90
+clouds 220 67  0 335 219 283 546 395 925 289 1100 384
+skyline 620 29 15  0 286 260 366 500 475 838 405 1100 294
+scatter 58
+
+layer Fireflies
+material glint
+float 7 0 21
+rise 3
+bubbles 100 0 930 620 143 1
+
+layer Last train
+girder 0 490 1100 516 29 15
+rail 0 490 1100 516 40 55 17
+material pulse
+lantern 285 434 12
+scatter 85

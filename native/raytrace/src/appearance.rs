@@ -96,7 +96,10 @@ impl PanelValues {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct UiOverrides { values: BTreeMap<u64, BTreeMap<u32, f32>> }
+pub struct UiOverrides {
+    values: BTreeMap<u64, BTreeMap<u32, f32>>,
+    pub(crate) source_colors: Option<[u32; 3]>,
+}
 impl UiOverrides {
     pub fn set(&mut self, id: u64, control: Control, value: f32) -> Result<bool, String> {
         if id == 0 || !supported(id, control) { return Err("unsupported target/control".into()); }
@@ -121,13 +124,19 @@ impl UiOverrides {
         let mut v = *global;
         v.target_index = UI_TARGETS.iter().position(|(target,_)| *target == id).unwrap_or(0) as u32;
         v.override_mask = 0;
-        if let Some(rgb) = message_strip_color(id) {
+        let preset = match (self.source_colors, id) {
+            (Some(colors), ASSISTANT_STRIP) => Some(colors[0]),
+            (Some(colors), USER_STRIP) => Some(colors[1]),
+            (Some(colors), 3001) => Some(colors[2]),
+            _ => message_strip_color(id),
+        };
+        if let Some(rgb) = preset {
             // Start with the tinted role preset. Local RGB edits replace whole
             // channels, so even the orange strip can be turned fully blue.
             for (channel, shift) in v.ui_color.iter_mut().zip([16, 8, 0]) {
                 *channel *= ((rgb >> shift) & 255) as f32 / 255.;
             }
-            v.ui_brightness *= 0.5;
+            if id != 3001 { v.ui_brightness *= 0.5; }
         }
         if let Some(values) = self.values.get(&id) {
             for &c in persistent_controls() {
@@ -221,6 +230,19 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn desktop_light_colors_preserve_local_channels_and_power() {
+        let global = PanelValues::default();
+        let mut edits = UiOverrides { source_colors: Some([0xff0000, 0x00ff00, 0x0000ff]), ..Default::default() };
+        edits.set(ASSISTANT_STRIP, Control::UiGreen, 0.5).unwrap();
+        assert_eq!(edits.resolve(ASSISTANT_STRIP, &global).ui_color, [1., 0.5, 0.]);
+        assert_eq!(edits.resolve(USER_STRIP, &global).ui_color, [0., 1., 0.]);
+        let attachment = edits.resolve(3001, &global);
+        assert_eq!(attachment.ui_color, [0., 0., 1.]);
+        assert_eq!(attachment.ui_brightness, global.ui_brightness);
+        assert_eq!(edits.entries().len(), 1);
+    }
+
     #[test]
     fn source_color_is_independent_and_sparse() {
         let mut overrides = UiOverrides::default();

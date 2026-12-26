@@ -767,6 +767,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
         cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(oneiron_native_dev::emoji::FONT)])
             .expect("register embedded Noto Color Emoji");
         gpui_base::init(cx); init_workspace_keys(cx); cx.set_reduce_motion(preferences.reduced_motion);
+        appearance::install_colors(state.borrow().ui_store.ui_colors(), preferences.forced_colors, cx);
         if preferences.forced_colors { cx.set_global(oneiron_native_dev::scroll::ForcedScrollColors); }
         content_glass::install(cx);
         // Use the pre-close decision and one explicit quit after positive receipts.
@@ -907,6 +908,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                         this.cancel_divider();
                         this.dock.enabled(false);
                         if let Some(backend) = &mut this.backend {
+                            backend.interrupt_unread_timer();
                             backend.set_workbench_input_enabled(false, cx);
                             backend.set_auth_surface(false, cx);
                             backend.retire_inline_references(cx);
@@ -931,7 +933,10 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                     visible_state.borrow_mut().window_changed(window); window.refresh();
                 }).detach();
                 cx.observe_window_visibility(window, |this: &mut RootView, _, window, cx| {
-                    if !window.is_visible() { this.sync_terminal_surface(false, window, cx); }
+                    if !window.is_visible() {
+                        if let Some(backend) = &mut this.backend { backend.interrupt_unread_timer(); }
+                        this.sync_terminal_surface(false, window, cx);
+                    }
                 }).detach();
                 if let Some(dialog) = &media_dialog {
                     composer_media::subscribe(dialog, &content, window, cx);

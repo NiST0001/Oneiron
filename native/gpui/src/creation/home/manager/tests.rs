@@ -212,6 +212,20 @@ fn floating_cards_keep_home_in_place_and_route_open_and_manage_separately() {
                 assert_eq!(filtered.plate, grid.plate);
                 key("enter", cx);
             }
+            if width > 1000. {
+                reply("open", json!({"project":{"id":"p3","name":"同名工程","revision":1,"assets":[]}}), cx);
+                let assets = draw(cx);
+                assert_eq!(panel.read(cx).page(), CreationPage::Assets);
+                let entries = panel.read(cx).data["entries"].clone();
+                click(assets.actions[0].center(), cx);
+                assert_eq!(panel.read(cx).page(), CreationPage::Assets);
+                reply("home", json!({"entries":entries}), cx);
+                assert!(draw(cx).plate.is_some());
+                key("escape", cx);
+                assert!(draw(cx).plate.is_none());
+                assert_eq!(panel.read(cx).page(), CreationPage::Assets);
+                continue;
+            }
             let sent = requests.borrow();
             assert_eq!(sent.len(), 1);
             assert_eq!(sent[0].params["operation"], "open");

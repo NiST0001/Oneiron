@@ -9,6 +9,7 @@
 ## 功能专题
 
 - [智能体](bots.md)：运行资源、永久会话、记忆与心智模式。
+- [程序化壁纸](../native/raytrace/wallpapers/README.md)：制作、导入和编辑动态像素壁纸。
 - [创作入门](native/creation-quickstart.md) · [选装](native/creation-build.md) · [工作台](native/creation.md) · [节点画布](native/creation.md#节点画布)
 - [生成服务](native/creation-providers.md) · [OTIO 交换](native/creation-exchange.md) · [离线验收](native/creation-verification.md) · [视频播放器自研方案](native/creation-playback-plan.md)
 

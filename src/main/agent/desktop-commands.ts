@@ -79,11 +79,20 @@ async function llama(session: AgentSession, argument: string): Promise<string> {
 /** Called exclusively by the parent over the captured runtime's private pipe. */
 export async function runDesktopCommand(session: AgentSession | undefined, request: DesktopRuntimeRequest,
   taskEditor?: import('./task-planning').TaskEditor, compactBot?: () => Promise<string>,
-  reflectBot?: () => Promise<string>): Promise<string> {
+  reflectBot?: () => Promise<string>, wakeBot?: (id: string) => Promise<string>,
+  groupBot?: (argument: string, stop: boolean) => Promise<string>): Promise<string> {
   if (!session || session.sessionId !== request.sessionId || session.sessionFile !== request.sessionPath) {
     throw new Error('Desktop session changed')
   }
   const { name, argument } = request
+  if (name === 'bot-group' || name === 'bot-group-stop') {
+    if (!groupBot) throw new Error('Bot group unavailable')
+    return groupBot(argument, name === 'bot-group-stop')
+  }
+  if (name === 'bot-wakeup') {
+    if (!wakeBot) throw new Error('Bot wakeup unavailable')
+    return wakeBot(argument)
+  }
   if (name === 'bot-reflect') {
     if (!reflectBot) throw new Error('Bot reflection unavailable')
     return reflectBot()

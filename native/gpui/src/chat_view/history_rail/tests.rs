@@ -218,7 +218,7 @@ fn finite_lamp_shares_the_actual_glass_clip() {
     let mark = ChatGlassSurface { surface, clip };
     let light = mark_light(mark, 7, CURRENT_POWER).unwrap();
     assert_eq!(light.center, [21., 13.]);
-    assert_eq!(light.color, ORANGE);
+    assert_eq!(light.color, crate::theme::Role::Light.linear());
     assert_eq!(light.shape, UiLightShape::ClippedSegment {
         end: [39., 13.], stroke: 1.8, faded: false, clip,
     });

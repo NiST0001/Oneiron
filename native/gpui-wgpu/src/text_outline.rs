@@ -19,6 +19,8 @@ pub struct SenderGlow {
     /// The label's exact snapped content mask, as half-open [left, top, right,
     /// bottom] in physical framebuffer pixels.
     pub bounds: [f32; 4],
+    /// Packed sRGB, 0xRRGGBB.
+    pub color: u32,
     /// Blend from the standard outline (0) to the full sender effect (1).
     pub strength: f32,
 }
@@ -38,7 +40,7 @@ fn valid_glow(bounds: [f32; 4], strength: f32) -> bool {
         && bounds[0] < bounds[2] && bounds[1] < bounds[3]
 }
 
-/// WGSL ABI: radius/title strength/sender strength/padding, title bounds,
+/// WGSL ABI: radius/title strength/sender strength/sender RGB, title bounds,
 /// title RGB/padding, sender bounds. Invalid scopes retire independently.
 pub fn params_bytes(outline: Option<TextOutline>) -> [u8; PARAMS_SIZE] {
     let mut words = [0.0f32; PARAMS_SIZE / 4];
@@ -52,10 +54,11 @@ pub fn params_bytes(outline: Option<TextOutline>) -> [u8; PARAMS_SIZE] {
                 words[4..8].copy_from_slice(&bounds);
                 words[8..11].copy_from_slice(&color.map(|v| v.clamp(0.0, 1.0)));
             }
-            if let Some(SenderGlow { bounds, strength }) = sender_glow
+            if let Some(SenderGlow { bounds, strength, color }) = sender_glow
                 && valid_glow(bounds, strength)
             {
                 words[2] = strength.min(1.0);
+                words[3] = f32::from_bits(color);
                 words[12..16].copy_from_slice(&bounds);
             }
         }

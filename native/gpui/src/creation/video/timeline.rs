@@ -148,6 +148,10 @@ impl layout::Desk {
     }
 }
 
+// WheelAxis settles in pixel units. Scale log2 zoom so even a fine step eases.
+const ZOOM_UNITS: f32 = 1024.;
+const ZOOM_STEP: f32 = ZOOM_UNITS / 8.;
+
 #[derive(Clone, Copy)]
 enum Zoom { Step(i32), Fine(f64), Fit, Frame }
 
@@ -183,7 +187,7 @@ impl VideoState {
             Zoom::Fit if length == 0 => 0.,
             Zoom::Fit => (viewport * 0.95 * rate / (length as f64 * 48.)).log2().floor(),
             Zoom::Step(step) => self.zoom + step as f64,
-            Zoom::Fine(step) => self.zoom + step,
+            Zoom::Fine(level) => level,
             Zoom::Frame => frame_zoom as f64,
         }.clamp(-12., frame_zoom.max(5) as f64);
         // The ScrollHandle still reports the previous layout's range while zooming in.
@@ -214,6 +218,7 @@ impl CreationPanel {
     fn timeline_zoom(&mut self, step: Zoom, at: Option<Pixels>) {
         let Some(seq) = self.sequence() else { return };
         let (length, rate) = (extent(seq), fps(seq));
+        self.video.zoom_wheel.cancel();
         self.video.pan_wheel.cancel();
         self.video.zoom_at(step, at, length, rate);
     }
@@ -233,12 +238,21 @@ impl CreationPanel {
         let dominant = if d.x.abs() > d.y.abs() { d.x } else { d.y };
         let mods = event.modifiers;
         let immediate = cx.reduce_motion() || self.palette == NativePalette::Contrast || crate::controls::precise_scroll(event);
+        if !mods.control { self.video.zoom_wheel.cancel(); }
         if mods.control {
             if dominant == px(0.) { return; }
             self.video.pan_wheel.cancel();
             self.video.track_wheel.cancel();
-            let step = if dominant > px(0.) { 0.25 } else { -0.25 };
-            self.timeline_zoom(Zoom::Fine(step), Some(event.position.x));
+            let Some(seq) = self.sequence() else { return };
+            let (length, rate) = (extent(seq), fps(seq));
+            let video = &mut self.video;
+            video.zoom_anchor = event.position.x;
+            let step = if dominant > px(0.) { ZOOM_STEP } else { -ZOOM_STEP };
+            let level = video.zoom_wheel.wheel(video.zoom as f32 * ZOOM_UNITS, step,
+                (-12. * ZOOM_UNITS, rate.log2().ceil().max(5.) as f32 * ZOOM_UNITS), immediate);
+            if immediate {
+                video.zoom_at(Zoom::Fine((level / ZOOM_UNITS).into()), Some(video.zoom_anchor), length, rate);
+            }
         } else if mods.alt {
             if dominant == px(0.) { return; }
             self.video.pan_wheel.cancel();
@@ -258,7 +272,7 @@ impl CreationPanel {
             let tracks = &self.video.desk.tracks;
             let y = tracks.offset().y;
             let next = self.video.track_wheel.wheel(y.as_f32(), d.y.as_f32(), (-tracks.max_offset().y.as_f32(), 0.), immediate);
-            self.video.desk.scroll_tracks(px(next) - y);
+            tracks.set_offset(point(px(0.), px(next)));
         }
         cx.notify();
     }
@@ -285,15 +299,19 @@ impl CreationPanel {
     pub(super) fn video_timeline(&mut self, seq: Value, heights: layout::Heights, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         if self.video.drag.is_some() {
+            self.video.zoom_wheel.cancel();
             self.video.pan_wheel.cancel();
             self.video.track_wheel.cancel();
+        }
+        if let Some(level) = self.video.zoom_wheel.advance(self.video.zoom as f32 * ZOOM_UNITS, false, window) {
+            self.video.zoom_at(Zoom::Fine((level / ZOOM_UNITS).into()), Some(self.video.zoom_anchor), extent(&seq), fps(&seq));
         }
         if let Some(x) = self.video.pan_wheel.advance(self.video.timeline.offset().x.as_f32(), false, window) {
             self.video.pan(x);
         }
         let y = self.video.desk.tracks.offset().y;
         if let Some(next) = self.video.track_wheel.advance(y.as_f32(), false, window) {
-            self.video.desk.scroll_tracks(px(next) - y);
+            self.video.desk.tracks.set_offset(point(px(0.), px(next)));
         }
         let empty = rows(&seq["tracks"]).is_empty();
         let current = self.video.desk.timeline;

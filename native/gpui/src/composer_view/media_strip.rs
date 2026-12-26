@@ -16,12 +16,12 @@ fn remove_mark(gain: f32, ink: gpui::Rgba) -> impl IntoElement {
         let arms = [dy, -dy].map(|y| (point(c.x - dx, c.y - y), point(c.x + dx, c.y + y)));
         if gain > 0. {
             for (a, b) in arms {
-                crate::controls::content_glass::light(window, a, Some(b), STROKE, gain * 1.25, [1., 0.012, 0.006]);
+                crate::controls::content_glass::light(window, a, Some(b), STROKE, gain * 1.25, crate::theme::Role::Alert.linear());
             }
         }
         arms
     }, move |_, arms, window, _| {
-        let red = rgb(0xff392d);
+        let red = rgb(crate::theme::Role::Alert.rgb());
         let stroke = |width, color: gpui::Rgba, window: &mut Window| {
             let mut path = gpui::PathBuilder::stroke(px(width));
             for (a, b) in arms {

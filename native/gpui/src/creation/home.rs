@@ -91,6 +91,14 @@ fn film_position(recent: &[Value], films: &[usize], selected: &Value) -> usize {
 }
 
 impl CreationPanel {
+    pub(super) fn project_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !self.managing_projects() { return None; }
+        let entries = rows(&self.data["entries"]);
+        let projects = Rc::new(project_labels(entries, rows(&self.data["recent"])));
+        let limit = self.settings["recentLimit"].as_u64().map_or(entries.len(), |n| n as usize);
+        self.project_overlay(projects, limit, window, cx)
+    }
+
     pub(super) fn home_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let mut page = div().w_full().min_w_0().flex().flex_col().gap_4();
@@ -116,7 +124,7 @@ impl CreationPanel {
                 .child(div().text_size(type_px(30.)).font_weight(FontWeight::SEMIBOLD).child(crate::i18n::tr("从第一个工程开始")))
                 .child(creation_hint(crate::i18n::tr("把角色、画面和分镜保存在同一个本机工程里。"), p))
                 .child(actions.justify_center()));
-            return page.children(self.project_overlay(projects, limit, window, cx));
+            return page;
         }
         page = page.child(style::settings_header(crate::i18n::tr("我的工程"), "", p).child(actions));
         let films = gallery_indices(rows(&self.data["recent"]), "video");
@@ -149,7 +157,7 @@ impl CreationPanel {
             let items = gallery_indices(rows(&self.data["recent"]), kind);
             if !items.is_empty() { page = page.child(self.home_gallery(title, target, items, projects.clone(), window, cx)); }
         }
-        page.children(self.project_menu(window, cx)).children(self.project_overlay(projects, limit, window, cx))
+        page.children(self.project_menu(window, cx))
     }
 
     fn recent_rows(&self, indices: Vec<usize>, projects: Rc<BTreeMap<String, ProjectLabel>>,

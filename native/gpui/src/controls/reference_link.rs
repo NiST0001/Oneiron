@@ -68,7 +68,7 @@ pub(crate) fn overlay(input: &Entity<TextareaState>, links: Vec<(Range<usize>, L
                 let open = open.clone();
                 let id = link.id.clone();
                 let key = ElementId::NamedInteger(format!("ref-{:?}-{}-{id}", input.entity_id(), range.start).into(), parts.len() as u64);
-                let mut el = link.decorate(div().id(key).w(b.size.width).h(b.size.height).border_b_1().border_color(rgb(0xff9148)))
+                let mut el = link.decorate(div().id(key).w(b.size.width).h(b.size.height).border_b_1().border_color(rgb(crate::theme::Role::Text.rgb())))
                     .on_click(move |event, window, cx| {
                         if super::primary_activation(event) {
                             cx.stop_propagation();

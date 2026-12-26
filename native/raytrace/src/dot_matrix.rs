@@ -1,5 +1,9 @@
 //! Full-viewport procedural wallpapers and host-rasterized color SVG canvases.
-use crate::landscape::{self, Landscape};
+use crate::landscape::{self, Landscape, Print};
+use wgpu::util::DeviceExt;
+
+pub(crate) const CITY_SHADER: &str = concat!(include_str!("shaders/landscape_common.wgsl"), include_str!("shaders/landscape.wgsl"));
+pub(crate) const PRINT_SHADER: &str = concat!(include_str!("shaders/landscape_common.wgsl"), include_str!("shaders/print.wgsl"));
 
 mod gallery;
 pub use gallery::WallpaperGallery;
@@ -65,6 +69,7 @@ fn write_canvas(queue: &wgpu::Queue, canvas: &wgpu::Texture, rgba: &[u8], size: 
 enum DotSource {
     Svg(wgpu::Texture),
     Landscape { canvas: wgpu::Texture, scene: Landscape },
+    Print { canvas: wgpu::Texture, layers: wgpu::Buffer, count: u32 },
     DawnProcedural { seed: u32 },
 }
 
@@ -87,6 +92,22 @@ impl DotMatrix {
         let canvas = Self::canvas(device, queue, width, landscape::H as u32, width * 4,
             bytemuck::cast_slice(&scene.plate()), wgpu::TextureFormat::Rgba8Unorm);
         Self::new_fullscreen(device, DotSource::Landscape { canvas, scene })
+    }
+    fn print_source(device: &wgpu::Device, print: &Print) -> Result<DotSource, String> {
+        if print.height() > device.limits().max_texture_dimension_2d {
+            return Err("Wallpaper atlas exceeds the GPU texture height".into());
+        }
+        let canvas = Self::empty_canvas(device, landscape::STRIDE as u32, print.height(), wgpu::TextureFormat::Rgba8Unorm);
+        let layers = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("wallpaper layers"), contents: bytemuck::cast_slice(&print.layers), usage: wgpu::BufferUsages::VERTEX,
+        });
+        Ok(DotSource::Print { canvas, layers, count: print.layers.len() as u32 })
+    }
+    pub(crate) fn new_print(device: &wgpu::Device, queue: &wgpu::Queue, print: &Print) -> Result<Self, String> {
+        let source = Self::print_source(device, print)?;
+        let DotSource::Print { canvas, .. } = &source else { unreachable!() };
+        write_canvas(queue, canvas, bytemuck::cast_slice(&print.pixels), canvas.size(), canvas.width() * 4);
+        Ok(Self::new_fullscreen(device, source))
     }
     fn canvas(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, stride: u32,
         rgba: &[u8], format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -120,7 +141,9 @@ impl DotMatrix {
         let (label, shader, view, uniform_size) = match &source {
             DotSource::Svg(canvas) => ("svg-background", include_str!("shaders/dot_matrix.wgsl"),
                 Some(canvas.create_view(&Default::default())), 8),
-            DotSource::Landscape { canvas, .. } => ("landscape", include_str!("shaders/landscape.wgsl"),
+            DotSource::Landscape { canvas, .. } => ("landscape", CITY_SHADER,
+                Some(canvas.create_view(&Default::default())), 16),
+            DotSource::Print { canvas, .. } => ("wallpaper-print", PRINT_SHADER,
                 Some(canvas.create_view(&Default::default())), 16),
             DotSource::DawnProcedural { .. } => ("dawn-procedural", include_str!("shaders/dawn_procedural.wgsl"), None, 32),
         };
@@ -128,7 +151,8 @@ impl DotMatrix {
             label: Some(label), size: uniform_size, mapped_at_creation: false,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let visibility = if matches!(source, DotSource::Landscape { .. }) {
+        let print = matches!(source, DotSource::Print { .. });
+        let visibility = if print || matches!(source, DotSource::Landscape { .. }) {
             wgpu::ShaderStages::VERTEX_FRAGMENT
         } else {
             wgpu::ShaderStages::FRAGMENT
@@ -153,11 +177,16 @@ impl DotMatrix {
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(label), bind_group_layouts: &[Some(&layout)], immediate_size: 0,
         });
+        let instances = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<landscape::Layer>() as u64, step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0=>Float32x4, 1=>Float32x4, 2=>Float32x4, 3=>Float32x4,
+                4=>Float32x4, 5=>Float32x4, 6=>Float32x4],
+        })];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label), layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: if print { &instances } else { &[] } },
             fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: print.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
         });
         Self { source, uniform, group, pipeline, accepted: None }
@@ -176,6 +205,7 @@ impl DotMatrix {
         match &self.source {
             DotSource::DawnProcedural { seed } => FrameKey::new(size, seconds, Some(*seed)),
             DotSource::Svg(_) => FrameKey::new(size, seconds, None),
+            DotSource::Print { .. } => FrameKey::Landscape([size.0, size.1, FrameKey::clock(seconds), 0]),
             DotSource::Landscape { scene, .. } => FrameKey::Landscape([
                 size.0, size.1, FrameKey::clock(seconds), *scene as u32,
             ]),
@@ -201,14 +231,16 @@ impl DotMatrix {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
             })], ..Default::default()
         });
-        // The overlook draws its falling leaves after the backdrop in the same draw.
-        let instances = match self.source {
-            DotSource::Landscape { scene: Landscape::Watch, .. } => 1 + landscape::FALLING_LEAVES,
-            _ => 1,
-        };
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
-        pass.draw(0..3, 0..instances);
+        match &self.source {
+            DotSource::Print { layers, count, .. } => {
+                pass.set_vertex_buffer(0, layers.slice(..));
+                pass.draw(0..6, 0..*count);
+            }
+            DotSource::Landscape { scene: Landscape::Watch, .. } => pass.draw(0..3, 0..1 + landscape::FALLING_LEAVES),
+            _ => pass.draw(0..3, 0..1),
+        }
     }
     pub(crate) fn accept(&mut self, size: (u32, u32), seconds: f64) { self.accepted = Some(self.payload(size, seconds)); }
 }

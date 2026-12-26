@@ -199,6 +199,10 @@ pub fn hover_tint(gain: f32) -> Hsla {
     tint
 }
 
+pub fn editor_selection(palette: NativePalette) -> Hsla {
+    if palette == NativePalette::Contrast { highlight(palette, 0.35) } else { Hsla::default() }
+}
+
 pub fn highlight(palette: NativePalette, gain: f32) -> Hsla {
     if palette == NativePalette::Contrast { rgb(palette.colors().raised).into() }
     else { hover_tint(gain) }

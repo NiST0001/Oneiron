@@ -1,12 +1,12 @@
 //! Task marks share one stroke weight and the owning card's measured projection.
-use crate::theme::{NativePalette, SIGNAL_ORANGE};
+use crate::theme::{NativePalette, Role};
 use gpui::{Div, ParentElement, PathBuilder, Styled, canvas, div, point, px, rgb};
 
 pub(super) const SIZE: f32 = 26.;
 
 pub(super) fn mark(state: &str, palette: NativePalette, size: f32) -> Div {
     let ink = match state {
-        "in_progress" if palette != NativePalette::Contrast && !palette.is_light() => SIGNAL_ORANGE,
+        "in_progress" if palette != NativePalette::Contrast && !palette.is_light() => Role::Icon.rgb(),
         "in_progress" => palette.selection_ink(),
         _ => palette.colors().muted,
     };

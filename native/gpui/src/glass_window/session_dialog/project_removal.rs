@@ -34,7 +34,7 @@ impl RootView {
             .w_full().min_w_0().flex_none().justify_start().overflow_hidden().selected(checked)
             .accessibility_label(format!("{label}，{detail}"))
             .child(div().flex_1().min_w_0().truncate()
-                .when(checked && !forced && !review.finished(), |d| d.text_color(rgb(crate::theme::SIGNAL_ORANGE))).child(label))
+                .when(checked && !forced && !review.finished(), |d| d.text_color(rgb(crate::theme::Role::Text.rgb()))).child(label))
             .when_some(item.session_id.as_deref(), |button, session_id| button
                 .child(div().flex_none().text_size(px(15.)).child(visible(session_id).chars().take(8).collect::<String>())))
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into())

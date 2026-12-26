@@ -137,7 +137,7 @@ impl Render for Viewer {
         } else if let Some(frame) = self.player.result_frame(&self.asset, &self.path, &mut self.error, window, cx) {
             screen = screen.child(self.viewport.layer(frame.element(), |view| &mut view.viewport, window, cx));
         } else if self.asset["kind"] == "audio" {
-            screen = screen.child(div().w_full().px_12().child(waveform(rows(&self.asset["waveform"]), 0xff8732,
+            screen = screen.child(div().w_full().px_12().child(waveform(rows(&self.asset["waveform"]), crate::theme::Role::Light.rgb(),
                 f32::from(window.viewport_size().height) * 0.45)));
         }
         let mut bar = div().occlude().absolute().bottom_0().left_0().w_full().flex().items_center().gap_4().p_4().bg(rgba(0x000000aa))

@@ -146,7 +146,7 @@ const YOLO_RADIUS: f32 = 3.;
 
 fn yolo_indicator(selected: bool, glow: f32, hover: f32, lamps: Option<super::ChatFrameState>) -> impl IntoElement {
     use gpui::{Bounds, BoxShadow, Pixels, canvas, point, size};
-    let red = rgb(0xff3029).blend(rgb(0xff7864).opacity(hover * 0.75));
+    let red = rgb(crate::theme::Role::Alert.rgb()).blend(rgb(0xffffff).opacity(hover * 0.35));
     canvas(move |slot: Bounds<Pixels>, window, _| {
         let center = projected_icon(slot).center();
         if let Some(frame) = &lamps && glow > 0. && window.is_visible() && window.is_window_active() {
@@ -155,7 +155,7 @@ fn yolo_indicator(selected: bool, glow: f32, hover: f32, lamps: Option<super::Ch
             let lamp = UiLight {
                 id: 12_670, center: [center.x.into(), center.y.into()],
                 viewport: [viewport.width.into(), viewport.height.into()],
-                color: [1., 0.025, 0.018], power: glow * (1. + hover * 0.35),
+                color: crate::theme::Role::Alert.linear(), power: glow * (1. + hover * 0.35),
                 shape: UiLightShape::Disc { radius: YOLO_RADIUS },
             };
             frame.borrow_mut().status_lights.extend(lamp.clipped_to([clip.left(), clip.top(), clip.right(), clip.bottom()].map(f32::from)));
@@ -167,7 +167,7 @@ fn yolo_indicator(selected: bool, glow: f32, hover: f32, lamps: Option<super::Ch
         if glow > 0. {
             let disc = Bounds::centered_at(center, size(radius * 2., radius * 2.));
             window.paint_drop_shadows(disc, radius.into(), &[BoxShadow {
-                color: rgb(0xff160c).opacity(glow * (0.72 + 0.22 * hover)).into(),
+                color: rgb(crate::theme::Role::Alert.rgb()).opacity(glow * (0.72 + 0.22 * hover)).into(),
                 offset: Default::default(), blur_radius: px(6.), spread_radius: px(1.), inset: false,
             }]);
         }
@@ -329,7 +329,7 @@ pub(super) fn row(
             let generation = generations[control.index()];
             let action = StatusAction::Session(control, generation);
             let level = if enabled { feedback.levels[control.index()] } else { 0. };
-            let color = ink(forced, 0xbdbdbd).blend(ink(forced, oneiron_native_dev::theme::SIGNAL_ORANGE).opacity(glow))
+            let color = ink(forced, 0xbdbdbd).blend(ink(forced, crate::theme::Role::Icon.rgb()).opacity(glow))
                 .blend(rgb(0xffffff).opacity(level * (1. - 0.6 * glow)));
             let hint = match (controls.subagents, enabled) {
                 (Some(on), _) if on != selected => crate::i18n::tr("子代理"),

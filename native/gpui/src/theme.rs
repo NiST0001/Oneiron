@@ -1,4 +1,6 @@
-//! Oneiron theme IDs and pure RGB fixture palettes.
+//! Oneiron theme IDs and desktop color roles.
+mod colors;
+pub use colors::{Role, UiColors};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NativeColors {
@@ -51,7 +53,7 @@ impl NativePalette {
             return SliderColors { fill: 0xffffff, track: 0, core: 0, readout: 0xffffff, alert: 0xffffff };
         }
         SliderColors { fill: WHITE, track: GRAPHITE, core: DEEP_BLACK,
-            readout: if self.is_light() { DEEP_BLACK } else { WHITE }, alert: SIGNAL_ORANGE }
+            readout: if self.is_light() { DEEP_BLACK } else { WHITE }, alert: Role::Text.rgb() }
     }
 
     pub fn label(self) -> &'static str {
@@ -65,6 +67,7 @@ impl NativePalette {
         }
     }
     pub fn is_light(self) -> bool { false }
+    pub fn icon_ink(self) -> u32 { if self == Self::Contrast { 0xffffff } else { Role::Icon.rgb() } }
     pub fn selection_ink(self) -> u32 { self.colors().accent }
 
 
@@ -72,7 +75,7 @@ impl NativePalette {
         match self {
 
             Self::DivisionDark => NativeColors { background: 0x1c1c1c, panel: 0x242424, surface: 0x2c2c2c,
-                raised: 0x343434, border: 0x565656, text: 0xf2f2f2, muted: 0xcccccc, accent: 0xff7a1a, warm: 0xf4cb78 },
+                raised: 0x343434, border: 0x565656, text: 0xf2f2f2, muted: 0xcccccc, accent: Role::Text.rgb(), warm: Role::Warm.rgb() },
             Self::Contrast => NativeColors {
                 background: 0x000000, panel: 0x000000, surface: 0x000000,
                 raised: 0x202020, border: 0xffffff, text: 0xffffff,

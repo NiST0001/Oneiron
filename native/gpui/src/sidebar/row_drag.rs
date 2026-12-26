@@ -3,7 +3,7 @@ use std::{collections::HashMap, rc::Rc, time::Instant};
 use oneiron_ui::animation::ScalarTransition;
 use gpui::{Bounds, Context, DispatchPhase, MouseButton, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Window, canvas, fill, point, prelude::*, px, rgb, size};
-use crate::{theme::{SIGNAL_ORANGE, WHITE}, topbar::{HOLD, SLOP_SQUARED}};
+use crate::{theme::{Role, WHITE}, topbar::{HOLD, SLOP_SQUARED}};
 use super::{SidebarView, organizer::FolderTarget, session_list::row_band::RowPlan, tree::{Reorder, Row, Siblings}};
 
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -217,7 +217,7 @@ impl SidebarView {
             if view.forced_colors || !view.ui_lights { return Some(line); }
             let y = line.center().y;
             crate::controls::content_glass::light(window, point(line.left(), y), Some(point(line.right(), y)),
-                2., 2., [1., 0.29, 0.025]);
+                2., 2., crate::theme::Role::Light.linear());
             None
         }, move |_, fallback, window, cx| {
             // Down and up can both arrive before the next paint.
@@ -235,7 +235,7 @@ impl SidebarView {
             });
             let view = owner.read(cx);
             if let Some(line) = fallback {
-                window.paint_quad(fill(line, rgb(if view.forced_colors { WHITE } else { SIGNAL_ORANGE })));
+                window.paint_quad(fill(line, rgb(if view.forced_colors { WHITE } else { Role::Light.rgb() })));
             }
         }).absolute().inset_0().size_full()
     }

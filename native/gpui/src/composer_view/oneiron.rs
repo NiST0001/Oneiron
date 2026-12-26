@@ -86,7 +86,7 @@ pub(super) fn editor_style(enabled: bool, forced: bool) -> InputEditorStyle {
     InputEditorStyle {
         foreground,
         muted_foreground: rgb(if forced { 0xffffff } else if enabled { 0x858381 } else { 0xa9babc }).into(),
-        selection: rgb(if forced { 0x005fcc } else if enabled { 0x654530 } else { 0x496d80 }).into(),
+        selection: if forced { rgb(0x005fcc).into() } else { Default::default() },
         caret: foreground,
         ..Default::default()
     }

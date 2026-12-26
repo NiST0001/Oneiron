@@ -711,7 +711,7 @@ impl Render for SidebarView {
             let selected = !searching && index == section;
             let enabled = show_settings && self.running && pose.opacity > 0. && !self.panel_open;
             let palette = if forced { crate::theme::NativePalette::Contrast } else { crate::theme::NativePalette::DivisionDark };
-            let ink = rgb(if forced { 0xffffff } else if selected { crate::theme::SIGNAL_ORANGE } else { crate::theme::WHITE });
+            let ink = rgb(if forced { 0xffffff } else if selected { crate::theme::Role::Text.rgb() } else { crate::theme::WHITE });
             let id: gpui::ElementId = if searching { format!("settings-hit-{visible_index}-{title}").into() }
                 else { ("settings-section", index).into() };
             let button = Button::new(id.clone()).relative().left(px(pose.offset[0])).top(px(pose.offset[1]))

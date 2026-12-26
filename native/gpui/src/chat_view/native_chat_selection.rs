@@ -133,7 +133,8 @@ impl SelectionLeaf {
                         let active = marks.active() == Some(*hit);
                         let color = match (self.forced, active) {
                             (true, true) => 0x28568aff, (true, false) => 0x654c00ff,
-                            (false, true) => 0xff6500d0, (false, false) => 0xffcb326e,
+                            (false, true) => (crate::theme::Role::Accent.rgb() << 8) | 0xd0,
+                            (false, false) => (crate::theme::Role::Warm.rgb() << 8) | 0x6e,
                         };
                         window.paint_quad(gpui::fill(bounds, gpui::rgba(color)));
                     }

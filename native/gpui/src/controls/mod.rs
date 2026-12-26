@@ -12,7 +12,7 @@ pub(crate) use oneiron_native_dev::row_band::{RowBand, RowGrid};
 
 pub use oneiron_native_dev::activation::primary_activation;
 
-pub(crate) use corner_lights::{chamfered_rect_points, orange_corner_lights, orange_corner_lights_scaled};
+pub(crate) use corner_lights::{chamfered_rect_points, accent_corner_lights, accent_corner_lights_scaled};
 pub(crate) use corner_lights::selection_corners;
 pub use glass_button::{ButtonGeometry, GlassButtonState};
 pub use icons::{ControlIcon, control_icon, paint_icon};

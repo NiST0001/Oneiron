@@ -1,14 +1,14 @@
 //! Ordinary-session tools. Search and new drafts are local in both modes.
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use oneiron_ui::animation::ScalarTransition;
-use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, Focusable, Role, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, Focusable, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use gpui_base::{Button, input::{Input, InputAccessibility, InputEditorStyle, InputEvent, InputState}};
 
 mod dialogs;
 pub(super) mod visible_action;
 use visible_action::ClipAction;
 use crate::controls::{ControlIcon, content_glass::{SurfaceLevel, surface}, paint_icon, primary_activation};
-use crate::theme::{GRAPHITE, SIGNAL_ORANGE, WHITE};
+use crate::theme::{GRAPHITE, Role, WHITE};
 
 use super::{NewDraftIntent, SidebarView, session_route, tree::{Row, Session, SessionFilter, SessionKey, SessionSort}};
 
@@ -95,7 +95,7 @@ impl ProjectNavigation {
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(crate::i18n::placeholder(SEARCH_LABEL, window, cx));
             state.set_editor_style(search_editor_style(forced, false));
-            state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr(SEARCH_LABEL).into())));
+            state.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput)).with_label(Some(crate::i18n::tr(SEARCH_LABEL).into())));
             state
         });
         let observe = cx.observe_in(&input, window, |view, input, window, cx| {
@@ -493,7 +493,7 @@ impl SidebarView {
             let description = count.map_or_else(|| crate::i18n::tr("已归档").to_string(), |n| crate::tr_format!("已归档，{n} 个会话", "Archived, {n} chats"));
             let archived = self.project_button("project-archive", if pending == 0 { description } else { crate::tr_format!("{description}，{pending} 个会话有待处理请求", "{description}, {pending} chats with pending requests") },
                 enabled && intent.is_some(), cx, move |this, _, cx| { if let Some(intent) = &intent && this.archive_intent().as_ref() == Some(intent) { cx.emit(intent.clone()); } })
-                .aria_selected(active).when(active && warm, |b| b.text_color(rgb(SIGNAL_ORANGE)))
+                .aria_selected(active).when(active && warm, |b| b.text_color(rgb(Role::Text.rgb())))
                 .when(active && !warm, |b| b.underline())
                 .w_full().h_auto().min_h(px(ROW)).py(px(3.)).px(px(5.)).gap(px(5.)).flex_wrap()
                 .child(div().flex_none().flex().items_center().gap(px(5.))
@@ -588,7 +588,7 @@ impl SidebarView {
             let choices = || div().flex().flex_wrap().when(warm, |row| row.gap(px(4.)));
             let option = |b: Button, selected| b.aria_selected(selected)
                 .when(selected && warm, |b| b.font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(SIGNAL_ORANGE)))
+                    .text_color(rgb(Role::Text.rgb())))
                 .when(selected && !warm, |b| b.underline());
             let mut filters = choices();
             for (index, (value, text)) in FILTERS.into_iter().enumerate() {
@@ -637,7 +637,7 @@ impl SidebarView {
                     } else { this.guard_project_press(event, window, cx); }
                 })).w_full().aria_selected(selected)
                 .when(self.warm_project_tools(), |b| b.pl(px(25.)).gap(px(8.))
-                    .child(div().flex_none().size(px(5.)).rounded_full().bg(rgb(if selected { SIGNAL_ORANGE } else { TOOL_MUTED }).opacity(if selected && !active { 0.55 } else { 1. }))))
+                    .child(div().flex_none().size(px(5.)).rounded_full().bg(rgb(if selected { Role::Icon.rgb() } else { TOOL_MUTED }).opacity(if selected && !active { 0.55 } else { 1. }))))
                 .when(active, |b| b.underline()).child(label(title.into()));
             list = Some(list.unwrap_or_else(section).child(open.in_scroll_clip()));
         }
@@ -652,7 +652,7 @@ pub(super) fn search_editor_style(forced: bool, warm: bool) -> InputEditorStyle 
     InputEditorStyle {
         foreground, caret: foreground,
         muted_foreground: rgb(if forced { 0xffffff } else if warm { TOOL_MUTED } else { 0xb6c8d4 }).into(),
-        selection: rgb(if forced { 0x005fcc } else if warm { 0x555555 } else { 0x496d80 }).into(),
+        selection: if forced { rgb(0x005fcc).into() } else { Default::default() },
         ..Default::default()
     }
 }
@@ -687,11 +687,11 @@ pub(crate) enum Mark { New, Tools, Archive, Search, Project, Branch, Folder, Sta
 /// Thin foreground marks on the existing sidebar surface. No new lamp or asset.
 pub(super) fn project_icon(mark: Mark, warm: bool) -> impl IntoElement + gpui::Styled {
     let ink = if !warm { 0xeff5f8 } else { match mark {
-        Mark::Project | Mark::Star => SIGNAL_ORANGE,
+        Mark::Project | Mark::Star => Role::Icon.rgb(),
         Mark::New | Mark::Branch | Mark::Search => WHITE,
         _ => TOOL_MUTED,
     }};
-    mark_icon(mark, ink, if warm { SIGNAL_ORANGE } else { WHITE })
+    mark_icon(mark, ink, if warm { Role::Icon.rgb() } else { WHITE })
 }
 
 pub(crate) fn place_icon(mark: Mark, ink: u32) -> impl IntoElement + gpui::Styled {

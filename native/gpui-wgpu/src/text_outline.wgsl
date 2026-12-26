@@ -2,7 +2,7 @@ struct TextOutlineParams {
     radius: f32,
     title_strength: f32,
     sender_strength: f32,
-    _pad0: f32,
+    sender_rgb: u32,
     title_bounds: vec4f,
     title_color: vec3f,
     _pad1: f32,
@@ -124,7 +124,7 @@ fn glow_layers(kind: u32, fill: f32, uv: vec2f, bounds: vec4f, dx: vec2f, dy: ve
     let sender = kind == SENDER_GLOW;
     let core = select(vec3f(0.98, 0.99, 1.0), vec3f(1.0, 0.96, 0.90), sender);
     if (fill >= 1.0) { return vec4f(core, 1.0); }
-    let rim_color = select(text_outline.title_color, vec3f(1.0, 0.40, 0.12), sender);
+    let rim_color = select(text_outline.title_color, unpack4x8unorm(text_outline.sender_rgb).zyx, sender);
     let rim_radius = glow_rim_radius(radius);
     let rim_sample = max_mask_channel(outline_neighborhood(uv, bounds, dx, dy, rim_radius));
     let rim_mask = max(rim_sample, select(0.0, base_mask, radius <= rim_radius));

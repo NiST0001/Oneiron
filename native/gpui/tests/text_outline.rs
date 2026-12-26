@@ -7,13 +7,13 @@ use text_outline::{MONO_GLYPH_TAG, PARAMS_SIZE, SenderGlow, TextOutline, TitleGl
 fn outline_uniform_and_geometry_contract() {
     let base = TextOutline { radius: 1.5, title_glow: None, sender_glow: None };
     let glow = TitleGlow { bounds: [1.0, 2.0, 7.0, 9.0], strength: 0.8, color: [0.25, 0.9, 1.0] };
-    let sender = SenderGlow { bounds: [90.0, 100.0, 140.0, 125.0], strength: 0.5 };
+    let sender = SenderGlow { color: 0xff681f, bounds: [90.0, 100.0, 140.0, 125.0], strength: 0.5 };
     let with_glow = |title_glow| Some(TextOutline { title_glow: Some(title_glow), ..base });
     let both = TextOutline { title_glow: Some(glow), sender_glow: Some(sender), ..base };
     let bytes = params_bytes(Some(both));
     assert_eq!(bytes.len(), 64);
     let words: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_ne_bytes(b.try_into().unwrap())).collect();
-    assert_eq!(words, [1.5, 0.8, 0.5, 0.0, 1.0, 2.0, 7.0, 9.0, 0.25, 0.9, 1.0, 0.0, 90.0, 100.0, 140.0, 125.0]);
+    assert_eq!(words, [1.5, 0.8, 0.5, f32::from_bits(0xff681f), 1.0, 2.0, 7.0, 9.0, 0.25, 0.9, 1.0, 0.0, 90.0, 100.0, 140.0, 125.0]);
     let clamped_sender = params_bytes(Some(TextOutline { sender_glow: Some(SenderGlow { strength: 2.0, ..sender }), ..both }));
     assert_eq!(&clamped_sender[8..12], &1.0f32.to_ne_bytes());
     for invalid in [SenderGlow { strength: 0.0, ..sender }, SenderGlow { strength: f32::NAN, ..sender },
@@ -145,7 +145,7 @@ fn gpu_mono_outline_real_shader() {
             let sprite = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &sprite_bytes, usage: wgpu::BufferUsages::STORAGE });
             let sprite_bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &sprite_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: sprite.as_entire_binding() }] });
             let title_glow = title_right.map(|right| TitleGlow { bounds: [0.5, 0.0, right, 5.0], strength: 0.8, color: [0.24, 0.90, 1.0] });
-            let sender_glow = sender.map(|(_, right)| SenderGlow { bounds: [0.0, 0.0, right, 5.0], strength: 1.0 });
+            let sender_glow = sender.map(|(_, right)| SenderGlow { color: 0xff681f, bounds: [0.0, 0.0, right, 5.0], strength: 1.0 });
             let params = buffer(&params_bytes(enabled.then_some(TextOutline { radius, title_glow, sender_glow })));
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &globals_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: gamma.as_entire_binding() }, wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() }] });
             let target = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 10, height: 5, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });

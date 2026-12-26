@@ -112,7 +112,7 @@ export class BotMemory {
     return null
   }
 
-  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' }>) {
+  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'wakeup' | 'wake.claim' }>) {
     if (operation.action === 'pauseDaily') { this.dailyPaused = true; return Promise.resolve(null) }
     if (operation.action === 'daily') this.dailyPaused = false
     return this.request(async () => {

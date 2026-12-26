@@ -150,7 +150,7 @@ impl Slot {
         // The slot provides the horizontal projection and available top, but
         // the seat is the visible outer bar edge, independent of its border.
         UiLight::topbar_tab(self.x, [top, bottom], [glass.viewport_width, glass.viewport_height],
-            (self.width - self.width.min(8.0) * 0.5).min(fit)).map(UiLight::upward)
+            (self.width - self.width.min(8.0) * 0.5).min(fit)).map(|lamp| UiLight { color: crate::theme::Role::Blue.linear(), ..lamp.upward() })
     }
 }
 

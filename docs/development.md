@@ -10,7 +10,7 @@
 
 常规材质下，GPUI 默认使用[「黎明海面」](../native/raytrace/src/shaders/dawn_procedural.wgsl)。太阳辉光与雾带由着色器在像素格上直接生成，无额外 Bloom pass。种子缺省为 `619`，外观页省去种子编辑。旧曲线／粒子／体积雾场景、静态地平线、传统点阵、内置位图版与内置 SVG 版均已退役。Rust 启动读取旧背景偏好时将已知退役选项解释为程序化黎明，保留已保存的有效种子，启动时不写回文件。
 
-在「设置 → 外观 → 背景」还可选择赛博废墟、工业核心、奥术环城与废墟圣环，点击预览卡片即切换并保存。四景使用 [Rust 像素绘制](../native/raytrace/src/landscape/) 和 [WGSL 动效](../native/raytrace/src/shaders/landscape.wgsl)，沿原背景时钟与玻璃合成，运行时无需原图或视频。
+在「设置 → 外观 → 背景」还可选择赛博废墟、工业核心、奥术环城与废墟圣环，点击预览卡片即切换并保存。金鱼与钟塔另提供[可编辑的程序化壁纸原稿](../native/raytrace/wallpapers/README.md)，可在同页导入自己的 `.oneiron-wallpaper` 文件。原四景使用 [Rust 像素绘制](../native/raytrace/src/landscape/) 和 [WGSL 动效](../native/raytrace/src/shaders/landscape.wgsl)，沿原背景时钟与玻璃合成，运行时无需原图或视频。
 
 导入时在「设置 → 外观 → 背景」填写本机 SVG 文件的完整绝对路径，按回车或点击「SVG 背景」卡片切换，沿用 `svg` 偏好。颜色、透明度、图形大小和动效由 SVG 定义；完整画布居中等比适配窗口，无裁切、拉伸或自动像素化。现有背景附件与有限后壁供玻璃透射和倒角反射，彩色 SVG 无 HDR 亮部提升。
 

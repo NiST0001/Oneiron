@@ -153,23 +153,31 @@ export async function syncAssetTree(current: OpenProject, project: CreationProje
 export async function withAssetRenames(entry: OpenProject['entry'], moves: AssetRename[], publish?: () => Promise<void>) {
   if (!moves.length) return publish?.()
   const root = await assetRoot(entry, moves.flatMap(m => [m.from, m.to]))
-  async function move(from: string, to: string) {
-    const source = join(root, from), target = join(root, to)
+  return withFileMoves(async move => {
+    for (const item of moves) await move(join(root, item.from), join(root, item.to))
+    await publish?.()
+  })
+}
+
+// Local history and the project can reside on separate volumes.
+export async function withFileMoves<T>(work: (move: (from: string, to: string) => Promise<void>) => Promise<T>): Promise<T> {
+  async function move(source: string, target: string) {
     try { await link(source, target) }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(`已有同名文件：${basename(to)}`)
-      throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'EEXIST') throw new Error(`已有同名文件：${basename(target)}`)
+      if (code !== 'EXDEV') throw error
+      await copyFile(source, target, constants.COPYFILE_EXCL)
     }
     try { await unlink(source) }
     catch (error) { await unlink(target); throw error }
   }
-  const completed: AssetRename[] = []
+  const completed: { from: string; to: string }[] = []
   try {
-    for (const item of moves) {
-      await move(item.from, item.to)
-      completed.push(item)
-    }
-    await publish?.()
+    return await work(async (from, to) => {
+      await move(from, to)
+      completed.push({ from, to })
+    })
   } catch (error) {
     for (const { from, to } of completed.reverse()) await move(to, from)
     throw error

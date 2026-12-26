@@ -131,7 +131,7 @@ fn origin(source: &str) -> (&'static str, u32) {
     let package = npm.or(repo).unwrap_or(source).split_once('/').map_or(npm.unwrap_or(source), |(_, name)| name);
     match (npm_scope.as_deref(), git_owner.as_deref()) {
         (Some("@earendil-works" | "@mariozechner"), _) | (_, Some("earendil-works" | "badlogic")) => (crate::i18n::tr("◆ Pi 官方"), 0x88d9ff),
-        (_, Some("nist0001")) => (crate::i18n::tr("◆ Oneiron 官方"), 0xff681f),
+        (_, Some("nist0001")) => (crate::i18n::tr("◆ Oneiron 官方"), crate::theme::Role::Icon.rgb()),
         _ if package.starts_with("oneiron-") => (crate::i18n::tr("◇ 第三方 Oneiron"), 0xffbc87),
         _ => (crate::i18n::tr("◇ 第三方 Pi"), 0xc1cad6),
     }

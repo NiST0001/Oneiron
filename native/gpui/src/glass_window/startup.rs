@@ -119,6 +119,7 @@ impl GraphicsState {
         let preferences = settings.map(|snapshot| renderer.restore_startup_settings(&snapshot, self.options).map(|()|
             snapshot.globals.iter().any(|edit| edit.control == Control::Paused && edit.value > 0.5)));
         if !self.preferences.forced_colors {
+            renderer.set_source_colors(crate::theme::UiColors::current().source_colors())?;
             if let Some(image) = image { renderer.set_image_background(image.width, image.height, &image.rgba)?; }
             if let Some(wallpaper) = wallpaper { install_wallpaper(renderer, &wallpaper, &self.wallpaper_settings)?; }
         }

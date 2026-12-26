@@ -37,7 +37,7 @@ export type AgentBridge = Pick<BridgeRuntime,
   // project trust
   | 'getProjectTrust' | 'setProjectTrust'
   // backend start
-  | 'start' | 'reflectBot'
+  | 'start' | 'reflectBot' | 'wakeBot' | 'groupBot'
   // session transfer
   | 'migrateSessionToProject' | 'retainSessionFileResources' | 'deleteSession'
   // follow ups

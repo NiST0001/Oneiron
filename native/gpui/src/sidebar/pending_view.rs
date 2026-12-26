@@ -4,7 +4,7 @@ use gpui::{Context, Div, FocusHandle, KeyDownEvent, ScrollHandle, Stateful, Wind
 use gpui_base::Button;
 use oneiron_ui::{animation::ScalarTransition, sidebar::SidebarMode};
 
-use super::{FooterLayout, SidebarView, pending_navigation::PendingRow, session_marker::UNREAD_INK};
+use super::{FooterLayout, SidebarView, pending_navigation::PendingRow};
 use crate::controls::{SmoothScrollHandle, content_glass, primary_activation};
 
 #[derive(Default)]
@@ -237,9 +237,9 @@ impl SidebarView {
                     .track_focus(&self.pending.trigger).aria_expanded(open)
                     .accessibility_label(crate::tr_format!("{tip}，左键跳转，空消息时展开或收起，右键展开或收起消息", "{tip}, click to jump, right-click to toggle messages"))
                     .text_size(px(14.)).text_color(ink).focus_visible(|s| s.border_2().border_color(rgb(0xffffff)))
-                    .child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { UNREAD_INK })).child(crate::tr_format!("未读 {unread}", "Unread {unread}")))
+                    .child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { crate::theme::Role::Unread.rgb() })).child(crate::tr_format!("未读 {unread}", "Unread {unread}")))
                     .child(div().flex_1().min_w_0().truncate().child(preview))
-                    .when(count > 0, |b| b.child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { 0xff6760 })).child(crate::tr_format!("待 {count}", "Pending {count}"))))
+                    .when(count > 0, |b| b.child(div().flex_none().whitespace_nowrap().text_color(rgb(if forced { 0xffffff } else { crate::theme::Role::Alert.rgb() })).child(crate::tr_format!("待 {count}", "Pending {count}"))))
                     .child(if open { "⌄" } else { "⌃" })
                     .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(tip.clone(), forced)).into())
                     .map(crate::p4_models::panel_style::Projected)
@@ -327,8 +327,8 @@ impl SidebarView {
                 .child(div().relative().w_full().h(px(full)).min_h_0().flex_none().flex().gap_1().p_2().rounded(px(16.))
                     .when(forced, |d| d.bg(rgb(0x000000)))
                     .when(!forced, |d| d.child(surface(16., footer_gain, true)))
-                    .child(column(crate::tr_format!("已完成 · {unread}", "Completed · {unread}"), UNREAD_INK, completed))
-                    .child(column(crate::tr_format!("待处理 · {count}", "Pending · {count}"), 0xff6760, items))
+                    .child(column(crate::tr_format!("已完成 · {unread}", "Completed · {unread}"), crate::theme::Role::Unread.rgb(), completed))
+                    .child(column(crate::tr_format!("待处理 · {count}", "Pending · {count}"), crate::theme::Role::Alert.rgb(), items))
                     .map(crate::p4_models::panel_style::Projected)));
         }
         Some(region)

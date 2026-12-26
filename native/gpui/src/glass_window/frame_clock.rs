@@ -36,29 +36,48 @@ impl SvgFrames {
     }
 }
 
-/// Only the settings gallery needs these stills. Build the plates and both
-/// pipelines off the UI thread; submit the recorded work on the window queue.
+/// Build stills off the UI thread, then submit on the window queue. Imported
+/// prints are processed individually so each atlas retires after its preview.
 impl super::RootView {
     pub(super) fn schedule_gallery(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         use oneiron_raytrace_lab::dot_matrix::WallpaperGallery;
         let editor = &self.content.read(cx).wallpaper_editor;
-        if editor.read(cx).previews_started { return; }
+        let builtins = !editor.read(cx).previews_started;
+        if !builtins && editor.read(cx).pending_previews.is_empty() { return; }
         let state = self.graphics.borrow();
         let Some(device) = state.gpu_device.clone() else { return; };
         let seed = state.wallpaper_settings.dawn_seed;
-        editor.clone().update(cx, |editor, _| editor.previews_started = true);
+        let imports = editor.clone().update(cx, |editor, _| {
+            editor.previews_started = true;
+            std::mem::take(&mut editor.pending_previews)
+        });
+        let batches = builtins.then_some(None).into_iter().chain(imports.into_iter().map(Some));
         cx.spawn_in(window, async move |this, cx| {
-            let gallery = cx.background_executor().spawn(async move { WallpaperGallery::prepare(&device, seed) }).await;
-            let Ok(Some(read)) = this.update_in(cx, |root, _, _| {
-                let state = root.graphics.borrow();
-                if state.closing { return None; }
-                Some(state.renderer.as_ref()?.submit_wallpaper_gallery(gallery))
-            }) else { return; };
-            let frames = cx.background_executor().spawn(async move { read() }).await;
-            let _ = this.update_in(cx, |root, _, cx| {
-                let editor = root.content.read(cx).wallpaper_editor.clone();
-                editor.update(cx, |editor, cx| editor.show_gallery(frames, cx));
-            });
+            for source in batches {
+                let device = device.clone();
+                let (source, gallery) = cx.background_executor().spawn(async move {
+                    let gallery = match source.as_deref() {
+                        Some(text) => WallpaperGallery::imported(&device, text),
+                        None => WallpaperGallery::prepare(&device, seed),
+                    };
+                    (source, gallery)
+                }).await;
+                let frames = match gallery {
+                    Ok(gallery) => {
+                        let Ok(Some(read)) = this.update_in(cx, |root, _, _| {
+                            let state = root.graphics.borrow();
+                            if state.closing { return None; }
+                            Some(state.renderer.as_ref()?.submit_wallpaper_gallery(gallery))
+                        }) else { return; };
+                        cx.background_executor().spawn(async move { read() }).await
+                    }
+                    Err(error) => Err(error),
+                };
+                let _ = this.update_in(cx, |root, _, cx| {
+                    let editor = root.content.read(cx).wallpaper_editor.clone();
+                    editor.update(cx, |editor, cx| editor.show_gallery(source.as_ref(), frames, cx));
+                });
+            }
         }).detach();
     }
 }
@@ -69,6 +88,7 @@ pub(super) fn install_wallpaper(renderer: &mut Renderer, source: &PreparedBackgr
     match source {
         PreparedBackground::DawnProcedural => renderer.set_dawn_procedural_background(settings.dawn_seed),
         PreparedBackground::Landscape(scene) => renderer.set_landscape_background(*scene),
+        PreparedBackground::Print(print) => renderer.set_print_background(print),
         // Dawn is the renderer's retained full-color SVG sampling mode, not a preset here.
         PreparedBackground::Svg { raster, .. } =>
             renderer.set_svg_dot_background(raster.width, raster.height, &raster.rgba, DotAnimation::Dawn),

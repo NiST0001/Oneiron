@@ -370,7 +370,7 @@ fn close_arrow_lights(index: usize, axis: Axis, [a, tip, b]: [Point<Pixels>; 3],
             id: 12500 + (index + side * CLOSE_SLOTS) as u64,
             center: [tip.x.into(), tip.y.into()],
             viewport: [viewport.width.into(), viewport.height.into()],
-            color: [1., 0.035, 0.025],
+            color: crate::theme::Role::Alert.linear(),
             power: 0.275,
             shape: UiLightShape::MountedSegment { end: [end.x.into(), end.y.into()], stroke: CLOSE_ARROW_STROKE,
                 plane_z: corner_light_plane(GLASS_FRONT_Z, viewport.height.into()), clip: None },
@@ -382,7 +382,7 @@ fn close_arrow_lights(index: usize, axis: Axis, [a, tip, b]: [Point<Pixels>; 3],
 // The optical core adds radiance under it; it never replaces the glyph.
 fn arrow_ink(mix: f32, ui_lights: bool) -> Rgba {
     let idle = rgba(0xd4d4d484);
-    let mut ink = rgb(0xd4d4d4).blend(rgb(0xe02820).opacity(mix));
+    let mut ink = rgb(0xd4d4d4).blend(rgb(crate::theme::Role::Alert.rgb()).opacity(mix));
     let peak = if ui_lights { 0.86 } else { 1. };
     ink.a = idle.a + (peak - idle.a) * mix;
     ink
@@ -444,7 +444,7 @@ fn close_button(
             if mix > 0. {
                 for (radius, gain) in [(3.25, 0.03), (2., 0.08)] {
                     if let Some(path) = close_arrow_path(points, radius, None) {
-                        window.paint_path(path, rgb(0xff1008).opacity(gain * mix));
+                        window.paint_path(path, rgb(crate::theme::Role::Alert.rgb()).opacity(gain * mix));
                     }
                 }
             }

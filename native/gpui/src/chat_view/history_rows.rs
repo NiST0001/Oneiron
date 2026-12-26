@@ -23,6 +23,7 @@ pub(super) struct BackendScroll {
     pub(super) smooth: SmoothScrollHandle,
     pub(super) showed_rows: Rc<Cell<bool>>,
     pub(super) entities: BackendRowEntities,
+    pictures: super::reply_images::Cache,
     measurements: Rc<RefCell<HistoryMeasurements>>,
 }
 impl Default for BackendScroll {
@@ -30,7 +31,7 @@ impl Default for BackendScroll {
         let handle = ScrollHandle::new();
         Self { smooth: SmoothScrollHandle::new(handle.clone()),
             handle, showed_rows: Rc::new(Cell::new(false)), entities: Default::default(),
-            measurements: Default::default() }
+            pictures: Default::default(), measurements: Default::default() }
     }
 }
 
@@ -201,6 +202,7 @@ pub(super) struct BackendRowView {
     measure_only: bool,
     code_toolbar: bool,
     image_root: SharedString,
+    pictures: super::reply_images::Cache,
     selection: Option<TranscriptSelection>,
     oneiron: bool,
 }
@@ -223,7 +225,7 @@ impl gpui::Render for BackendRowView {
         if row.user {
             return user_bubble(row, body, self.content.index, &self.frame, self.forced, self.oneiron);
         }
-        let body = self.content.markdown.images.append(body, &self.image_root, self.measure_only);
+        let body = self.content.markdown.images.append(body, &self.image_root, self.measure_only, &self.pictures);
         message_body(self.content.index, MessageBodyRole::Assistant, body, &self.frame, self.forced, self.oneiron)
     }
 }
@@ -307,7 +309,7 @@ impl BackendHistoryRows {
                 let body = if measure_only { markdown.measure(self.forced, false) }
                     else { markdown.render(self.forced, false, false, self.markdown_now, &self.markdown_receipts, false, None, search, index) };
                 if row.user { return user_bubble(row, body, index, &self.frame, self.forced, self.oneiron).into_any_element(); }
-                let body = markdown.images.append(body, &self.image_root, measure_only);
+                let body = markdown.images.append(body, &self.image_root, measure_only, &self.scroll.pictures);
                 return message_body(index, MessageBodyRole::Assistant, body, &self.frame, self.forced, self.oneiron).into_any_element();
             };
             // Live rows converge to SDK rows under the same private render key.
@@ -346,7 +348,7 @@ impl BackendHistoryRows {
                 entity
             } else {
                 let entity = cx.new(|_| BackendRowView {
-                    image_root: self.image_root.clone(),
+                    image_root: self.image_root.clone(), pictures: self.scroll.pictures.clone(),
                     content: BackendRowContent::new(self.rows.clone(), index), frame: self.frame.clone(), forced: self.forced,
                     animate, live: row.latest_page && row.sdk_id.is_none(), now: self.markdown_now,
                     receipts: self.markdown_receipts.clone(), open_link, measure_only, code_toolbar, selection, oneiron: self.oneiron,

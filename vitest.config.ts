@@ -6,6 +6,7 @@ export default defineConfig({
   define: { __ONEIRON_APP_VERSION__: JSON.stringify(version) },
   test: {
     environment: 'node',
+    setupFiles: ['./tests/pi-agent-dir.ts'],
     include: TEST_FILE_PATTERNS,
     restoreMocks: true,
     clearMocks: true,

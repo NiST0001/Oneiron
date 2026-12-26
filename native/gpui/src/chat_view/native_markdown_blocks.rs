@@ -288,7 +288,7 @@ fn parse_body(source: &str, images: Option<&mut super::reply_images::Images>) ->
 fn body_blocks(source: &str, group: Option<&Group>, images: Option<&mut super::reply_images::Images>) -> Vec<Block> {
     let mut blocks = parse_body(source, images);
     if let Some(group) = group {
-        use oneiron_raytrace_lab::ui_material::{UI_BLUE_SRGB, UI_ORANGE_SRGB};
+        use crate::theme::Role;
         let mut line = |slot, label: &str, text: &str, color| {
             let style = HighlightStyle { font_weight: Some(FontWeight::BOLD), color: Some(rgb(color).into()), ..Default::default() };
             // Tool leaves have no Markdown source offset. Reserve two slots per call.
@@ -297,8 +297,8 @@ fn body_blocks(source: &str, group: Option<&Group>, images: Option<&mut super::r
             }));
         };
         for (i, (question, answer)) in group.questions().enumerate() {
-            line(2 * i, crate::i18n::tr("问题："), question, UI_ORANGE_SRGB);
-            if let Some(answer) = answer { line(2 * i + 1, crate::i18n::tr("回答："), answer, UI_BLUE_SRGB); }
+            line(2 * i, crate::i18n::tr("问题："), question, Role::Assistant.rgb());
+            if let Some(answer) = answer { line(2 * i + 1, crate::i18n::tr("回答："), answer, Role::User.rgb()); }
         }
     }
     blocks

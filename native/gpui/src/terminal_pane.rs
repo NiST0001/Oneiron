@@ -7,7 +7,7 @@ use gpui::{prelude::*, Bounds, ClipboardEntry, ClipboardItem, ElementInputHandle
 use oneiron_native_dev::{agent_wire::{AgentMethod, AgentMode}, read_only_owner::{OwnerEvent, OwnerState, ReadOnlyOwner}};
 
 use crate::{backend_terminal::{Availability, TerminalModel}, controls::{StatusHint, content_glass},
-    p4_models::panel_style, p6_terminal_state::key, theme::{NativePalette, SIGNAL_ORANGE}};
+    p4_models::panel_style, p6_terminal_state::key, theme::{NativePalette, Role}};
 
 #[path = "terminal_paint.rs"]
 mod paint;
@@ -192,7 +192,7 @@ impl Render for TerminalPane {
         let directory = session.map(|s| s.vt.meta.cwd.as_str()).or(cwd);
         let mut header = div().flex().items_center().gap_3().h(px(40.)).flex_none()
             .child(div().font_family(code.clone()).text_size(px(20.)).flex_none()
-                .text_color(rgb(if forced { colors.text } else { SIGNAL_ORANGE })).child(">_"))
+                .text_color(rgb(if forced { colors.text } else { Role::Icon.rgb() })).child(">_"))
             .when_some(directory, |bar, dir| {
                 let name = std::path::Path::new(dir).file_name().and_then(|s| s.to_str()).unwrap_or(dir);
                 let path = gpui::SharedString::from(dir.to_owned());

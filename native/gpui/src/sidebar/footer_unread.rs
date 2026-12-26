@@ -219,7 +219,7 @@ impl UnreadSessions {
         let Some(receipt) = receipt else { self.interrupt_reading(); return false; };
         let since = self.viewing.take().filter(|(old, rev, _)| *rev == revision && *old == receipt)
             .map_or(now, |(_, _, since)| since);
-        if now.duration_since(since) >= std::time::Duration::from_millis(1200) {
+        if now.duration_since(since) >= std::time::Duration::from_secs(5) {
             return self.read(receipt);
         }
         self.viewing = Some((receipt, revision, since));
@@ -300,14 +300,14 @@ mod tests {
         unread.interrupt_reading();
         assert!(!unread.confirm_visible(first.clone(), 1, at(5000)));
         assert!(!unread.confirm_visible(first.clone(), 2, at(6100)));
-        assert!(!unread.confirm_visible(first.clone(), 2, at(7299)));
-        assert!(unread.confirm_visible(first, 2, at(7300)));
+        assert!(!unread.confirm_visible(first.clone(), 2, at(11099)));
+        assert!(unread.confirm_visible(first, 2, at(11100)));
         unread.observe_at(&snapshot(2), 12);
         assert!(unread.painted_tail(&target, 11).is_none());
         assert_eq!(unread.summary().unwrap().count, 1);
         let second = unread.painted_tail(&target, 13);
-        assert!(!unread.confirm_visible(second.clone(), 2, at(8000)));
-        assert!(unread.confirm_visible(second, 2, at(9200)));
+        assert!(!unread.confirm_visible(second.clone(), 2, at(12000)));
+        assert!(unread.confirm_visible(second, 2, at(17000)));
     }
 
     #[test]

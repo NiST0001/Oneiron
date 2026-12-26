@@ -191,7 +191,7 @@ impl TopbarView {
 
     pub(super) fn oneiron_wordmark(&self, window: &Window) -> gpui::Div {
         let ink = rgb(if self.forced { 0xffffff } else { 0xe4e0d9 });
-        let accent = rgb(if self.forced { 0xffffff } else { 0xef7e3f });
+        let accent = rgb(if self.forced { 0xffffff } else { crate::theme::Role::Light.rgb() });
         div().absolute().left(px(if window.viewport_size().width < px(700.) { 12. } else { 24. }))
             .top(px(0.)).h_full().flex().items_center()
             .child(wordmark(window.viewport_size().width < px(1000.), ink, accent))
@@ -404,7 +404,7 @@ impl TopbarView {
                     [glass.viewport_width, glass.viewport_height], glass.y + glass.height, motion.gain));
             }
         }, move |bounds, _, window, _| {
-            if fallback { window.paint_quad(gpui::fill(bounds, rgb(if forced { 0xffffff } else { 0xef7e3f }))); }
+            if fallback { window.paint_quad(gpui::fill(bounds, rgb(if forced { 0xffffff } else { crate::theme::Role::Light.rgb() }))); }
         }).absolute().left(px(inset)).right(px(inset)).bottom(px(0.)).h(px(3.));
         (selection, indicator)
     }
@@ -461,9 +461,9 @@ pub(super) fn memory_title(title: gpui::Div, offset: f32, ink: gpui::Rgba) -> (g
 }
 
 pub(super) fn selected_title_ink(base: gpui::Rgba, selection: f32) -> gpui::Rgba {
-    let mut near_white = rgb(0xfffaf4);
-    near_white.a = selection;
-    base.blend(near_white)
+    let mut highlight = rgb(crate::theme::Role::Tab.rgb());
+    highlight.a = selection;
+    base.blend(highlight)
 }
 
 #[cfg(test)]
@@ -547,7 +547,7 @@ fn indicator_light(slot: usize, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, vi
     let (l, r) = (bounds.left() + radius, bounds.right() - radius);
     if !(r > l && radius > px(0.)) { return None; }
     UiLight::graded_segment(9040 + slot as u64, [l.as_f32(), y], [r.as_f32(), y], viewport,
-        [1., 0.23, 0.025], bounds.size.height.as_f32(), [6.60 * gain; 2])?
+        crate::theme::Role::Light.linear(), bounds.size.height.as_f32(), [6.60 * gain; 2])?
         .clipped_to([clip.left().as_f32(), clip.top().as_f32(), clip.right().as_f32(), clip.bottom().as_f32()])
         .map(UiLight::upward)
 }

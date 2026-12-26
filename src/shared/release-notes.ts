@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.34',
+    changes: [
+      '智能体支持群聊，可指定主持人、分配成员职责并切换讨论模式。多人讨论可能产生多次模型调用费用。',
+      '设置 → 外观提供七种动态背景，支持导入本机 .oneiron-wallpaper 程序化壁纸。'
+    ]
+  },
+  {
     version: '0.2.33',
     changes: [
       '全屏图片和视频支持以指针为中心缩放、拖动平移，按 0 恢复适窗。',

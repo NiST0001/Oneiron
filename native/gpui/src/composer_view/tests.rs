@@ -155,6 +155,17 @@ fn session_effect_stages_exact_parked_draft_without_rewinding_clock() {
                 assert!(main.clear_backend_draft(DESTINATION, &staged, window, cx));
                 assert_eq!(main.backend_draft_receipt(DESTINATION, cx).unwrap().revision, high_water + 1);
                 assert_eq!(main.backend_draft_receipt(SOURCE, cx), Some(source));
+                // A background acceptance clears only the parked editor. Re-entering
+                // the same text afterwards is a separate draft.
+                let route = "session:parked";
+                let sent = main.backend_draft_receipt(route, cx).unwrap();
+                let cleared = main.accept_backend_draft(route, &sent, window, cx).unwrap();
+                assert!(cleared.text.is_empty());
+                assert_eq!(composer.read(cx).editor.input, staged_input);
+                main.set_chat_context(false, route, CHAT_TAB, window, cx);
+                assert_eq!(main.backend_draft_receipt(route, cx), Some(cleared.clone()));
+                let newer = main.restore_backend_draft(route, &cleared, &sent.text, &DraftMedia::default(), window, cx).unwrap();
+                assert_eq!(main.accept_backend_draft(route, &sent, window, cx), Some(newer));
             });
         }).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();

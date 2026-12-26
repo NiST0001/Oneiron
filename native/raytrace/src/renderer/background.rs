@@ -37,6 +37,9 @@ impl Renderer {
     pub fn set_landscape_background(&mut self, scene: crate::landscape::Landscape) -> Result<(), String> {
         self.install_dot_background(|device, queue| Ok(DotMatrix::new_landscape(device, queue, scene)))
     }
+    pub fn set_print_background(&mut self, print: &crate::landscape::Print) -> Result<(), String> {
+        self.install_dot_background(|device, queue| DotMatrix::new_print(device, queue, print))
+    }
     /// Install the asset-free, shader-clock dawn on the existing finite Z=0 backdrop.
     pub fn set_dawn_procedural_background(&mut self, seed: u32) -> Result<(), String> {
         self.install_dot_background(|device, _queue| Ok(DotMatrix::new_dawn_procedural(device, seed)))

@@ -1,8 +1,8 @@
-//! Procedural wallpapers and explicitly selected local SVG.
+//! Procedural wallpapers, imported prints and explicitly selected local SVG.
 use std::{fs::OpenOptions, io::Read, path::{Path, PathBuf}, sync::Arc};
 use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
 use oneiron_native_dev::svg_source::validate_svg;
-pub(crate) use oneiron_raytrace_lab::landscape::Landscape;
+pub(crate) use oneiron_raytrace_lab::landscape::{Landscape, PRINTS, Print};
 
 mod svg_animation;
 pub(crate) mod ui;
@@ -14,6 +14,8 @@ pub(crate) const DEFAULT_DAWN_SEED: u32 = 619;
 pub(crate) enum WallpaperSource {
     DawnProcedural,
     Landscape(Landscape),
+    /// Bundled prints first, then the user's copies in import order.
+    Print(usize),
     Svg(PathBuf),
 }
 
@@ -21,11 +23,12 @@ pub(crate) enum WallpaperSource {
 pub(crate) struct WallpaperSettings {
     pub source: WallpaperSource,
     pub dawn_seed: u32,
+    pub imports: Vec<Arc<str>>,
 }
 
 impl Default for WallpaperSettings {
     fn default() -> Self {
-        Self { source: WallpaperSource::DawnProcedural, dawn_seed: DEFAULT_DAWN_SEED }
+        Self { source: WallpaperSource::DawnProcedural, dawn_seed: DEFAULT_DAWN_SEED, imports: Vec::new() }
     }
 }
 
@@ -34,7 +37,22 @@ impl WallpaperSettings {
     pub(crate) fn is_dawn_procedural(&self) -> bool { self.source == WallpaperSource::DawnProcedural }
     pub(crate) fn uses_shader_clock(&self) -> bool { !matches!(self.source, WallpaperSource::Svg(_)) }
 
+    pub(crate) fn prints(&self) -> impl Iterator<Item = &str> {
+        PRINTS.into_iter().map(|(_, text)| text).chain(self.imports.iter().map(AsRef::as_ref))
+    }
+
+    pub(crate) fn import(&mut self, text: String) {
+        let index = self.imports.iter().position(|s| **s == text).unwrap_or_else(|| {
+            self.imports.push(text.into());
+            self.imports.len() - 1
+        });
+        self.source = WallpaperSource::Print(PRINTS.len() + index);
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if let WallpaperSource::Print(index) = self.source && index >= PRINTS.len() + self.imports.len() {
+            return Err("invalid wallpaper index".into());
+        }
         if let WallpaperSource::Svg(path) = &self.source
             && (!path.is_absolute() || path.to_str().is_none()
                 || path.as_os_str().as_encoded_bytes().contains(&0))
@@ -76,6 +94,7 @@ pub(crate) enum PreparedBackground {
     /// Shader-only: no host pixels or canvas binding.
     DawnProcedural,
     Landscape(Landscape),
+    Print(Print),
     Svg { raster: SvgRaster, playback: Option<Arc<SvgPlayback>> },
 }
 
@@ -94,7 +113,7 @@ impl PreparedBackground {
 
     pub(crate) fn take_playback(&mut self) -> Option<Arc<SvgPlayback>> {
         match self {
-            Self::DawnProcedural | Self::Landscape(_) => None,
+            Self::DawnProcedural | Self::Landscape(_) | Self::Print(_) => None,
             Self::Svg { playback, .. } => playback.take(),
         }
     }
@@ -111,6 +130,9 @@ pub(crate) fn prepare_background(settings: &WallpaperSettings, svg_renderer: imp
     match &settings.source {
         WallpaperSource::DawnProcedural => Ok(PreparedBackground::DawnProcedural),
         WallpaperSource::Landscape(scene) => Ok(PreparedBackground::Landscape(*scene)),
+        WallpaperSource::Print(index) => Print::parse(settings.prints().nth(*index).unwrap())
+            .map(PreparedBackground::Print)
+            .map_err(|error| crate::tr_format!("壁纸格式错误：{error}", "Invalid wallpaper: {error}")),
         WallpaperSource::Svg(path) => prepare_svg(path, svg_renderer),
     }
 }
@@ -180,6 +202,21 @@ mod tests {
             assert!(matches!(prepared, PreparedBackground::Landscape(s) if s == scene));
             assert!(prepared.take_playback().is_none());
         }
+    }
+
+    #[test]
+    fn prints_share_the_same_shader_path_and_identify_the_bad_line() {
+        let mut settings = WallpaperSettings::default();
+        settings.import(PRINTS[0].1.to_owned());
+        for index in 0..=PRINTS.len() {
+            settings.source = WallpaperSource::Print(index);
+            assert!(settings.uses_shader_clock());
+            let prepared = prepare_background(&settings, || panic!("unexpected SVG request")).unwrap();
+            assert!(matches!(prepared, PreparedBackground::Print(_)));
+        }
+        settings.import("oneiron-wallpaper 1 Example\n# broken line\ncurve 5 6".into());
+        let error = prepare_background(&settings, || panic!("unexpected SVG request")).err().unwrap();
+        assert!(error.contains("3: curve"));
     }
 
     #[test]

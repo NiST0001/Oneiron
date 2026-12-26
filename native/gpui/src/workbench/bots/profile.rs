@@ -66,21 +66,14 @@ fn preset(index: usize) -> Value {
 }
 
 impl BotPanel {
-    pub(super) fn init_profile(&mut self) {
-        self.init_embedding();
-        let settings = &mut self.form["settings"];
-        if settings["mode"] == "cognition" { Self::init_mind(settings); }
-        self.saved_profile = self.form.clone();
-    }
-
-    fn init_mind(settings: &mut Value) {
+    pub(super) fn init_mind(settings: &mut Value) {
         if !settings["mind"].is_object() { settings["mind"] = preset(0); }
         if !settings["persona"].is_string() { settings["persona"] = json!(""); }
         if !settings["userName"].is_string() { settings["userName"] = json!(""); }
         memory_triggers(settings);
     }
 
-    fn choice(&self, id: impl Into<ElementId>, title: &str, selected: bool, window: &mut Window, cx: &mut Context<Self>,
+    pub(super) fn choice(&self, id: impl Into<ElementId>, title: &str, selected: bool, window: &mut Window, cx: &mut Context<Self>,
         change: impl Fn(&mut Self) + 'static) -> style::Projected<Button> {
         let label = if selected && self.palette == NativePalette::Contrast { format!("✓ {title}") } else { title.to_owned() };
         self.action(id, label, window, cx, move |p, _| change(p))
@@ -162,6 +155,66 @@ impl BotPanel {
         card.child(style::settings_row(crate::i18n::tr("MCP 服务"), "", self.palette).child(servers)).children(details)
     }
 
+    fn wake_edit(&mut self, edit: Value) {
+        for path in ["/wakeup/edit/seconds", "/wakeup/edit/intent"] {
+            self.fields.remove(path);
+            self.edited_fields.remove(path);
+        }
+        if edit.is_null() {
+            self.form["wakeup"].as_object_mut().unwrap().remove("edit");
+        } else {
+            self.form["wakeup"]["edit"] = edit;
+        }
+    }
+
+    fn wake_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        use crate::i18n::tr;
+        let enabled = self.form["wakeup"]["enabled"] == true;
+        let speak = self.form["wakeup"]["speak"] == true;
+        let mut buttons = style::actions().child(self.choice("wake-enable", tr("定时唤醒"), enabled, window, cx,
+            move |p| p.form["wakeup"]["enabled"] = json!(!enabled)));
+        if enabled {
+            buttons = buttons.child(self.choice("wake-speak", tr("唤醒后允许发言"), speak, window, cx,
+                move |p| p.form["wakeup"]["speak"] = json!(!speak)));
+        }
+        let mut card = style::settings_card(tr("自主唤醒"), "", self.palette, cx)
+            .child(buttons).child(tr("到时独立执行计划，可调用已授权工具并产生费用。关闭后暂停计划，空闲反思照常运行。"));
+        if enabled {
+            card = card.child(pair(
+                self.field("/wakeup/quietStart", tr("免打扰开始（HH:MM，可留空）"), false, window, cx),
+                self.field("/wakeup/quietEnd", tr("免打扰结束（HH:MM，可留空）"), false, window, cx)));
+        }
+        let edit = &self.form["wakeup"]["edit"];
+        if edit.is_null() && enabled && self.form["botId"].is_string() {
+            card = card.child(style::actions().child(self.action("wake-add", tr("添加唤醒计划"), window, cx,
+                |p, _| p.wake_edit(json!({"operation":"schedule","seconds":"","intent":""})))));
+        }
+        for (i, plan) in rows(&self.form["wakeup"]["plans"]).iter().enumerate() {
+            let at = oneiron_native_dev::conversation_time::absolute(plan["at"].as_f64().unwrap_or_default());
+            let mut row = style::settings_row(&at, "", self.palette).child(div().w_full().min_w_0().child(label(&plan["intent"]).to_owned()));
+            if edit.is_null() {
+                let update = json!({"operation":"update","id":plan["id"],"intent":plan["intent"],"seconds":""});
+                let cancel = json!({"operation":"cancel","id":plan["id"]});
+                row = row.child(style::actions()
+                    .child(self.action(("wake-update", i), tr("修改"), window, cx, move |p,_| p.wake_edit(update.clone())))
+                    .child(self.action(("wake-cancel", i), tr("取消计划"), window, cx, move |p,_| p.wake_edit(cancel.clone()))));
+            } else if edit["id"] == plan["id"] && edit["operation"] == "cancel" {
+                row = row.child(tr("保存后取消此计划"));
+            }
+            card = card.child(row);
+        }
+        if edit.is_object() {
+            if edit["operation"] != "cancel" {
+                let title = if edit["operation"] == "update" { tr("延后秒数（从保存起算，留空保留原时间）") } else { tr("多少秒后唤醒") };
+                card = card.child(self.field("/wakeup/edit/seconds", title, false, window, cx))
+                    .child(self.field("/wakeup/edit/intent", tr("唤醒意图"), true, window, cx));
+            }
+            card = card.child(style::actions().child(self.action("wake-reset", tr("放弃计划修改"), window, cx,
+                |p,_| p.wake_edit(Value::Null))));
+        }
+        card
+    }
+
     fn toggle_reflection(&mut self) {
         let settings = &mut self.form["settings"];
         if settings["reflection"].is_string() {
@@ -223,10 +276,11 @@ impl BotPanel {
         card.child(actions).child(style::settings_hint(crate::i18n::tr("学习和整理需长期记忆、嵌入模型与空闲反思。反思会调用模型，可能产生费用。"), self.palette))
     }
 
-    fn directory_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let enabled = self.ready() && cx.has_global::<WindowPicker>();
-        let button = style::action("bot-directory", crate::i18n::tr("选择目录…"), enabled, self.wire.scope().epoch, self.palette, window, cx)
-            .on_click(cx.listener(|panel, event, window, cx| {
+    pub(super) fn file_button(&self, id: &'static str, title: &'static str, mode: Mode,
+        window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let enabled = self.ready() && !self.avatar.loading && cx.has_global::<WindowPicker>();
+        style::action(id, title, enabled, self.wire.scope().epoch, self.palette, window, cx)
+            .on_click(cx.listener(move |panel, event, window, cx| {
                 if !panel.ready() || !crate::controls::primary_activation(event) { return; }
                 let Some(Field::Line(name)) = panel.fields.get("/name") else { return };
                 let owner = name.entity_id();
@@ -235,11 +289,17 @@ impl BotPanel {
                     Field::Body(input) => input.update(cx, |s, cx| s.marked_text_range(window, cx).is_some()),
                 }) { return; }
                 panel.picker.retire();
-                file_picker::choose(Mode::Directory, window, cx, move |panel, _, outcome, _, cx| {
-                    panel.picked_directory(owner, outcome);
+                file_picker::choose(mode, window, cx, move |panel, _, outcome, _, cx| {
+                    if !matches!(panel.fields.get("/name"), Some(Field::Line(name)) if name.entity_id() == owner) { return; }
+                    if mode == Mode::File { panel.pick_avatar(owner, outcome, cx); }
+                    else { panel.picked_directory(owner, outcome); }
                     cx.notify();
                 });
-            }));
+            }))
+    }
+
+    fn directory_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let button = self.file_button("bot-directory", crate::i18n::tr("选择目录…"), Mode::Directory, window, cx);
         let actions = style::actions().child(button).when(self.create_directory.is_some(), |row| {
             row.child(self.action("bot-default-directory", crate::i18n::tr("恢复默认"), window, cx, |panel, _| panel.create_directory = None))
         });
@@ -276,7 +336,11 @@ impl BotPanel {
                     .child(if cognitive { crate::i18n::tr("心智模式") } else { crate::i18n::tr("普通模式") }))
                 .child(self.fold_button("bot-manage", crate::i18n::tr("管理"), window, cx)));
         }
-        let mut identity = style::settings_surface(palette, cx).child(header);
+        let mut identity = style::settings_surface(palette, cx)
+            .child(div().w_full().flex().flex_wrap().items_center().gap_4()
+                .child(self.avatar_view(cx))
+                .child(div().min_w_0().flex_basis(px(260.)).flex_grow(1.).flex().flex_col().gap_1()
+                    .child(header).child(self.avatar_actions(window, cx))));
         if new {
             let mut mode = style::actions();
             for (key, title) in [("direct", crate::i18n::tr("普通")), ("cognition", crate::i18n::tr("心智"))] {
@@ -344,7 +408,7 @@ impl BotPanel {
                     move |p| p.form["autoSoul"] = json!(!auto))))
                 .child(crate::i18n::tr("启用后，从通用记忆中提炼沟通风格并更新 SOUL.md。每天（UTC）最多调用一次 openai-codex / gpt-6-luna · max，可能产生费用。"));
         }
-        let mut body = style::settings_page(palette).child(identity);
+        let mut body = style::settings_page(palette).child(identity).child(self.wake_card(window, cx));
         if !new {
             let linked = rows(&self.form["projects"]);
             let mut projects = style::settings_card(crate::i18n::tr("外部代码项目"), crate::i18n::tr("保存后将所选路径提供给智能体。对话仍使用原文件空间，权限沿用项目设置。"), palette, cx)
@@ -388,7 +452,7 @@ impl BotPanel {
                         let name = label(&item["name"]);
                         let group = if item["kind"] == "subagent" { "tool" } else { label(&item["kind"]) };
                         if group != kind || mcp_tool(item) || (kind == "tool" && (CODING.contains(&name)
-                            || matches!(name, "oneiron_sessions" | "oneiron_plugin_tool" | "oneiron_cognition_memory_search" | "oneiron_cognition_memory_request")
+                            || matches!(name, "oneiron_wakeup" | "oneiron_sessions" | "oneiron_plugin_tool" | "oneiron_cognition_memory_search" | "oneiron_cognition_memory_request")
                             || (cognitive && name == "oneiron_subagents"))) { return None; }
                         Some(i)
                     }).collect();

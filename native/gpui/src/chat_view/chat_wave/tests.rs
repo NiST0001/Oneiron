@@ -186,7 +186,7 @@ fn shared_palette_and_peak_power_reach_both_shoulders() {
         r.collect_lamps(BOUNDS, [1600., 100.], &mut lamps);
         let [marker, _] = crest(r);
         let tips = [r.points()[0][0], r.points().last().unwrap()[0]];
-        let (power, color) = if role == 0 { (2.56, UI_GOLD) } else { (2.32, UI_BLUE) };
+        let (power, color) = if role == 0 { (2.56, Role::Gold.linear()) } else { (2.32, Role::Blue.linear()) };
         assert_eq!(r.powers[r.split], power);
         assert_eq!(lamps.iter().map(|l| l.power).fold(0., f32::max), power);
         assert!(lamps.iter().all(|l| l.color == color));
@@ -218,8 +218,8 @@ fn shared_palette_and_peak_power_reach_both_shoulders() {
 
 #[test]
 fn uploaded_film_covers_the_clipped_union_once() {
-    assert_eq!(film_color(0.), UI_GOLD);
-    for (actual, expected) in film_color(1.).into_iter().zip(UI_BLUE) {
+    assert_eq!(film_color(0.), Role::Gold.linear());
+    for (actual, expected) in film_color(1.).into_iter().zip(Role::Blue.linear()) {
         assert!((actual - expected).abs() < 1e-6);
     }
     let viewport = [1100., 48.];

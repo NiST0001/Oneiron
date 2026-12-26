@@ -8,21 +8,22 @@ pub(super) fn mode_label(bot: &Value) -> String {
     if bot["status"] == "archived" { crate::tr_format!("{mode} · 已归档", "{mode} · Archived") } else { mode.into() }
 }
 
-pub(crate) fn bot_card(id: ElementId, name: &str, mode: &str, selected: bool, enabled: bool, epoch: u64,
+pub(crate) fn bot_card(id: ElementId, name: &str, mode: &str, avatar: Option<(&avatar::Picture, f32)>, selected: bool, enabled: bool, epoch: u64,
     p: NativePalette, window: &mut Window, cx: &mut App) -> style::Projected<Button> {
-    let ink = if selected { p.selection_ink() } else { p.colors().text };
-    let detail = if selected { format!("✓ {mode}") } else { mode.into() };
     let hint: gpui::SharedString = format!("{name} · {mode}").into();
     let card = style::selection_card(Button::new(id.clone()).disabled(!enabled)
         .accessibility_label(hint.clone()).when(enabled, |b| b.cursor_pointer())
         .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
         .focus_visible(|s| s.underline()), selected, p)
-        .overflow_hidden().py_2().px_2()
-        .child(div().w_full().text_left().truncate().text_size(px(19.)).line_height(px(26.))
-            .font_weight(FontWeight::SEMIBOLD).text_color(rgb(ink)).child(name.to_owned()))
-        .child(div().w_full().text_left().truncate().text_size(px(15.)).line_height(px(20.))
-            .text_color(rgb(if selected { ink } else { p.colors().muted })).child(detail));
-    style::selection_feedback(card, id, epoch, enabled, 15., p, window, cx)
+        .overflow_hidden().py_2().px_2().flex_row().items_center().gap_2()
+        .when_some(avatar, |card, (image, size)| card.child(avatar::view(image, size)))
+        .child(div().flex_1().min_w_0().flex().flex_col()
+            .child(div().w_full().text_left().truncate().text_size(px(19.)).line_height(px(26.))
+                .font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.colors().text)).child(name.to_owned()))
+            .child(div().w_full().text_left().truncate().text_size(px(15.)).line_height(px(20.))
+                .text_color(rgb(p.colors().muted)).child(mode.to_owned())));
+    style::selection_feedback(card, id.clone(), epoch, enabled, 15., p, window, cx)
+        .relative().child(crate::controls::selection_corners(id, selected, p))
 }
 
 impl BotPanel {
@@ -42,7 +43,9 @@ impl BotPanel {
             .child(header).child(style::input(search, p, cx));
         style::notifications::sync("bot-list-notice", self.error.as_deref().filter(|_| self.page == Page::List), window, cx);
 
-        let mut found = false;
+        let (with_groups, mut found) = self.group_rows(body, &query, window, cx);
+        body = with_groups;
+        let active = active.filter(|_| !matches!(self.page, Page::Group | Page::GroupEdit));
         for archived in [false, true] {
             let indices: Vec<_> = self.bots.iter().enumerate().filter_map(|(i, bot)| {
                 ((bot["status"] == "archived") == archived && (query.is_empty()
@@ -77,7 +80,8 @@ impl BotPanel {
         let archived = bot["status"] == "archived";
         let selected = bot.clone();
         let key = ElementId::from(format!("bot-select-{id}"));
-        let card = bot_card(key, name, &mode_label(bot), current, self.ready(), self.wire.scope().epoch,
+        let avatar = self.avatars.get(id).map(|image| (image, if compact { 30. } else { 44. }));
+        let card = bot_card(key, name, &mode_label(bot), avatar, current, self.ready(), self.wire.scope().epoch,
             self.palette, window, cx).on_click(cx.listener(move |panel, _, _, cx| {
                 if !panel.ready() { return; }
                 panel.picker.retire();
@@ -101,6 +105,6 @@ impl BotPanel {
         }).px_2().flex_none().when(compact, |b| b.px_1().text_size(px(14.)))
             .accessibility_label(format!("{title} · {name}"));
         div().size_full().flex().items_center().gap_1()
-            .child(div().flex_1().min_w_0().h_full().child(card)).child(manage)
+            .child(div().flex_1().min_w_0().h_full().child(card.with_images())).child(manage)
     }
 }

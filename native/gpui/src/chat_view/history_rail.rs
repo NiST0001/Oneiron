@@ -42,7 +42,7 @@ fn neighbor_profile(active: Option<usize>, index: usize) -> f32 {
 
 const MAX_SLOT_GAP: f32 = 4.;
 // Match controls/corner_lights.rs (linear RGB). Use one existing capsule per mark.
-const ORANGE: [f32; 3] = [1., 0.23, 0.025];
+
 const CURRENT_POWER: f32 = 1.65;
 const HOVER_POWER: f32 = 0.55;
 
@@ -83,7 +83,7 @@ fn mark_light(mark: ChatGlassSurface, id: u64, power: f32) -> Option<UiLight> {
     let y = face.y + face.height * 0.5;
     UiLight {
         id, center: [face.x + inset, y], viewport: [face.viewport_width, face.viewport_height],
-        color: ORANGE, power, shape: UiLightShape::Segment { end: [face.x + face.width - inset, y], stroke },
+        color: crate::theme::Role::Light.linear(), power, shape: UiLightShape::Segment { end: [face.x + face.width - inset, y], stroke },
     }.clipped_to(mark.clip)
 }
 

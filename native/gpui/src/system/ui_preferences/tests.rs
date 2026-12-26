@@ -180,6 +180,31 @@ fn preference_identity_tracks_the_open_file_across_rename() {
 }
 
 #[test]
+fn ui_colors_follow_accent_and_keep_explicit_black_and_other_preferences() {
+    let p = path();
+    fs::write(&p, br#"{"version":1,"globals":{},"instances":{},"ui_colors":{"future":7},"ui_font":"Pixel"}"#).unwrap();
+    let mut store = Store::open(Some(p.clone()));
+    let mut colors = store.ui_colors();
+    colors.set(Role::Accent, Some(0x123456));
+    colors.set(Role::Icon, Some(0));
+    store.save_ui_colors(colors).unwrap();
+    let mut reopened = Store::open(Some(p.clone()));
+    let mut loaded = reopened.ui_colors();
+    assert_eq!(loaded, colors);
+    for role in [Role::Light, Role::Text, Role::Send, Role::Running, Role::Assistant] {
+        assert_eq!(loaded.resolve(role), 0x123456);
+    }
+    assert_eq!(loaded.resolve(Role::Icon), 0);
+    loaded.set(Role::Icon, None);
+    assert_eq!(loaded.resolve(Role::Icon), 0x123456);
+    reopened.save_ui_colors(UiColors::default()).unwrap();
+    let restored = Store::open(Some(p.clone()));
+    assert_eq!(restored.document["ui_colors"], json!({"future":7}));
+    assert_eq!(restored.document["ui_font"], "Pixel");
+    fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn shortcut_bindings_survive_reopen_and_reset() {
     let p = path();
     let mut store = Store::open(Some(p.clone()));
@@ -375,6 +400,34 @@ fn wallpaper_read_does_not_write_and_explicit_save_preserves_opaque_fields() {
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(&p).unwrap()).unwrap(), expected);
     }
     fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn wallpaper_prints_restore_the_selection_and_imported_source_without_a_file() {
+    let path = path();
+    let mut store = Store::open(Some(path.clone()));
+    let mut settings = WallpaperSettings { dawn_seed: 71, ..Default::default() };
+    for (i, (key, _)) in PRINTS.iter().enumerate() {
+        settings.source = WallpaperSource::Print(i);
+        store.save_wallpaper(&settings).unwrap();
+        assert_eq!(store.document[WALLPAPER_KEY]["animation"], *key);
+        assert_eq!(Store::open(Some(path.clone())).wallpaper().unwrap(), settings);
+    }
+    let text = "oneiron-wallpaper 1 深海\nmaterial mist\nsky 8 300 75";
+    settings.import(text.into());
+    settings.import(text.into());
+    assert_eq!(settings.imports.len(), 1);
+    store.save_wallpaper(&settings).unwrap();
+    let copy = Store::open(Some(path.clone())).wallpaper().unwrap();
+    assert_eq!(copy, settings);
+    assert_eq!(copy.prints().last(), Some(text));
+    settings.source = WallpaperSource::DawnProcedural;
+    store.save_wallpaper(&settings).unwrap();
+    assert_eq!(Store::open(Some(path.clone())).wallpaper().unwrap(), settings);
+    settings.imports.clear();
+    store.save_wallpaper(&settings).unwrap();
+    assert_eq!(Store::open(Some(path.clone())).wallpaper().unwrap(), settings);
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 
 #[test]

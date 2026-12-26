@@ -1,6 +1,24 @@
 //! Shared media and folder cards for the asset library.
 use super::*;
 
+#[cfg(test)]
+#[test]
+fn library_range_uses_filtered_display_order_and_control_toggles_one() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.page = CreationPage::Assets;
+    panel.data = json!({"project":{"assets":[{"id":"a"},{"id":"hidden"},{"id":"b"},{"id":"c"},{"id":"d"}]}});
+    let order = [4, 2, 0, 3];
+    let pick = |panel: &mut CreationPanel, id, mods| panel.pick_library_item(id, mods, order.into_iter());
+    pick(&mut panel, "a", Default::default());
+    pick(&mut panel, "d", gpui::Modifiers { shift: true, ..Default::default() });
+    assert_eq!(panel.selected_assets(), ["a", "b", "d"]);
+    pick(&mut panel, "b", gpui::Modifiers::control());
+    pick(&mut panel, "c", gpui::Modifiers::control());
+    assert_eq!(panel.selected_assets(), ["a", "c", "d"]);
+    pick(&mut panel, "b", Default::default());
+    assert_eq!(panel.selected_assets(), ["b"]);
+}
+
 pub(in crate::creation) fn media_info(asset: &Value) -> String {
     let mut info = match label(&asset["kind"]) {
         "image" => crate::i18n::tr("图像"), "audio" => crate::i18n::tr("音频"),
@@ -45,7 +63,7 @@ pub(in crate::creation) fn waveform(samples: &[Value], color: u32, height: f32) 
 }
 
 impl CreationPanel {
-    pub(super) fn asset_card(&self, asset: &Value, branch: Option<&BTreeSet<&str>>, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn asset_card(&self, asset: &Value, order: Rc<Vec<usize>>, branch: Option<&BTreeSet<&str>>, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let side = slot.size.width.as_f32();
         let id = label(&asset["id"]).to_owned();
         let key = ElementId::from(format!("asset-{id}"));
@@ -129,10 +147,8 @@ impl CreationPanel {
             .on_click(cx.listener(move |this, event, window, cx| {
                 if !this.ready() || !primary_activation(event) { return; }
                 if event.click_count() == 2 { return this.view_original(&id, window, cx); }
-                this.form["pickedFolder"] = Value::Null;
                 this.select_kind(false);
-                this.form["assetIds"][&id] = json!(!selected);
-                this.reset_asset_editor();
+                this.pick_library_item(&id, event.modifiers(), order.iter().copied());
                 cx.notify();
             })).with_images();
         if asset["kind"] != "audio" { return card.into_any_element(); }
@@ -150,7 +166,7 @@ impl CreationPanel {
         let detail = if shortcut {
             format!("↗ {}", label(&self.data["assetDirectories"][id]))
         } else if self.entity_directory(id) {
-            crate::tr_format!("{} 项", "{} items", children.get(id).copied().unwrap_or_default())
+            entity_count(children, id)
         } else if folder["group"] == true {
             crate::tr_format!("{} 个目录", "{} folders", children.get(id).copied().unwrap_or_default())
         } else {

@@ -5,6 +5,8 @@ import { isDeepStrictEqual as equal } from 'node:util'
 import { PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
 import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
+import { assetRoot, withFileMoves } from './assets/files'
+import { deleteAssets } from './assets/deletion'
 import { assetDirectories, defaultCanvas, reconcileFolders } from './folders'
 import { publishedIndex, type DiskIndex } from './disk-identity'
 import { reconcileDisk } from './disk-sync'
@@ -19,7 +21,8 @@ import { alignClips, checkTrackLocks } from './timeline'
 type Direction = 'undo' | 'redo'
 export interface EditInfo { origin: string; action: 'edit' | Direction; revision: number; updatedAt: number }
 interface Cursor { undo?: string; redo?: string; lastEdit?: EditInfo }
-interface Step extends Cursor { origin?: string; before: CreationProject; next?: string; moves?: AssetRename[]; texts?: TextWrite[] }
+type StoredMedia = { path: string; key: string }
+interface Step extends Cursor { origin?: string; before: CreationProject; next?: string; moves?: AssetRename[]; texts?: TextWrite[]; media?: StoredMedia[] }
 const revisionKey = (project: CreationProject) => `${project.revision}-${project.updatedAt}`
 
 type Position = { frame: number; trackId: string; zoom: number }
@@ -207,6 +210,7 @@ export class CreationProjects {
     await rm(this.indexFile(id), { force: true })
     await this.unregister(entries, new Set([id]))
     await rm(this.positionFile(id), { force: true })
+    await rm(this.mediaDirectory(id), { recursive: true, force: true })
     for (const step of steps) {
       if (step.startsWith(prefix) && /^\d+-\d+\.json$/.test(step.slice(prefix.length))) await unlink(join(history, step))
     }
@@ -338,6 +342,27 @@ export class CreationProjects {
     return join(dirname(this.registry), 'history', `${encodeURIComponent(id)}-${key}.json`)
   }
 
+  private mediaDirectory(id: string) {
+    return join(dirname(this.registry), 'history', encodeURIComponent(id) + '.media')
+  }
+
+  async deleteMedia(current: OpenProject, ids: unknown, origin: string, guard: CreationGuard) {
+    const { entry, project: before } = current
+    const draft = structuredClone(before)
+    const directory = this.mediaDirectory(entry.id)
+    await mkdir(directory, { recursive: true })
+    const media: StoredMedia[] = []
+    return withFileMoves(async move => {
+      const notice = await deleteAssets({ entry, project: draft }, ids, async (file, path) => {
+        const key = randomUUID()
+        await move(file, join(directory, key))
+        media.push({ path, key })
+      })
+      const open = await this.commit(current, draft, { origin, before, media, next: this.cursors.get(entry.id)!.undo }, 'edit', guard)
+      return { open, notice }
+    })
+  }
+
   private async loadCursor(project: CreationProject): Promise<void> {
     const key = revisionKey(project)
     if (this.cursors.get(project.id)?.key === key) return
@@ -412,16 +437,23 @@ export class CreationProjects {
     const inverse = direction === 'undo' ? 'redo' : 'undo'
     const after = await this.snapshot(current.project, step.before.revision + 1)
     const project = rebase(after, step.before, current.project, true)
-    // Restoring an older edit cannot restore unlinked bytes.
+    // Only this step's saved originals can revive a deleted asset.
+    const stored = new Set(step.media?.map(item => item.path))
     if (current.project.deletedAssets?.length) {
       const deleted = new Set(current.project.deletedAssets.map(a => a.id))
-      project.assets = project.assets.filter(a => !deleted.has(a.id) || current.project.assets.some(live => live.id === a.id))
+      project.assets = project.assets.filter(a => !deleted.has(a.id) || stored.has(a.path) || current.project.assets.some(live => live.id === a.id))
     }
-    // Undo leaves copied originals on disk for redo. They are not new external drops.
+    // Relinks keep their previous path; new imports move out of the scanned tree.
     const live = new Set(project.assets.map(a => a.path))
     const retired = new Set(current.project.retiredEntityPaths)
+    const remaining = new Set(project.assets.map(a => a.id))
+    const media = new Map<string, StoredMedia>()
     for (const a of current.project.assets) {
-      if (!live.has(a.path) && !step.moves?.some(move => move.to === a.path)) retired.add(a.path)
+      if (live.has(a.path) || step.moves?.some(move => move.to === a.path)) continue
+      if (remaining.has(a.id)) retired.add(a.path)
+      else if (a.path.startsWith('assets/') && !step.texts?.some(t => t.path === a.path)) {
+        media.set(a.path, { path: a.path, key: randomUUID() })
+      }
     }
     for (const path of live) retired.delete(path)
     if (retired.size) project.retiredEntityPaths = [...retired]
@@ -432,11 +464,12 @@ export class CreationProjects {
       .filter(item => item.after === null || project.assets.some(a => a.id === item.id))
     return this.commit(current, project, {
       origin: step.origin, before: current.project, next: cursor[inverse], [direction]: step.next, moves,
-      ...(texts?.length && { texts })
-    }, direction, guard)
+      ...(texts?.length && { texts }), ...(media.size && { media: [...media.values()] })
+    }, direction, guard, undefined, step.media?.filter(item => live.has(item.path)))
   }
 
-  private async commit(current: OpenProject, draft: CreationProject, step: Step, action?: EditInfo['action'], guard?: CreationGuard, observed?: Map<string, EntityFile>): Promise<OpenProject> {
+  private async commit(current: OpenProject, draft: CreationProject, step: Step, action?: EditInfo['action'], guard?: CreationGuard,
+    observed?: Map<string, EntityFile>, restore: StoredMedia[] = []): Promise<OpenProject> {
     const { entry, project: before } = current
     const name = draft.name.trim()
     if (!name) throw new Error('请输入工程名称')
@@ -456,9 +489,19 @@ export class CreationProjects {
       if (moves.length) step.moves = moves
       if (texts.length) step.texts = texts
       await writeAtomicJson(this.stepFile(entry.id, key), step, guard)
-      await withAssetRenames(entry, moves, () => withTextWrites(entry, texts, () =>
+      const publish = () => withAssetRenames(entry, moves, () => withTextWrites(entry, texts, () =>
         publishEntityFiles(dirname(entry.file), before, project,
           () => writeAtomicJson(entry.file, project, guard), false, observed)))
+      const retire = action === 'edit' ? [] : step.media ?? []
+      if (!restore.length && !retire.length) return publish()
+      const directory = this.mediaDirectory(entry.id)
+      await mkdir(directory, { recursive: true })
+      const root = await assetRoot(entry, [...restore, ...retire].map(item => item.path))
+      await withFileMoves(async move => {
+        for (const { path, key } of retire) await move(join(root, path), join(directory, key))
+        for (const { path, key } of restore) await move(join(directory, key), join(root, path))
+        await publish()
+      })
     })
     this.cursors.set(entry.id, { key, undo: step.undo, redo: step.redo, lastEdit: step.lastEdit })
     if (project.name !== entry.name) {

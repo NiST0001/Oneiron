@@ -2,7 +2,7 @@
 use super::*;
 use gpui::{Div, ElementId, FontWeight, relative};
 use gpui_base::MotionReveal;
-use crate::theme::SIGNAL_ORANGE;
+use crate::theme::Role;
 
 const GROUPS: [(&str, &str); 5] = [
     ("tool", "编码工具"), ("subagent", "子代理"), ("mcp", "MCP 服务与工具"),
@@ -44,7 +44,7 @@ impl CapabilitiesPanel {
     pub(super) fn tools_catalogue(&self, mut page: Div, snapshot: &Snapshot, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = self.palette;
         let enabled = self.caps_fresh && !self.state.busy();
-        let accent = if palette == NativePalette::Contrast || palette.is_light() { palette.selection_ink() } else { SIGNAL_ORANGE };
+        let accent = if palette == NativePalette::Contrast || palette.is_light() { palette.selection_ink() } else { Role::Text.rgb() };
         let stamp = Rc::as_ptr(&self.stamp) as usize as u64;
         let total = snapshot.items.len();
         let on = snapshot.items.iter().filter(|item| self.tool_checked(item)).count();
@@ -164,7 +164,7 @@ impl CapabilitiesPanel {
         let gain = panel_style::selection_gain(id.clone(), checked, palette, window, cx);
         let c = palette.colors();
         let contrast = palette == NativePalette::Contrast;
-        let active = if contrast { c.text } else if palette.is_light() { 0xb3480c } else { SIGNAL_ORANGE };
+        let active = if contrast { c.text } else if palette.is_light() { 0xb3480c } else { Role::Text.rgb() };
         let label = div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
             .child(div().text_size(px(17.)).line_height(px(23.)).whitespace_normal()
                 .font_weight(if checked { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })

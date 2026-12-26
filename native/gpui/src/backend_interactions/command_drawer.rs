@@ -56,7 +56,7 @@ pub(super) fn keyboard_ring(palette: NativePalette, selected: bool, gain: f32) -
                 .corner_radii(px(MODEL_CARD_RADIUS - inset)).border_widths(px(width)).border_color(color));
         };
         if palette != NativePalette::Contrast && gain > 0. {
-            let amber = rgb(oneiron_native_dev::theme::SIGNAL_ORANGE);
+            let amber = rgb(crate::theme::Role::Text.rgb());
             for (spread, alpha) in [(4., 0.06), (2.5, 0.12), (1., 0.24)] {
                 stroke(-spread, 2. * spread + 1., amber.opacity(alpha * gain));
             }
@@ -74,7 +74,7 @@ pub(super) fn model_accessibility_label(label: &str) -> SharedString {
 pub(super) fn model_card_content(label: &str, palette: NativePalette, current: bool) -> Div {
     let title = model_card_title(label);
     let accent = if palette == NativePalette::Contrast || palette.is_light() { picker_mark(palette) }
-        else { rgb(oneiron_native_dev::theme::SIGNAL_ORANGE) };
+        else { rgb(crate::theme::Role::Text.rgb()) };
     div().size_full().min_w_0().flex().flex_col().justify_center().gap(px(5.)).py(px(6.)).text_left().overflow_hidden()
         .child(div().w_full().whitespace_normal().line_clamp(3).text_size(px(19.)).line_height(px(22.))
             .font_weight(FontWeight::SEMIBOLD).child(title.to_owned()))

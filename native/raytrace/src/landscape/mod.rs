@@ -1,6 +1,10 @@
 //! A small pixel-art printmaker. Build the chosen city once, then let the
 //! background shader animate its materials, weather and two cut-out sprites.
 mod architecture;
+mod brushes;
+mod print;
+pub use print::{PRINTS, Print};
+pub(crate) use print::Layer;
 mod scenes;
 mod silhouettes;
 
@@ -29,7 +33,7 @@ impl Landscape {
 
     pub(crate) fn plate(self) -> Vec<[u8; 4]> {
         let seed = 619;
-        let mut c = Canvas { pixels: vec![[0; 4]; (STRIDE * H) as usize], seed, layer: SKY, width: W };
+        let mut c = Canvas::new(seed, SKY);
         match self {
             Self::Trail => c.trail(),
             Self::Foundry => c.foundry(),
@@ -81,6 +85,10 @@ fn grey(value: i32) -> Ink {
 fn lit(value: i32, fire: i32) -> Ink {
     [byte(value), byte(fire), 0]
 }
+// A path between signed 16-bit coordinates can cross both edges of the stage.
+fn interpolate(a: i32, b: i32, i: i32, n: i32) -> i32 {
+    a + (i64::from(b - a) * i64::from(i) / i64::from(n)) as i32
+}
 fn idx(x: i32, y: i32) -> usize {
     (y * STRIDE + x) as usize
 }
@@ -99,6 +107,10 @@ struct Canvas {
 }
 
 impl Canvas {
+    fn new(seed: u32, layer: u8) -> Self {
+        Self { pixels: vec![[0; 4]; (STRIDE * H) as usize], seed, layer, width: W }
+    }
+
     fn dice(&self, x: i32, y: i32, range: i32) -> i32 {
         (hash(x, y, self.seed) % range as u32) as i32
     }
@@ -117,7 +129,7 @@ impl Canvas {
     fn line(&mut self, (x, y): Point, (u, v): Point, w: i32, ink: Ink) {
         let n = (x - u).abs().max((y - v).abs()).max(1);
         for i in 0..=n {
-            self.rect(x + i * (u - x) / n - w / 2, y + i * (v - y) / n - w / 2, w, w, ink);
+            self.rect(interpolate(x, u, i, n) - w / 2, interpolate(y, v, i, n) - w / 2, w, w, ink);
         }
     }
     fn path(&mut self, points: &[Point], w: i32, ink: Ink) {
@@ -134,7 +146,7 @@ impl Canvas {
             let mut prev = points[points.len() - 1];
             for &(x, v) in points {
                 if (prev.1 > y) != (v > y) {
-                    cuts.push(x + (prev.0 - x) * (y - v) / (prev.1 - v));
+                    cuts.push(interpolate(x, prev.0, y - v, prev.1 - v));
                 }
                 prev = (x, v);
             }
@@ -177,7 +189,7 @@ impl Canvas {
         for pair in path.windows(2) {
             let [(x0, y0), (x1, y1)] = [pair[0], pair[1]];
             for x in (x0..x1).step_by(13) {
-                let y = y0 + (x - x0) * (y1 - y0) / (x1 - x0) + self.dice(x, y0, 15) - 7;
+                let y = interpolate(y0, y1, x - x0, x1 - x0) + self.dice(x, y0, 15) - 7;
                 let r = 13 + self.dice(y, x, 24);
                 for j in 0..3 {
                     let a = x + self.dice(j, x, 25) - 12;

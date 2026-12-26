@@ -1,7 +1,7 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { dirname, join } from 'node:path'
 import { contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type ImageContent, type Usage } from '@earendil-works/pi-ai'
-import { defineTool, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { defineTool, SessionManager, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { botThinkingLevel, childTurnLimit, mindOf } from '../../shared/bots'
 import type { Bot, BotChannel, BotModel, BotRun, BotTurnEntry, Fact, MemoryChange, PeopleUpdate, Stage } from '../../shared/bots'
@@ -10,6 +10,9 @@ import { emptyUsage, type createSubagentRunner, type SubagentResult } from '../a
 import type { SubagentSettings } from '../../shared/subagents'
 import { sessionMode } from '../agent/wire'
 import { dailyDelay, localDay } from '../memory/maintenance'
+import type { GroupTurn } from './groups'
+import type { groupContext } from './groups/context'
+import { runGroupTurn } from './groups/runtime'
 import { botContext, windowStart } from './context'
 import { memoryBatch } from './memory-batch'
 import { dialogueEntry } from './dialogue'
@@ -18,6 +21,7 @@ import { AUTO_MEMORY_INSTRUCTIONS, BOT_COGNITION_MEMORY_RESPONSIBILITY, PERCEPTI
 import { botState, reviews, structured } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
+import { wakeupGuidance, wakeupTool } from './wakeup-tool'
 import { pluginDispatcher } from './plugins'
 
 const coding = new Set(['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash', 'powershell'])
@@ -149,11 +153,14 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
     } })
   let compact: () => Promise<string>
+  let group: (argument: string, stop: boolean) => Promise<string>
+  let wake: (id: string) => Promise<string>
   let runReflection: (() => Promise<string>) | undefined
   const extension: ExtensionFactory = pi => {
     let timer: NodeJS.Timeout | undefined
     let daily: Promise<void> | undefined, lastDay: number | undefined
     let review: Promise<void> | undefined, background: Promise<void> | undefined
+    let waking: Promise<string> | undefined
     let controller = new AbortController()
     let input = ''
     let priorLeaf: string | null
@@ -165,6 +172,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let answeredBy: SubagentResult['answeredBy']
     let previousModel = actionModel(), previousLevel = botThinkingLevel(bot.settings, 'action')
 
+    const stageLimits = (level: SubagentSettings['defaultThinkingLevel']): SubagentSettings => ({
+      maxParallel: 1, timeoutMinutes: Number.MAX_SAFE_INTEGER,
+      maxTurns: childTurnLimit(bot.settings.stageMaxTurns),
+      maxResultChars: Number.MAX_SAFE_INTEGER, defaultThinkingLevel: level
+    })
     const runStage = async <T extends { output: string; formatError?: string }>(role: Stage | 'memory', systemPrompt: string, payload: object,
       project: (text: string) => T, images?: ImageContent[]) => {
       const settings = bot.settings, memory = settings.memoryProfile
@@ -173,11 +185,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const requested = botThinkingLevel(settings, role)
       const level = requested ? clampThinkingLevel(selected, requested) : getSupportedThinkingLevels(selected)[0]
       // Stages use the session signal and their own turn cap, independent of subagent batches.
-      const limits: SubagentSettings = {
-        maxParallel: 1, timeoutMinutes: Number.MAX_SAFE_INTEGER,
-        maxTurns: childTurnLimit(bot.settings.stageMaxTurns),
-        maxResultChars: Number.MAX_SAFE_INTEGER, defaultThinkingLevel: level
-      }
+      const limits = stageLimits(level)
       const { done, progress } = start({ role, model, thinkingLevel: level, reflection: !foreground && role !== 'memory' })
       const perception = role === 'understanding' && !!foreground
       const memorySearch = !!bot.embedding && (perception || role === 'memory')
@@ -221,7 +229,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const instructions = [BOT_COGNITION_MEMORY_RESPONSIBILITY, (!requested || automatic()) && AUTO_MEMORY_INSTRUCTIONS,
         requested && '处理 tasks 中的记忆请求。source、memories 和 work 属于最后一轮，与这批对话中的相同事实合并处理。',
         mindOf(bot.settings).preference && '可记录用户明确表达的长期偏好。'].filter(Boolean).join('\n')
-      const evidence = requested ? { tasks, turn, source, memories, work: workers.results } : { turn }
+      const evidence = requested ? { tasks, turn, source, memories, work: groupId ? undefined : workers.results } : { turn }
       const raw = await stage('memory', instructions, { ...evidence,
         outputFormat: 'JSON 数组，每项为 {operation: remember | update | forget, id: 已有记忆ID, content: 正文, weight: 0到100整数（forget 时降低权重）, confidence: 0到100整数}。' })
       const changes = structured<MemoryChange[]>(raw)
@@ -234,6 +242,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const delay = dailyDelay(bot, lastDay)
       if (delay === undefined || !ctx.sessionManager.getBranch().some(e => e.type === 'message' && e.message.role === 'user')) return
       timer = setTimeout(() => {
+        if (waking) { void waking.then(() => { if (!controller.signal.aborted) scheduleDaily(ctx) }, () => {}); return }
         if (!ctx.isIdle() || controller.signal.aborted) return
         lastDay = localDay()
         daily = collect().catch(error => report(ctx, error)).finally(() => { daily = undefined })
@@ -243,24 +252,188 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     }
     if (!cognitive) pi.on('session_start', (_, ctx) => scheduleDaily(ctx))
 
+    function publish(text: string, author: NonNullable<SubagentResult['answeredBy']>, source: string) {
+      const action = session()
+      const message: AssistantMessage = { role: 'assistant', ...author, timestamp: Date.now(),
+        content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
+      const entryId = action.sessionManager.appendMessage(message)
+      action.agent.state.messages = [...action.agent.state.messages, message]
+      pi.appendEntry(source, { entryId })
+    }
+
+    function stagePrompts() {
+      const custom = bot.settings.customStages
+      const get = (role: Stage) => {
+        const stage = custom.enabled ? custom.stages[role] : undefined
+        return stage?.prompt.trim() || stage?.outputSchema?.trim() ? stage : undefined
+      }
+      const mind = mindOf(bot.settings)
+      const prompt = (role: Stage) => {
+        const extra = get(role)?.prompt.trim()
+        const base = responsibilities(role, mind, !!bot.embedding && modelMemory())
+        return role === 'understanding' && extra ? `${extra}\n${base}` : extra || base
+      }
+      return { get, mind, prompt }
+    }
+
+    async function think(user: string, recentDialogue: unknown[], images?: ImageContent[], room?: ReturnType<typeof groupContext>['room']) {
+      const { get, mind, prompt } = stagePrompts()
+      const { social, character, strategy, contacts: directory } = await state.context(room ? [user, ...room.roster.map(m => m.name)].join('\n') : user)
+      const observed = { currentTime: new Date(), recentDialogue, user, room,
+        ...(bot.embedding && { memorySearchResults: memories }) }
+      const format = get('understanding')?.outputSchema?.trim()
+      const perception = await runStage('understanding', prompt('understanding'), { ...observed, outputFormat: format || PERCEPTION_FORMAT },
+        text => perceptionNotes(text, observed.currentTime, memories, !!format), images)
+      const shared = {
+        name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects,
+        contacts: directory, persona: mind.personality ? bot.settings.persona : undefined,
+        ...(character.length && { character }), ...(perception.selected.length && { memorySearchResults: perception.selected })
+      }
+      const thinking = get('decision')
+      const schema = thinking?.outputSchema?.trim()
+      let botState = mind.mood ? await state.emotion() : undefined
+      const plan = await runStage('decision', prompt('decision'), {
+        ...shared, botState, user, room, currentTime: observed.currentTime, understanding: perception.notes,
+        recentDialogue: thinking || room ? observed.recentDialogue : undefined,
+        ...(social.length && { social }), ...(strategy.length && { strategy }), outputFormat: schema || thinkingFormat(mind) +
+          (room && mind.people ? '群聊中也以成员的实际发言为依据，按 roster 的 bot: 编号和名字记录成员印象、合作与关系变化，角色职责仅在本群有效。' : '')
+      }, text => thinkingNotes(text, !!schema))
+      if (mind.people) contacts = plan.contacts
+      if (mind.mood && plan.mood) botState = await state.saveMood(plan.mood)
+      source = { understanding: perception.notes, decision: plan.output }
+      await writeAtomicJson(file('cognition'), { understanding: perception.output, decision: plan.output,
+        time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
+      const action = get('action')
+      return { ...shared, botState, decision: plan.output, currentTime: new Date(),
+        understanding: format || action ? perception.notes : undefined, outputFormat: action?.outputSchema }
+    }
+
+    // Wakeups and group replies both use the active member's tools and model
+    // in an in-memory conversation, with a single usage and activity receipt.
+    async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
+      payload: object, signal: AbortSignal, project: (raw: string) => string) {
+      const model = actionModel(), level = botThinkingLevel(bot.settings, 'action')
+      const { done, progress } = start({ role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level })
+      const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: true } : { botWakeup: true }),
+        workerSession: SessionManager.inMemory(bot.cwd), workerPlugins, workerPrompt, task: JSON.stringify(payload)
+      }, signal, progress, stageLimits(level)).catch(error => { done('failed', [], String(error)); throw error })
+      if (reply.usage) pi.appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage })
+      const text = project(reply.text)
+      done(reply.status, reply.usage ? [reply.usage] : [], reply.status === 'completed' ? undefined : reply.text, text)
+      return { reply, text }
+    }
+
+    let groupId: string | undefined
+    group = async (argument, stop) => {
+      if (stop) {
+        if (argument === groupId) controller.abort()
+        return ''
+      }
+      const ctx = session().extensionRunner?.createCommandContext()
+      if (!ctx || !ctx.isIdle() || foreground || waking || review || background || daily) return 'busy'
+      const turn = JSON.parse(argument) as GroupTurn
+      controller = new AbortController()
+      const active = controller, { signal } = active
+      groupId = turn.id
+      const run = async () => {
+        bot = await profile()
+        if (bot.botId !== turn.member.botId) throw new Error('群成员已变更')
+        await register(models())
+        applyCodingTools(ctx)
+        const plugins = await preparePlugins()
+        foreground = signal
+        memories.length = tasks.length = 0
+        source = contacts = undefined
+        return JSON.stringify(await runGroupTurn(turn, bot, signal, {
+          call,
+          async prepare({ user, recent, room }) {
+            if (bot.embedding) await recall(user.text)
+            if (!cognitive) return { details: { memories } }
+            const details = await think(user.text, recent, undefined, room)
+            return { details, contacts, prompt: stagePrompts().get('action')?.prompt }
+          },
+          async respond(label, instruction, payload, project) {
+            const prompt = [bot.instructions, bot.rule, bot.soul, instruction].filter(Boolean).join('\n')
+            const { reply, text } = await memberAction('group', label, plugins, prompt, payload, signal, project)
+            if (reply.status !== 'completed') throw new Error(reply.text)
+            return text
+          },
+          async remember(entries) {
+            if (automatic() || tasks.length) await extract(entries, tasks.length > 0)
+          }
+        }))
+      }
+      waking = run().catch(error => JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+      try { return await waking } finally {
+        groupId = undefined
+        foreground = undefined
+        memories.length = tasks.length = 0
+        waking = undefined
+        if (controller === active) controller = new AbortController()
+      }
+    }
+
+    wake = async id => {
+      const ctx = session().extensionRunner?.createCommandContext()
+      if (!ctx || !ctx.isIdle() || foreground || waking || review || background || daily) return 'busy'
+      const active = controller
+      const run = async () => {
+        const current = await profile()
+        if (!current.wakeup?.enabled) return 'disabled'
+        if (!ctx.isIdle() || active !== controller || active.signal.aborted || daily) return 'busy'
+        const plan = await call({ action: 'wake.claim', id }) as { intent: string; speak: boolean } | null
+        if (!plan) return 'retired'
+        bot = current
+        await register(models())
+        applyCodingTools(ctx)
+        const workerPlugins = await preparePlugins()
+        const branch = ctx.sessionManager.getBranch()
+        const recent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings)
+        const prompt = [bot.instructions, bot.rule, bot.soul, mindOf(bot.settings).personality && bot.settings.persona,
+          '这是定时唤醒。按计划意图核对现状并执行授权范围内的后续工作。近期对话仅作上下文。',
+          pi.getActiveTools().includes(ONEIRON_TOOLS.wakeup) && wakeupGuidance,
+          plan.speak ? '仅在有必要告知用户时返回 JSON {"message":"给用户的消息"}，否则返回 {}。' : '静默执行，完成后返回 {}。'].filter(Boolean).join('\\n')
+        const { reply, text } = await memberAction('wakeup', plan.intent, workerPlugins, prompt, {
+          intent: plan.intent, now: new Date(), projects: bot.projects, recentDialogue: dialogue(branch.slice(recent))
+        }, active.signal, raw => {
+          const message = structured<{ message?: string }>(raw)?.message
+          return plan.speak && typeof message === 'string' ? message.trim() : ''
+        })
+        if (reply.status === 'completed' && text && reply.answeredBy && !active.signal.aborted) {
+          const latest = await profile()
+          if (latest.wakeup?.enabled && latest.wakeup.speak) publish(text, reply.answeredBy, 'oneiron-bot-wakeup')
+        }
+        return reply.status
+      }
+      waking = run().catch(async error => { await report(ctx, error); return 'failed' })
+      try { return await waking } finally { waking = undefined }
+    }
+
+    function applyCodingTools(ctx: ExtensionContext) {
+      const enabled = pi.getActiveTools()
+      const planning = sessionMode(ctx.sessionManager.getBranch()) === 'plan'
+      const active = enabled.filter(name => coding.has(name))
+      if (!planning) codingTools ??= active
+      const available = planning ? active : codingTools ?? active
+      pi.setActiveTools([...enabled.filter(name => !coding.has(name)), ...available.filter(name => bot.tools.includes(name))])
+    }
+
     async function reflectNow(): Promise<string> {
       const ctx = session().extensionRunner?.createCommandContext()
       if (!ctx) throw new Error('智能体会话不可用')
       const active = controller
       try {
-        bot = await profile()
+        const current = await profile()
+        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次反思'
+        bot = current
         if (!canReview()) return '当前未开启空闲反思或缺少嵌入模型'
         if (!ctx.isIdle() || review || background || daily) return '当前会话不空闲，跳过本次反思'
         await register(models())
+        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次反思'
         const work = state.review(stage, bot.settings.reflection === 'proactive', text => {
           // The private action already reported its usage. Publish only its final
           // words in the permanent SDK branch, then notify the mounted reader.
-          const action = session()
-          const message: AssistantMessage = { role: 'assistant', ...answeredBy!, timestamp: Date.now(),
-            content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
-          const entryId = action.sessionManager.appendMessage(message)
-          action.agent.state.messages = [...action.agent.state.messages, message]
-          pi.appendEntry('oneiron-bot-reflection', { entryId })
+          publish(text, answeredBy!, 'oneiron-bot-reflection')
         }, () => ctx.isIdle() && !active.signal.aborted, mindOf(bot.settings), bot.settings.persona)
         const outcome = work.then(() => '反思完成')
         const tracked = work.then(() => {}, () => {})
@@ -276,9 +449,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let contextTurns = bot.settings.contextTurns
     async function settle() {
       clearTimeout(timer)
-      if (review && !background) controller.abort()
+      if ((review || waking) && !background) controller.abort()
       if (daily) await call({ action: 'pauseDaily' })
-      await Promise.all([review, background, daily])
+      await Promise.all([review, background, daily, waking])
       controller = new AbortController()
     }
     compact = async () => {
@@ -356,24 +529,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         }
         previousModel = model
         previousLevel = level
-        const enabled = pi.getActiveTools()
+        applyCodingTools(ctx)
         const branch = ctx.sessionManager.getBranch()
-        const planning = sessionMode(branch) === 'plan'
-        const active = enabled.filter(name => coding.has(name))
-        if (!planning) codingTools ??= active
-        const available = planning ? active : codingTools ?? active
-        pi.setActiveTools([...enabled.filter(name => !coding.has(name)), ...available.filter(name => bot.tools.includes(name))])
-        const custom = bot.settings.customStages
-        const get = (role: Stage) => {
-          const stage = custom.enabled ? custom.stages[role] : undefined
-          return stage?.prompt.trim() || stage?.outputSchema?.trim() ? stage : undefined
-        }
-        const mind = mindOf(bot.settings)
-        const prompt = (role: Stage) => {
-          const extra = get(role)?.prompt.trim()
-          const base = responsibilities(role, mind, !!bot.embedding && modelMemory())
-          return role === 'understanding' && extra ? `${extra}\n${base}` : extra || base
-        }
+        const { prompt } = stagePrompts()
         prepareTurn = async () => {
           const from = await batch.start(ctx.sessionManager.getSessionId(), branch)
           const firstRecent = Math.max(from, windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
@@ -397,40 +555,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             input = JSON.stringify({ rules: bot.rule, soul: bot.soul, projects: bot.projects, memories })
             return
           }
-          const { social, character, strategy, contacts: directory } = await state.context(event.prompt)
-          const observed = { currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
-            ...(bot.embedding && { memorySearchResults: memories }) }
-          const format = get('understanding')?.outputSchema?.trim()
-          const perception = await runStage('understanding', prompt('understanding'), { ...observed, outputFormat: format || PERCEPTION_FORMAT },
-            text => perceptionNotes(text, observed.currentTime, memories, !!format), event.images)
-          const shared = {
-            name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects,
-            contacts: directory, persona: mind.personality ? bot.settings.persona : undefined,
-            ...(character.length && { character }), ...(perception.selected.length && { memorySearchResults: perception.selected })
-          }
-          const thinking = get('decision')
-          const schema = thinking?.outputSchema?.trim()
-          let botState = mind.mood ? await state.emotion() : undefined
-          const plan = await runStage('decision', prompt('decision'), {
-            ...shared, botState, user: event.prompt, currentTime: observed.currentTime, understanding: perception.notes,
-            recentDialogue: thinking ? observed.recentDialogue : undefined,
-            ...(social.length && { social }), ...(strategy.length && { strategy }), outputFormat: schema || thinkingFormat(mind)
-          }, text => thinkingNotes(text, !!schema))
-          if (mind.people) contacts = plan.contacts
-          if (mind.mood && plan.mood) botState = await state.saveMood(plan.mood)
-          source = { understanding: perception.notes, decision: plan.output }
-          await writeAtomicJson(file('cognition'), { understanding: perception.output, decision: plan.output,
-            time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
-          // The permanent SDK session already carries the original dialogue, images and live tool results.
-          const action = get('action')
-          input = JSON.stringify({ ...shared, botState, decision: plan.output, currentTime: new Date(),
-            understanding: format || action ? perception.notes : undefined, outputFormat: action?.outputSchema })
+          input = JSON.stringify(await think(event.prompt, dialogue(branch.slice(firstRecent)), event.images))
           beginAction()
         }
-        if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}` }
-        return { systemPrompt: automatic() && !modelMemory()
+        const wakeHint = bot.wakeup?.enabled && pi.getActiveTools().includes(ONEIRON_TOOLS.wakeup)
+          ? '\n' + wakeupGuidance
+          : ''
+        if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}${wakeHint}` }
+        return { systemPrompt: (automatic() && !modelMemory()
           ? prompt('action') + '\n记忆代理按近期对话窗口批量提炼，无需申请。'
-          : prompt('action') }
+          : prompt('action')) + wakeHint }
       } catch (error) { ctx.abort(); await report(ctx, error); throw error }
     })
     pi.on('tool_execution_start', event => { actionDone?.progress(`正在调用 ${event.toolName}`) })
@@ -482,12 +616,12 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       clearTimeout(timer)
       controller.abort()
       if (daily) await call({ action: 'pauseDaily' })
-      await Promise.all([workers.close(), review, background, daily])
+      await Promise.all([workers.close(), review, background, daily, waking])
     })
     runReflection = reflectNow
   }
-  return { extension, compact: () => compact(), reflect: () => runReflection
-    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: cognitive ? [search, memoryTool, workers.tool, plugins.tool] : [plugins.tool],
+  return { extension, group: (argument: string, stop: boolean) => group(argument, stop), wake: (id: string) => wake(id), compact: () => compact(), reflect: () => runReflection
+    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = select(runtime, actionModel())

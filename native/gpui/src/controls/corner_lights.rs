@@ -1,9 +1,8 @@
-//! Finite orange emitters along the chamfers of Oneiron glass controls.
+//! Finite accent emitters along the chamfers of Oneiron glass controls.
 
 use gpui::{Bounds, Pixels, Point, Size, point};
 use oneiron_raytrace_lab::{scene::GLASS_FRONT_Z, ui_material::{UiLight, UiLightShape, corner_light_plane}};
 
-const CORNER_COLOR: [f32; 3] = [1., 0.14, 0.014]; // Signal orange in linear RGB.
 const CORNER_POWER: f32 = 1.65;
 const CORNER_STROKE: f32 = 1.8;
 
@@ -22,7 +21,7 @@ pub(crate) fn chamfered_rect_points(b: Bounds<Pixels>, cut: Pixels) -> [Point<Pi
 }
 
 /// The four composer brackets; `gain` is in [0, 1]. IDs stay clockwise from the top left.
-pub(crate) fn orange_corner_lights(
+pub(crate) fn accent_corner_lights(
     bounds: Bounds<Pixels>,
     cut: Pixels,
     clip: Bounds<Pixels>,
@@ -34,7 +33,7 @@ pub(crate) fn orange_corner_lights(
 }
 
 // Keep the fade and selection scale separate to preserve the card's f32 rounding order.
-pub(crate) fn orange_corner_lights_scaled(
+pub(crate) fn accent_corner_lights_scaled(
     bounds: Bounds<Pixels>,
     cut: Pixels,
     clip: Bounds<Pixels>,
@@ -70,7 +69,7 @@ fn corner_emitters(
                 id: first_id + corner as u64,
                 center: [a.x.into(), a.y.into()],
                 viewport: [viewport.width.into(), viewport.height.into()],
-                color: CORNER_COLOR,
+                color: crate::theme::Role::Light.linear(),
                 power,
                 shape: UiLightShape::MountedSegment {
                     end: [b.x.into(), b.y.into()], stroke, plane_z, clip: None,

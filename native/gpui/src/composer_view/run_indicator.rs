@@ -163,11 +163,11 @@ impl Indicator {
                 let color = if forced { rgb(0xffffff) } else {
                     let lit = self.voice.max(charge);
                     let highlight = (0.4 + 0.6 * self.voice) * charge.powi(3);
-                    let core = rgb(crate::theme::SIGNAL_ORANGE).blend(rgb(0xffdf9c).alpha(highlight));
+                    let core = rgb(crate::theme::Role::Running.rgb()).blend(rgb(0xffffff).alpha(0.72 * highlight));
                     let opacity = 0.72 + self.voice * (0.60 * charge - 0.36);
                     rgb(0xf5f5f5).blend(core.alpha(lit)).opacity(base + (opacity - base) * lit)
                 };
-                Pixel::measure(window, center, side, color, light)
+                Pixel::measure(crate::theme::Role::Running, window, center, side, color, light)
             }).collect::<Vec<_>>()
         }, |_, pixels, window, _| {
             for pixel in pixels { pixel.paint(window); }

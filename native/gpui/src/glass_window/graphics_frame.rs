@@ -343,7 +343,7 @@ impl GraphicsState {
                 let composer_active = renderer.oneiron_composer_active();
                 let lamps_changed = inputs.sync_lights(ui_lights, || {
                     let corners = measured.filter(|m| m.corner_gain > 0. && composer_active && !forced && self.active)
-                        .into_iter().flat_map(move |m| crate::controls::orange_corner_lights(m.bounds, px(m.corner_radius), m.clip,
+                        .into_iter().flat_map(move |m| crate::controls::accent_corner_lights(m.bounds, px(m.corner_radius), m.clip,
                             size(px(viewport[0]), px(viewport[1])), 12_640, m.corner_gain));
                     topbar.lights.iter().chain(&sidebar.lights).chain(&chat.status_lights).chain(&chat.history_mark_lights).chain(&content.lights)
                         .copied().chain(chat.message_lights(budget.bubbles, slabs[2], measured.filter(|m| m.over_transcript).map(|m| m.clip)))
@@ -456,7 +456,7 @@ fn native_text_outline(scale: f32, forced_colors: bool, held_title: Option<HeldT
         radius: scale,
         sender_glow,
         title_glow: held_title.map(|title| {
-            let rim = gpui::rgb(oneiron_raytrace_lab::ui_material::UI_BLUE_SRGB);
+            let rim = gpui::rgb(crate::theme::Role::Blue.rgb());
             TitleGlow { bounds: title.bounds.map(|edge| edge * scale), strength: title.strength,
                 color: [rim.r, rim.g, rim.b] }
         }),
@@ -621,12 +621,12 @@ mod tests {
     fn native_text_outline_keeps_both_glyph_scopes_and_respects_forced_colors() {
         assert_eq!(native_text_outline(1.5, false, None, None), Some(TextOutline { radius: 1.5, title_glow: None, sender_glow: None }));
         let held = Some(HeldTitle { bounds: [20., 30., 68., 62.], strength: 0.7 });
-        let sender = Some(SenderGlow { bounds: [700., 510., 780., 540.], strength: 0.4 });
+        let sender = Some(SenderGlow { color: crate::theme::Role::Send.rgb(), bounds: [700., 510., 780., 540.], strength: 0.4 });
         let outline = native_text_outline(1.5, false, held, sender).unwrap();
         let glow = outline.title_glow.unwrap();
         assert_eq!(glow.bounds, [30., 45., 102., 93.]);
         assert_eq!(glow.strength, 0.7);
-        let blue = gpui::rgb(oneiron_raytrace_lab::ui_material::UI_BLUE_SRGB);
+        let blue = gpui::rgb(crate::theme::Role::Blue.rgb());
         assert_eq!(glow.color, [blue.r, blue.g, blue.b]);
         assert_eq!(outline.sender_glow, sender);
         assert_eq!(native_text_outline(1.5, true, held, sender), None);

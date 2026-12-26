@@ -63,7 +63,12 @@ export type Embedding = {
 } & ({ port: number; provider?: never } | { provider: string; port?: never })
 export interface DailyCollection { enabled: boolean; localTime: string }
 export const dailyDefault: DailyCollection = { enabled: false, localTime: '03:00' }
+export interface WakePlan { id: string; at: number; intent: string }
+export interface WakeSettings { enabled: boolean; speak: boolean; quietStart: string; quietEnd: string }
+export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel'; id?: string; seconds?: number; intent?: string }
 export interface BotDraft {
+  avatar?: string | null
+  wakeup?: WakeSettings & { plans?: WakePlan[]; edit?: WakeEdit }
   maintenance?: DailyCollection
   autoSoul?: boolean
   projects?: string[]
@@ -81,7 +86,7 @@ export interface Fact {
 export type MemoryChange = { operation: 'remember' | 'update' | 'forget'; id?: string; content: string; weight: number; confidence: number }
 export interface BotTurnEntry { id: string; parentId: string | null; role: 'user' | 'assistant'; text: string; error?: 'assistant-error' }
 export interface BotRun {
-  role: Stage | 'memory' | 'worker' | 'daily' | 'retain'
+  role: Stage | 'wakeup' | 'memory' | 'worker' | 'daily' | 'retain'
   model: BotModel | null
   thinkingLevel?: string | null
   session?: string
@@ -105,13 +110,15 @@ export interface PeopleUpdate {
 }
 export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
 export type BotOperation =
+  | { action: 'wakeup'; edit: WakeEdit }
+  | { action: 'wake.claim'; id: string }
   | { action: 'workers' }
   | { action: 'worker.save'; session: string; worker: WorkerRecord }
   | { action: 'cognition'; query: string }
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
   | { action: 'reflect' }
-  | { action: 'people'; update: PeopleUpdate; source: { turn: string } | { memory: string; revision: number } }
+  | { action: 'people'; update: PeopleUpdate; source: { turn: string; peers?: string[] } | { memory: string; revision: number } }
   | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }
   | { action: 'recall'; query: string }

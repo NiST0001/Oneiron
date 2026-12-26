@@ -21,6 +21,7 @@ export async function readJson<T>(path: string, initial: T): Promise<T> {
 }
 export interface Identity { botId: string; organizationId: string }
 export interface BotSummary extends Identity {
+  avatar?: string
   name: string; status: Bot['status']; mode: Bot['settings']['mode']
 }
 export interface DailyProgress {
@@ -154,7 +155,7 @@ export class BotRepository {
     if (!isDeepStrictEqual(await readJson(paths.memoryModels, null), draft.embedding)) {
       await writeAtomicJson(paths.memoryModels, draft.embedding)
     }
-    return this.summary()
+    return this.summary(draft.avatar)
   }
 
   async archive(archived: boolean) {
@@ -163,9 +164,15 @@ export class BotRepository {
     return this.summary()
   }
 
-  private async summary() {
+  async avatar() {
+    return (await readJson<BotSummary | null>(this.paths.summary, null))?.avatar
+  }
+
+  private async summary(avatar?: string | null) {
     const bot = await this.read()
     const summary: BotSummary = { ...this.identity, name: bot.name, status: bot.status, mode: bot.settings.mode }
+    const picture = avatar === undefined ? await this.avatar() : avatar
+    if (picture) summary.avatar = picture
     await writeAtomicJson(this.paths.summary, summary)
     return bot
   }

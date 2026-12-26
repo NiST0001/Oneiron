@@ -76,7 +76,7 @@ impl RustTasksPanel {
         let key = ElementId::from(format!("task-{name}"));
         let button = control(key.clone(), title, self.palette, enabled, false)
             .h(px(36.)).px_3().rounded(px(12.)).text_size(px(16.))
-            .when(name == "start" && self.palette != NativePalette::Contrast, |b| b.text_color(rgb(crate::theme::SIGNAL_ORANGE)))
+            .when(name == "start" && self.palette != NativePalette::Contrast, |b| b.text_color(rgb(crate::theme::Role::Text.rgb())))
             .on_click(cx.listener(move |this, event, window, cx| {
                 if primary_activation(event) { this.task_command(name, id, window, cx); }
             }));

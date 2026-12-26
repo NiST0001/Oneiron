@@ -61,9 +61,11 @@ fn authored_svg_is_one_contained_linear_background_pass() {
 
 #[test]
 fn landscape_uses_a_material_plate_and_the_host_clock() {
-    let module = validate_shader("landscape", include_str!("shaders/landscape.wgsl"));
-    assert_struct_span(&module, "Params", 16);
-    assert_eq!(module.global_variables.iter().filter(|(_,v)| v.binding.is_some()).count(), 2);
+    for (name, shader) in [("landscape", crate::dot_matrix::CITY_SHADER), ("print", crate::dot_matrix::PRINT_SHADER)] {
+        let module = validate_shader(name, shader);
+        assert_struct_span(&module, "Params", 16);
+        assert_eq!(module.global_variables.iter().filter(|(_,v)| v.binding.is_some()).count(), 2);
+    }
 }
 
 #[test]

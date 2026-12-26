@@ -1,12 +1,5 @@
 // Procedural city plates. Channels are silver, emission, bounced amber and
 // material number (landscape/mod.rs). Work in palette values until final SDR.
-struct Params {
-    size: vec2u,
-    seconds: f32,
-    scene: u32,
-}
-@group(0) @binding(0) var<uniform> p: Params;
-@group(0) @binding(1) var plate: texture_2d<f32>;
 const TRAIL = 1u;
 const FOUNDRY = 2u;
 const WATCH = 3u;
@@ -26,32 +19,8 @@ const LAMP = 11u;
 const DISPLAY = 12u;
 const STEADY_DISPLAY = 13u;
 
-const TAU = 6.28318530718;
 const FIRE = vec3f(1.0, 0.375, 0.072);
 const SILVER = vec3f(1.01, 0.985, 1.02);
-const STAGE = vec2f(1100.0, 620.0);
-
-fn sample_plate(xy: vec2f) -> vec4f {
-    return round(textureLoad(plate, vec2i(xy), 0) * 255.0);
-}
-
-fn hash(cell: vec2f) -> f32 {
-    var h = fract(cell.xyx * vec3f(0.1031, 0.1030, 0.0973));
-    h += dot(h, h.yzx + 33.33);
-    return fract((h.x + h.y) * h.z);
-}
-
-// Tile horizontally: a complete transit within the host's 256-second cycle.
-fn fog(q: vec2f) -> f32 {
-    let cell = floor(q);
-    let a = fract(q);
-    let w = a*a*(3.0-2.0*a);
-    let x = fract(cell.x / 32.0) * 32.0;
-    let nx = fract((cell.x+1.0) / 32.0) * 32.0;
-    return mix(mix(hash(vec2f(x,cell.y)), hash(vec2f(nx,cell.y)), w.x),
-               mix(hash(vec2f(x,cell.y+1.0)), hash(vec2f(nx,cell.y+1.0)), w.x), w.y);
-}
-
 fn halo(d: vec2f, size: vec2f) -> f32 {
     let q = d / size;
     return 1.0 / (1.0 + dot(q,q));
@@ -88,10 +57,10 @@ struct Vertex {
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Vertex {
     let xy = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
     let size = vec2f(p.size);
-    let scale = min(max(size.x / STAGE.x, size.y / STAGE.y), min(size.x / 752.0, size.y / 518.0));
-    let unit = exp2(floor(log2(max(1.0, scale))));
     var out: Vertex;
-    out.view = vec4f(round(size * 0.5), scale, unit);
+    out.view = stage_view(size);
+    let scale = out.view.z;
+    let unit = out.view.w;
     out.circuit = vec2f(lamp_power(fault_age(0.0)), fault_age(1.0));
     if instance == 0u {
         out.position = vec4f(xy * 2.0 - 1.0, 0.0, 1.0);
@@ -147,17 +116,6 @@ fn maple_leaf(uv: vec2f, turn: vec4f) -> vec3f {
     let vein = select(0.0, 1.0, cell.x == 0.0 && cell.y > -3.0);
     let face = mix(vec3f(171.0, 51.0, 9.0), vec3f(255.0, 156.0, 43.0), edge);
     return vec3f(25.0, 11.0, 5.0) + (face + vein * vec3f(36.0, 31.0, 14.0)) * turn.w;
-}
-
-// The same two/four/eight-pixel squares carry rock grain and moving light.
-// Split some parent cells and keep their neighbours intact; no grid overlay.
-fn mosaic(grid: vec2f) -> vec2f {
-    let parent = floor(grid / 8.0);
-    var pitch = 8.0;
-    if hash(parent) < 0.76 {
-        pitch = select(4.0, 2.0, hash(floor(grid / 4.0) + 13.0) < 0.34);
-    }
-    return (floor(grid / pitch) + 0.5) * pitch;
 }
 
 // Corrupted scan lines can only fetch other texels from the display face.
@@ -398,14 +356,7 @@ fn city(q: vec2f, tile: vec2f, t: f32, circuit: vec2f) -> vec3f {
 @fragment fn fs(in: Vertex) -> @location(0) vec4f {
     let size = vec2f(p.size);
     let scale = in.view.z;
-    // Measure the silhouette in device pixels, independently of the art grid.
-    // Widen the feather inward as margins open; even the first exposed pixel
-    // is pure graphite. Half a pixel leaves a flush edge fully visible.
-    let margin = (size - STAGE * scale) * 0.5;
-    let inside = min(in.position.xy, size - in.position.xy) - margin;
-    let feather = max(vec2f(0.5), min(2.0 * margin, vec2f(105.0 * scale)));
-    let fade = smoothstep(vec2f(0.0), feather, inside);
-    let opacity = min(fade.x, fade.y);
+    let opacity = stage_fade(size, scale, in.position.xy);
     let graphite = vec3f(12.0);
     var color = graphite;
     if in.turn.z > 0.0 {
@@ -419,7 +370,5 @@ fn city(q: vec2f, tile: vec2f, t: f32, circuit: vec2f) -> vec3f {
         let tile = mosaic(grid) * pitch + STAGE * 0.5;
         color = city(q, tile, p.seconds * (TAU / 256.0), in.circuit);
     }
-    let code = mix(graphite, clamp(color, vec3f(0.0), vec3f(255.0)), opacity) / 255.0;
-    let linear = select(pow((code + 0.055) / 1.055, vec3f(2.4)), code / 12.92, code <= vec3f(0.04045));
-    return vec4f(linear, 1.0);
+    return vec4f(stage_linear(color, opacity), 1.0);
 }

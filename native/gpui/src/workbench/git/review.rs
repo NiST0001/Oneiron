@@ -107,7 +107,7 @@ fn conflict_editor_style(palette: NativePalette) -> InputEditorStyle {
     InputEditorStyle {
         foreground: review_ink(palette, false).into(),
         muted_foreground: review_ink(palette, true).into(),
-        selection: panel_style::highlight(palette, 0.35),
+        selection: panel_style::editor_selection(palette),
         caret: review_ink(palette, false).into(),
         ..Default::default()
     }

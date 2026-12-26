@@ -13,7 +13,7 @@ pub(crate) struct BotOpen { pub id: String, pub target: ConversationTarget, pub 
 pub(crate) struct BotDeleted { pub id: String }
 pub(crate) struct ShowBotPage;
 #[derive(Clone, Copy, PartialEq)]
-enum Page { List, Profile, Memories, Status, Fact }
+enum Page { List, Profile, Memories, Status, Fact, Group, GroupEdit }
 enum Field { Line(Entity<InputState>), Body(Entity<TextareaState>) }
 
 pub(crate) struct BotPanel {
@@ -24,6 +24,9 @@ pub(crate) struct BotPanel {
     scroll: ScrollHandle,
     page: Page,
     bots: Rc<[Value]>,
+    rooms: groups::Rooms,
+    avatars: BTreeMap<String, avatar::Picture>,
+    avatar: avatar::Editor,
     models: models::ModelDirectory,
     plugins: Vec<Value>,
     capabilities: Vec<Value>,
@@ -67,12 +70,12 @@ impl Field {
 
 impl BotPanel {
     fn profile_changed(&self) -> bool {
-        self.create_directory.is_some() || !self.edited_fields.is_empty() || self.form != self.saved_profile
+        self.avatar.changed() || self.create_directory.is_some() || !self.edited_fields.is_empty() || self.form != self.saved_profile
     }
 
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
-            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
+            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
@@ -131,6 +134,7 @@ impl BotPanel {
         self.delete_confirm = None;
         self.fields.clear();
         self.create_directory = None;
+        self.avatar = avatar::Editor::new(self.avatars.get(label(&form["botId"])).cloned());
         self.plugins.clear();
         self.capabilities.clear();
         if self.page == Page::Profile {
@@ -142,7 +146,10 @@ impl BotPanel {
         self.edited_fields.clear();
         self.models.close_profile();
         self.form = if page == Page::Memories { json!({"query": self.facts["query"]}) } else { form };
-        if page == Page::Profile { self.init_profile(); }
+        if page == Page::Profile {
+            self.init_embedding();
+            self.saved_profile = self.form.clone();
+        }
         self.page = page;
         self.error = None;
         self.scroll.set_offset(Default::default());
@@ -158,7 +165,8 @@ impl BotPanel {
         self.error = Some(message.into());
         cx.notify();
     }
-    fn edit_profile(&mut self, form: Value, cx: &mut Context<Self>) {
+    fn edit_profile(&mut self, mut form: Value, cx: &mut Context<Self>) {
+        if form["settings"]["mode"] == "cognition" { Self::init_mind(&mut form["settings"]); }
         self.show(Page::Profile, form);
         self.sync_local_models(cx);
         cx.emit(ShowBotPage);
@@ -184,9 +192,13 @@ impl BotPanel {
         let mut data = reply.payload;
         if !reply.current { self.refresh_pending(cx); cx.notify(); return; }
         if reply.error || data["error"].is_string() {
-            self.error = Some(data["error"].as_str().unwrap_or(crate::i18n::tr("智能体操作失败")).to_owned());
+            self.error = Some(crate::i18n::message(data["error"].as_str().unwrap_or("智能体操作失败")));
         } else {
+            if matches!(reply.operation.as_str(), "list" | "create" | "save" | "archive" | "copy" | "delete") {
+                self.set_directory(data["items"].take());
+            }
             match reply.operation.as_str() {
+                op if op.starts_with("group.") => self.receive_group(op, data, cx),
                 "open" => {
                     self.show(Page::List, Value::Null);
                     cx.emit(BotOpen { id: label(&self.selected["botId"]).into(), name: label(&data["name"]).into(),
@@ -219,20 +231,21 @@ impl BotPanel {
                 "delete" => {
                     let id = label(&self.form["botId"]).to_owned();
                     if self.selected["botId"].as_str() == Some(id.as_str()) { self.selected = Value::Null; }
-                    self.bots = rows(&data["items"]).into();
                     self.show(Page::List, Value::Null);
                     cx.emit(BotDeleted { id });
                 }
                 _ => {
-                    self.bots = rows(&data["items"]).into();
                     if reply.operation == "list" {
+                        self.rooms.list = rows(&data["groups"]).to_vec();
                         self.template = data["draft"].take();
                         self.default_directory = label(&data["defaultDirectory"]).to_owned();
                         self.models.catalog_error = data["modelError"].as_str().map(str::to_owned);
                         self.models.sdk = rows(&data["models"]).to_vec();
                         self.rebuild_choices();
                     }
-                    if reply.operation != "list" || self.page != Page::Profile {
+                    if reply.operation == "list" && self.page == Page::Group {
+                        self.group_request("group.read", cx);
+                    } else if reply.operation != "list" || !matches!(self.page, Page::Profile | Page::GroupEdit) {
                         self.show(Page::List, Value::Null);
                     }
                 }
@@ -306,6 +319,22 @@ impl BotPanel {
             data["query"] = self.facts["query"].clone();
             self.send(if data["id"].is_string() { "update" } else { "remember" }, data, cx);
         } else {
+            if let Some(wake) = data["wakeup"].as_object_mut() {
+                wake.remove("plans");
+                if let Some(edit) = wake.get_mut("edit").filter(|e| e["operation"] != "cancel") {
+                    let seconds = label(&edit["seconds"]).trim();
+                    if label(&edit["intent"]).trim().is_empty() {
+                        self.error = Some(crate::i18n::tr("请填写唤醒意图。").into()); return;
+                    }
+                    if seconds.is_empty() && edit["operation"] == "update" {
+                        edit.as_object_mut().unwrap().remove("seconds");
+                    } else if let Some(n) = seconds.parse::<u32>().ok().filter(|n| *n > 0) {
+                        edit["seconds"] = json!(n);
+                    } else {
+                        self.error = Some(crate::i18n::tr("唤醒秒数请填写正整数。").into()); return;
+                    }
+                }
+            }
             if let Err(message) = embeddings::submit(&mut data) { self.error = Some(message.into()); return; }
             let op = if data["botId"].is_string() { "save" } else { "create" };
             if op == "save" {
@@ -316,6 +345,7 @@ impl BotPanel {
             if op == "create" && let Some(directory) = &self.create_directory {
                 args["directory"] = json!(directory);
             }
+            self.avatar.apply(&mut args);
             self.send(op, args, cx);
         }
     }
@@ -392,6 +422,10 @@ impl BotPanel {
     }
 }
 
+#[path = "bots/avatar.rs"]
+mod avatar;
+#[path = "bots/groups.rs"]
+mod groups;
 #[path = "bots/embeddings.rs"]
 mod embeddings;
 #[path = "bots/models.rs"]
@@ -409,8 +443,11 @@ mod sidebar;
 pub(crate) use sidebar::bot_card;
 impl Render for BotPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(crop) = self.crop_page(window, cx) { return crop; }
         let body = match self.page {
             Page::List => self.list(), Page::Profile => self.profile(window,cx),
+            Page::Group => return self.group_chat(window, cx).into_any_element(),
+            Page::GroupEdit => self.group_editor(window, cx),
             Page::Status => self.status(window, cx),
             Page::Memories => self.memories(window,cx), Page::Fact => self.fact_form(window,cx),
         };
@@ -421,7 +458,16 @@ impl Render for BotPanel {
         if self.page != Page::Profile { return scroll.into_any_element(); }
         let label = if self.form["botId"].is_null() { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") };
         let dirty = self.profile_changed();
-        let save = self.action("save-bot", label, window, cx, Self::submit)
+        let save = style::action("save-bot", label, self.ready() && !self.avatar.loading,
+            self.wire.scope().epoch, self.palette, window, cx)
+            .on_click(cx.listener(|panel, _, _, cx| {
+                if panel.ready() && !panel.avatar.loading {
+                    panel.picker.retire();
+                    panel.submit(cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .relative().child(crate::controls::selection_corners("save-bot".into(), dirty, self.palette))
             .when(dirty, |b| b.aria_description(crate::i18n::tr("有未保存的更改")))
             .min_w(px(112.)).font_weight(gpui::FontWeight::SEMIBOLD)

@@ -89,7 +89,7 @@ export function createNativeDraftService(ports: NativeDraftServicePorts) {
   const loadedKeys = new Map<string, SelectionReceipt>()
   const uncertainWrites = new Map<string, { revision: number; clear: boolean; snapshot?: NativeDraftSnapshot }>()
   const pending = new Map<Promise<unknown>, NativeDraftKey | undefined>()
-  const clearingAllocations = new Set<string>()
+  const clearingAccepted = new Set<string>()
   const discarding = new Set<string>()
   const discarded = new Set<string>()
   // Captured display metadata only; explicit discard suppresses an old row
@@ -119,15 +119,15 @@ export function createNativeDraftService(ports: NativeDraftServicePorts) {
     if (!active || !sameTarget(active, scope)) fail()
     if (selected?.live && sameTarget(selected.target, intent)) { selected.scope = scope; return }
     for (const receipt of receipts) {
-      if (receipt.acceptedClear && sameScope(receipt.acceptedClear.target, scope)) {
-        // New clears need this target. An already admitted allocation clear
-        // retains the same private Send receipt and its original reply target.
-        receipt.acceptedClear.target = scope
+      if (receipt.acceptedClear) {
+        // Acceptance owns the original journal until clear or a fresh load of
+        // that key. Unrelated selections only park the editor.
+        if (sameScope(receipt.acceptedClear.target, scope)) receipt.acceptedClear.target = scope
         continue
       }
       // Null targets share a cwd; their distinct local keys become known only
       // at load/bind. Retire that key there, preserving other hidden local drafts.
-      if (!receipt.acceptedClear && receipt.key && (!sameScope(receipt.target, intent) || intent.sessionPath === null)) continue
+      if (receipt.key && (!sameScope(receipt.target, intent) || intent.sessionPath === null)) continue
       receipt.live = false
       receipts.delete(receipt)
       if (receipt.key && keys.get(nativeDraftKeyId(receipt.key)) === receipt) keys.delete(nativeDraftKeyId(receipt.key))
@@ -173,7 +173,7 @@ export function createNativeDraftService(ports: NativeDraftServicePorts) {
     }
     if (method === 'drafts.discardLocal') {
       const id = nativeDraftKeyId(params.key)
-      if (discarding.has(id) || discarded.has(id) || clearingAllocations.has(id) || uncertainWrites.has(id)) fail()
+      if (discarding.has(id) || discarded.has(id) || clearingAccepted.has(id) || uncertainWrites.has(id)) fail()
       const { expectedRevision } = params
       if (expectedRevision !== 0 && loadedKeys.get(id)?.revision !== expectedRevision
         && listedLocalRevisions.get(id) !== expectedRevision) fail()
@@ -251,21 +251,17 @@ export function createNativeDraftService(ports: NativeDraftServicePorts) {
     if (accepted && !acceptedClear) fail()
     if (!sameTarget(intent, receipt.target) && !acceptedClear) fail()
     if (!sameScope(params.key, intent) && !acceptedClear) fail()
-    const allocation = acceptedClear && params.key.localDraftId !== null && intent.sessionPath !== null ? accepted : undefined
-    if (allocation && clearingAllocations.has(id)) fail()
+    if (acceptedClear && clearingAccepted.has(id)) fail()
     const loadGeneration = receipt.loadGeneration
     const guard = () => {
       source(receipt)
       if (receipt.loadGeneration !== loadGeneration) fail()
       if (method === 'drafts.save' && !receipt.writable) fail()
-      if (method === 'drafts.clear') {
-        const currentClear = receipt.acceptedClear
-        if (allocation ? currentClear !== allocation
-          : currentClear ? !sameTarget(intent, currentClear.target) : !receipt.writable) fail()
-      }
+      // A same-session reselect advances the target for future requests only.
+      if (method === 'drafts.clear' && (accepted ? receipt.acceptedClear !== accepted : !receipt.writable)) fail()
     }
     guard()
-    if (allocation) clearingAllocations.add(id)
+    if (acceptedClear) clearingAccepted.add(id)
     let result: NativeDraftWriteReceipt
     const attempt: { revision: number; clear: boolean; snapshot?: NativeDraftSnapshot } = {
       revision: expectedRevision, clear: method === 'drafts.clear'
@@ -286,7 +282,7 @@ export function createNativeDraftService(ports: NativeDraftServicePorts) {
       uncertainWrites.set(id, attempt)
       throw error
     } finally {
-      if (allocation) clearingAllocations.delete(id)
+      if (acceptedClear) clearingAccepted.delete(id)
     }
     uncertainWrites.delete(id)
     // A positive Store receipt remains a published fact across UI selection.

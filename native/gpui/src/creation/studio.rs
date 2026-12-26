@@ -113,10 +113,10 @@ pub(super) fn pixel_mark(film: bool, p: NativePalette, unit: i32) -> impl IntoEl
                 block(x, 0, 3, 2, ink.muted);
                 block(x, 13, 3, 2, ink.muted);
             }
-            for i in 0..5 { block(9 + i, 3 + i, 1, 9 - 2 * i, ink.accent); }
+            for i in 0..5 { block(9 + i, 3 + i, 1, 9 - 2 * i, p.icon_ink()); }
         } else {
-            block(15, 0, 3, 5, ink.accent);
-            block(14, 1, 5, 3, ink.accent);
+            block(15, 0, 3, 5, p.icon_ink());
+            block(14, 1, 5, 3, p.icon_ink());
             for i in 0..6 { block(16 - i, 9 + i, 2 + 2 * i, 1, ink.border); }
             for i in 0..8 { block(7 - i, 7 + i, 2 + 2 * i, 1, ink.muted); }
         }

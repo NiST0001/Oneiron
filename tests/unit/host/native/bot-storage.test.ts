@@ -146,7 +146,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as c
     draft.settings.contextTokens = 25000
     draft.settings.mainThinkingLevel = 'high'
     const result = await domain.execute('create', {
-      directory, draft: { ...draft, name: '旅伴', model: { id: 'offline', provider: 'fixture' } }
+      directory, avatarPng: [1, 2, 3], draft: { ...draft, name: '旅伴', model: { id: 'offline', provider: 'fixture' } }
     }, context) as { bot: Bot; error?: string }
     expect(result.error).toBeUndefined()
     const home = join(directory, '旅伴 2')
@@ -190,7 +190,10 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as c
     expect(refreshed).toEqual([first.sessionPath])
     await bots.shutdown()
     bots = open()
-    expect(await bots.list()).toMatchObject([{ botId, name: '旅伴', mode }])
+    expect(await bots.list()).toMatchObject([{ botId, name: '旅伴', mode, avatar: 'AQID' }])
+    const repo = await bots.get(botId)
+    await repo.save({ ...first, avatar: null })
+    expect(await repo.avatar()).toBeUndefined()
     expect(await bots.open(botId)).toMatchObject({ cwd, sessionId: first.sessionId, sessionPath: first.sessionPath, settings: { disabledCapabilities: first.settings.disabledCapabilities, mainThinkingLevel: 'off', contextTurns: 7, contextTokens: 25000 } })
     expect((await bots.open(botId)).settings.autoMemory).toBe(mode === 'cognition' ? false : undefined)
     expect(bots.sessionDirectory(cwd)).toBe(join(home, 'sessions'))

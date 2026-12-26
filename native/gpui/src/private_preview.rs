@@ -29,7 +29,7 @@ impl MediaPreview {
 }
 
 // Decode transport bytes once; the image codec owns PNG parsing.
-fn base64(data: &str) -> Option<Vec<u8>> {
+pub fn base64(data: &str) -> Option<Vec<u8>> {
     if data.is_empty() || data.len() % 4 != 0 { return None; }
     fn sextet(b: u8) -> Option<u8> { Some(match b {
         b'A'..=b'Z' => b - b'A', b'a'..=b'z' => b - b'a' + 26,

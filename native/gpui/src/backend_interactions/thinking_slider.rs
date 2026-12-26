@@ -397,7 +397,7 @@ impl Filament {
         if self.lamp { GLOW_GAIN * self.heat() * (0.32 + self.level * 0.24 + self.hover * 0.14) } else { 0. }
     }
     fn ink(self) -> Rgba {
-        rgb(0x999590).blend(rgb(crate::theme::SIGNAL_ORANGE).alpha(self.heat()))
+        rgb(0x999590).blend(rgb(crate::theme::Role::Gold.rgb()).alpha(self.heat()))
             .blend(rgb(0xffdaa2).alpha(self.hover * 0.55))
     }
 }
@@ -413,7 +413,7 @@ fn slider_paint<E: ParentElement + IntoElement>(face: E, scale: &ThinkingScale, 
     let muted = picker_muted(palette);
     let mark = rgb(palette.slider_colors().readout);
     let selected = if palette == NativePalette::Contrast { mark }
-        else { rgb(oneiron_raytrace_lab::ui_material::UI_GOLD_SRGB) };
+        else { rgb(crate::theme::Role::Gold.rgb()) };
     let readout = |label: &'static str, index: Option<usize>, color| {
         index.and_then(|i| scale.levels.get(i)).map(|(_, name)| {
             div().min_w_0().flex().items_center().gap(px(6.))

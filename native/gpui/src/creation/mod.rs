@@ -128,7 +128,7 @@ impl CreationPanel {
                 if !node && key != "image.prompt" { return state.auto_grow(2, 8); }
                 state.set_editor_style(gpui_base::input::InputEditorStyle {
                     foreground: rgb(colors.text).into(), muted_foreground: rgb(colors.muted).into(),
-                    caret: rgb(colors.accent).into(), selection: style::highlight(self.palette, 0.35), ..Default::default()
+                    caret: rgb(colors.accent).into(), selection: style::editor_selection(self.palette), ..Default::default()
                 });
                 if node {
                     state.set_accessibility(gpui_base::input::InputAccessibility::new(Some(gpui::Role::TextInput))

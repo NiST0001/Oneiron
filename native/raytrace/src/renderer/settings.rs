@@ -410,6 +410,7 @@ impl Renderer {
         // reflection setting and Post mode both differ from startup.
         self.set_live_options(options)?;
         let target = std::mem::replace(&mut self.target_index, 0);
+        overrides.source_colors = self.overrides.source_colors;
         self.overrides = overrides;
         let restored: Result<(), String> = (|| {
             self.reset_global_appearance()?;
@@ -507,6 +508,14 @@ impl Renderer {
         }
         self.check_error()
     }
+    /// Desktop presets sit below individual F12 channels and outside the F12 snapshot.
+    pub fn set_source_colors(&mut self, colors: [u32; 3]) -> Result<(), String> {
+        if self.overrides.source_colors == Some(colors) { return Ok(()); }
+        self.overrides.source_colors = Some(colors);
+        self.ui_light_gains = None;
+        self.sync_appearances()
+    }
+
     pub(super) fn sync_appearances(&mut self) -> Result<(),String> {
         let values = std::array::from_fn(|slot| {
             let v = self.element_values(3000 + slot as u64);

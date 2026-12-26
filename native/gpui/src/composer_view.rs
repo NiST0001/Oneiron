@@ -589,10 +589,10 @@ impl Render for ComposerView {
             self.retire_sender_hover();
             0.
         };
-        let mut sender_highlight = rgb(0xffcaa6);
+        let mut sender_highlight = rgb(crate::theme::Role::Send.rgb()).blend(rgb(0xffffff).opacity(0.55));
         sender_highlight.a = gain;
         let sender_ink = if self.forced_colors { rgb(0xffffff) } else if pixel && (sender_disabled || self.blocked) { rgb(0x84766d) }
-            else if pixel { rgb(0xff873c).blend(sender_highlight) } else { rgb(0xffffff) };
+            else if pixel { rgb(crate::theme::Role::Send.rgb()).blend(sender_highlight) } else { rgb(0xffffff) };
         // Keep the nominal gaps, but yield them before the caret's minimum
         // column when the dock gives Chat a narrow pane.
         let gap = || div().w(if pixel { px(if narrow { 7. } else { 14. }) } else { composer_px(16.) }).flex_shrink_1();

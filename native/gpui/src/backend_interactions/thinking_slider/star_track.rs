@@ -2,7 +2,7 @@
 use super::*;
 use crate::controls::{content_glass, ember::{Pixel, glow, rail_light}};
 use gpui::{PathBuilder, fill, linear_color_stop, linear_gradient, point, size};
-use oneiron_raytrace_lab::ui_material::{UI_GOLD, UI_GOLD_SRGB};
+use crate::theme::Role;
 use oneiron_ui::effects::motion::{Cycle, bump};
 use std::f32::consts::TAU;
 
@@ -51,7 +51,7 @@ impl Ruler {
             for stop in stops { stop.paint(window); }
             if let Some(star) = star { star.paint(contrast, window); }
             for (pixel, center, gain) in pixels {
-                if gain > 0. { glow(window, Bounds::centered_at(center, size(px(2.), px(2.))), 1.5, 0.48 * gain); }
+                if gain > 0. { glow(Role::Gold, window, Bounds::centered_at(center, size(px(2.), px(2.))), 1.5, 0.48 * gain); }
                 pixel.paint(window);
             }
         }).absolute().inset_0().size_full())
@@ -72,11 +72,11 @@ impl Ruler {
             let covered = star.filter(|s| t < s.f.x);
             let heat = covered.map_or(0., |s| s.f.heat());
             let frame = if contrast { rgb(0xffffff) } else {
-                rgb(0xbcb7ae).opacity(0.72).blend(rgb(UI_GOLD_SRGB).alpha(heat))
+                rgb(0xbcb7ae).opacity(0.72).blend(rgb(Role::Gold.rgb()).alpha(heat))
             };
             let core = if contrast { rgb(0xffffff) } else { rgb(0xd7d3cb).blend(rgb(IVORY).alpha(heat)) };
             let power = covered.map_or(0., |s| 1.65 * s.f.power() * opacity);
-            let pixel = Pixel::measure(window, center, (side * 0.56).as_f32(), core.opacity(opacity), power);
+            let pixel = Pixel::measure(Role::Gold, window, center, (side * 0.56).as_f32(), core.opacity(opacity), power);
             Some(Stop { bounds: Bounds::centered_at(center, size(side, side)), frame: frame.opacity(opacity), pixel, glow: power })
         }).collect()
     }
@@ -86,7 +86,7 @@ struct Stop { bounds: Bounds<Pixels>, frame: Rgba, pixel: Pixel, glow: f32 }
 
 impl Stop {
     fn paint(self, window: &mut Window) {
-        if self.glow > 0. { glow(window, self.bounds, 3., 0.21 * self.glow); }
+        if self.glow > 0. { glow(Role::Gold, window, self.bounds, 3., 0.21 * self.glow); }
         window.paint_quad(fill(self.bounds, gpui::rgba(0)).border_widths(px(1.)).border_color(self.frame));
         self.pixel.paint(window);
     }
@@ -104,10 +104,10 @@ fn paint_axis(bounds: Bounds<Pixels>, star: Option<Star>, contrast: bool, window
         return;
     }
     let f = star.f;
-    if f.power() > 0. { glow(window, line(span, 1.5), 2.5, 0.48 * f.power()); }
+    if f.power() > 0. { glow(Role::Gold, window, line(span, 1.5), 2.5, 0.48 * f.power()); }
     window.paint_quad(fill(line(span, 1.5), f.ink().opacity(0.48)));
     window.paint_quad(fill(line(span, 1.), linear_gradient(90.,
-        linear_color_stop(rgb(UI_GOLD_SRGB).opacity(0.76 * f.heat()), 0.),
+        linear_color_stop(rgb(Role::Gold.rgb()).opacity(0.76 * f.heat()), 0.),
         linear_color_stop(rgb(IVORY).opacity(0.86 * f.heat()), 1.))));
 
     // Draw the filament out into a fine, tapered flare as it meets the star.
@@ -136,10 +136,10 @@ impl Star {
         if power <= 0. { return; }
         let c = self.center;
         if has_axis && c.x > bounds.left() {
-            rail_light(window, point(bounds.left(), c.y), c.x, 1.75, 1.55 * power, UI_GOLD);
+            rail_light(window, point(bounds.left(), c.y), c.x, 1.75, 1.55 * power, Role::Gold.linear());
         }
         let half = px((self.f.height() * 0.5).min(self.radius * 0.52));
-        content_glass::light(window, point(c.x, c.y - half), Some(point(c.x, c.y + half)), 3., 1.9 * power, UI_GOLD);
+        content_glass::light(window, point(c.x, c.y - half), Some(point(c.x, c.y + half)), 3., 1.9 * power, Role::Gold.linear());
     }
 
     fn at(self, angle: f32, radius: f32) -> Point<Pixels> {
@@ -152,8 +152,8 @@ impl Star {
         let power = self.f.power();
         for (x, y, side, gain) in dust((self.center.x - bounds.left()).as_f32(), seconds) {
             let center = point(bounds.left() + px(x), self.center.y + px(y));
-            let ink = rgb(UI_GOLD_SRGB).blend(rgb(IVORY).alpha(gain));
-            let pixel = Pixel::measure(window, center, side, ink.opacity(gain * self.f.heat()), 1.7 * gain * power);
+            let ink = rgb(Role::Gold.rgb()).blend(rgb(IVORY).alpha(gain));
+            let pixel = Pixel::measure(Role::Gold, window, center, side, ink.opacity(gain * self.f.heat()), 1.7 * gain * power);
             pixels.push((pixel, center, gain * power));
         }
     }
@@ -169,7 +169,7 @@ impl Star {
         let power = self.f.power();
         let gold = self.f.ink().blend(rgb(IVORY).opacity(0.34));
         if power > 0. {
-            glow(window, Bounds::centered_at(self.center, size(px(r * 0.42), px(r * 0.42))), 4.5, 0.48 * power);
+            glow(Role::Gold, window, Bounds::centered_at(self.center, size(px(r * 0.42), px(r * 0.42))), 4.5, 0.48 * power);
         }
         // Two opposed slivers pick out the bevel without filling in the glass.
         let mut facets = PathBuilder::fill();
@@ -250,7 +250,7 @@ impl Burst {
         let age = ((now - self.start) / Self::SECONDS) as f32;
         let c = point(bounds.left() + bounds.size.width * self.x, bounds.center().y);
         let r = self.radius(bounds.size.height.as_f32());
-        let warm = rgb(UI_GOLD_SRGB);
+        let warm = rgb(Role::Gold.rgb());
         // Sample a thin expanding front on a square lattice, mirroring each
         // column at the diagonals. Only the flying embers need finite lights.
         let t = (age * 1.45).min(1.);
@@ -265,7 +265,7 @@ impl Burst {
                 for (a, b) in [(x,y), (y,-x), (-x,-y), (-y,x)] {
                     let mut cell = |a: i32, b: i32| {
                         let center = point(c.x + grid * a as f32, c.y + grid * b as f32);
-                        pixels.push((Pixel::measure(window, center, grid.as_f32(), ink, 0.), center, 0.));
+                        pixels.push((Pixel::measure(Role::Gold, window, center, grid.as_f32(), ink, 0.), center, 0.));
                     };
                     cell(a, b);
                     if x != 0 && x != y { cell(b, a); }
@@ -285,7 +285,7 @@ impl Burst {
             let ink = warm.blend(rgb(IVORY).alpha(gain * seed)).opacity(gain);
             let side = if i % 4 == 0 { 3. } else { 2. };
             let light = gain * GLOW_GAIN;
-            pixels.push((Pixel::measure(window, center, side, ink, 0.85 * light), center, light));
+            pixels.push((Pixel::measure(Role::Gold, window, center, side, ink, 0.85 * light), center, light));
         }
     }
 }

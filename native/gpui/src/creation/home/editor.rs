@@ -23,7 +23,7 @@ fn inputs(op: &str) -> &'static [Field] {
 
 impl CreationPanel {
     pub(in crate::creation) fn edit_project(&mut self, project: Option<&str>, op: Option<&str>) {
-        self.fields.retain(|key, _| key == "homeQuery");
+        for key in ["homeName", "homeDir", "homeFile"] { self.fields.remove(key); }
         self.form["homeProject"] = json!(project);
         self.form["homeAction"] = json!(op);
         self.error = None;

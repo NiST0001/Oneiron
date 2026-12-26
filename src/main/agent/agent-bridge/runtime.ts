@@ -657,6 +657,8 @@ export class BridgeRuntime {
   setActiveBackendStatus(): void { return backendStart.setActiveBackendStatus(this) }
   createBackend(...args: BridgeArgs<typeof backendStart.createBackend>) { return backendStart.createBackend(this, ...args) }
   startBackend(...args: BridgeArgs<typeof backendStart.startBackend>) { return backendStart.startBackend(this, ...args) }
+  groupBot(...args: BridgeArgs<typeof botReflection.groupBot>) { return botReflection.groupBot(this, ...args) }
+  wakeBot(...args: BridgeArgs<typeof botReflection.wakeBot>) { return botReflection.wakeBot(this, ...args) }
   reflectBot(...args: BridgeArgs<typeof botReflection.reflectBot>) { return botReflection.reflectBot(this, ...args) }
   waitForActiveBackend(): Promise<BackendRecord | null> { return backendStart.waitForActiveBackend(this) }
   ensureActiveBackend(...args: BridgeArgs<typeof backendStart.ensureActiveBackend>) { return backendStart.ensureActiveBackend(this, ...args) }

@@ -30,15 +30,19 @@ fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&s
     let mut items = Vec::new();
     if !flat {
         let parent = if root == "folder:" { "" } else { root };
+        let children = assets::child_counts(tree);
+        let in_entities = assets::entity_directory(&data["assetTree"], parent);
         for i in assets::matching_folders(tree, parent, &Value::Null, &query) {
             let node = &tree[i];
             let key = id(node);
             if cast && key.starts_with("group:entity:") { continue; }
-            items.push(Choice { directory: Some(key.to_owned()), title: label(&node["name"]).into(),
-                detail: crate::i18n::tr("文件夹").into(), ..Default::default() });
+            let detail = if key == "entity:" || in_entities && key.starts_with("folder:") {
+                assets::entity_count(&children, key)
+            } else { crate::i18n::tr("文件夹").into() };
+            items.push(Choice { directory: Some(key.to_owned()), title: label(&node["name"]).into(), detail, ..Default::default() });
         }
     }
-    if flat || root.starts_with("group:entity:") {
+    if flat {
         let (entities, media) = assets::flat::items(data, &json!({"assetFolder":root}), &query);
         let ids: std::collections::BTreeSet<_> = entities.into_iter().map(|i| id(&project["entities"][i])).collect();
         items.extend(choices(project, "", images, cast, None).into_iter().filter(|item| {
@@ -215,6 +219,27 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
 }
 
 #[cfg(test)]
+#[test]
+fn variant_media_only_appears_inside_the_variant_or_in_flat_view() {
+    let data = json!({"assetTree":[{"id":"group:entity:e","group":true},{"id":"look","parent":"group:entity:e","name":"常服"}],
+        "project":{"assets":[{"id":"img","kind":"image","folderId":"look","path":"look/a.png"}]}});
+    let list = |folder, flat| scoped(&data, "", false, true, Some(folder), flat);
+    assert_eq!(list("group:entity:e", false).len(), 1);
+    assert_eq!(list("look", false)[0].cover, Some(0));
+    assert_eq!(list("group:entity:e", true)[0].cover, Some(0));
+}
+
+#[test]
+fn entity_folder_counts_include_empty_and_nested_directories() {
+    let data = json!({"assetTree":[{"id":"folder:a","parent":"entity:","name":"人物"},
+        {"id":"folder:b","parent":"folder:a","name":"配角"},
+        {"id":"group:entity:hero","parent":"folder:a"}]});
+    for (root, count) in [("entity:", 2), ("folder:a", 0)] {
+        let items = scoped(&data, "", false, true, Some(root), false);
+        assert_eq!(items[0].detail, crate::tr_format!("{} 项", "{} items", count));
+    }
+}
+
 #[test]
 fn module_shortcuts_include_their_children_and_ignore_folder_links() {
     let data = json!({"assetTree":[{"id":"entity:","group":true},{"id":"folder:s","parent":"entity:"},
@@ -610,7 +635,7 @@ impl CreationPanel {
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
                             let mut media = studio::media_well().h(px(122.));
                             if let Some(key) = &item.directory {
-                                media = media.child(assets::folder_icon(key, 72., p));
+                                media = media.bg(gpui::transparent_black()).child(assets::folder_icon(key, 72., p));
                             } else if let Some(a) = asset {
                                 media = if !label(&a["thumbnail"]).is_empty() { media.child(view.thumb(label(&a["thumbnail"]), (width - 22.).max(1.), 120.)) }
                                     else if !rows(&a["waveform"]).is_empty() { media.child(assets::waveform(rows(&a["waveform"]), p.colors().text, 66.)) }

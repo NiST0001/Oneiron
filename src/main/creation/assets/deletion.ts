@@ -27,14 +27,15 @@ export async function removeProjectMedia({ entry, project }: OpenProject) {
 
 // Only unlink entries in this project's own assets tree. A package may
 // contain multiple library entries sharing one physical original.
-export async function deleteAssets({ entry, project }: OpenProject, ids: unknown) {
+export async function deleteAssets({ entry, project }: OpenProject, ids: unknown,
+  remove: (file: string, path: string) => Promise<void> = unlink) {
   const selected = strings(ids).map(byId(project.assets).get)
   const root = await assetRoot(entry, selected.map(a => a.path))
   const paths = new Set(selected.map(a => a.path))
   const removed = new Set<string>()
   const errors: string[] = []
   for (const path of paths) {
-    try { await unlink(join(root, path)) }
+    try { await remove(join(root, path), path) }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         errors.push(String(error))

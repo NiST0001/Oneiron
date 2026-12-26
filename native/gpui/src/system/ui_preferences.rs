@@ -5,8 +5,9 @@ use std::{collections::BTreeSet, fs::{self, File}, io::{self, Read, Write}, path
 use oneiron_raytrace_lab::{appearance::{persistent_controls, supported, SettingsSnapshot, UI_TARGETS}, panel::{Control, PanelEdit}};
 use serde_json::{Map, Value, json};
 use crate::composer_view::RunStyle;
+use crate::theme::{Role, UiColors, label_rgb};
 use crate::dot_background::ui::{FontChoice, FontTarget};
-use crate::{dot_background::{DEFAULT_DAWN_SEED, Landscape, WallpaperSettings, WallpaperSource}, topbar::CommittedOrder, workspace_dock::DockLayout};
+use crate::{dot_background::{DEFAULT_DAWN_SEED, Landscape, PRINTS, WallpaperSettings, WallpaperSource}, topbar::CommittedOrder, workspace_dock::DockLayout};
 
 use crate::opening::{self, Config as Opening, Stage};
 
@@ -89,6 +90,28 @@ impl Store {
     pub(crate) fn save_language(&mut self, language: crate::i18n::Language) -> Result<(), String> {
         self.save_editor_setting("language", json!(language.code()))
     }
+    pub(crate) fn ui_colors(&self) -> UiColors {
+        let mut colors = UiColors::default();
+        for &role in Role::ALL {
+            colors.set(role, self.document["ui_colors"][role.key()].as_str().and_then(label_rgb));
+        }
+        colors
+    }
+    pub(crate) fn save_ui_colors(&mut self, colors: UiColors) -> Result<(), String> {
+        if self.disabled() { return Ok(()); }
+        self.require_writable()?;
+        let mut fields = self.document["ui_colors"].as_object().cloned().unwrap_or_default();
+        for &role in Role::ALL {
+            if let Some(rgb) = colors.custom(role) {
+                fields.insert(role.key().into(), json!(format!("#{rgb:06X}")));
+            } else {
+                fields.remove(role.key());
+            }
+        }
+        let mut doc = self.document.clone();
+        doc["ui_colors"] = Value::Object(fields);
+        self.save_document(doc)
+    }
     pub(crate) fn composer_rows(&self) -> usize {
         self.document.get("composer_rows").and_then(Value::as_u64)
             .filter(|rows| *rows > 0).unwrap_or(20) as usize
@@ -137,9 +160,20 @@ impl Store {
         }
         let mut value = previous.and_then(Value::as_object).cloned().unwrap_or_default();
         value.insert("version".into(), json!(1));
+        if !settings.imports.is_empty() || value.contains_key("prints") {
+            value.insert("prints".into(), json!(settings.imports.iter().map(|s| s.as_ref()).collect::<Vec<_>>()));
+        }
+        value.remove("print_index");
         let mode = match &settings.source {
             WallpaperSource::DawnProcedural => "dawn-procedural",
             WallpaperSource::Landscape(scene) => scene.key(),
+            WallpaperSource::Print(index) => match PRINTS.get(*index) {
+                Some((key, _)) => *key,
+                None => {
+                    value.insert("print_index".into(), json!(index - PRINTS.len()));
+                    "imported-print"
+                }
+            },
             WallpaperSource::Svg(path) => {
                 value.insert("svg_path".into(), json!(path.to_str()));
                 "svg"
@@ -349,6 +383,12 @@ fn parse_wallpaper(value: &Value) -> Result<WallpaperSettings, String> {
     if object.get("version").and_then(Value::as_u64) != Some(1) {
         return Err("unsupported wallpaper preferences version".into());
     }
+    let imports = match object.get("prints") {
+        None => Vec::new(),
+        Some(Value::Array(entries)) => entries.iter().map(|text| text.as_str().map(Into::into)
+            .ok_or("invalid wallpaper source")).collect::<Result<Vec<_>, _>>()?,
+        _ => return Err("invalid wallpaper collection".into()),
+    };
     // Only the explicit color mode authorizes an SVG load. In particular, a
     // legacy SVG outline path is never treated as a color wallpaper.
     let source = match object.get("animation") {
@@ -358,8 +398,14 @@ fn parse_wallpaper(value: &Value) -> Result<WallpaperSettings, String> {
                 .ok_or("invalid wallpaper SVG path")?.into()),
             "dawn-procedural" | "dawn-raster" | "dawn" | "horizon" | "scene"
             | "cycle" | "wave" | "scan" | "ripple" | "orbit" | "static" => WallpaperSource::DawnProcedural,
-            key => WallpaperSource::Landscape(Landscape::ALL.into_iter().find(|scene| scene.key() == key)
-                .ok_or("unknown wallpaper mode")?),
+            "imported-print" => {
+                let index = object.get("print_index").and_then(Value::as_u64)
+                    .filter(|i| *i < imports.len() as u64).ok_or("invalid imported wallpaper index")?;
+                WallpaperSource::Print(PRINTS.len() + index as usize)
+            }
+            key => PRINTS.iter().position(|(id, _)| *id == key).map(WallpaperSource::Print)
+                .or_else(|| Landscape::ALL.into_iter().find(|scene| scene.key() == key).map(WallpaperSource::Landscape))
+                .ok_or("unknown wallpaper mode")?,
         },
         _ => return Err("invalid wallpaper mode".into()),
     };
@@ -367,7 +413,7 @@ fn parse_wallpaper(value: &Value) -> Result<WallpaperSettings, String> {
         None => DEFAULT_DAWN_SEED,
         Some(value) => uint(value).map_err(|_| "invalid wallpaper dawn_seed")?,
     };
-    let settings = WallpaperSettings { source, dawn_seed };
+    let settings = WallpaperSettings { source, dawn_seed, imports };
     settings.validate()?;
     Ok(settings)
 }

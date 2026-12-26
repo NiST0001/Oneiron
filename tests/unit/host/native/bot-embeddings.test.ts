@@ -130,7 +130,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
     await memory.execute(bot, { action: 'commit', changes: ['每周一上午九点开例会，地点在三楼', '周一九点例会', '周三休息'].map(content =>
       ({ operation: 'remember', content, weight: 60, confidence: 92 })) })
     const state = botState(repo.paths.runtime, async op => {
-      if (op.action === 'profile' || op.action === 'activity') throw new Error(op.action)
+      if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim') throw new Error(op.action)
       return memory.execute(bot, op)
     })
     const publish = vi.fn()

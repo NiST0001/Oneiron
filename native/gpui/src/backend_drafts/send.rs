@@ -10,13 +10,13 @@ pub(super) struct AcceptedClear {
 }
 impl AcceptedClear {
     fn wire_target(&self, source: &Selection, selection: Option<(&Selection, bool)>) -> Option<Value> {
-        let Some(target) = &self.allocated else { return Some(source.target.wire(source.revision)); };
+        let target = self.allocated.as_ref().unwrap_or(&source.target);
         if let Some((next, confirmed)) = selection.filter(|(next, _)| next.target == *target && next.revision > self.sent.selection) {
             // Node advances the accepted clear target before sending the ACK.
             // Wait for that exact ACK; the old revision might already be stale.
             return confirmed.then(|| target.wire(next.revision));
         }
-        Some(target.wire(self.sent.selection))
+        Some(target.wire(if self.allocated.is_some() { self.sent.selection } else { source.revision }))
     }
 }
 
@@ -98,7 +98,7 @@ impl BackendDrafts {
         }
     }
 
-    /// A first Send may renew selection for the same allocated conversation.
+    /// Reselecting a saved or newly allocated conversation renews its clear target.
     /// Only its confirmed revision replaces the clear target; the UUID/CAS
     /// and any already submitted flight stay on the original source.
     pub fn flush_clear(&mut self, owner: &mut ReadOnlyOwner, tickets: &Cell<u64>,

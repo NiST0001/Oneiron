@@ -71,7 +71,7 @@ impl SidebarView {
             state.set_editor_style(InputEditorStyle {
                 foreground, caret: foreground,
                 muted_foreground: rgb(if forced { 0xffffff } else { 0xb6c8d4 }).into(),
-                selection: rgb(if forced { 0x484848 } else { 0x496d80 }).into(),
+                selection: if forced { rgb(0x484848).into() } else { Default::default() },
                 ..Default::default()
             });
             state.set_accessibility(InputAccessibility::new(Some(Role::TextInput)).with_label(Some(SEARCH.into())));

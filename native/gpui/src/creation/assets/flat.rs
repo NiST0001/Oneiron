@@ -42,7 +42,10 @@ fn flat_scope_includes_nested_media_and_entities_once_and_skips_folder_shortcuts
     let form = json!({"assetFolder":"folder:s"});
     assert_eq!(items(&data, &form, ""), (vec![0,1], vec![0,1]));
     assert_eq!(items(&data, &form, "雨衣"), (vec![0], vec![]));
-    assert_eq!(items(&data, &json!({"assetGroup":"group:entity:a","assetKind":"image"}), ""), (vec![],vec![0]));
+    let group = json!({"assetGroup":"group:entity:a","assetKind":"image"});
+    assert!(matching_assets(&data, &group, "").is_empty());
+    assert_eq!(matching_assets(&data, &json!({"assetFolder":"entity:a/"}), ""), [0, 1]);
+    assert_eq!(items(&data, &group, ""), (vec![],vec![0]));
     assert_eq!(items(&data, &json!({"assetFolder":"folder:"}), ""), (vec![0,1,2],vec![0,1,2]));
 }
 

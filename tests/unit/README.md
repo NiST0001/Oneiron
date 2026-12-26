@@ -1,5 +1,7 @@
 # 单元测试
 
+普通 Vitest 与覆盖率项目均在导入用例前通过 `tests/pi-agent-dir.ts` 为每个测试文件分配临时 `PI_CODING_AGENT_DIR`，结束后清理。独立脚本另行指定临时 Pi 根。
+
 按稳定功能域组织：
 
 - `agent/`：Agent 桥接、运行时、能力执行、工具、子代理和本地队列。

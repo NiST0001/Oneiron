@@ -48,7 +48,7 @@ impl Occupancy {
             |v| grouped(format_args!("{:.0}%", v * 100.)));
         let height = if compact { 5. } else { 8. };
         let signal = self.compacting_since.filter(|_| p != NativePalette::Contrast);
-        let ink = if signal.is_some() { rgb(ember::RUNNING_INK).opacity(0.5) } else { rgb(colors.fill) };
+        let ink = if signal.is_some() { rgb(crate::theme::Role::Running.rgb()).opacity(0.5) } else { rgb(colors.fill) };
         let hint: gpui::SharedString = self.hint().into();
         let bar = crate::controls::slider_track(p, fraction, ink)
             .id(if compact { "context-strip" } else { "context-meter" }).flex_1().min_w_0().h(px(height))
@@ -63,7 +63,7 @@ impl Occupancy {
                 .child(div().id("context-hint").w_full().h(px(26.)).flex().items_center().gap_1()
                     .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
                     .child(div().min_w_0().truncate().text_size(px(14.))
-                        .text_color(rgb(if signal.is_some() { ember::RUNNING_INK } else { p.colors().muted })).child(caption))
+                        .text_color(rgb(if signal.is_some() { crate::theme::Role::Running.rgb() } else { p.colors().muted })).child(caption))
                     .child(bar));
         }
         div().w_full().min_w_0().flex().items_center().gap_1()
@@ -82,13 +82,13 @@ fn compaction_glow(since: Instant, fraction: Option<f32>, track: u32) -> impl In
         } else { 0.65 };
         if span.is_some() {
             ember::rail_light(window, point(bounds.left(), bounds.center().y), bounds.right(),
-                2., 0.015 + 0.055 * pulse, ember::RUNNING_LIGHT);
+                2., 0.015 + 0.055 * pulse, crate::theme::Role::Running.linear());
         }
         Some(pulse)
     }, move |bounds, pulse, window, _| {
         let Some(pulse) = pulse else { return; };
-        ember::glow(window, bounds, 4., 0.02 + 0.10 * pulse);
-        let orange = rgb(ember::RUNNING_INK);
+        ember::glow(crate::theme::Role::Running, window, bounds, 4., 0.02 + 0.10 * pulse);
+        let orange = rgb(crate::theme::Role::Running.rgb());
         let face = if span.is_some() {
             fill(bounds, orange.opacity(pulse))
         } else {
@@ -219,7 +219,7 @@ mod tests {
                 assert_eq!(lit, draw(active, p, true, window, cx));
                 let length = |l: &oneiron_raytrace_lab::ui_material::UiLight| {
                     let UiLightShape::Segment { end, stroke } = l.shape else { unreachable!() };
-                    assert_eq!(l.color, ember::RUNNING_LIGHT);
+                    assert_eq!(l.color, crate::theme::Role::Running.linear());
                     assert!((0.015..=0.07).contains(&l.power));
                     end[0] - l.center[0] + stroke
                 };

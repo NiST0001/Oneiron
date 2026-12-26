@@ -245,6 +245,31 @@ impl CreationPanel {
             .relative().child(crate::controls::selection_corners(key, selected, self.palette))
     }
 
+    pub(super) fn pick_library_item(&mut self, id: &str, mods: gpui::Modifiers, order: impl Iterator<Item = usize> + Clone) {
+        self.form["pickedFolder"] = Value::Null;
+        self.reset_asset_editor();
+        let items = &self.data["project"][self.tag_items()];
+        let anchor = &self.form["assetAnchor"];
+        if mods.shift && let Some(start) = anchor.as_str()
+            && self.form["assetIds"][start] == true
+            && let Some(a) = order.clone().position(|i| items[i]["id"] == start)
+            && let Some(b) = order.clone().position(|i| items[i]["id"] == id)
+        {
+            for i in order.skip(a.min(b)).take(a.abs_diff(b) + 1) {
+                self.form["assetIds"][studio::id(&items[i])] = json!(true);
+            }
+            return;
+        }
+        if mods.control || mods.platform || mods.shift {
+            let add = mods.shift || self.form["assetIds"][id] != true;
+            self.form["assetIds"][id] = json!(add);
+            if !add { return; }
+        } else {
+            self.form["assetIds"] = json!({(id):true});
+        }
+        self.form["assetAnchor"] = json!(id);
+    }
+
     fn select_matching(&mut self, query: &str) {
         self.form["pickedFolder"] = Value::Null;
         self.form["assetIds"] = Value::Null;
@@ -275,6 +300,7 @@ impl CreationPanel {
         self.form["pickedFolder"] = Value::Null;
         if self.form["assetIds"][id] == true { return; }
         self.form["assetIds"] = json!({(id):true});
+        self.form["assetAnchor"] = json!(id);
         self.reset_asset_editor();
     }
 
@@ -406,10 +432,7 @@ impl CreationPanel {
         }
         let focus = window.use_keyed_state("asset-page-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let counts = folder_counts(rows(&self.data["project"]["assets"]).iter());
-        let mut children = BTreeMap::new();
-        for node in rows(&self.data["assetTree"]) {
-            *children.entry(label(&node["parent"]).to_owned()).or_insert(0usize) += 1;
-        }
+        let children = child_counts(rows(&self.data["assetTree"]));
         let mut tools = style::settings_surface(self.palette, cx).child(self.library_folders(&counts, &children, &focus, window, cx));
         let selected = self.selected_assets();
         let mut page = self.library_page(&focus, selected.len(), window, cx);
@@ -422,14 +445,10 @@ impl CreationPanel {
         let tree = rows(&self.data["assetTree"]);
         let root = parent.is_empty();
         let folders = if flat { Vec::new() } else { matching_folders(tree, parent, &self.form, &query) };
-        let (entities, visible) = if group && parent.starts_with("group:entity:") {
-            let branch = folder_branch(&self.data, parent);
-            let images = rows(&self.data["project"]["assets"]).iter().enumerate().filter_map(|(i, a)|
-                (a["kind"] == "image" && branch.contains(primary_folder(a).as_str())).then_some(i)).collect();
-            (Vec::new(), images)
-        } else if flat { flat::items(&self.data, &self.form, &query) }
-            else { (Vec::new(), if group { Vec::new() } else { matching_assets(&self.data, &self.form, &query) }) };
-        let entities = self.entity_tiles(entities);
+        let (entities, visible) = if flat { flat::items(&self.data, &self.form, &query) }
+            else { (Vec::new(), matching_assets(&self.data, &self.form, &query)) };
+        let entities = Rc::new(self.entity_tiles(entities));
+        let visible = Rc::new(visible);
         let count = folders.len() + entities.len() + visible.len();
         let locate = self.form["locateItem"].as_str().and_then(|id|
             visible.iter().position(|&i| self.data["project"]["assets"][i]["id"] == id))
@@ -446,9 +465,9 @@ impl CreationPanel {
                     if let Some(&index) = folders.get(i) {
                         view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, window, cx)
                     } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
-                        view.entity_card(index, start, None, slot.size.width.as_f32(), window, cx)
+                        view.entity_card(index, start, entities.clone(), None, slot.size.width.as_f32(), window, cx)
                     } else {
-                        view.asset_card(&view.data["project"]["assets"][visible[i - folders.len() - entities.len()]], branch.as_ref(), slot, window, cx)
+                        view.asset_card(&view.data["project"]["assets"][visible[i - folders.len() - entities.len()]], visible.clone(), branch.as_ref(), slot, window, cx)
                     }
                 }).collect()
             }).unwrap_or_default()

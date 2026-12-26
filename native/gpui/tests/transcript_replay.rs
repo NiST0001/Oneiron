@@ -137,7 +137,7 @@ fn edge_ink_from_outline_glow_shadow_and_unknown_geometry_is_retained() {
     let outline = TextOutline { radius: 2.2, title_glow: None, sender_glow: None };
     assert_eq!(replay(Some(outline)), [(1, 1), (2, 3), (4, 1), (6, 1), (7, 1), (8, 3)]);
     let title = TitleGlow { bounds: [0., 0., 200., 200.], strength: 1., color: [1., 0.4, 0.] };
-    let sender = SenderGlow { bounds: [0., 0., 200., 200.], strength: 1. };
+    let sender = SenderGlow { color: 0xff681f, bounds: [0., 0., 200., 200.], strength: 1. };
     for style in [TextOutline { title_glow: Some(title), ..outline }, TextOutline { sender_glow: Some(sender), ..outline }] {
         assert_eq!(replay(Some(style)), [(1, 1), (2, 3), (3, 1), (4, 1), (6, 1), (7, 1), (8, 3)]);
     }

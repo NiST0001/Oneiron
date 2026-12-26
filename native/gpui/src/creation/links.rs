@@ -146,7 +146,7 @@ impl CreationPanel {
         let owner = cx.weak_entity();
         let styled = gpui::StyledText::new(text.to_owned()).with_highlights(hits.iter().map(|(r, _)|
             (r.clone(), gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle {
-                thickness: px(1.), color: Some(rgb(0xff9148).into()), wavy: false }), ..Default::default() })));
+                thickness: px(1.), color: Some(rgb(crate::theme::Role::Text.rgb()).into()), wavy: false }), ..Default::default() })));
         let ids: Vec<_> = hits.iter().map(|(_, l)| l.id.clone()).collect();
         gpui::InteractiveText::new(key, styled)
             .on_click(hits.iter().map(|(r, _)| r.clone()).collect(), move |i, window, cx| {

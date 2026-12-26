@@ -143,6 +143,7 @@ impl BotPanel {
         }
         for agent in rows(&s["agents"]) {
             let title = match label(&agent["role"]) {
+                "wakeup" => crate::i18n::tr("自主唤醒"),
                 "understanding" => crate::i18n::tr("感知代理"), "decision" => crate::i18n::tr("思考代理"), "memory" => crate::i18n::tr("记忆代理"),
                 _ if cognitive => crate::i18n::tr("行动代理"), _ => crate::i18n::tr("主模型"),
             };

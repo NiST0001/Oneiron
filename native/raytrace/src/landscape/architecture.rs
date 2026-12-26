@@ -8,7 +8,7 @@ impl Canvas {
             let mut x = x0;
             while x < x1 {
                 let w = scale + self.dice(x, base, scale * 3);
-                let y = y0 + (y1 - y0) * (x - x0) / (x1 - x0) - self.dice(x, y0, scale * 3);
+                let y = interpolate(y0, y1, x - x0, x1 - x0) - self.dice(x, y0, scale * 3);
                 self.tower(x, y, w, base, tone + self.dice(x, y, 12) - 6);
                 x += w - 1;
             }
@@ -55,7 +55,7 @@ impl Canvas {
     /// Each pier has a different height along a shared deck. Cut the vaults
     /// into the underside, leaving all previously painted scenery visible.
     pub(super) fn bridge(&mut self, (x0, y0): Point, (x1, y1): Point, base: i32, period: i32, shade: i32, lamps: i32) {
-        let y_at = |x| y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        let y_at = |x| interpolate(y0, y1, x - x0, x1 - x0);
         let radius = period * 35 / 100;
         let depth = period / 4;
         for x in x0..x1 {
@@ -110,7 +110,7 @@ impl Canvas {
         let ((x0, y0), (x1, y1)) = (from, to);
         let w = (h / 12).max(1);
         for x in (x0..x1).step_by(gap as usize) {
-            let y = y0 + (x - x0) * (y1 - y0) / (x1 - x0);
+            let y = interpolate(y0, y1, x - x0, x1 - x0);
             self.rect(x - w / 2, y - h - 2, w + 1, h + 3, grey(tone));
             self.rect(x - w / 2, y - h - 2, w + 1, 1, lit(55, 42));
         }
@@ -135,7 +135,7 @@ impl Canvas {
 
     pub(super) fn girder(&mut self, (x, y): Point, (u, v): Point, h: i32, tone: i32) {
         for a in x..u {
-            let b = y + (a - x) * (v - y) / (u - x);
+            let b = interpolate(y, v, a - x, u - x);
             self.rect(a, b, 1, h, grey(tone));
             self.rect(a, b + h * 3 / 4, 1, h / 4, grey(tone - 5));
             self.rect(a, b, 1, 2, grey(tone + 8));
