@@ -29,7 +29,7 @@ Linux 桌面使用 **Wayland**。[Windows（Vulkan／DX12）和 macOS（Metal）
 | Agent 智能体版 | — | ✓ |
 | Full 完整版 | ✓ | ✓ |
 
-**Linux 系统包**：发布页提供系统包时，Debian／Ubuntu 选择 `.deb`，Fedora 选择 `.rpm`。Arch Linux 用户可查看 [AUR 包名与版别](scripts/desktop-package/linux/README.md#发布会话操作顺序)，以 AUR 实际上架情况为准。四个版本任选其一，安装后运行 `/usr/bin/oneiron`。
+**Linux 系统包**：发布页提供系统包时，Debian／Ubuntu 选择 `.deb`，Fedora 选择 `.rpm`。四个版本任选其一，安装后运行 `/usr/bin/oneiron`。
 
 **从源码运行**：先安装 Node.js 22.19 或更高版本（推荐 24）和 Rust 工具链，按[开发说明](docs/development.md)提前下载离线构建所需的 Rust 依赖。然后在仓库根目录运行：
 
@@ -51,7 +51,7 @@ npm ci     # 安装 Node 依赖并应用 Pi SDK 补丁
 
 Oneiron 默认将项目列表、设置和草稿保存在 `~/.config/oneiron`。如果 `XDG_CONFIG_HOME` 指向绝对路径，则使用 `$XDG_CONFIG_HOME/oneiron`。
 
-当前版本使用 `ONEIRON_*` 环境变量和 `oneiron` 前缀。旧配置目录复制仅保留文件，旧设置键、权限规则、历史标记和数据库不会自动转换。请重新核对权限及工具设置，旧智能体需重新创建。
+当前版本使用 `ONEIRON_*` 环境变量和 `oneiron` 前缀。旧配置目录复制仅保留文件，旧设置键、历史标记和数据库不会自动转换。请重新核对工具设置，旧智能体需重新创建。
 
 点击「设置 → 通用 → 迁移旧配置」并确认，关闭所有 Oneiron 窗口后重新启动。程序会先将当前配置备份到同级的 `oneiron.backup-*`，再完整复制旧 `pion` 目录，**替换当前配置**。旧目录保留，两份配置不会合并。用 `ONEIRON_USER_DATA_DIR` 自定义配置目录时，程序会跳过迁移。
 
@@ -70,7 +70,7 @@ Pi 会话与认证默认保存在 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` �
 - **回看对话**：用左侧跳转条定位到某轮，输入 `/keyword 关键词` 搜索正文，也可从一条消息分叉，尝试另一种方案。
 - **跟进任务**：在输入框上方查看思考、工具和消息队列；在「任务」页管理步骤、依赖和进度。临时分工可开启子代理，默认关闭。
 - **核对改动**：对话内回看当轮修改，「审查」查看当前工作树的差异与冲突，「提交树」追溯提交历史。
-- **查看用量**：「统计」显示当前会话的上下文、Token 和运行时间；「使用总览」按日期、项目和模型汇总用量与估算费用。
+- **查看用量**：「统计」显示当前会话的上下文、Token 和运行时间；「使用总览」按日期、项目和模型汇总用量。
 
 <details>
 <summary><strong>常用快捷键</strong></summary>
@@ -93,8 +93,6 @@ Pi 会话与认证默认保存在 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` �
 
 > [!WARNING]
 > **智能体是实验性功能，建议先用非关键任务试用。**
->
-> **心智模式通常比普通模式消耗更多 Token，按量计费时费用可能显著增加。**
 
 每个智能体都有独立的会话、数据目录和本地数据库。右键顶栏「智能体」可展开「记忆」与「状态」。
 
@@ -108,22 +106,15 @@ Windows 安装时勾选「智能体运行环境」，或在 macOS 和 Linux 上�
 > [!WARNING]
 > **创作工作台是实验性功能。** 建议先用素材副本试用，定期备份工程和原始素材。
 
-在独立工程中管理素材、角色和场景，对照图片版本，用节点串联生成结果，再到多轨时间线剪辑、调色、混音和添加字幕。
+在独立工程中管理素材、角色和场景，对照图片版本，再到多轨时间线剪辑、调色、混音和添加字幕。
 
-**剪辑与导出**：请先[安装 FFmpeg](docs/native/creation-build.md#媒体与服务)，确保系统中有 `ffmpeg` 和 `ffprobe` 两个命令。Oneiron 用它们读取媒体信息、生成预览和导出视频。已安装的用户可以直接用三张图片，跟着[教程](docs/native/creation-quickstart.md)剪出一部 15 秒短片，无需开通 AI 生成服务。
-
-**AI 生成（可选）**：即梦和 EvoLink 支持生成图片和视频。使用即梦前，请单独安装[官方命令行工具 `jimeng-novel`](https://jimeng.jianying.com/tutorials/drama-cli)，登录自己的账号并查阅[服务协议](https://lf9-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/vco/17620dba-f821-4a18-85f9-b8b11f73304a.html)。Oneiron 是独立项目，未捆绑该工具。
+**剪辑与导出**：请先[安装 FFmpeg](docs/native/creation-build.md#媒体与服务)，确保系统中有 `ffmpeg` 和 `ffprobe` 两个命令。Oneiron 用它们读取媒体信息、制作预览和导出视频。已安装的用户可以直接用三张图片，跟着[教程](docs/native/creation-quickstart.md)剪出一部 15 秒短片。
 
 ## 外观
 
 ![设置中的外观页：五种内置背景和本机 SVG 入口](docs/images/oneiron/appearance.webp)
 
 在「设置 → 外观」切换七种动态背景或加载本机 SVG，调整开场动画、字体和输入框。在「背景」中点「导入程序化壁纸」可添加自己的 `.oneiron-wallpaper` 文件，见[制作手册和可编辑示例](native/raytrace/wallpapers/README.md)。按 `F12` 可调玻璃的磨砂、透射、反光和消息光条。
-
-## 权限与费用
-
-- 终端以当前系统用户身份运行，切换页签后进程继续运行。执行前请核对项目路径、工具权限和命令内容。
-- 云端服务可能接收提示词、上下文和参考文件。未命名的新会话首轮正常结束后，会额外请求一次模型生成标题。图像页点击「生成」可能立即扣费，视频剪辑台可先预览请求。
 
 ## 文档
 

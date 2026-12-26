@@ -190,7 +190,7 @@ Pi Durable 的渐进替换提案见 [迁移方案](pi-durable-migration.md)；�
 
 [平台检查](../.github/workflows/desktop-platforms.yml)和[安装包构建](../.github/workflows/desktop-installers.yml)分别手动触发，覆盖 Windows x64、macOS ARM64／x64 和 Linux x64。产物为未签名 EXE、DMG 和 Wayland 应用压缩包，下载与可选智能体资源见[装配说明](../scripts/desktop-package/README.md)。历史跨目标 Cargo 检查仅覆盖当时的编译阶段。目标机链接、图形、输入、安装和签名仍需在各自系统核验。
 
-Linux x64 另有[系统包与 AUR 发布流程](../scripts/desktop-package/linux/README.md)。复用四版压缩包，生成 DEB、RPM 和 AUR 配方。手动预览与上传分开，默认关闭自动同步。
+Linux x64 另有[系统包发布流程](../scripts/desktop-package/linux/README.md)。复用四版压缩包，生成 DEB 和 RPM 安装包。手动预览与上传分开，默认关闭自动同步。
 
 Windows 和 macOS 的 Git 目录快照与单文件写入使用主程序私有 `--git-fs-worker`，经原 Git 服务交接目录句柄和提交回执。显式只读历史、草稿、会话文件、附件支持目标系统的路径格式。智能体另需[预备运行资源](../scripts/desktop-runtime/README.md)。参见[本机装配](../scripts/desktop-package/README.md)和[可选签名、公证](../scripts/desktop-sign/README.md)。
 

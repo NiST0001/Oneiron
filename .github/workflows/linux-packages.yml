@@ -1,4 +1,4 @@
-name: Linux packages and AUR
+name: Linux packages
 
 on:
   release:
@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       mode:
-        description: Preview only, upload DEB/RPM, push AUR, or publish both
+        description: Select preview to inspect packages or packages to upload DEB/RPM
         type: choice
         options: [preview, packages, aur, all]
         default: preview

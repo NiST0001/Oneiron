@@ -818,7 +818,7 @@ ComputerUse 的 helper、Bridge、运行时接线、模型外发接口、协议�
 
 桌面安装包发布以目标平台 CI 构建、自动化检查、许可与附件核对为准。正式版和预发布均已移除人工实机验收前置条件。历史 G4–G7 中的实机项目保留为可选兼容性记录。
 
-Linux x64 的[系统包与 AUR](../scripts/desktop-package/linux/README.md) 复用正式版四份原件。每版对应一个 DEB、一个 RPM 和一套 AUR 二进制配方。四版互斥，系统入口 `/usr/bin/oneiron` 指向 `/opt/oneiron/bin/oneiron`，保留同一桌面身份和用户配置。手动预览仅生成 Actions 构件；Release 附件与 AUR 仓库独立发布，自动模式默认关闭。
+Linux x64 的[系统包](../scripts/desktop-package/linux/README.md) 复用正式版四份原件。每版对应一个 DEB 和一个 RPM。四版互斥，系统入口 `/usr/bin/oneiron` 指向 `/opt/oneiron/bin/oneiron`，保留同一桌面身份和用户配置。手动预览仅生成 Actions 构件；确认后可上传 Release 附件，自动模式默认关闭。
 
 GPUI 支持 Linux Wayland 源码开发与[显式本机安装](development.md#本机安装linux-wayland)。`npm run install:local` 或 `bash scripts/install-local.sh` 按当前 manifest 版本构建并切换 `oneiron` 和菜单入口。开发和安装共用 `oneiron` 主程序，Windows 为 `oneiron.exe`。Linux 本机安装写入 `oneiron/versions/<版本>`，保留旧目录，移除旧版生成的 `pion` 启动脚本，原菜单入口隐藏。本机命令通过符号链接绑定实际程序。解压版的相对链接随目录移动，`--install-desktop` 按当前路径登记菜单及百合图标。GPUI 与当次 Node 服务、共享块、生产依赖及百合图标一起安装；已备好的[智能体运行包](bots.md#运行条件)随本机安装复制。运行沿 Oneiron 配置目录和 SDK 根。安装期间无用户资料写入、窗口启动或联网安装。同版重装与升级只替换所属程序，旧程序无备份，已有独立备份保留。P7 候选维护、平台 ABI、许可和正式发行仍各自验收授权。见[切换台账](native/gpui-transition-ledger.md)和[P7](native/migration/gpui-p7-delivery.md)。
 

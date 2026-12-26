@@ -273,7 +273,7 @@ Oneiron 首页开场与「设置 → 外观 → 启动动画」共用 `native/gp
 
 - 用户指令「发布」默认包含构建安装包并公开发布 GitHub Release。三平台四版本，Windows 统一安装向导，macOS 两种架构和 Linux 分版。已有同一提交的成功构建可复用。按实际构建提交打版本标签，附更新说明、安装包和 SHA-256 清单，核对公开下载。正式发布及预发布均免除人工实机验收，保留自动化构建、无窗口检查、许可与附件核对。实机体验仅在用户另行要求时验证。打包、签名、许可、启动和安装工具只报告实际执行结果，发布状态以 GitHub Release 为准。
 
-- Linux 发行交给专用发布会话，先读[系统包与 AUR 发布交接](scripts/desktop-package/linux/README.md)。`.github/workflows/linux-packages.yml` 用正式 Release 的四个 Linux x64 压缩包生成八个 DEB／RPM 和独立校验清单、四套 AUR 配方。手动默认 `preview`，远端分别用 `packages`、`aur` 或 `all`。自动同步由 `LINUX_PACKAGES_AUTO` 显式开启，凭据仅在发布环境配置。按实际授权分别核对 GitHub 附件与 AUR 仓库。
+- Linux 发行交给专用发布会话，先读[系统包发布交接](scripts/desktop-package/linux/README.md)。`.github/workflows/linux-packages.yml` 用正式 Release 的四个 Linux x64 压缩包生成八个 DEB／RPM 和独立校验清单。手动默认 `preview`，上传附件用 `packages`。自动同步由 `LINUX_PACKAGES_AUTO` 显式开启，凭据仅在发布环境配置。按实际授权核对 GitHub 附件。
 
 - 用户要求安装 Oneiron 时，默认将当前版本末位加一（patch），明确指定版本时以指定值为准。同一次安装重试沿用本次版本。同步 `package.json`、`package-lock.json` 两处根版本、依赖清单中的锁文件摘要与 `src/shared/release-notes.ts`。此约定仅适用于助手执行安装请求，安装脚本本身保持按 manifest 安装。
 

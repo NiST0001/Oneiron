@@ -63,9 +63,9 @@ node scripts/desktop-package/appimage.mjs --source Oneiron --appdir Oneiron.AppD
 
 `AppRun` 直接链接到 `usr/bin/oneiron`。运行环境仍需 Wayland、兼容的系统库和图形驱动。放好 AppImage 后可执行 `./Oneiron.AppImage --install-desktop`，菜单指向镜像文件，图标复制到用户数据目录。移动后重新登记。发布前另核运行头许可、启动和实际挂载。当前 CI 继续交付 tar.gz。
 
-## Linux 系统包与 AUR
+## Linux 系统包
 
-正式版四份 tar.gz 上传后，在 [Linux packages and AUR](../../.github/workflows/linux-packages.yml) 填写标签，先选 `preview`。安装包和 AUR 可分别发布。四版映射、八个附件、凭据、校验与补发步骤见[发布交接](linux/README.md)。
+正式版四份 tar.gz 上传后，在 [Linux 系统包工作流](../../.github/workflows/linux-packages.yml) 填写标签，先选 `preview`。四版映射、安装包和校验清单、校验与补发步骤见[发布交接](linux/README.md)。
 
 ## 发布前交接
 
