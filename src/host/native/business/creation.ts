@@ -3,7 +3,7 @@ import { basename, dirname, join, sep } from 'node:path'
 import { settleJsonQueue, writeAtomicJson } from '../../../main/atomic-json-file'
 import type { CreationWorkspace } from '../../../main/creation/workspace'
 import { CREATION_TOOL_OPERATIONS } from '../../../shared/capabilities'
-import { creationInstalled, type CreationActor, type CreationCommand, type CreationGuard, type CreationSettings, type GenerationJob, type ProjectEntry } from '../../../shared/creation'
+import { DEFAULT_BACKUP_LIMIT, creationInstalled, type CreationActor, type CreationCommand, type CreationGuard, type CreationSettings, type GenerationJob, type ProjectEntry } from '../../../shared/creation'
 import type { NativeBusinessDomain } from './types'
 
 type Source = { cwd: string; sessionPath?: string; sessionId?: string }
@@ -19,12 +19,13 @@ interface Options {
 // The SDK factory asks for this bit synchronously. Starting the shell only reads the
 // preference; the project registry and all media code stay behind the dynamic import.
 function preferences(path: string): CreationSettings {
-  const defaults = { installed: creationInstalled, enabled: creationInstalled, recentLimit: 8 }
+  const defaults = { installed: creationInstalled, enabled: creationInstalled, recentLimit: 8, backupLimit: DEFAULT_BACKUP_LIMIT }
   if (!creationInstalled) return defaults
   try {
-    const { enabled, recentLimit } = JSON.parse(readFileSync(path, 'utf8'))
-    if (typeof enabled !== 'boolean' || !Number.isSafeInteger(recentLimit) || recentLimit < 0) throw new Error('创作偏好格式错误')
-    return { installed: true, enabled, recentLimit }
+    const { enabled, recentLimit, backupLimit = DEFAULT_BACKUP_LIMIT } = JSON.parse(readFileSync(path, 'utf8'))
+    if (typeof enabled !== 'boolean' || !Number.isSafeInteger(recentLimit) || recentLimit < 0
+      || !Number.isSafeInteger(backupLimit) || backupLimit < 0) throw new Error('创作偏好格式错误')
+    return { installed: true, enabled, recentLimit, backupLimit }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaults
     throw error
@@ -200,9 +201,13 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
     const settings = readSettings()
     if (op === 'settings') return { settings }
     if (op === 'configure' && creationInstalled) {
-      const next = { enabled: args.enabled ?? settings.enabled, recentLimit: args.recentLimit ?? settings.recentLimit }
+      const next = { enabled: args.enabled ?? settings.enabled, recentLimit: args.recentLimit ?? settings.recentLimit,
+        backupLimit: args.backupLimit ?? settings.backupLimit }
       if (typeof next.enabled !== 'boolean' || typeof next.recentLimit !== 'number'
         || !Number.isSafeInteger(next.recentLimit) || next.recentLimit < 0) throw new Error('最近工程数量请填写非负整数')
+      if (typeof next.backupLimit !== 'number' || !Number.isSafeInteger(next.backupLimit) || next.backupLimit < 0) {
+        throw new Error('最大备份份数请填写非负整数')
+      }
       await writeAtomicJson(file, next, guard)
       const changed = settings.enabled !== next.enabled
       if (!next.enabled) { stopWatching(); workspace = undefined }
@@ -214,7 +219,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       if (!workspace) {
         const { CreationWorkspace } = await import('../../../main/creation/workspace')
         guard()
-        workspace ??= new CreationWorkspace(options.userData, watch)
+        workspace ??= new CreationWorkspace(options.userData, watch, () => preferences(file).backupLimit)
       }
       const result = await workspace.run({ op, args }, guard, actor, !actor && ticket !== undefined && options.progress
         ? (frame, total) => { if (!retired) options.progress?.({ ticket, frame, total }) } : undefined)

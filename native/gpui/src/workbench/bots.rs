@@ -456,27 +456,47 @@ impl Render for BotPanel {
         let scroll = div().id(match self.page { Page::Status => "bot-status-scroll", Page::Memories | Page::Fact => "bot-memory-scroll", _ => "bot-profiles-scroll" }).size_full().flex().flex_col()
             .smooth_y(window, cx, Some(&self.scroll)).child(style::scroll_body(px(0.), body));
         if self.page != Page::Profile { return scroll.into_any_element(); }
-        let label = if self.form["botId"].is_null() { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") };
-        let dirty = self.profile_changed();
-        let save = style::action("save-bot", label, self.ready() && !self.avatar.loading,
-            self.wire.scope().epoch, self.palette, window, cx)
-            .on_click(cx.listener(|panel, _, _, cx| {
-                if panel.ready() && !panel.avatar.loading {
+        use crate::controls::content_glass::{SurfaceLevel, scroll_marker};
+        let level = SurfaceLevel::SidebarOverlay;
+        let layer: style::ButtonLayer = Rc::new(move |radius, lift| level.button(radius, lift).into_any_element());
+        let contrast = self.palette == NativePalette::Contrast;
+        let mut action = |id: &'static str, title: &'static str, save: bool| {
+            let enabled = self.ready() && !(save && self.avatar.loading);
+            style::action_on(Some(&layer), id, crate::i18n::tr(title), enabled, self.wire.scope().epoch, self.palette, window, cx)
+                .block_mouse_except_scroll().when(contrast, |b| b.bg(gpui::rgb(self.palette.colors().raised)))
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    if !panel.ready() || save && panel.avatar.loading { return; }
                     panel.picker.retire();
-                    panel.submit(cx);
+                    if save { panel.submit(cx); } else { panel.show(Page::List, Value::Null); }
                     cx.stop_propagation();
                     cx.notify();
-                }
-            }))
-            .relative().child(crate::controls::selection_corners("save-bot".into(), dirty, self.palette))
+                }))
+        };
+        let back = action("cancel-bot", "返回", false);
+        let label = if self.form["botId"].is_null() { "创建" } else { "保存" };
+        let dirty = self.profile_changed();
+        let save = action("save-bot", label, true)
+            .relative().child(crate::controls::selection_corners_on("save-bot".into(), dirty, self.palette, level))
             .when(dirty, |b| b.aria_description(crate::i18n::tr("有未保存的更改")))
-            .min_w(px(112.)).font_weight(gpui::FontWeight::SEMIBOLD)
+            .w(px(112.)).font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(gpui::rgb(self.palette.selection_ink()));
-        // Keep the glass controls outside the scroll clip so fields never slide under their labels.
-        let actions = style::settings_page(self.palette).flex_shrink_0().flex_row().justify_end()
-            .pt(px(8.)).pb(px(16.)).gap_2()
-            .child(self.action("cancel-bot", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::List, Value::Null)))
-            .child(save);
-        div().size_full().flex().flex_col().child(scroll.flex_1().min_h_0()).child(actions).into_any_element()
+        let cover = Rc::new(Cell::new(None));
+        let measured = cover.clone();
+        let actions = style::settings_page(self.palette).flex_row().justify_end().py_0().gap_2()
+            .on_children_prepainted(move |children, _, _| {
+                measured.set(children.iter().copied().reduce(|a, b| a.union(&b)));
+            })
+            .child(back).child(save);
+        let marker = |end| {
+            let cover = cover.clone();
+            scroll_marker(end, move || cover.get())
+        };
+        div().relative().size_full().overflow_hidden()
+            .children((!contrast).then(|| marker(false)))
+            .child(scroll)
+            .children((!contrast).then(|| marker(true)))
+            .child(div().absolute().left_0().right_0().bottom(px(profile::ACTION_INSET))
+                .flex().justify_center().child(actions))
+            .into_any_element()
     }
 }

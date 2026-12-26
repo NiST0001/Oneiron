@@ -8,7 +8,7 @@ use studio::{id, kind};
 
 const HEIGHT: f32 = 196.;
 const GAP: f32 = 12.;
-const PATH: &str = "mention-directory";
+pub(super) const PATH: &str = "mention-directory";
 
 fn normalized(value: &str) -> String {
     value.trim().replace('\\', "/").trim_start_matches("./").trim_end_matches('/').to_owned()
@@ -310,6 +310,8 @@ impl CreationPanel {
         };
         let current = folder.and_then(|id| self.data["assetDirectories"][id].as_str().map(str::to_owned))
             .unwrap_or_else(|| "assets".into());
+        self.keys.path = None;
+        self.keys.paths.set_offset(Default::default());
         let input = self.search_input(PATH, "assets/", window, cx);
         input.update(cx, |s,cx| {
             s.set_value(current,window,cx);
@@ -353,6 +355,73 @@ impl CreationPanel {
         }
     }
 
+    fn path_options(&self, path: &str) -> Vec<(String, String)> {
+        let query = path.to_lowercase();
+        let branch = (self.page == CreationPage::Text && self.mention.is_none()).then(|| assets::folder_branch(&self.data, "group:text"));
+        folders(&self.data).into_iter().filter(|(id, title)| {
+            branch.as_ref().is_none_or(|b| id != "group:text" && (id == "text" || b.contains(id.as_str())))
+                && title.to_lowercase().contains(&query)
+        }).collect()
+    }
+
+    // GPUI resolves the input's Tab action before raw key capture.
+    fn path_tab(&mut self, _: &gpui_base::input::IndentInline, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings_composing(window, cx) { self.complete_path(window, cx); }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    fn complete_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.fields[PATH].clone();
+        let raw = field.read(cx).value().to_string();
+        let path = normalized(&raw);
+        let options = self.path_options(&path);
+        let selected = options.iter().find(|(id, _)| Some(id) == self.keys.path.as_ref());
+        let prefix = path.to_lowercase();
+        let mut matches = options.iter().filter(|(_, title)| {
+            let title = title.to_lowercase();
+            title.starts_with(&prefix) && (title != prefix || !raw.ends_with(['/', '\\']))
+        });
+        let Some((_, title)) = selected.or_else(|| matches.next()).or_else(|| options.first()) else { return };
+        let mut completion = format!("{title}/");
+        if selected.is_none() {
+            let mut common = completion.as_str();
+            for (_, other) in matches {
+                let len = common.chars().zip(other.chars()).take_while(|(a,b)| a == b)
+                    .map(|(c,_)| c.len_utf8()).sum::<usize>();
+                common = &common[..len];
+            }
+            if common.len() > raw.len() { completion.truncate(common.len()); }
+        }
+        self.keys.path = None;
+        self.keys.paths.set_offset(Default::default());
+        field.update(cx, |s, cx| s.set_value(completion, window, cx));
+        cx.notify();
+    }
+
+    fn path_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if key.modifiers.modified() || !matches!(key.key.as_str(), "up" | "down" | "enter" | "tab" | "pageup" | "pagedown") { return false; }
+        if key.key == "tab" { self.complete_path(window, cx); return true; }
+        let field = self.fields[PATH].clone();
+        let path = normalized(&field.read(cx).value());
+        let options = self.path_options(&path);
+        let active = options.iter().position(|(id, _)| Some(id) == self.keys.path.as_ref())
+            .or_else(|| options.iter().position(|(_, title)| title == &path));
+        match key.key.as_str() {
+            "enter" => if let Some((id, _)) = options.get(active.unwrap_or(0)) { self.go_path(id, window, cx); },
+            other if !options.is_empty() => {
+                let page = ((self.keys.paths.bounds().size.height / px(40.)).floor() as usize).max(1);
+                let i = active.and_then(|i| keyboard::destination(other, i, options.len(), 1, page))
+                    .unwrap_or(if matches!(other, "up" | "pageup") { options.len()-1 } else { 0 });
+                self.keys.path = Some(options[i].0.clone());
+                self.keys.paths.scroll_to_item(i);
+            }
+            _ => {}
+        }
+        cx.notify();
+        true
+    }
+
     pub(super) fn path_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.mention.is_some() || !self.enabled { return None; }
         let input = self.fields.get(PATH)?;
@@ -362,28 +431,19 @@ impl CreationPanel {
         let h = (area.height * 0.42).min(px(360.));
         let (shell, layer) = studio::floating("creation-path", self.palette, window, cx);
         let path = normalized(&input.read(cx).value());
-        let options = if self.page == CreationPage::Text {
-            let branch = assets::folder_branch(&self.data, "group:text");
-            folders(&self.data).into_iter().filter(|(key, _)| {
-                let key = key.as_str();
-                key != "group:text" && (key == "text" || branch.contains(key))
-            }).collect()
-        } else { folders(&self.data) };
-        let exact = options.iter().find(|(_,title)| *title == path).map(|(key,_)|key.clone());
-        let query = path.to_lowercase();
-        let mut list = div().id("creation-path-list").w_full().max_h(h).flex().flex_col().gap_1().smooth_y(window,cx,None);
-        for (key,title) in options {
-            if !title.to_lowercase().contains(&query) { continue; }
+        let mut list = div().id("creation-path-list").w_full().max_h(h).flex().flex_col().gap_1().smooth_y(window,cx,Some(&self.keys.paths));
+        for (key,title) in self.path_options(&path) {
+            let active = self.keys.path.as_ref().map_or(title == path, |id| id == &key);
             let button = self.floating_action(format!("path:{key}"), title, true, &layer, window,cx);
-            list = list.child(style::Projected(button.0.focusable(false)).flex_none().w_full().truncate()
+            list = list.child(style::Projected(button.0.focusable(false)).flex_none().w_full().truncate().when(active, |b| b.underline().text_color(rgb(self.palette.selection_ink())))
                 .on_click(cx.listener(move |this,_,window,cx| this.go_path(&key,window,cx))));
         }
-        let panel = shell.w(w).child(style::input(input, self.palette,cx)).child(list)
+        let panel = shell.w(w).child(style::input(input, self.palette,cx).capture_action(cx.listener(Self::path_tab))).child(list)
             .capture_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                 if this.settings_composing(window,cx) { return; }
                 match event.keystroke.key.as_str() {
                     "escape" => this.close_path(window,cx),
-                    "enter" => if let Some(key) = &exact { this.go_path(key,window,cx); },
+                    _ if this.path_key(&event.keystroke, window, cx) => (),
                     _ => return,
                 }
                 window.prevent_default(); cx.stop_propagation();
@@ -516,12 +576,7 @@ impl CreationPanel {
             if input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
             match key.key.as_str() {
                 "escape" => { m.paths_open = false; self.fields.remove(PATH); m.input.focus_handle(cx).focus(window, cx); }
-                "enter" => {
-                    let query = normalized(&input.read(cx).value());
-                    if let Some((key,_)) = folders(&self.data).into_iter().find(|(_, path)| path == &query) {
-                        self.visit_mention_folder(Some(key), window, cx);
-                    }
-                }
+                _ if self.path_key(key, window, cx) => (),
                 _ => return,
             }
             window.prevent_default(); cx.stop_propagation(); cx.notify(); return;
@@ -637,7 +692,7 @@ impl CreationPanel {
                                 let id = fold.id.as_deref().unwrap();
                                 if let Some(e) = studio::find(&view.data["project"]["entities"], id) {
                                     line = line.child(view.variant_tile(e, (i - closing.start) * 4, width, HEIGHT,
-                                        Some((&layer, usize::MAX)), &fold, window, cx));
+                                        Some((&layer, usize::MAX)), None, &fold, window, cx));
                                 }
                                 continue;
                             }
@@ -646,7 +701,7 @@ impl CreationPanel {
                             if let (Some(start), Some(id)) = (item.start, &item.entity)
                                 && let Some(e) = studio::find(&view.data["project"]["entities"], id) {
                                 let selected = if active == i { start + cell } else { usize::MAX };
-                                line = line.child(view.variant_tile(e, start, width, HEIGHT, Some((&layer, selected)), &fold, window, cx));
+                                line = line.child(view.variant_tile(e, start, width, HEIGHT, Some((&layer, selected)), None, &fold, window, cx));
                                 continue;
                             }
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
@@ -736,18 +791,19 @@ impl CreationPanel {
         panel = panel.child(div().w_full().flex().items_center().gap_3()
             .child(studio::caption(crate::i18n::tr("收藏"),p).flex_none()).child(shortcuts.smooth_x(window,cx,None)));
         if let Some(search) = search {
-            panel = panel.child(style::input(&search, p, cx).on_mouse_down(gpui::MouseButton::Left, |_,_,cx| cx.stop_propagation()));
-            let mut options = style::actions().w_full();
-            for (id, title) in folders(&self.data) {
-                if !title.to_lowercase().contains(&query) { continue; }
+            panel = panel.child(style::input(&search, p, cx).capture_action(cx.listener(Self::path_tab)).on_mouse_down(gpui::MouseButton::Left, |_,_,cx| cx.stop_propagation()));
+            let mut options = div().id("mention-folders").w_full().h(px(paths_height)).flex().flex_col().gap_1()
+                .smooth_y(window, cx, Some(&self.keys.paths));
+            for (id, title) in self.path_options(&query) {
+                let highlight = self.keys.path.as_ref() == Some(&id);
                 let target = id.clone();
                 let active = folder.as_deref() == Some(id.as_str());
                 let title = if active { format!("✓ {title}") } else { title };
                 options = options.child(path_button(format!("mention-path:{id}").into(), title, window, cx)
+                    .flex_none().when(highlight, |b| b.underline().text_color(rgb(p.selection_ink())))
                     .on_click(cx.listener(move |this, _, window, cx| this.visit_mention_folder(Some(target.clone()), window, cx))));
             }
-            panel = panel.child(div().id("mention-folders").w_full().h(px(paths_height))
-                .smooth_y(window, cx, None).child(options));
+            panel = panel.child(options);
         }
         let grid = self.folder_motion("mention-navigation", folder.as_deref().unwrap_or(""), format!("{flat}:{paths_open}"), grid, window, cx);
         let panel = panel.child(grid)

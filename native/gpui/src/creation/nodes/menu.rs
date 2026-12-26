@@ -215,6 +215,7 @@ impl CreationPanel {
                 cx.notify();
             }
         })).capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+            if !editing && let Some(menu) = &this.board.menu && keyboard::menu_step(&menu.focus, e, window, cx) { return; }
             if e.is_held || e.prefer_character_input || e.keystroke.modifiers != Default::default()
                 || !matches!(e.keystroke.key.as_str(), "escape" | "enter") || this.settings_composing(window, cx) { return; }
             let submit = editing && e.keystroke.key == "enter" && this.fields.get(NAME).is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window));

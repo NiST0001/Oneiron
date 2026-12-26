@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
-import { PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
+import { backupProject } from './backups'
+import { DEFAULT_BACKUP_LIMIT, PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
 import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
 import { assetRoot, withFileMoves } from './assets/files'
@@ -153,7 +154,21 @@ export class CreationProjects {
   private readonly registry: string
   private readonly cursors = new Map<string, Cursor & { key: string }>()
 
-  constructor(userData: string) {
+  private readonly backupErrors = new Map<string, string>()
+
+  async backup(open: OpenProject) {
+    const { id } = open.entry
+    try {
+      await backupProject(dirname(this.registry), open, revisionKey(open.project), this.backupLimit())
+      this.backupErrors.delete(id)
+    } catch (error) {
+      this.backupErrors.set(id, '工程自动备份失败：' + String(error))
+    }
+  }
+
+  backupError(id: string) { return this.backupErrors.get(id) }
+
+  constructor(userData: string, private readonly backupLimit: () => number = () => DEFAULT_BACKUP_LIMIT) {
     this.registry = join(userData, 'creation', 'projects.json')
   }
 
@@ -351,6 +366,7 @@ export class CreationProjects {
     const draft = structuredClone(before)
     const directory = this.mediaDirectory(entry.id)
     await mkdir(directory, { recursive: true })
+    await this.backup(current)
     const media: StoredMedia[] = []
     return withFileMoves(async move => {
       const notice = await deleteAssets({ entry, project: draft }, ids, async (file, path) => {
@@ -485,6 +501,8 @@ export class CreationProjects {
     // Write the inverse first. Only the published project's revision selects the active history.
     const moves = step.moves ?? []
     const texts = step.texts ?? []
+    // Explicit deletion already captured the originals before moving them into history.
+    if (action !== 'edit' || !step.media) await this.backup(current)
     await syncAssetTree(current, project, moves, async () => {
       if (moves.length) step.moves = moves
       if (texts.length) step.texts = texts

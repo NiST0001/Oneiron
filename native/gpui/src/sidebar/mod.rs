@@ -134,6 +134,7 @@ pub(crate) struct SidebarChatRequest {
     key: SessionKey,
     pub(crate) catalog: Option<(ConversationTarget, String)>,
     pub(crate) latest: Option<ConversationTarget>,
+    pub(crate) unread: Option<footer_unread::UnreadReceipt>,
     /// Present only when the clicked identity also has a local route.
     pub(crate) route: Option<String>,
 }
@@ -389,7 +390,8 @@ impl SidebarView {
         self.tree.select_row(key.clone(), extend);
         let mut shared = self.shared.borrow_mut();
         shared.request_child = None;
-        shared.request_chat = Some(SidebarChatRequest { key: key.clone(), catalog, route, latest: None });
+        let unread = catalog.as_ref().and_then(|(target, _)| self.unread.as_ref()?.clicked(target));
+        shared.request_chat = Some(SidebarChatRequest { key: key.clone(), catalog, route, latest: None, unread });
         true
     }
 
@@ -748,11 +750,7 @@ impl Render for SidebarView {
         let replay = self.oneiron && !forced && pending.is_some() && session.is_some();
         let marker = |end| {
             let shared = self.shared.clone();
-            canvas(|_, _, _| (), move |_, _, window, _| {
-                if let Some(bounds) = shared.borrow().footer_cover {
-                    gpui_wgpu::paint_sidebar_glass_barrier(window, bounds.dilate(px(8.)), end);
-                }
-            }).absolute().inset_0().size_full()
+            crate::controls::content_glass::scroll_marker(end, move || shared.borrow().footer_cover)
         };
         root.w(px(width))
             .children(replay.then(|| marker(false)))

@@ -129,65 +129,68 @@ impl Workspace {
     }
 
     pub(crate) fn request_sidebar_session(&mut self, catalog: Option<(ConversationTarget, String)>, route: Option<&str>,
-        exposed: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) {
+        exposed: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> bool {
         self.retire_session_menu();
         if !exposed {
             self.workbench_notice(BLOCKED);
-            return;
+            return false;
         }
         if self.children.selected.is_some() {
             self.children.select(None);
             // Returning to the parked conversation is display-only, even for a bound UUID.
             if !self.sidebar_open_needs_handoff() && self.chat.selection().is_some_and(|current| {
                 catalog.as_ref().map_or_else(|| route == Some(current.route.as_str()), |(target, _)| *target == current.target)
-            }) { return; }
+            }) { return true; }
         }
         if self.sidebar_selection_conflict() {
             self.workbench_notice(BUSY);
-            return;
+            return false;
         }
         if self.sidebar_open_needs_handoff() {
             match self.defer_sidebar_session(catalog.clone(), route, false, exposed, content, window, cx) {
-                Ok(true) => return,
+                Ok(true) => return true,
                 Ok(false) => {},
-                Err(notice) => { self.workbench_notice(notice); return; }
+                Err(notice) => { self.workbench_notice(notice); return false; }
             }
         }
         if catalog.is_none() || !self.chat.interactive() {
             if route.is_some() || (!self.chat.interactive() && catalog.is_none()) {
                 self.pending_sidebar_open = None;
-                self.select(route, cx);
+                return self.select(route, cx);
             }
-            return;
+            return false;
         }
         match self.sidebar_open_intent(catalog, route, false) {
             Ok(Some(intent)) => self.open_sidebar_session(intent, exposed, content, window, cx),
-            Err(notice) => self.workbench_notice(notice),
-            Ok(None) => {},
+            Err(notice) => { self.workbench_notice(notice); false },
+            Ok(None) => false,
         }
     }
 
     fn open_sidebar_session(&mut self, intent: SidebarOpen, exposed: bool,
-        content: &Entity<MainView>, window: &mut Window, cx: &mut App) {
+        content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> bool {
         match intent {
-            SidebarOpen::Bot(bot) => self.open_bot(&bot, content, window, cx),
+            SidebarOpen::Bot(bot) => { self.open_bot(&bot, content, window, cx); true },
             SidebarOpen::Route { route, new_draft, .. } => {
-                if new_draft { self.select_new_draft(&route, cx); }
-                else { self.select(Some(&route), cx); }
+                if new_draft { self.select_new_draft(&route, cx); true }
+                else { self.select(Some(&route), cx) }
             }
             SidebarOpen::Catalog { target, label, generation } => {
                 if let Some(route) = self.chat.ordinary_catalog_route(&target).map(str::to_owned) {
                     self.pending_sidebar_open = None;
-                    self.select(Some(&route), cx);
+                    self.select(Some(&route), cx)
                 } else if self.catalog_source_pending() {
                     if let Err(notice) = self.sidebar_editor(exposed, content, window, cx)
                         .and_then(|_| self.stage_sidebar_open_intent(SidebarOpen::Catalog { target, label, generation }))
                     {
                         self.workbench_notice(notice);
+                        return false;
                     }
+                    true
                 } else if let Err(notice) = self.begin_sidebar_catalog_open(&target, &label, generation, true, exposed, content, window, cx) {
                     self.workbench_notice(notice);
-                }
+                    false
+                } else { true }
             }
         }
     }
@@ -365,7 +368,6 @@ impl Workspace {
         let Some(flight) = self.chat.catalog_open() else { return; };
         let cancelled = flight.retired();
         let previous_cwd = self.chat.cwd().to_owned();
-        let history_floor = self.chat.tickets().get();
         let superseded = self.pending_sidebar_open.is_some();
         let source = self.workbench.bots.opening.as_ref().and_then(|_| self.chat.selection().cloned());
         let Some(result) = self.chat.catalog_open_event(event, superseded) else { return; };
@@ -376,7 +378,7 @@ impl Workspace {
             pending.revision = self.chat.selection_revision();
         }
         match &result {
-            Ok(selection) => {
+            Ok(_) => {
                 self.retire_recovery_display(cx);
                 self.retire_selection_display(cx);
                 if previous_cwd != self.chat.cwd() { self.sync_catalog_drafts(); }
@@ -385,9 +387,6 @@ impl Workspace {
                     self.workbench.bots.project.get_or_insert((previous_cwd, source));
                     self.workbench.bots.last = Some(bot);
                 }
-                self.unread_selection = selection.target.session_path.as_deref().and_then(|path|
-                    self.unread.receipt_for(&selection.target.cwd, path, selection.target.session_id.as_deref()))
-                    .and_then(|unread| self.chat.unread_history_ticket(history_floor).ok().map(|ticket| (selection.clone(), unread, ticket)));
             }
             Err(_) if opening.is_some() => {
                 if !cancelled && !superseded { self.bot_notice(FAILED, cx); }

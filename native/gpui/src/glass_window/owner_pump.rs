@@ -92,6 +92,7 @@ pub(super) fn start(
                         sidebar_admitted = backend.defer_sidebar_session(request.catalog, request.route.as_deref(), false,
                             catalog_input_allowed, &this.content, window, cx).unwrap_or(false);
                         if sidebar_admitted {
+                            backend.read_clicked_session(request.unread);
                             sidebar.borrow_mut().request_chat = None;
                             backend.children.select(None);
                             this.dock.set_home(false);

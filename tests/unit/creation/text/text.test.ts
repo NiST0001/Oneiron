@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -7,13 +7,40 @@ import { CreationProjects } from '../../../../src/main/creation/projects'
 import { applyTextEdit, readTextAsset, type TextSaved } from '../../../../src/main/creation/texts'
 import type { OpenProject } from '../../../../src/shared/creation'
 
-async function fixture() {
+async function fixture(limit?: () => number) {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-text-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
-  const projects = new CreationProjects(join(root, 'profile'))
+  const projects = new CreationProjects(join(root, 'profile'), limit)
   const open = await projects.create(join(root, 'work'), '写作')
   return { root, projects, open }
 }
+
+it('按工程轮换撤销前的文本和工程，重复保存复用版本，关闭后保留已有备份', async () => {
+  let limit = 2
+  const { projects, open, root } = await fixture(() => limit)
+  const id = open.entry.id
+  const dir = join(root, 'profile', 'creation', 'backups', 'project-' + id)
+  const created = await projects.edit(id, open.project.revision, 'window', async (project, _, texts) => {
+    await applyTextEdit({ entry: open.entry, project }, 'text.create', { name: '剧本', content: '大纲' }, texts)
+  })
+  const asset = created.project.assets[0]
+  const base = (await readTextAsset(created, asset.id)).hash
+  const saved = await projects.edit(id, created.project.revision, 'window', async (project, _, texts) => {
+    await applyTextEdit({ entry: open.entry, project }, 'text.save', { assetId: asset.id, base, content: '完整剧本' }, texts)
+  })
+  await projects.backup(saved)
+  const undone = await projects.undo(id, saved.project.revision)
+  const versions = (await readdir(dir)).sort()
+  expect(versions).toHaveLength(2)
+  for (const [i, view] of [created, saved].entries()) {
+    const path = join(dir, versions[i])
+    expect(JSON.parse(await readFile(join(path, 'project.oneironproj'), 'utf8'))).toEqual(view.project)
+    expect(await readFile(join(path, asset.path), 'utf8')).toBe(['大纲', '完整剧本'][i])
+  }
+  limit = 0
+  await projects.redo(id, undone.project.revision)
+  expect((await readdir(dir)).sort()).toEqual(versions)
+})
 
 it('新建、读写并保留文本编码与换行，撤销重做同时还原工程和文件', async () => {
   const { projects, open } = await fixture()

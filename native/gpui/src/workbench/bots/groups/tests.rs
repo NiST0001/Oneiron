@@ -32,8 +32,17 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         draw(cx);
         panel.update(cx, |p,cx| {
             assert_eq!(p.rooms.duties["b"].read(cx).value().as_ref(),"审核");
+            p.remove_member("a");
+            assert_eq!(p.form["host"], "b");
+            p.remove_member("b");
+            assert_eq!(p.form["host"], "");
+            assert_eq!(p.form["members"], json!([]));
             p.send("group.read",json!({"groupId":"room"}),cx);
         });
+        let empty = json!({"members":[],"id":"room","mode":"host","host":"","name":"编辑部","announcement":""});
+        respond(json!({"group":empty,"messages":[{"seq":1,"text":"初稿"}]}),cx);
+        draw(cx);
+        panel.update(cx, |p,cx| p.send("group.save",json!({"group":group}),cx));
         respond(json!({"group":group,"messages":[{"seq":1,"text":"初稿"}]}),cx);
         draw(cx);
         window.update(cx, |_,window,cx| panel.update(cx, |p,cx| {

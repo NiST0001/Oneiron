@@ -187,8 +187,10 @@ impl CreationPanel {
         self.fields.entry(key.to_owned()).or_insert_with(|| {
             let field = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             let library = key == "asset-search";
+            let path = key == super::mentions::PATH;
             cx.subscribe(&field, move |this, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
+                    if path { this.keys.path = None; this.keys.paths.set_offset(Default::default()); }
                     if library {
                         this.form["searchingLibrary"] = json!(!field.read(cx).value().trim().is_empty());
                         this.reset_filter_selection();
@@ -294,6 +296,18 @@ impl CreationPanel {
         window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         style::selection_feedback(card, key.clone(), self.wire.scope().epoch, self.ready(), 15., self.palette, window, cx)
             .relative().child(crate::controls::selection_corners(key, selected, self.palette))
+    }
+
+    pub(super) fn pick_directory(&mut self, index: usize) {
+        self.form["pickedFolder"] = self.data["assetTree"][index]["id"].clone();
+        self.form["assetIds"] = Value::Null;
+        self.reset_asset_editor();
+    }
+
+    pub(super) fn pick_entity_key(&mut self, index: usize, mods: gpui::Modifiers, order: &[(usize, Option<usize>)]) {
+        let id = studio::id(&self.data["project"]["entities"][index]).to_owned();
+        self.select_kind(true);
+        self.pick_library_item(&id, mods, order.iter().filter_map(|&(i, start)| start.is_none().then_some(i)));
     }
 
     pub(super) fn pick_library_item(&mut self, id: &str, mods: gpui::Modifiers, order: impl Iterator<Item = usize> + Clone) {
@@ -429,7 +443,15 @@ impl CreationPanel {
 
     pub(super) fn library_page(&mut self, focus: &gpui::FocusHandle, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let page_focus = focus.clone();
-        div().track_focus(focus)
+        let keys = focus.clone();
+        div().track_focus(focus).tab_stop(true)
+            .on_key_down(cx.listener(move |this, e: &gpui::KeyDownEvent, window, cx| {
+                if this.ready() && keys.is_focused(window) && !e.keystroke.modifiers.modified()
+                    && matches!(e.keystroke.key.as_str(), "home" | "right" | "down") {
+                    this.keys.pending = Some(("library-keys", 0, Default::default()));
+                    window.prevent_default(); cx.stop_propagation(); cx.notify();
+                }
+            }))
             .capture_any_mouse_down(cx.listener(move |_, event: &gpui::MouseDownEvent, window, cx| {
                 if event.button == gpui::MouseButton::Left && !page_focus.contains_focused(window, cx) { window.focus(&page_focus, cx); }
             }))
@@ -529,24 +551,36 @@ impl CreationPanel {
         let count = folders.len() + entities.len() + visible.len();
         let locate = self.form["locateItem"].as_str().and_then(|id|
             visible.iter().position(|&i| self.data["project"]["assets"][i]["id"] == id))
-            .map(|i| folders.len() + i);
+            .map(|i| folders.len() + entities.len() + i);
         let owner = cx.weak_entity();
         let side = self.asset_grid.library.sample(Surface::Library, &self.scroll, count, self.palette, window, cx);
         let grid = RowBand::squares(count, side, GAP, move |range, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 view.asset_grid.library.measured = Some((grid, count, view.scroll.offset().y));
                 view.locate_row(grid, locate, cx);
+                let nav = keyboard::Grid::new("library-keys", count, grid, &view.scroll, &mut view.keys);
+                if let Some((i, mods)) = nav.arrival.filter(|(i, _)| range.contains(i)) {
+                    if let Some(&index) = folders.get(i) { view.pick_directory(index); }
+                    else if let Some(&(index, _)) = entities.get(i - folders.len()) { view.pick_entity_key(index, mods, &entities); }
+                    else {
+                        let index = visible[i - folders.len() - entities.len()];
+                        let id = studio::id(&view.data["project"]["assets"][index]).to_owned();
+                        view.select_kind(false);
+                        view.pick_library_item(&id, mods, visible.iter().copied());
+                    }
+                }
                 let branch = if flat { flat::scope(&view.data, &view.form) } else { None };
-                range.map(|i| {
+                range.map(|i| nav.cell(i, window, cx, |handle, _, window, cx| {
                     let slot = grid.bounds(i);
                     if let Some(&index) = folders.get(i) {
-                        view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, window, cx)
+                        view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, Some(handle), window, cx)
                     } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
-                        view.entity_card(index, start, entities.clone(), &fold, None, slot.size.width.as_f32(), window, cx)
+                        view.entity_card(index, start, entities.clone(), &fold, None, slot.size.width.as_f32(), handle, window, cx)
                     } else {
-                        view.asset_card(&view.data["project"]["assets"][visible[i - folders.len() - entities.len()]], visible.clone(), branch.as_ref(), slot, window, cx)
+                        let index = visible[i - folders.len() - entities.len()];
+                        view.asset_card(&view.data["project"]["assets"][index], visible.clone(), branch.as_ref(), slot, handle, window, cx)
                     }
-                }).collect()
+                })).collect()
             }).unwrap_or_default()
         });
         let scroll = self.scroll.clone();

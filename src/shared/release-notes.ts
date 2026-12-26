@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.36',
+    changes: [
+      '创作工程自动备份工程文件和文本原件，默认每个工程保留 20 份，可在设置中调整。',
+      '创作工作台支持用方向键浏览卡片、Ctrl+F 搜索、Alt+↑ 返回上级目录。',
+      '智能体群聊只填群名即可创建，讨论中也可增减成员。新成员从下一条消息起参与。'
+    ]
+  },
+  {
     version: '0.2.35',
     changes: [
       '设置 → 外观 → 界面配色新增 HSV 色盘，可并排对比原色和预览色。',

@@ -116,7 +116,7 @@ test('Vite keeps the settings route in Lite and trims the workspace, media and t
     const domain = entry.createCreationDomain({ userData: stage, changed() { changes++ }, actor: () => ({ kind: 'bot', id: 'fixture' }) })
     const run = (op, args = {}) => domain.execute(op, args, { assertCurrent() {} })
     const policy = { creation: { enabled: domain.enabled, call: (_id, command) => domain.call({ cwd: stage }, command) } }
-    assert.deepEqual((await run('settings')).settings, { installed: included, enabled: included, recentLimit: 8 })
+    assert.deepEqual((await run('settings')).settings, { installed: included, enabled: included, recentLimit: 8, backupLimit: 20 })
     assert.equal(await runtime.loadTool({ noExtensions: true }, policy), undefined)
     assert.equal(await runtime.loadTool({}, { creation: { enabled: () => false } }), undefined)
     assert.deepEqual(entry.events, [])

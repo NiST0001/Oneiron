@@ -17,6 +17,20 @@ impl Grid {
 impl CreationPanel {
     pub(in crate::creation::assets) fn library_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let mods = event.keystroke.modifiers;
+        if self.ready() && !event.is_held && mods == gpui::Modifiers::alt() && event.keystroke.key == "up"
+            && self.asset_menu.is_none() && !self.fields.values().any(|f| f.focus_handle(cx).is_focused(window)) {
+            let folder = self.form["assetGroup"].as_str().or(self.form["assetFolder"].as_str()).unwrap_or("");
+            if !folder.is_empty() {
+                let parent = if folder == "folder:" { String::new() } else {
+                    let Some(node) = studio::find(&self.data["assetTree"], folder) else { return };
+                    node["parent"].as_str().filter(|id| !id.is_empty()).unwrap_or("folder:").to_owned()
+                };
+                self.visit_asset_folder(&parent);
+                self.keys.pending = Some(("library-keys", 0, Default::default()));
+                window.prevent_default(); cx.stop_propagation(); cx.notify();
+            }
+            return;
+        }
         if !self.ready() || event.is_held || mods.alt || mods.function
             || self.fields.values().any(|f| f.focus_handle(cx).is_focused(window))
             || self.asset_menu.as_ref().is_some_and(|m| m.editing.is_some() || m.deleting.is_some()) { return; }
@@ -28,7 +42,7 @@ impl CreationPanel {
         let folder = match self.asset_menu.as_ref().and_then(|m| m.folder.as_ref()) {
             Some((id, false)) if id.starts_with("folder:") => Some(id.as_str()),
             Some(_) => return,
-            None => self.form["pickedFolder"].as_str(),
+            None => self.form["pickedFolder"].as_str().filter(|id| id.starts_with("folder:") && studio::find(&self.data["assetTree"], id).is_some_and(|f| f["shortcut"] != true)),
         };
         match key {
             "c" | "x" if command && !mods.shift => {

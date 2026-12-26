@@ -63,7 +63,7 @@ pub(in crate::creation) fn waveform(samples: &[Value], color: u32, height: f32) 
 }
 
 impl CreationPanel {
-    pub(super) fn asset_card(&self, asset: &Value, order: Rc<Vec<usize>>, branch: Option<&BTreeSet<&str>>, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn asset_card(&self, asset: &Value, order: Rc<Vec<usize>>, branch: Option<&BTreeSet<&str>>, slot: gpui::Bounds<gpui::Pixels>, handle: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let side = slot.size.width.as_f32();
         let id = label(&asset["id"]).to_owned();
         let key = ElementId::from(format!("asset-{id}"));
@@ -112,7 +112,7 @@ impl CreationPanel {
         if !peaks.is_empty() {
             preview = preview.child(waveform(peaks, ink, if has_cover { 22. } else { 64. }));
         }
-        let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let focus = handle.clone();
         let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!self.ready())
             .when(self.ready(), |b| b.cursor_pointer()).focus_visible(|s| s.underline())
             .accessibility_label(hint.clone()).tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into()), selected, p)
@@ -135,7 +135,13 @@ impl CreationPanel {
                 this.open_asset_menu(Some(&target), &trigger, event.position, false, window, cx);
             }))
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                if event.is_held || event.keystroke.modifiers != Default::default() { return; }
+                if event.is_held { return; }
+                if event.keystroke.key == "f10" && event.keystroke.modifiers == gpui::Modifiers::shift() {
+                    this.select_kind(false);
+                    this.open_asset_menu(Some(&keyboard), &focus, slot.center(), false, window, cx);
+                    return;
+                }
+                if event.keystroke.modifiers != Default::default() { return; }
                 if event.keystroke.key == "f11" {
                     this.view_original(&keyboard, window, cx);
                     cx.stop_propagation();
@@ -146,7 +152,7 @@ impl CreationPanel {
             }))
             .on_click(cx.listener(move |this, event, window, cx| {
                 if !this.ready() || !primary_activation(event) { return; }
-                if event.click_count() == 2 { return this.view_original(&id, window, cx); }
+                if event.click_count() == 2 || matches!(event, gpui::ClickEvent::Keyboard(_)) { return this.view_original(&id, window, cx); }
                 this.select_kind(false);
                 this.pick_library_item(&id, event.modifiers(), order.iter().copied());
                 cx.notify();
@@ -158,7 +164,7 @@ impl CreationPanel {
     }
 
     pub(in crate::creation) fn folder_card(&self, folder: &Value, favorite: bool, side: f32, counts: &FolderCounts,
-        children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, handle: Option<&gpui::FocusHandle>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let id = studio::id(folder);
         let name = label(&folder["name"]).to_owned();
@@ -177,7 +183,7 @@ impl CreationPanel {
         let target = id.to_owned();
         let hint = gpui::SharedString::from(format!("{} · {detail}", label(&self.data["assetDirectories"][id])));
         let forced = p == NativePalette::Contrast;
-        let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let focus = handle.cloned().unwrap_or_else(|| window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone());
         let selected = if favorite { self.form["assetFolder"] == id || self.form["assetGroup"] == id }
             else { self.form["pickedFolder"] == id };
         let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!self.ready())
@@ -212,6 +218,10 @@ impl CreationPanel {
                     cx.notify();
                 } else if this.ready() && primary_activation(event) {
                     this.visit_asset_folder(&target);
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        let name = if this.page == CreationPage::Video { "video-keys" } else { "library-keys" };
+                        this.keys.pending = Some((name, 0, Default::default()));
+                    }
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                     cx.notify();

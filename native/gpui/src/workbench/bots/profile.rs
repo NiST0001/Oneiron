@@ -2,6 +2,8 @@ use super::*;
 use crate::system::file_picker::{self, Mode, PickerOutcome, WindowPicker};
 use gpui::EntityInputHandler;
 
+pub(super) const ACTION_INSET: f32 = 16.;
+
 fn same_embedding(saved: &Value, item: &Value) -> bool {
     // A saved preset and the current catalog may describe the same revision differently.
     ["identifier", "port", "modelRevision"].iter().all(|&field| saved[field] == item[field])
@@ -577,7 +579,8 @@ impl BotPanel {
                     .child(crate::i18n::tr("配置记忆提炼模型和嵌入模型后，空闲时逐条补收历史，直至完成或暂停。历史较长时可能产生较多模型费用。"));
             }
         }
-        body.child(memory).pb(px(12.))
+        // The last card can scroll clear of the two floating 40px actions.
+        body.child(memory).pb(px(ACTION_INSET + 40. + 12.))
     }
 }
 
@@ -637,6 +640,58 @@ fn embedding_selection_tracks_the_model_revision_across_catalog_formats() {
     assert!(same_embedding(&saved, &item));
     item["modelRevision"] = json!("b");
     assert!(!same_embedding(&saved, &item));
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn profile_actions_float_over_the_scroll_and_clear_the_last_card() {
+    use crate::controls::content_glass::{self, Frame, SurfaceLevel, visible_bounds};
+    use oneiron_raytrace_lab::glass_surface::GlassPose;
+    struct Host(Entity<BotPanel>, Frame);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            content_glass::collect(div().w(px(580.)).h(px(380.)).child(self.0.clone()), self.1.clone(), true)
+        }
+    }
+
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        content_glass::install(cx);
+        let frame = Frame::default();
+        let panel = cx.new(|_| {
+            let mut p = BotPanel::new(Default::default(), false);
+            p.show(Page::Profile, json!({"botId":"a","name":"旅伴","settings":{"mode":"direct"}}));
+            p
+        });
+        let handle = cx.open_window(Default::default(), |window, cx| {
+            let host = cx.new(|_| Host(panel.clone(), frame.clone()));
+            cx.new(|cx| gpui_base::Root::new(host, window, cx))
+        }).unwrap();
+        let scroll = panel.read(cx).scroll.clone();
+        let actions = || {
+            let f = frame.borrow();
+            f.surfaces.iter().filter(|(_, level)| *level == SurfaceLevel::SidebarOverlay)
+                .map(|(face, _)| {
+                    assert!(f.poses.contains(&(*face, GlassPose::default().sidebar_overlay())));
+                    visible_bounds(*face).unwrap()
+                }).collect::<Vec<_>>()
+        };
+        let before = actions();
+        assert_eq!(before.len(), 2);
+        assert_eq!(scroll.bounds().size.height, px(380.));
+        assert_eq!(before[1].bottom(), scroll.bounds().bottom() - px(ACTION_INSET));
+        assert!(scroll.max_offset().y > px(0.));
+        scroll.set_offset(-scroll.max_offset());
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }).unwrap();
+        assert_eq!(actions(), before);
+        let last = frame.borrow().surfaces.iter().filter(|(_, level)| *level == SurfaceLevel::Raised)
+            .filter_map(|(face, _)| visible_bounds(*face)).map(|b| b.bottom()).max().unwrap();
+        assert!(last < before[1].top());
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -37,9 +37,9 @@ impl BotPanel {
         let members = rows(&group["members"]);
         let name = |id: &str| members.iter().find(|m| m["botId"] == id).map_or("", |m| label(&m["name"]));
         let mut actions = self.modes(false,window,cx);
-        if let Some(speaker) = &self.rooms.speaker {
+        if let Some(speaker) = &self.rooms.speaker && !name(speaker).is_empty() {
             actions = actions.child(style::settings_hint(&crate::tr_format!("本轮：{} · {}", "This turn: {} · {}",mode(&self.rooms.running_mode),name(speaker)),p));
-        } else if group["mode"] == "host" {
+        } else if group["mode"] == "host" && !members.is_empty() {
             actions = actions.child(style::settings_hint(name(label(&group["host"])),p));
         }
         let header = style::settings_row(label(&group["name"]),"",p).child(actions)

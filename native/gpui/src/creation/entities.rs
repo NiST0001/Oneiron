@@ -258,7 +258,7 @@ impl CreationPanel {
     }
 
     pub(super) fn variant_tile(&self, entity: &Value, start: usize, width: f32, height: f32,
-        popup: Option<(&Option<studio::Surface>, usize)>, fold: &motion::Variants, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        popup: Option<(&Option<studio::Surface>, usize)>, handle: Option<&gpui::FocusHandle>, fold: &motion::Variants, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let w = ((width - 6.) / 2.).max(1.);
         let h = ((height - 6.) / 2.).max(1.);
         let p = self.palette;
@@ -279,7 +279,7 @@ impl CreationPanel {
                 let key = ElementId::from(format!("variant-cell-{}-{id}-{index}", popup.is_some()));
                 let path = featured_image(&self.data["project"]["assets"], entity, look)
                     .map_or("", |a| label(&a["thumbnail"]));
-                let card = style::selection_card(Button::new(key.clone()).disabled(!fold.open).focusable(fold.open && popup.is_none()).cursor_pointer()
+                let card = style::selection_card(Button::new(key.clone()).when_some(handle.filter(|_| index == start), |b, h| b.track_focus(h)).disabled(!fold.open).focusable(fold.open && popup.is_none()).cursor_pointer()
                     .accessibility_label(format!("{}·{name}", label(&entity["name"]))), selected, p)
                     .w(px(w)).h(px(h)).p(px(2.)).gap_0().overflow_hidden()
                     .when(!path.is_empty(), |b| b.child(self.thumb(path, (w-4.).max(1.), (h-27.).max(1.))))
@@ -305,12 +305,12 @@ impl CreationPanel {
                 .child(group.relative().top(-dy).opacity(fold.amount))).into_any_element()
     }
 
-    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, order: Rc<Vec<(usize, Option<usize>)>>, fold: &motion::Variants, property: Option<String>, side: f32,
+    pub(super) fn entity_card(&self, index: usize, start: Option<usize>, order: Rc<Vec<(usize, Option<usize>)>>, fold: &motion::Variants, property: Option<String>, side: f32, handle: &gpui::FocusHandle,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let project = &self.data["project"];
         let enabled = self.ready();
         let p = self.palette;
-        if let Some(start) = start { return self.variant_tile(&project["entities"][index], start, side, side, None, fold, window, cx); }
+        if let Some(start) = start { return self.variant_tile(&project["entities"][index], start, side, side, None, Some(handle), fold, window, cx); }
         let (item, path, detail) = if property.is_some() {
             let asset = &project["assets"][index];
             let detail = format!("{} · {}", kind_name(label(&asset["kind"])), label(&asset["path"]));
@@ -345,7 +345,7 @@ impl CreationPanel {
             div().w(px(w)).h(px(h)).flex().items_center().justify_center().text_size(px(32.))
                 .text_color(rgb(p.selection_ink())).child(name.chars().take(1).collect::<String>())
         } else { self.thumb(path, w, h) };
-        let card = style::selection_card(Button::new(key.clone()).disabled(!enabled).accessibility_label(format!("{title}，{detail}，{id}"))
+        let card = style::selection_card(Button::new(key.clone()).track_focus(handle).disabled(!enabled).accessibility_label(format!("{title}，{detail}，{id}"))
             .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline()),
             field.is_none() && self.entity_target() && self.form["assetIds"][label(&id)] == true, p)
             .p(px(10.)).text_left().child(cover)
@@ -424,14 +424,17 @@ impl CreationPanel {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, count, &scroll);
                 view.locate_row(grid, locate, cx);
-                visible.map(|i| {
+                let nav = keyboard::Grid::new(if property.is_some() { "media-keys" } else { "library-keys" }, count, grid, &scroll, &mut view.keys);
+                visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
                     if let Some((folders, counts, focus)) = &directories && i < prefix {
+                        if moved.is_some() { view.pick_directory(folders[i]); }
                         return view.folder_card(&view.data["assetTree"][folders[i]], false, grid.bounds(i).size.width.as_f32(),
-                            &Default::default(), counts, focus, window, cx);
+                            &Default::default(), counts, focus, Some(handle), window, cx);
                     }
                     let (index, start) = indices[i - prefix];
-                    view.entity_card(index, start, indices.clone(), &fold, property.clone(), grid.bounds(i).size.width.as_f32(), window, cx)
-                }).collect()
+                    if property.is_none() && let Some(mods) = moved { view.pick_entity_key(index, mods, &indices); }
+                    view.entity_card(index, start, indices.clone(), &fold, property.clone(), grid.bounds(i).size.width.as_f32(), handle, window, cx)
+                })).collect()
             }).unwrap_or_default()
         });
         if matches!(surface, assets::Surface::EntityMedia) {

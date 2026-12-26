@@ -60,8 +60,8 @@ export class CreationWorkspace {
   private readonly projects: CreationProjects
   private readonly grantsFile: string
 
-  constructor(userData: string, private readonly watch?: (entry: ProjectEntry, job: GenerationJob) => void) {
-    this.projects = new CreationProjects(userData)
+  constructor(userData: string, private readonly watch?: (entry: ProjectEntry, job: GenerationJob) => void, backupLimit?: () => number) {
+    this.projects = new CreationProjects(userData, backupLimit)
     this.grantsFile = join(userData, 'creation', 'grants.json')
   }
 
@@ -69,7 +69,7 @@ export class CreationWorkspace {
     const open = await this.projects.open(id)
     if (!open.project.entityFolders) return
     const synced = await this.projects.syncDisk(open, guard, dirty)
-    return { revision: synced.open.project.revision, notice: synced.errors.join('\n'), retry: synced.retry }
+    return { revision: synced.open.project.revision, notice: [...synced.errors, this.projects.backupError(id)].filter(Boolean).join('\n'), retry: synced.retry }
   }
 
   async collect(entry: ProjectEntry, job: GenerationJob, guard: CreationGuard) {
@@ -114,6 +114,8 @@ export class CreationWorkspace {
       }
       const { id } = open.entry
       const history = projects.history(id)
+      const backupError = projects.backupError(id)
+      if (backupError) notice = [notice, backupError].filter(Boolean).join('\n')
       const project = { ...open.project, sequences: open.project.sequences.map(lanes) }
       if (actor) return { project, ...history, notice, directGeneration: permission(id)?.directGeneration === true,
         nodeCanvases: project.nodeCanvases ?? [defaultCanvas], nodeOutputs: nodeOutputs(project) }
@@ -262,6 +264,7 @@ export class CreationWorkspace {
       case 'folders.delete': {
         if (actor) throw new Error('请在创作窗口删除文件夹')
         const preview = op === 'folders.deletePreview'
+        if (!preview) await projects.backup(open)
         const result = await folderDeletion(open, String(args.id), preview, args.extra)
         return preview ? result : present(await projects.checkpoint(open), result.notice)
       }
@@ -305,6 +308,7 @@ export class CreationWorkspace {
         return present(deleted.open, deleted.notice)
       }
       case 'save':
+        await projects.backup(open)
         await writeAtomicJson(entry.file, open.project, guard)
         return present(open)
       case 'copy': return present(await projects.copy(id, String(args.directory ?? ''), String(args.name ?? '')))

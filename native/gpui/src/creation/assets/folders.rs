@@ -195,7 +195,7 @@ impl CreationPanel {
         let counts = folder_counts(rows(&self.data["project"]["assets"]).iter());
         let children = BTreeMap::new();
         for folder in folders {
-            row = row.child(self.folder_card(folder, true, 0., &counts, &children, &focus, window, cx));
+            row = row.child(self.folder_card(folder, true, 0., &counts, &children, &focus, None, window, cx));
         }
         Some(div().w_full().flex_none().child(row.smooth_x(window, cx, None)))
     }
@@ -305,7 +305,7 @@ impl CreationPanel {
         let mut favorites = div().id("asset-favorites").min_w_0().flex_1().flex().items_center().gap_2();
         for id in rows(&self.data["folderFavorites"]) {
             if let Some(folder) = studio::find(tree, label(id)) {
-                favorites = favorites.child(self.folder_card(folder, true, 0., counts, children, page_focus, window, cx));
+                favorites = favorites.child(self.folder_card(folder, true, 0., counts, children, page_focus, None, window, cx));
             }
         }
         path.child(div().flex().items_center().gap_3().child(studio::caption(crate::i18n::tr("收藏"), p).flex_none())

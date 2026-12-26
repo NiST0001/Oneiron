@@ -22,6 +22,7 @@ mod dock;
 #[cfg(feature = "creation")] mod mentions;
 #[cfg(feature = "creation")] mod links;
 #[cfg(feature = "creation")] mod motion;
+#[cfg(feature = "creation")] mod keyboard;
 #[cfg(feature = "creation")] mod home;
 #[cfg(feature = "creation")] mod picker;
 #[cfg(feature = "creation")] use picker::{AssetImport, Choose};
@@ -67,6 +68,7 @@ pub(crate) struct CreationPanel {
     refresh: bool,
     opening: Option<(CreationPage, String)>,
     #[cfg(feature = "creation")] mention: Option<mentions::Picker>,
+    #[cfg(feature = "creation")] keys: keyboard::Keys,
     #[cfg(feature = "creation")] path_return: Option<gpui::FocusHandle>,
     #[cfg(feature = "creation")] picker: style::PanelPicker<&'static str>,
     #[cfg(feature = "creation")] import: Option<AssetImport>,

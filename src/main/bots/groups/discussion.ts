@@ -5,23 +5,32 @@ import { recentMessages } from './context'
 import { mentions } from './mentions'
 import type { GroupStore } from './store'
 
-/** The room snapshot stays fixed even when the user switches the next turn's mode. */
+/** Only removals take effect mid-turn. Rejoining never revives an old assignment. */
 export function startDiscussion(group: Group, targets: GroupMember[], store: GroupStore,
   open: (id: string) => Promise<Bot>, replyTo: GroupRunner) {
   const { id, members } = group
   const controller = new AbortController()
-  const { signal } = controller
+  let roster = members
   let speaker = ''
+  let current: AbortController | undefined
+  function retainMembers(ids: Set<string>) {
+    roster = roster.filter(m => ids.has(m.botId))
+    if (!ids.has(speaker)) current?.abort()
+  }
+
   const speak = async (member: GroupMember, phase: GroupTurn['phase']) => {
-    if (signal.aborted) return ''
+    if (controller.signal.aborted || !roster.includes(member)) return ''
     speaker = member.botId
+    current = new AbortController()
+    const signal = AbortSignal.any([controller.signal, current.signal])
     let reply: Awaited<ReturnType<GroupRunner>>
     try {
       const bot = await open(member.botId)
       if (signal.aborted) return ''
       if (bot.status !== 'active') throw new Error('智能体已归档')
       const messages = recentMessages(store.recent(id, bot.settings.contextTurns), bot.settings)
-      reply = await replyTo(bot, { id: randomUUID(), group, member, phase, messages }, signal)
+      reply = await replyTo(bot, { id: randomUUID(), group: { ...group, members: roster }, member, phase, messages }, signal)
+      if (signal.aborted) return ''
     } catch (error) {
       if (!signal.aborted) store.append(id, error instanceof Error ? error.message : String(error), member, true)
       return ''
@@ -42,7 +51,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Gro
     } else {
       // One opportunity each, with explicit handoffs moving the next speaker forward.
       let remaining = [...members]
-      while (remaining.length && !signal.aborted) {
+      while (remaining.length && !controller.signal.aborted) {
         const member = remaining.shift()!
         const next = mentions(await speak(member, 'discuss'), remaining)
         remaining = [...next, ...remaining.filter(m => !next.includes(m))]
@@ -50,5 +59,5 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Gro
     }
   }
 
-  return { controller, mode: group.mode, get speaker() { return speaker }, done: run() }
+  return { controller, retainMembers, mode: group.mode, get speaker() { return speaker }, done: run() }
 }

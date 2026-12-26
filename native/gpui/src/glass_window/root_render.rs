@@ -220,7 +220,9 @@ impl Render for RootView {
                 backend.children.select(Some(child));
             } else if let Some(request) = chat_request {
                 backend.set_footer_jump(request.latest);
-                backend.request_sidebar_session(request.catalog, request.route.as_deref(), sidebar_exposed, &self.content, window, cx);
+                if backend.request_sidebar_session(request.catalog, request.route.as_deref(), sidebar_exposed, &self.content, window, cx) {
+                    backend.read_clicked_session(request.unread);
+                }
             }
             backend.drain_sidebar_session(sidebar_exposed, &self.content, window, cx);
             if home && backend_visible && !chat_requested { backend.prepare_home(cx); }

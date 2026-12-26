@@ -379,7 +379,7 @@ fn composer_callback_matches_pristine_wallpaper_through_path() {
     let set_blur = |r: &mut Renderer, blurred: bool| {
         r.apply_panel_edit(if blurred { PanelEdit::inherit(Control::BackgroundBlur) }
             else { PanelEdit::scalar(Control::BackgroundBlur, 0.0) }).unwrap();
-        assert_eq!(r.panel_values(false).background_blur, if blurred { 0.40 } else { 0.0 });
+        assert_eq!(r.panel_values(false).background_blur, if blurred { 0.50 } else { 0.0 });
     };
 
     let b = [false, true].map(|blurred| {
@@ -571,7 +571,7 @@ fn topbar_frost_pixels(options: RenderOptions) {
     r.set_glass_surface(surface(22.25, 27.25, 54.5, 35.25, 8.)).unwrap();
     r.set_composer_visible(true);
     for id in [3000, 3003] {
-        assert_eq!(r.element_values(id).background_blur, 0.40, "Oneiron defaults for {id}");
+        assert_eq!(r.element_values(id).background_blur, 0.50, "Oneiron defaults for {id}");
     }
     assert!(r.foreground_transcript_sigma() > 0.0);
     let lower = [22, 27, 55, 36];
@@ -656,7 +656,7 @@ fn topbar_frost_pixels(options: RenderOptions) {
     let body = patch(surface(10., 5., 10., 10., 0.));
     r.set_oneiron_layout_glass_body_scoped(&[], &[(body, 0.36, true)], &[], &[]).unwrap();
     assert_eq!(r.element_values(3003).background_blur, 0.);
-    assert_eq!(r.element_values(3000).background_blur, 0.40);
+    assert_eq!(r.element_values(3000).background_blur, 0.50);
     assert_eq!(r.replay_frost(ReplayCrops { lower, topbar: bar, foreground: [0; 4] }, 0) as u32, ReplayFrost::Lower as u32,
         "Raised behind clear Topbar contributes no extra Frost layer");
     tests::finish_hardware_fixture(&r, &errors);

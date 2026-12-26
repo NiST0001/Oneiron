@@ -26,6 +26,53 @@ afterEach(async () => {
 })
 const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).speaker).toBeUndefined(), { interval: 2 })
 
+it('creates an empty room, stores notes in every mode and keeps history after removing the last member', async () => {
+  const reply = vi.fn<GroupRunner>(async () => ({ text: '收到' }))
+  const { store } = await setup(reply)
+  const empty = store.save({ ...room, members: [] }, [])
+  expect(empty.host).toBe('')
+  for (const mode of ['host', 'free', 'mention'] as const) {
+    store.mode(empty.id, mode)
+    store.send(empty.id, '@everyone ' + mode)
+    expect(store.read(empty.id).speaker).toBeUndefined()
+  }
+  expect(reply).not.toHaveBeenCalled()
+  const solo = store.save({ ...empty, members: [members[1]!] }, directory)
+  expect(solo.host).toBe('1')
+  store.send(solo.id, '整理资料')
+  await idle(store, solo.id)
+  expect(reply).toHaveBeenCalledTimes(1)
+  expect(reply.mock.calls[0]?.[1].messages).toHaveLength(4)
+  expect(store.save({ ...solo, members: [] }, []).host).toBe('')
+  expect(store.read(solo.id).messages).toHaveLength(5)
+  expect(store.save({ ...empty, members }, directory).host).toBe('0')
+  expect(store.save({ ...empty, members: members.slice(1) }, directory).host).toBe('1')
+})
+
+it('removes active and queued members immediately and admits newcomers on the next message', async () => {
+  const calls: string[] = []
+  const { store } = await setup(async (_, turn, signal) => {
+    calls.push(turn.member.botId)
+    if (calls.length === 1) {
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()))
+      return { text: '已移除的回复' }
+    }
+    return { text: turn.group.members.map(m => m.botId).join(',') }
+  })
+  const saved = store.save(room, directory)
+  store.send(saved.id, '@everyone 讨论')
+  await vi.waitFor(() => expect(calls).toEqual(['0']), { interval: 2 })
+  const newcomer = { botId: 'new', name: '新成员', duty: '记录', status: 'active' as const }
+  const changed = store.save({ ...saved, members: [members[2]!, newcomer] }, [...directory, newcomer])
+  expect(changed.host).toBe('2')
+  await idle(store, saved.id)
+  expect(calls).toEqual(['0', '2'])
+  expect(store.read(saved.id).messages.map(m => m.text)).toEqual(['@everyone 讨论', '2'])
+  store.send(saved.id, '@everyone 继续')
+  await idle(store, saved.id)
+  expect(calls).toEqual(['0', '2', '2', 'new'])
+})
+
 it('keeps per-room roles and paged history across reopen, with a separate stable handle for namesakes', async () => {
   const reply = vi.fn<GroupRunner>(async () => ({ text: '收到' }))
   const { store, root } = await setup(reply)

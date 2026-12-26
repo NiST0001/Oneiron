@@ -50,7 +50,14 @@ impl BotPanel {
             });
         }
         let mut mentions = div().id("room-mentions").flex_1().min_w_0().flex().gap_2().smooth_x(window,cx,None);
-        for (i,name) in rows(&self.rooms.current["members"]).iter().map(|m| label(&m["name"])).chain(["everyone"]).enumerate() {
+        let members = rows(&self.rooms.current["members"]);
+        if members.is_empty() {
+            mentions = mentions.items_center()
+                .child(self.action("room-add-members", tr("添加成员"), window, cx, |p,cx| p.edit_group(p.rooms.current.clone(),cx)).flex_none())
+                .child(style::settings_hint(tr("暂无成员，消息仅保存到群聊。"),p).flex_none());
+        }
+        let everyone = (!members.is_empty()).then_some("everyone");
+        for (i,name) in members.iter().map(|m| label(&m["name"])).chain(everyone).enumerate() {
             let name = name.to_owned();
             let editor = input.clone();
             mentions = mentions.child(style::action(("mention",i),format!("@{name}"), self.enabled, self.wire.scope().epoch, p,window,cx)

@@ -30,7 +30,7 @@ export class BotGroups {
   list() { return this.store.list() }
 
   save(input: Group, directory: Directory) {
-    if (this.runs.has(input.id)) throw new Error('请在本轮结束后调整成员与职责')
+    if (!input.name.trim()) throw new Error('请填写群名')
     const previous = input.id ? this.store.room(input.id) : undefined
     const active = new Map(directory.filter(b => b.status === 'active').map(b => [b.botId, b.name]))
     const handles = new Map(previous?.members.map(m => [m.botId, m.name]))
@@ -43,12 +43,13 @@ export class BotGroups {
       names.add(handle)
       return { botId, name: handle, duty: duty.trim() }
     })
-    const count = new Set(members.map(m => m.botId)).size
-    if (!input.name.trim() || count < 2 || members.length !== count)
-      throw new Error('请填写群名并选择至少两名不同的成员')
-    const host = members.find(m => m.botId === input.host) ?? members[0]!
-    return this.store.put({ id: previous?.id ?? randomUUID(), name: input.name.trim(), announcement: input.announcement.trim(),
-      members, host: host.botId, mode: input.mode })
+    const ids = new Set(members.map(m => m.botId))
+    if (ids.size !== members.length) throw new Error('群成员重复')
+    const host = ids.has(input.host) ? input.host : members[0]?.botId ?? ''
+    const group = this.store.put({ id: previous?.id ?? randomUUID(), name: input.name.trim(), announcement: input.announcement.trim(),
+      members, host, mode: input.mode })
+    this.runs.get(group.id)?.retainMembers(ids)
+    return group
   }
 
   mode(id: string, mode: GroupMode) { return this.store.put({ ...this.store.room(id), mode }) }
@@ -71,7 +72,7 @@ export class BotGroups {
     const targets = mentions(text, group.members)
     this.errors.delete(id)
     this.store.append(id, text)
-    if (!targets.length && group.mode === 'mention') return
+    if (!group.members.length || (!targets.length && group.mode === 'mention')) return
     const run = startDiscussion(group, targets, this.store, this.open, this.reply)
     this.runs.set(id, run)
     run.done = run.done.catch(error => { this.errors.set(id, String(error)) })

@@ -14,16 +14,17 @@ impl CreationPanel {
         RowBand::squares(keys.len(), 224., 12., move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 let project = &view.data["project"];
-                visible.map(|i| {
+                let nav = keyboard::Grid::new("job-keys", keys.len(), grid, &view.scroll, &mut view.keys);
+                visible.map(|i| nav.cell(i, window, cx, |focus, _, window, cx| {
                     let Some(job) = studio::find(&project["jobs"], &keys[i]) else { return div().into_any_element() };
                     let side = grid.bounds(i).size.width.as_f32();
-                    view.history_tile(job, side, window, cx)
-                }).collect()
+                    view.history_tile(job, side, focus, window, cx)
+                })).collect()
             }).unwrap_or_default()
         })
     }
 
-    fn history_tile(&self, job: &Value, side: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn history_tile(&self, job: &Value, side: f32, focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let project = &self.data["project"];
         let input = &job["input"];
@@ -48,7 +49,7 @@ impl CreationPanel {
         }
         let key = job["id"].clone();
         let id = ElementId::from(format!("history-tile-{key}"));
-        let button = style::selection_card(Button::new(id.clone()).disabled(!self.ready()).cursor_pointer()
+        let button = style::selection_card(Button::new(id.clone()).track_focus(focus).disabled(!self.ready()).cursor_pointer()
             .focus_visible(|s| s.underline()).accessibility_label(format!("{title} · {meta}")), false, p)
             .overflow_hidden().p(px(8.)).child(preview)
             .child(div().w_full().truncate().text_size(type_px(16.)).child(title.to_owned()))

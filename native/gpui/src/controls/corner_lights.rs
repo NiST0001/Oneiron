@@ -29,7 +29,7 @@ pub(crate) fn accent_corner_lights(
     first_id: u64,
     gain: f32,
 ) -> impl Iterator<Item = UiLight> + Clone {
-    corner_emitters(bounds, cut, clip, viewport, first_id, [gain, 1.], GLASS_FRONT_Z)
+    corner_emitters(bounds, cut, clip, viewport, first_id, [gain, 1.], corner_light_plane(GLASS_FRONT_Z, viewport.height.as_f32()))
 }
 
 // Keep the fade and selection scale separate to preserve the card's f32 rounding order.
@@ -41,7 +41,7 @@ pub(crate) fn accent_corner_lights_scaled(
     first_id: u64,
     gains: [f32; 2],
 ) -> impl Iterator<Item = UiLight> + Clone {
-    corner_emitters(bounds, cut, clip, viewport, first_id, gains, GLASS_FRONT_Z)
+    corner_emitters(bounds, cut, clip, viewport, first_id, gains, corner_light_plane(GLASS_FRONT_Z, viewport.height.as_f32()))
 }
 
 fn corner_segments(bounds: Bounds<Pixels>, cut: Pixels) -> [(Point<Pixels>, Point<Pixels>); 4] {
@@ -51,9 +51,8 @@ fn corner_segments(bounds: Bounds<Pixels>, cut: Pixels) -> [(Point<Pixels>, Poin
 
 fn corner_emitters(
     bounds: Bounds<Pixels>, cut: Pixels, clip: Bounds<Pixels>, viewport: Size<Pixels>,
-    first_id: u64, [gain, scale]: [f32; 2], front_z: f32,
+    first_id: u64, [gain, scale]: [f32; 2], plane_z: f32,
 ) -> impl Iterator<Item = UiLight> + Clone {
-    let plane_z = corner_light_plane(front_z, viewport.height.as_f32());
     let power = CORNER_POWER * gain.clamp(0., 1.) * scale;
     let stroke = CORNER_STROKE.min(cut.as_f32() * 0.5);
     let clip = [clip.left(), clip.top(), clip.right(), clip.bottom()].map(f32::from);
@@ -82,6 +81,11 @@ fn corner_emitters(
 /// Append after the selection glass so the lamps follow the same lifted face as its label.
 pub(crate) fn selection_corners(key: gpui::ElementId, selected: bool, palette: crate::theme::NativePalette)
     -> impl gpui::IntoElement {
+    selection_corners_on(key, selected, palette, super::content_glass::SurfaceLevel::Raised)
+}
+
+pub(crate) fn selection_corners_on(key: gpui::ElementId, selected: bool, palette: crate::theme::NativePalette,
+    level: super::content_glass::SurfaceLevel) -> impl gpui::IntoElement {
     use super::content_glass::{SurfaceLevel, light_frame};
     use gpui::{Styled, px};
     use oneiron_raytrace_lab::glass_surface::session_card_cut;
@@ -102,8 +106,11 @@ pub(crate) fn selection_corners(key: gpui::ElementId, selected: bool, palette: c
         let mut frame = frame.borrow_mut();
         // Reserve four IDs even when the scroll mask clips individual corners.
         let first_id = (1 << 41) + 4 * frame.lights.len() as u64;
+        // Carry the usual lamp standoff with the button onto its overlay plane.
+        let raised = SurfaceLevel::Raised.depth().unwrap();
+        let plane = corner_light_plane(raised, window.viewport_size().height.as_f32()) + (level.depth().unwrap() - raised);
         frame.lights.extend(corner_emitters(face, cut, window.content_mask().bounds,
-            window.viewport_size(), first_id, [gain, 1.], SurfaceLevel::Raised.depth().unwrap()));
+            window.viewport_size(), first_id, [gain, 1.], plane));
         None
     }, move |_, mark, window, _| {
         let Some((face, cut)) = mark else { return };

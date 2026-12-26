@@ -288,16 +288,19 @@ impl CreationPanel {
         let build = move |visible: std::ops::Range<usize>, grid: crate::controls::RowGrid, window: &mut Window, cx: &mut App| {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, count, &scroll);
-                let assets = rows(&view.data["project"]["assets"]);
-                visible.map(|i| {
+                let nav = keyboard::Grid::new("video-keys", count, grid, &scroll, &mut view.keys);
+                visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
+                    let assets = rows(&view.data["project"]["assets"]);
                     let size = grid.bounds(i).size;
                     if let Some(&index) = folders.get(i) {
                         view.folder_card(&view.data["assetTree"][index], list, size.height.as_f32(),
-                            &counts, &children, &page_focus, window, cx)
+                            &counts, &children, &page_focus, Some(handle), window, cx)
                     } else {
-                        view.video_asset_card(&assets[items[i - folders.len()]], list, size, window, cx)
+                        let asset = &assets[items[i - folders.len()]];
+                        if moved.is_some() { view.video.asset = id(asset).to_owned(); }
+                        view.video_asset_card(asset, list, size, handle, window, cx)
                     }
-                }).collect()
+                })).collect()
             }).unwrap_or_default()
         };
         let band = if list { crate::controls::RowBand::new(count, side.height(), surface.gap(), build) }
@@ -320,7 +323,7 @@ impl CreationPanel {
             .child(library)
     }
 
-    fn video_asset_card(&self, asset: &Value, list: bool, size: gpui::Size<gpui::Pixels>,
+    fn video_asset_card(&self, asset: &Value, list: bool, size: gpui::Size<gpui::Pixels>, handle: &gpui::FocusHandle,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let key = id(asset).to_owned();
@@ -344,7 +347,7 @@ impl CreationPanel {
         } else {
             media = media.child(track_name(kind(asset)).to_owned());
         }
-        let card = style::selection_card(Button::new(button_id.clone()).disabled(!enabled)
+        let card = style::selection_card(Button::new(button_id.clone()).track_focus(handle).disabled(!enabled)
             .when(enabled, |b| b.cursor_pointer()).accessibility_label(hint.clone())
             .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
             .focus_visible(|s| s.underline()), selected, p)

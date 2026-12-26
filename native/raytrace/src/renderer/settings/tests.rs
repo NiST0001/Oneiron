@@ -90,7 +90,7 @@ fn oneiron_materials_are_ephemeral_targeted_and_sparse() {
     assert_eq!(preset.override_mask, 0);
     assert_eq!(preset.glass_color, [0.18, 0.17, 0.155]);
     assert_eq!(preset.glass_opacity, global.glass_opacity);
-    assert_eq!(preset.background_blur, 0.40);
+    assert_eq!(preset.background_blur, 0.50);
     assert_eq!(preset.reflection_strength, global.reflection_strength);
     assert_eq!(preset.reflection_roughness, global.reflection_roughness);
     assert_eq!(preset.glass_brightness, global.glass_brightness);
@@ -133,7 +133,7 @@ fn oneiron_materials_are_ephemeral_targeted_and_sparse() {
     // Explicit edits retain their priority when leaving Oneiron too.
     let ordinary_sidebar = resolve_element_values(false, 3002, &global, &overrides);
     assert_eq!(ordinary_sidebar.glass_color, [0.7, 0.4, 0.5]);
-    assert_eq!(ordinary_sidebar.background_blur, 0.0);
+    assert_eq!(ordinary_sidebar.background_blur, 0.50);
     assert!(overrides.clear(3002, Control::BackgroundBlur));
     assert_eq!(resolve(3002, &overrides).background_blur, global.background_blur);
     assert!(overrides.clear_target(3002));
@@ -152,7 +152,7 @@ fn oneiron_topbar_blur_preserves_explicit_zero_and_inheritance() {
     let resolve = |global: &PanelValues, overrides: &UiOverrides| {
         resolve_element_values(true, 3003, global, overrides).background_blur
     };
-    assert_eq!(resolve(&global, &overrides), 0.40);
+    assert_eq!(resolve(&global, &overrides), 0.50);
     apply_global_appearance_edit(&mut global, PanelEdit::scalar(blur, 0.0)).unwrap();
     assert_eq!(resolve(&global, &overrides), 0.0);
     overrides.set(3003, blur, 0.23).unwrap();
@@ -161,7 +161,7 @@ fn oneiron_topbar_blur_preserves_explicit_zero_and_inheritance() {
     overrides.set(3003, blur, 0.0).unwrap();
     assert_eq!(resolve(&global, &overrides), 0.0);
     assert!(overrides.clear(3003, blur));
-    assert_eq!(resolve(&global, &overrides), 0.40);
+    assert_eq!(resolve(&global, &overrides), 0.50);
 }
 
 #[test]

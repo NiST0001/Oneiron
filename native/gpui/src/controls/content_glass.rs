@@ -47,7 +47,12 @@ impl SurfaceLevel {
     }
 
     pub(crate) fn button(self, radius: f32, lift: f32) -> impl IntoElement + use<> {
-        Surface { level: self, radius, lift, composer: false, material: Some(GlassPose::selection_card) }
+        self.button_face(radius, lift)
+    }
+
+    fn button_face(self, radius: f32, lift: f32) -> Surface {
+        let material = if self == Self::SidebarOverlay { GlassPose::sidebar_overlay } else { GlassPose::selection_card };
+        Surface { level: self, radius, lift, composer: false, material: Some(material) }
     }
 }
 
@@ -321,7 +326,17 @@ pub(crate) fn floating(radius: f32, lift: f32, composer: bool) -> impl IntoEleme
 pub(crate) fn sidebar_overlay<F: FnOnce(Bounds<Pixels>) -> Bounds<Pixels> + 'static>(
     window: &Window, radius: f32, lift: f32, anchor: F,
 ) -> impl IntoElement + use<F> {
-    Surface { level: SurfaceLevel::SidebarOverlay, radius, lift, composer: false, material: Some(GlassPose::sidebar_overlay) }.layer(current(window), anchor)
+    SurfaceLevel::SidebarOverlay.button_face(radius, lift).layer(current(window), anchor)
+}
+
+/// The session list and agent editor share the floating strip replay slot.
+/// Only bracket the scrolling sibling; button labels stay in the foreground.
+pub(crate) fn scroll_marker(end: bool, cover: impl Fn() -> Option<Bounds<Pixels>> + 'static) -> impl IntoElement {
+    canvas(|_, _, _| (), move |_, _, window, _| {
+        if let Some(bounds) = cover() {
+            gpui_wgpu::paint_sidebar_glass_barrier(window, bounds.dilate(gpui::px(8.)), end);
+        }
+    }).absolute().inset_0().size_full()
 }
 
 fn picker_glass(window: &Window, plate: AnyElement) -> PickerGlass {

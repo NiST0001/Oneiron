@@ -220,9 +220,6 @@ impl Workspace {
         // query until settlement, then spends at most one trailing hint.
         self.advance_interaction_recovery(cx);
         self.advance_cached_display_recovery(cx);
-        if self.unread_selection.as_ref().is_some_and(|(selection, ..)| self.chat.selection() != Some(selection)) {
-            self.unread_selection = None;
-        }
         if self.active && reading_chat && self.chat.session_path().is_some_and(|path| self.unread.contains(path))
             && window.is_window_active() && window.is_visible()
             && let Some(selection) = self.chat.selection()
@@ -231,15 +228,9 @@ impl Workspace {
             && let Some(version) = crate::reading_session::ReadingRowsVersion::complete(&self.chat)
             && let Some(sample) = content.read(cx).history_save_measurement(&selection.route, version)
         {
-            let explicit = self.unread_selection.as_ref().is_some_and(|(_, _, ticket)| *ticket == Some(version.root));
             let tail = sample.following && self.chat.history().is_some_and(|h| !h.can_newer());
-            let receipt = if explicit {
-                self.unread_selection.as_ref().map(|(_, receipt, _)| receipt.clone())
-            } else if tail {
-                self.unread.painted_tail(&selection.target, version.root)
-            } else { None };
+            let receipt = if tail { self.unread.painted_tail(&selection.target, version.root) } else { None };
             if self.unread.confirm_visible(receipt, selection.revision, std::time::Instant::now()) {
-                self.unread_selection = None;
                 changed = true;
             }
         } else if !(self.active && reading_chat && window.is_window_active() && window.is_visible()

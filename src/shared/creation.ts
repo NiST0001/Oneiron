@@ -136,7 +136,8 @@ export interface CreationProject {
 }
 export interface ProjectEntry { id: string; name: string; file: string; openedAt: number }
 export interface OpenProject { entry: ProjectEntry; project: CreationProject }
-export interface CreationSettings { installed: boolean; enabled: boolean; recentLimit: number }
+export const DEFAULT_BACKUP_LIMIT = 20
+export interface CreationSettings { installed: boolean; enabled: boolean; recentLimit: number; backupLimit: number }
 export interface CreationActor { kind: 'session' | 'bot'; id: string; name: string }
 export interface CreationGrant extends CreationActor { directGeneration?: boolean }
 export interface CreationCommand { op: string; args: Record<string, unknown> }

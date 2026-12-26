@@ -148,7 +148,7 @@ impl CreationPanel {
         let gallery = expanded.then(|| {
             let indices = project_list(entries, true, 0, "").indices;
             let grid = div().id("home-all-tiles").w_full().min_w_0().pt_2()
-                .child(self.project_tiles(indices, projects.clone(), None, cx));
+                .child(self.project_tiles(indices, projects.clone(), None, "gallery-project-keys", self.scroll.clone(), cx));
             (0, div().w_full().child(grid))
         });
         page = page.child(header.children(motion::drawer("home-project-gallery", gallery, p, window, cx)));

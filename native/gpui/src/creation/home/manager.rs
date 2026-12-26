@@ -168,13 +168,18 @@ impl CreationPanel {
         if indices.is_empty() {
             grid = grid.child(studio::caption(crate::i18n::tr("没有匹配的工程。"), p).py_4());
         } else {
-            grid = grid.child(self.project_tiles(indices, projects, option.clone(), cx));
+            grid = grid.child(self.project_tiles(indices, projects, option.clone(), "project-keys", scroll.clone(), cx));
         }
         div().w_full().min_w_0().min_h_0().flex().flex_col().gap_3()
             .child(crate::glass_window::session_dialog::name_field(search, p).text_size(type_px(18.)).flex_none()).child(bar)
             .child(motion::navigate("projects-navigation", "", 0, all.to_string(), grid, self.palette, window, cx))
             .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "enter" && event.keystroke.modifiers == Default::default() && !event.is_held
+                if event.keystroke.key == "down" && !event.keystroke.modifiers.modified() && field.focus_handle(cx).is_focused(window)
+                    && this.ready() && !this.settings_composing(window, cx) {
+                    scroll.set_offset(Default::default());
+                    this.keys.pending = Some(("project-keys", 0, Default::default()));
+                    window.prevent_default(); cx.stop_propagation(); cx.notify();
+                } else if event.keystroke.key == "enter" && event.keystroke.modifiers == Default::default() && !event.is_held
                     && !event.prefer_character_input && field.focus_handle(cx).is_focused(window)
                     && this.ready() && !this.settings_composing(window, cx) {
                     let query = field.read(cx).value().trim().to_lowercase();
@@ -190,20 +195,21 @@ impl CreationPanel {
     }
 
     pub(super) fn project_tiles(&self, indices: Vec<usize>, projects: Rc<BTreeMap<String, ProjectLabel>>,
-        option: Option<Surface>, cx: &Context<Self>) -> AnyElement {
+        option: Option<Surface>, scope: &'static str, scroll: ScrollHandle, cx: &Context<Self>) -> AnyElement {
         let owner = cx.weak_entity();
         RowBand::squares(indices.len(), SIDE, GAP, move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 let entries = rows(&view.data["entries"]);
-                visible.map(|i| {
+                let nav = keyboard::Grid::new(scope, indices.len(), grid, &scroll, &mut view.keys);
+                visible.map(|i| nav.cell(i, window, cx, |focus, _, window, cx| {
                     let id = label(&entries[indices[i]]["id"]);
-                    view.project_card(id, &projects[id], grid.bounds(i).size.width.as_f32(), &option, window, cx)
-                }).collect()
+                    view.project_card(id, &projects[id], grid.bounds(i).size.width.as_f32(), &option, focus, window, cx)
+                })).collect()
             }).unwrap_or_default()
         }).into_any_element()
     }
 
-    fn project_card(&self, id: &str, project: &ProjectLabel, side: f32, option: &Option<Surface>,
+    fn project_card(&self, id: &str, project: &ProjectLabel, side: f32, option: &Option<Surface>, focus: &FocusHandle,
         window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let current = self.data["project"]["id"] == id;
@@ -215,7 +221,7 @@ impl CreationPanel {
                 .child(project.title.chars().take(1).collect::<String>()))
             .when(!cover.is_empty(), |d| d.child(self.thumb(cover, side - 20., side - 80.)));
         let hint = crate::tr_format!("打开工程 {} · {}\n{id}", "Open project {} · {}\n{id}", project.title, project.file);
-        let card = self.open_card(id, CreationPage::Assets, "", hint, option.as_ref(), window, cx)
+        let card = style::Projected(self.open_card(id, CreationPage::Assets, "", hint, option.as_ref(), window, cx).0.track_focus(focus))
             .child(preview).child(name).child(studio::caption(&project.file, p).w_full().truncate()).with_images();
         let target = id.to_owned();
         let manage = self.project_button(format!("home-manage-{id}"), crate::i18n::tr("管理"), option, window, cx, move |this, _, _| {

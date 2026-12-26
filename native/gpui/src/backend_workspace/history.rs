@@ -288,7 +288,7 @@ impl Workspace {
         if !source_refresh && !display_refresh && !(following && unread.is_some()) { return false; }
         // Share a normal refresh if already due. Never retry a failed read on every pump.
         if following && unread.is_some() { self.history_navigation.unread_attempt = unread; }
-        let ticket = match anchor {
+        match anchor {
             Some((entry_id, relative_y)) if !following => {
                 let selection = self.chat.selection_revision();
                 let action = match view.history_anchor(&route, HistoryEdge::Bottom) {
@@ -299,28 +299,14 @@ impl Workspace {
                 let Ok(ticket) = self.chat.read_history(action, Some(&entry_id)) else { return false; };
                 self.page.insert(ticket, PageFlight { route, selection, viewport: Some(viewport),
                     placement: HistoryPlacement::Preserve { entry_id, relative_y }, guard: PageGuard::Jump(gesture) });
-                ticket
             }
             top => {
                 let action = top.map_or(HistoryAction::Latest, |(entry_id, _)| HistoryAction::RefreshTail { entry_id });
-                let Ok(ticket) = self.chat.read_history(action, None) else { return false; };
-                ticket
+                if self.chat.read_history(action, None).is_err() { return false; }
             }
         };
-        self.bind_unread_history(ticket);
         self.history_navigation.index_attempt = None;
         true
-    }
-
-    pub(super) fn bind_unread_history(&mut self, ticket: u64) {
-        // If scrolling superseded a measured refresh, its replacement owns
-        // the same captured prefix until this selection's first real commit.
-        if let Some((selection, _, pending)) = self.unread_selection.as_mut()
-            && self.chat.selection() == Some(selection)
-            && self.chat.history().is_some_and(|h| h.completed_read_ticket().is_none())
-        {
-            *pending = Some(ticket);
-        }
     }
 
     fn jump_from_rail(&mut self, intent: history_rail::Jump, view: &MainView) -> Result<bool, &'static str> {

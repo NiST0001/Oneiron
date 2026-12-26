@@ -309,6 +309,36 @@ impl CreationPanel {
         (preview.child(overview), caption.clone(), caption)
     }
 
+    fn step_node(&mut self, direction: &str) {
+        let current = self.visible_items().find(|(_, n)| id(n) == self.selected)
+            .map(|(_, n)| self.board.placement(n, None).center());
+        let center = self.board.camera.world(self.board.center());
+        let next = self.visible_items().filter_map(|(_, node)| {
+            let rect = self.board.placement(node, None);
+            let d = rect.center() - current.unwrap_or(center);
+            let (forward, across) = match direction {
+                "up" => (-d.y, d.x), "down" => (d.y, d.x),
+                "left" => (-d.x, d.y), _ => (d.x, d.y),
+            };
+            if current.is_some() && forward <= px(0.) { return None; }
+            let distance = forward.as_f32().hypot(across.as_f32());
+            let score = if current.is_some() { distance + across.abs().as_f32() } else { distance };
+            Some((score, id(node), rect))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id, rect)| (id.to_owned(), rect));
+        if let Some((key, rect)) = next {
+            self.select_node(&key);
+            let mut camera = self.board.camera;
+            let bounds = camera.project(rect);
+            let area = self.board.rect.get().size;
+            self.board.wheel.cancel();
+            self.board.focus_target = None;
+            if bounds.left() < px(0.) || bounds.top() < px(0.) || bounds.right() > area.width || bounds.bottom() > area.height {
+                camera.pan = self.board.center() - scaled(rect.center(), camera.scale);
+                self.board.focus_target = Some(camera);
+            }
+        }
+    }
+
     pub(super) fn zoom_board(&mut self, factor: f32) {
         self.board.wheel.cancel();
         self.board.focus_target = None;
@@ -489,9 +519,15 @@ impl CreationPanel {
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                 let event = &oneiron_native_dev::shortcuts::local_event(event);
                 let mods = event.keystroke.modifiers;
-                if !keys.is_focused(window) || !this.ready() || event.prefer_character_input || mods.function || mods.alt { return; }
+                if !keys.is_focused(window) || !this.ready() || event.prefer_character_input || mods.function { return; }
                 let command = (mods.control ^ mods.platform) && !event.is_held;
                 match event.keystroke.key.as_str() {
+                    "up" if mods == gpui::Modifiers::alt() && this.board.drag.is_none() && !this.board.folder.is_empty() => {
+                        let Some(folder) = find(&this.data["project"]["nodeFolders"], &this.board.folder) else { return };
+                        let parent = label(&folder["folderId"]).to_owned();
+                        this.visit_folder(&parent);
+                    }
+                    _ if mods.alt => return,
                     "escape" => if let Some(drag) = this.board.drag.take() {
                         if let Gesture::Pan(base) = drag.gesture { this.board.camera.pan = base; }
                         if this.board.waiting_for_save() { this.flush_properties(cx); }
@@ -500,7 +536,21 @@ impl CreationPanel {
                     "z" if command && !mods.shift && this.data["canUndo"] == true => this.send("undo", json!({}), cx),
                     "z" | "y" if command && this.data["canRedo"] == true && (event.keystroke.key == "z") == mods.shift =>
                         this.send("redo", json!({}), cx),
+                    "f10" if mods.shift && !mods.control && !mods.platform && !event.is_held => {
+                        let at = this.visible_items().find(|(_, n)| this.selected == id(n))
+                            .map_or_else(|| this.board.center(), |(_, n)| this.board.bounds(n).center());
+                        this.open_node_menu(&keys, this.board.rect.get().origin + at, this.board.camera.world(at), window, cx);
+                        return;
+                    }
                     _ if mods.control || mods.platform || mods.shift && event.keystroke.key != "+" => return,
+                    dir @ ("left" | "right" | "up" | "down") => this.step_node(dir),
+                    "enter" if !event.is_held && !this.selected.is_empty() => {
+                        let id = this.selected.clone();
+                        if find(&this.data["project"]["nodeFolders"], &id).is_some() { this.visit_folder(&id); }
+                        else if let Some(input) = this.bodies.get(&format!("node:{id}")) {
+                            window.focus(&gpui::Focusable::focus_handle(input, cx), cx);
+                        }
+                    }
                     "delete" | "backspace" if !event.is_held => this.remove_node(cx),
                     "f2" if !event.is_held => this.rename_selected(&keys, window, cx),
                     "f" if !event.is_held => this.focus_nodes(),

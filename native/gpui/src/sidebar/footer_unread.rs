@@ -142,6 +142,21 @@ impl Arrival {
     }
 }
 
+impl UnreadSummary {
+    pub(super) fn clicked(&self, target: &ConversationTarget) -> Option<UnreadReceipt> {
+        let path = target.session_path.as_deref()?;
+        self.receipt_for(&target.cwd, path, target.session_id.as_deref())
+    }
+
+    fn receipt_for(&self, cwd: &str, path: &str, id: Option<&str>) -> Option<UnreadReceipt> {
+        let entry = self.entries.get(path)?;
+        if entry.cwd.as_deref().is_some_and(|known| known != cwd)
+            || entry.session_id.as_deref().is_some_and(|known| Some(known) != id) { return None; }
+        Some(UnreadReceipt { path: path.into(), cwd: entry.cwd.clone(), session_id: entry.session_id.clone(),
+            prefix: entry.prefix() })
+    }
+}
+
 impl UnreadSessions {
     #[cfg(test)]
     pub fn observe(&mut self, value: &Value) { self.observe_at(value, 0); }
@@ -197,12 +212,7 @@ impl UnreadSessions {
     pub fn summary(&self) -> Option<UnreadSummary> { self.summary.clone() }
 
     pub(crate) fn receipt_for(&self, cwd: &str, path: &str, id: Option<&str>) -> Option<UnreadReceipt> {
-        let entry = self.arrivals.as_ref()?.get(path)?;
-        if entry.cwd.as_deref().is_some_and(|known| known != cwd)
-            || entry.session_id.as_deref().is_some_and(|known| Some(known) != id)
-            || self.read_here.get(path).is_some_and(|r| r.generation == entry.generation) { return None; }
-        Some(UnreadReceipt { path: path.into(), cwd: entry.cwd.clone(), session_id: entry.session_id.clone(),
-            prefix: entry.prefix() })
+        self.summary.as_ref()?.receipt_for(cwd, path, id)
     }
 
     // The next queued turn can start before the runtime ever reports idle.
@@ -320,6 +330,23 @@ mod tests {
         let second = unread.painted_tail(&target, 13);
         assert!(!unread.confirm_visible(second.clone(), 2, at(12000)));
         assert!(unread.confirm_visible(second, 2, at(17000)));
+    }
+
+    #[test]
+    fn click_reads_immediately_and_leaves_later_completions_on_the_timer() {
+        let mut unread = UnreadSessions::default();
+        let target = ConversationTarget { cwd: "/p".into(), session_path: Some("/s".into()), session_id: Some("a".into()) };
+        let snapshot = |n| json!({"entries":[{"sessionPath":"/s","cwd":"/p","sessionId":"a",
+            "generation":n,"firstGeneration":1,"completionCount":n}]});
+        unread.observe(&snapshot(1));
+        let clicked = unread.summary().unwrap().clicked(&target).unwrap();
+        unread.observe(&snapshot(2));
+        assert!(unread.read(clicked));
+        assert_eq!(unread.summary().unwrap().count, 1);
+        let now = std::time::Instant::now();
+        assert!(!unread.confirm_visible(unread.painted_tail(&target, 1), 1, now));
+        assert!(unread.read(unread.summary().unwrap().clicked(&target).unwrap()));
+        assert!(!unread.contains("/s"));
     }
 
     #[test]

@@ -11,6 +11,7 @@ impl CreationPanel {
             people: vec![], selected: String::new(), form: json!({}), fields: BTreeMap::new(), bodies: BTreeMap::new(),
             error: None, notice: None, refresh: false, opening: None,
             #[cfg(feature = "creation")] mention: None,
+            #[cfg(feature = "creation")] keys: Default::default(),
             #[cfg(feature = "creation")] path_return: None,
             #[cfg(feature = "creation")] picker: style::PanelPicker::default().with_text_size(type_px(18.)),
             #[cfg(feature = "creation")] import: None,
@@ -405,16 +406,20 @@ impl CreationPanel {
         let toggle = self.action("creation-enabled", if enabled { crate::i18n::tr("关闭创作") } else { crate::i18n::tr("开启创作") }, window, cx,
             move |this, cx| this.send("configure", json!({"enabled":!enabled}), cx));
         let recent = self.settings["recentLimit"].to_string();
+        let backups = self.settings["backupLimit"].as_u64().unwrap_or(20).to_string();
         body = body.child(style::settings_card(crate::i18n::tr("创作工作台"), "", p, cx)
             .child(style::settings_row(if enabled { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }, crate::i18n::tr("关闭后保留工程、授权和任务记录。"), p).child(toggle))
             .child(style::actions().items_end()
+                .child(self.field("backups", crate::i18n::tr("最大备份份数（0 关闭）"), &backups, window, cx).w(px(248.)))
                 .child(self.field("recent", crate::i18n::tr("最近工程数量"), &recent, window, cx).w(px(180.)))
                 .child(self.action("creation-save-recent", crate::i18n::tr("保存"), window, cx, |this, cx| {
-                    match this.value("recent", cx).trim().parse::<u64>() {
-                        Ok(count) => this.send("configure", json!({"recentLimit":count}), cx),
-                        Err(_) => this.error = Some(crate::i18n::tr("请填写非负整数").into()),
+                    let count = |key| this.value(key, cx).trim().parse::<u64>();
+                    match (count("recent"), count("backups")) {
+                        (Ok(recent), Ok(backups)) => this.send("configure", json!({"recentLimit":recent,"backupLimit":backups}), cx),
+                        _ => this.error = Some(crate::i18n::tr("请填写非负整数").into()),
                     }
-                }))));
+                })))
+            .child(crate::i18n::tr("自动备份工程文件和已保存文本，按工程保留在配置目录 creation/backups 下。")));
         body
     }
 
@@ -531,7 +536,7 @@ impl CreationPanel {
 impl Render for CreationPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(feature = "creation")]
-        self.audition_frame(window, cx);
+        { self.keys.frame = self.keys.pending.take(); self.audition_frame(window, cx); }
         #[cfg(feature = "creation")]
         let body = if self.page != CreationPage::Settings && self.available() { self.workspace_page(window, cx) }
             else { self.settings_page(window, cx) };
@@ -562,6 +567,8 @@ impl Render for CreationPanel {
         // Every wheel area of the text desk is owned inside the page; a page-level
         // scroller would slide the whole desk away from under the pointer.
         let shell = if self.page == CreationPage::Text { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
+        #[cfg(feature = "creation")]
+        let body = body.capture_key_down(cx.listener(Self::desk_key));
         let root = root.child(shell.child(body));
         #[cfg(feature = "creation")]
         let root = root.relative().children(self.mention_panel(window, cx)).children(self.path_popup(window,cx))

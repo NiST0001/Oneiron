@@ -237,6 +237,11 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
             drag(center, center, false, cx);
             draw(cx);
             assert_eq!(panel.read(cx).selected, "i");
+            key("right", cx);
+            assert_eq!(panel.read(cx).selected, "v");
+            key("left", cx);
+            draw(cx);
+            assert_eq!(panel.read(cx).selected, "i");
             let editor = panel.read(cx).bodies["node:i"].clone();
             let popup = editor_bounds(cx);
             assert!(popup.left() >= rect.left() && popup.right() <= rect.right() && (popup.top() - expected_top(cards[0])).abs() < px(2.));

@@ -425,26 +425,6 @@ impl BackendChat {
             row.route.as_str(), row.label.as_str())))
     }
 
-    pub(crate) fn unread_history_ticket(&mut self, after: u64) -> Result<Option<u64>, &'static str> {
-        if let Some(root) = self.pending.iter().filter(|(_, p)| p.method == Method::HistoryPage
-            && self.history_current(p) && !p.history_retired).find_map(|(wire, _)| {
-                let root = self.history_roots.get(wire).copied().unwrap_or(*wire);
-                (root > after).then_some(root)
-            }).or_else(|| self.history_continuations.iter().find_map(|(root, p)|
-                (*root > after && self.history_current(p) && !p.history_retired).then_some(*root)))
-            .or_else(|| self.history_work.values().find_map(|work| (work.root > after
-                && self.history_current(&work.pending) && !work.pending.history_retired
-                && work.pending.method == Method::HistoryPage).then_some(work.root))) {
-            return Ok(Some(root));
-        }
-        // Warm selections bind their unread prefix to the measured refresh.
-        // Starting Latest here would discard a manual reading window.
-        if self.history().is_some_and(|h| h.loaded() && !h.is_complete_mode() && h.needs_source_refresh()) {
-            return Ok(None);
-        }
-        self.request_history(HistoryAction::Latest, None, false).map(Some)
-    }
-
     pub(crate) fn select_pending_target(&mut self, cwd: &str, path: &str, value: &Value) -> Result<(), &'static str> {
         if self.catalog_open.is_some() || !self.available()
             || value["cwd"].as_str() != Some(cwd) || value["sessionPath"].as_str() != Some(path) {

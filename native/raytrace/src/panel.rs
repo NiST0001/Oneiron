@@ -29,7 +29,7 @@ pub struct PanelValues {
 }
 impl PanelValues {
     pub(crate) const BLUR_QUALITY_DEFAULT: u32 = 3;
-    pub(crate) const BACKGROUND_BLUR_DEFAULT: f32 = 0.0;
+    pub(crate) const BACKGROUND_BLUR_DEFAULT: f32 = 0.50;
     pub(crate) const GLASS_DISPERSION_DEFAULT: f32 = 1.0;
     pub fn has_override(&self, control: Control) -> bool { self.override_mask & control.bit() != 0 }
 }
@@ -41,7 +41,7 @@ impl Default for PanelValues {
             anti_alias: aa.enabled, aa_strength: aa.strength, aa_threshold: aa.threshold, aa_radius: aa.radius,
             glass: true, reflection_strength: crate::scene::GLASS_REFLECTANCE_DEFAULT, reflection_roughness: crate::scene::GLASS_ROUGHNESS_DEFAULT,
             background_blur: Self::BACKGROUND_BLUR_DEFAULT, glass_dispersion: Self::GLASS_DISPERSION_DEFAULT,
-            exposure: 0.0, light_exposure: 0.0, light_attenuation: 0.0,
+            exposure: 0.0, light_exposure: 1.000_000_7, light_attenuation: 0.0,
             // Preserve the exact f32 values saved by the 4.50 EV and 3.65 slider ticks.
             reflection_exposure: 4.500_001, reflection_attenuation: 3.650_000_8,
             glass_edge_width: crate::scene::GLASS_EDGE_WIDTH_DEFAULT,
@@ -59,9 +59,9 @@ impl PanelEdit {
 impl Control {
     /// Unitless slider strength. The GPU receives the derived IOR half-spread.
     pub const GLASS_DISPERSION_RANGE: std::ops::RangeInclusive<f32> = GLASS_DISPERSION.min..=GLASS_DISPERSION.max;
-    // Only the tint and frost differ from the shared glass defaults.
+    // Theme fields retain sparse inheritance even when the shared frost matches.
     pub(crate) const THEMED_GLASS: [(Self, f32); 4] = [(Self::GlassRed, 0.18), (Self::GlassGreen, 0.17),
-        (Self::GlassBlue, 0.155), (Self::BackgroundBlur, 0.40)];
+        (Self::GlassBlue, 0.155), (Self::BackgroundBlur, PanelValues::BACKGROUND_BLUR_DEFAULT)];
     pub(crate) fn bit(self) -> u64 { 1u64 << self as u32 }
     pub(crate) fn has_theme_default(self) -> bool { Self::THEMED_GLASS.iter().any(|&(c, _)| c == self) }
     pub fn has_sparse_default(self) -> bool {
@@ -151,8 +151,8 @@ mod numeric_tests {
             anti_alias: false, aa_strength: 0.75, aa_threshold: 0.0625, aa_radius: 1.0,
             glass: true, glass_edge_width: 0.004, glass_color: [1.0; 3],
             glass_opacity: 0.0, reflection_strength: 4.0, reflection_roughness: tick(ReflectionRoughness, 0.05),
-            background_blur: 0.0, glass_dispersion: 1.0, exposure: 0.0, sharpen: 0.0,
-            light_exposure: 0.0, light_attenuation: 0.0, reflection_exposure: tick(ReflectionExposure, 4.5),
+            background_blur: 0.50, glass_dispersion: 1.0, exposure: 0.0, sharpen: 0.0,
+            light_exposure: tick(LightExposure, 1.0), light_attenuation: 0.0, reflection_exposure: tick(ReflectionExposure, 4.5),
             reflection_attenuation: tick(ReflectionAttenuation, 3.65),
             ui_brightness: 4.0, ui_color: [1.0; 3], glass_brightness: 1.0,
             ui_lights: true, glass_reflections: true, blur_quality: 3, target_index: 0, override_mask: 0,

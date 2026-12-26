@@ -141,7 +141,7 @@ impl Startup {
             media_dialog, preview: None, removed: None, models, model_scope: None, model_recovery: None, model_command: None, draft_authority_renewal: None, commands, command_draft: None, command_intents: BTreeMap::new(), desktop_review: None, slash_modes,
             resume_picker: Default::default(),
             keyword: None, command_notice: None, command_reading_visibility: None, pending_command_pane: None, recovered_drafts: None, consumed_drafts: BTreeSet::new(), discarded_drafts: BTreeMap::new(), draft_debounce: BTreeMap::new(),
-            snapshots: BTreeMap::new(), interaction_recovery: InteractionRecovery::default(), cached_display_dirty: 0, pending_jump: None, unread: Default::default(), unread_selection: None, footer_latest: None, favorites: Default::default(), panel_scope: None, queue_projected: false, queue_actions: QueueActions::default(),
+            snapshots: BTreeMap::new(), interaction_recovery: InteractionRecovery::default(), cached_display_dirty: 0, pending_jump: None, unread: Default::default(), footer_latest: None, favorites: Default::default(), panel_scope: None, queue_projected: false, queue_actions: QueueActions::default(),
             queue_thumbnails: QueueThumbnails::default(), queue_input_blocked: false, queue_error: None, queue_edit_capture: None, notice: None,
             projected_draft_routes: BTreeSet::new(), accepted_drafts: Vec::new(),
             active: true, dirty: true, page: BTreeMap::new(), placement: None, history_navigation: HistoryNavigation::default(),
@@ -250,7 +250,6 @@ pub struct Workspace {
     pending_jump: Option<(u64, u64, PendingJump)>,
     footer_latest: Option<(oneiron_native_dev::conversation_state::ConversationTarget, Option<crate::chat_view::HistoryReadingGesture>)>,
     unread: crate::sidebar::footer_unread::UnreadSessions,
-    unread_selection: Option<(Selection, crate::sidebar::footer_unread::UnreadReceipt, Option<u64>)>,
     favorites: crate::backend_favorites::Favorites,
     panel_scope: Option<PanelScope>,
     queue_projected: bool,
@@ -305,6 +304,10 @@ impl Workspace {
         self.sync_sidebar_organizer(sidebar, cx);
     }
 
+    pub(crate) fn read_clicked_session(&mut self, receipt: Option<crate::sidebar::footer_unread::UnreadReceipt>) {
+        if let Some(receipt) = receipt { self.dirty |= self.unread.read(receipt); }
+    }
+
     pub(crate) fn interrupt_unread_timer(&mut self) { self.unread.interrupt_reading(); }
 
     pub fn set_active(&mut self, active: bool, cx: &mut App) -> bool {
@@ -353,9 +356,9 @@ impl Workspace {
         }
     }
 
-    pub fn select(&mut self, requested: Option<&str>, cx: &mut App) {
+    pub fn select(&mut self, requested: Option<&str>, cx: &mut App) -> bool {
         self.retire_session_menu();
-        let _ = self.select_intent(requested, false, true, cx);
+        self.select_intent(requested, false, true, cx)
     }
 
     pub(crate) fn select_new_draft(&mut self, route: &str, cx: &mut App) {
@@ -374,8 +377,6 @@ impl Workspace {
             self.workbench_notice(crate::i18n::tr("草稿已删除或正在删除。"));
             return false;
         }
-        self.unread_selection = None;
-        let history_floor = self.chat.tickets().get();
         self.notice = None;
         self.retire_inline_references(cx);
         if self.chat.route() != requested {
@@ -394,14 +395,6 @@ impl Workspace {
             None => self.chat.clear_selection(),
         };
         if let Err(reason) = result { self.notice = Some(reason); }
-        else if let Some(selection) = self.chat.selection()
-            .filter(|selection| requested == Some(selection.route.as_str())).cloned()
-            && let Some(receipt) = selection.target.session_path.as_deref().and_then(|path|
-                self.unread.receipt_for(&selection.target.cwd, path, selection.target.session_id.as_deref()))
-            && let Ok(ticket) = self.chat.unread_history_ticket(history_floor)
-        {
-            self.unread_selection = Some((selection, receipt, ticket));
-        }
         self.update_panel(cx);
         self.dirty = true;
         result.is_ok()
@@ -691,16 +684,11 @@ impl Workspace {
             && *connection_epoch == self.chat.epoch() && channel == "oneiron:agent-unread-sessions"
         {
             self.unread.observe_at(value, self.chat.tickets().get());
-            // A newer completion can extend the selected prefix while history is still in flight.
-            if self.unread_selection.as_ref().is_some_and(|(_, receipt, _)| !self.unread.can_read(receipt)) {
-                self.unread_selection = None;
-            }
             self.dirty = true;
             return;
         }
         if matches!(event, OwnerEvent::Closed { epoch } if epoch == self.chat.epoch()) {
             self.unread = Default::default();
-            self.unread_selection = None;
         }
         self.panel.update(cx, |view, cx| match event {
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. }) => match channel.as_str() {

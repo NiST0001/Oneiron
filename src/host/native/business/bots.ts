@@ -42,7 +42,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           if (!groups) throw new Error('群聊服务未启用')
           const { groupId: id, after, before } = input
           if (operation === 'group.save') {
-            const directory = await bots.list()
+            const directory = input.group.members.length ? await bots.list() : []
             context.assertCurrent()
             const group = groups.save(input.group, directory)
             return { groups: groups.list(), ...groups.read(group.id) }

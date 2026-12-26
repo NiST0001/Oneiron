@@ -362,7 +362,7 @@ fn interactive_history_loads_only_the_tail_and_requested_windows() {
     chat.selected = Some(scope.clone());
     chat.activate_history(&scope).unwrap();
     chat.start_initial_history();
-    assert_eq!(chat.unread_history_ticket(0), Ok(None));
+    assert!(chat.history_read_roots().is_empty());
     assert!(wire.borrow().is_empty());
     chat.read_history(HistoryAction::RefreshTail { entry_id: "entry-495".into() }, None).unwrap();
     let reopened = take_read(&wire);
@@ -410,16 +410,16 @@ fn admit_next(chat: &mut BackendChat) -> HistoryRequest {
 }
 
 #[test]
-fn intermediate_chunks_keep_one_logical_receipt_and_unread_ticket() {
+fn intermediate_chunks_keep_one_logical_history_root() {
     let (mut chat, first) = chat();
     assert!(matches!(chat.handle_event(OwnerEvent::Response(chunk(&first, 0, 1))), Some(BackendEvent::Changed)));
     assert!(chat.pending.is_empty());
     assert!(chat.history().unwrap().pending());
     assert!(chat.history().unwrap().entries().is_empty());
     assert!(matches!(chat.turn_history_refresh, TurnHistoryRefresh::Reading(10)));
-    assert_eq!(chat.unread_history_ticket(0), Ok(Some(10)));
+    assert!(chat.history_read_roots().contains(&(10, false)));
     let next = admit_next(&mut chat);
-    assert_eq!(chat.unread_history_ticket(0), Ok(Some(10)));
+    assert!(chat.history_read_roots().contains(&(10, false)));
     assert!(matches!(chat.handle_event(OwnerEvent::Response(chunk(&next, 1, 2))),
         Some(BackendEvent::HistoryFinished { ticket: 10, accepted: true, current: true })));
     assert_eq!(chat.history().unwrap().entries().len(), 2);
@@ -480,7 +480,7 @@ fn history_work_keeps_the_original_root_and_only_publishes_after_the_terminal_jo
     chat.handle_event(OwnerEvent::Response(chunk(&first, 0, 1)));
     assert!(chat.pending.is_empty(), "the actual wire reply has drained");
     assert!(chat.history().unwrap().pending());
-    assert_eq!(chat.unread_history_ticket(0), Ok(Some(10)));
+    assert!(chat.history_read_roots().contains(&(10, false)));
     assert!(chat.advance_history_load().is_none());
     execute(&jobs);
     assert!(matches!(chat.advance_history_load(), Some(BackendEvent::Changed)));
@@ -528,7 +528,7 @@ fn terminal_work_rebases_structure_then_patches_latest_stream_text() {
     let live = h.entries()[0].id.clone();
     let key = h.render_key(&live);
     assert!(matches!(chat.advance_history_load(), Some(BackendEvent::Changed)));
-    assert_eq!(chat.unread_history_ticket(0), Ok(Some(10)));
+    assert!(chat.history_read_roots().contains(&(10, false)));
     assert!(chat.history().unwrap().pending());
     execute(&jobs); // structural rebase ready
     push(&mut chat, 2, json!({"type":"message_update","_oneironLiveMessageId":"reply",

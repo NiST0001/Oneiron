@@ -161,6 +161,13 @@ impl CreationPanel {
                 let key = id(&self.data["project"][list][i]).to_owned();
                 self.choose_entry(editor, key, window, cx);
             },
+            "home" if catalog.query.is_empty() => catalog.navigate(-(catalog.active as isize), window),
+            "end" if catalog.query.is_empty() => catalog.navigate(catalog.matches.len() as isize, window),
+            key @ ("pageup" | "pagedown") => {
+                let rows = (catalog.scroll.bounds().size.height.as_f32() / (catalog.row_height + GAP)).floor().max(1.) as isize;
+                let page = rows * catalog.columns as isize;
+                catalog.navigate(if key == "pageup" { -page } else { page }, window);
+            }
             "up" => catalog.navigate(-columns, window),
             "down" => catalog.navigate(columns, window),
             "left" if catalog.query.is_empty() => catalog.navigate(-1, window),

@@ -153,7 +153,7 @@ impl CreationPanel {
         entries
     }
 
-    fn text_list_row(&mut self, entry: &TextEntry, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window,
+    fn text_list_row(&mut self, entry: &TextEntry, focus: &gpui::FocusHandle, slot: gpui::Bounds<gpui::Pixels>, window: &mut Window,
         cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let ready = self.ready();
@@ -170,7 +170,6 @@ impl CreationPanel {
                 let path = path.strip_prefix("assets/").unwrap_or(path).to_owned();
                 let selected = self.form["pickedFolder"] == id.as_str();
                 let key = ElementId::from(format!("text-folder-{id}"));
-                let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
                 let hint: gpui::SharedString = format!("{name} · {path}").into();
                 let target = id.to_string();
                 let click_target = id.to_string();
@@ -197,8 +196,9 @@ impl CreationPanel {
                     }))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if !this.ready() || !primary_activation(event) { return; }
-                        if event.click_count() > 1 {
+                        if event.click_count() > 1 || matches!(event, ClickEvent::Keyboard(_)) {
                             this.text_visit_folder(&click_target);
+                            if matches!(event, ClickEvent::Keyboard(_)) { this.keys.pending = Some(("text-keys", 0, Default::default())); }
                         } else {
                             this.text_toggle_folder(&click_target);
                         }
@@ -224,7 +224,6 @@ impl CreationPanel {
                 let selected = self.text.selected == id.as_str();
                 let dirty = (self.text.loaded == id.as_str() && self.text.dirty) || self.text.drafts.contains_key(id.as_str());
                 let key = ElementId::from(format!("text-doc-{id}"));
-                let focus = window.use_keyed_state((key.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
                 let click_id = id.to_string();
                 let menu_id = id.to_string();
                 let menu_focus = focus.clone();
@@ -400,8 +399,11 @@ impl CreationPanel {
             let entries = Rc::new(entries);
             let owner = cx.weak_entity();
             let band = RowBand::new(count, TEXT_CARD_HEIGHT, TEXT_CARD_GAP, move |visible, grid, window, cx| {
-                owner.update(cx, |view, cx| visible.filter_map(|index| entries.get(index)
-                    .map(|entry| view.text_list_row(entry, grid.bounds(index), window, cx))).collect()).unwrap_or_default()
+                owner.update(cx, |view, cx| {
+                    let nav = keyboard::Grid::new("text-keys", count, grid, &view.text.docs_scroll, &mut view.keys);
+                    visible.map(|index| nav.cell(index, window, cx, |focus, _, window, cx|
+                        view.text_list_row(&entries[index], focus, grid.bounds(index), window, cx))).collect()
+                }).unwrap_or_default()
             });
             div().id("creation-text-doc-scroll").w_full().flex_1().min_h_0().flex().flex_col()
                 .smooth_y(window, cx, Some(&self.text.docs_scroll)).child(band).into_any_element()

@@ -26,7 +26,8 @@ impl BotPanel {
                 .child(self.field("/announcement", tr("群公告"), true, window, cx)).child(self.modes(true, window, cx))
                 .child(style::settings_hint(tr("自由讨论由成员决定是否发言，主持人可分工和汇总，点名仅唤起 @ 的成员。多位成员参与可能产生多次模型费用。"), p)));
         let members = rows(&self.form["members"]);
-        let mut roster = style::settings_card(tr("群成员与职责"), tr("选择至少两名智能体。职责仅在本群生效。"), p, cx);
+        let title = crate::tr_format!("群成员与职责 · {} 人", "Members and roles · {}", members.len());
+        let mut roster = style::settings_card(&title, tr("群成员可随时添加或移除。职责仅在本群生效。"), p, cx);
         let mut choices = style::actions();
         for bot in self.bots.iter().filter(|b| b["status"] == "active") {
             let id = label(&bot["botId"]).to_owned();
@@ -65,8 +66,10 @@ impl BotPanel {
         page
     }
 
-    fn remove_member(&mut self, id: &str) {
+    pub(super) fn remove_member(&mut self, id: &str) {
         self.form["members"].as_array_mut().unwrap().retain(|m| m["botId"] != id);
-        if self.form["host"] == id { self.form["host"] = self.form["members"][0]["botId"].clone(); }
+        if self.form["host"] == id {
+            self.form["host"] = json!(label(&self.form["members"][0]["botId"]));
+        }
     }
 }

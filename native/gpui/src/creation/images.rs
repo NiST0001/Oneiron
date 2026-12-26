@@ -248,7 +248,12 @@ impl CreationPanel {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, items.len(), &scroll);
                 let prompt = current.is_none().then(|| view.value("image.prompt", cx)).unwrap_or_default();
-                visible.map(|i| {
+                let nav = keyboard::Grid::new(if current.is_some() { "gallery-keys" } else { "ref-keys" }, items.len(), grid, &scroll, &mut view.keys);
+                visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
+                    let asset = &view.data["project"]["assets"][items[i]];
+                    if moved.is_some() && current.is_some() {
+                        view.select_gallery_asset(studio::id(asset).to_owned(), current.as_deref());
+                    }
                     let asset = &view.data["project"]["assets"][items[i]];
                     let mut title = format!("#{} · {}", items[i] + 1, label(&asset["name"]));
                     let (title, selected) = if let Some(current) = &current {
@@ -258,18 +263,25 @@ impl CreationPanel {
                     } else {
                         reference_tile(&view.form["image"], &prompt, &asset["id"], title)
                     };
-                    view.image_tile(asset, current.as_deref(), &title, selected, grid.bounds(i).size.width.as_f32(), window, cx)
-                }).collect()
+                    view.image_tile(asset, current.as_deref(), &title, selected, grid.bounds(i).size.width.as_f32(), handle, window, cx)
+                })).collect()
             }).unwrap_or_default()
         });
         surface.content(band, &zoom.scroll, cx)
     }
 
-    fn image_tile(&self, asset: &Value, current: Option<&str>, title: &str, selected: bool, side: f32,
+    fn select_gallery_asset(&mut self, id: String, current: Option<&str>) {
+        if let Some(swap) = current.filter(|s| !s.is_empty() && self.form["compareImage"] == id) { self.form["compareImage"] = json!(swap); }
+        self.form["attachImage"] = Value::Null;
+        self.form["frameDestinations"] = Value::Null;
+        self.selected = id;
+    }
+
+    fn image_tile(&self, asset: &Value, current: Option<&str>, title: &str, selected: bool, side: f32, handle: &gpui::FocusHandle,
         window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let history = current.is_some();
-        let swap = current.filter(|s| !s.is_empty() && asset["id"] == self.form["compareImage"]).map(str::to_owned);
+        let current = current.map(str::to_owned);
         let enabled = self.ready();
         let asset_id = label(&asset["id"]).to_owned();
         let id = ElementId::from(format!("image-tile-{history}-{asset_id}"));
@@ -281,7 +293,7 @@ impl CreationPanel {
             self.linked(thumb.id(format!("reference-image-{asset_id}")), links::asset_link(asset), cx).into_any_element()
         } else { thumb.into_any_element() };
         let tip = links::asset_link(asset);
-        let button = style::selection_card(Button::new(id.clone()).disabled(!enabled)
+        let button = style::selection_card(Button::new(id.clone()).track_focus(handle).disabled(!enabled)
             .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
             .accessibility_label(hint.clone()).tooltip(move |_, cx| if history {
                 cx.new(|_| StatusHint(hint.clone(), p == NativePalette::Contrast)).into()
@@ -296,10 +308,7 @@ impl CreationPanel {
             .on_click(cx.listener(move |this, event, window, cx| {
                 if !this.ready() || !crate::controls::primary_activation(event) { return; }
                 if history {
-                    if let Some(swap) = &swap { this.form["compareImage"] = json!(swap); }
-                    this.form["attachImage"] = Value::Null;
-                    this.form["frameDestinations"] = Value::Null;
-                    this.selected = asset_id.clone();
+                    this.select_gallery_asset(asset_id.clone(), current.as_deref());
                 } else if picking { toggle(&mut this.form["image"]["assetIds"], &json!(asset_id)); }
                 else { this.view_original(&asset_id, window, cx); }
                 cx.stop_propagation();

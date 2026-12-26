@@ -583,6 +583,8 @@ impl CreationPanel {
     }
 
     fn asset_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = &self.asset_menu && menu.editing.is_none() && !menu.tags.open
+            && keyboard::menu_step(&menu.focus, event, window, cx) { return; }
         let key = event.keystroke.key.as_str();
         if event.is_held || event.keystroke.modifiers != Default::default()
             || !matches!(key, "escape" | "f2" | "enter") || self.settings_composing(window, cx) { return; }
