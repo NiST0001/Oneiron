@@ -365,7 +365,6 @@ function extensionRuntime(
     return JSON.stringify({ version: 1, projects })
   })
   const realpath = vi.fn((path: string) => canonicalPaths[path] ?? path)
-  const accessSync = vi.fn((_path: string, _mode: number) => undefined)
   const home = platform === 'win32' ? 'C:\\Users\\oneiron' : resolve(sep, 'home', 'oneiron')
   const stat = (path: string) => {
     const text = metadata[path]
@@ -402,7 +401,7 @@ function extensionRuntime(
   };`)(
     (id: string) => {
       if (id === 'node:fs') return {
-        constants, accessSync, openSync, readSync, closeSync,
+        constants, openSync, readSync, closeSync,
         lstatSync: stat, fstatSync: (fd: number) => stat(descriptors.get(fd)!),
         existsSync: (path: string) => gitRoots.some((root) => path === resolve(root, '.git')) || metadata[path] !== undefined,
         readFileSync,
@@ -429,7 +428,7 @@ function extensionRuntime(
   const ctx: GateContext = {
     cwd: PROJECT, hasUI: true, ui: { select }, sessionManager: { getSessionFile: () => SESSION }
   }
-  return { api, gate: handlers.get('tool_call')!, select, ctx, readFileSync, realpath, accessSync, home, tools, openSync, readSync, closeSync }
+  return { api, gate: handlers.get('tool_call')!, select, ctx, readFileSync, realpath, home, tools, openSync, readSync, closeSync }
 }
 
 describe('standalone configuration failure boundary (mock)', () => {
@@ -468,10 +467,10 @@ describe('standalone configuration failure boundary (mock)', () => {
 })
 
 describe('SDK path permission semantics (mock)', () => {
-  it.each(['read', 'write', 'edit'])('normalizes home, file URLs and @ for %s and keeps risky approvals single-use', async (toolName) => {
+  it.each(['read', 'write', 'edit'])('normalizes home and file URLs but preserves @ for %s and keeps risky approvals single-use', async (toolName) => {
     const h = extensionRuntime({})
     const target = join(h.home, 'private space', '.env')
-    for (const path of ['@~/.ssh/id_rsa', '~/auth.json', '@' + pathToFileURL(target).href]) {
+    for (const path of ['~/.ssh/id_rsa', '~/auth.json', pathToFileURL(target).href]) {
       const event = { toolName, toolCallId: 'sdk-path', input: { path } }
       const request = h.api.classify(event, h.ctx)
       expect(request.risks).toEqual(['outside-workspace', 'sensitive-path'])
@@ -483,10 +482,10 @@ describe('SDK path permission semantics (mock)', () => {
       expect(parseToolPermissionMetadata(title)?.canRemember).toBe(false)
       expect(choices).toEqual(['allow-once', 'deny'])
     }
-    expect(h.api.toolPath({ path: '@src/a\u00a0b.ts' }, PROJECT, toolName)).toBe(join(PROJECT, 'src', 'a b.ts'))
+    expect(h.api.toolPath({ path: '@src/a\u00a0b.ts' }, PROJECT, toolName)).toBe(join(PROJECT, '@src', 'a\u00a0b.ts'))
   })
 
-  it.each(['/c/Users/oneiron/.ssh/id_rsa', '/mnt/c/Users/oneiron/.ssh/id_rsa', '@/cygdrive/c/Users/oneiron/.ssh/id_rsa', '~\\.ssh\\id_rsa'])(
+  it.each(['/c/Users/oneiron/.ssh/id_rsa', '/mnt/c/Users/oneiron/.ssh/id_rsa', '/cygdrive/c/Users/oneiron/.ssh/id_rsa', '~\\.ssh\\id_rsa'])(
     'uses native Windows path semantics for %s', (path) => {
       const h = extensionRuntime({}, {}, [], {}, 'win32')
       h.ctx.cwd = 'C:\\repo\\app'
@@ -501,16 +500,24 @@ describe('SDK path permission semantics (mock)', () => {
     const resolved = resolve(PROJECT, supplied)
     const fallback = resolved.normalize('NFD').replace(/'/g, '\u2019')
     const target = join(sep, 'home', 'oneiron', '.ssh', 'key.png')
-    const h = extensionRuntime({}, { [fallback]: target })
-    h.accessSync.mockImplementation((path) => {
-      if (path !== fallback) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
-      return undefined
-    })
+    const h = extensionRuntime({}, { [fallback]: target }, [], { [fallback]: '' })
     expect(h.api.toolPath({ path: supplied }, PROJECT, 'read')).toBe(fallback)
     expect(h.api.classify({ toolName: 'read', toolCallId: 'read-fallback', input: { path: supplied } }, h.ctx).risks)
       .toEqual(['outside-workspace', 'sensitive-path'])
     expect(h.api.toolPath({ path: supplied }, PROJECT, 'write')).toBe(resolved)
-    expect(h.api.toolPath({ path: supplied }, PROJECT, 'edit')).toBe(resolved)
+    expect(h.api.toolPath({ path: supplied }, PROJECT, 'edit')).toBe(fallback)
+  })
+
+  it.each(['read', 'edit', 'grep', 'find', 'ls'])('prefers literal Unicode spaces before fallback for %s', tool => {
+    const literal = join(PROJECT, '@types', 'a　b')
+    const plain = join(PROJECT, '@types', 'a b')
+    for (const path of ['@types/a　b', pathToFileURL(literal).href]) {
+      const both = extensionRuntime({}, {}, [], { [literal]: '', [plain]: '' })
+      expect(both.api.toolPath({ path }, PROJECT, tool)).toBe(literal)
+      const one = extensionRuntime({}, {}, [], { [plain]: '' })
+      expect(one.api.toolPath({ path }, PROJECT, tool)).toBe(plain)
+      expect(one.api.toolPath({ path }, PROJECT, 'write')).toBe(literal)
+    }
   })
 })
 

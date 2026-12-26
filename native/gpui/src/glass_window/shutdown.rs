@@ -104,6 +104,8 @@ async fn drain(owner: &Graphics, cx: &AsyncApp) {
     }));
     // The compilation observer owns the real background job. Keep the event
     // loop live, and wait for that job before taking the original renderer.
+    let material = owner.borrow_mut().material_task.take();
+    if let Some(task) = material { task.await; }
     let reflection = owner.borrow_mut().reflection_task.take();
     if let Some(task) = reflection { task.await; }
     let gpu_result = if gpu_identity_changed {

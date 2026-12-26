@@ -30,7 +30,7 @@ impl BotPanel {
         }
     }
 
-    fn toggle_agent(&mut self, key: String, cx: &mut Context<Self>) {
+    pub(super) fn toggle_fold(&mut self, key: String, cx: &mut Context<Self>) {
         self.agent_folds.entry(key).or_insert_with(|| Disclosure::new(false))
             .toggle(cx.reduce_motion() || self.palette == NativePalette::Contrast);
         self.fold_frame = Some(cx.background_executor().now());
@@ -57,7 +57,7 @@ impl BotPanel {
                     .text_color(gpui::rgb(palette.colors().text)).child(format!("{}  {name}", if open { "▾" } else { "›" })))
                 .child(div().text_color(gpui::rgb(palette.selection_ink())).child(status)))
             .on_click(cx.listener(move |panel, event, _, cx| {
-                if crate::controls::primary_activation(event) { panel.toggle_agent(target.clone(), cx); }
+                if crate::controls::primary_activation(event) { panel.toggle_fold(target.clone(), cx); }
             }));
         let mut card = style::settings_surface(palette, cx)
             .child(style::panel_feedback(toggle, id, self.wire.scope().epoch, enabled, false, palette, window, cx));
@@ -103,13 +103,13 @@ impl BotPanel {
             if run["output"].as_str() != Some(text) { detail = detail.child(text.to_owned()); }
         } else if !run.is_object() {
             detail = detail.child(style::settings_hint(if key == "memory" {
-                crate::i18n::tr("行动代理登记记忆任务后，成功回复时开始整理。")
+                crate::i18n::tr("记忆代理按已选方式提炼，也可用 /compact 手动整理。")
             } else { crate::i18n::tr("本次连接尚未收到该代理的运行详情。") }, palette));
         }
         card.child(MotionReveal::new(format!("bot-run-body-{key}"), amount, detail.into_any_element()))
     }
 
-    pub(super) fn status(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn advance_folds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let dt = self.fold_frame.take().map_or(0., |last| now.duration_since(last).as_secs_f64());
         for fold in self.agent_folds.values_mut() {
@@ -117,6 +117,10 @@ impl BotPanel {
             if fold.moving() { self.fold_frame = Some(now); }
         }
         if self.fold_frame.is_some() { window.request_animation_frame(); }
+    }
+
+    pub(super) fn status(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.advance_folds(window, cx);
         if self.form["page"]["person"].is_string() { return self.people_page(window, cx); }
         if self.form["page"].is_object() { return self.personality_page(window, cx); }
         let (s, palette) = (&self.facts, self.palette);
@@ -139,7 +143,7 @@ impl BotPanel {
         }
         for agent in rows(&s["agents"]) {
             let title = match label(&agent["role"]) {
-                "understanding" => crate::i18n::tr("理解代理"), "decision" => crate::i18n::tr("决策代理"), "memory" => crate::i18n::tr("记忆代理"),
+                "understanding" => crate::i18n::tr("感知代理"), "decision" => crate::i18n::tr("思考代理"), "memory" => crate::i18n::tr("记忆代理"),
                 _ if cognitive => crate::i18n::tr("行动代理"), _ => crate::i18n::tr("主模型"),
             };
             body = body.child(self.agent_card(title, agent, &agent["run"], window, cx));

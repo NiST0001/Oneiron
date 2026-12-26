@@ -12,5 +12,11 @@ function gpt(version: string): Route {
 
 export const gptImages = [
   ...['2.6-flare', '2.6-sunburst', '2.5-flare', '2.5-sunburst', '2'].map(gpt),
+  image('GPT Image', 'gpt-image-2-beta', 'GPT Image 2 Beta', 16, {
+    ratios: panoramic, resolutions: ['1K'], wire: { resolution: 'resolution' },
+    check(input) {
+      if (input.ratio && input.ratio !== 'auto') input.resolution = '1K'
+    }
+  }),
   image('GPT Image', 'gpt-image-1.5', 'GPT Image 1.5', 16, { ratios: ['1:1', '2:3', '3:2'], qualities: quality })
 ]

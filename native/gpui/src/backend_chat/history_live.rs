@@ -68,6 +68,7 @@ struct PublishedKey {
 }
 
 pub struct HistoryLive {
+    pub(super) parked_previews: super::SendPreviews,
     disk: HistoryBrowser,
     scope: ChatScope,
     /// The selection that created this resident document, for local disclosures only.
@@ -144,6 +145,7 @@ impl HistoryLive {
             session_path: target.session_path.clone(),
         };
         Ok(Self {
+            parked_previews: Default::default(),
             disk,
             scope,
             document_selection: selection,

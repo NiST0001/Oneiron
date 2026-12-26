@@ -85,6 +85,7 @@ impl Render for Chooser {
             .w(window.viewport_size().width).bg(background(self.palette).1).text_color(rgb(colors.text)).text_size(px(17.));
         let body = panel::overlay(self.picker.clone(), self.project.as_deref(), popup, self.palette, window, cx);
         div().relative().size_full().children(body)
+            .child(crate::p4_models::panel_style::notifications::mount(self.palette, 0., window, cx))
     }
 }
 

@@ -61,6 +61,7 @@ impl RustTasksPanel {
 impl Render for RustTasksPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.palette.colors();
+        panel_style::notifications::sync("tasks-notice", self.notice, window, cx);
         let now = Instant::now();
         let root = div()
             .id("p4-tasks")
@@ -107,7 +108,6 @@ impl Render for RustTasksPanel {
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_row_history(cx))))
                 .child(control("row-history-close", crate::i18n::tr("返回任务与运行"), self.palette, enabled, false)
                     .on_click(cx.listener(|this, _, _, cx| this.close_row_history(cx)))))
-                .when_some(self.notice, |d, notice| d.child(div().text_color(rgb(colors.warm)).child(notice)))
                 .child(div().flex_1().min_h_0().flex().gap_2()
                     .child(task_column(self.palette, colors.surface, cx)
                         .child(panel_style::scroll_viewport("row-history-tree", &self.tree_scroll, self.palette, cx)
@@ -226,14 +226,6 @@ impl Render for RustTasksPanel {
                 .child(crate::i18n::tr("任务与运行"))
                 .child(refresh),
         )
-        .when_some(self.notice, |d, notice| {
-            d.child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(rgb(colors.warm))
-                    .child(notice),
-            )
-        })
         .child(
             div()
                 .flex_1()

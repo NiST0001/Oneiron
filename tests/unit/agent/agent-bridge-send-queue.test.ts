@@ -63,7 +63,7 @@ async function harness() {
   const state = { sessionId: 'session-1', isStreaming: false, isCompacting: false, messageCount: 1, pendingMessageCount: 0 }
   let listener: (event: unknown) => void = () => undefined
   const getState = vi.fn(async () => state)
-  const prompt = vi.fn(async (): Promise<Disposition> => 'started')
+  const prompt = vi.fn(async (_text: string): Promise<Disposition> => 'started')
   const steer = vi.fn(async (): Promise<'queued' | 'handled'> => 'queued')
   const backend = {
     key: 'backend-1', cwd: root, phase: 'running', busy: false, compacting: false,

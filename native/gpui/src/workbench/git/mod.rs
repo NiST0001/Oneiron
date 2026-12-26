@@ -729,6 +729,7 @@ impl Render for GitPanel {
 
         }
         let contrast = self.palette == NativePalette::Contrast;
+        panel_style::notifications::sync("git-notice", self.notice.or(self.effect_receipt.as_deref()), window, cx);
         let locked = self.confirmation.is_some() || self.switch_proposal.is_some();
         let root = div().relative().size_full().min_h_0().min_w_0().overflow_hidden()
             .when(contrast, |d| d.bg(rgb(self.palette.colors().panel)))
@@ -807,12 +808,6 @@ impl Render for GitPanel {
                     this.request("history", json!({"cursor":null}), cx);
                 },
             ))));
-        if let Some(notice) = self.notice {
-            body = body.child(div().flex_none().text_color(review::review_ink(self.palette, true)).child(notice));
-        }
-        if let Some(receipt) = &self.effect_receipt {
-            body = body.child(div().flex_none().child(receipt.clone()));
-        }
         if let Some(draft) = self.pending_conflict_draft(window, cx) { body = body.child(draft); }
         let can_create = !self.worktrees.is_empty() && self.worktree_writes;
         let creator = self.review.creating_branch.then(|| {

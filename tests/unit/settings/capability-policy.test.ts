@@ -12,6 +12,7 @@ import {
   CAPABILITY_RUNTIME_COMMAND, CAPABILITY_RUNTIME_SOURCE,
   DEFAULT_CAPABILITY_PREFERENCES, PI_CORE_TOOL_NAMES, type CapabilityPreferences, type CapabilityRuntimeNotice
 } from '../../../src/shared/capability-settings'
+import { ONEIRON_TOOLS } from '../../../src/shared/capabilities'
 import { capabilityResourceId } from '../../../src/main/capability-ids'
 import {
   capabilityResourceSettings, capabilityRuntimeDescription,
@@ -93,7 +94,7 @@ it('applies Bot restrictions before registering tools, without changing global s
 
 it('scopes tool search, scripts and final Skills to the managed Bot worker', async () => {
   const { root, session, models, loader, provider } = await fixture(preferences(), { extensions: [pi => {
-    for (const name of ['oneiron_sessions', 'oneiron_subagents', 'oneiron_creation', 'codemode', 'tool_search']) pi.registerTool(tool(name))
+    for (const name of ['oneiron_sessions', 'oneiron_subagents', 'oneiron_creation', 'codemode', 'tool_search', ONEIRON_TOOLS.memorySearch]) pi.registerTool(tool(name))
     pi.registerTool(tool('mcp__test__lookup', { exposure: 'deferred' }))
   }] })
   const beginExecution = vi.fn(async () => ({ leaseId: 'fixture' }))
@@ -104,9 +105,11 @@ it('scopes tool search, scripts and final Skills to the managed Bot worker', asy
   skills.skills.push({ name: 'visible', description: 'fixture', filePath: join(root, 'SKILL.md'),
     baseDir: root, disableModelInvocation: false, sourceInfo: { source: 'local', scope: 'user', origin: 'top-level', path: root } })
   vi.spyOn(loader, 'getSkills').mockReturnValue(skills)
-  const calls: string[][] = []
+  await writeFile(join(root, 'AGENTS.md'), 'Project instructions')
+  const calls: string[][] = [], projectContext: boolean[] = []
   const prompt = vi.spyOn(AgentSession.prototype, 'prompt').mockImplementation(async function(this: AgentSession) {
     calls.push(this.getAllTools().map(t => t.name))
+    projectContext.push(this.resourceLoader.getAgentsFiles().agentsFiles.some(file => file.content.includes('Project instructions')))
     if (calls.length !== 1) return
     expect(this.resourceLoader.getSkills().skills.map(s => s.name)).toEqual(['visible'])
     expect(this.getCallableToolNames()).toContain('mcp__test__lookup')
@@ -132,10 +135,11 @@ it('scopes tool search, scripts and final Skills to the managed Bot worker', asy
     const worker = await run({ ...task, workerSession: SessionManager.inMemory(root) }, new AbortController().signal, () => {})
     expect(worker.status, worker.text).toBe('completed')
     await run(task, new AbortController().signal, () => {})
-    await run({ ...task, botStage: { read: true, memory: false, systemPrompt: 'understanding' } }, new AbortController().signal, () => {})
-    await run({ ...task, botStage: { read: false, memory: false, systemPrompt: 'decision' } }, new AbortController().signal, () => {})
-    expect(calls[2]).toEqual(['read'])
+    await run({ ...task, botStage: { perception: true, memorySearch: true, systemPrompt: 'perception' } }, new AbortController().signal, () => {})
+    await run({ ...task, botStage: { perception: false, memorySearch: false, systemPrompt: 'thinking' } }, new AbortController().signal, () => {})
+    expect(calls[2]).toEqual([ONEIRON_TOOLS.memorySearch])
     expect(calls[3]).toEqual([])
+    expect(projectContext).toEqual([true, true, false, true])
     expect(calls[0]).toEqual(expect.arrayContaining(['oneiron_creation', 'codemode', 'tool_search', 'mcp__test__lookup']))
     expect(calls[1]).not.toContain('oneiron_creation')
     expect(calls[0]).not.toContain('oneiron_sessions')

@@ -14,6 +14,9 @@ export const nanoBanana = [
     { ratios, resolutions: ['0.5K', ...resolutions], options: thinking }),
   image('Nano Banana', 'gemini-3.1-flash-lite-image', 'Nano Banana 2 Lite', 14, { ratios, resolutions: ['1K'], options: thinking }),
   image('Nano Banana', 'gemini-3-pro-image-preview', 'Nano Banana Pro', 14, { ratios: still, resolutions }),
+  image('Nano Banana', 'nano-banana-2-beta', 'Nano Banana 2 Beta', 14, { ratios, resolutions }),
+  image('Nano Banana', 'nano-banana-2-lite-beta', 'Nano Banana 2 Lite Beta', 14, { ratios, resolutions: ['1K'] }),
+  image('Nano Banana', 'nano-banana-pro-beta', 'Nano Banana Pro Beta', 10, { ratios: still, resolutions }),
   image('Nano Banana', 'nano-banana-beta', 'Nano Banana · Beta', 5,
     { ratios: ['auto', '1:1', '2:3', '3:2', '4:3', '3:4', '16:9', '9:16'] })
 ]

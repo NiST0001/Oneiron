@@ -149,8 +149,7 @@ impl RustTasksPanel {
             header = header.child(self.task_action("new", crate::i18n::tr("＋ 新增任务"), None, window, cx))
                 .child(panel_style::card_feedback(refresh, id.into(), scope.selection, available, 10., palette, window, cx));
         }
-        let mut page = panel_style::settings_page(palette).flex_none().max_w(px(880.)).child(header)
-            .when_some(self.notice, |d, notice| d.child(div().text_color(rgb(palette.colors().warm)).child(notice)));
+        let mut page = panel_style::settings_page(palette).flex_none().max_w(px(880.)).child(header);
         if history && !source.is_empty() {
             page = page.child(panel_style::settings_hint(source, palette));
         }

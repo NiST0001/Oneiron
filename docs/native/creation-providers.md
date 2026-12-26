@@ -39,7 +39,7 @@ CLI 参数以外部命令为准，API 与网页独占选项留在所属入口。
 | 可灵 CLI 图像 | `text_to_image`、`image_to_image` | 文字或有序参考图，按账号目录选比例、清晰度和张数 |
 | 可灵 CLI 视频 | `text_to_video`、`image_to_video`、`omni_ref_video` | 首尾帧按首图、尾图排列；混合参考及预演 MP4 选支持视频的全能参考型号 |
 | EvoLink 图像 | GPT Image、Midjourney、Nano Banana、Seedream、Wan、MiniMax、Grok、Qwen、Krea、Z-Image | 具体版本、比例、参考数量与质量按[模型家族](#模型家族与可选项)切换。Midjourney 多图一起取回 |
-| EvoLink 视频 | Seedance、Wan、HappyWan、Kling、HappyHorse、MiniMax、Hailuo、PixVerse、Magi、Gemini Omni、Veo、Grok | 文生、首尾帧与多素材参考按模型 ID 或输入组合区分。预演 MP4 选择接受视频的模型 |
+| EvoLink 视频 | Seedance、Wan、HappyWan、Kling、HappyHorse、MiniMax、Hailuo、PixVerse、Muse Video、Magi、Gemini Omni、Veo、Grok | 文生、首尾帧与多素材参考按模型 ID 或输入组合区分。预演 MP4 选择接受视频的模型 |
 | [Vidu CLI](https://github.com/shengshu-ai/vidu-cli) | 3.1／3.2 系列图像；3.0／3.1／3.2、Q4、Drama 和 Wan 3 视频，按型号选择首尾帧、多参考、音频、编码和额度模式 | 独立安装 `vidu-cli`，设置 `VIDU_TOKEN`、`VIDU_BASE_URL`（国内 `https://service.vidu.cn`），外部工具可指定路径 |
 | [fal](https://fal.ai/models/fal-ai/flux/schnell/api) | FLUX Schnell 文生图，队列 HTTP API | `FAL_KEY` |
 | [Replicate](https://replicate.com/black-forest-labs/flux-schnell) | FLUX Schnell 文生图 | `REPLICATE_API_TOKEN` |
@@ -62,12 +62,14 @@ CLI 参数以外部命令为准，API 与网页独占选项留在所属入口。
 
 | 家族 | 当前直出范围 | 选项示例 |
 | --- | --- | --- |
-| [Seedance](../../src/main/creation/providers/evolink/families/seedance.ts) | 2.5、2.5 Flash、2.0、2.0 Fast、2.0 Mini | 2.5 系列 4–30 秒，首尾帧比例仅 `adaptive`。2.5 标准版可开「480p 付费草稿」，分辨率留空或选 480p。2.0 系列 4–15 秒。Flash、Fast 和 Mini 提供 480p、720p |
+| [Seedance](../../src/main/creation/providers/evolink/families/seedance.ts) | 2.6、2.6 Flash、2.5、2.5 Flash、2.0、2.0 Fast、2.0 Mini | 2.6 支持 720p、1080p 和 4K，2.6 Flash 支持 480p、720p 和 1080p。2.6 和 2.5 系列均为 4–30 秒，首尾帧比例仅 `adaptive`。2.5 标准版可开「480p 付费草稿」，分辨率留空或选 480p。2.0 系列 4–15 秒。2.5 Flash、2.0 Fast 和 Mini 提供 480p、720p |
 | [Wan、HappyWan](../../src/main/creation/providers/evolink/families/wan.ts) | Wan 2.5 图片，2.5／2.6／2.7／3.0 视频，HappyWan 1.0 视频，含 3.0 和 HappyWan 的 Prime | Wan 2.5 文生图按像素选择。2.6 支持单镜头和多镜头，文生、图生时须保留提示扩写。Wan 2.7 参考视频有视频输入时最长 10 秒；3.0 为 2–30 秒，支持种子 0。HappyWan 2–45 秒，独立选择音轨和 MP4／MOV，省略种子 |
 | [Kling](../../src/main/creation/providers/evolink/families/kling.ts) | V4.5 Preview、V4、V4 Flash、V3、V3 Turbo、O3、O1 | V4 的 HDR 需 1080p 或 4K，参考视频可保留原声。V3、O3 文生和首尾帧将同步音频转换为 `sound: on/off` |
-| [GPT Image](../../src/main/creation/providers/evolink/families/gpt-image.ts) | 1.5、2、2.5 和 2.6 的 Flare／Sunburst | 2 系列的质量与分辨率分开，透明背景搭配 PNG／WebP。这里的版本是 EvoLink 请求 ID |
+| [GPT Image](../../src/main/creation/providers/evolink/families/gpt-image.ts) | 1.5、2、2 Beta、2.5 和 2.6 的 Flare／Sunburst | 2 Beta 只用 1K，省去质量和批量选项。其余 2 系列的质量与分辨率分开，透明背景搭配 PNG／WebP。这里的版本是 EvoLink 请求 ID |
 | [Midjourney](../../src/main/creation/providers/evolink/families/midjourney.ts) | V7、V8.1、V8.2 | 参考链接放提示词开头。比例通过 `--ar` 指定一次。V8 草图和 HD 互斥；草图一次可返回 24 张，其余通常 4 张 |
-| [Nano Banana](../../src/main/creation/providers/evolink/families/nano-banana.ts) | Beta、Pro、2、2 Lite、2.1、3 | 各版本独立提供分辨率和思考档，3 另支持 8K 和透明背景 |
+| [Nano Banana](../../src/main/creation/providers/evolink/families/nano-banana.ts) | Beta、Pro、2、2 Lite、2.1、3，另有 Pro／2／2 Lite Beta | Pro Beta 最多 10 张参考图，2 和 2 Lite Beta 最多 14 张，Lite Beta 仅 1K。3 另支持 8K 和透明背景 |
+| [Muse Video 2](https://evolink.ai/docs/en/api-manual/video-series/meta/muse-video-2/muse-video-2-reference-to-video.json) | 文生、单首帧、参考生成 | 720p，4–30 秒。参考模式最多 20 图、5 段音频，发送时转为 `@Image1`、`@Audio1`，每段音频取前 30 秒 |
+| [Veo 3 Fast](https://evolink.ai/docs/en/api-manual/video-series/veo3/veo3-fast-generation.json) | 文生或单首帧 | 固定 8 秒、standard，支持横屏、竖屏和自动比例 |
 | 其他[图像](../../src/main/creation/providers/evolink/families/images.ts)与[视频](../../src/main/creation/providers/evolink/families/video.ts) | Seedream、MiniMax H3、Grok Imagine、Qwen Image、Krea、Z-Image、HappyHorse、Hailuo、PixVerse、Magi、Gemini Omni、Veo | 同名图像、视频分开。Hailuo 02 的 512p 需单张首帧，1080p 只可选 6 秒 |
 
 **多图**：仅支持批量的型号显示「请求张数」。Wan 2.5 上限 4 张，Qwen Image 3.0 上限 6 张，GPT Image 2 系列、MiniMax H3、Grok Image 2.0 上限 10 张。Seedream 4.0 的张数是上限，请在提示词写明数量，生成图与参考图合计至多 15 张。GPT Image 2 系列请求多张时也可能只返回一张。一次提交一项任务，按实际返回的结果入库，部分服务会按请求张数预扣费用。
@@ -90,7 +92,7 @@ CLI 参数以外部命令为准，API 与网页独占选项留在所属入口。
 | `options` | 省略 | 当前目录选项的字符串键值；速度、思考档和镜头结构放入 `model_params`，张数 `n` 转整数，开关转布尔值 |
 | `assetIds` | 按顺序重复 `--image`、`--video`、`--audio` | 按类型保序，按模型转换为 URL 数组、首尾帧、单项地址或提示词前缀 |
 
-EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图片、音频、图片对应 `@video1`、`@image1`、`@audio1`、`@image2`。发送时 Wan、HappyWan、MiniMax H3 等按路由转换为 `Image 1` 等，Kling V4 转为 `@image_1`、O3 转为 `<<<image_1>>>`。Seedance 2.0 最多 9 图、3 视频、3 音频，至少含图片或视频；2.5 最多 30 图、10 视频、10 音频。图片生成只收图片。上传使用 `files-api.evolink.ai/api/v1/files/upload/stream` 的单文件表单，生成使用 `api.evolink.ai/v1/images/generations` 或 `/v1/videos/generations`。参考素材可能另计费。
+EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图片、音频、图片对应 `@video1`、`@image1`、`@audio1`、`@image2`。发送时 Wan、HappyWan、MiniMax H3 等按路由转换为 `Image 1` 等，Kling V4 转为 `@image_1`、O3 转为 `<<<image_1>>>`。Seedance 2.0 最多 9 图、3 视频、3 音频，至少含图片或视频；2.5 和 [2.6](https://evolink.ai/docs/en/api-manual/video-series/seedance/seedance-2.6/seedance-2.6-reference-to-video.json) 标准版最多 30 图、10 视频、10 音频，Flash 最多 10 图、5 视频、5 音频。2.6 参考模式可省略素材。时间线沿用明确秒数，提示词若被服务判为视频编辑则有失败风险。图片生成只收图片。上传使用 `files-api.evolink.ai/api/v1/files/upload/stream` 的单文件表单，生成使用 `api.evolink.ai/v1/images/generations` 或 `/v1/videos/generations`。参考素材可能另计费。
 
 ## 生成前怎样选角和选图
 
@@ -131,7 +133,7 @@ EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图
 
 ## 确认、恢复和取回
 
-**图像与视频**：图像页点「生成」直接提交，剪辑台点「确认生成」提交当前视频片段。已有草案在「生成任务」确认。同一服务有多项待提交时，先点「选择此项」或「全选本组」，再用组底按钮确认。[确认区](../../native/gpui/src/creation/images/confirmation.rs)汇总所选上传份数、请求时长和多图预计张数。Seedance 的付费草稿在提交后按 480p 视频计费，本机建稿免费。
+**图像与视频**：图像页点「生成」直接提交，剪辑台点「确认生成」提交当前视频片段。已有草案在「生成任务」确认。同一服务有多项待提交时，先点「选择此项」或「全选本组」，再用组底按钮确认。[确认区](../../native/gpui/src/creation/jobs/confirmation.rs)汇总所选上传份数、请求时长和多图预计张数。Seedance 的付费草稿在提交后按 480p 视频计费，本机建稿免费。
 
 1. **提交已有草案**：即梦和可灵点「确认提交并消耗积分」，EvoLink 点「确认上传并付费生成」。按项保存提交状态、执行一次。服务受理后记录原任务编号，状态为 `submitted`。
 2. **核对原任务**：即梦按 `thread_id`、`run_id` 和已返回的空间执行 `query-result --no-canvas`；可灵按 `generationId` 执行 `query_tasks`；EvoLink 用任务 ID 查 `GET /v1/tasks/{id}`，有进度时显示百分比。窗口每隔 5 秒核对已受理的任务，就绪后自动下载。协作工具查询只更新状态。
@@ -141,7 +143,7 @@ EvoLink 的多模态参考在工程内按类型从 1 编号：例如视频、图
 
 **中断与恢复**：派发前按项将状态记为 `unknown`。上传明确失败时，已有草案可保留原稿，图像页、剪辑台和节点直接提交的任务则记为失败。缺少提交回执时，请在原账号核对任务和账单；缺少远端编号时可手动关联结果。重新打开工程后沿已有编号接续。遇到查询错误，点「核对原任务」再查。回到图像页再点「生成」会提交新任务，可能再次扣费。未接远端撤单、退款和最终扣费查询。旧版即梦画布任务只保留历史记录。
 
-**[再次生成](../../native/gpui/src/creation/images/redraft.rs)**：视频任务点「按当前片段预览」返回剪辑台核对最新分镜；声音任务可「按当前片段新建本地编排」。图像任务点「载入图像编辑器」，按需改动后点「生成」。新卡另分配身份，再次提交可能重复扣费。
+**[再次生成](../../native/gpui/src/creation/jobs/redraft.rs)**：视频任务点「按当前片段预览」返回剪辑台核对最新分镜；声音任务可「按当前片段新建本地编排」。图像任务点「载入图像编辑器」，按需改动后点「生成」。新卡另分配身份，再次提交可能重复扣费。
 
 ## 查历史与复用结果
 

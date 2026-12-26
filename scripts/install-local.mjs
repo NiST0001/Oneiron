@@ -1,12 +1,12 @@
 // Linux user installation from this checkout. P7 candidate maintenance remains separate.
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
-  renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dataHome, registerDesktop } from './linux-desktop.mjs'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync,
+  renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { checkSdkPatch } from './apply-sdk-patches.mjs'
 import { buildNativeArtifacts, nativeBuildOptions } from './build-native.mjs'
-import { nativeBotRuntimeRoot } from './native-dev-runtime.mjs'
+import { nativeBotRuntimeRoot, writeDesktopDefaults } from './native-dev-runtime.mjs'
 
 const root = dirname(import.meta.dirname)
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -56,13 +56,14 @@ async function prepare(stage, options) {
   else if (process.execPath === '/usr/bin/node' && existsSync('/usr/share/licenses/nodejs/LICENSE')) {
     copy('/usr/share/licenses/nodejs/LICENSE', 'node/LICENSE')
   }
-  for (const file of ['package.json', 'LICENSE', 'scripts/launch-local.mjs', 'scripts/native-dev-runtime.mjs', 'native/gpui/fonts/OFL.txt']) {
+  for (const file of ['package.json', 'LICENSE', 'scripts/desktop-config.mjs', 'scripts/native-dev-runtime.mjs', 'scripts/linux-desktop.mjs', 'native/gpui/fonts/OFL.txt']) {
     copy(join(root, file), file)
   }
   cpSync(join(root, 'native/licenses'), join(next, 'native/licenses'), { recursive: true })
   copy(join(root, 'native/gpui/icons/lily.png'), 'lily.png')
   const botRoot = nativeBotRuntimeRoot(root)
   copyRuntimePackages(service, botRoot)
+  writeDesktopDefaults(next, join(service, 'node_modules/@earendil-works/pi-coding-agent/package.json'))
   if (botRoot) {
     for (const name of ['postgres', 'hindsight-facts-v1-dev4']) {
       const path = join('runtime-assets/stage2', name)
@@ -77,39 +78,11 @@ async function prepare(stage, options) {
 }
 
 const binding = directory => `APP_DIR='${directory.replaceAll("'", "'\\''")}'`
-const desktopString = value => value.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t')
-function registerDesktop(data, launcher, icon) {
-  const menus = join(data, 'applications')
-  mkdirSync(menus, { recursive: true })
-  // GIO checks the first executable before expanding %% field escapes.
-  const quoted = launcher.replace(/[\\"$`]/g, '\\$&').replaceAll('%', '%%')
-  const exec = /^[\w./-]+$/.test(launcher) ? launcher : `/usr/bin/env "${quoted}"`
-  const entry = `[Desktop Entry]
-Type=Application
-Name=Oneiron
-GenericName=AI Coding Workbench
-Comment=GPUI desktop client for the Pi coding agent
-Comment[zh_CN]=基于 GPUI 的 Pi 编程助手桌面客户端
-Exec=${desktopString(exec)}
-Icon=${desktopString(icon)}
-Terminal=false
-Categories=Development;
-Keywords=ai;coding;agent;pi;oneiron;gpui;
-StartupWMClass=dev.oneiron.native
-`
-  writeFileSync(join(menus, 'oneiron.desktop'), entry)
-  const legacy = join(menus, 'pion.desktop')
-  if (existsSync(legacy)) writeFileSync(legacy, entry + 'NoDisplay=true\n')
-  // Match the Wayland app_id without adding a second menu item.
-  writeFileSync(join(menus, 'dev.oneiron.native.desktop'), entry + 'NoDisplay=true\n')
-  spawnSync('update-desktop-database', [menus], { stdio: 'inherit' })
-}
 
 async function install(options) {
   if (process.platform !== 'linux') throw new Error('本机安装适用于 Linux Wayland')
   const home = homedir()
-  const xdg = process.env.XDG_DATA_HOME
-  const data = xdg && isAbsolute(xdg) ? xdg : join(home, '.local/share')
+  const data = dataHome()
   const versions = join(data, 'oneiron/versions')
   const launcher = join(home, '.local/bin/oneiron')
   mkdirSync(versions, { recursive: true })
@@ -120,25 +93,29 @@ async function install(options) {
     console.log(`[Oneiron] 准备 ${app.version}（${options.creation ? '含创作' : '基础版'}）…`)
     const next = await prepare(stage, options)
     mkdirSync(dirname(launcher), { recursive: true })
-    const previous = existsSync(launcher) ? readFileSync(launcher, 'utf8').split('\n') : []
-    // Only retire the version bound by the previous local launcher.
-    const active = readdirSync(installed).map(name => join(installed, name)).find(dir => previous.includes(binding(dir)))
+    // Match either the direct executable link or the APP_DIR of a pre-native launcher.
+    const previous = lstatSync(launcher, { throwIfNoEntry: false })
+    const linked = previous?.isSymbolicLink() && readlinkSync(launcher)
+    const script = previous?.isFile() ? readFileSync(launcher, 'utf8').split('\n') : []
+    const active = readdirSync(installed).map(name => join(installed, name))
+      .find(dir => linked === join(dir, 'bin/oneiron') || script.includes(binding(dir)))
     const retired = join(stage, 'retired')
     if (active === dest) renameSync(dest, retired)
     try { renameSync(next, dest) } catch (error) {
       if (active === dest) renameSync(retired, dest)
       throw error
     }
-    const launch = 'exec "$APP_DIR/node/bin/node" "$APP_DIR/scripts/launch-local.mjs" "$@"\n'
-    const script = `#!/bin/sh\n${binding(dest)}\n${launch}`
     const temp = `${launcher}.${process.pid}`
-    writeFileSync(temp, script, { mode: 0o755 })
+    symlinkSync(join(dest, 'bin/oneiron'), temp)
     renameSync(temp, launcher)
     const icon = join(dest, 'lily.png')
     copyFileSync(icon, join(data, 'oneiron/icon.png'))
-    registerDesktop(data, launcher, icon)
+    const entry = registerDesktop(data, launcher, icon)
+    const menu = join(data, 'applications/pion.desktop')
+    if (existsSync(menu)) writeFileSync(menu, entry + 'NoDisplay=true\n')
     const legacy = join(home, '.local/bin/pion')
-    if (existsSync(legacy)) {
+    if (lstatSync(legacy, { throwIfNoEntry: false })?.isFile()) {
+      const launch = 'exec "$APP_DIR/node/bin/node" "$APP_DIR/scripts/launch-local.mjs" "$@"\n'
       const old = readFileSync(legacy, 'utf8')
       if (old.startsWith("#!/bin/sh\nAPP_DIR='") && old.endsWith(`'\n${launch}`)) rmSync(legacy)
     }

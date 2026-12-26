@@ -364,7 +364,7 @@ impl Render for UsagePanel {
             .child(self.time_filters(window, cx))
             .when(!self.dock, |root| root.child(self.collection_controls(window, cx)));
         let note = |s: &str| panel_style::settings_hint(s, p).text_color(rgb(c.warm));
-        if let Some(error) = self.error { root = root.child(note(error)); }
+        panel_style::notifications::sync("usage-error", self.error, window, cx);
         if let Some(v) = self.snapshot.clone() {
             let saved = saved_overview(&v);
             let when = v["collectedAt"].as_i64().and_then(chrono::DateTime::from_timestamp_millis)

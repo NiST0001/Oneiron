@@ -140,6 +140,7 @@ pub(super) fn body(controls: &WorkspaceControls, actions: Option<gpui::Stateful<
     let mut slot = div().w_full().flex().flex_col().gap_2();
     if let Some(detail) = detail {
         let c = palette.colors();
+        if interactive { crate::p4_models::panel_style::notifications::sync("queue-notice", detail.notice, window, cx); }
         let drag = window.use_keyed_state(("queue-reorder", revision), cx, |_, _| QueueDrag::default());
         let state = drag.read(cx);
         state.targets.borrow_mut().clear();
@@ -149,7 +150,6 @@ pub(super) fn body(controls: &WorkspaceControls, actions: Option<gpui::Stateful<
         slot = slot.relative().p_2().text_size(px(16.)).text_color(rgb(c.text))
             .when(interactive, |slot| slot.child(QueueDrag::capture(drag.clone(), cx.entity(), revision)))
             .children(detail.status.as_ref().map(|status| div().text_color(rgb(c.muted)).child(status.clone())))
-            .children(detail.notice.map(|notice| div().child(notice)))
             .children(actions)
             .children(detail.rows.iter().enumerate().map(|(i, entry)| {
                 let label = message(i, entry);

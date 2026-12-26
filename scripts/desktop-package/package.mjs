@@ -6,10 +6,10 @@ import { parseArgs } from 'node:util'
 import { init, parse } from 'es-module-lexer'
 import { botRuntimeAssets } from '../../src/main/postgres/assets.ts'
 import { checkSdkPatch } from '../apply-sdk-patches.mjs'
-import { NATIVE_ENTRIES, nativeBuildRuntime, nativeDevOutputName, nativeNodeSupportsSdk } from '../native-dev-runtime.mjs'
+import { NATIVE_ENTRIES, nativeBuildRuntime, nativeDevOutputName, nativeNodeSupportsSdk, writeDesktopDefaults } from '../native-dev-runtime.mjs'
 import { validateNodePtyIdentity } from '../native-node-pty.mjs'
 import { sha256, verifyBinaryTarget } from '../native-package.mjs'
-import { desktopPaths } from './launch.mjs'
+import { desktopPaths } from './paths.mjs'
 
 const project = resolve(import.meta.dirname, '../..')
 const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
@@ -146,14 +146,10 @@ async function desktopIcon(runtime, source, windows) {
 function windowsPackage(output, root, version, arch, icon, lite) {
   const architecture = arch === 'arm64' ? 'arm64' : 'x64compatible'
   const name = `Oneiron-${version}-windows-${arch}-setup`
-  writeFileSync(join(root, 'oneiron.cmd'), '@echo off\r\n"%~dp0node\\node.exe" "%~dp0scripts\\desktop-package\\launch.mjs" %*\r\n')
-  // Keep the terminal entry above; launch the Start menu entry without a visible Node console.
-  writeFileSync(join(root, 'oneiron.js'), String.raw`var shell = WScript.CreateObject("WScript.Shell");
-shell.CurrentDirectory = WScript.ScriptFullName.slice(0, WScript.ScriptFullName.lastIndexOf("\\"));
-shell.Run('".\\node\\node.exe" ".\\scripts\\desktop-package\\launch.mjs"', 0, false);
-`)
+  // Keep the old terminal command as a direct alias, never as the Start menu target.
+  writeFileSync(join(root, 'oneiron.cmd'), '@echo off\r\n"%~dp0bin\\oneiron.exe" %*\r\n')
   writeFileSync(join(root, 'Oneiron.ico'), icon)
-  // Both builds share Node, npm dependencies and launchers.
+  // Both builds share Node, npm dependencies and the settings reader.
   // Select the GPUI executable and its matching Vite graph together.
   const shared = String.raw`Source: "oneiron\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs`
   const assets = join(root, 'runtime-assets/stage2')
@@ -171,7 +167,7 @@ shell.Run('".\\node\\node.exe" ".\\scripts\\desktop-package\\launch.mjs"', 0, fa
     excludes.push('\\runtime-assets')
   }
   const files = [
-    ...(tasks.length ? ['[Tasks]', ...tasks, ''] : []),
+    '[Tasks]', ...tasks, 'Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked', '',
     '[Files]',
     excludes.length ? `${shared}; Excludes: "${excludes.join(',')}"` : shared
   ]
@@ -196,12 +192,17 @@ RestartApplications=no
 OutputDir=.
 OutputBaseFilename=${name}
 SetupIconFile=oneiron\Oneiron.ico
-UninstallDisplayIcon={app}\Oneiron.ico
+UninstallDisplayIcon={app}\bin\oneiron.exe
+
+[InstallDelete]
+Type: files; Name: "{app}\oneiron.js"
+Type: files; Name: "{app}\scripts\desktop-package\launch.mjs"
 
 ${files.join('\n')}
 
 [Icons]
-Name: "{userprograms}\Oneiron"; Filename: "{sys}\wscript.exe"; Parameters: "//nologo //E:JScript ""{app}\oneiron.js"""; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"; IconFilename: "{app}\Oneiron.ico"
+Name: "{userprograms}\Oneiron"; Filename: "{app}\bin\oneiron.exe"; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"
+Name: "{userdesktop}\Oneiron"; Filename: "{app}\bin\oneiron.exe"; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"; Tasks: desktopicon
 `
   writeFileSync(join(output, 'Oneiron.iss'), (tasks.length ? '\uFEFF' + iss : iss).replaceAll('\n', '\r\n'))
   return { tool: 'ISCC.exe', args: ['Oneiron.iss'], file: `${name}.exe` }
@@ -218,7 +219,7 @@ function macPackage(root, version, arch, icon, edition) {
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Oneiron</string>
   <key>CFBundleDisplayName</key><string>Oneiron</string>
-  <key>CFBundleExecutable</key><string>oneiron-launcher</string>
+  <key>CFBundleExecutable</key><string>Oneiron</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${bundleVersion}</string>
   <key>CFBundleVersion</key><string>${bundleVersion}</string>
@@ -228,11 +229,6 @@ function macPackage(root, version, arch, icon, edition) {
   <key>NSLocalNetworkUsageDescription</key><string>连接你配置的局域网模型与工具服务。</string>
 </dict></plist>
 `)
-  writeFileSync(join(contents, 'MacOS/oneiron-launcher'), `#!/bin/sh
-app="$(/usr/bin/dirname "$0")/../Resources/oneiron"
-case "$1" in -psn_*) shift ;; esac
-exec "$app/node/bin/node" "$app/scripts/desktop-package/launch.mjs" "$@"
-`, { mode: 0o755 })
   return macInstaller(version, arch, edition)
 }
 
@@ -264,9 +260,10 @@ export async function stageDesktop({ binary, runtime, output, main, modules, lit
   copy(binary, paths.executable, true)
   copyNode(nodeFile, paths.node, windows)
   copy(join(runtime, 'node/LICENSE'), join(root, 'node/LICENSE'))
-  for (const name of ['package.json', 'LICENSE', 'scripts/native-dev-runtime.mjs', 'scripts/desktop-package/launch.mjs', 'native/gpui/fonts/OFL.txt']) {
+  for (const name of ['package.json', 'LICENSE', 'scripts/native-dev-runtime.mjs', 'scripts/desktop-config.mjs', 'native/gpui/fonts/OFL.txt']) {
     copy(join(source, name), join(root, name))
   }
+  writeDesktopDefaults(root, join(modules, sdk, 'package.json'))
   cpSync(join(source, 'native/licenses'), join(root, 'native/licenses'), { recursive: true })
   for (const platform of windows ? ['windows'] : ['macos', 'apple']) {
     for (const file of ['NOTICE', 'LICENSE-APACHE']) {

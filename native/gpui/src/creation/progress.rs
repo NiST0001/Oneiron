@@ -99,7 +99,7 @@ impl Task {
     }
 
     fn job(job: &Value) -> Self {
-        let page = images::job_page(job);
+        let page = jobs::job_page(job);
         let hint = label(&job["input"]["prompt"]).trim().chars().take(32).collect::<String>();
         let detail = format!("{} · {}", module(page), if hint.is_empty() { studio::id(job) } else { &hint });
         let targets = Surface::from_input(&job["input"], &job["nodeId"]).into_iter().collect();
@@ -245,57 +245,7 @@ impl CreationPanel {
     }
 }
 
-pub(super) struct Saved {
-    start: Instant,
-    title: String,
-    _wake: gpui::Task<()>,
-}
 
-impl Saved {
-    const HOLD_MS: u64 = 1900;
-
-    pub(super) fn new(project: &Value, cx: &mut Context<CreationPanel>) -> Self {
-        let name = label(&project["name"]);
-        let revision = &project["revision"];
-        let title = crate::tr_format!("已保存「{name}」 · 修订 {revision}", "Saved “{name}” · Revision {revision}");
-        let start = cx.background_executor().now();
-        // Sleep through the hold. A newer receipt drops this wake-up with the old bar.
-        let delay = cx.background_executor().timer(std::time::Duration::from_millis(Self::HOLD_MS));
-        let wake = cx.spawn(async move |this, cx| {
-            delay.await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        });
-        Self { start, title, _wake: wake }
-    }
-}
-
-impl CreationPanel {
-    pub(super) fn saved_bar(&mut self, window: &mut Window, cx: &App) -> Option<Div> {
-        let saved = self.saved.as_ref()?;
-        let ms = cx.background_executor().now().saturating_duration_since(saved.start).as_secs_f32() * 1000.;
-        let forced = self.palette == NativePalette::Contrast;
-        let animate = !forced && !cx.reduce_motion();
-        let leaving = ms - Saved::HOLD_MS as f32;
-        if leaving >= 220. || (leaving >= 0. && !animate) {
-            self.saved = None;
-            return None;
-        }
-        let t = if animate { (ms / 150.).min(1. - leaving / 220.).min(1.) } else { 1. };
-        let gain = t * t * (3. - 2. * t);
-        if gain < 1. || leaving >= 0. { window.request_animation_frame(); }
-        let accent = rgb(if forced { 0xffffff } else { crate::theme::SIGNAL_ORANGE });
-        let badge = div().size(px(24.)).flex_none().rounded_full().flex().items_center().justify_center()
-            .bg(accent).text_color(rgb(0x151311)).text_size(type_px(15.)).font_weight(gpui::FontWeight::BOLD).child("✓");
-        let bar = div().id("creation-save-status").role(Role::Status).aria_label(saved.title.clone())
-            .flex().items_center().gap(px(10.)).max_w_full().min_w_0().h(px(44.)).pl(px(10.)).pr(px(18.)).rounded_full()
-            .when(forced, |d| d.bg(rgb(0)).border_1().border_color(accent))
-            .when(!forced, |d| d.bg(crate::controls::content_glass::coating(0x272422, 0., 0., true)).shadow_md())
-            .child(badge).child(div().min_w_0().truncate().text_size(type_px(14.))
-                .text_color(rgb(if forced { 0xffffff } else { 0xffede0 })).child(saved.title.clone()));
-        // Paint above the scroller without occluding its pointer or wheel events.
-        Some(div().absolute().top(px(10. + 8. * gain)).left_0().right_0().px_3().flex().justify_center().opacity(gain).child(bar))
-    }
-}
 
 pub(super) fn job_status(job: &Value) -> String {
     generation_label(percent(&job["remote"]["progress"]))

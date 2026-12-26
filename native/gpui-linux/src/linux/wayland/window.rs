@@ -785,6 +785,15 @@ pub fn startup_toplevel(window: &impl rwh::HasWindowHandle) -> Option<StartupTop
 }
 
 impl StartupToplevel {
+    /// Forward the compositor's launch grant to the already mapped surface.
+    pub fn activate_with_token(&self, token: String) -> bool {
+        let Some(window) = self.0.upgrade() else { return false; };
+        let state = window.state.borrow();
+        let Some(activation) = &state.globals.activation else { return false; };
+        activation.activate(token, &state.surface);
+        true
+    }
+
     /// Bind the shutdown barrier to the surface's original GPU before drawing.
     pub fn shared_gpu(&self) -> Option<(gpui_wgpu::wgpu::Device, std::sync::Arc<gpui_wgpu::DeviceErrorState>)> {
         self.0.upgrade()?.state.borrow().renderer.as_ref()?.shared_gpu()

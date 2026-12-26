@@ -231,6 +231,7 @@ impl Editor {
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(title) = self.notice.take() { style::notifications::show(&title, window, cx); }
         let summary = match (self.draft == self.saved, self.saved.enabled) {
             (false, _) => crate::i18n::tr("有未保存的更改"),
             (true, true) => crate::i18n::tr("已开启"),
@@ -445,7 +446,6 @@ impl Editor {
             .flex_none()
             .child(title)
             .child(div().w_full().min_w_0().flex().flex_wrap().gap(px(20.)).child(screen).child(controls))
-            .when_some(self.notice.as_deref(), |d, notice| d.child(style::settings_hint(notice, p)))
     }
 }
 

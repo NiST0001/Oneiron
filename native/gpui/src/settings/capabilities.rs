@@ -391,7 +391,7 @@ impl Render for CapabilitiesPanel {
         if self.page == CapabilitiesPage::Notifications { return finish(self.notifications.section(self.palette, window, cx)); }
         let generation = Rc::as_ptr(&self.stamp) as usize as u64;
         let mut panel = div().w_full().min_w_0().flex().flex_col().gap(px(16.));
-        if let Some(error) = self.error { panel = panel.child(div().text_color(rgb(c.warm)).child(error)); }
+        panel_style::notifications::sync("caps-error", self.error, window, cx);
         if self.error.is_some() {
             panel = panel.child(panel_style::action("caps-retry", crate::i18n::tr("重试"), !self.state.busy(), generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))));

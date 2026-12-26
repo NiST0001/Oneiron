@@ -151,7 +151,7 @@ impl CreationPanel {
         let outside = review.focus.clone();
         let body = panel.w(w).h(h).track_focus(&review.focus).child(head).child(content)
             .when(plan["input"].is_object(), |d| d.child(studio::caption(&Self::upload_summary(plan), p).flex_none()))
-            .child(studio::caption(&images::preview_cost(plan, service), p).flex_none()).child(footer)
+            .child(studio::caption(&jobs::preview_cost(plan, service), p).flex_none()).child(footer)
             .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 if side.is_some() && (this.picker.is_open("video-model") || this.picker.is_open("creation-service")
                     || this.video.inspector_bounds.get().is_some_and(|b| b.contains(&event.position))) { return; }

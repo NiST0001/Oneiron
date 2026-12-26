@@ -15,7 +15,10 @@ function referenceNames(spec: Route, prompt: string) {
   const tags = spec.wire?.tags
   if (!tags) return prompt
   return prompt.replace(/@(image|video|audio)([1-9]\d*)\b/g, (_, type: string, n: string) => {
-    if (tags === 'english') return type[0].toUpperCase() + type.slice(1) + ' ' + n
+    if (tags === 'english' || tags === 'muse') {
+      const name = type[0].toUpperCase() + type.slice(1)
+      return tags === 'muse' ? `@${name}${n}` : `${name} ${n}`
+    }
     return tags === 'omni' ? `<<<${type}_${n}>>>` : `@${type}_${n}`
   })
 }

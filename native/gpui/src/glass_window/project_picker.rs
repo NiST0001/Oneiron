@@ -223,8 +223,7 @@ impl RootView {
                 .child(modal_button("project-picker-refresh", crate::i18n::tr("刷新"), disabled, modal, palette, window, cx, |this, _, cx| {
                     if let Some(b) = &mut this.backend { b.project_reload(); } cx.notify();
                 }))))
-            .child(body)
-            .when_some(picker.notice, |body, notice| body.child(notice)));
+            .child(body));
         let scrim = div().id("project-picker-scrim").size_full().occlude().bg(rgba(0x00000048))
             .on_scroll(|_, window, cx| { window.prevent_default(); cx.stop_propagation(); });
         Some(Dialog::new(cx).focus_handle(trap).layer(1, true).close_on_escape(false).close_on_backdrop_press(false)

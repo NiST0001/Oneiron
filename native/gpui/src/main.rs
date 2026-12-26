@@ -1,3 +1,6 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod installed;
 #[path = "bin/oneiron-git-fs.rs"]
 mod git_fs;
 mod sidecar;
@@ -69,6 +72,7 @@ use std::path::PathBuf;
 enum BackgroundMode { Dots, Media }
 
 struct DevArguments {
+    inbox: Option<installed::Inbox>,
     node: PathBuf, entry: PathBuf, probe: bool, background_image: Option<PathBuf>,
     background_video: Option<VideoPaths>, background_mode: BackgroundMode, ui_preferences: Option<PathBuf>,
     read_only_paths: Option<ReadOnlyPaths>, read_only_cwd: Option<String>, interactive: bool,
@@ -161,9 +165,8 @@ fn parse_arguments(mut args: impl Iterator<Item=String>) -> Result<DevArguments,
         return Err("explicit absolute read-only cwd required".into());
     }
     if interactive && (probe || read_only_paths.is_none()) { return Err("interactive mode requires complete explicit business paths".into()); }
-    Ok(DevArguments { node, entry: entry.ok_or("missing --sidecar")?, probe, background_image, background_video, background_mode, ui_preferences, read_only_paths, read_only_cwd: cwd, interactive })
+    Ok(DevArguments { inbox: None, node, entry: entry.ok_or("missing --sidecar")?, probe, background_image, background_video, background_mode, ui_preferences, read_only_paths, read_only_cwd: cwd, interactive })
 }
-fn arguments() -> Result<DevArguments, String> { parse_arguments(std::env::args().skip(1)) }
 
 #[cfg(target_os = "linux")]
 fn wayland_preflight() -> Result<(), String> {
@@ -197,8 +200,9 @@ fn launch_render_options(probe: bool, read: impl Fn(&str) -> Option<std::ffi::Os
     options
 }
 
-fn run() -> Result<(), String> {
-    let DevArguments { node, entry, probe, background_image, background_video, background_mode, ui_preferences, read_only_paths, read_only_cwd, interactive } = arguments()?;
+fn run(args: &[String], started: std::time::Instant) -> Result<(), String> {
+    let Some(launch) = installed::arguments(args, started)? else { return Ok(()); };
+    let DevArguments { inbox, node, entry, probe, background_image, background_video, background_mode, ui_preferences, read_only_paths, read_only_cwd, interactive } = launch;
     let preferences = if probe { Preferences::default() } else { Preferences::from_env()? };
     let render_options = launch_render_options(probe, |name| std::env::var_os(name));
     if !probe {
@@ -212,15 +216,19 @@ fn run() -> Result<(), String> {
     let business_owner = Rc::new(RefCell::new(if interactive { ReadOnlyOwner::new_interactive(1) } else { ReadOnlyOwner::new(1) }));
     let backend = read_only_paths.map(|paths|
         backend_workspace::Startup::new(Rc::clone(&business_owner), paths, read_only_cwd)).transpose()?;
-    let mut sidecar = sidecar::Sidecar::start(&node, &entry)?;
-    eprintln!("[oneiron-native] diagnostics sidecar connected");
+    // A workspace already has its own transport. Only diagnostics speak the probe protocol.
+    let mut sidecar = if backend.is_none() {
+        let child = sidecar::Sidecar::start(&node, &entry)?;
+        eprintln!("[oneiron-native] diagnostics sidecar connected");
+        Some(child)
+    } else { None };
     let window_result = if probe {
         Ok(())
     } else {
         let close_owner = Rc::clone(&business_owner);
         { glass_window::run_with_preferences(render_options, preferences, background, background_video.map(|video| background_video::VideoConfig {
             path: video.path, ffmpeg_path: video.ffmpeg_path, ffprobe_path: video.ffprobe_path,
-        }), ui_preferences, backend, move || {
+        }), ui_preferences, backend, inbox, args.is_empty(), move || {
             close_owner.borrow_mut().request_shutdown();
         }) }
     };
@@ -228,7 +236,7 @@ fn run() -> Result<(), String> {
     business_owner.borrow_mut().request_shutdown();
     // Always execute both barriers, including when the diagnostic shutdown fails.
     // No timeout: a hung guardian continues to own the child and keeps this process alive.
-    let diagnostic_close = sidecar.shutdown();
+    let diagnostic_close = sidecar.as_mut().map(sidecar::Sidecar::shutdown).transpose();
     let business_close = business_owner.borrow_mut().finish_blocking();
     diagnostic_close?;
     business_close.map_err(|code| format!("business close unverified ({code}); isolated profile retained"))?;
@@ -372,6 +380,7 @@ mod arguments_tests {
     }
 }
 fn main() {
+    let started = std::time::Instant::now();
     // Dispatch before diagnostics, graphics, Node, profile or authentication setup.
     // Any occurrence reserves this private mode; malformed combinations fail silently.
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -382,8 +391,13 @@ fn main() {
         let success = args.len() == 1 && oneiron_native_dev::jpeg_preview_worker::run_stdio().is_ok();
         std::process::exit(if success { 0 } else { 1 });
     }
-    if let Err(error) = run() {
-        eprintln!("Oneiron native development startup failed: {error}");
+    #[cfg(windows)]
+    installed::attach_console();
+    let args: Vec<String> = args.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    #[cfg(target_os = "macos")]
+    let args = if args.first().is_some_and(|arg| arg.starts_with("-psn_")) { &args[1..] } else { &args[..] };
+    if let Err(error) = run(&args, started) {
+        installed::report_error(&args, &error);
         std::process::exit(1);
     }
 }

@@ -1,13 +1,13 @@
 // Synthetic binaries only. Never invoke the target runtime, installer, hdiutil or a desktop.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { runInNewContext } from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { stageAppDir } from '../../scripts/desktop-package/appimage.mjs'
 import { desktopInstallers, stageDesktop } from '../../scripts/desktop-package/package.mjs'
 import { NATIVE_ENTRIES, sha256 } from '../../scripts/native-package.mjs'
 
@@ -53,7 +53,7 @@ function fixture(t, platform) {
     put('native/gpui-' + target + '/LICENSE-APACHE', 'Apache-2.0')
   }
   // Use the two pinned public patch inputs; the SDK itself is never loaded.
-  for (const name of ['scripts/native-dev-runtime.mjs', 'scripts/desktop-package/launch.mjs', 'native/gpui/icons/lily.png',
+  for (const name of ['scripts/native-dev-runtime.mjs', 'scripts/desktop-config.mjs', 'native/gpui/icons/lily.png',
     `${sdk}/package.json`, `${sdk}/dist/modes/rpc/rpc-client.js`, `${sdk}/dist/modes/rpc/rpc-client.d.ts`]) {
     put(name, readFileSync(new URL(`../../${name}`, import.meta.url)))
   }
@@ -113,18 +113,16 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
     assert.doesNotMatch(iss, /Name: "creation"/)
     assert.ok(iss.includes('Excludes: "\\runtime-assets"'))
     assert.ok(iss.includes('DefaultDirName={localappdata}\\Programs\\oneiron'))
-    assert.ok(iss.includes('Filename: "{sys}\\wscript.exe"; Parameters: "//nologo //E:JScript ""{app}\\oneiron.js"""'))
-    assert.doesNotMatch(iss, /runminimized/i)
-    const cwd = 'D:\\中文 & 100% Oneiron'
-    let invocation
-    const shell = { Run: (...args) => { invocation = args } }
-    runInNewContext(read(join(root, 'oneiron.js')), { WScript: { ScriptFullName: `${cwd}\\oneiron.js`, CreateObject: () => shell } })
-    assert.equal(shell.CurrentDirectory, cwd)
-    assert.deepEqual(invocation, ['".\\node\\node.exe" ".\\scripts\\desktop-package\\launch.mjs"', 0, false])
+    assert.ok(iss.includes('Filename: "{app}\\bin\\oneiron.exe"; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"'))
+    assert.match(iss, /Name: "desktopicon"; .*Flags: unchecked/)
+    assert.ok(iss.includes('Name: "{userdesktop}\\Oneiron"; Filename: "{app}\\bin\\oneiron.exe"; WorkingDir: "{app}"; AppUserModelID: "dev.oneiron.native"; Tasks: desktopicon'))
+    assert.doesNotMatch(iss, /wscript|runminimized|Parameters:/i)
+    assert.ok(!existsSync(join(root, 'oneiron.js')))
+    assert.ok(iss.includes('Type: files; Name: "{app}\\oneiron.js"'))
     assert.ok(iss.includes('OutputDir=.\r\nOutputBaseFilename=Oneiron-1.2.3-windows-x64-setup'))
     assert.ok(iss.includes('SetupIconFile=oneiron\\Oneiron.ico'))
-    assert.ok(read(join(root, 'oneiron.cmd')).includes('"%~dp0node\\node.exe" "%~dp0scripts\\desktop-package\\launch.mjs" %*'))
-    assert.doesNotMatch(iss, /\[(InstallDelete|Run|UninstallDelete)\]/i)
+    assert.equal(read(join(root, 'oneiron.cmd')), '@echo off\r\n"%~dp0bin\\oneiron.exe" %*\r\n')
+    assert.doesNotMatch(iss, /\[(Run|UninstallDelete)\]/i)
     for (const path of ['lib/worker/conoutSocketWorker.js', 'lib/shared/conout.js', 'lib/conpty_console_list_agent.js',
       'prebuilds/win32-x64/conpty/conpty.dll', 'prebuilds/win32-x64/conpty/OpenConsole.exe']) {
       assert.ok(existsSync(join(root, 'service/node_modules/node-pty', path)), path)
@@ -133,15 +131,13 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
     assert.equal(installer.tool, '/usr/bin/hdiutil')
     assert.equal(installer.file, 'Oneiron-1.2.3-macos-arm64.dmg')
     assert.deepEqual(installer.args, ['create', '-volname', 'Oneiron', '-srcfolder', 'image', '-format', 'UDZO', installer.file])
-    const entry = read(join(root, '../../MacOS/oneiron-launcher'))
-    assert.ok(entry.includes('/../Resources/oneiron"'))
-    assert.ok(entry.includes('exec "$app/node/bin/node" "$app/scripts/desktop-package/launch.mjs" "$@"'))
+    assert.ok(!existsSync(join(root, '../../MacOS/oneiron-launcher')))
     const plist = read(join(root, '../../Info.plist'))
-    assert.match(plist, /CFBundleExecutable<\/key><string>oneiron-launcher</)
+    assert.match(plist, /CFBundleExecutable<\/key><string>Oneiron</)
     assert.match(plist, /CFBundleIconFile<\/key><string>Oneiron\.icns</)
     assert.match(plist, /NSMicrophoneUsageDescription/)
     assert.match(plist, /CFBundleVersion<\/key><string>1\.2\.3</)
-    for (const path of ['../../MacOS/oneiron-launcher', '../../MacOS/Oneiron', 'node/bin/node', 'service/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper']) {
+    for (const path of ['../../MacOS/Oneiron', 'node/bin/node', 'service/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper']) {
       if (process.platform !== 'win32') assert.ok(statSync(join(root, path)).mode & 0o111, path)
     }
   }
@@ -149,34 +145,40 @@ for (const platform of ['win32', 'darwin']) test(`${platform} local package pres
   renameSync(options.output, moved)
   renameSync(join(source, 'node_modules'), join(source, 'offline sources'))
   const installed = join(moved, windows ? 'oneiron' : 'image/Oneiron.app/Contents/Resources/oneiron')
-  const launch = join(installed, 'scripts/desktop-package/launch.mjs')
+  const config = join(installed, 'scripts/desktop-config.mjs')
+  const defaults = JSON.parse(read(join(installed, 'scripts/desktop.json')))
+  assert.equal(defaults.agentEnv, 'PI_CODING_AGENT_DIR')
+  assert.equal(defaults.configDir, '.pi')
+  assert.equal(defaults.tools['jimeng-novel'], 'ONEIRON_CREATION_JIMENG')
+  assert.equal(defaults.tools.git, 'ONEIRON_GIT_EXECUTABLE')
+  assert.ok(!existsSync(join(installed, 'scripts/desktop-package/launch.mjs')))
+  assert.deepEqual(readFileSync(join(installed, windows ? 'bin/oneiron.exe' : '../../MacOS/Oneiron')), readFileSync(options.binary))
   const require = createRequire(join(installed, 'service/agent-sidecar.mjs'))
   assert.equal(require.resolve('node-pty'), join(installed, 'service/node_modules/node-pty/lib/index.js'))
   const env = { HOME: source, USERPROFILE: source, ONEIRON_USER_DATA_DIR: join(source, 'test profile'),
     PI_CODING_AGENT_DIR: join(source, 'test SDK'), ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }) }
-  const run = args => execFileSync(process.execPath, args, { env, cwd: source, encoding: 'utf8' }).trim()
-  assert.equal(run([launch, '--version']), 'Oneiron 1.2.3')
-  const result = JSON.parse(run(['--input-type=module', '-e', `
-    import { desktopLaunch } from ${JSON.stringify(pathToFileURL(launch).href)}
-    console.log(JSON.stringify(await Promise.all([[], ['--probe-only']].map(args => desktopLaunch(args, '${platform}')))))`]))
-  const [app, probe] = result
-  assert.equal(app.cwd, installed)
-  assert.equal(app.executable, join(installed, windows ? 'bin/oneiron.exe' : '../../MacOS/Oneiron'))
-  assert.deepEqual(readFileSync(app.executable), readFileSync(options.binary))
-  const base = ['--node', join(installed, windows ? 'node/node.exe' : 'node/bin/node'), '--sidecar', join(installed, 'service/diagnostic-sidecar.mjs')]
-  assert.deepEqual(app.argv, [...base, '--interactive', '--read-only-entry', join(installed, 'service/agent-sidecar.mjs'),
+  env.ONEIRON_FIXTURE_SECRET = 'stay in the parent'
+  const query = (...args) => execFileSync(process.execPath, [config, ...args], { env, cwd: source, encoding: 'utf8' })
+  const result = query()
+  assert.ok(!result.includes(env.ONEIRON_FIXTURE_SECRET))
+  const app = JSON.parse(result)
+  assert.ok(app.defaults)
+  assert.deepEqual(app.argv, ['--interactive', '--read-only-entry', join(installed, 'service/agent-sidecar.mjs'),
     '--read-only-user-data', env.ONEIRON_USER_DATA_DIR, '--read-only-sdk-agent-dir', env.PI_CODING_AGENT_DIR,
     '--read-only-runtime-entry', join(installed, 'service/agent-runtime.mjs'), '--ui-preferences', join(env.ONEIRON_USER_DATA_DIR, 'ui-preferences.local.json')])
-  assert.deepEqual(probe.argv, [...base, '--probe-only'])
-  assert.equal(probe.env.ONEIRON_USER_DATA_DIR, undefined)
-  if (!windows && process.platform !== 'win32') {
-    // Run the relocated Finder shim against the host Node only, stopping at the version query.
-    const node = join(installed, 'node/bin/node')
-    rmSync(node)
-    symlinkSync(process.execPath, node)
-    const version = execFileSync(join(installed, '../../MacOS/oneiron-launcher'), ['-psn_0_123', '--version'], { env, cwd: source, encoding: 'utf8' })
-    assert.equal(version.trim(), 'Oneiron 1.2.3')
+  assert.equal(app.changes.ONEIRON_FIXTURE_SECRET, undefined)
+  if (windows === (process.platform === 'win32')) assert.equal(app.changes.ONEIRON_BOT_RUNTIME_ROOT, installed)
+  rmSync(join(installed, 'service', sdk), { recursive: true })
+  for (const flag of ['--probe-only', '--diagnostics']) {
+    const probe = JSON.parse(query(flag))
+    assert.equal(probe.defaults, false)
+    assert.deepEqual(probe.argv, flag === '--probe-only' ? [flag] : [])
+    assert.equal(probe.changes.ONEIRON_USER_DATA_DIR, null)
+    assert.equal(probe.changes.ONEIRON_FIXTURE_SECRET, null)
   }
+  const paths = app.argv.slice(1, 9)
+  assert.deepEqual(JSON.parse(query(...paths)).argv, paths)
+  assert.throws(() => query('--read-only-entry', paths[1]), /Complete explicit workspace paths required/)
   assert.ok(!existsSync(env.ONEIRON_USER_DATA_DIR))
 })
 
@@ -235,7 +237,35 @@ test('Windows offers only the available bot modes and omits the task without Pos
   rmSync(join(stage, 'postgres'), { recursive: true })
   const output = join(source, 'standalone')
   await stageDesktop({ ...options, output }, source)
-  assert.doesNotMatch(read(join(output, 'Oneiron.iss')), /\[Tasks\]|Tasks: bots/)
+  assert.doesNotMatch(read(join(output, 'Oneiron.iss')), /Name: "bots"|Tasks: bots/)
+})
+
+test('Linux AppDir starts the native binary and registers the durable image outside the mount', { skip: process.platform !== 'linux' }, t => {
+  const base = mkdtempSync(join(tmpdir(), 'Oneiron 桌面 '))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const source = join(base, 'Oneiron')
+  const mount = join(base, 'Oneiron.AppDir')
+  const image = join(base, 'Oneiron 测试.AppImage')
+  const data = join(base, 'data')
+  mkdirSync(join(source, 'bin'), { recursive: true })
+  mkdirSync(join(source, 'scripts'))
+  writeFileSync(join(source, 'bin/oneiron'), 'native', { mode: 0o755 })
+  writeFileSync(join(source, 'lily.png'), 'icon')
+  writeFileSync(join(source, 'scripts/linux-desktop.mjs'), read(new URL('../../scripts/linux-desktop.mjs', import.meta.url)))
+  stageAppDir(source, mount)
+  assert.equal(readlinkSync(join(mount, 'AppRun')), 'usr/bin/oneiron')
+  assert.equal(read(join(mount, 'AppRun')), 'native')
+  assert.ok(statSync(join(mount, 'AppRun')).mode & 0o111)
+  assert.equal(read(join(mount, '.DirIcon')), 'icon')
+  assert.match(read(join(mount, 'dev.oneiron.native.desktop')), /Exec=oneiron\nIcon=dev\.oneiron\.native\n/)
+  execFileSync(process.execPath, [join(mount, 'usr/scripts/linux-desktop.mjs')], {
+    env: { HOME: base, PATH: base, XDG_DATA_HOME: data, APPDIR: mount, APPIMAGE: image }
+  })
+  rmSync(mount, { recursive: true })
+  const desktop = read(join(data, 'applications/oneiron.desktop'))
+  assert.ok(desktop.includes(`Exec=/usr/bin/env "${image}"`))
+  assert.ok(!desktop.includes(mount))
+  assert.equal(read(desktop.match(/^Icon=(.+)$/m)[1]), 'icon')
 })
 
 test('package command reuses Cargo release and out/main without build or installer commands', t => {

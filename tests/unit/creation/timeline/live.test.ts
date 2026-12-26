@@ -27,6 +27,26 @@ function project(root: string): OpenProject {
   }
 }
 
+it('预渲染只复用当前复杂区间，按剪切点和字幕分隔，跟随图层与素材变化', () => {
+  const open = project(tmpdir()), seq = open.project.sequences[0]
+  const span = (at: number) => livePlan(open, seq.id, undefined, at).preview
+  expect(span(0)).toBeUndefined()
+  const key = span(2)!.key
+  expect(span(3)).toMatchObject({ key, end: 4, length: 8 })
+  expect(span(4)!.key).not.toBe(key)
+  expect(span(5)).toMatchObject({ key, end: 8 })
+  open.project.revision++
+  seq.tracks[2].clips[0].pan = 0
+  seq.tracks[0].clips.push({ ...seq.tracks[0].clips[0], start: 6, duration: 2, id: 'new' })
+  expect(span(5)).toMatchObject({ key, end: 6 })
+  expect(span(6)!.key).not.toBe(key)
+  seq.tracks[0].clips[0].scale = 0.5
+  expect(span(3)!.key).not.toBe(key)
+  seq.tracks[0].clips[0].scale = 0.25
+  open.project.assets[1].path = 'changed.png'
+  expect(span(3)!.key).not.toBe(key)
+})
+
 it('只编排本地输入，按通道去重；隐藏、静音和旁路省去相应输入', () => {
   const root = join(tmpdir(), 'oneiron-live'), open = project(root)
   const run = vi.spyOn(CommandRunner.prototype, 'run')
@@ -133,6 +153,39 @@ it.runIf(hasFFmpeg)('切台用一条同步画面带和原混音，三路共用�
       expect(strip[(n * 3 + camera) * bytes + camera] > 240).toBe(n > 0)
     }
   }
+})
+
+it.runIf(hasFFmpeg)('远处起播只混音剩余区间，按绝对采样位置接回包络和淡出', async () => {
+  const root = await mediaRoot('oneiron audio seek-', 'ffmpeg'), open = project(root)
+  const media = (...args: string[]) => exec(ffmpeg, ['-nostdin', '-v', 'error', ...args], { cwd: root, encoding: 'buffer', maxBuffer: 4_000_000 })
+  await media('-f', 'lavfi', '-i', 'sine=f=733:r=48000:d=14', '-c:a', 'pcm_s16le', 'test.wav')
+  open.project.assets[0].path = 'test.wav'
+  const seq = open.project.sequences[0]
+  seq.tracks = [{ id: 'a', name: '', kind: 'audio', start: 0, duration: 245, clips: [
+    { id: 'head', assetId: movie, start: 0, duration: 14, offset: 0 },
+    { id: 'tail', assetId: movie, start: 5, duration: 240, offset: 48, fadeOut: 48,
+      animation: { volume: [{ at: 48, value: 1 }, { at: 288, value: 0.2 }] } }
+  ] }]
+  const play = async (at: number) => {
+    const { sources, graph, seeks } = livePlan(open, 's', undefined, at).audio!
+    if (at) expect(seeks?.[0]).toBeGreaterThan(6)
+    const args = seeks ? ['-copyts', '-start_at_zero', '-noaccurate_seek', '-ss', String(seeks[0])] : []
+    const { stdout } = await media(...args, '-i', sources[0], '-filter_complex',
+      `${graph},atrim=start=${216 * 1001 / 24000},asetpts=N/SR/TB[out]`, '-map', '[out]', '-f', 's16le', '-')
+    return stdout
+  }
+  const reference = await play(0)
+  expect(reference).toHaveLength((245 - 216) * 2002 * 4)
+  expect((await play(216)).equals(reference)).toBe(true)
+  await media('-f', 'lavfi', '-i', 'sine=f=733:r=44100:d=14', '-c:a', 'pcm_s16le', 'cd.wav')
+  open.project.assets[0].path = 'cd.wav'
+  const full = await play(0), tail = await play(216)
+  expect(tail.length).toBe(full.length)
+  let peak = 0
+  for (let i = 0; i < tail.length; i += 2) peak = Math.max(peak, Math.abs(full.readInt16LE(i) - tail.readInt16LE(i)))
+  expect(peak).toBeLessThanOrEqual(1)
+  seq.bus = { normalize: true }
+  expect(livePlan(open, 's', undefined, 216).audio).toEqual(livePlan(open, 's').audio)
 })
 
 it.runIf(hasFFmpeg)('独立管道从指定帧播放，变速、调色、字幕和透明动画对齐预览，声像和音量对齐成片', async () => {

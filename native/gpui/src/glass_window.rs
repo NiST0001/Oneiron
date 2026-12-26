@@ -19,6 +19,8 @@ mod graphics_frame;
 mod graphics_settings;
 mod history_bottom_style;
 mod keyboard;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod navigation;
 mod owner_pump;
 #[cfg(test)]
@@ -121,6 +123,8 @@ struct GraphicsState {
     paused: bool,
     closing: bool,
     finished: bool,
+    early_opening: bool,
+    material_task: Option<gpui::Task<()>>,
     reported_frame: bool,
     startup_probe: Option<Instant>,
     started: Instant,
@@ -226,6 +230,7 @@ impl GraphicsState {
     fn fail(&mut self, error: String) {
         self.content_glass.borrow_mut().retire();
         if self.error.is_none() {
+            crate::installed::stage(&format!("graphics stopped: {error}"));
             eprintln!("[oneiron-native] graphics stopped: {error}"); self.error = Some(error);
             self.cancel_panel();
         }
@@ -469,6 +474,13 @@ impl RootView {
         Some((root.ui_font.clone(), root.emoji_fonts.clone()))
     }
 
+    pub(crate) fn notification_plate(window: &Window, cx: &App, corner: f32) -> Option<gpui::AnyElement> {
+        let root = Self::for_window(window, cx)?;
+        let graphics = root.read(cx).graphics.borrow();
+        graphics.collect_content_glass(window).then(|| graphics.deferred_glass
+            .overlay_layer(corner, None, graphics.deferred_glass.notification.clone()).into_any_element())
+    }
+
     pub(crate) fn deferred_layer(window: &Window, cx: &App, corner: f32, menu: Option<oneiron_raytrace_lab::glass_surface::GlassPose>) -> Option<impl IntoElement + use<>> {
         let root = Self::for_window(window, cx)?;
         let graphics = root.read(cx).graphics.borrow();
@@ -682,7 +694,7 @@ fn ms(duration: std::time::Duration) -> f64 { duration.as_secs_f64() * 1000. }
 struct CloseGuard(Option<Box<dyn FnOnce()>>);
 impl Drop for CloseGuard { fn drop(&mut self) { if let Some(close) = self.0.take() { close(); } } }
 
-pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, background: Option<DecodedBackground>, video: Option<VideoConfig>, ui_preferences: Option<PathBuf>, backend: Option<backend_workspace::Startup>, on_close: impl FnOnce() + 'static) -> Result<(), String> {
+pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, background: Option<DecodedBackground>, video: Option<VideoConfig>, ui_preferences: Option<PathBuf>, backend: Option<backend_workspace::Startup>, inbox: Option<crate::installed::Inbox>, installed: bool, on_close: impl FnOnce() + 'static) -> Result<(), String> {
     let _close = CloseGuard(Some(Box::new(on_close)));
     let configured_workspace = backend.is_some();
     // The development launcher already allowlists ONEIRON_FRAME_PROFILE. Its `1`
@@ -694,6 +706,12 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
     }
     options.validate()?;
     if background.is_some() && video.is_some() { return Err("background image and video are mutually exclusive".into()); }
+    // Propagate Win32 initialization failures to the desktop error dialog before starting helpers.
+    #[cfg(windows)]
+    let platform = {
+        crate::installed::stage("initializing Win32");
+        gpui_windows::WindowsPlatform::new(false).map_err(|error| format!("Win32: {error:#}"))?
+    };
     let oneiron = background.is_none() && video.is_none();
     let video = video.map(VideoSource::start).transpose()?;
     let bounds: ComposerBounds = Rc::new(RefCell::new(None));
@@ -703,9 +721,12 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
     let sidebar_state = Rc::new(RefCell::new(SidebarShared::default()));
     let topbar_state = Rc::new(RefCell::new(TopbarShared::default()));
     let static_wallpaper = background.is_some();
+    crate::installed::stage("opening UI preferences");
     let ui_store = Store::open(ui_preferences);
     let shortcuts = ui_store.shortcuts();
     let opening_config = ui_store.opening();
+    let play_opening = oneiron && startup_probe.is_none() && opening_config.enabled
+        && !preferences.reduced_motion && !preferences.forced_colors;
     let (wallpaper_settings, wallpaper_error) = match ui_store.wallpaper() {
         Ok(settings) => (settings, None),
         Err(error) => (WallpaperSettings::default(), Some(crate::tr_format!("背景配置读取失败，原配置保留：{error}", "Background settings unavailable. Previous settings retained: {error}"))),
@@ -715,7 +736,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
         renderer: None, gpu_watch: None, gpu_paused: None, window: None, background, wallpaper_settings, oneiron, pending_wallpaper: None, svg: None, svg_task_running: false, video, pending_video: None, video_has_frame: false, video_frame_reports: 0, tick_pending: false, gpu_errors: None, gpu_device: None, gpu_identity_changed: false, registration_error: None, error_generation: 0, error: None, format: None,
         bounds: bounds.clone(), chat_frame: chat_frame.clone(), content_glass: Default::default(), divider_glass: Default::default(),
         dock_close_lights: Default::default(), project_glass: OverlayGlass::default(), project_picker_open: false, media_glass: OverlayGlass::default(), history_bottom_glass: Default::default(), selected_session_glass: Default::default(), session_card_glass: Default::default(), creation_card_glass: Default::default(), session_menu_glass: Default::default(), history_preview_glass: Default::default(), deferred_glass: Default::default(), composer_hidden: false, page_animating: false, attachment: attachment.clone(), picker: picker.clone(), sidebar: sidebar_state.clone(), sidebar_glass: Default::default(), topbar: topbar_state.clone(), logical_size: (1280, 800), scale: 1.0, active: true, paused: false,
-        closing: false, finished: false, reported_frame: false, startup_probe, started: Instant::now(), clock: MotionClock::default(), preferences, options,
+        closing: false, finished: false, early_opening: installed && play_opening, material_task: None, reported_frame: false, startup_probe, started: Instant::now(), clock: MotionClock::default(), preferences, options,
         lights_need_prepaint: false, slider: None, ui_store, ui_store_ready: false, ui_save_error: None, panel_edit_notice: None, drag_snapshot: None,
         pending_reflections: None, reflection_task: None,
     }));
@@ -727,14 +748,22 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
     }
     let state = graphics.clone();
     let registration = Rc::new(RefCell::new(None)); let app_registration = registration.clone();
+    crate::installed::stage("initializing GPUI");
     #[cfg(target_os = "linux")]
     let application = gpui_platform::linux(gpui::WindowingModes::WAYLAND);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    let application = gpui::Application::with_platform(Rc::new(platform));
+    #[cfg(target_os = "macos")]
     let application = gpui_platform::application();
+    #[cfg(target_os = "macos")]
+    if startup_probe.is_none() { mac_menu::on_reopen(&application, &state); }
     application.with_assets(()).run(move |cx: &mut App| {
         if let Some(start) = startup_probe {
             eprintln!("[oneiron-startup] stage=app_ready pid={} elapsed_ms={:.3}", std::process::id(), ms(start.elapsed()));
         }
+        let app_id = if startup_probe.is_some() { "dev.oneiron.native.startup-probe" } else { "dev.oneiron.native" };
+        cx.set_app_identity(app_id, "Oneiron");
+        crate::installed::stage("GPUI ready; loading fonts");
         cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(oneiron_native_dev::emoji::FONT)])
             .expect("register embedded Noto Color Emoji");
         gpui_base::init(cx); init_workspace_keys(cx); cx.set_reduce_motion(preferences.reduced_motion);
@@ -752,15 +781,23 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
         crate::i18n::install(cx, state.borrow().ui_store.language(), move |language| {
             owner.upgrade().unwrap().borrow_mut().ui_store.save_language(language)
         });
+        #[cfg(target_os = "macos")]
+        if startup_probe.is_none() { mac_menu::install(cx, &state); }
         let window_state = state.clone();
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
             window_min_size: Some(size(px(420.), px(240.))),
-            app_id: Some(if startup_probe.is_some() { "dev.oneiron.native.startup-probe" } else { "dev.oneiron.native" }.into()),
+            app_id: Some(app_id.into()),
             focus: startup_probe.is_none(),
             ..Default::default()
         };
+        crate::installed::stage("opening native window and GPU surface");
         let result = cx.open_window(window_options, move |window, cx| {
+            crate::installed::stage(if window.is_visible() {
+                "window visible; building workspace"
+            } else {
+                "window hidden; building workspace"
+            });
             if let Some(start) = startup_probe {
                 eprintln!("[oneiron-startup] stage=window_builder_enter elapsed_ms={:.3}", ms(start.elapsed()));
                 window.set_window_title(&format!("Oneiron startup probe ({})", std::process::id()));
@@ -803,7 +840,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
             let terminal = if let Some(startup) = &backend { startup.terminal(cx) }
                 else { cx.new(|cx| crate::terminal_pane::TerminalPane::new(0, false, cx)) };
             let dock = DockHandle::startup(oneiron);
-            let backend = backend.zip(interactions.clone()).zip(media_dialog.clone()).map(|((startup, panel), dialog)| {
+            let mut backend = backend.zip(interactions.clone()).zip(media_dialog.clone()).map(|((startup, panel), dialog)| {
                 content.update(cx, |view, cx| {
                     view.enable_backend_composer(window, cx);
                     view.set_backend_panel(panel.clone(), cx);
@@ -904,11 +941,10 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                 }
                 if let Some(panel) = interactions {
                     subscriptions::interactions(&panel, &sidebar, &content, backend.as_ref(), request_close, window, cx);
-                    owner_pump::start(backend.as_ref().and_then(backend_workspace::Workspace::attach_history_wake), window, cx);
+                    owner_pump::start(backend.as_ref().and_then(backend_workspace::Workspace::attach_history_wake), inbox, window, cx);
+                    if installed && let Some(workspace) = &mut backend { workspace.start_services(); }
                 }
-                let opening = (oneiron && startup_probe.is_none() && opening_config.enabled
-                    && !preferences.reduced_motion && !preferences.forced_colors)
-                    .then(|| (opening_config, opening::Player::new(opening::Stage::Gather)));
+                let opening = play_opening.then(|| (opening_config, opening::Player::new(opening::Stage::Gather)));
                 RootView { terminal, content, sidebar, topbar, dock, graphics_settings, opening_editor, ui_font, emoji_fonts, opening, graphics: root_graphics, panel_focus: cx.focus_handle(),
                     panel_search_focus: None, divider_focus: BTreeMap::new(), divider_grab: None, close_press: None, settings_open: false, global_stats: false,
                     oneiron_recents: Default::default(),
@@ -926,7 +962,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                 if startup_probe.is_none() { cx.activate(true); }
             },
             Err(error) => {
-                state.borrow_mut().fail(error.to_string());
+                state.borrow_mut().fail(format!("{error:#}"));
                 shutdown::request(&state, &cx.to_async());
             }
         }

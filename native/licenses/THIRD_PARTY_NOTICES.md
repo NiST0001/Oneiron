@@ -4,7 +4,7 @@ Oneiron 自有代码采用 [MIT + NO CLAUDE（MITNC-1.0）](Oneiron-LICENSE.txt)
 
 ## Pi、Node.js 与终端
 
-- **Pi 1.10.0** — Copyright (c) 2026 Earendil Inc.，[MIT 原文](node/pi-1.10.0-LICENSE.txt)取自[上游 v1.10.0](https://github.com/earendil-works/pi/blob/v1.10.0/LICENSE)。Oneiron 修改了 SDK 的宿主接入、运行时与权限通信。Pi MCP 附 [Anthropic MCP SDK 通知](node/pi-mcp-modelcontextprotocol-notice.txt)，Pi Schema 附 TypeBox 通知（T11）。
+- **Pi 1.12.0** — Copyright (c) 2026 Earendil Inc.，[MIT 原文](node/pi-1.12.0-LICENSE.txt)取自[上游 v1.12.0](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE)。Oneiron 修改了 SDK 的宿主接入、运行时与权限通信。Pi MCP 附 [Anthropic MCP SDK 通知](node/pi-mcp-modelcontextprotocol-notice.txt)，Pi Schema 附 TypeBox 通知（T11）。
 - **Node.js** — 实际运行时自带的许可与嵌入组件通知见安装根的 `node/LICENSE`。当前 [npm 依赖清单](node-current.md)按锁定路径区分嵌套版本，T 编号对应[许可及通知正文](node-notices.txt)。同文合并，保留来源差异。三个 AWS 包对应上游 v3.1188.0 的根许可（T03）。`proxy-agent-negotiate` 1.1.0 的发布包和对应源码目录均未附独立版权行，T63 列出作者、源码及 MIT 标准条款。
 - **终端** — [node-pty](node/node-pty-1.1.0-LICENSE.txt)、[winpty](node/winpty-LICENSE.txt) 与 [Microsoft Terminal](node/microsoft-terminal-v1.23.12811.0-LICENSE.txt) 分别保留通知。预编译组件按实际交付文件复核。
 

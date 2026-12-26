@@ -167,7 +167,7 @@ package = "wgpu"
 [target.'cfg(target_os = "windows")'.dependencies.wgpu]
 version = "30.0.1"
 default-features = false
-features = ["std", "vulkan", "wgsl"]
+features = ["std", "vulkan", "dx12", "wgsl"]
 
 [target.'cfg(target_os = "macos")'.dependencies.wgpu]
 version = "30.0.1"

@@ -36,6 +36,7 @@ impl CompletionPrefix {
 }
 
 /// Capture only the completions observed when the exact session was selected.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct UnreadReceipt {
     path: String,
     cwd: Option<String>,
@@ -58,6 +59,7 @@ pub(crate) struct UnreadSessions {
     read_here: BTreeMap<String, CompletionPrefix>,
     summary: Option<UnreadSummary>,
     versioned: bool,
+    viewing: Option<(UnreadReceipt, u64, std::time::Instant)>,
 }
 
 fn exact_path(value: &Value) -> Option<String> {
@@ -203,11 +205,25 @@ impl UnreadSessions {
             prefix: entry.prefix() })
     }
 
-    pub(crate) fn read_painted_tail(&mut self, target: &ConversationTarget, root: u64) -> bool {
-        let Some(path) = target.session_path.as_deref() else { return false; };
-        let Some(entry) = self.summary.as_ref().and_then(|s| s.entries.get(path)) else { return false; };
-        if entry.first_generation.is_none() || root <= entry.history_floor { return false; }
-        self.receipt_for(&target.cwd, path, target.session_id.as_deref()).is_some_and(|receipt| self.read(receipt))
+    pub(crate) fn painted_tail(&self, target: &ConversationTarget, root: u64) -> Option<UnreadReceipt> {
+        let path = target.session_path.as_deref()?;
+        let entry = self.summary.as_ref()?.entries.get(path)?;
+        if entry.first_generation.is_none() || root <= entry.history_floor { return None; }
+        self.receipt_for(&target.cwd, path, target.session_id.as_deref())
+    }
+
+    pub(crate) fn interrupt_reading(&mut self) { self.viewing = None; }
+
+    // A cached paint can be present on the very first poll after focus returns.
+    pub(crate) fn confirm_visible(&mut self, receipt: Option<UnreadReceipt>, revision: u64, now: std::time::Instant) -> bool {
+        let Some(receipt) = receipt else { self.interrupt_reading(); return false; };
+        let since = self.viewing.take().filter(|(old, rev, _)| *rev == revision && *old == receipt)
+            .map_or(now, |(_, _, since)| since);
+        if now.duration_since(since) >= std::time::Duration::from_millis(1200) {
+            return self.read(receipt);
+        }
+        self.viewing = Some((receipt, revision, since));
+        false
     }
 
     pub(crate) fn can_read(&self, receipt: &UnreadReceipt) -> bool {
@@ -276,12 +292,22 @@ mod tests {
             "generation":n,"firstGeneration":1,"completionCount":n}]});
         unread.observe_at(&snapshot(1), 7);
         unread.observe_at(&snapshot(1), 10);
-        assert!(!unread.read_painted_tail(&target, 7));
-        assert!(unread.read_painted_tail(&target, 8));
+        let start = std::time::Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        assert!(unread.painted_tail(&target, 7).is_none());
+        let first = unread.painted_tail(&target, 8);
+        assert!(!unread.confirm_visible(first.clone(), 1, start));
+        unread.interrupt_reading();
+        assert!(!unread.confirm_visible(first.clone(), 1, at(5000)));
+        assert!(!unread.confirm_visible(first.clone(), 2, at(6100)));
+        assert!(!unread.confirm_visible(first.clone(), 2, at(7299)));
+        assert!(unread.confirm_visible(first, 2, at(7300)));
         unread.observe_at(&snapshot(2), 12);
-        assert!(!unread.read_painted_tail(&target, 11));
+        assert!(unread.painted_tail(&target, 11).is_none());
         assert_eq!(unread.summary().unwrap().count, 1);
-        assert!(unread.read_painted_tail(&target, 13));
+        let second = unread.painted_tail(&target, 13);
+        assert!(!unread.confirm_visible(second.clone(), 2, at(8000)));
+        assert!(unread.confirm_visible(second, 2, at(9200)));
     }
 
     #[test]

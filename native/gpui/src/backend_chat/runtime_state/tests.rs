@@ -581,6 +581,39 @@ fn send_preview_retires_on_failure_diversion_and_switch_and_skips_tab() {
     }
 }
 
+#[test]
+fn send_preview_survives_reselection_and_background_ack_until_sdk_append() {
+    for diverted in [false, true] {
+        let (mut chat, sample, _) = with_metrics();
+        chat.streaming = Some(true);
+        let scope = chat.selection().unwrap().clone();
+        let draft = DraftReceipt { revision: 1, text: "steer".into(), attachment_ids: vec![], reference_ids: vec![] };
+        let ticket = chat.send("a", draft, ConversationMode::Build).unwrap();
+        let mut ack = json!({"phase":"accepted","target":scope.target.wire(scope.revision),"info":sample});
+        if diverted { ack["diverted"] = json!("queued"); }
+        chat.activate(Some(("b".into(), ConversationTarget::new_session("/work".into())))).unwrap();
+        assert!(chat.send_previews().is_empty());
+        chat.handle_event(reply(ticket, Method::ConversationSend, ack));
+        chat.activate(Some((scope.route, scope.target))).unwrap();
+        chat.set_active(false).unwrap();
+        chat.set_active(true).unwrap();
+        chat.reconcile_send_previews();
+        if diverted {
+            assert!(chat.send_previews().is_empty());
+            continue;
+        }
+        assert_eq!(chat.send_previews()[0].ticket, ticket);
+        chat.admission.selected = true;
+        chat.adopt_runtime_info(&sample, 1, true, true);
+        chat.handle_event(push(3, "oneiron:agent-event", json!({"type":"message_end","_oneironLive":{
+            "backendId":"backend-1","cwd":"/work","sessionPath":"/sdk/a.jsonl","revision":3},
+            "message":{"role":"user","content":"steer","_oneironLiveMessageId":"u","_oneironNativeEntryId":"sdk-u"}})));
+        chat.reconcile_send_previews();
+        assert!(chat.send_previews().is_empty());
+        assert_eq!(chat.history().unwrap().entries().len(), 1);
+    }
+}
+
 fn streaming_after_send(text: &str) -> (BackendChat, history_load_tests::TestWire) {
     let (mut chat, sample, wire) = with_metrics();
     let draft = DraftReceipt { revision: 1, text: text.into(), attachment_ids: vec![], reference_ids: vec![] };

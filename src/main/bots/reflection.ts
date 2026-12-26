@@ -66,8 +66,9 @@ export function botState(root: string, call: BotChannel) {
   const reflection = () => readJson<Reflection>(file('reflection'), { recent: [], lastReviewAt: null, lastMessageAt: null })
   const saveMood = async (change: Partial<Mood>) => {
     const old = await emotion()
-    await writeAtomicJson(file('emotion-state'), { emotion: change.emotion || old.emotion,
-      state: change.state || old.state, updatedAt: Date.now() })
+    const next = { emotion: change.emotion || old.emotion, state: change.state || old.state, updatedAt: Date.now() }
+    await writeAtomicJson(file('emotion-state'), next)
+    return next
   }
 
   async function review(stage: (role: Stage, prompt: string, input: object) => Promise<string>,

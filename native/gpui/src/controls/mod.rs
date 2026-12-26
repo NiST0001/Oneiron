@@ -1,5 +1,6 @@
 pub(crate) mod appearance;
 pub(crate) mod reference_link;
+pub(crate) mod media_viewport;
 pub(crate) mod content_glass;
 mod corner_lights;
 pub(crate) mod ember;
@@ -12,7 +13,6 @@ pub(crate) use oneiron_native_dev::row_band::{RowBand, RowGrid};
 pub use oneiron_native_dev::activation::primary_activation;
 
 pub(crate) use corner_lights::{chamfered_rect_points, orange_corner_lights, orange_corner_lights_scaled};
-#[cfg(feature = "creation")]
 pub(crate) use corner_lights::selection_corners;
 pub use glass_button::{ButtonGeometry, GlassButtonState};
 pub use icons::{ControlIcon, control_icon, paint_icon};

@@ -21,10 +21,17 @@ pub(super) fn register(window: &Window, cx: &mut App, window_state: &Graphics,
     }
     let frame_state = window_state.clone();
     let frame_app = cx.to_async();
+    let mut first_draw = true;
+    let mut first_skip = true;
+    let mut first_cover = true;
     match HasWindowHandle::window_handle(window).map_err(|error| error.to_string()).and_then(|handle| {
         register_frame_underlay(handle.as_raw(), move |mut frame| {
             let mut state = frame_state.borrow_mut();
-            let material = match state.draw(&mut frame) {
+            if first_draw {
+                crate::installed::stage("building first frame");
+                first_draw = false;
+            }
+            let material = match state.draw(&mut frame, &frame_state, &frame_app) {
                 Ok(material) => material,
                 Err(error) => {
                     if state.gpu_identity_changed || state.gpu_errors.as_ref().is_some_and(|errors| errors.completion_error().is_some()) {
@@ -33,13 +40,22 @@ pub(super) fn register(window: &Window, cx: &mut App, window_state: &Graphics,
                         shutdown::request(&frame_state, &frame_app);
                         anyhow::bail!(error);
                     }
+                    if !state.reported_frame && first_skip {
+                        crate::installed::stage(&format!("frame skipped: {error}"));
+                        first_skip = false;
+                    }
                     eprintln!("[oneiron-native] frame skipped: {error}");
                     if frame.phase == FramePhase::Underlay { clear_frame(&mut frame); }
                     return Ok(());
                 }
             };
             let (width, height) = frame.size;
+            if first_cover && state.early_opening && frame.phase == FramePhase::Overlay && state.renderer.is_none() {
+                frame.after_present(|| crate::installed::stage("opening present returned"));
+                first_cover = false;
+            }
             if material && !state.reported_frame {
+                crate::installed::stage("submitting first frame");
                 if let Some(start) = startup_probe {
                     eprintln!("[oneiron-startup] stage=first_frame_submit elapsed_ms={:.3} size={}x{} present_feedback=none",
                         ms(start.elapsed()), width, height);
@@ -57,7 +73,7 @@ pub(super) fn register(window: &Window, cx: &mut App, window_state: &Graphics,
             state.gpu_paused = Some(guard.startup_gpu_pause());
             *registration.borrow_mut() = Some(guard);
             if state.gpu_device.is_none() {
-                state.fail("original Wayland GPU unavailable; material startup stopped".into());
+                state.fail("original GPUI device unavailable; material startup stopped".into());
                 drop(state);
                 shutdown::request(window_state, &cx.to_async());
             }
@@ -156,7 +172,7 @@ impl AcceptedUnderlay {
 
 impl GraphicsState {
     // True only at the end of a complete material frame's overlay phase.
-    fn draw(&mut self, frame: &mut UnderlayFrame<'_>) -> Result<bool, String> {
+    fn draw(&mut self, frame: &mut UnderlayFrame<'_>, owner: &Graphics, app: &gpui::AsyncApp) -> Result<bool, String> {
         if self.closing { return Ok(false); }
         if self.gpu_device.is_none() {
             self.gpu_device = Some((*frame.context.device).clone());
@@ -174,8 +190,8 @@ impl GraphicsState {
         if let Some(error) = self.gpu_errors.as_ref().and_then(|errors| errors.observe_error(&mut self.error_generation)) {
             return Err(error);
         }
-        if frame.phase == FramePhase::Underlay && self.renderer.is_none() && self.error.is_none() {
-            self.build_first_underlay(frame)?;
+        if frame.phase == FramePhase::Underlay && self.renderer.is_none() && self.error.is_none() && self.material_task.is_none() {
+            self.build_first_underlay(frame, owner, app)?;
         }
         if !self.reported_frame && (self.renderer.is_none() || self.error.is_some()) {
             if frame.phase == FramePhase::Underlay { clear_frame(frame); }
@@ -299,6 +315,9 @@ impl GraphicsState {
                 }
                 if let Some((panel, pose)) = deferred.parent_menu.get() {
                     poses.push((normalize_patch(panel), pose.popup_parent()));
+                }
+                if let Some(panel) = deferred.notification.get() {
+                    poses.push((normalize_patch(panel), GlassPose::default().picker()));
                 }
                 if let Some(panel) = deferred.menu.get() {
                     poses.push((normalize_patch(panel), deferred.menu_pose.get()));

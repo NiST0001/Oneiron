@@ -17,7 +17,8 @@ pub(super) fn asset_link(a: &Value) -> Link {
 }
 
 pub(super) fn look_link(project: &Value, entity: &Value, variant: Option<&Value>) -> Link {
-    let variant = variant.or_else(|| (entity["variantMode"] == "only").then(|| entities::display_look(entity)));
+    let variant = variant.or_else(|| (entity["variantMode"] == "only").then(|| entities::display_look(entity))
+        .filter(|look| !std::ptr::eq(*look, entity)));
     let look = variant.unwrap_or(entity);
     let assets = &project["assets"];
     let mut title = label(&entity["name"]).to_owned();
@@ -66,7 +67,7 @@ fn resolve(project: &Value, tail: &str) -> Option<(usize, Link)> {
     found.map(|(e, v)| (best, look_link(project, e, v)))
 }
 
-fn links(project: &Value, text: &str) -> Vec<(Range<usize>, Link)> {
+pub(super) fn links(project: &Value, text: &str) -> Vec<(Range<usize>, Link)> {
     let mut end = 0;
     let mut result = Vec::new();
     for (i, _) in text.match_indices('@') {
@@ -79,10 +80,62 @@ fn links(project: &Value, text: &str) -> Vec<(Range<usize>, Link)> {
     result
 }
 
+pub(super) fn marker_title(name: &str) -> String {
+    name.replace(['【','】','\n','\r'], " ")
+}
+
+fn renamed_titles(text: &str, hits: &[(Range<usize>, Link)]) -> Vec<(Range<usize>, String)> {
+    hits.iter().filter_map(|(range, link)| {
+        let (old, _) = text[range.clone()].strip_prefix("@【")?.rsplit_once('#')?;
+        let title = marker_title(&link.title);
+        let start = range.start + "@【".len();
+        (old != title).then(|| (start..start + old.len(), title))
+    }).collect()
+}
+
+// Apply only the labels, from right to left so the original byte offsets stay valid.
+pub(super) fn refresh_titles<E: EntityInputHandler + 'static>(input: &Entity<E>, text: &str,
+    hits: &[(Range<usize>, Link)], mut selection: Range<usize>, window: &mut Window, cx: &mut App,
+    restore: impl FnOnce(&mut E, Range<usize>, &mut Context<E>)) -> bool {
+    let edits = renamed_titles(text, hits);
+    if edits.is_empty() { return false; }
+    input.update(cx, |state, cx| {
+        if state.marked_text_range(window, cx).is_some() { return false; }
+        for (range, title) in edits.into_iter().rev() {
+            for pos in [&mut selection.start, &mut selection.end] {
+                if *pos >= range.end { *pos = *pos - range.len() + title.len(); }
+                else if *pos > range.start { *pos = range.start + title.len(); }
+            }
+            let start = text[..range.start].encode_utf16().count();
+            let end = start + text[range].encode_utf16().count();
+            state.replace_text_in_range(Some(start..end), &title, window, cx);
+        }
+        restore(state, selection, cx);
+        true
+    })
+}
+
+#[test]
+fn rename_only_changes_resolved_file_labels() {
+    let project = json!({"assets":[{"id":"abc1","path":"/新#名.png"},{"id":"abc2","path":"/旧.png"}]});
+    let text = "🌊@【旧.png#abc1】 @【旧.png#abc2】 @【旧.png#abc】 @【旧.png#lost】";
+    let mut result = text.to_owned();
+    for (range, title) in renamed_titles(text, &links(&project, text)).into_iter().rev() {
+        result.replace_range(range, &title);
+    }
+    assert_eq!(result, text.replacen("旧.png", "新#名.png", 1));
+}
+
 impl CreationPanel {
-    pub(super) fn mention_links(&self, input: &Entity<TextareaState>, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+    pub(super) fn mention_links(&self, input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let owner = cx.weak_entity();
-        overlay(input, links(&self.data["project"], &input.read(cx).value()), move |id, window, cx| {
+        let text = input.read(cx).value();
+        let mut hits = links(&self.data["project"], &text);
+        if refresh_titles(input, &text, &hits, input.read(cx).selected_range(), window, cx,
+            |state, range, cx| state.set_selected_range(range, cx)) {
+            hits = links(&self.data["project"], &input.read(cx).value());
+        }
+        overlay(input, hits, move |id, window, cx| {
             let _ = owner.update(cx, |this, cx| this.view_original(id, window, cx));
         })
     }

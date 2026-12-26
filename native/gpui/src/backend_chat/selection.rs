@@ -152,6 +152,7 @@ impl BackendChat {
             // Migration and an explicit Open on a copy/fork both request Resume.
             self.explicit_open = Some(next.revision);
         }
+        self.restore_previews(&next);
         self.selected = Some(next);
         self.admission.selected = true;
         if let Err(error) = self.read_missing_gates() { self.error = Some(error); }
@@ -314,7 +315,13 @@ impl BackendChat {
     }
 
     pub(super) fn retire_display(&mut self) {
-        self.send_previews = Default::default();
+        let previews = std::mem::take(&mut self.send_previews);
+        if !self.closing && !previews.rows.is_empty()
+            && let Some(scope) = &self.selected
+            && let Some(history) = self.history.get_mut(&scope.route)
+            && scope.target.history_target().as_ref() == Some(history.target()) {
+            history.parked_previews = previews;
+        }
         if let Some(receipt) = self.admission.attempt.take()
             && let Some(route) = self.sending_route.take() {
             self.parked_sends.insert(receipt.ticket, (route, receipt));
@@ -360,6 +367,7 @@ impl BackendChat {
         self.error = None;
         if let Some(scope) = self.selected.clone() {
             self.activate_history(&scope)?;
+            self.restore_previews(&scope);
             // Queue the new intent before any independent disk read.
             let registration = if self.interactive { self.register_selection() } else { Ok(()) };
             self.start_initial_history();
@@ -368,6 +376,11 @@ impl BackendChat {
             self.retire_host_selection()?;
         }
         Ok(())
+    }
+    pub(super) fn restore_previews(&mut self, scope: &Selection) {
+        if let Some(history) = self.history.get_mut(&scope.route) {
+            self.send_previews = std::mem::take(&mut history.parked_previews);
+        }
     }
     pub(super) fn activate_history(&mut self, scope: &Selection) -> Result<(), &'static str> {
         let retired = if let Some(target) = scope.target.history_target() {
@@ -413,10 +426,7 @@ impl BackendChat {
         if !self.available() { return Err("allocated draft no longer selected"); }
         // The journal renews the selection, but the allocated draft is still
         // showing the same Send while its first real user entry loads.
-        let previews = std::mem::take(&mut self.send_previews);
-        let result = self.activate(Some((route.to_owned(), target.clone())));
-        self.send_previews = previews;
-        result
+        self.activate(Some((route.to_owned(), target.clone())))
     }
     /// Workspace keeps the old model projection only while this exact auxiliary registration is live.
     pub(crate) fn allocated_draft_registration_pending(&self, selection: &Selection) -> bool {

@@ -101,6 +101,7 @@ impl Browser {
     }
 
     pub(super) fn favorite_form(&self, edit: &Editor, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        style::notifications::sync("favorite-error", edit.error.as_deref(), window, cx);
         let p = self.palette;
         let forced = p == NativePalette::Contrast;
         let draft = edit.draft(cx);
@@ -168,7 +169,6 @@ impl Browser {
             .child(div().flex_none().text_size(px(21.)).child(if edit.existing { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏文件夹") }))
             .child(style::scroll_viewport("favorite-fields", &edit.scroll, p, cx).flex_1().min_h_0()
                 .child(div().w_full().flex().justify_center().child(form)))
-            .when_some(edit.error.clone(), |d, error| d.child(div().text_color(rgb(p.selection_ink())).child(error)))
             .child(footer)
     }
 }

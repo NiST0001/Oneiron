@@ -60,7 +60,6 @@ export function publishNativeModelMetadataHint(
 }
 
 function notifySessionCompleted(bridge: BackendEventsPort, backend: BackendRecord) {
-  if (backend.localFollowUps?.length) return
   const notice = bridge.sessionCompletionNotice(backend)
   const scope = bridge.capturePendingScope(backend)
   const nameEpoch = bridge.notificationNameEpochs?.get(backend)
@@ -72,8 +71,7 @@ function notifySessionCompleted(bridge: BackendEventsPort, backend: BackendRecor
       || (backend.activeRunId != null && backend.activeRunId !== scope.runId)
       || scope.generation !== lifecycle.generation || scope.token !== lifecycle.token
       || notice.cwd !== backend.cwd || notice.sessionPath !== backend.sessionPath
-      || (notice.sessionName && nameEpoch !== bridge.notificationNameEpochs?.get(backend))
-      || (backend.localFollowUps?.length ?? 0) > 0) {
+      || (notice.sessionName && nameEpoch !== bridge.notificationNameEpochs?.get(backend))) {
       throw new Error('Native completion notification source retired')
     }
   }
@@ -274,7 +272,7 @@ export function attachBackendEvents(bridge: BackendEventsPort, backend: BackendR
 
     const { runningStateChanged, sessionCompleted } = backendEffect
     // Snapshot before callbacks and telemetry retire the run. Unread is independent
-    // of OS notification preferences and local queue suppression.
+    // of OS notification preferences.
     const nativeUnread = bridge.host?.nativeScopedEvents === true && type === 'agent_settled'
     const unread = nativeUnread && (backend.completionState === 'completed' || backend.completionState === 'failed')
       ? bridge.captureNativeUnreadCompletion(backend, notificationTurn) : undefined

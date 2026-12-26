@@ -256,7 +256,6 @@ impl RootView {
                         .unwrap_or_else(|| if target.branch.is_some() { crate::i18n::tr("请输入有效的本地分支名。").into() }
                             else { crate::i18n::tr("请输入单个文件夹名。").into() }))))
                     .child(div().whitespace_normal().child(crate::tr_format!("{effect} 会话、草稿、收藏和归档随目录迁移，远端保持原状。", "{effect} Chats, drafts, favorites and archives move with the folder. Remotes stay unchanged.")))
-                    .when_some(picker.notice, |body, notice| body.child(notice))
                     .child(popup_button("project-rename", crate::i18n::tr("确认改名"), next.is_some() && !picker.pending(), palette, window, cx)
                         .on_click(cx.listener(|this, click, window, cx| {
                             if primary_activation(click) { this.save_project_rename(window, cx); }

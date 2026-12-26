@@ -88,12 +88,12 @@ type RpcInternals = {
   requestId: number
 }
 
-/** SDK 1.10.0's thinking setter awaits send but discards its negative reply.
+/** SDK 1.12.0's thinking setter awaits send but discards its negative reply.
  * Only intercept that synchronous send; the SDK owns correlation and timeout. */
 export function setSdkThinkingLevel(client: RpcClient, level: Parameters<RpcClient['setThinkingLevel']>[0]): Promise<void> {
   const rpc = client as unknown as RpcInternals
   const { send, getData } = RpcClient.prototype as unknown as RpcInternals
-  if (VERSION !== '1.10.0' || typeof send !== 'function' || typeof getData !== 'function'
+  if (VERSION !== '1.12.0' || typeof send !== 'function' || typeof getData !== 'function'
     || rpc.send !== send || rpc.getData !== getData) return client.setThinkingLevel(level)
 
   const hadOwnSend = Object.hasOwn(rpc, 'send')

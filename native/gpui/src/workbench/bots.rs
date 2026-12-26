@@ -3,7 +3,7 @@
 use oneiron_native_dev::scroll::SmoothViewport;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use gpui::{ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, ScrollHandle, Window, div, prelude::*, px};
-use gpui_base::{Button, input::{InputState, Textarea, TextareaState}};
+use gpui_base::{Button, input::{InputEvent, InputState, Textarea, TextareaState}};
 use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
     conversation_state::ConversationTarget, p4_models::panel_style::{self as style, PanelPicker, PickerChoice, PickerView}, theme::NativePalette};
 use serde_json::{Value, json};
@@ -28,7 +28,8 @@ pub(crate) struct BotPanel {
     plugins: Vec<Value>,
     capabilities: Vec<Value>,
     projects: Vec<Value>,
-    saved_projects: Value,
+    saved_profile: Value,
+    edited_fields: std::collections::BTreeSet<&'static str>,
     template: Value,
     default_directory: String,
     create_directory: Option<String>,
@@ -53,11 +54,26 @@ impl EventEmitter<ShowBotPage> for BotPanel {}
 fn label(v: &Value) -> &str { v.as_str().unwrap_or_default() }
 fn rows(v: &Value) -> &[Value] { v.as_array().map(Vec::as_slice).unwrap_or_default() }
 
+fn field_text(form: &Value, path: &str) -> String {
+    let v = form.pointer(path).unwrap_or(&Value::Null);
+    if v.is_number() { v.to_string() } else { label(v).to_owned() }
+}
+
+impl Field {
+    fn value(&self, cx: &gpui::App) -> String {
+        match self { Self::Line(s) => s.read(cx).value().to_string(), Self::Body(s) => s.read(cx).value().to_string() }
+    }
+}
+
 impl BotPanel {
+    fn profile_changed(&self) -> bool {
+        self.create_directory.is_some() || !self.edited_fields.is_empty() || self.form != self.saved_profile
+    }
+
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
             scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
-            saved_projects: Value::Null, template: Value::Null, default_directory: String::new(), create_directory: None,
+            saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
     }
@@ -117,11 +133,16 @@ impl BotPanel {
         self.create_directory = None;
         self.plugins.clear();
         self.capabilities.clear();
+        if self.page == Page::Profile {
+            self.agent_folds.clear();
+            self.fold_frame = None;
+        }
         self.projects.clear();
-        self.saved_projects = form["projects"].clone();
+        self.saved_profile = Value::Null;
+        self.edited_fields.clear();
         self.models.close_profile();
         self.form = if page == Page::Memories { json!({"query": self.facts["query"]}) } else { form };
-        if page == Page::Profile { self.init_embedding(); }
+        if page == Page::Profile { self.init_profile(); }
         self.page = page;
         self.error = None;
         self.scroll.set_offset(Default::default());
@@ -181,6 +202,7 @@ impl BotPanel {
                     self.plugins = rows(&data["items"]).to_vec();
                     self.capabilities = rows(&data["capabilities"]).to_vec();
                     self.form["pluginIds"] = data["pluginIds"].take();
+                    self.saved_profile["pluginIds"] = self.form["pluginIds"].clone();
                 }
                 "read" => self.edit_profile(data["bot"].take(), cx),
                 "status" => self.facts = data,
@@ -228,11 +250,28 @@ impl BotPanel {
             }))
     }
     fn field(&mut self, path: &'static str, title: &str, body: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let v = self.form.pointer(path).unwrap_or(&Value::Null);
-        let initial = if v.is_number() { v.to_string() } else { label(v).to_owned() };
-        let field = self.fields.entry(path).or_insert_with(|| if body {
-            Field::Body(cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).auto_grow(2, 8).submit_on_enter(false).default_value(initial)))
-        } else { Field::Line(cx.new(|cx| InputState::new(window, cx).default_value(initial))) });
+        let profile = self.page == Page::Profile;
+        let field = self.fields.entry(path).or_insert_with(|| {
+            let initial = field_text(&self.form, path);
+            let field = if body {
+                let rows = if matches!(path, "/instructions" | "/rule" | "/soul") { (5, 16) } else { (2, 8) };
+                Field::Body(cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx)
+                    .auto_grow(rows.0, rows.1).submit_on_enter(false).default_value(initial)))
+            } else { Field::Line(cx.new(|cx| InputState::new(window, cx).default_value(initial))) };
+            if profile && path != "/port" {
+                let changed = move |p: &mut Self, event: &InputEvent, cx: &mut Context<Self>| {
+                    if !matches!(event, InputEvent::Change) { return; }
+                    let dirty = p.fields.get(path).is_some_and(|f| f.value(cx) != field_text(&p.saved_profile, path));
+                    let changed = if dirty { p.edited_fields.insert(path) } else { p.edited_fields.remove(path) };
+                    if changed { cx.notify(); }
+                };
+                match &field {
+                    Field::Line(state) => cx.subscribe(state, move |p, _, event, cx| changed(p, event, cx)),
+                    Field::Body(state) => cx.subscribe(state, move |p, _, event, cx| changed(p, event, cx)),
+                }.detach();
+            }
+            field
+        });
         let input = match field {
             Field::Line(state) => style::input(state, self.palette, cx),
             Field::Body(state) => style::raised(div().w_full().px_2().py_1().flex_none(), self.palette,
@@ -244,7 +283,7 @@ impl BotPanel {
         let mut data = self.form.clone();
         for (path, field) in &self.fields {
             let Some(dest) = data.pointer_mut(path) else { continue; };
-            let value = match field { Field::Line(s) => s.read(cx).value().to_string(), Field::Body(s) => s.read(cx).value().to_string() };
+            let value = field.value(cx);
             *dest = match *path {
                 "/port" => continue,
                 "/settings/contextTurns" | "/settings/contextTokens" => match value.trim().parse::<u32>() {
@@ -271,7 +310,7 @@ impl BotPanel {
             let op = if data["botId"].is_string() { "save" } else { "create" };
             if op == "save" {
                 if data["soul"] == self.form["soul"] { data.as_object_mut().unwrap().remove("soul"); }
-                if data["projects"] == self.saved_projects { data.as_object_mut().unwrap().remove("projects"); }
+                if data["projects"] == self.saved_profile["projects"] { data.as_object_mut().unwrap().remove("projects"); }
             }
             let mut args = json!({"botId":data["botId"], "draft":data});
             if op == "create" && let Some(directory) = &self.create_directory {
@@ -370,14 +409,28 @@ mod sidebar;
 pub(crate) use sidebar::bot_card;
 impl Render for BotPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = match self.page {
+        let body = match self.page {
             Page::List => self.list(), Page::Profile => self.profile(window,cx),
             Page::Status => self.status(window, cx),
             Page::Memories => self.memories(window,cx), Page::Fact => self.fact_form(window,cx),
         };
         if self.page == Page::List { return body.into_any_element(); }
-        if let Some(error) = &self.error { body = body.child(error.clone()); }
-        div().id(match self.page { Page::Status => "bot-status-scroll", Page::Memories | Page::Fact => "bot-memory-scroll", _ => "bot-profiles-scroll" }).size_full().flex().flex_col()
-            .smooth_y(window, cx, Some(&self.scroll)).child(style::scroll_body(px(0.), body)).into_any_element()
+        style::notifications::sync("bot-notice", self.error.as_deref(), window, cx);
+        let scroll = div().id(match self.page { Page::Status => "bot-status-scroll", Page::Memories | Page::Fact => "bot-memory-scroll", _ => "bot-profiles-scroll" }).size_full().flex().flex_col()
+            .smooth_y(window, cx, Some(&self.scroll)).child(style::scroll_body(px(0.), body));
+        if self.page != Page::Profile { return scroll.into_any_element(); }
+        let label = if self.form["botId"].is_null() { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") };
+        let dirty = self.profile_changed();
+        let save = self.action("save-bot", label, window, cx, Self::submit)
+            .relative().child(crate::controls::selection_corners("save-bot".into(), dirty, self.palette))
+            .when(dirty, |b| b.aria_description(crate::i18n::tr("有未保存的更改")))
+            .min_w(px(112.)).font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(gpui::rgb(self.palette.selection_ink()));
+        // Keep the glass controls outside the scroll clip so fields never slide under their labels.
+        let actions = style::settings_page(self.palette).flex_shrink_0().flex_row().justify_end()
+            .pt(px(8.)).pb(px(16.)).gap_2()
+            .child(self.action("cancel-bot", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::List, Value::Null)))
+            .child(save);
+        div().size_full().flex().flex_col().child(scroll.flex_1().min_h_0()).child(actions).into_any_element()
     }
 }

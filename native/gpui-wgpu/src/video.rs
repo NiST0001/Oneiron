@@ -1,4 +1,4 @@
-//! Stable RGBA video textures for the existing GPUI polychrome sprite batch.
+//! Stable RGBA and planar video textures for the existing GPUI polychrome sprite batch.
 //! The caller paints a tiny placeholder `RenderImage`; the atlas intercepts its
 //! `ImageId` and binds this slot's dedicated texture instead of the placeholder.
 use gpui::ImageId;
@@ -12,7 +12,7 @@ pub enum YuvRange { Limited, Full }
 pub enum YuvTransfer { Bt709, Srgb }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChromaSiting { Center, LeftTop }
+pub enum ChromaSiting { Center, Left, LeftTop }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Yuv420Info {
@@ -21,21 +21,23 @@ pub struct Yuv420Info {
     pub siting: ChromaSiting,
 }
 
-pub(crate) enum SlotPixels {
-    Rgba(Vec<u8>),
-    I420 {
-        y: Vec<u8>, y_stride: usize,
-        u: Vec<u8>, u_stride: usize,
-        v: Vec<u8>, v_stride: usize,
-        info: Yuv420Info,
-    },
+/// Plane offsets refer to one decoded buffer, including any row padding.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Yuv420Layout {
+    pub y_stride: usize,
+    pub u_offset: usize, pub u_stride: usize,
+    pub v_offset: usize, pub v_stride: usize,
+    pub info: Yuv420Info,
 }
+
+pub type VideoBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 pub(crate) struct SlotState {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) version: u64,
-    pub(crate) pixels: SlotPixels,
+    pub(crate) pixels: VideoBytes,
+    pub(crate) yuv: Option<Yuv420Layout>,
 }
 
 pub(crate) struct VideoSlot {
@@ -62,7 +64,7 @@ impl VideoTexture {
     pub fn new(image_id: ImageId, width: u32, height: u32) -> Self {
         let slot = Arc::new(VideoSlot {
             image_id,
-            state: Mutex::new(SlotState { width, height, version: 0, pixels: SlotPixels::Rgba(Vec::new()) }),
+            state: Mutex::new(SlotState { width, height, version: 0, pixels: Arc::new([]), yuv: None }),
             uploads: AtomicU64::new(0),
             uploaded_bytes: AtomicU64::new(0),
         });
@@ -74,38 +76,23 @@ impl VideoTexture {
 
     pub fn image_id(&self) -> ImageId { self.slot.image_id }
 
-    pub fn update_rgba(&self, width: u32, height: u32, pixels: &[u8]) {
-        let Some(length) = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4)) else { return };
-        if pixels.len() != length { return; }
-        let mut state = self.slot.state.lock().unwrap();
-        state.width = width;
-        state.height = height;
-        state.pixels = SlotPixels::Rgba(pixels.to_vec());
-        state.version = state.version.wrapping_add(1);
-    }
-
-    /// Upload one 8-bit progressive I420 frame. Row pitches may exceed the
-    /// visible width; only the meaningful rows are passed to the converter.
-    pub fn update_i420(&self, width: u32, height: u32,
-        y: &[u8], y_stride: usize, u: &[u8], u_stride: usize, v: &[u8], v_stride: usize,
-        info: Yuv420Info,
-    ) -> bool {
-        let cw = (width as usize + 1) / 2;
-        let ch = (height as usize + 1) / 2;
-        if width == 0 || height == 0 || y_stride < width as usize || u_stride < cw || v_stride < cw
-            || y.len() < y_stride * height as usize || u.len() < u_stride * ch || v.len() < v_stride * ch {
+    /// Keep the decoder's allocation for deferred upload and device recovery.
+    /// No plane layout means tightly packed RGBA.
+    pub fn update(&self, width: u32, height: u32, pixels: VideoBytes, yuv: Option<Yuv420Layout>) -> bool {
+        let len = pixels.as_ref().as_ref().len();
+        let (w, h) = (width as usize, height as usize);
+        if let Some(p) = yuv {
+            let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+            if w == 0 || h == 0 || p.y_stride < w || p.u_stride < cw || p.v_stride < cw
+                || p.u_offset < p.y_stride * h || p.v_offset < p.u_offset + p.u_stride * ch
+                || len < p.v_offset + p.v_stride * ch { return false; }
+        } else if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(len) {
             return false;
         }
         let mut state = self.slot.state.lock().unwrap();
-        state.width = width;
-        state.height = height;
-        state.pixels = SlotPixels::I420 {
-            y: y.to_vec(), y_stride,
-            u: u.to_vec(), u_stride,
-            v: v.to_vec(), v_stride,
-            info,
-        };
-        state.version = state.version.wrapping_add(1);
+        if (state.width, state.height, state.yuv) == (width, height, yuv)
+            && Arc::ptr_eq(&state.pixels, &pixels) { return true; }
+        *state = SlotState { width, height, version: state.version.wrapping_add(1), pixels, yuv };
         true
     }
 

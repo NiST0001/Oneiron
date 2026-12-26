@@ -41,6 +41,18 @@ pub(crate) use window::*;
 pub use platform::MacPlatform;
 pub use window::{StartupToplevel, startup_toplevel};
 
+/// Report a top-level failure even when no GPUI window was created.
+pub fn show_application_error(message: &str) {
+    use objc2_app_kit::{NSAlert, NSAlertStyle, NSApplication};
+    let Some(marker) = main_thread_marker() else { return; };
+    let _app = NSApplication::sharedApplication(marker);
+    let alert = NSAlert::new(marker);
+    alert.setAlertStyle(NSAlertStyle::Critical);
+    alert.setMessageText(&NSString::from_str("Oneiron"));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.runModal();
+}
+
 trait BoolExt {
     fn to_objc(self) -> Bool;
 }

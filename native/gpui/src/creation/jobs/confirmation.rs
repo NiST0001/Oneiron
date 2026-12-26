@@ -1,7 +1,7 @@
 //! Project-wide confirmation uses the frozen jobs, never the current editor or track values.
 use super::*;
 
-pub(super) fn origin(job: &Value) -> &str {
+pub(in crate::creation) fn origin(job: &Value) -> &str {
     match label(&job["origin"]) {
         "window" => crate::i18n::tr("本人"),
         "" => crate::i18n::tr("未记录"),
@@ -37,7 +37,7 @@ pub(super) fn selection<'a>(group: &[&'a Value], picks: &[Value]) -> Vec<&'a Val
     group.iter().copied().filter(|job| picks.contains(&job["id"])).collect()
 }
 
-pub(super) fn image_count(input: &Value) -> usize {
+pub(in crate::creation) fn image_count(input: &Value) -> usize {
     let options = &input["options"];
     match label(&input["model"]) {
         "mj-v8.1" | "mj-v8.2" if options["speed"] == "draft" => 24,

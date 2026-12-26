@@ -1,7 +1,10 @@
 //! Text workbench: project text assets share the asset folders, tags, links and history.
 mod editor;
 mod library;
+mod outline;
 mod rich;
+
+use outline::*;
 
 use super::*;
 use gpui::Focusable;
@@ -25,41 +28,6 @@ impl TextSize {
     pub(super) fn larger(self) -> Option<Self> {
         match self { Self::Small => Some(Self::Medium), Self::Medium => Some(Self::Large), Self::Large => None }
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct WritingStats {
-    pub(super) chars: usize,
-    pub(super) lines: usize,
-    pub(super) paragraphs: usize,
-    pub(super) minutes: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct OutlineItem {
-    pub(super) title: String,
-    pub(super) level: u8,
-    pub(super) offset: usize,
-    pub(super) words: usize,
-}
-
-fn text_chars(text: &str) -> usize {
-    text.chars().filter(|c| !c.is_whitespace()).count()
-}
-
-pub(super) fn writing_stats(text: &str) -> WritingStats {
-    let chars = text_chars(text);
-    WritingStats {
-        chars,
-        lines: text.lines().count(),
-        paragraphs: text.lines().filter(|line| !line.trim().is_empty()).count(),
-        minutes: chars.div_ceil(300),
-    }
-}
-
-pub(super) fn writing_stats_label(stats: &WritingStats) -> String {
-    crate::tr_format!("{} 字 · {} 行 · {} 段 · 约 {} 分钟", "{} chars · {} lines · {} paragraphs · ~{} min",
-        stats.chars, stats.lines, stats.paragraphs, stats.minutes)
 }
 
 const OUTLINE_TEMPLATE: &str = r#"# 故事名
@@ -169,84 +137,6 @@ pub(super) fn text_template(key: &str) -> Option<&'static str> {
     }
 }
 
-fn markdown_heading(line: &str) -> Option<(u8, String)> {
-    let body = line.trim();
-    let hashes = body.bytes().take_while(|b| *b == b'#').count();
-    if hashes == 0 || hashes > 6 { return None; }
-    let rest = &body[hashes..];
-    if !rest.is_empty() && !rest.chars().next().is_some_and(char::is_whitespace) { return None; }
-    let title = rest.trim().trim_end_matches('#').trim_end();
-    (!title.is_empty()).then(|| (hashes as u8, title.to_owned()))
-}
-
-const CHAPTER_NUMERALS: &str = "零〇一二三四五六七八九十百千万两０１２３４５６７８９0123456789";
-const CHAPTER_UNITS: &str = "卷部集篇章幕回节";
-const CHAPTER_SPECIAL: [&str; 8] = ["序章", "序幕", "楔子", "引子", "尾声", "后记", "番外", "终章"];
-
-fn chapter_heading(line: &str) -> Option<(u8, String)> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > 48 { return None; }
-    if trimmed.chars().any(|c| matches!(c, '，' | '。' | '；' | '！' | '？' | ',' | ';' | '!' | '?')) { return None; }
-    let suspicious = |tail: &str| tail.starts_with('的') || tail.starts_with('是');
-    if let Some(rest) = trimmed.strip_prefix('第') {
-        let digits = rest.char_indices().find(|(_, c)| !CHAPTER_NUMERALS.contains(*c))
-            .map_or(rest.len(), |(i, _)| i);
-        if digits > 0 {
-            let after = &rest[digits..];
-            if let Some(unit) = after.chars().next() && CHAPTER_UNITS.contains(unit) {
-                let tail = &after[unit.len_utf8()..];
-                if !suspicious(tail) {
-                    let level = if matches!(unit, '卷' | '部') { 1 } else { 2 };
-                    return Some((level, trimmed.to_owned()));
-                }
-            }
-        }
-    }
-    if let Some(word) = CHAPTER_SPECIAL.iter().find(|word| trimmed.starts_with(*word))
-        && !suspicious(&trimmed[word.len()..]) { return Some((1, trimmed.to_owned())); }
-    let lower = trimmed.to_ascii_lowercase();
-    for (prefix, level) in [("chapter", 2), ("prologue", 1), ("epilogue", 1), ("interlude", 1)] {
-        if let Some(rest) = lower.strip_prefix(prefix) {
-            let boundary = rest.chars().next().is_none_or(|c| c.is_whitespace() || matches!(c, ':' | '：'));
-            if boundary { return Some((level, trimmed.to_owned())); }
-        }
-    }
-    None
-}
-
-pub(super) fn story_outline(text: &str) -> Vec<OutlineItem> {
-    struct Heading { level: u8, offset: usize, start: usize, title: String }
-    let mut headings = Vec::new();
-    let mut offset = 0usize;
-    let mut fence: Option<&str> = None;
-    for raw in text.split_inclusive('\n') {
-        let content = raw.strip_suffix('\n').unwrap_or(raw);
-        let content = content.strip_suffix('\r').unwrap_or(content);
-        let trimmed = content.trim_start();
-        let marker = if trimmed.starts_with("```") { Some("```") }
-            else if trimmed.starts_with("~~~") { Some("~~~") } else { None };
-        if let Some(open) = fence {
-            if marker == Some(open) { fence = None; }
-        } else if let Some(open) = marker {
-            fence = Some(open);
-        } else if let Some((level, title)) = markdown_heading(content).or_else(|| chapter_heading(content)) {
-            headings.push(Heading { level, offset, start: offset + raw.len(), title });
-        }
-        offset += raw.len();
-    }
-    headings.iter().enumerate().map(|(i, heading)| {
-        let end = headings[i + 1..].iter().find(|next| next.level <= heading.level)
-            .map_or(text.len(), |next| next.offset);
-        let words = if end > heading.start { text_chars(&text[heading.start..end]) } else { 0 };
-        OutlineItem { title: heading.title.clone(), level: heading.level, offset: heading.offset, words }
-    }).collect()
-}
-
-pub(super) fn active_outline(outline: &[OutlineItem], cursor: usize) -> Option<usize> {
-    if outline.is_empty() { return None; }
-    Some(outline.iter().rposition(|item| item.offset <= cursor).unwrap_or(0))
-}
-
 #[derive(Clone)]
 pub(super) struct Document {
     pub(super) format: String,
@@ -276,10 +166,11 @@ pub(in crate::creation) struct Desk {
     pub(super) pending_read: Option<String>,
     pub(super) pending_save: Option<(String, String)>,
     pub(super) docs_scroll: ScrollHandle,
+    pub(super) preview_scroll: ScrollHandle,
     pub(super) font_size: TextSize,
     pub(super) focus_mode: bool,
-    pub(super) stats: WritingStats,
-    pub(super) outline: Vec<OutlineItem>,
+    stats: WritingStats,
+    outline: Vec<OutlineItem>,
     pub(super) outline_open: bool,
     pub(super) outline_active: Option<usize>,
     pub(super) outline_scroll: ScrollHandle,
@@ -292,7 +183,7 @@ impl Default for Desk {
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
             editor: None, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
-            font_size: TextSize::default(), focus_mode: false,
+            preview_scroll: ScrollHandle::new(), font_size: TextSize::default(), focus_mode: false,
             stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
             outline_scroll: ScrollHandle::new() }
     }
@@ -320,8 +211,7 @@ impl CreationPanel {
     }
 
     fn text_analyze(&mut self, content: &str) {
-        self.text.stats = writing_stats(content);
-        self.text.outline = story_outline(content);
+        (self.text.stats, self.text.outline) = summarize(lines(content));
         if self.text.outline_active.is_some_and(|index| index >= self.text.outline.len()) {
             self.text.outline_active = None;
         }
@@ -464,16 +354,21 @@ impl CreationPanel {
         self.text_analyze(&value);
         self.text.outline_active = None;
         self.text.outline_scroll.set_offset(Default::default());
+        self.text.preview_scroll.set_offset(Default::default());
         self.text.editor_pending = Some((id.to_owned(), value));
         self.text.rich = None;
     }
 
+    // Before the next render the shared editor still belongs to the preceding document.
+    fn text_current_value(&self, cx: &App) -> Option<String> {
+        if let Some((_, value)) = &self.text.editor_pending { return Some(value.clone()); }
+        self.text.editor.as_ref().map(|editor| editor.read(cx).value().to_string())
+    }
+
     pub(super) fn text_store_current(&mut self, cx: &mut Context<Self>) {
-        if self.text.loaded.is_empty() { return; }
-        let content = match self.text.docs.get(&self.text.loaded) { Some(doc) => doc.content.clone(), None => return };
-        let Some(editor) = self.text.editor.clone() else { return; };
-        let value = editor.read(cx).value().to_string();
-        if value == content {
+        let Some(doc) = self.text.docs.get(&self.text.loaded) else { return; };
+        let Some(value) = self.text_current_value(cx) else { return; };
+        if value == doc.content {
             self.text.drafts.remove(&self.text.loaded);
             self.text.dirty = false;
         } else {
@@ -493,7 +388,7 @@ impl CreationPanel {
             self.text.rich = None;
         }
         if self.text.docs.contains_key(id) {
-            if self.text.loaded != id || self.text.editor_pending.is_none() {
+            if self.text.loaded != id {
                 self.text_load_cached(id);
             }
         } else {
@@ -533,9 +428,8 @@ impl CreationPanel {
         if !self.ready() || self.page != CreationPage::Text || !self.text.dirty { return; }
         let id = self.text.loaded.clone();
         if id.is_empty() || id != self.text.selected { return; }
-        let Some(doc) = self.text.docs.get(&id).cloned() else { return; };
-        let Some(editor) = self.text.editor.clone() else { return; };
-        let content = editor.read(cx).value().to_string();
+        let Some(doc) = self.text.docs.get(&id) else { return; };
+        let Some(content) = self.text_current_value(cx) else { return; };
         self.text.pending_save = Some((id.clone(), content.clone()));
         self.send("text.save", json!({"assetId": id, "content": content, "base": doc.hash}), cx);
     }
@@ -625,7 +519,7 @@ impl CreationPanel {
                     }
                 }
                 if self.text.loaded == id {
-                    let current = self.text.editor.as_ref().map(|e| e.read(cx).value().to_string());
+                    let current = self.text_current_value(cx);
                     if current.as_deref() == Some(sent.as_str()) {
                         self.text.dirty = false;
                         self.text.drafts.remove(&id);
@@ -706,18 +600,18 @@ mod tests {
 
     #[test]
     fn writing_stats_count_chars_lines_paragraphs_and_reading_time() {
-        let stats = writing_stats("第一章 起\n\n风来了。\n雨落了。\n");
+        let (stats, _) = summarize(lines("第一章 起\n\n风来了。\n雨落了。\n"));
         assert_eq!(stats.chars, "第一章起风来了。雨落了。".chars().count());
         assert_eq!(stats.lines, 4);
         assert_eq!(stats.paragraphs, 3);
         assert_eq!(stats.minutes, 1);
-        assert_eq!(writing_stats("   \n"), WritingStats { chars: 0, lines: 1, paragraphs: 0, minutes: 0 });
+        assert_eq!(summarize(lines("   \n")).0, WritingStats { chars: 0, lines: 1, paragraphs: 0, minutes: 0 });
     }
 
     #[test]
     fn outline_combines_markdown_headings_and_chapter_lines() {
         let text = "# 书名\n\n序章 雨\n开场白。\n\n## 第一节\n正文内容\n\n```md\n# 代码里的井号\n```\n\n第十章 归来\n归来的正文。\n\n终章\n";
-        let outline = story_outline(text);
+        let (_, outline) = summarize(lines(text));
         let titles: Vec<_> = outline.iter().map(|item| (item.level, item.title.as_str())).collect();
         assert_eq!(titles, [
             (1, "书名"), (1, "序章 雨"), (2, "第一节"), (2, "第十章 归来"), (1, "终章"),
@@ -725,6 +619,19 @@ mod tests {
         assert!(text[outline[3].offset..].starts_with("第十章 归来"));
         assert_eq!(outline[3].words, "归来的正文。".chars().count());
         assert_eq!(active_outline(&outline, outline[3].offset + 1), Some(3));
+    }
+
+    #[test]
+    fn cached_blocks_match_source_counts_and_nested_section_offsets() {
+        let blocks = ["# 章", "正文", "## 子节", "~~~\n# 内容\n~~~", "# 末章", ""];
+        let text = blocks.join("\n");
+        let (stats, outline) = summarize(blocks.iter().flat_map(|s| lines(s)));
+        assert_eq!(summarize(lines(&text)), (stats.clone(), outline.clone()));
+        assert_eq!(stats.lines, text.lines().count());
+        assert_eq!(outline.len(), 3);
+        assert_eq!(outline[0].words, 2 + 4 + 9);
+        assert_eq!(outline[1].words, 9);
+        assert_eq!(outline[2].offset, text.find("# 末章").unwrap());
     }
 
     #[test]
@@ -742,7 +649,7 @@ mod tests {
         for key in ["outline", "script"] {
             let content = text_template(key).unwrap();
             assert!(content.starts_with("# "));
-            assert!(story_outline(content).len() >= 2);
+            assert!(summarize(lines(content)).1.len() >= 2);
         }
         assert_eq!(text_template("blank"), None);
     }

@@ -478,7 +478,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         draw(cx);
         drag_batch(point(px(64.), px(32.)), cx);
         assert!(requests.borrow().is_empty());
-        assert_eq!(panel.read(cx).value("image.prompt", cx), "@【天空.png#sky】 @【海面.png#sea】 ");
+        assert_eq!(panel.read(cx).value("image.prompt", cx), "@【a.png#sky】 @【海面.png#sea】 ");
         panel.update(cx, |p, _| p.form["testDrop"] = Value::Null);
         draw(cx);
         drag_batch(card(2).center(), cx);
@@ -602,6 +602,12 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         assert_eq!(entity(cx).size, original.size);
         assert_eq!(grid(cx).bounds(0).size, before.bounds(0).size);
         let actor = panel.read(cx).asset_grid.entities.measured.unwrap().0.bounds(1);
+        panel.update(cx, |p, _| p.data["assetTree"].as_array_mut().unwrap().push(
+            json!({"id":"group:entity:actor","parent":"entity:","name":"演员","group":true})));
+        click(MouseButton::Middle, actor.center(), cx);
+        assert_eq!(panel.read(cx).form["assetGroup"], "group:entity:actor");
+        panel.update(cx, |p, cx| { p.visit_asset_folder("entity:"); cx.notify(); });
+        draw(cx);
         click(MouseButton::Left, actor.center(), cx);
         draw(cx);
         assert!(!panel.read(cx).editing_entity());

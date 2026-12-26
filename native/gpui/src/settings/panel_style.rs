@@ -6,6 +6,8 @@ use gpui_base::{animation::ease_out_cubic, input::{Input, InputState}, motion::I
 
 #[path = "panel_style/picker.rs"]
 mod picker;
+#[path = "panel_style/notifications.rs"]
+pub mod notifications;
 #[path = "panel_style/projected.rs"]
 mod projected;
 pub use projected::{Projected, project_bounds, project_label, projected_icon};

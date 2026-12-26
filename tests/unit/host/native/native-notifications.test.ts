@@ -22,6 +22,16 @@ function setup(options: { assertCurrent?: () => void; assertRequestCurrent?: (re
 const flush = async (): Promise<void> => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() }
 
 describe('NativeNotificationService (injected shared runner only)', () => {
+  it('submits simultaneous identical completions as separate notifications', async () => {
+    const { service, run } = setup()
+    await Promise.all([service.completion(completion), service.completion(completion), service.completion(completion)])
+    expect(run.mock.calls.map(([, spec]) => spec.args[2])).toEqual([
+      'Oneiron · 输出完成', 'Oneiron · 输出完成 · #2', 'Oneiron · 输出完成 · #3'
+    ])
+    expect(new Set(run.mock.calls.map(([id]) => id)).size).toBe(3)
+    await service.shutdown()
+  })
+
   it('keeps construction/state inert and uses notify-send through the captured PATH on actual delivery', async () => {
     const { service, run } = setup()
     expect(service.snapshot()).toMatchObject({ available: true, pending: 0, activation: 'unavailable' })
@@ -112,6 +122,29 @@ describe('NativeNotificationService (injected shared runner only)', () => {
     request.timeoutAt = Date.now() - 1
     await expect(expired).rejects.toThrow('Native notification helper request failed')
     expect(run).toHaveBeenCalledTimes(1)
+    await service.shutdown()
+  })
+
+  it('records admitted completions after the next turn starts, without overwriting newer results', async () => {
+    const { service, run } = setup()
+    let current = true
+    let finish!: (result: CommandResult) => void
+    const delayed = () => new Promise<CommandResult>(resolve => { finish = resolve })
+    run.mockImplementationOnce(delayed)
+    const first = service.completion(completion, () => { if (!current) throw new Error('new turn') })
+    await flush()
+    current = false
+    finish(closed())
+    await first
+    expect(service.snapshot().lastDelivery).toBe('submitted')
+
+    run.mockImplementationOnce(delayed)
+    const second = service.completion(completion)
+    await flush()
+    await service.completion(completion)
+    finish(closed({ exitCode: 1 }))
+    await expect(second).rejects.toThrow('Native notification helper request failed')
+    expect(service.snapshot().lastDelivery).toBe('submitted')
     await service.shutdown()
   })
 

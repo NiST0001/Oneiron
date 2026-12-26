@@ -26,10 +26,10 @@ impl Images {
             Node::LinkReference(link) => {
                 if let Some(url) = definitions.get(link.identifier.as_str()) { self.push(url); }
             }
-            Node::InlineCode(code) => self.push(&code.value),
+            Node::InlineCode(code) => self.push_path(&code.value),
             Node::Text(text) => {
                 for word in text.value.split(|c: char| c.is_whitespace() || "，。；：、！？（）【】‘’“”".contains(c)) {
-                    self.push(word.trim_matches(&['(', ')', '[', ']', '<', '>', '"', '\'', ',', ';'][..]).trim_end_matches('.'));
+                    self.push_path(word.trim_matches(&['(', ')', '[', ']', '<', '>', '"', '\'', ',', ';'][..]).trim_end_matches('.'));
                 }
             }
             _ => {
@@ -38,6 +38,12 @@ impl Images {
                 }
             }
         }
+    }
+
+    // A filename in prose or inline code can just be an example. Markdown
+    // destinations above are explicit and can still name a file in the cwd.
+    fn push_path(&mut self, value: &str) {
+        if value.contains(['/', '\\']) { self.push(value); }
     }
 
     fn push(&mut self, value: &str) {
@@ -91,6 +97,17 @@ impl Images {
 #[cfg(test)]
 mod tests {
     use super::super::native_markdown_blocks::OwnedBlocks;
+
+    #[test]
+    fn filenames_in_prose_are_not_image_requests() {
+        let mut body = OwnedBlocks::default();
+        let root = std::env::current_dir().unwrap();
+        let cwd = root.to_str().unwrap();
+        body.update("素材显示名是“天空.png”，实际文件名是“a.png”。另见 `example.jpg` 和 demo.gif");
+        assert!(body.images.paths(cwd).is_empty());
+        body.update("![图](天空.png) [查看](a.png) `./example.jpg` 和 ./demo.gif");
+        assert_eq!(body.images.paths(cwd), ["天空.png", "a.png", "example.jpg", "demo.gif"].map(|s| root.join(s)));
+    }
 
     #[test]
     fn reply_paths_follow_markdown_and_skip_remote_images_and_code_blocks() {

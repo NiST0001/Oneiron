@@ -101,6 +101,7 @@ pub(super) struct DeferredGlass {
     pub parent_menu: Rc<std::cell::Cell<Option<(ChatGlassSurface, GlassPose)>>>,
     pub menu: OverlayGlass,
     pub menu_pose: Rc<std::cell::Cell<GlassPose>>,
+    pub notification: OverlayGlass,
     pub tooltip: OverlayGlass,
     closing: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
 }
@@ -110,13 +111,14 @@ impl DeferredGlass {
         self.requests.face.set(None);
         self.parent_menu.set(None);
         self.menu.set(None);
+        self.notification.set(None);
         self.tooltip.set(None);
         self.closing.set(None);
     }
 
     pub fn owner(&self, popups: [Option<ChatGlassSurface>; 5]) -> Option<ChatGlassSurface> {
         // The request panel uses Lower, leaving Popup free even while it is open.
-        self.menu.get().or_else(|| single_popup(popups)).or_else(|| self.tooltip.get())
+        self.menu.get().or_else(|| single_popup(popups)).or_else(|| self.notification.get()).or_else(|| self.tooltip.get())
     }
 
     pub fn replay_bounds(&self, owner: ChatGlassSurface) -> Option<Bounds<Pixels>> {
@@ -127,6 +129,11 @@ impl DeferredGlass {
 
     pub fn layer(&self, corner: f32, menu: Option<GlassPose>) -> impl IntoElement + use<> {
         let face = if menu.is_some() { self.menu.clone() } else { self.tooltip.clone() };
+        self.overlay_layer(corner, menu, face)
+    }
+
+    pub(super) fn overlay_layer(&self, corner: f32, menu: Option<GlassPose>, face: OverlayGlass) -> impl IntoElement + use<> {
+        let paint_face = face.clone();
         let pose = self.menu_pose.clone();
         let parent = self.parent_menu.clone();
         let stack = self.clone();
@@ -142,7 +149,7 @@ impl DeferredGlass {
         }, move |_, _, window, _| {
             if let Some(bounds) = stack.closing.take() {
                 gpui_wgpu::paint_foreground_glass_barrier(window, bounds, true);
-            } else if menu.is_none() && let Some(bounds) = stack.tooltip.get().and_then(popup_replay_bounds) {
+            } else if menu.is_none() && let Some(bounds) = paint_face.get().and_then(popup_replay_bounds) {
                 gpui_wgpu::paint_tooltip_cover(window, bounds);
             }
         }).absolute().inset_0().size_full()
@@ -150,14 +157,14 @@ impl DeferredGlass {
 }
 
 pub(super) fn foreground_faces(selected: Option<ChatGlassSurface>, popups: [Option<ChatGlassSurface>; 5],
-    deferred: &DeferredGlass) -> [(Option<ChatGlassSurface>, f32); 10] {
+    deferred: &DeferredGlass) -> [(Option<ChatGlassSurface>, f32); 11] {
     let [project, media, menu, preview, bottom] = popups;
     let mut faces = [(selected, 0.36), (project, 0.62), (media, 0.62), (menu, 0.62), (preview, 0.62), (bottom, 0.62),
         (deferred.requests.face.get(), 0.56), (deferred.parent_menu.get().map(|(face, _)| face), 0.62),
-        (deferred.menu.get(), 0.62), (deferred.tooltip.get(), 0.68)];
+        (deferred.menu.get(), 0.62), (deferred.notification.get(), 0.67), (deferred.tooltip.get(), 0.68)];
     // The renderer takes the last descriptor as replay owner. Z, not packing
     // order, still puts the tooltip above the menu and its raised controls.
-    if (deferred.tooltip.get().is_some() || deferred.requests.face.get().is_some()) && let Some(owner) = deferred.owner(popups)
+    if (deferred.tooltip.get().is_some() || deferred.notification.get().is_some() || deferred.requests.face.get().is_some()) && let Some(owner) = deferred.owner(popups)
         && let Some(index) = faces[1..].iter().position(|(face, _)| *face == Some(owner)) {
         let last = faces.len() - 1;
         faces.swap(index + 1, last);
@@ -494,6 +501,9 @@ mod tests {
         let tip = face(210.);
         stack.tooltip.set(Some(tip));
         assert_eq!(stack.owner([None; 5]), Some(tip));
+        let notification = face(110.);
+        stack.notification.set(Some(notification));
+        assert_eq!(stack.owner([None; 5]), Some(notification));
         let actions = [(face(310.), SurfaceLevel::RequestRaised), (face(140.), SurfaceLevel::PopupRaised)];
         for deferred in [false, true] {
             let mut overlays = [None; 5];
@@ -505,9 +515,11 @@ mod tests {
             assert_eq!(layers.last(), Some(&(menu, 0.62, false)));
             let depth = |face| layers.iter().find(|p| p.0 == face).unwrap().1;
             assert!(depth(request) < depth(actions[0].0) && depth(actions[0].0) < depth(menu));
-            assert!(depth(menu) < depth(actions[1].0) && depth(actions[1].0) < depth(tip));
+            assert!(depth(menu) < depth(actions[1].0) && depth(actions[1].0) < depth(notification));
+            assert!(depth(notification) < depth(tip));
         }
         stack.clear();
+        assert_eq!(stack.owner([None; 5]), None);
         assert_eq!(stack.requests.transcript_bounds(composer), composer);
     }
 

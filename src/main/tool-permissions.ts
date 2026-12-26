@@ -480,7 +480,7 @@ export class ToolPermissionStore {
  * Exported for mocked emitted-source regression tests without starting a backend.
  */
 export function toolPermissionExtensionSource(): string {
-  return String.raw`import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
+  return String.raw`import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -552,11 +552,10 @@ function safeJson(value) {
   try { return JSON.stringify(value, null, 2); } catch { return String(value ?? ""); }
 }
 
-// Mirrors the locked SDK 1.4.0 utils/paths.js and tools/path-utils.js.
+// Mirrors the locked SDK 1.12.0 utils/paths.js and tools/path-utils.js.
 // Keep local: importing SDK internals would couple this standalone gate to
 // packaged module locations.
-function sdkNormalizePath(input, toolInput = false) {
-  let path = toolInput ? input.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/^@/, "") : input;
+function sdkNormalizePath(path) {
   if (process.platform === "win32" && path.startsWith("/") && !path.startsWith("//") && !path.includes("\\")) {
     const match = path.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
     if (match) path = match[1].toUpperCase() + ":\\" + (match[2]?.replaceAll("/", "\\") ?? "");
@@ -566,15 +565,27 @@ function sdkNormalizePath(input, toolInput = false) {
   return /^file:\/\//.test(path) ? fileURLToPath(path) : path;
 }
 
-function sdkToolPath(path, cwd, read) {
-  const normalized = sdkNormalizePath(path, true);
-  const resolved = isAbsolute(normalized) ? resolve(normalized) : resolve(sdkNormalizePath(cwd), normalized);
-  if (!read) return resolved;
-  const nfd = resolved.normalize("NFD");
-  const candidates = [resolved, resolved.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd,
-    resolved.replace(/'/g, "\u2019"), nfd.replace(/'/g, "\u2019")];
-  for (const candidate of new Set(candidates)) {
-    try { accessSync(candidate, constants.F_OK); return candidate; } catch { /* Same read fallback order as SDK. */ }
+function sdkToolPath(path, cwd, lookup) {
+  const base = sdkNormalizePath(cwd);
+  const placed = spelling => resolve(base, sdkNormalizePath(spelling));
+  const resolved = placed(path);
+  if (!lookup) return resolved;
+  // Vary the supplied name only, never the cwd or expanded home directory.
+  const url = path.startsWith("file://");
+  const name = url ? fileURLToPath(path) : path;
+  const candidates = new Set();
+  for (const spelling of new Set([name, name.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ")])) {
+    const nfd = spelling.normalize("NFD");
+    for (const variant of [spelling, spelling.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd,
+      spelling.replace(/'/g, "\u2019"), nfd.replace(/'/g, "\u2019")]) {
+      candidates.add(url ? resolve(variant) : placed(variant));
+    }
+  }
+  if (candidates.size === 1) return resolved;
+  for (const candidate of candidates) {
+    try { lstatSync(candidate); return candidate; } catch (error) {
+      if (error.code !== "ENOENT") return candidate;
+    }
   }
   return resolved;
 }
@@ -582,7 +593,7 @@ function sdkToolPath(path, cwd, read) {
 function toolPath(input, cwd, toolName) {
   const supplied = input && typeof input.path === "string" ? input.path : "";
   if (!supplied) return undefined;
-  if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) return sdkToolPath(supplied, cwd, toolName === "read");
+  if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) return sdkToolPath(supplied, cwd, toolName !== "write");
   return resolve(cwd, supplied.replace(/^@/, ""));
 }
 

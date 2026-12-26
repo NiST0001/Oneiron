@@ -261,8 +261,8 @@ impl Render for VerificationPanel {
             else { "p4-verification-section" }).flex().flex_col().gap_2().p_3().size_full().min_h_0().smooth_y(window, cx, None)
             .text_color(rgb(c.text)).text_size(px(13.))
             .child(crate::i18n::tr("项目验证"))
-            .when_some(self.state.scope().target.as_ref(), |p, t| p.child(t.cwd.clone()))
-            .when(!self.notice.is_empty(), |p| p.child(div().text_color(rgb(c.muted)).child(self.notice.clone())));
+            .when_some(self.state.scope().target.as_ref(), |p, t| p.child(t.cwd.clone()));
+        crate::p4_models::panel_style::notifications::sync("verification-notice", Some(&self.notice), window, cx);
         if let Some(intent) = self.confirmation.clone() {
             let shown = intent.clone();
             let dismiss = intent.clone();

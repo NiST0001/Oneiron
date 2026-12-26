@@ -1,6 +1,6 @@
 use crate::scroll::SmoothViewport;
 use super::*;
-use gpui::{AnyElement, Div, ElementId, Render, rgb};
+use gpui::{AnyElement, Div, ElementId, Render};
 use gpui_base::Button;
 use panel_style::{
     PickerChoice, PickerView, settings_card as card, settings_header as header,
@@ -81,6 +81,7 @@ impl PreferencesPanel {
         )
     }
     fn shortcuts_view(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        panel_style::notifications::sync("shortcut-error", self.shortcut_error.as_ref().map(|(_, e)| e.as_str()), window, cx);
         use crate::shortcuts::{self, GROUPS};
         let p = self.palette;
         let (bindings, recording) = shortcuts::snapshot();
@@ -112,9 +113,6 @@ impl PreferencesPanel {
                         }, window, cx));
                 }
                 section = section.child(line);
-                if let Some((target, error)) = &self.shortcut_error {
-                    if *target == key { section = section.child(hint(error, p).text_color(rgb(p.colors().warm))); }
-                }
                 index += 1;
             }
             body = body.child(section);
@@ -138,10 +136,8 @@ impl PreferencesPanel {
                     window.refresh();
                 }, window, cx));
         }
-        let mut language_card = card(i18n::tr("界面语言"), "", p, cx).child(languages);
-        if let Some(error) = &self.language_error {
-            language_card = language_card.child(hint(error, p).text_color(rgb(p.colors().warm)));
-        }
+        let language_card = card(i18n::tr("界面语言"), "", p, cx).child(languages);
+        panel_style::notifications::sync("language-error", self.language_error.as_deref(), window, cx);
         let mut metrics = card(crate::i18n::tr("统计显示"), "", p, cx);
         for (index, key, label, value) in [
             (
@@ -325,8 +321,8 @@ impl PreferencesPanel {
             ))).child(panel_style::input(input, p, cx));
         }
         let dirty = self.editors[TOOL_START..].iter().any(|e| e.dirty);
-        let status = if self.tools_saved && !dirty { crate::i18n::tr("路径已保存，重启 Oneiron 后生效") }
-            else { crate::i18n::tr("留空自动查找。Python 仅用于通用命令，智能体记忆沿用专用解释器。") };
+        panel_style::notifications::sync("tools-saved", (self.tools_saved && !dirty).then_some(crate::i18n::tr("路径已保存，重启 Oneiron 后生效")), window, cx);
+        let status = crate::i18n::tr("留空自动查找。Python 仅用于通用命令，智能体记忆沿用专用解释器。");
         section.child(row(crate::i18n::tr("工具路径"), status, p).child(self.action(
             "external-tool-save", crate::i18n::tr("保存路径"), enabled && dirty && valid, false,
             |panel, window, cx| {
@@ -718,10 +714,7 @@ impl Render for PreferencesPanel {
         if self.preview_about.is_some() {
             body = body.child(hint(crate::i18n::tr("本地诊断预览；主题与业务偏好仅供查看，点击背景预览即可切换。"), self.palette));
         }
-        if let Some(error) = self.error {
-            body =
-                body.child(hint(crate::i18n::tr(error), self.palette).text_color(rgb(self.palette.colors().warm)));
-        }
+        panel_style::notifications::sync("preferences-error", self.error.map(crate::i18n::tr), window, cx);
         body = body.child(content);
         div()
             .id(("preferences-scroll", self.page as usize))

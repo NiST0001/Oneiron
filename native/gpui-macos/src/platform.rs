@@ -285,7 +285,7 @@ impl MacPlatform {
                 menu_item.setSubmenu(Some(&menu));
                 application_menu.addItem(&menu_item);
 
-                if menu_config.name == "Window" {
+                if matches!(menu_config.name.as_ref(), "Window" | "窗口") {
                     let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
                     let _: () = msg_send![app, setWindowsMenu: &*menu];
                 }
@@ -421,9 +421,12 @@ impl MacPlatform {
                     }
                     item.setEnabled(!disabled);
 
-                    let tag = actions.len() as NSInteger;
-                    item.setTag(tag);
-                    actions.push(action.boxed_clone());
+                    // The same action can occur in the main menu, Dock and subsequent translations.
+                    let tag = actions.iter().position(|a| a.partial_eq(action.as_ref())).unwrap_or_else(|| {
+                        actions.push(action.boxed_clone());
+                        actions.len() - 1
+                    });
+                    item.setTag(tag as NSInteger);
                     item
                 }
                 MenuItem::Submenu(Menu {
@@ -452,7 +455,7 @@ impl MacPlatform {
                     match menu_type {
                         SystemMenuType::Services => {
                             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-                            let _: () = msg_send![app, setServicesMenu: &*item];
+                            let _: () = msg_send![app, setServicesMenu: &*submenu];
                         }
                     }
 

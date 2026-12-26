@@ -1,7 +1,7 @@
 {
   "name": "oneiron",
   "productName": "Oneiron",
-  "version": "0.2.32",
+  "version": "0.2.33",
   "description": "Oneiron desktop app for the pi coding agent",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -36,7 +36,7 @@
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "node-pty": "^1.1.0",
     "pg": "8.23.1",
     "typebox": "1.3.27"

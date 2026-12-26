@@ -1,8 +1,8 @@
-//! Build the first complete frame on the window thread; observe faults on its original device.
+//! Build the material on the window device while the installed opening plays.
 use super::{Control, GraphicsState, Renderer, frame_clock::install_wallpaper, ms, shutdown};
 use gpui::AsyncApp;
 use gpui_wgpu::UnderlayFrame;
-use std::{cell::RefCell, rc::Weak, sync::Arc, time::Instant};
+use std::{cell::RefCell, rc::{Rc, Weak}, sync::Arc, time::Instant};
 
 /// Invoked only after the complete frame's Queue::present returns. No App
 /// update here: the platform and WGPU are still inside draw.
@@ -16,6 +16,7 @@ pub(super) fn after_material_present(owner: Weak<RefCell<GraphicsState>>, app: A
             (true, None)
         } else {
             state.reported_frame = true;
+            crate::installed::stage("first frame present returned");
             let kind = if state.preferences.forced_colors { "high-contrast GPUI" } else { "shared glass/GPUI" };
             eprintln!("[oneiron-native] {kind} frame submitted at {}x{}", size.0, size.1);
             if let Some(start) = state.startup_probe {
@@ -43,11 +44,10 @@ impl GraphicsState {
         errors.observe_error(&mut self.error_generation)
     }
 
-    /// Called in the first underlay, after full workspace prepaint and the original-device checks.
-    pub(super) fn build_first_underlay(&mut self, frame: &UnderlayFrame<'_>) -> Result<(), String> {
+    /// The first underlay supplies the actual format, device and queue.
+    pub(super) fn build_first_underlay(&mut self, frame: &UnderlayFrame<'_>, owner: &super::Graphics,
+        app: &AsyncApp) -> Result<(), String> {
         let settings = self.ui_store.load();
-        let image = self.background.take();
-        let wallpaper = self.pending_wallpaper.take();
         let build = self.startup_probe.map(|_| Instant::now());
         let context = frame.context;
         let device = context.device.as_ref().clone();
@@ -65,20 +65,55 @@ impl GraphicsState {
         // and device floor, while Defaults keeps the original launch preference.
         let render_options = settings.as_ref().and_then(|snapshot|
             self.options.with_saved_render_options(snapshot).ok()).unwrap_or(self.options);
-        let renderer = if self.preferences.forced_colors {
-            pollster::block_on(Renderer::new_shared_forced_colors(&context.adapter,
-                device, queue, frame.size, frame.format, render_options, loss))?
+        let adapter = context.adapter.clone();
+        let (size, format, forced) = (frame.size, frame.format, self.preferences.forced_colors);
+        let info = adapter.get_info();
+        crate::installed::stage(&format!("preparing material: {:?} {:?}", info.backend, info.device_type));
+        let create = move || if forced {
+            pollster::block_on(Renderer::new_shared_forced_colors(&adapter,
+                device, queue, size, format, render_options, loss))
         } else {
-            pollster::block_on(Renderer::new_shared_with_loss(&context.adapter,
-                device, queue, frame.size, frame.format, render_options, gpu_frame_profile, loss))?
+            pollster::block_on(Renderer::new_shared_with_loss(&adapter,
+                device, queue, size, format, render_options, gpu_frame_profile, loss))
         };
+        if self.early_opening {
+            let worker = app.background_executor().spawn(async move { create() });
+            let owner = Rc::downgrade(owner);
+            self.material_task = Some(app.spawn(async move |app| {
+                let result = worker.await;
+                let Some(owner) = owner.upgrade() else { return; };
+                let mut state = owner.borrow_mut();
+                // Closing still joins this task and finishes any created renderer on its own queue.
+                if state.closing {
+                    state.renderer = result.ok();
+                    return;
+                }
+                if let Err(error) = result.and_then(|renderer| state.install_material(renderer, settings)) {
+                    state.fail(error);
+                }
+                let (failed, handle) = (state.error.is_some(), state.window);
+                drop(state);
+                if failed { shutdown::request(&owner, app); }
+                else if let Some(handle) = handle {
+                    app.update(|cx| { let _ = handle.update(cx, |_, window, _| window.refresh()); });
+                }
+            }));
+            return Ok(());
+        }
+        let renderer = create()?;
         if let (Some(start), Some(build)) = (self.startup_probe, build) {
-            let info = context.adapter.get_info();
             let includes = if self.preferences.forced_colors { "scene,validation" } else { "pipelines,resources,validation" };
             eprintln!("[oneiron-startup] stage=new_shared init_ms={:.3} duration_ms={:.3} includes={includes} backend={:?} device={:?} adapter={:?}",
                 ms(build - start), ms(build.elapsed()), info.backend, info.device_type, info.name);
         }
 
+        self.install_material(renderer, settings)
+    }
+
+    fn install_material(&mut self, renderer: Renderer, settings: Option<super::SettingsSnapshot>) -> Result<(), String> {
+        crate::installed::stage("material ready");
+        let image = self.background.take();
+        let wallpaper = self.pending_wallpaper.take();
         // Even if a background upload fails, finish still owns this renderer and its queue.
         let renderer = self.renderer.insert(renderer);
         let preferences = settings.map(|snapshot| renderer.restore_startup_settings(&snapshot, self.options).map(|()|

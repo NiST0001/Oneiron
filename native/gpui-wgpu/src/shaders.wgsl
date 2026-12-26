@@ -1353,9 +1353,66 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     return out;
 }
 
+struct VideoColor {
+    range: u32,
+    transfer: u32,
+    siting: u32,
+    pad: u32,
+}
+
+@group(2) @binding(2) var video_u: texture_2d<f32>;
+@group(2) @binding(3) var video_v: texture_2d<f32>;
+@group(2) @binding(4) var<uniform> video_color: VideoColor;
+
+fn bt709_decode(v: vec3<f32>) -> vec3<f32> {
+  let low = v / 4.5;
+  let high = pow((v + vec3<f32>(0.099)) / 1.099, vec3<f32>(1.0 / 0.45));
+  return select(high, low, v < vec3<f32>(0.081));
+}
+
+fn srgb_encode(v: vec3<f32>) -> vec3<f32> {
+  let low = v * 12.92;
+  let high = 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055;
+  return select(high, low, v <= vec3<f32>(0.0031308));
+}
+
+fn sample_video(uv: vec2<f32>) -> vec4<f32> {
+  let dims = vec2<f32>(textureDimensions(t_sprite));
+  let luma = textureSample(t_sprite, s_sprite, uv).r;
+  let shift = vec2<f32>(select(0.0, 0.5, video_color.siting != 0u),
+                        select(0.0, 0.5, video_color.siting == 2u));
+  let chroma_uv = uv + shift / dims;
+  let u = textureSample(video_u, s_sprite, chroma_uv).r;
+  let v = textureSample(video_v, s_sprite, chroma_uv).r;
+  var y = luma;
+  var cb = u - 128.0 / 255.0;
+  var cr = v - 128.0 / 255.0;
+  if video_color.range == 0u {
+    y = (luma - 16.0 / 255.0) * (255.0 / 219.0);
+    cb = (u - 128.0 / 255.0) * (255.0 / 224.0);
+    cr = (v - 128.0 / 255.0) * (255.0 / 224.0);
+  }
+  let r = y + 1.5748 * cr;
+  let g = y - 0.187324 * cb - 0.468124 * cr;
+  let b = y + 1.8556 * cb;
+  var rgb = clamp(vec3<f32>(r, g, b), vec3<f32>(0.0), vec3<f32>(1.0));
+  if video_color.transfer == 0u {
+    rgb = srgb_encode(clamp(bt709_decode(rgb), vec3<f32>(0.0), vec3<f32>(1.0)));
+  }
+  return vec4<f32>(rgb, 1.0);
+}
+
+@fragment
+fn fs_video_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
+    return shade_poly_sprite(input, sample_video(input.tile_position));
+}
+
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position);
+    return shade_poly_sprite(input, textureSample(t_sprite, s_sprite, input.tile_position));
+}
+
+fn shade_poly_sprite(input: PolySpriteVarying, sample: vec4<f32>) -> vec4<f32> {
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);

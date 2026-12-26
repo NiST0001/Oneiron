@@ -36,7 +36,7 @@ export function requiredSdkFiles(version) {
   if (!isSupportedSdkVersion(version)) fail('Pinned SDK version required')
   if (version === '1.4.0') return REQUIRED_SDK_FILES
   const files = [...REQUIRED_SDK_FILES, `${SDK_ROOT}/dist/core/pi-ai-schemas.js`]
-  if (version === '1.10.0') {
+  if (version === '1.10.0' || version === '1.12.0') {
     for (const entry of ['core/session-export', 'core/bug-report', 'core/bug-report-upload', 'extensions/llama/client']) {
       files.push(`${SDK_ROOT}/dist/${entry}.js`)
     }
@@ -189,7 +189,7 @@ export async function verifySdkPatch(snapshots, sdk) {
   await checkSdkPatch(SDK_ROOT, sdk.version, readBytes)
   await checkSdkCatalog({ codingRoot: SDK_ROOT, aiRoot: AI_ROOT }, sdk.version, readBytes)
   const typebox = JSON.parse(readBytes(`${TYPEBOX_ROOT}/package.json`).toString('utf8'))
-  if (typebox?.name !== 'typebox' || typebox.version !== (sdk.version === '1.10.0' ? '1.3.27' : '1.3.7')) fail('Actual SDK/dependency identity mismatch')
+  if (typebox?.name !== 'typebox' || typebox.version !== (['1.10.0', '1.12.0'].includes(sdk.version) ? '1.3.27' : '1.3.7')) fail('Actual SDK/dependency identity mismatch')
 }
 
 export function verifyNativeBundle(snapshots) {

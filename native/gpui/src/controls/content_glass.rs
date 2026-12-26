@@ -12,6 +12,10 @@ use crate::{chat_view::measure_local_glass, p4_models::panel_style::{PanelGlass,
 pub(crate) fn install(cx: &mut App) {
     if cx.try_global::<PanelGlass>().is_some() { return; }
     cx.set_global(PanelLight(light));
+    cx.set_global(crate::p4_models::panel_style::notifications::NotificationGlass(
+        |window, cx, radius| crate::glass_window::RootView::notification_plate(window, cx, radius)
+            .or_else(|| Some(gpui::div().absolute().inset_0().rounded(gpui::px(radius))
+                .bg(coating(0x272422, 0., 0., false)).into_any_element()))));
     cx.set_global(PanelGlass {
         regular: |radius, lift| floating(radius, lift, false).into_any_element(),
         selection: |radius, lift| selection_card(radius, lift, false).into_any_element(),

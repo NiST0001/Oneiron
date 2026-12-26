@@ -1,9 +1,11 @@
 //! Fullscreen local original. The library and timeline keep their own selection and playback.
 use super::*;
+use crate::controls::media_viewport::MediaViewport;
 use gpui::{Bounds, FocusHandle, KeyDownEvent, ObjectFit, Render, StyledImage, WindowBounds,
     WindowOptions, img, retain_all, rgba};
 
 struct Viewer {
+    viewport: MediaViewport,
     asset: Value,
     path: PathBuf,
     focus: FocusHandle,
@@ -46,7 +48,7 @@ impl CreationPanel {
                     }).detach();
                     let mut player = video::ResultPlayer::default();
                     if matches!(label(&asset["kind"]), "video" | "audio") { player.toggle_result(); }
-                    Viewer { asset, path, focus, player, error: None }
+                    Viewer { asset, path, focus, player, error: None, viewport: Default::default() }
                 });
                 cx.new(|cx| gpui_base::Root::new(view, w, cx))
             });
@@ -105,9 +107,15 @@ impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = self.asset["kind"] == "entity";
         let image = entity || self.asset["kind"] == "image";
+        let visual = !entity && (image || self.asset["kind"] == "video");
         let mut screen = div().image_cache(retain_all("fullscreen-original")).id("original-viewer").size_full().relative().flex().items_center().justify_center()
             .bg(rgb(0)).text_color(rgb(0xffffff)).text_size(type_px(17.)).track_focus(&self.focus)
             .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
+                if visual && this.viewport.key(event, w) {
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.is_held { return; }
                 match event.keystroke.key.as_str() {
                     "escape" | "f11" => w.remove_window(),
@@ -123,15 +131,16 @@ impl Render for Viewer {
                 .child(studio::heading(label(&self.asset["name"])))
                 .child(label(&self.asset["description"]).to_owned()));
         } else if image {
-            screen = screen.child(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain)
-                    .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()));
+            screen = screen.child(self.viewport.layer(img(self.path.clone()).size_full().object_fit(ObjectFit::Contain)
+                    .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()),
+                |view| &mut view.viewport, window, cx));
         } else if let Some(frame) = self.player.result_frame(&self.asset, &self.path, &mut self.error, window, cx) {
-            screen = screen.child(frame.element());
+            screen = screen.child(self.viewport.layer(frame.element(), |view| &mut view.viewport, window, cx));
         } else if self.asset["kind"] == "audio" {
             screen = screen.child(div().w_full().px_12().child(waveform(rows(&self.asset["waveform"]), 0xff8732,
                 f32::from(window.viewport_size().height) * 0.45)));
         }
-        let mut bar = div().absolute().bottom_0().left_0().w_full().flex().items_center().gap_4().p_4().bg(rgba(0x000000aa))
+        let mut bar = div().occlude().absolute().bottom_0().left_0().w_full().flex().items_center().gap_4().p_4().bg(rgba(0x000000aa))
             .child(div().min_w_0().flex_1().truncate().child(file_name(&self.asset).to_owned()))
             .child(media_info(&self.asset));
         if !image {

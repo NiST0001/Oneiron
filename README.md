@@ -16,11 +16,11 @@
 
 ## 快速开始
 
-Linux 桌面使用 **Wayland**。[Windows（Vulkan）和 macOS（Metal）](docs/development.md#桌面平台支持矩阵)已接入开发源码，安装及实机验证仍在进行。
+Linux 桌面使用 **Wayland**。[Windows（Vulkan／DX12）和 macOS（Metal）](docs/development.md#桌面平台支持矩阵)已接入开发源码，安装及实机验证仍在进行。
 
-**首次使用**：从应用菜单打开 **Oneiron**，或在终端运行 `oneiron`。在设置中选择模型，添加项目文件夹，确认信任该项目后新建会话。可以先用「计划」讨论方案，再切到「构建」修改代码。
+**首次使用**：Windows 从开始菜单打开 **Oneiron**，macOS 打开 **Oneiron.app**，Linux 本机安装后从应用菜单或终端运行 `oneiron`。再次启动时会尝试唤起同一配置目录的窗口。Linux 解压版运行 `./Oneiron/oneiron`，可先执行 `./Oneiron/oneiron --install-desktop` 添加菜单图标。在设置中选择模型，添加项目文件夹，确认信任该项目后新建会话。可以先用「计划」讨论方案，再切到「构建」修改代码。
 
-**选择版本**：所有版本都支持项目对话。Windows 使用同一个安装包，安装时可按需勾选「创作工作台」和「智能体运行环境」。macOS 和 Linux 按下表选择一个版本下载。
+**选择版本**：所有版本都支持项目对话。Windows 使用同一个安装包，安装时可按需勾选「创作工作台」「智能体运行环境」和桌面快捷方式。macOS 和 Linux 按下表选择一个版本下载。
 
 | 版本 | 创作工作台 | 智能体 |
 | --- | :---: | :---: |
@@ -28,6 +28,8 @@ Linux 桌面使用 **Wayland**。[Windows（Vulkan）和 macOS（Metal）](docs/
 | Creation 创作版 | ✓ | — |
 | Agent 智能体版 | — | ✓ |
 | Full 完整版 | ✓ | ✓ |
+
+**Linux 系统包**：发布页提供系统包时，Debian／Ubuntu 选择 `.deb`，Fedora 选择 `.rpm`。Arch Linux 用户可查看 [AUR 包名与版别](scripts/desktop-package/linux/README.md#发布会话操作顺序)，以 AUR 实际上架情况为准。四个版本任选其一，安装后运行 `/usr/bin/oneiron`。
 
 **从源码运行**：先安装 Node.js 22.19 或更高版本（推荐 24）和 Rust 工具链，按[开发说明](docs/development.md)提前下载离线构建所需的 Rust 依赖。然后在仓库根目录运行：
 
@@ -97,7 +99,7 @@ Pi 会话与认证默认保存在 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` �
 每个智能体都有独立的会话、数据目录和本地数据库。右键顶栏「智能体」可展开「记忆」与「状态」。
 
 - **普通模式**：用提取模型整理对话中的事实，用嵌入模型查找相关记忆。
-- **心智模式**：可为理解、决策和行动分别选择模型与思考等级，直接用 pgvector 检索记忆。
+- **心智模式**：可为感知、思考和行动分别选择模型与思考等级。用 pgvector 检索记忆，支持同时开启模型主动提炼和按轮数自动提炼。
 
 Windows 安装时勾选「智能体运行环境」，或在 macOS 和 Linux 上选择 Agent 或 Full 版，即可使用随附的 PostgreSQL、pgvector 和 Hindsight 记忆服务，无需另装 Python。模型需自行选择，可使用本地或云端服务。
 

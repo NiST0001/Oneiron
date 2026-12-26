@@ -114,6 +114,17 @@ fn opening_background_breaks_into_stable_blocks_and_clears_before_handoff() {
 }
 
 #[test]
+fn cold_material_holds_the_lily_until_the_workspace_is_presented() {
+    let mut player = Player::new(Stage::Gather);
+    let config = Config::default();
+    let mut at = |seconds, mode| player.advance(Duration::from_secs(seconds), config, mode).unwrap();
+    assert_eq!(at(0, Playback::Preparing).stage, Stage::Gather);
+    assert_eq!(at(4, Playback::Preparing).stage, Stage::Hold);
+    assert_eq!(at(7, Playback::Preparing).veil(), 1.);
+    assert_eq!(at(7, Playback::Startup).stage, Stage::Dissolve);
+}
+
+#[test]
 fn startup_runs_once_even_when_frames_are_late_and_preview_loops() {
     let mut c = Config::default();
     let mut p = Player::new(Stage::Gather);

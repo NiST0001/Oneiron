@@ -76,6 +76,24 @@ pub(super) fn media_well() -> Div {
         .overflow_hidden().rounded(px(9.)).bg(rgb(0))
 }
 
+// A neutral checkerboard shows image alpha without tinting the source.
+pub(super) fn alpha_grid(p: NativePalette) -> impl IntoElement {
+    let (light, dark) = if p == NativePalette::Contrast { (0xffffff, 0x808080) }
+        else { (p.colors().raised, p.colors().background) };
+    gpui::canvas(|_, _, _| (), move |rect, _, window, _| {
+        let step = px(12.);
+        window.paint_quad(gpui::fill(rect, rgb(dark)));
+        let columns = (f32::from(rect.size.width) / f32::from(step)).ceil() as i32;
+        let rows = (f32::from(rect.size.height) / f32::from(step)).ceil() as i32;
+        for y in 0..rows {
+            for x in (0..columns).filter(|x| (x + y) % 2 == 1) {
+                let origin = rect.origin + gpui::point(step * x as f32, step * y as f32);
+                window.paint_quad(gpui::fill(gpui::bounds(origin, gpui::size(step, step)), rgb(light)));
+            }
+        }
+    }).absolute().inset_0()
+}
+
 // A small pixel pictogram in the empty media area. Actual frames keep the full black matte.
 pub(super) fn media_mark(film: bool, p: NativePalette) -> impl IntoElement {
     pixel_mark(film, p, 3)

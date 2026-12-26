@@ -375,8 +375,8 @@ impl Render for WallpaperEditor {
             .child(self.composer.render("appearance-composer", crate::i18n::tr("输入框"), crate::i18n::tr("运行提示 · 自动增高").into(),
                 self.active, p, rows, |view, window, cx| {
                     if view.editing(window, cx) { view.composer.toggle(cx); cx.notify(); }
-                }, window, cx))
-            .when_some(self.status.as_deref(), |d, status| d.child(panel_style::settings_hint(status, p)));
+                }, window, cx));
+        if let Some(title) = self.status.take() { panel_style::notifications::show(&title, window, cx); }
         if self.embedded { return form.into_any_element(); }
         div().id("wallpaper-editor").size_full().flex().flex_col().smooth_y(window, cx, None)
             .child(panel_style::scroll_body(self.topbar_inset, panel_style::settings_page(p).child(form))).into_any_element()

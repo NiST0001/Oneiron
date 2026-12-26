@@ -62,6 +62,7 @@ impl ChatView {
         activate: impl Fn(StatusAction, &ClickEvent, &mut Window, &mut App) + 'static,
         completion: Option<CompletionDetail>,
     ) -> Div {
+        crate::p4_models::panel_style::notifications::sync("chat-notice", self.backend.as_ref().map(|b| b.status_label.as_str()), window, cx);
         let quiet = self.quiet_status;
         let ui_lights = self.ui_lights_enabled();
         let band = space.run_band;
@@ -164,7 +165,8 @@ impl ChatView {
         } else if bot {
             let (source, receipt, description) = status_copy(state, sample);
             let receipt_labels = [source];
-            let labels = if receipt { &receipt_labels[..] } else { BOT_STAGES };
+            let stages = BOT_STAGES.map(crate::i18n::tr);
+            let labels = if receipt { &receipt_labels[..] } else { &stages };
             let active = if receipt { 0 } else { state.stage };
             let count = if receipt { crate::i18n::tr("回执").to_owned() } else { format!("{}/{}", active + 1, labels.len()) };
             let mut label = crate::tr_format!("{source}，{count} {}，{}详情", "{source}, {count} {}, {} details", labels[active], if expanded { crate::i18n::tr("收起") } else { crate::i18n::tr("展开") });

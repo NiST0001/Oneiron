@@ -5,6 +5,19 @@ pub mod activation;
 pub mod agent_wire;
 pub mod native_clipboard;
 pub mod agent_client;
+
+/// Console helpers run behind the GUI. Keep their pipes without opening a console on Windows.
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let command = std::process::Command::new(program);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = command;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        command
+    };
+    command
+}
 mod clipboard_transfer;
 pub mod read_only_owner;
 pub mod chat_state;

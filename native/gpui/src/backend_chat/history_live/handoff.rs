@@ -12,7 +12,7 @@ impl HistoryLive {
     }
 
     pub(super) fn publication_snapshot(&self, disk: HistoryBrowser) -> Self {
-        Self { disk, scope: self.scope.clone(), document_selection: self.document_selection, active: self.active,
+        Self { disk, parked_previews: Default::default(), scope: self.scope.clone(), document_selection: self.document_selection, active: self.active,
             closed: self.closed, live: self.live.clone(), source_backend: self.source_backend.clone(),
             live_stamp: self.live_stamp, live_dirty: self.live_dirty, groups_retired: self.groups_retired,
             // Leave the front's Vec exclusively owned for the fast text patch.

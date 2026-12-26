@@ -104,8 +104,8 @@ impl RustSessionsPanel {
         let palette = self.palette;
         let scope = self.state.scope().clone();
         let busy = self.state.busy();
-        let mut body = div().w_full().flex().flex_col().gap_3()
-            .when_some(self.notice.as_ref(), |d, text| d.child(div().text_color(rgb(palette.colors().warm)).child(text.clone())));
+        let mut body = div().w_full().flex().flex_col().gap_3();
+        panel_style::notifications::sync("session-notice", self.notice.as_deref(), window, cx);
         let Some(action) = self.action.filter(|_| scope.active) else { return body; };
         if action == Rewind { return self.rewind_controls(body, window, cx); }
         if let Some(receipt) = &self.result {

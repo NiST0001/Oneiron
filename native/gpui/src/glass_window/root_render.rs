@@ -34,11 +34,11 @@ impl RootView {
     fn opening_overlay(&mut self, home: bool) -> Option<impl IntoElement + use<>> {
         let (config, player) = self.opening.as_mut()?;
         let g = self.graphics.borrow();
-        // The complete workspace still lays out and presents underneath. Don't
-        // charge shader compilation or first-presentation time to the first clip.
         if home && g.error.is_none() {
-            if !g.reported_frame { return Some(opening::overlay(None)); }
-            if let Some(frame) = player.advance(g.started.elapsed(), *config, opening::Playback::Startup) {
+            let playback = if g.reported_frame { opening::Playback::Startup }
+                else if g.early_opening { opening::Playback::Preparing }
+                else { return Some(opening::overlay(None)); };
+            if let Some(frame) = player.advance(g.started.elapsed(), *config, playback) {
                 return Some(opening::overlay(Some(frame)));
             }
         }
@@ -75,6 +75,15 @@ impl Render for RootView {
                     });
                 }
             }
+        }
+        let cover = {
+            let g = self.graphics.borrow();
+            g.early_opening && g.renderer.is_none() && self.opening.is_some()
+        };
+        if cover {
+            if window.is_visible() { window.request_animation_frame(); }
+            return div().relative().size_full().capture_any_mouse_down(cx.listener(Self::down))
+                .children(self.opening_overlay(true)).into_any_element();
         }
         self.graphics.borrow_mut().update_window(window);
         super::reflection_task::schedule(cx, &self.graphics);
@@ -384,6 +393,8 @@ impl Render for RootView {
         let ghost = (self.context_page.is_none()).then(|| self.topbar.read(cx).preview(window)).flatten();
         let workbench = self.backend.as_ref().and_then(|backend| backend.workbench()).cloned();
         let palette = if forced { crate::theme::NativePalette::Contrast } else { Default::default() };
+        let notifications = crate::p4_models::panel_style::notifications::mount(palette, reserve.as_f32(), window, cx);
+        crate::p4_models::panel_style::notifications::sync("project-notice", self.backend.as_ref().and_then(|b| b.project_picker.notice), window, cx);
         let recents = if home { self.oneiron_recent_panel(!blocked, reduced, forced, window, cx) }
             else { self.oneiron_recents = Default::default(); None };
         let main = if let Some(page) = self.context_page {
@@ -564,6 +575,7 @@ impl Render for RootView {
             .children(dialog)
             .children(picker_overlay)
             .children(media_overlay)
+            .child(notifications)
             .children(opening);
         let g = self.graphics.borrow();
         g.content_glass.borrow_mut().lighting = ui_lights && eligible;

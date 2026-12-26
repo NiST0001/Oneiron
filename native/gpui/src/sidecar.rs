@@ -1,4 +1,4 @@
-use std::{io::{Read, Write}, path::Path, process::{Child, ChildStdin, Command, Stdio}, sync::mpsc::{self, Receiver}, thread::{self, JoinHandle}, time::{Duration, Instant}};
+use std::{io::{Read, Write}, path::Path, process::{Child, ChildStdin, Stdio}, sync::mpsc::{self, Receiver}, thread::{self, JoinHandle}, time::{Duration, Instant}};
 
 const READY: &str = "{\"type\":\"ready\",\"version\":1,\"agentEnabled\":false,\"mode\":\"diagnostics\"}";
 const STOPPED: &str = "{\"type\":\"stopped\",\"version\":1}";
@@ -24,7 +24,7 @@ impl Sidecar {
             return Err("Node and sidecar must be explicit absolute file paths".into());
         }
         // No inherited NODE_OPTIONS, SDK roots, auth or desktop control handles.
-        let mut command = Command::new(node);
+        let mut command = oneiron_native_dev::background_command(node);
         command.arg(entry).env_clear();
         // Windows needs the system directory to initialize Node's random source.
         #[cfg(windows)]

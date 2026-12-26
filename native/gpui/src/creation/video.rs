@@ -135,6 +135,7 @@ impl VideoState {
 
     fn switch(&mut self, sequence: &str) -> String {
         self.stop();
+        self.playback.reset_preview();
         self.format = false;
         self.switcher.clear();
         self.thumbs.clear();

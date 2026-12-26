@@ -6,7 +6,7 @@ pub(super) fn scope<'a>(data: &'a Value, form: &'a Value) -> Option<BTreeSet<&'a
     (root != "folder:").then(|| folder_branch(data, root))
 }
 
-pub(super) fn items(data: &Value, form: &Value, query: &str) -> (Vec<usize>, Vec<usize>) {
+pub(in crate::creation) fn items(data: &Value, form: &Value, query: &str) -> (Vec<usize>, Vec<usize>) {
     let branch = scope(data, form);
     let kind = label(&form["assetKind"]);
     let matches = |item: &Value, parent: &str, entity: bool| {

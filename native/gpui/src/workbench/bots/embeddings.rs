@@ -71,10 +71,12 @@ impl BotPanel {
             self.form["embeddingModel"] = Value::Null;
             self.form["embeddingCustom"] = json!("");
             self.fields.remove(CUSTOM);
+            self.edited_fields.remove(CUSTOM);
         }
         if matches!(path, SOURCE | MODEL) {
             self.form["embeddingWidth"] = json!("");
             self.fields.remove(WIDTH);
+            self.edited_fields.remove(WIDTH);
         }
         *self.form.pointer_mut(path).unwrap() = value;
     }

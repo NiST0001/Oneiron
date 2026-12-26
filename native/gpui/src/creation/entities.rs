@@ -65,7 +65,9 @@ pub(super) fn looks(entity: &Value) -> impl Iterator<Item=&Value> {
 }
 
 pub(super) fn look_name<'a>(entity: &Value, look: &'a Value) -> &'a str {
-    if std::ptr::eq(entity, look) { look["baseName"].as_str().unwrap_or("变体 1") } else { label(&look["name"]) }
+    if !std::ptr::eq(entity, look) { return label(&look["name"]); }
+    if rows(&entity["variants"]).is_empty() { return label(&look["name"]); }
+    look["baseName"].as_str().unwrap_or("变体 1")
 }
 
 // Freeze the effective legacy values before either sibling can be changed.
@@ -90,8 +92,10 @@ fn independent(entity: &mut Value) {
 }
 
 fn current_look(form: &mut Value) -> &mut Value {
-    match form["variant"].as_u64() {
-        Some(index) => &mut form["entity"]["variants"][index as usize],
+    let index = form["variant"].as_u64().map(|v| v as usize)
+        .filter(|&index| form["entity"]["variants"].get(index).is_some());
+    match index {
+        Some(index) => &mut form["entity"]["variants"][index],
         None => &mut form["entity"],
     }
 }
@@ -187,7 +191,7 @@ impl CreationPanel {
             self.form["assetFolder"] = json!(entity["folderId"].as_str().unwrap_or("entity:"));
             self.form["entity"] = entity.clone();
             independent(&mut self.form["entity"]);
-            if entity["variantMode"] == "only" { self.form["variant"] = json!(0); }
+            self.form["variant"] = if entity["variantMode"] == "only" && !rows(&entity["variants"]).is_empty() { json!(0) } else { Value::Null };
         }
         if self.form["entity"].is_object() { return self.entity_editor(window, cx); }
 
@@ -380,8 +384,16 @@ impl CreationPanel {
                 .child(div().truncate().child(detail))));
         let card = if field.is_some() { self.asset_source(card, item, cx) } else {
             let target = id.clone();
+            let directory = format!("group:entity:{}", label(&id));
             let drag = EntityDrag { project: project["id"].clone(), revision: project["revision"].clone(), id: id.clone(), name: name.to_owned() };
             card.on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| {
+                    if !this.ready() { return; }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.visit_asset_folder(&directory);
+                    cx.notify();
+                }))
                 .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     let focus = window.focused(cx).unwrap_or_else(|| cx.focus_handle());
                     this.select_kind(true);
@@ -474,9 +486,8 @@ impl CreationPanel {
     }
 
     fn entity_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        if self.form["entity"]["variantMode"] == "only" && rows(&self.form["entity"]["variants"]).is_empty() {
-            self.form["entity"]["variants"] = json!([{"id":new_local_id().unwrap(),"name":"变体 1","assetIds":[],"values":{}}]);
-            self.form["variant"] = json!(0);
+        if self.form["variant"].as_u64().is_some_and(|index| self.form["entity"]["variants"].get(index as usize).is_none()) {
+            self.switch_look(Value::Null);
         }
         let entity = self.form["entity"].clone();
         let p = self.palette;
@@ -493,11 +504,11 @@ impl CreationPanel {
         let header = style::settings_header(&title, "", p)
             .child(style::actions().child(back).child(studio::primary(save, p)));
         let variant = self.form["variant"].as_u64().map(|v| v as usize);
-        let initial = entity["baseName"].as_str().unwrap_or_default();
+        let initial = look_name(&entity, &entity);
         let base_name = if self.fields.contains_key("entity-base-name") { self.value("entity-base-name", cx) } else { initial.to_owned() };
         let only = entity["variantMode"] == "only";
         let mut tabs = style::actions();
-        if !only {
+        if !only || rows(&entity["variants"]).is_empty() {
             let base = self.action("entity-base", &base_name, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
             tabs = tabs.child(studio::active(base, variant.is_none(), p, window, cx));
         }
@@ -517,7 +528,7 @@ impl CreationPanel {
             variants.push(json!({"id":id,"name":format!("变体 {}", i + if only { 1 } else { 2 }),"values":{},"assetIds":[],"coverId":""}));
             this.switch_look(json!(i));
         }));
-        if looks(&entity).count() > 1 {
+        if variant.is_some() || looks(&entity).count() > 1 {
             tabs = tabs.child(self.action("variant-remove", crate::i18n::tr("移除当前变体"), window, cx, move |this, _| {
                 let e = &mut this.form["entity"];
                 if let Some(i) = variant { e["variants"].as_array_mut().unwrap().remove(i); }
@@ -526,7 +537,7 @@ impl CreationPanel {
                     for k in ["baseName","coverId","voice"] { remove_key(e, k); }
                     e["values"] = json!({}); e["assetIds"] = json!([]); e["description"] = json!("");
                 }
-                let next = if e["variantMode"] == "only" { json!(0) } else { Value::Null };
+                let next = if e["variantMode"] == "only" && !rows(&e["variants"]).is_empty() { json!(0) } else { Value::Null };
                 this.switch_look(next);
             }));
         }
@@ -539,7 +550,7 @@ impl CreationPanel {
                 let role = if look.get("coverId").unwrap_or(&entity["coverId"]) == &asset["id"] {
                     crate::i18n::tr("主参考图")
                 } else { crate::i18n::tr("参考图预览") };
-                div().child(self.linked(self.asset_source(self.image_preview(asset, self.original_path(asset).as_deref(), role, Some(292.)).id("entity-cover-preview"), asset, cx), links::asset_link(asset), cx))
+                div().child(self.linked(self.asset_source(self.image_preview(asset, self.original_path(asset).as_deref(), role, Some(292.), true).id("entity-cover-preview"), asset, cx), links::asset_link(asset), cx))
             }
             None => div().w_full().h(px(232.)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(studio::pixel_mark(false, p, 4))
@@ -554,10 +565,12 @@ impl CreationPanel {
             }
             cx.notify();
         });
-        let details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
-            .child(self.entity_live_input(&global, crate::i18n::tr("实体名称"), label(&entity["name"]), false, window, cx))
-            .child(self.entity_live_input(&variant_key, crate::i18n::tr("变体名称"), look_name(&entity, look), false, window, cx))
-            .child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx));
+        let mut details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
+            .child(self.entity_live_input(&global, crate::i18n::tr("实体名称"), label(&entity["name"]), false, window, cx));
+        if !only || !rows(&entity["variants"]).is_empty() {
+            details = details.child(self.entity_live_input(&variant_key, crate::i18n::tr("变体名称"), look_name(&entity, look), false, window, cx));
+        }
+        details = details.child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx));
         let summary = div().w_full().flex().flex_wrap().gap_4()
             .child(style::settings_surface(p, cx).p_3().justify_center().flex_basis(px(320.)).flex_grow(2.).child(preview))
             .child(details);
@@ -859,7 +872,7 @@ impl CreationPanel {
             if !base && look["values"].as_object().is_none_or(|map| map.is_empty()) { remove_key(look, "values"); }
             Ok(())
         };
-        if entity["variantMode"] == "only" {
+        if entity["variantMode"] == "only" && !rows(&entity["variants"]).is_empty() {
             let key = format!("{}:name", label(&entity["id"]));
             entity["name"] = json!(self.value(&key, cx).trim());
         } else { read(&mut entity, true)?; }
@@ -868,7 +881,7 @@ impl CreationPanel {
             let name = name.trim();
             entity["baseName"] = json!(name);
         }
-        for variant in entity["variants"].as_array_mut().unwrap() { read(variant, false)?; }
+        for variant in entity["variants"].as_array_mut().into_iter().flatten() { read(variant, false)?; }
         Ok(entity)
     }
 }
@@ -876,6 +889,16 @@ impl CreationPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_variants_fall_back_to_the_base_look() {
+        let mut form = json!({"variant":0, "entity":{"id":"style","name":"风格","variants":[]}});
+        assert_eq!(current_look(&mut form)["id"], "style");
+        form["entity"]["variants"] = json!([{"id":"night"}]);
+        assert_eq!(current_look(&mut form)["id"], "night");
+        let entity = json!({"id":"style","name":"风格","variants":[]});
+        assert_eq!(look_name(&entity, &entity), "风格");
+    }
 
     #[test]
     fn legacy_looks_are_independent_before_editing() {

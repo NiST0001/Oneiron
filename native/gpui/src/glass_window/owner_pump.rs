@@ -1,20 +1,35 @@
 //! History wakeups and regular owner updates share the window's existing timer.
 use super::*;
 
+pub(super) fn activate(window: &mut Window, cx: &mut App, _token: String) {
+    #[cfg(target_os = "linux")]
+    if !_token.is_empty() && crate::desktop::startup_toplevel(window)
+        .is_some_and(|toplevel| toplevel.activate_with_token(_token)) { return; }
+    cx.activate(true);
+    window.activate_window();
+}
+
 pub(super) fn start(
-    mut history_wake: Option<HistoryWakeReceiver>, window: &mut Window, cx: &mut Context<RootView>,
+    mut history_wake: Option<HistoryWakeReceiver>, inbox: Option<crate::installed::Inbox>, window: &mut Window, cx: &mut Context<RootView>,
 ) {
+    #[cfg(windows)]
+    let inbox = inbox.map(|receiver| receiver.bind(window));
     cx.spawn_in(window, async move |this, cx| {
         let interval = Duration::from_millis(25);
         let mut last_run_second = None;
+        let mut services = true;
         let mut timer = cx.background_executor().timer(interval);
         loop {
             let timer_due = wait_for_owner_pump(Pin::new(&mut timer), &mut history_wake).await;
             let keep = this.update_in(cx, |this: &mut RootView, window, cx| {
+                if timer_due && !this.graphics.borrow().closing
+                    && let Some(token) = inbox.as_ref().and_then(crate::installed::Inbox::take) {
+                    activate(window, cx, token);
+                }
                 {
                     let mut graphics = this.graphics.borrow_mut();
                     if graphics.closing { return false; }
-                    if !graphics.reported_frame { return true; }
+                    if !services || !graphics.reported_frame { return true; }
                     if let Some(error) = graphics.observe_startup_error() { graphics.fail(error); }
                     if graphics.error.is_some() {
                         drop(graphics);
@@ -87,7 +102,8 @@ pub(super) fn start(
                 let auth_changed = backend.set_auth_surface(auth_visible, cx);
                 backend.sync_workbench(workbench_presented, cx);
                 backend.retire_history_bottom(bottom_allowed, &this.content, cx);
-                let (keep, changed) = backend.poll(submitted, history_visible, model_visible, history_input_allowed, catalog_input_allowed, sessions_visible, media_visible, references_allowed, clipboard_visible, &this.content, window, cx);
+                let reading_chat = bottom_allowed && this.topbar.read(cx).selected_tab() == TabId::Chat;
+                let (keep, changed) = backend.poll(submitted, history_visible, reading_chat, model_visible, history_input_allowed, catalog_input_allowed, sessions_visible, media_visible, references_allowed, clipboard_visible, &this.content, window, cx);
                 backend.sync_workbench(workbench_presented, cx);
                 let project_done = std::mem::take(&mut backend.project_picker.action_done);
                 let created = backend.project_picker.created.take();
@@ -107,7 +123,9 @@ pub(super) fn start(
                     this.sync_chat_page(window, cx);
                     cx.notify();
                 }
-                keep
+                // The desktop window can outlive a failed service launch.
+                services = keep;
+                services || inbox.is_some()
             });
             if !matches!(keep, Ok(true)) { break; }
             if timer_due { timer = cx.background_executor().timer(interval); }

@@ -6,7 +6,7 @@ export interface Route extends VisualModelSpec {
   check?: (input: GenerationInput, assets: Asset[]) => void
   wire?: {
     resolution?: 'resolution'; audio?: 'sound'; images?: 'frames' | 'wanFrames' | 'prompt'
-    tags?: 'english' | 'kling' | 'omni'; video?: 'video_url'; soundTrack?: 'audio_url'; generationType?: 'veo'
+    tags?: 'english' | 'kling' | 'omni' | 'muse'; video?: 'video_url'; soundTrack?: 'audio_url'; generationType?: 'veo'
   }
 }
 type Choices = Partial<Omit<Route, 'provider' | 'family' | 'model' | 'name' | 'mode'>>

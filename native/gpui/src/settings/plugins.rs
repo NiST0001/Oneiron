@@ -518,7 +518,7 @@ impl Render for PluginsPanel {
         if !state.scope.active { return scroller; }
         let finish = |body| scroller.child(panel_style::scroll_body(self.topbar_inset, body));
         let controls = panel_style::actions;
-        if let Some(error) = state.status_error { body = body.child(error); }
+        panel_style::notifications::sync("plugin-operation", state.status_error, window, cx);
         let mut mode = controls();
         for (view, label) in [(View::Catalog, crate::i18n::tr("目录")), (View::Installed, crate::i18n::tr("已安装")), (View::Manual, crate::i18n::tr("手工来源"))] {
             mode = mode.child(self.button(window, ("plugins-mode", view as usize), label, false, cx, move |p, cx| p.apply_state(cx, |s| {

@@ -92,12 +92,13 @@ impl CreationPanel {
         self.image_panels(editor, stage, gallery, window, cx)
     }
 
-    pub(in crate::creation) fn image_preview(&self, asset: &Value, path: Option<&Path>, role: &str, height: Option<f32>) -> Div {
+    pub(in crate::creation) fn image_preview(&self, asset: &Value, path: Option<&Path>, role: &str, height: Option<f32>, alpha: bool) -> Div {
         let p = self.palette;
         let mut well = studio::media_well().map(|d| match height {
             Some(height) => d.h(px(height)),
             None => d.min_h(px(140.)).flex_grow(1.),
         });
+        if alpha { well = well.bg(gpui::transparent_black()).child(studio::alpha_grid(p)); }
         if let Some(path) = path.filter(|path| !path.as_os_str().is_empty()) {
             // Keep decoded images only while their preview is mounted. Relinking changes the path.
             well = well.image_cache(retain_all(format!("image-preview-{}-{}", studio::id(asset), path.display())))
@@ -150,7 +151,7 @@ impl CreationPanel {
             let view = if i == index && let Some(dots) = self.image_generation(cx) {
                 studio::media_well().bg(gpui::transparent_black()).min_h(px(140.)).child(dots)
             } else {
-                self.image_preview(asset, self.original_path(asset).as_deref(), &format!("{role}  #{}", i + 1), None)
+                self.image_preview(asset, self.original_path(asset).as_deref(), &format!("{role}  #{}", i + 1), None, false)
             }.w(px(248.)).flex_grow(1.);
             let view = if i == index { motion::page("image-current", i, view, p, window, cx) } else { view };
             self.asset_source(view.id(format!("preview-drag-{i}")), asset, cx)

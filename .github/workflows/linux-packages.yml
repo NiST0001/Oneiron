@@ -1,0 +1,135 @@
+name: Linux packages and AUR
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing public stable release tag (vX.Y.Z)
+        required: true
+        type: string
+      mode:
+        description: Preview only, upload DEB/RPM, push AUR, or publish both
+        type: choice
+        options: [preview, packages, aur, all]
+        default: preview
+      revision:
+        description: Packaging revision for this version
+        type: string
+        default: '1'
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  MODE: ${{ inputs.mode || vars.LINUX_PACKAGES_AUTO }}
+  REVISION: ${{ inputs.revision || '1' }}
+  AUR_USERNAME: ${{ vars.AUR_USERNAME || github.repository_owner }}
+  AUR_EMAIL: ${{ vars.AUR_EMAIL }}
+
+concurrency:
+  group: linux-packages-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.release.prerelease && contains(fromJSON('["packages","aur","all"]'), vars.LINUX_PACKAGES_AUTO))
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.release.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.24.0'
+      - name: Download the published Linux archives
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stable=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == false')
+          if [[ "$stable" != true ]]; then echo 'A published stable release is required' >&2; exit 1; fi
+          gh release download "$TAG" --pattern 'Oneiron-*-linux-x64.tar.gz' --dir "$RUNNER_TEMP/archives"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+      - name: Prepare distribution tools
+        if: env.MODE != 'aur'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: Assemble the four editions without launching Oneiron
+        run: |
+          args=()
+          if [[ "$MODE" == aur ]]; then args+=(--aur-only); fi
+          node scripts/desktop-package/linux/packages.mjs --tag "$TAG" --revision "$REVISION" \
+            --archives "$RUNNER_TEMP/archives" --output "$RUNNER_TEMP/linux" "${args[@]}"
+      - name: Read package metadata and verify the Linux checksums
+        if: env.MODE != 'aur'
+        run: |
+          cd "$RUNNER_TEMP/linux/packages"
+          sha256sum --check Oneiron-linux-packages.sha256
+          for file in *.deb; do dpkg-deb --field "$file" Package Version Architecture; done
+          rpm -qp --queryformat '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' ./*.rpm
+      - name: Generate Arch metadata as a non-root user
+        if: env.MODE != 'packages'
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$RUNNER_TEMP/linux/aur:/aur" archlinux:base-devel bash -s -- /aur \
+            < scripts/desktop-package/linux/srcinfo.sh
+      - uses: actions/upload-artifact@v4
+        if: env.MODE != 'aur'
+        with:
+          name: linux-packages
+          path: ${{ runner.temp }}/linux/packages
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: env.MODE != 'packages'
+        with:
+          name: aur-recipes
+          path: ${{ runner.temp }}/linux/aur
+          include-hidden-files: true
+          if-no-files-found: error
+
+  packages:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'packages' || needs.prepare.outputs.mode == 'all'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: ${{ runner.temp }}/packages
+      - name: Attach eight packages and their independent checksum list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          sha256sum --check Oneiron-linux-packages.sha256
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.deb ./*.rpm Oneiron-linux-packages.sha256
+
+  aur:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'aur' || needs.prepare.outputs.mode == 'all'
+    runs-on: ubuntu-24.04
+    concurrency: oneiron-aur
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aur-recipes
+          path: ${{ runner.temp }}/aur
+      - name: Sync the four AUR repositories
+        env:
+          AUR_KNOWN_HOSTS: ${{ vars.AUR_KNOWN_HOSTS }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: bash scripts/desktop-package/linux/publish-aur.sh "$RUNNER_TEMP/aur"

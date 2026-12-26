@@ -164,8 +164,8 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         pages(&[Assets, Nodes], cx);
         assert!(entities.read(cx).ready() && !nodes.read(cx).ready());
         reply("save", project(6), cx);
-        assert!(nodes.read(cx).saved.is_some() && nodes.read(cx).notice.is_none());
-        assert!(entities.read(cx).saved.is_none());
+        assert!(nodes.read(cx).notice.as_deref().is_some_and(|title| title.contains('6')));
+        assert!(entities.read(cx).notice.is_none());
         assert_eq!(panel(Assets, cx), entities);
         assert_eq!(entities.read(cx).selected, "local");
         assert_eq!(entities.read(cx).data["project"]["revision"], 6);

@@ -32,6 +32,7 @@ mod dock;
 #[cfg(feature = "creation")] mod audition;
 #[cfg(feature = "creation")] mod providers;
 #[cfg(feature = "creation")] mod images;
+#[cfg(feature = "creation")] mod jobs;
 #[cfg(feature = "creation")] mod video;
 #[cfg(feature = "creation")] mod nodes;
 #[cfg(feature = "creation")] mod text;
@@ -63,7 +64,6 @@ pub(crate) struct CreationPanel {
     bodies: BTreeMap<String, Entity<TextareaState>>,
     error: Option<String>,
     notice: Option<String>,
-    #[cfg(feature = "creation")] saved: Option<progress::Saved>,
     refresh: bool,
     opening: Option<(CreationPage, String)>,
     #[cfg(feature = "creation")] mention: Option<mentions::Picker>,
@@ -83,7 +83,6 @@ pub(crate) struct CreationPanel {
     #[cfg(feature = "creation")] pub(crate) activity: progress::Shared,
 }
 impl EventEmitter<BusinessRequest> for CreationPanel {}
-#[cfg(feature = "creation")]
 fn label(v: &Value) -> &str { v.as_str().unwrap_or_default() }
 #[cfg(feature = "creation")]
 fn rows(v: &Value) -> &[Value] { v.as_array().map(Vec::as_slice).unwrap_or_default() }
@@ -144,7 +143,7 @@ impl CreationPanel {
         let body = div().w_full().px_2().py_1().flex_none();
         let body = if node { body.text_size(type_px(17.)) } else { style::raised(body, self.palette, colors.surface, 8., cx) };
         let field = field.clone();
-        let links = self.mention_links(&field, cx);
+        let links = self.mention_links(&field, window, cx);
         let body = body.relative().child(Textarea::new(&field)).children(links);
         self.mention_drop(body, key, field, cx)
     }

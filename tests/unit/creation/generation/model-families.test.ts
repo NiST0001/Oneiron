@@ -37,6 +37,36 @@ it('每条公开路由使用自己的枚举、参考素材和输出类型，目�
   }
 })
 
+it('图像 Beta 按各自的分辨率与参考数量提交，省去正式版专属参数', () => {
+  expect(request('gpt-image-2-beta', { ratio: '16:9' }))
+    .toEqual({ model: 'gpt-image-2-beta', prompt: '远景', size: '16:9', resolution: '1K' })
+  expect(() => request('gpt-image-2-beta', { quality: 'high' })).toThrow('质量')
+  expect(request('nano-banana-2-beta', { resolution: '4K' })).toMatchObject({ quality: '4K' })
+  expect(() => request('nano-banana-2-lite-beta', { resolution: '2K' })).toThrow('分辨率')
+  expect(() => request('nano-banana-pro-beta', {}, Array(11).fill('image'))).toThrow('最多')
+})
+
+it('Seedance 2.6 与 Flash 的画质、首尾帧和参考上限独立于 2.5', () => {
+  expect(request('seedance-2.6-reference-to-video', { duration: 30, resolution: '4K', generateAudio: false,
+    options: { output_format: 'mov' } })).toMatchObject({ duration: 30, quality: '4k', generate_audio: false, output_format: 'mov' })
+  expect(request('seedance-2.6-flash-image-to-video', { resolution: '1080p', ratio: 'adaptive' }, ['image', 'image']))
+    .toMatchObject({ quality: '1080p', image_urls: ['url0', 'url1'] })
+  expect(() => request('seedance-2.6-text-to-video', { resolution: '480p' })).toThrow('分辨率')
+  expect(() => request('seedance-2.6-text-to-video', { options: { draft: 'true' } })).toThrow('选项')
+  expect(() => request('seedance-2.6-flash-reference-to-video', {}, Array(11).fill('image'))).toThrow('最多')
+  expect(() => request('seedance-2.5-reference-to-video')).toThrow('参考素材')
+})
+
+it('Muse 按类型编号，Veo 3 Fast 固定八秒且沿原生字段提交', () => {
+  expect(request('muse-video-2-reference-to-video', { prompt: '@image2 @audio1 @image1' }, ['image', 'audio', 'image']))
+    .toMatchObject({ prompt: '@Image2 @Audio1 @Image1', image_urls: ['url0', 'url2'], audio_urls: ['url1'] })
+  expect(() => request('muse-video-2-reference-to-video', {}, ['video'])).toThrow('素材类型')
+  expect(() => request('muse-video-2-image-to-video', {}, ['image', 'image'])).toThrow('最多')
+  expect(request('veo3-fast', { duration: 8, resolution: 'standard' }, ['image']))
+    .toEqual({ model: 'veo3-fast', prompt: '远景', duration: 8, quality: 'standard', image_urls: ['url0'] })
+  expect(() => request('veo3-fast', { duration: 6 })).toThrow('时长')
+})
+
 it('图像家族分开处理像素、分辨率、渲染质量和专属参数', () => {
   expect(request('gpt-image-2.5-flare', { ratio: '16:9', resolution: '4k', quality: 'xhigh',
     options: { background: 'transparent', output_format: 'webp' } })).toEqual({

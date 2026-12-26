@@ -32,7 +32,7 @@ export interface SubagentTask {
   workerSession?: SessionManager
   workerPlugins?: string
   workerPrompt?: string
-  botStage?: { systemPrompt: string; read: boolean; memory: boolean; images?: import('@earendil-works/pi-ai').ImageContent[] }
+  botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: import('@earendil-works/pi-ai').ImageContent[] }
 }
 function captureModel(value: unknown): SubagentModelSelection | null {
   const selection = validateSubagentModelSelection(value)
@@ -284,14 +284,14 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const metadata = parent.getAllTools()
     const available = new Set(metadata.filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
     const stage = task.botStage
-    const memorySearch = (name: string) => (stage?.read || stage?.memory) && name === ONEIRON_TOOLS.memorySearch
+    const memorySearch = (name: string) => stage?.memorySearch && name === ONEIRON_TOOLS.memorySearch
     const boundary = task.workerSession && !stage ? getBoundary?.() : undefined
     const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
     const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
     // Script calls hold their own lease; their nested writes take the sibling slot individually.
     const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name)
     const tools = parent.agent.state.tools.filter(({ name }) => stage
-      ? (stage.read && READ_ONLY.has(name) && available.has(name)) || memorySearch(name)
+      ? memorySearch(name)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
         (name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
           (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
@@ -317,6 +317,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       .join('\n\n---\n\n')
     const loader = new DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,
+      ...(stage?.perception ? { noContextFiles: true, appendSystemPrompt: [] } : {}),
       ...(boundary ? {
         skillsOverride: () => parent.resourceLoader.getSkills(),
         extensionFactories: scripts.map(entry => entry.factory),

@@ -570,7 +570,7 @@ impl WgpuContext {
             #[cfg(target_os = "macos")]
             backends: wgpu::Backends::METAL,
             #[cfg(target_os = "windows")]
-            backends: wgpu::Backends::VULKAN,
+            backends: windows_backends(std::env::var("ONEIRON_NATIVE_WINDOWS_BACKEND").ok().as_deref()),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
             flags: wgpu::InstanceFlags::default(),
@@ -689,9 +689,10 @@ impl WgpuContext {
     ///
     /// 1. ZED_DEVICE_ID match — explicit user override
     /// 2. Compositor GPU match — the GPU the display server is rendering on
-    /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
+    /// 3. Windows: try hardware Vulkan first, then hardware DX12 before software.
+    /// 4. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
-    /// 4. Backend — prefer Vulkan/Metal/Dx12 over GL/etc.
+    /// 5. Backend — prefer Vulkan/Metal/Dx12 over GL/etc.
     #[cfg(not(target_family = "wasm"))]
     fn sort_adapters(
         adapters: &mut [wgpu::Adapter],
@@ -732,6 +733,8 @@ impl WgpuContext {
             (
                 user_override,
                 compositor_match,
+                #[cfg(windows)]
+                (info.device_type == wgpu::DeviceType::Cpu, info.backend == wgpu::Backend::Dx12),
                 type_priority,
                 backend_priority,
             )
@@ -868,9 +871,27 @@ fn parse_pci_id(id: &str) -> anyhow::Result<u32> {
     u32::from_str_radix(id, 16).context("parsing PCI ID as hex")
 }
 
+#[cfg(any(windows, test))]
+fn windows_backends(selection: Option<&str>) -> wgpu::Backends {
+    use wgpu::Backends;
+    match selection {
+        Some("vulkan") => Backends::VULKAN,
+        Some("dx12") => Backends::DX12,
+        _ => Backends::VULKAN | Backends::DX12,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DeviceErrorState, parse_pci_id};
+
+    #[test]
+    fn windows_tries_both_native_backends_unless_pinned() {
+        use wgpu::Backends;
+        assert_eq!(super::windows_backends(None), Backends::VULKAN | Backends::DX12);
+        assert_eq!(super::windows_backends(Some("dx12")), Backends::DX12);
+        assert_eq!(super::windows_backends(Some("vulkan")), Backends::VULKAN);
+    }
 
     #[test]
     fn device_errors_are_observed_independently() {

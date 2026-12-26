@@ -1,5 +1,7 @@
 # Local GPUI wgpu fork
 
+[`VideoTexture`](src/video.rs) 用稳定的 `ImageId` 接收共享帧。`update` 只保留 `Arc` 与平面描述：紧密 RGBA 省略布局，I420 使用 `Yuv420Layout` 的偏移、行距和色彩参数。各机位共用整张纹理。`wgpu_atlas` 在首次绘制新版本时上传，I420 使用三张 R8 纹理和可复用的色彩绑定组。主绘制与重放都在 `fs_video_sprite` 按屏幕采样位置完成转色，共用彩色图像的裁剪、圆角和透明度，省去中间 RGBA 纹理和独立转色提交。中心、左侧和左上三种色度位置分别处理。设备或尺寸变化后按当前帧重建。纹理槽与近期帧缓存释放同一帧后，解码器才可复用这块内存。见[播放效率对照](../../docs/native/creation-verification.md#播放调度与复杂区间缓存)。
+
 可点击玻璃的 `Projected` 在预绘中取控件原尺寸与同帧玻璃投影。抬升时 `projected_text.rs` 用一对透明 Scene 标记传递原始浮点缩放和物理像素位移，普通控件处理标记之间的单色／LCD 字形实例与下划线。权限与提问面板的 `paint_projected_panel` 沿同一机制带动选区、光标等矩形及彩色字形，子按钮的字形采用已合成的局部投影一次。主绘制、重放与裁剪判定共用投影，局部省略裁剪跟随，外层滚动视口保持。复用原图集与实例矩阵，无新纹理或渲染阶段。离屏像素用例：`headless_projected_label_tracks_both_edges_and_its_clip`。
 
 直角无边框的同色透明渐变在 GPUI quad 片元合成前对 alpha 做静态亚灰阶抖动，幅度 ±0.5/255；按屏幕像素定位，用宽度错开叠层，线性解码重放跳过。Linux 无窗口读回复用原 `read_pixels` 字节路径，显式运行 `cargo test --offline --locked --manifest-path native/gpui/Cargo.toml -p gpui-pre-wgpu --lib -- headless_sidebar_fade --ignored`，核对列均值、噪声幅度和逐帧一致性。

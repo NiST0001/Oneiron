@@ -1,7 +1,7 @@
 //! A new draft has its own identity. Only the original card can query its submission.
 use super::*;
 
-pub(super) fn redraft_input(job: &Value) -> Value {
+pub(in crate::creation) fn redraft_input(job: &Value) -> Value {
     let input = &job["input"];
     if !input["trackId"].is_string() {
         let mut next = input.clone();

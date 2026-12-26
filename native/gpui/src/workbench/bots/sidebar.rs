@@ -40,9 +40,7 @@ impl BotPanel {
         }
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_2().text_color(rgb(p.colors().text))
             .child(header).child(style::input(search, p, cx));
-        if let Some(error) = &self.error && self.page == Page::List {
-            body = body.child(div().w_full().whitespace_normal().child(error.clone()));
-        }
+        style::notifications::sync("bot-list-notice", self.error.as_deref().filter(|_| self.page == Page::List), window, cx);
 
         let mut found = false;
         for archived in [false, true] {

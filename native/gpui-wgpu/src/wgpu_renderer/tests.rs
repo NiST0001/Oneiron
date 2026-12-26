@@ -107,6 +107,76 @@ fn render_globals_compare_exact_bytes_per_uniform() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn video_sprite_direct_i420_matches_sdr_and_chroma_siting() -> anyhow::Result<()> {
+    use crate::video::{ChromaSiting, VideoTexture, Yuv420Info, Yuv420Layout, YuvRange, YuvTransfer};
+    use gpui::{AtlasKey, ImageId, PlatformAtlas, RenderImageParams};
+    fn reference(y: u8, u: u8, v: u8, info: Yuv420Info) -> [f64; 3] {
+        let (cy, cu, cv) = (y as f64 / 255., u as f64 / 255., v as f64 / 255.);
+        let (yy, cb, cr) = match info.range {
+            YuvRange::Limited => ((cy - 16. / 255.) * 255. / 219., (cu - 128. / 255.) * 255. / 224., (cv - 128. / 255.) * 255. / 224.),
+            YuvRange::Full => (cy, cu - 128. / 255., cv - 128. / 255.),
+        };
+        let rgb = [yy + 1.5748 * cr, yy - 0.187324 * cb - 0.468124 * cr, yy + 1.8556 * cb];
+        rgb.map(|c| {
+            let c = c.clamp(0., 1.);
+            let linear = match info.transfer {
+                YuvTransfer::Bt709 => if c < 0.081 { c / 4.5 } else { ((c + 0.099) / 1.099).powf(1. / 0.45) },
+                YuvTransfer::Srgb => return (c * 255.).round(),
+            };
+            let out = if linear <= 0.0031308 { linear * 12.92 } else { 1.055 * linear.powf(1. / 2.4) - 0.055 };
+            (out * 255.).round()
+        })
+    }
+
+    let mut renderer = WgpuHeadlessRenderer::new()?;
+    let image_id = ImageId(9004);
+    let video = VideoTexture::new(image_id, 4, 4);
+    let mut paint = |y: u8, uv: [u8; 4], v: u8, info| -> anyhow::Result<Vec<u8>> {
+        let layout = Yuv420Layout { y_stride: 4, u_stride: 2, v_stride: 2, u_offset: 16, v_offset: 20, info };
+        let pixels = Arc::new([&[y; 16][..], &uv, &[v; 4]].concat());
+        assert!(video.update(4, 4, pixels, Some(layout)));
+        let key = AtlasKey::Image(RenderImageParams { image_id, frame_index: 0 });
+        let tile = renderer.core.atlas.get_or_insert_with(key, &mut || Ok(None))?.unwrap();
+        let mut scene = Scene::default();
+        let bg = solid_quad(0., 0., 4., 4., gpui::black());
+        scene.insert_primitive(bg);
+        scene.insert_primitive(PolychromeSprite {
+            order: 0, pad: 0, tile, grayscale: false.into(), opacity: 1., bounds: bg.bounds,
+            content_mask: ContentMask { bounds: solid_quad(0., 0., 3., 4., gpui::white()).bounds },
+            corner_radii: Corners::default(),
+        });
+        scene.finish();
+        renderer.render(&scene, device_size(4, 4))?;
+        let (_, _, bytes) = renderer.read_pixels()?;
+        assert_eq!(&bytes[28..32], &[0, 0, 0, 255]);
+        Ok(bytes)
+    };
+    let limited = Yuv420Info { range: YuvRange::Limited, transfer: YuvTransfer::Bt709, siting: ChromaSiting::LeftTop };
+    let full = Yuv420Info { range: YuvRange::Full, siting: ChromaSiting::Center, ..limited };
+    let srgb = Yuv420Info { transfer: YuvTransfer::Srgb, ..full };
+    for info in [limited, full, srgb] {
+        for (y, u, v) in [(16, 128, 128), (235, 128, 128), (63, 102, 240), (128, 128, 128),
+            (35, 210, 146), (0, 128, 128), (255, 128, 128), (76, 85, 255), (150, 44, 21)] {
+            let bytes = paint(y, [u; 4], v, info)?;
+            let got = &bytes[20..24];
+            let expected = reference(y, u, v, info);
+            for channel in 0..3 {
+                assert!((got[channel] as f64 - expected[channel]).abs() <= 2., "{info:?} {y}/{u}/{v} got {got:?} want {expected:?}");
+            }
+            assert_eq!(got[3], 255);
+        }
+    }
+    // Pixel (1,1): quarter/quarter, half/quarter, and half/half chroma offsets.
+    for (siting, u) in [(ChromaSiting::Center, 120), (ChromaSiting::Left, 128), (ChromaSiting::LeftTop, 144)] {
+        let got = paint(128, [96, 128, 160, 192], 128, Yuv420Info { siting, ..srgb })?;
+        let expected = reference(128, u, 128, srgb);
+        assert!((got[22] as f64 - expected[2]).abs() <= 2., "{siting:?}: {got:?}");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn solid_quad(x: f32, y: f32, width: f32, height: f32, color: Hsla) -> Quad {
     let bounds = Bounds {
         origin: Point {

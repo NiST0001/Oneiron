@@ -418,7 +418,7 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
         } else {
             popup = popup.child(overlay_glass_layer(&self.glass, corner));
         }
-        let error = open.error.clone();
+        crate::p4_models::panel_style::notifications::sync("media-notice", open.error.as_deref(), window, cx);
         let preview = open.preview.as_ref().and_then(|(r, image)| open.item(*r).map(|i| (row_label(*r, i), image.clone())));
         let text_preview = open.text_preview.as_ref().and_then(|(r, text, truncated)|
             open.item(*r).map(|i| (row_label(*r, i), text.clone(), *truncated)));
@@ -432,7 +432,6 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
             body = body.child(div().flex_none().min_w_0().whitespace_normal().text_size(px(13.)).child(text));
             if truncated { body = body.child(div().flex_none().child(crate::i18n::tr("仅显示正文开头（达到显示上限）。"))); }
         } else {
-            if let Some(error) = error { body = body.child(div().truncate().child(error)); }
             if let Some((label, image)) = preview {
                 let size = image.size(0);
                 let max_h = (f32::from(height) * 0.5).min(280.);

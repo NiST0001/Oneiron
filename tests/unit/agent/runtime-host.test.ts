@@ -51,6 +51,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs() })
 
+function mockPermissionBoundary() {
+  return vi.spyOn(permissionRuntime, 'installPermissionExecutionBoundary')
+    .mockReturnValue({ wrapTool: tool => tool, callable: () => [] })
+}
+
 it('carries compiled Plan restore/tree/replacement facts over the existing pipe into Bridge without tree RPCs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-narrow-mode-'))
   // The owned entry need not be read back or carry a special basename.
@@ -63,7 +68,7 @@ it('carries compiled Plan restore/tree/replacement facts over the existing pipe 
   const connected = policyPipe.connectPermissionRuntimeChannel(clientStream)
   await Promise.all([owner.ready, connected.ready])
   const open = vi.spyOn(policyPipe, 'openPermissionRuntimeChannel').mockResolvedValue(connected.channel)
-  const boundary = vi.spyOn(permissionRuntime, 'installPermissionExecutionBoundary').mockImplementation(() => ({ wrapTool: tool => tool }))
+  const boundary = mockPermissionBoundary()
   vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
   const manager = mocks.create()
   manager.getSessionFile = () => join(root, 'session.jsonl')
@@ -187,7 +192,7 @@ it.each([
   const open = vi.spyOn(policyPipe, 'openPermissionRuntimeChannel').mockResolvedValue({
     publishNativeMode: vi.fn(), shutdown: vi.fn(), retire: vi.fn()
   } as any)
-  const boundary = vi.spyOn(permissionRuntime, 'installPermissionExecutionBoundary').mockImplementation(() => ({ wrapTool: tool => tool }))
+  const boundary = mockPermissionBoundary()
   try {
     await createOneironRuntime(['--mode', 'rpc', ...args], cwd)
     const options = mocks.services.mock.calls[0][0].resourceLoaderOptions

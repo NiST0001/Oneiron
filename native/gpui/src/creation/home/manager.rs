@@ -119,9 +119,6 @@ impl CreationPanel {
                     cx.notify();
                 }
             }));
-        if let Some(message) = self.error.as_ref().or(self.notice.as_ref()) {
-            body = body.child(studio::caption(message, p).w_full().whitespace_normal());
-        }
         let target = if editing {
             body = body.child(div().id("home-editor-scroll").w_full().min_h_0().smooth_y(window, cx, None)
                 .child(self.project_editor(&option, manager.read(cx).previous.clone(), window, cx)));

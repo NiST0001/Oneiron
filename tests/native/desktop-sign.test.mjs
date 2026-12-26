@@ -1,6 +1,6 @@
 // Temporary staging layouts, synthetic headers and a recording runner only. No OS tools.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -31,6 +31,7 @@ test('Windows signs only staged first-party PE files and the separately selected
   const { stage, put, calls, invoke } = fixture(t, 'win32')
   put('Oneiron.iss')
   const app = put('oneiron/bin/oneiron.exe')
+  const lite = put('lite/bin/oneiron.exe')
   const dll = put('oneiron/bin/owned.dll')
   put('oneiron/node/node.exe')
   put('oneiron/service/node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll')
@@ -45,9 +46,9 @@ test('Windows signs only staged first-party PE files and the separately selected
   const result = invoke([...target, ...flags])
   assert.ok(!Object.hasOwn(result, 'release'))
   assert.deepEqual(calls, result.commands)
-  assert.deepEqual(calls.filter(c => c[1] === 'sign').map(c => c.at(-1)).sort(), [app, dll].sort())
+  assert.deepEqual(calls.filter(c => c[1] === 'sign').map(c => c.at(-1)).sort(), [app, dll, lite].sort())
   invoke(['--media', media, ...flags])
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 8)
   assert.equal(calls.at(-1).at(-1), media)
   for (let i = 0; i < calls.length; i += 2) {
     const file = calls[i].at(-1)
@@ -56,11 +57,10 @@ test('Windows signs only staged first-party PE files and the separately selected
   }
 })
 
-test('macOS plans a native launcher, signs Mach-O payloads inside out and grants JIT only to Node', t => {
+test('macOS signs the native app directly, with JIT restricted to Node', t => {
   const { stage, put, calls, invoke } = fixture(t, 'darwin')
   const name = 'image/Oneiron.app', root = `${name}/Contents/Resources/oneiron`
   const bytes = Buffer.from('cffaedfe0c000001', 'hex')
-  const launcher = put(`${name}/Contents/MacOS/oneiron-launcher`, '#!/bin/sh\n', 0o755)
   const gpui = put(`${name}/Contents/MacOS/Oneiron`, bytes, 0o755)
   const node = put(`${root}/node/bin/node`, bytes, 0o755)
   const pty = `${root}/service/node_modules/node-pty/prebuilds/darwin-arm64`
@@ -71,11 +71,9 @@ test('macOS plans a native launcher, signs Mach-O payloads inside out and grants
   const plan = invoke(args)
   assert.equal(plan.dryRun, true)
   assert.equal(calls.length, 0)
-  assert.equal(readFileSync(launcher, 'utf8'), '#!/bin/sh\n')
   invoke([...args, '--execute'])
   assert.deepEqual(calls, plan.commands)
-  assert.deepEqual(calls[0].slice(0, 4), [xcrun, 'clang', '-arch', 'arm64'])
-  assert.equal(calls[0].at(-1), launcher)
+  assert.ok(calls.every(command => command[0] === codesign))
   const signs = calls.filter(c => c[1] === '--force')
   assert.deepEqual(signs.slice(0, -2).map(c => c.at(-1)).sort(), [node, addon, helper, lib].sort())
   const app = join(stage, name)

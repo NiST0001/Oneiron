@@ -269,8 +269,8 @@ impl GraphicsSettings {
                 .child(format!("#{color:06X}"))
         });
         let mut body = div().relative().w_full().min_w_0().flex_none().flex().flex_col().gap_3()
-            .child(div().flex().flex_wrap().items_center().justify_between().gap_2().child(target).children(swatch).child(reset))
-            .when_some(self.notice, |d, text| d.child(panel_style::settings_hint(text, p).text_color(rgb(p.colors().warm))));
+            .child(div().flex().flex_wrap().items_center().justify_between().gap_2().child(target).children(swatch).child(reset));
+        panel_style::notifications::sync("graphics-notice", self.notice, window, cx);
         for category in CATEGORIES {
             let i = category.index();
             let fold = &mut self.folds[i];

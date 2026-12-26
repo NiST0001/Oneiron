@@ -18,7 +18,7 @@ import type { BackendPhase, BackendRecord } from '../types'
 import { NATIVE_USER_APPEND_ENV } from '../../../host/native/conversation/history-live-evidence'
 import type { BridgeRuntime } from './runtime'
 
-// Reviewed with the pinned 1.10.0 adapter: spawn and process assignment precede
+// Reviewed with the pinned 1.12.0 adapter: spawn and process assignment precede
 // the first await. Only that exact entry can attest a null, never-created child.
 const PINNED_RPC_START = RpcClient.prototype.start
 
@@ -180,7 +180,7 @@ export async function createBackend(
       noProcessCreated = false
     }
     const ownsHandle = Object.prototype.hasOwnProperty.call(client, 'process')
-    const nativeStart = VERSION === '1.10.0' && client.start === PINNED_RPC_START
+    const nativeStart = VERSION === '1.12.0' && client.start === PINNED_RPC_START
     const before = ownsHandle ? (client as unknown as { process: unknown }).process : undefined
     prepareProcessStart(bridge.processStopClient(backend))
     try { return client.start() }

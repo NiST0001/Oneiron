@@ -25,8 +25,8 @@ impl RustSessionsPanel {
             });
         let mut page = panel_style::settings_page(p)
             .child(panel_style::settings_header(crate::i18n::tr("已归档"), crate::i18n::tr("当前工作树的已归档会话"), p)
-                .child(panel_style::actions().child(refresh).child(back)))
-            .when_some(self.notice.as_ref(), |page, text| page.child(div().text_color(rgb(p.colors().warm)).child(text.clone())));
+                .child(panel_style::actions().child(refresh).child(back)));
+        panel_style::notifications::sync("archive-notice", self.notice.as_deref(), window, cx);
         let Some(snapshot) = self.current().cloned() else { return page; };
         let browser = &self.browser;
         let moving = matches!(browser.action, Some(Action::Move(_)));

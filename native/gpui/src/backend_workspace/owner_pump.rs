@@ -13,9 +13,17 @@ use oneiron_native_dev::{
 };
 
 impl Workspace {
-    /// This pump does not depend on rendering, including while the window is
-    /// hidden. Use the successful shared-frame receipt only for initial startup.
-    pub fn poll(&mut self, frame_submitted: bool, history_visible: bool, model_visible: bool, history_input_allowed: bool, catalog_input_allowed: bool, sessions_visible: bool, media_visible: bool, references_allowed: bool, clipboard_visible: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> (bool, bool) {
+    // Installed launches can prepare the transport under the opening. Dispatch and
+    // SDK selection still start in poll after the complete workspace is presented.
+    pub(crate) fn start_services(&mut self) -> bool {
+        let Some(paths) = self.paths.take() else { return false; };
+        crate::installed::stage("starting business sidecar");
+        let _ = self.owner.borrow_mut().connect(paths);
+        true
+    }
+
+    /// This pump also runs while the workspace is hidden.
+    pub fn poll(&mut self, frame_submitted: bool, history_visible: bool, reading_chat: bool, model_visible: bool, history_input_allowed: bool, catalog_input_allowed: bool, sessions_visible: bool, media_visible: bool, references_allowed: bool, clipboard_visible: bool, content: &Entity<MainView>, window: &mut Window, cx: &mut App) -> (bool, bool) {
         let mut changed = false;
         for source in self.tool_output_intents.take_outputs() {
             if history_input_allowed && window.is_window_active() { self.chat.request_output(source); }
@@ -23,10 +31,7 @@ impl Workspace {
         self.workbench_navigation_tick(content, window, cx);
         self.project_picker_tick(content, window, cx);
         self.catalog_navigation_tick(catalog_input_allowed, content, window, cx);
-        if frame_submitted && let Some(paths) = self.paths.take() {
-            let _ = self.owner.borrow_mut().connect(paths);
-            changed = true;
-        }
+        if frame_submitted { changed |= self.start_services(); }
         let media_was_busy = self.media.is_busy();
         let paste_allowed = clipboard_visible && history_input_allowed;
         let owner_was_joined = self.owner.borrow().close_observed();
@@ -54,6 +59,11 @@ impl Workspace {
         }
         self.recheck_markdown_link(history_input_allowed, content, window, cx);
         for event in events {
+            match &event {
+                OwnerEvent::Ready { .. } => crate::installed::stage("business sidecar ready"),
+                OwnerEvent::Fault { code, .. } => crate::installed::stage(&format!("business sidecar failed: {code}")),
+                _ => {}
+            }
             self.recheck_markdown_link(history_input_allowed, content, window, cx);
             self.markdown_link_event(&event);
             changed |= self.chat.catalog.observe(&event);
@@ -213,7 +223,7 @@ impl Workspace {
         if self.unread_selection.as_ref().is_some_and(|(selection, ..)| self.chat.selection() != Some(selection)) {
             self.unread_selection = None;
         }
-        if self.active && history_visible && self.chat.session_path().is_some_and(|path| self.unread.contains(path))
+        if self.active && reading_chat && self.chat.session_path().is_some_and(|path| self.unread.contains(path))
             && window.is_window_active() && window.is_visible()
             && let Some(selection) = self.chat.selection()
             && content.read(cx).history_layout_measured(&selection.route)
@@ -221,14 +231,19 @@ impl Workspace {
             && let Some(version) = crate::reading_session::ReadingRowsVersion::complete(&self.chat)
             && let Some(sample) = content.read(cx).history_save_measurement(&selection.route, version)
         {
-            if self.unread_selection.as_ref().is_some_and(|(_, _, ticket)| *ticket == Some(version.root))
-                && let Some((_, receipt, _)) = self.unread_selection.take() {
-                changed |= self.unread.read(receipt);
-            } else if sample.following && self.chat.history().is_some_and(|h| !h.can_newer())
-                && self.unread.read_painted_tail(&selection.target, version.root) {
+            let explicit = self.unread_selection.as_ref().is_some_and(|(_, _, ticket)| *ticket == Some(version.root));
+            let tail = sample.following && self.chat.history().is_some_and(|h| !h.can_newer());
+            let receipt = if explicit {
+                self.unread_selection.as_ref().map(|(_, receipt, _)| receipt.clone())
+            } else if tail {
+                self.unread.painted_tail(&selection.target, version.root)
+            } else { None };
+            if self.unread.confirm_visible(receipt, selection.revision, std::time::Instant::now()) {
                 self.unread_selection = None;
                 changed = true;
             }
+        } else {
+            self.unread.interrupt_reading();
         }
         if let Some((selection, jump, result)) = pending_target
             && history_input_allowed && selection == self.chat.selection_revision()

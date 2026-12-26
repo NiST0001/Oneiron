@@ -2,7 +2,7 @@
 
 > GPUI 与 probe 统一采用用户确认性能达标的唯一 Screen 配方。原 SDF／L4 法线乘有界虚拟厚度作单次 UV／RGB 偏移，透射按模糊质量使用 4／8／16 次正权 mip Frost 采样，零模糊精确旁路；反射保持背景屏幕近似和有限 UI 灯形状屏幕光瓣，以及实际灯面 Z、接收朝向与 clip 距离。`RenderOptions` 仅保 `render_scale`、`glass_reflections`、`ui_lights`。旧物理参考、Full／Coarse、Post 与灯缓存退出，原直视灯、guide、去重、输入／IME、帧预算和 owner 保持。用户拒绝的 mirror／compactbell 修整保持撤回；用户性能确认与历史 CPU／GPU／窗口收据分别记账。见[唯一 Screen 记录](../../docs/native/history/gpui-screen-space-glass.md)。
 
-[`src/main.rs`](src/main.rs) 是 `oneiron` 的开发与正式版共用入口，由 [`scripts/dev-native.mjs`](../../scripts/dev-native.mjs) 启动。当前 Linux Wayland 窗口调用 `glass_window::run_with_preferences`，GPUI 承载 `gpui-base::Textarea` 和按钮；背景与输入框底板复用 `raytrace::Renderer`，F12 直达设置的外观页。开发启动器默认打开业务工作区，`--diagnostics` 仅作本地预览。诊断与业务 sidecar 各自等待实际关闭。渲染细节见 [`../raytrace/README.md`](../raytrace/README.md)。
+[`src/main.rs`](src/main.rs) 是 `oneiron` 的开发与正式版共用入口。开发由 [`scripts/dev-native.mjs`](../../scripts/dev-native.mjs) 传入显式参数。安装版直接运行主程序，由 [`installed.rs`](src/installed.rs) 解析随包路径及启动配置。当前 Linux Wayland 窗口调用 `glass_window::run_with_preferences`，GPUI 承载 `gpui-base::Textarea` 和按钮；背景与输入框底板复用 `raytrace::Renderer`，F12 直达设置的外观页。开发启动器默认打开业务工作区，`--diagnostics` 仅作本地预览。业务和诊断入口只启动各自的 sidecar，退出时等实际关闭。安装版无参启动沿 [`installed/defaults.rs`](src/installed/defaults.rs) 解析本机目录，[`installed/activation.rs`](src/installed/activation.rs) 按配置目录转交重复启动。启用开场时先画百合，同时准备业务连接及同设备材质，完整工作区首帧呈现后处理业务回包。渲染细节见 [`../raytrace/README.md`](../raytrace/README.md)。
 
 [`src/lib.rs`](src/lib.rs) 保留协议、所有权、业务纯数据模型与原生适配，包含会话和历史投影、主题、认证状态、终端状态、显示与停靠布局、剪贴板等模块；这些库的保留与当前窗口的业务绘制分开。`Cargo.toml` 同时依赖 [`raytrace`](../raytrace/Cargo.toml) 和纯计算库 [`ui`](../ui/README.md)，后者也由 raytrace 使用。
 
@@ -63,7 +63,7 @@ API key 提交、登录与登出复用原 `ProviderAuthService`。交互工作�
 
 F12 和设置搜索共用 `visible_targets()`，列出全局、基础玻璃 3000–3003、顶栏灯 9000 与消息光条 9200／9201。`chat_view/glass_frame.rs` 按已准入的气泡挂载光条。AI 左橙、用户右淡蓝，在「渲染」中分角色调色和亮度，亮度 0 关闭。旧侧栏灯位仍沿原 ID 读写偏好；聊天的可见描述符独立于选择器。玻璃的 RGB、不透明度、边宽、反射强度、反射粗糙度、模糊、启用和透射亮度可逐字段覆盖；附件另有本体亮度。已登记普通光源可覆盖亮度和 RGB 倍率，退休 ID 300–303、9001 按未知字段保留。未覆盖字段跟随全局；局部 Delete 清除当前字段覆盖，局部 Defaults 清除该对象覆盖，全局 Defaults 重置全局并保留局部覆盖。曝光、AA 和 Ramp 等保留全局控制；变更实时预览，取消还原。
 
-统一启动器默认使用工作树 `native/gpui/ui-preferences.local.json`（Git 忽略）；配置 `uiPreferences` 或 `--ui-preferences ABS` 可显式覆盖，probe 跳过设置。直接运行 bin 未指定路径时只保内存，无 HOME 回退。version 1 JSON 保存全局、稀疏实例覆盖及六条 Scene Ramp 的稳定 ID、next_id 和插值；退休键 `source_diffuse_range`、`source_diffuse_ramp`、`diffuse_range_ramp` 按未知原始数据保留，确认保存时亦保留且不应用；首次坏读保源并禁写，界面仍可编辑内存。确认变更或拖动松开时保存，取消回滚且不保存预览；同目录独占临时文件、sync、rename，参与式锁与外部修改检查守发布，关闭未知沿原 owner 保留。启动只读；兼容的页签顺序和分区布局仅在明确提交并成功写入后跨启动恢复；明确关闭分区时保存布局，临时单区显示不写入偏好。写入失败保本窗内存状态。过时的已知传输键读取时忽略，仅在确认保存时清除，未知键和值原样保留。 `reflection_strength`、`reflection_roughness` 键及用户值继续使用。
+统一启动器默认使用工作树 `native/gpui/ui-preferences.local.json`（Git 忽略）；配置 `uiPreferences` 或 `--ui-preferences ABS` 可显式覆盖，probe 跳过设置。显式 `--node`／`--sidecar` 入口省略偏好路径时只保内存。普通安装版使用配置目录内的 `ui-preferences.local.json`。version 1 JSON 保存全局、稀疏实例覆盖及六条 Scene Ramp 的稳定 ID、next_id 和插值；退休键 `source_diffuse_range`、`source_diffuse_ramp`、`diffuse_range_ramp` 按未知原始数据保留，确认保存时亦保留且不应用；首次坏读保源并禁写，界面仍可编辑内存。确认变更或拖动松开时保存，取消回滚且不保存预览；同目录独占临时文件、sync、rename，参与式锁与外部修改检查守发布，关闭未知沿原 owner 保留。启动只读；兼容的页签顺序和分区布局仅在明确提交并成功写入后跨启动恢复；明确关闭分区时保存布局，临时单区显示不写入偏好。写入失败保本窗内存状态。过时的已知传输键读取时忽略，仅在确认保存时清除，未知键和值原样保留。 `reflection_strength`、`reflection_roughness` 键及用户值继续使用。
 
 旧 `frost_sampling` JSON 原样兼容留存，无运行作用和 F12 控件，保显式 0、未知数据、稀疏偏好及坏读保源。动态灯／玻璃反射仍沿原环境启动值、已存显式 0／1 优先、全局／局部 Defaults 和确认保存链；各入口统一 Screen。本轮清理的集中验证结果待补，源空间扩散、旧镜面、混合和过渡收据各守原快照。
 

@@ -9,6 +9,13 @@ fn same_embedding(saved: &Value, item: &Value) -> bool {
 
 const CODING: [&str; 8] = ["read", "grep", "find", "ls", "write", "edit", "bash", "powershell"];
 
+fn memory_triggers(settings: &mut Value) -> (bool, bool) {
+    let auto = settings["autoMemory"] != false;
+    // Resolve the old single choice before either button changes it.
+    if settings["modelMemory"].is_null() { settings["modelMemory"] = json!(!auto); }
+    (auto, settings["modelMemory"] == true)
+}
+
 fn toggle_id(list: &mut Value, id: &Value) {
     if let Some(index) = rows(list).iter().position(|v| v == id) {
         list.as_array_mut().unwrap().remove(index);
@@ -25,6 +32,30 @@ const ABILITIES: [(&str, &str); 12] = [
     ("mood", "情绪系统"), ("values", "价值观演化"), ("relationship", "关系发展"), ("people", "人物认知"), ("network", "社会关系网络"), ("awareness", "自我认知"),
 ];
 
+fn mcp_tool(item: &Value) -> bool {
+    item["kind"] == "tool" && (item["origin"] == "mcp" || label(&item["id"]).starts_with("tool:mcp__"))
+}
+
+fn mcp_groups(items: &[Value]) -> Vec<(Option<usize>, String, Vec<usize>)> {
+    let mut groups: Vec<_> = items.iter().enumerate().filter(|(_, item)| item["kind"] == "mcp")
+        .map(|(i, item)| (Some(i), format!("mcp__{}__", label(&item["label"]).replace('-', "_")), Vec::new()))
+        .collect();
+    let mut other = Vec::new();
+    for (i, tool) in items.iter().enumerate().filter(|(_, item)| mcp_tool(item)) {
+        let name = label(&tool["id"]).trim_start_matches("tool:");
+        if let Some(group) = groups.iter_mut().filter(|g| name.starts_with(g.1.as_str())).max_by_key(|g| g.1.len()) {
+            group.2.push(i);
+        } else { other.push(i); }
+    }
+    if !other.is_empty() { groups.push((None, String::new(), other)); }
+    groups
+}
+
+fn pair(left: Div, right: Div) -> Div {
+    div().w_full().flex().flex_wrap().gap(px(16.))
+        .children([left, right].map(|item| item.min_w_0().flex_basis(px(340.)).flex_grow(1.)))
+}
+
 fn preset(index: usize) -> Value {
     let mut mind = json!({});
     for (key, _) in ABILITIES {
@@ -35,11 +66,100 @@ fn preset(index: usize) -> Value {
 }
 
 impl BotPanel {
+    pub(super) fn init_profile(&mut self) {
+        self.init_embedding();
+        let settings = &mut self.form["settings"];
+        if settings["mode"] == "cognition" { Self::init_mind(settings); }
+        self.saved_profile = self.form.clone();
+    }
+
+    fn init_mind(settings: &mut Value) {
+        if !settings["mind"].is_object() { settings["mind"] = preset(0); }
+        if !settings["persona"].is_string() { settings["persona"] = json!(""); }
+        if !settings["userName"].is_string() { settings["userName"] = json!(""); }
+        memory_triggers(settings);
+    }
+
     fn choice(&self, id: impl Into<ElementId>, title: &str, selected: bool, window: &mut Window, cx: &mut Context<Self>,
         change: impl Fn(&mut Self) + 'static) -> style::Projected<Button> {
-        let label = if selected { format!("✓ {title}") } else { title.to_owned() };
+        let label = if selected && self.palette == NativePalette::Contrast { format!("✓ {title}") } else { title.to_owned() };
         self.action(id, label, window, cx, move |p, _| change(p))
             .selected(selected).when(selected, |b| b.text_color(gpui::rgb(self.palette.selection_ink())))
+    }
+
+    fn fold_button(&self, key: &'static str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let open = self.agent_folds.get(key).is_some_and(|f| f.open);
+        let arrow = if open { "▾" } else { "›" };
+        self.action(key, format!("{title}  {arrow}"), window, cx, move |p, cx| {
+            if key == "bot-manage" { p.delete_confirm = None; }
+            p.toggle_fold(key.into(), cx);
+        }).aria_expanded(open)
+    }
+
+    fn reveal(&self, key: &str, content: Div) -> impl IntoElement + use<> {
+        gpui_base::MotionReveal::new(format!("profile-{key}"), self.agent_folds[key].amount, content.into_any_element())
+    }
+
+    fn showing(&self, key: &str) -> bool {
+        self.agent_folds.get(key).is_some_and(|f| f.amount > 0.)
+    }
+
+    // Restore original ordering and missing keys when a selection returns to its saved set.
+    fn edit_options(&mut self, key: &str, id: Option<&Value>) {
+        let (form, saved) = if key == "disabledCapabilities" {
+            (&mut self.form["settings"], &self.saved_profile["settings"])
+        } else { (&mut self.form, &self.saved_profile) };
+        if let Some(id) = id { toggle_id(&mut form[key], id); } else { form[key] = json!([]); }
+        let current = rows(&form[key]);
+        let original = rows(&saved[key]);
+        if current.len() == original.len() && current.iter().all(|v| original.contains(v)) {
+            if let Some(value) = saved.get(key) { form[key] = value.clone(); }
+            else { form.as_object_mut().unwrap().remove(key); }
+        }
+    }
+
+    fn capability(&self, index: usize, prefix: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let item = &self.capabilities[index];
+        let id = item["id"].clone();
+        let selected = !rows(&self.form["settings"]["disabledCapabilities"]).contains(&id);
+        let title = label(&item["label"]);
+        let mut title = title.strip_prefix(prefix).unwrap_or(title).to_owned();
+        if selected && item["enabled"] == false { title.push_str(crate::i18n::tr(" · 当前关闭")); }
+        self.choice(("bot-cap", index), &title, selected, window, cx,
+            move |p| p.edit_options("disabledCapabilities", Some(&id)))
+    }
+
+    fn mcp_controls(&self, card: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let groups = mcp_groups(&self.capabilities);
+        if groups.is_empty() { return card; }
+        let mut servers = style::actions();
+        let mut details = Vec::new();
+        for (server, prefix, tools) in groups {
+            let mut pair = div().flex().items_center().gap_1();
+            let (name, key) = if let Some(i) = server {
+                pair = pair.child(self.capability(i, "", window, cx));
+                let item = &self.capabilities[i];
+                (label(&item["label"]), label(&item["id"]).to_owned())
+            } else { (crate::i18n::tr("其他 MCP 工具"), "other-mcp".to_owned()) };
+            if !tools.is_empty() {
+                let fold = self.agent_folds.get(&key);
+                let amount = fold.map_or(0., |f| f.amount);
+                let arrow = if fold.is_some_and(|f| f.open) { "▾" } else { "›" };
+                let count = tools.len();
+                let title = if server.is_some() { format!("{count} {arrow}") } else { format!("{name} {count} {arrow}") };
+                let target = key.clone();
+                pair = pair.child(self.action(format!("bot-fold-{key}"), title, window, cx,
+                    move |p, cx| p.toggle_fold(target.clone(), cx))
+                    .accessibility_label(format!("{name} · {} {count}", crate::i18n::tr("工具"))));
+                if amount > 0. {
+                    let buttons = style::actions().children(tools.into_iter().map(|i| self.capability(i, &prefix, window, cx)));
+                    let group = div().w_full().flex().flex_col().gap_2().child(name.to_owned()).child(buttons);
+                    details.push(gpui_base::MotionReveal::new(format!("bot-tools-{key}"), amount, group.into_any_element()));
+                }
+            }
+            servers = servers.child(pair);
+        }
+        card.child(style::settings_row(crate::i18n::tr("MCP 服务"), "", self.palette).child(servers)).children(details)
     }
 
     fn toggle_reflection(&mut self) {
@@ -56,9 +176,6 @@ impl BotPanel {
 
     fn mind_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let settings = &mut self.form["settings"];
-        if !settings["mind"].is_object() { settings["mind"] = preset(0); }
-        if !settings["persona"].is_string() { settings["persona"] = json!(""); }
-        if !settings["userName"].is_string() { settings["userName"] = json!(""); }
         let mind = settings["mind"].clone();
         let reflect = settings["reflection"].is_string();
         let proactive = settings["reflection"] == "proactive";
@@ -94,7 +211,7 @@ impl BotPanel {
         }
         if mind["people"] == true {
             card = card.child(self.field("/settings/userName", crate::i18n::tr("我的称呼 · 留空时从自我介绍中识别"), false, window, cx));
-            card = card.child(style::settings_hint(crate::i18n::tr("成功回复后按本轮对话更新人物档案。自定义决策输出时需在 JSON 中提供 contacts。"), self.palette));
+            card = card.child(style::settings_hint(crate::i18n::tr("成功回复后按本轮对话更新人物档案。自定义思考阶段输出时需在 JSON 中提供 contacts。"), self.palette));
         }
         let mut actions = style::actions();
         if mind["memory"] == true {
@@ -148,22 +265,29 @@ impl BotPanel {
 
     pub(super) fn profile(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = self.palette;
+        self.advance_folds(window, cx);
         let new = self.form["botId"].is_null();
         let cognitive = self.form["settings"]["mode"] == "cognition";
-        let mut identity = style::settings_card(if new { crate::i18n::tr("新建智能体") } else { crate::i18n::tr("智能体配置") }, label(&self.form["cwd"]), palette, cx)
-            .child(style::actions()
-                .child(self.action("back-bot", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::List, Value::Null)))
-                .child(self.action("submit-bot", if new { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") }, window, cx, Self::submit)));
+        let name = if new { crate::i18n::tr("新建智能体") } else { label(&self.form["name"]) };
+        let mut header = style::settings_header(name, label(&self.form["cwd"]), palette);
+        if !new {
+            header = header.child(style::actions()
+                .child(div().text_color(gpui::rgb(palette.selection_ink()))
+                    .child(if cognitive { crate::i18n::tr("心智模式") } else { crate::i18n::tr("普通模式") }))
+                .child(self.fold_button("bot-manage", crate::i18n::tr("管理"), window, cx)));
+        }
+        let mut identity = style::settings_surface(palette, cx).child(header);
         if new {
             let mut mode = style::actions();
             for (key, title) in [("direct", crate::i18n::tr("普通")), ("cognition", crate::i18n::tr("心智"))] {
                 mode = mode.child(self.choice(key, title, self.form["settings"]["mode"] == key, window, cx,
-                    move |p| p.form["settings"]["mode"] = json!(key)));
+                    move |p| {
+                        p.form["settings"]["mode"] = json!(key);
+                        if key == "cognition" { Self::init_mind(&mut p.form["settings"]); }
+                    }));
             }
             identity = identity.child(style::settings_row(crate::i18n::tr("模式"), crate::i18n::tr("创建后固定"), palette).child(mode));
-        } else {
-            identity = identity.child(div().text_color(gpui::rgb(palette.selection_ink()))
-                .child(if cognitive { crate::i18n::tr("心智模式") } else { crate::i18n::tr("普通模式") }));
+        } else if self.showing("bot-manage") {
             let archived = self.form["status"] == "archived";
             let bot_id = label(&self.form["botId"]).to_owned();
             let confirming = self.delete_confirm.as_deref() == Some(bot_id.as_str());
@@ -177,9 +301,9 @@ impl BotPanel {
                 actions = actions.child(self.action("delete-bot", crate::i18n::tr("删除智能体…"), window, cx,
                     move |p, _| p.delete_confirm = Some(target.clone())));
             }
-            identity = identity.child(actions);
+            let mut management = div().w_full().flex().flex_col().gap_2().child(actions);
             if confirming {
-                identity = identity.child(div().w_full().min_w_0().flex().flex_col().gap_2()
+                management = management.child(div().w_full().min_w_0().flex().flex_col().gap_2()
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(gpui::rgb(palette.selection_ink()))
                         .child(crate::i18n::tr("删除智能体？")))
@@ -190,31 +314,37 @@ impl BotPanel {
                         .child(self.action("delete-cancel", crate::i18n::tr("取消"), window, cx,
                             |p,_| p.delete_confirm = None))));
             }
+            identity = identity.child(self.reveal("bot-manage", management));
         }
-        identity = identity.child(self.field("/name", crate::i18n::tr("名称"), false, window, cx))
+        identity = identity.child(pair(
+                self.field("/name", crate::i18n::tr("名称"), false, window, cx),
+                self.field("/description", crate::i18n::tr("简介"), false, window, cx)))
             .when(new, |card| card.child(self.directory_row(window, cx)))
-            .child(self.field("/description", crate::i18n::tr("简介"), false, window, cx))
-            .child(self.pick("/model", crate::i18n::tr("主模型"), true, window, cx))
-            .child(self.pick("/settings/mainThinkingLevel", crate::i18n::tr("思考等级"), false, window, cx))
-            .child(self.field("/settings/contextTurns", crate::i18n::tr("近期对话轮数（一问一答为一轮）"), false, window, cx))
-            .child(self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx))
-            .child(self.field("/instructions", crate::i18n::tr("指令"), true, window, cx))
-            .child(self.field("/rule", "RULE.md", true, window, cx));
+            .child(pair(
+                self.pick("/model", crate::i18n::tr("主模型"), true, window, cx),
+                self.pick("/settings/mainThinkingLevel", crate::i18n::tr("思考等级"), false, window, cx)))
+            .child(pair(
+                self.field("/settings/contextTurns", crate::i18n::tr("近期对话轮数（一问一答为一轮）"), false, window, cx),
+                self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx)));
+        let mut documents = style::actions();
+        let mut editors = Vec::new();
+        for (path, title) in [("/instructions", crate::i18n::tr("指令")), ("/rule", "RULE.md"), ("/soul", "SOUL.md")] {
+            if cognitive && path == "/soul" { continue; }
+            documents = documents.child(self.fold_button(path, title, window, cx));
+            if self.showing(path) {
+                let editor = self.field(path, title, true, window, cx);
+                editors.push(self.reveal(path, editor));
+            }
+        }
+        identity = identity.child(documents).children(editors);
         if !cognitive {
             let auto = self.form["autoSoul"] == true;
-            identity = identity.child(self.field("/soul", "SOUL.md", true, window, cx))
+            identity = identity
                 .child(style::actions().child(self.choice("auto-soul", crate::i18n::tr("自动提炼 SOUL"), auto, window, cx,
                     move |p| p.form["autoSoul"] = json!(!auto))))
                 .child(crate::i18n::tr("启用后，从通用记忆中提炼沟通风格并更新 SOUL.md。每天（UTC）最多调用一次 openai-codex / gpt-6-luna · max，可能产生费用。"));
         }
-        let mut tools = style::actions();
-        for key in CODING {
-            let selected = rows(&self.form["tools"]).iter().any(|item| item == key);
-            tools = tools.child(self.choice(key, key, selected, window, cx, move |p| {
-                toggle_id(&mut p.form["tools"], &json!(key));
-            }));
-        }
-        let mut body = style::settings_page(palette).child(identity.child(style::settings_row(crate::i18n::tr("编码工具"), "", palette).child(tools)));
+        let mut body = style::settings_page(palette).child(identity);
         if !new {
             let linked = rows(&self.form["projects"]);
             let mut projects = style::settings_card(crate::i18n::tr("外部代码项目"), crate::i18n::tr("保存后将所选路径提供给智能体。对话仍使用原文件空间，权限沿用项目设置。"), palette, cx)
@@ -238,87 +368,101 @@ impl BotPanel {
         }
         {
             let mut card = style::settings_card(crate::i18n::tr("工具与能力"), "", palette, cx)
-                .child(crate::i18n::tr("勾选表示沿用全局设置，取消勾选可单独关闭。保存后在会话空闲时应用。"));
+                .child(crate::i18n::tr("默认沿用全局设置。可单独关闭工具、MCP 和技能，保存后在会话空闲时应用。"));
+            let coding = rows(&self.form["tools"]);
+            let count = CODING.iter().filter(|&&key| coding.iter().any(|v| v == key)).count();
+            let mut groups = style::actions().child(self.fold_button("bot-coding",
+                &format!("{}  {count}/{}", crate::i18n::tr("编码工具"), CODING.len()), window, cx));
+            let mut panels = Vec::new();
+            if self.showing("bot-coding") {
+                let tools = style::actions().children(CODING.map(|key| {
+                    self.choice(key, key, coding.iter().any(|v| v == key), window, cx,
+                        move |p| p.edit_options("tools", Some(&json!(key))))
+                }));
+                panels.push(self.reveal("bot-coding", tools));
+            }
             if self.form["pluginIds"].is_array() {
-                let disabled = &self.form["settings"]["disabledCapabilities"];
-                card = card.child(style::actions().child(self.choice("bot-inherit", crate::i18n::tr("恢复全局继承"),
-                    rows(disabled).is_empty(), window, cx, |p| p.form["settings"]["disabledCapabilities"] = json!([]))));
-                for (kind, title) in [("tool", "工具"), ("mcp", "MCP 服务"), ("skill", "技能")] {
-                    let mut choices = style::actions();
-                    let mut count = 0;
-                    for (i, item) in self.capabilities.iter().enumerate() {
+                let disabled = rows(&self.form["settings"]["disabledCapabilities"]);
+                for (kind, title) in [("tool", "工具"), ("skill", "技能")] {
+                    let indices: Vec<_> = self.capabilities.iter().enumerate().filter_map(|(i, item)| {
                         let name = label(&item["name"]);
                         let group = if item["kind"] == "subagent" { "tool" } else { label(&item["kind"]) };
-                        if group != kind || (kind == "tool" && (CODING.contains(&name)
+                        if group != kind || mcp_tool(item) || (kind == "tool" && (CODING.contains(&name)
                             || matches!(name, "oneiron_sessions" | "oneiron_plugin_tool" | "oneiron_cognition_memory_search" | "oneiron_cognition_memory_request")
-                            || (cognitive && name == "oneiron_subagents"))) { continue; }
-                        let id = item["id"].clone();
-                        let selected = !rows(disabled).contains(&id);
-                        let mut title = label(&item["label"]).to_owned();
-                        if !selected { title.push_str(crate::i18n::tr(" · 已单独关闭")); }
-                        else if item["enabled"] == false { title.push_str(crate::i18n::tr(" · 当前关闭")); }
-                        choices = choices.child(self.choice(("bot-cap", i), &title, selected,
-                            window, cx, move |p| toggle_id(&mut p.form["settings"]["disabledCapabilities"], &id)));
-                        count += 1;
+                            || (cognitive && name == "oneiron_subagents"))) { return None; }
+                        Some(i)
+                    }).collect();
+                    if indices.is_empty() { continue; }
+                    let count = indices.iter().filter(|&&i| !disabled.contains(&self.capabilities[i]["id"])).count();
+                    groups = groups.child(self.fold_button(kind, &format!("{}  {count}/{}", crate::i18n::tr(title), indices.len()), window, cx));
+                    if self.showing(kind) {
+                        let choices = style::actions().children(indices.into_iter().map(|i| self.capability(i, "", window, cx)));
+                        panels.push(self.reveal(kind, div().flex().flex_col().gap_2().child(crate::i18n::tr(title)).child(choices)));
                     }
-                    if count > 0 { card = card.child(style::settings_row(crate::i18n::tr(title), "", palette).child(choices)); }
                 }
+                let selected = rows(&self.form["pluginIds"]);
+                let count = self.plugins.iter().filter(|item| selected.contains(&item["id"])).count();
+                groups = groups.child(self.fold_button("bot-extensions",
+                    &format!("{}  {count}/{}", crate::i18n::tr("Pi 插件"), self.plugins.len()), window, cx));
+                if self.showing("bot-extensions") {
+                    let mut plugins = div().flex().flex_col().gap_2()
+                        .child(if cognitive { crate::i18n::tr("工作代理执行任务时加载所选插件的本机代码。") }
+                            else { crate::i18n::tr("从下一轮对话起，所选插件会执行本机代码。") });
+                    if self.plugins.is_empty() { plugins = plugins.child(crate::i18n::tr("暂无已启用的本机插件。")); }
+                    plugins = plugins.child(style::actions().children(self.plugins.iter().enumerate().map(|(i, item)| {
+                        let id = item["id"].clone();
+                        self.choice(("bot-plugin", i), label(&item["name"]), selected.contains(&id), window, cx,
+                            move |p| p.edit_options("pluginIds", Some(&id)))
+                    })));
+                    panels.push(self.reveal("bot-extensions", plugins));
+                }
+                groups = groups.child(self.choice("bot-inherit", crate::i18n::tr("恢复全局继承"),
+                    disabled.is_empty(), window, cx, |p| p.edit_options("disabledCapabilities", None)));
             } else {
-                card = card.child(style::actions().child(self.action("bot-plugins", crate::i18n::tr("配置能力与插件"), window, cx,
-                    |p,cx| p.send("plugins", json!({"botId":p.form["botId"]}),cx))));
+                groups = groups.child(self.action("bot-plugins", crate::i18n::tr("配置能力与插件"), window, cx,
+                    |p,cx| p.send("plugins", json!({"botId":p.form["botId"]}),cx)));
             }
-            body = body.child(card);
-        }
-        if self.form["pluginIds"].is_array() {
-            let mut plugins = style::settings_card(crate::i18n::tr("Pi 插件"), if cognitive { crate::i18n::tr("工作代理执行任务时加载所选插件的本机代码。") }
-                else { crate::i18n::tr("从下一轮对话起，所选插件会执行本机代码。") }, palette, cx);
-            {
-                let mut choices = style::actions();
-                for (i, item) in self.plugins.iter().enumerate() {
-                    let id = item["id"].clone();
-                    let selected = rows(&self.form["pluginIds"]).contains(&id);
-                    choices = choices.child(self.choice(("bot-plugin",i), label(&item["name"]), selected, window, cx, move |p| {
-                        toggle_id(&mut p.form["pluginIds"], &id);
-                    }));
-                }
-                plugins = plugins.child(choices);
-                if self.plugins.is_empty() { plugins = plugins.child(crate::i18n::tr("暂无已启用的本机插件。")); }
-            }
-            body = body.child(plugins);
+            card = card.child(groups).children(panels);
+            body = body.child(self.mcp_controls(card, window, cx));
         }
         if cognitive {
             let custom = self.form["settings"]["customStages"]["enabled"] == true;
             let stages = self.choice("custom", if custom { crate::i18n::tr("自定义阶段 · 已启用") } else { crate::i18n::tr("自定义阶段 · 已关闭") },
                 custom, window, cx, move |p| p.form["settings"]["customStages"]["enabled"] = json!(!custom));
             body = body.child(self.mind_controls(window, cx))
-                .child(style::settings_card(crate::i18n::tr("心智阶段"), crate::i18n::tr("理解、决策和行动分别调用模型。"), palette, cx)
+                .child(style::settings_card(crate::i18n::tr("心智阶段"), crate::i18n::tr("感知、思考和行动分别调用模型。"), palette, cx)
                     .child(style::actions().child(stages))
-                    .child(self.field("/settings/stageMaxTurns", crate::i18n::tr("阶段轮次上限（0 为不限）"), false, window, cx)));
+                    .child(pair(
+                        self.field("/settings/stageMaxTurns", crate::i18n::tr("阶段轮次上限（0 为不限）"), false, window, cx),
+                        self.field("/settings/workerMaxTurns", crate::i18n::tr("工作代理轮次上限（0 为不限）"), false, window, cx))));
+            let mut grid = div().w_full().flex().flex_wrap().gap(px(16.));
+            let stage_card = |card: Div| card.flex_basis(px(352.)).flex_grow(1.);
             macro_rules! stage {
                 ($role:literal, $title:expr) => {{
                     let mut card = style::settings_card($title, "", palette, cx)
                         .child(self.pick(concat!("/settings/models/", $role), crate::i18n::tr("模型"), true, window, cx))
-                        .child(self.pick(concat!("/settings/thinkingLevels/", $role), crate::i18n::tr("思考"), false, window, cx));
+                        .child(self.pick(concat!("/settings/thinkingLevels/", $role), crate::i18n::tr("思考等级"), false, window, cx));
                     if custom {
                         card = card.child(self.field(concat!("/settings/customStages/stages/", $role, "/prompt"), crate::i18n::tr("提示词"), true, window, cx))
                             .child(self.field(concat!("/settings/customStages/stages/", $role, "/outputSchema"), crate::i18n::tr("输出格式"), true, window, cx));
                     }
-                    body = body.child(card);
+                    grid = grid.child(stage_card(card));
                 }};
             }
-            stage!("understanding", crate::i18n::tr("理解"));
-            stage!("decision", crate::i18n::tr("决策"));
+            stage!("understanding", crate::i18n::tr("感知"));
+            stage!("decision", crate::i18n::tr("思考"));
             stage!("action", crate::i18n::tr("行动"));
             let auto = self.form["settings"]["workerProfile"]["mode"] == "auto";
-            let mut worker = style::settings_card(crate::i18n::tr("工作代理"), "", palette, cx).child(self.choice("worker",
+            let mut worker = style::settings_surface(palette, cx).child(style::actions().justify_between()
+                .child(div().text_size(px(22.)).font_weight(gpui::FontWeight::SEMIBOLD).child(crate::i18n::tr("工作代理")))
+                .child(self.choice("worker",
                 if auto { crate::i18n::tr("自动选模") } else { crate::i18n::tr("固定模型") }, true, window, cx,
-                move |p| p.form["settings"]["workerProfile"] = json!({"mode":if auto {"fixed"} else {"auto"}, "model":null, "thinkingLevel":null})));
+                move |p| p.form["settings"]["workerProfile"] = json!({"mode":if auto {"fixed"} else {"auto"}, "model":null, "thinkingLevel":null}))));
             if !auto {
                 worker = worker.child(self.pick("/settings/workerProfile/model", crate::i18n::tr("模型"), true, window, cx))
-                    .child(self.pick("/settings/workerProfile/thinkingLevel", crate::i18n::tr("思考"), false, window, cx));
+                    .child(self.pick("/settings/workerProfile/thinkingLevel", crate::i18n::tr("思考等级"), false, window, cx));
             }
-            worker = worker.child(self.field("/settings/workerMaxTurns", crate::i18n::tr("工作代理轮次上限（0 为不限）"), false, window, cx));
-            body = body.child(worker);
+            body = body.child(grid.child(stage_card(worker)));
         }
         let mut memory = style::settings_card(crate::i18n::tr("长期记忆"), if cognitive { "pgvector" }
             else { crate::i18n::tr("Hindsight dev4 支持 1024 和 4096 维。配置记忆提炼模型和嵌入模型后，按近期对话轮数批量提炼，超出 Token 预算时提前提炼移出的内容，可能产生费用。") }, palette, cx)
@@ -333,24 +477,28 @@ impl BotPanel {
                 memory = memory.child(style::settings_row(crate::i18n::tr("嵌入模型"), "", palette)
                     .child(div().text_color(gpui::rgb(palette.selection_ink())).child(model.to_owned())));
             }
+            let mut embeddings = style::actions();
             for (index, item) in self.models.embeddings.iter().enumerate() {
                 let name = label(&item["identifier"]);
                 let title = item["dimensions"].as_u64().map_or_else(|| name.to_owned(), |n| crate::tr_format!("{name} · {n} 维", "{name} · {n} dimensions"));
                 let selection = item.clone();
-                memory = memory.child(style::actions().child(self.choice(("embedding", index), &title,
-                    same_embedding(&self.form["embedding"], item), window, cx, move |p| p.form["embedding"] = selection.clone())));
+                embeddings = embeddings.child(self.choice(("embedding", index), &title,
+                    same_embedding(&self.form["embedding"], item), window, cx, move |p| p.form["embedding"] = selection.clone()));
             }
+            if !self.models.embeddings.is_empty() { memory = memory.child(embeddings); }
         }
-        memory = memory.child(self.pick("/settings/memoryProfile/model", if cognitive { crate::i18n::tr("记忆模型") } else { crate::i18n::tr("记忆提炼模型") }, true, window, cx))
-            .child(self.pick("/settings/memoryProfile/thinkingLevel", crate::i18n::tr("思考"), false, window, cx));
+        memory = memory.child(style::settings_row(crate::i18n::tr("记忆提炼"), "", palette))
+            .child(pair(
+                self.pick("/settings/memoryProfile/model", crate::i18n::tr("模型"), true, window, cx),
+                self.pick("/settings/memoryProfile/thinkingLevel", crate::i18n::tr("思考等级"), false, window, cx)));
         if cognitive {
-            let auto = self.form["settings"]["autoMemory"] != false;
+            let (auto, model) = memory_triggers(&mut self.form["settings"]);
             memory = memory.child(style::actions()
                 .child(self.choice("auto-memory", crate::i18n::tr("按轮数自动提炼"), auto, window, cx,
-                    |p| p.form["settings"]["autoMemory"] = json!(true)))
-                .child(self.choice("model-memory", crate::i18n::tr("模型自主决定"), !auto, window, cx,
-                    |p| p.form["settings"]["autoMemory"] = json!(false))))
-                .child(crate::i18n::tr("配置嵌入模型后，自动模式按近期对话轮数批量提炼，超出 Token 预算时提前提炼移出的内容。模型自主决定时由行动代理按需发起。可能产生模型和嵌入费用。"));
+                    move |p| p.form["settings"]["autoMemory"] = json!(!auto)))
+                .child(self.choice("model-memory", crate::i18n::tr("模型主动提炼"), model, window, cx,
+                    move |p| p.form["settings"]["modelMemory"] = json!(!model))))
+                .child(crate::i18n::tr("配置嵌入模型后，两项可同时开启。按轮数提炼时，超出 Token 预算的内容提前处理。行动代理可申请提炼本轮，已提炼的轮次会跳过。可能产生模型和嵌入费用。"));
         } else {
             let daily = self.form["maintenance"]["enabled"] == true;
             if self.form["settings"]["memoryProfile"]["model"].is_object() {
@@ -365,10 +513,36 @@ impl BotPanel {
                     .child(crate::i18n::tr("配置记忆提炼模型和嵌入模型后，空闲时逐条补收历史，直至完成或暂停。历史较长时可能产生较多模型费用。"));
             }
         }
-        body.child(memory).child(style::actions()
-            .child(self.action("cancel-bot", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::List, Value::Null)))
-            .child(self.action("save-bot", if new { crate::i18n::tr("创建") } else { crate::i18n::tr("保存") }, window, cx, Self::submit)))
+        body.child(memory).pb(px(12.))
     }
+}
+
+#[test]
+fn memory_triggers_preserve_legacy_choices_and_toggle_independently() {
+    for mut settings in [json!({}), json!({"autoMemory":true}), json!({"autoMemory":false})] {
+        let auto = settings["autoMemory"] != false;
+        assert_eq!(memory_triggers(&mut settings), (auto, !auto));
+        settings["autoMemory"] = json!(!auto);
+        assert_eq!(memory_triggers(&mut settings), (!auto, !auto));
+        settings["modelMemory"] = json!(auto);
+        assert_eq!(memory_triggers(&mut settings), (!auto, auto));
+    }
+}
+
+#[test]
+fn mcp_tools_belong_to_one_server_and_keep_their_catalog_indices() {
+    let items = json!([
+        {"kind":"tool","id":"tool:read"},
+        {"kind":"mcp","label":"a"},
+        {"kind":"mcp","label":"a__b-c"},
+        {"kind":"tool","id":"tool:mcp__a__b_c__list"},
+        {"kind":"tool","origin":"mcp","id":"tool:custom"}
+    ]);
+    assert_eq!(mcp_groups(rows(&items)), vec![
+        (Some(1), "mcp__a__".into(), vec![]),
+        (Some(2), "mcp__a__b_c__".into(), vec![3]),
+        (None, String::new(), vec![4]),
+    ]);
 }
 
 #[test]
@@ -381,6 +555,15 @@ fn local_capabilities_use_source_ids_and_restore_inheritance() {
     assert_eq!(*disabled, json!(["mcp:a"]));
     toggle_id(disabled, &json!("mcp:a"));
     assert_eq!(*disabled, json!([]));
+
+    let mut panel = BotPanel::new(Default::default(), false);
+    panel.show(Page::Profile, json!({"tools":["bash","read"],"settings":{"mode":"cognition"}}));
+    for (key, id) in [("tools", "bash"), ("disabledCapabilities", "mcp:a")] {
+        panel.edit_options(key, Some(&json!(id)));
+        assert!(panel.profile_changed());
+        panel.edit_options(key, Some(&json!(id)));
+        assert!(!panel.profile_changed());
+    }
 }
 
 #[test]
@@ -412,6 +595,14 @@ fn creation_directory_belongs_to_the_original_form_and_only_the_create_request()
         }).unwrap();
         let Field::Line(name) = &panel.read(cx).fields["/name"] else { unreachable!() };
         let owner = name.entity_id();
+        assert!(!panel.read(cx).profile_changed());
+        assert!(!panel.read(cx).fields.contains_key("/instructions"));
+        panel.update(cx, |p, _| {
+            p.form["settings"]["contextTokens"] = json!(96000);
+            assert!(p.profile_changed());
+            p.form["settings"]["contextTokens"] = json!(48000);
+            assert!(!p.profile_changed());
+        });
         let sent = Rc::new(Cell::new(None));
         let sink = sent.clone();
         let sub = cx.subscribe(&panel, move |_, req: &BusinessRequest, _| sink.set(Some(req.params.clone())));
@@ -423,6 +614,7 @@ fn creation_directory_belongs_to_the_original_form_and_only_the_create_request()
                 p.picked_directory(owner, selected());
                 p.picked_directory(owner, PickerOutcome::Cancelled);
                 assert_eq!(p.create_directory.as_deref(), Some(path));
+                assert!(p.profile_changed());
                 p.submit(cx);
             }));
             let request = sent.take().unwrap();

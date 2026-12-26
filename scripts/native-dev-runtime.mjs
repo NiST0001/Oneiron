@@ -384,6 +384,15 @@ const toolVariables = {
   ffplay: 'ONEIRON_CREATION_FFPLAY', git: 'ONEIRON_GIT_EXECUTABLE', python: 'PYTHON'
 }
 
+// Freeze public SDK conventions and tool keys at packaging time; paths stay relocatable.
+export function writeDesktopDefaults(root, sdkManifest) {
+  const { piConfig } = JSON.parse(readFileSync(sdkManifest, 'utf8'))
+  writeFileSync(join(root, 'scripts/desktop.json'), JSON.stringify({
+    agentEnv: `${(piConfig?.name || 'pi').toUpperCase()}_CODING_AGENT_DIR`,
+    configDir: piConfig?.configDir || '.pi', tools: toolVariables
+  }) + '\n')
+}
+
 // Apply a profile only to its interactive child, including the Rust playback helpers.
 export function applyExternalTools(env, profile, platform = process.platform) {
   const path = platform === 'win32' ? win32 : posix
@@ -426,7 +435,7 @@ export function nativeWindowEnvironment(launch, directories) {
     if (root) env.ONEIRON_BOT_RUNTIME_ROOT = root
     return env
   }
-  const hostKeys = windows ? ['SystemRoot', 'windir', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']
+  const hostKeys = windows ? ['SystemRoot', 'windir', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP', 'ONEIRON_NATIVE_WINDOWS_BACKEND']
     : process.platform === 'darwin' ? ['TMPDIR']
       : ['WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_DATA_DIRS', 'XDG_CONFIG_DIRS', 'FONTCONFIG_PATH', 'FONTCONFIG_FILE', 'DRI_PRIME', 'LIBGL_DRIVERS_PATH']
   const allowed = ['HOME', 'PATH', 'LANG', 'LC_ALL', ...hostKeys,

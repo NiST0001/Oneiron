@@ -142,11 +142,11 @@ function tempo(speed: number) {
   return filters
 }
 
-export function audioRetime(seq: Pick<Sequence, 'fps' | 'fpsDen' | 'sampleRate'>, clip: Timing, index: number): string[] {
+export function audioRetime(seq: Pick<Sequence, 'fps' | 'fpsDen' | 'sampleRate'>, clip: Timing, index: number, skip = 0, base = 0): string[] {
   const sample = (frame: number) => Math.round(frame * seq.sampleRate * seq.fpsDen / seq.fps)
   const parts = retimePlan(clip).segments.map(({ at, duration, from, to, speed }) => {
-    const count = sample(clip.start + at + duration) - sample(clip.start + at)
-    const first = sample(Math.min(from, to)), end = sample(Math.max(from, to))
+    const count = sample(clip.start + at + duration) - sample(clip.start + at) - skip
+    const first = sample(Math.min(from, to)) + skip - base, end = sample(Math.max(from, to)) - base
     const chain = [`atrim=start_sample=${first}:end_sample=${end}`]
     if (speed < 0) chain.push('areverse')
     chain.push('asetpts=N/SR/TB')
@@ -163,6 +163,8 @@ export function audioRetime(seq: Pick<Sequence, 'fps' | 'fpsDen' | 'sampleRate'>
   })
   // atrim counts decoded samples, not timestamps. Pad late starts or drop preroll
   // before splitting, including offsets below swresample's default 1 ms tolerance.
-  return [`aresample=${seq.sampleRate}:first_pts=0:min_comp=0`, 'aformat=sample_fmts=fltp:channel_layouts=stereo',
+  // first_pts is expressed in input samples. Move the time origin before resampling.
+  return [...(base ? [`asetpts=PTS-${base / seq.sampleRate}/TB`] : []),
+    `aresample=${seq.sampleRate}:first_pts=0:min_comp=0`, 'aformat=sample_fmts=fltp:channel_layouts=stereo',
     join(parts, 'a', index), 'asetpts=N/SR/TB']
 }

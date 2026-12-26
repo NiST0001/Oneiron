@@ -68,7 +68,7 @@ node --test tests/native/dev-sidecar.test.mjs
 
 `--branch` 调用所选工作树的 `scripts/dev-native.mjs`；原生入口缺失、参数无效或启动失败会报错，无 Electron 或诊断预览回退。`--binary` 只复用指定的 Rust 开发构件，普通启动仍准备相配的 Node 后端。
 
-Wayland 首次布局直接准备完整工作区；在首帧绘制时，窗口线程用原设备同步创建所选材质。冷缓存编译期间窗口可能较晚出现，关闭事件也会延后处理。首个完整帧提交、`present` 返回且通过设备状态检查后，才单次启动已配置的业务 sidecar。正常退出仍等 GPU 和实际子进程收尾。
+Wayland 开发入口首次布局直接准备完整工作区；在首帧绘制时，窗口线程用原设备同步创建所选材质。冷缓存编译期间窗口可能较晚出现，关闭事件也会延后处理。首个完整帧提交、`present` 返回且通过设备状态检查后，才单次启动已配置的业务 sidecar。正常退出仍等 GPU 和实际子进程收尾。
 
 看终端阶段日志：`Cargo: ready` 和 `Node backend: ready` 表示构建产物已就绪（`cache hit` 表示复用）；`high-contrast GPUI frame submitted` 或 `shared glass/GPUI frame submitted` 分别标记高对比或常规材质首个完整帧的提交。`warning:` / `WARN` 是告警；若出现 `error:` / `ERROR`、`graphics stopped`、`startup failed` 或启动非零退出，保留首条具体错误及前后的阶段日志。隔离冷暖样本与关闭耗时见[启动收据](native/history/gpui-dev-startup-cold-warm.md)。
 
@@ -181,16 +181,41 @@ Pi Durable 的渐进替换提案见 [迁移方案](pi-durable-migration.md)；�
 | 层级 | Linux Wayland | macOS | Windows |
 | --- | --- | --- | --- |
 | 窗口 | Wayland | AppKit / NSView | Win32 / HWND |
-| 同帧 GPUI 和玻璃 | Vulkan，保留 GL | 仅 Metal | 仅 Vulkan |
+| 同帧 GPUI 和玻璃 | Vulkan，保留 GL | 仅 Metal | Vulkan 优先，DX12 备选 |
 | 默认配置 | XDG / oneiron | ~/Library/Application Support/oneiron | %APPDATA%\oneiron |
 | 外链、通知、终端 | xdg-open、notify-send、Bash | open、osascript、zsh | rundll32、WinRT、ComSpec / ConPTY |
-| 本机装配 | install:local | .app / DMG 脚本 | Inno Setup 脚本 |
+| 本机装配 | install:local / [AppImage](../scripts/desktop-package/README.md#linux-x64-appimage可选本机装配) | .app / DMG 脚本 | Inno Setup 脚本 |
 
-使用 `npm run dev`，Windows 直接走 Node。先按目标准备 Node 依赖、Rust 工具链和 Cargo 缓存（在 `native/gpui` 执行 `cargo fetch --locked --target <目标三元组>`，与启动器共用 CARGO_HOME）。Windows 需要 Vulkan 驱动。`npm run dev -- --probe-only` 只检查诊断管道，跳过窗口与 GPU。默认交互启动读取真实配置，可用 `ONEIRON_USER_DATA_DIR` 覆盖。平台接线见 [Win32](../native/gpui-windows/README.md)、[AppKit](../native/gpui-macos/README.md)。
+使用 `npm run dev`，Windows 直接走 Node。先按目标准备 Node 依赖、Rust 工具链和 Cargo 缓存（在 `native/gpui` 执行 `cargo fetch --locked --target <目标三元组>`，与启动器共用 CARGO_HOME）。Windows 默认先试硬件 Vulkan，适配器、设备或窗口表面配置失败时继续尝试 DX12。排查时可在启动前设置 `ONEIRON_NATIVE_WINDOWS_BACKEND=dx12` 或 `vulkan` 单独指定，清除变量恢复自动选择。运行中的设备故障沿原退出流程处理。`npm run dev -- --probe-only` 只检查诊断管道，跳过窗口与 GPU。默认交互启动读取真实配置，可用 `ONEIRON_USER_DATA_DIR` 覆盖。平台接线见 [Win32](../native/gpui-windows/README.md)、[AppKit](../native/gpui-macos/README.md)。
 
-[平台检查](../.github/workflows/desktop-platforms.yml)和[安装包构建](../.github/workflows/desktop-installers.yml)分别手动触发，覆盖 Windows x64、macOS ARM64／x64 和 Linux x64。产物为未签名 EXE、DMG 和 Wayland 应用压缩包，下载与可选智能体资源见[装配说明](../scripts/desktop-package/README.md)。Linux 上已对 Windows x64（GNU、MSVC）、macOS（Intel、Apple Silicon）及 Linux x64 执行默认版和基础版 Cargo 检查。跨目标检查只覆盖编译阶段。目标机链接、图形、输入、安装和签名仍需在各自系统核验。
+[平台检查](../.github/workflows/desktop-platforms.yml)和[安装包构建](../.github/workflows/desktop-installers.yml)分别手动触发，覆盖 Windows x64、macOS ARM64／x64 和 Linux x64。产物为未签名 EXE、DMG 和 Wayland 应用压缩包，下载与可选智能体资源见[装配说明](../scripts/desktop-package/README.md)。历史跨目标 Cargo 检查仅覆盖当时的编译阶段。目标机链接、图形、输入、安装和签名仍需在各自系统核验。
+
+Linux x64 另有[系统包与 AUR 发布流程](../scripts/desktop-package/linux/README.md)。复用四版压缩包，生成 DEB、RPM 和 AUR 配方。手动预览与上传分开，默认关闭自动同步。
 
 Windows 和 macOS 的 Git 目录快照与单文件写入使用主程序私有 `--git-fs-worker`，经原 Git 服务交接目录句柄和提交回执。显式只读历史、草稿、会话文件、附件支持目标系统的路径格式。智能体另需[预备运行资源](../scripts/desktop-runtime/README.md)。参见[本机装配](../scripts/desktop-package/README.md)和[可选签名、公证](../scripts/desktop-sign/README.md)。
+
+### 安装版启动与诊断
+
+安装版直接运行 Rust 主程序。普通无参启动由 Rust 读取随包 `scripts/desktop.json`，在本机解析配置目录、SDK 根、外部工具和业务参数。启动链只创建一个业务 Node 子进程，后续 SDK、终端和工具按各自需要启动。已确认的旧配置迁移、扩展启动参数仍使用一次性配置脚本。开发命令和私有工作进程保留各自入口。
+
+同一配置目录再次无参启动时，第二个进程向原窗口发送激活请求后退出，保留原草稿与阅读位置。Windows 转交前台权限，系统拒绝时闪动任务栏；Wayland 转交启动令牌，聚焦由合成器决定。macOS Dock 或「窗口 → 显示 Oneiron」可恢复隐藏或最小化的窗口，⌘H 隐藏，⌘M 最小化，⌘Q 与关窗均等待原资源收尾。不同 `ONEIRON_USER_DATA_DIR` 和显式参数入口独立运行。
+
+| 平台 | 应用入口 | 普通启动日志默认位置 |
+| --- | --- | --- |
+| Windows | 开始菜单 → Oneiron，或 `%LOCALAPPDATA%\Programs\oneiron\bin\oneiron.exe` | `%APPDATA%\oneiron\startup.log` |
+| macOS | `Oneiron.app/Contents/MacOS/Oneiron`，Finder 双击应用 | `~/Library/Application Support/oneiron/startup.log` |
+| Linux Wayland | 系统包 `/usr/bin/oneiron`、本机安装 `~/.local/bin/oneiron` 或解压目录的 `./oneiron` | `$XDG_CONFIG_HOME/oneiron/startup.log`，缺省 `~/.config/oneiron/startup.log` |
+
+`ONEIRON_USER_DATA_DIR` 同时改变日志目录。普通启动从 `main` 入口计时，确定配置目录后重写本次日志。遇到无窗口时先看末行。启用开场时先显示百合，同一设备在后台准备材质。业务连接可与首帧准备并行；完整工作区提交后才处理回包和 SDK 选择。
+
+- `configuration ready`：已解析配置。随后记录窗口、GPU 后端和设备类型。
+- `opening present returned`：开场画布的呈现调用已返回。若材质编译较慢，百合停留至工作区就绪。
+- `first frame present returned`：完整工作区的呈现调用已返回，屏幕实际可见时间需另测。
+- `business sidecar ready`：工作区已收到连接就绪事件。连接早于完整帧时，日志记录工作区处理该事件的时间。
+
+返回的错误由 Windows／macOS 对话框或 Linux 终端／桌面通知报告。Windows 的 `oneiron.cmd` 保留为命令行别名；可选桌面快捷方式与开始菜单都直接调用 EXE。
+
+`--version` 只读随包版本，`--probe-only` 只走诊断握手及关闭。两者均跳过窗口和启动日志。`--diagnostics` 打开本地预览。Linux 解压版可在放好目录后运行 `./Oneiron/oneiron --install-desktop` 登记应用菜单，移动目录后重新执行。
 
 ## 本机安装（Linux Wayland）
 
@@ -203,11 +228,11 @@ npm run install:local -- --without-creation  # 选装基础版，和上一行二
 ~/.local/bin/oneiron --probe-only          # 仅核对诊断管道，无窗口
 ```
 
-安装按 `package.json` 当前版本构建 GPUI release 和本次的六个 Node 入口、共享块。已有同平台 GPUI 程序时可用 `bash scripts/install-local.sh --binary /绝对路径/oneiron` 省去 Rust 构建，Node 后端照常重建。脚本复用当前 Node 和锁文件列出的本机生产依赖，包含嵌套依赖。安装与启动都无需从源码目录加载旧构建结果。
+安装按 `package.json` 当前版本构建 GPUI release 和本次的六个 Node 入口、共享块。已有同平台、支持原生安装入口的 GPUI 程序时可用 `bash scripts/install-local.sh --binary /绝对路径/oneiron` 省去 Rust 构建，Node 后端照常重建。脚本复用当前 Node 和锁文件列出的本机生产依赖，包含嵌套依赖。安装与启动都无需从源码目录加载旧构建结果。
 
 [智能体运行包](bots.md#运行条件)按 `ONEIRON_BOT_RUNTIME_ROOT`、当前工作树、`.oneiron-worktrees/Oneiron-feature-bot` 的顺序定位。安装脚本将已准备的 PostgreSQL 和 Hindsight dev4 复制到程序的 `runtime-assets/stage2/`，两种版本共用。缺少运行包时会提示启动前指定资源根。
 
-- 默认位置为 `~/.local/share/oneiron/versions/<版本>`。绝对 `XDG_DATA_HOME` 可替代 `~/.local/share`。安装完成后，`~/.local/bin/oneiron` 绑定实际程序目录，安装时移除旧版生成的 `~/.local/bin/pion`，同名的其他命令保留。旧安装目录保留。应用菜单显示 Oneiron，百合图标来自 `native/gpui/icons/lily.png`。Wayland 按 `dev.oneiron.native` 匹配窗口。
+- 默认位置为 `~/.local/share/oneiron/versions/<版本>`。绝对 `XDG_DATA_HOME` 可替代 `~/.local/share`。安装完成后，`~/.local/bin/oneiron` 直接链接当前版本的 `bin/oneiron`，安装时移除旧版生成的 `~/.local/bin/pion`，同名的其他命令保留。旧安装目录保留。应用菜单显示 Oneiron，百合图标来自 `native/gpui/icons/lily.png`。Wayland 按 `dev.oneiron.native` 匹配窗口。
 - 同版重装直接替换；升级后移除本安装根内原启动器指向的 GPUI 程序，无备份、无自动版本递增。构建失败保留现有入口。历史 Electron 目录、已有独立备份与其他程序目录保持原样。
 - 安装只写程序和桌面入口。启动使用上述 Oneiron 配置目录和 Pi 根，外观偏好使用 profile 下的 `ui-preferences.local.json`。安装结束后自行启动。P7 候选维护、许可验收及正式发行仍独立。
 

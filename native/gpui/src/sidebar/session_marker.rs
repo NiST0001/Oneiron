@@ -14,7 +14,7 @@ use super::{SidebarView, session_list::card::CardFace};
 
 pub(super) const MARK_BOX: f32 = 20.;
 pub(super) const ROW_INSET: f32 = 3.;
-pub(super) const UNREAD_INK: u32 = 0x79dcff;
+pub(super) const UNREAD_INK: u32 = 0x55baff;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum DocumentSignal { Pending, Unread, Running }
@@ -451,7 +451,7 @@ impl SidebarView {
         let forced = self.forced_colors;
         let (color, light) = match signal {
             Some(Pending) => (0xff3730, Some([1., 0.013, 0.008])),
-            Some(Unread) => (UNREAD_INK, Some([0.14, 0.66, 1.])),
+            Some(Unread) => (UNREAD_INK, Some([0.045, 0.40, 1.])),
             Some(Running) => (ember::RUNNING_INK, Some(ember::RUNNING_LIGHT)),
             None => (0xd3c7be, None),
         };
@@ -459,8 +459,10 @@ impl SidebarView {
         let light = light.filter(|_| in_target && self.ui_lights && !forced);
         let tick = (signal == Some(Running) && light.is_some() && self.running && !self.reduced && !self.session_marks_blocked)
             .then(|| self.shared.clone());
-        let power = if tick.is_some() { 0.7 + 1.1 * ember::RUNNING_PULSE.sample(self.now) } else { 1.65 };
-        let ink = rgb(if forced { 0xffffff } else { color }).opacity(if light.is_some() { 0.6 } else { 1. });
+        let power = if signal == Some(Unread) { 2.2 }
+            else if tick.is_some() { 0.7 + 1.1 * ember::RUNNING_PULSE.sample(self.now) }
+            else { 1.65 };
+        let ink = rgb(if forced { 0xffffff } else { color }).opacity(if light.is_some() && signal != Some(Unread) { 0.6 } else { 1. });
         // In monochrome, emphasize the outline, the text, or both using just the six strokes.
         let outline = px(if forced && matches!(signal, Some(Pending | Running)) { 1. } else { 0.5 });
         let lines = px(if forced && matches!(signal, Some(Unread | Running)) { 1. } else { 0.5 });

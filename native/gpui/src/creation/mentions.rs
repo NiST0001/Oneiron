@@ -22,22 +22,38 @@ fn folders(data: &Value) -> Vec<(String, String)> {
         })).collect()
 }
 
-fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&str>) -> Vec<Choice> {
+fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&str>, flat: bool) -> Vec<Choice> {
     let project = &data["project"];
-    if let Some(root) = folder && studio::find(&data["assetTree"], root).is_some_and(|f| f["group"] == true) {
-        let branch = assets::folder_branch(data, root);
-        return choices(project, query, images, cast, None).into_iter().filter(|item| {
-            if let Some(key) = &item.entity {
-                studio::find(&project["entities"], key).is_some_and(|e| branch.contains(e["folderId"].as_str().unwrap_or("entity:"))
-                    || rows(&e["links"]).iter().any(|l| branch.contains(label(l))))
-            } else { item.cover.is_some_and(|i| assets::in_branch(&project["assets"][i], &branch)) }
-        }).collect();
+    let Some(root) = folder else { return choices(project, query, images, cast, None); };
+    let query = query.to_lowercase();
+    let tree = rows(&data["assetTree"]);
+    let mut items = Vec::new();
+    if !flat {
+        let parent = if root == "folder:" { "" } else { root };
+        for i in assets::matching_folders(tree, parent, &Value::Null, &query) {
+            let node = &tree[i];
+            let key = id(node);
+            if cast && key.starts_with("group:entity:") { continue; }
+            items.push(Choice { directory: Some(key.to_owned()), title: label(&node["name"]).into(),
+                detail: crate::i18n::tr("文件夹").into(), ..Default::default() });
+        }
     }
-    choices(project, query, images, cast, folder)
+    if flat || root.starts_with("group:entity:") {
+        let (entities, media) = assets::flat::items(data, &json!({"assetFolder":root}), &query);
+        let ids: std::collections::BTreeSet<_> = entities.into_iter().map(|i| id(&project["entities"][i])).collect();
+        items.extend(choices(project, "", images, cast, None).into_iter().filter(|item| {
+            if let Some(key) = &item.entity { ids.contains(key.as_str()) }
+            else { item.cover.is_some_and(|i| media.binary_search(&i).is_ok()) }
+        }));
+    } else {
+        items.extend(choices(project, &query, images, cast, folder));
+    }
+    items
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Choice {
+    directory: Option<String>,
     entity: Option<String>,
     start: Option<usize>,
     title: String,
@@ -55,6 +71,8 @@ pub(super) struct Picker {
     filter: String,
     search: Option<Entity<InputState>>,
     folder: Option<String>,
+    flat: bool,
+    revision: Value,
     paths_open: bool,
     cell: usize,
     images_only: bool,
@@ -63,6 +81,16 @@ pub(super) struct Picker {
     columns: usize,
     active: usize,
     scroll: ScrollHandle,
+}
+
+impl Picker {
+    fn refresh(&mut self, data: &Value) {
+        self.revision = data["project"]["revision"].clone();
+        self.choices = Rc::new(scoped(data, &self.filter, self.images_only, self.cast, self.folder.as_deref(), self.flat));
+        self.active = 0;
+        self.cell = 0;
+        self.scroll.set_offset(Default::default());
+    }
 }
 
 fn trigger(text: &str, selection: std::ops::Range<usize>) -> Option<(std::ops::Range<usize>, String)> {
@@ -157,14 +185,14 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
         if folder.is_some_and(|key| !assets::in_folder(asset, key)) { continue; }
         let name = asset["name"].as_str().unwrap_or_else(|| assets::file_name(asset));
         let folder = label(&asset["folder"]);
-        if !matches(name) && !matches(assets::file_name(asset)) && !matches(folder)
+        if !matches(name) && !matches(label(&asset["path"])) && !matches(folder)
             && !rows(&asset["tags"]).iter().any(|t| matches(label(t))) { continue; }
         let key = id(asset);
         let short = key.get(..8).unwrap_or(key);
         let short = if prefixes[short] == 1 { short } else { key };
         let detail = format!("{} · {folder}  #{short}", images::media_title(kind(asset)));
-        let title = name.replace(['【','】','\n','\r'], " ");
-        items.push(Choice { entity: None, start: None, token: format!("@【{title}#{short}】"), title, detail, cover: Some(i) });
+        let title = links::marker_title(assets::file_name(asset));
+        items.push(Choice { directory: None, entity: None, start: None, token: format!("@【{title}#{short}】"), title, detail, cover: Some(i) });
     }
     if cast {
         let mut linked = Vec::new();
@@ -179,7 +207,7 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
             let count = entities::looks(entity).count();
             let detail = crate::tr_format!("实体 · {count} 个变体", "Entity · {count} variants");
             let list = if local { &mut linked } else { &mut items };
-            list.push(Choice { entity: Some(id(entity).to_owned()), start: None, token: String::new(), title: name.into(), detail, cover });
+            list.push(Choice { directory: None, entity: Some(id(entity).to_owned()), start: None, token: String::new(), title: name.into(), detail, cover });
         }
         items.splice(..0, linked);
     }
@@ -194,7 +222,9 @@ fn module_shortcuts_include_their_children_and_ignore_folder_links() {
         "project":{"entities":[{"id":"sky","name":"云","folderId":"folder:s"}]}});
     assert_eq!(folders(&data).len(),3);
     assert_eq!(assets::trail(&data, "folder:s").iter().map(|v|v.0).collect::<Vec<_>>(), ["","folder:","entity:","folder:s"]);
-    assert_eq!(scoped(&data, "", false, true, Some("entity:"))[0].title, "云");
+    assert_eq!(scoped(&data, "", false, true, Some("entity:"), false)[0].directory.as_deref(), Some("folder:s"));
+    assert_eq!(scoped(&data, "", false, true, Some("entity:"), true)[0].title, "云");
+    assert_eq!(scoped(&data, "", false, true, Some("folder:s"), false)[0].title, "云");
 }
 
 #[test]
@@ -378,14 +408,15 @@ impl CreationPanel {
                 let folder = previous.as_ref().filter(|m| &m.input == input && m.range.start == range.start)
                     .map_or_else(|| if !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
                         else if this.page == CreationPage::Text { None } else { this.asset_folder() }, |m| m.folder.clone());
-                let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref()));
+                let flat = previous.as_ref().is_some_and(|m| m.input == *input && m.range.start == range.start && m.flat);
+                let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref(), flat));
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {
                     if window.window_handle() == host {
                         let _ = owner.update(cx, |view, cx| view.mention_key(&event.keystroke, window, cx));
                     }
                 });
-                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: input.clone(), range, filter: query.clone(), search: None, query, folder, paths_open: false, cell: 0,
+                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: input.clone(), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), paths_open: false, cell: 0,
                     images_only, cast, choices, columns: 1, active: 0, scroll: Default::default() });
             }
             if previous.is_some() || this.mention.is_some() { cx.notify(); }
@@ -396,12 +427,10 @@ impl CreationPanel {
         let Some(m) = self.mention.as_mut() else { return };
         self.fields.remove(PATH);
         m.input.focus_handle(cx).focus(window, cx);
-        m.choices = Rc::new(scoped(&self.data, &m.filter, m.images_only, m.cast, folder.as_deref()));
         m.folder = folder;
         m.paths_open = false;
-        m.active = 0;
-        m.cell = 0;
-        m.scroll.set_offset(Default::default());
+        m.flat = false;
+        m.refresh(&self.data);
         cx.notify();
     }
 
@@ -413,8 +442,16 @@ impl CreationPanel {
     fn insert_mention(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mention.as_mut() else { return };
         let Some(item) = m.choices.get(index).cloned() else { return };
+        if let Some(folder) = item.directory {
+            self.visit_mention_folder(Some(folder), window, cx);
+            return;
+        }
         if let Some(id) = &item.entity {
             let Some(entity) = studio::find(&self.data["project"]["entities"], id) else { return };
+            if entities::looks(entity).next().is_none() {
+                self.insert_token(format!("@{}", label(&entity["name"])), window, cx);
+                return;
+            }
             if let Some(start) = item.start {
                 let cell = m.cell;
                 self.insert_variant(&json!(id), start + cell, window, cx);
@@ -515,6 +552,8 @@ impl CreationPanel {
             self.mention = None;
             return None;
         }
+        if m.revision != self.data["project"]["revision"] { m.refresh(&self.data); }
+        let flat = m.flat;
         let search = m.search.get_or_insert_with(|| {
             let field = cx.new(|cx| InputState::new(window, cx).default_value(m.query.clone())
                 .placeholder(crate::i18n::tr("搜索素材、实体、变体和标签")));
@@ -522,10 +561,7 @@ impl CreationPanel {
                 if !matches!(event, InputEvent::Change) { return; }
                 let Some(m) = this.mention.as_mut().filter(|m| m.search.as_ref() == Some(&field)) else { return };
                 m.filter = field.read(cx).value().trim().to_owned();
-                m.choices = Rc::new(scoped(&this.data, &m.filter, m.images_only, m.cast, m.folder.as_deref()));
-                m.active = 0;
-                m.cell = 0;
-                m.scroll.set_offset(Default::default());
+                m.refresh(&this.data);
                 cx.notify();
             }).detach();
             field
@@ -573,7 +609,9 @@ impl CreationPanel {
                             }
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
                             let mut media = studio::media_well().h(px(122.));
-                            if let Some(a) = asset {
+                            if let Some(key) = &item.directory {
+                                media = media.child(assets::folder_icon(key, 72., p));
+                            } else if let Some(a) = asset {
                                 media = if !label(&a["thumbnail"]).is_empty() { media.child(view.thumb(label(&a["thumbnail"]), (width - 22.).max(1.), 120.)) }
                                     else if !rows(&a["waveform"]).is_empty() { media.child(assets::waveform(rows(&a["waveform"]), p.colors().text, 66.)) }
                                     else { media.child(images::media_title(kind(a)).to_owned()) };
@@ -583,6 +621,14 @@ impl CreationPanel {
                                 .accessibility_label(item.title.clone()), active == i, p).w(px(width)).h_full().p_2().text_left();
                             let (button, lift) = style::feedback(button, key, view.wire.scope().epoch, true, p, window, cx);
                             let source = items.clone();
+                            let button = if let Some(entity) = &item.entity {
+                                let directory = format!("group:entity:{entity}");
+                                button.on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    this.visit_mention_folder(Some(directory.clone()), window, cx);
+                                }))
+                            } else { button };
                             let button = style::Projected(button.relative().children(layer.as_ref().map(|g| g(15., lift))))
                                 .child(media).child(div().w_full().truncate().text_size(type_px(18.)).when(i == active, |d| d.underline())
                                     .text_color(style::hover_ink(p, if i == active { p.selection_ink() } else { p.colors().text }, lift)).child(item.title.clone()))
@@ -623,7 +669,16 @@ impl CreationPanel {
                     cx.notify();
                 } else { this.edit_path(window, cx); }
             }));
-        let path = div().w_full().flex().items_center().gap_2().child(crumbs.smooth_x(window,cx,None)).child(edit);
+        let toggle = path_button("mention-flat".into(), crate::i18n::tr("扁平显示").into(), window, cx)
+            .flex_none().selected(flat).on_click(cx.listener(|this, _, _, cx| {
+                if let Some(m) = this.mention.as_mut() {
+                    m.flat = !m.flat;
+                    m.refresh(&this.data);
+                    cx.notify();
+                }
+            }));
+        let path = div().w_full().flex().items_center().gap_2().child(crumbs.smooth_x(window,cx,None))
+            .when(folder.is_some(), |d| d.child(toggle)).child(edit);
         let mut panel = shell.w(px(width)).child(header).child(path);
         let mut shortcuts = div().id("mention-shortcuts").min_w_0().flex_1().flex().gap_2();
         let mut seen = std::collections::BTreeSet::new();

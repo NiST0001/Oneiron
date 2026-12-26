@@ -62,7 +62,7 @@ pub(super) fn own(paths:ReadOnlyPaths,epoch:u64,commands:Receiver<CommandEntry>,
         if !fs::metadata(path).is_ok_and(|m|m.is_file()){return Err(before_spawn_failure(epoch,"explicit regular executable/entry required"));}
     }
     if closing.load(Ordering::SeqCst){return Err(before_spawn_failure(epoch,"start retired"));}
-    let mut command=Command::new(&paths.node);
+    let mut command=crate::background_command(&paths.node);
     configure_environment(&mut command,&paths,mode,std::env::vars_os());
     configure_command(&mut command,&paths,mode);
     let clipboard=if mode==AgentMode::Interactive {

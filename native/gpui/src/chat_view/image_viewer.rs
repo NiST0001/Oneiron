@@ -1,9 +1,10 @@
 //! The viewer owns the clicked source even after its virtual row is recycled.
 use gpui::{App, Bounds, ClickEvent, Context, FocusHandle, ImageSource, KeyDownEvent, ObjectFit,
     Render, StyledImage, Window, WindowBounds, WindowOptions, div, img, prelude::*, retain_all, rgb};
-use crate::controls::primary_activation;
+use crate::controls::{media_viewport::MediaViewport, primary_activation};
 
 struct Viewer {
+    viewport: MediaViewport,
     source: ImageSource,
     focus: FocusHandle,
 }
@@ -33,7 +34,7 @@ fn open(source: ImageSource, window: &mut Window, cx: &mut App) {
                 cx.on_release(move |_: &mut Viewer, cx| {
                     let _ = parent.update(cx, |_, w, _| w.activate_window());
                 }).detach();
-                Viewer { source, focus }
+                Viewer { source, focus, viewport: Default::default() }
             })
         }) {
             eprintln!("[oneiron] image viewer: {error}");
@@ -42,20 +43,26 @@ fn open(source: ImageSource, window: &mut Window, cx: &mut App) {
 }
 
 impl Render for Viewer {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().image_cache(retain_all("chat-fullscreen")).id("chat-image-viewer")
             .size_full().bg(rgb(0)).text_color(rgb(0xffffff)).track_focus(&self.focus)
-            .capture_key_down(|event: &KeyDownEvent, w, cx| {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
+                if this.viewport.key(event, w) {
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
                 if !event.is_held && matches!(event.keystroke.key.as_str(), "escape" | "f11") {
                     cx.stop_propagation();
                     w.remove_window();
                 }
-            })
+            }))
             .on_click(|event, w, _| {
                 if event.click_count() == 2 && primary_activation(event) { w.remove_window(); }
             })
-            .child(img(self.source.clone()).size_full().object_fit(ObjectFit::Contain)
-                .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()))
+            .child(self.viewport.layer(img(self.source.clone()).size_full().object_fit(ObjectFit::Contain)
+                .with_fallback(|| div().child(crate::i18n::tr("原图读取失败")).into_any_element()),
+                |view| &mut view.viewport, window, cx))
     }
 }
 
@@ -72,8 +79,29 @@ fn chat_image_viewer_closes_only_the_preview() {
             }).unwrap());
             cx.update(|cx| {
                 let child = cx.windows().into_iter().find(|w| *w != parent).unwrap();
-                child.update(cx, |_, w, cx| {
+                child.update(cx, |root, w, cx| {
+                    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, point, px};
+                    let viewer = root.downcast::<Viewer>().ok().unwrap();
                     w.refresh(); w.draw(cx).clear(cx);
+                    let position = point(px(60.), px(50.));
+                    w.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                        position, delta: ScrollDelta::Pixels(point(px(0.), px(90.))), ..Default::default()
+                    }), cx);
+                    let zoomed = viewer.read(cx).viewport.clone();
+                    assert_ne!(zoomed, MediaViewport::default());
+                    w.draw(cx).clear(cx);
+                    let button = MouseButton::Left;
+                    w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, ..Default::default() }), cx);
+                    let position = position + point(px(10.), px(8.));
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                        position, pressed_button: Some(button), ..Default::default()
+                    }), cx);
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, ..Default::default() }), cx);
+                    assert_ne!(viewer.read(cx).viewport, zoomed);
+                    w.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: Keystroke::parse("0").unwrap(), is_held: false, prefer_character_input: false,
+                    }), cx);
+                    assert_eq!(viewer.read(cx).viewport, MediaViewport::default());
                     w.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
                         keystroke: Keystroke::parse("escape").unwrap(), is_held: false, prefer_character_input: false,
                     }), cx);

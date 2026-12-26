@@ -116,6 +116,14 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     }).unwrap();
                 }
                 assert_eq!(panel.read(cx).value("image.prompt", cx), "🌊看@【山#two】 ");
+                panel.update(cx, |p, cx| {
+                    p.data["project"]["assets"][1]["path"] = json!("assets/山峰.png");
+                    cx.notify();
+                });
+                win.update(cx, |_, window, cx| { window.refresh(); window.draw(cx).clear(cx); }).unwrap();
+                let renamed = "🌊看@【山峰.png#two】 ";
+                assert_eq!(panel.read(cx).value("image.prompt", cx), renamed);
+                assert_eq!(panel.read(cx).bodies["image.prompt"].read(cx).selected_range(), renamed.len()..renamed.len());
                 assert!(requests.borrow().is_empty());
                 panel.update(cx, |p, _| p.data["project"]["assets"] = json!([]));
                 panel.update(cx, |p, cx| p.sync_jobs(&p.data["project"], cx));

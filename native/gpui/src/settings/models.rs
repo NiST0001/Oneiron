@@ -461,9 +461,7 @@ impl Render for ModelsPanel {
         let mut body = panel_style::settings_page(self.palette)
             .child(panel_style::settings_header(title, crate::i18n::tr("本机配置与模型目录"), self.palette).child(refresh))
             .children(self.header.as_ref().filter(|_| self.page == ModelsPage::Providers).map(|header| div().flex_shrink_0().child(header())));
-        if let Some(error) = self.error {
-            body = body.child(div().text_size(px(14.)).text_color(rgb(c.muted)).child(error));
-        }
+        panel_style::notifications::sync("models-error", self.error, window, cx);
         let mut query = String::new();
         if let Some((input, value)) = self.directory_search(window, cx) {
             query = value;

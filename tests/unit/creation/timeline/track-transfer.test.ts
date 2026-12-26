@@ -192,7 +192,7 @@ it.each([
       { op: 'shot.set', args: { trackId: track.id, start: 30, prompt: '回眸一笑' } }
     ] })
   })
-  // Same payloads as images/redraft.rs: restore the image draft, recompile the saved video track.
+  // Same payloads as jobs/redraft.rs: restore the image draft, recompile the saved video track.
   const inputs = [{ ...job.input, ...job.draft },
     { kind: 'video', provider: 'jimeng-novel', sequenceId: film.id, trackId: track.id, prompt: '', assetIds: [] }]
   const result = await runGeneration(cold, edited, 'generate.prepare', { inputs }, 'window', () => {})

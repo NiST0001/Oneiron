@@ -11,8 +11,11 @@ import { PACKAGE_EXT, type CreationActor, type CreationCommand, type CreationPro
 import { makeStaticPng } from '../../../fixtures/static-png'
 import { deferred } from '../../support/deferred'
 
-vi.mock('../../../../src/main/creation/media', async original => ({
-  ...await original<typeof import('../../../../src/main/creation/media')>(), describeMedia: async () => ({ kind: 'image', width: 1, height: 1 }) }))
+vi.mock('../../../../src/main/creation/media', async original => {
+  const media = await original<typeof import('../../../../src/main/creation/media')>()
+  return { ...media, describeMedia: async (root: string, path: string) => media.mediaExtension(path) === 'text'
+    ? media.describeMedia(root, path) : { kind: 'image', width: 1, height: 1 } }
+})
 vi.mock('../../../../src/main/creation/providers', async original => ({
   ...await original<typeof import('../../../../src/main/creation/providers')>(), runVisual: vi.fn(), providerModels: vi.fn()
 }))

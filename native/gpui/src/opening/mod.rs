@@ -118,6 +118,7 @@ impl Frame {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Playback {
+    Preparing,
     Startup,
     Sequence,
     Single,
@@ -149,6 +150,11 @@ impl Player {
             let remaining = (1. - self.progress) * duration;
             if dt < remaining {
                 self.progress += dt / duration;
+                break;
+            }
+            // A cold GPU may take longer than Gather + Hold. Never dissolve into an empty window.
+            if matches!(playback, Playback::Preparing) && self.stage == Stage::Hold {
+                self.progress = 1.;
                 break;
             }
             dt -= remaining;

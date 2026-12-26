@@ -31,7 +31,7 @@ npm run install:local -- --without-creation  # 安装基础版，或移除创作
 
 [安装脚本](../../scripts/install-local.mjs)先校验 SDK 补丁，独立构建到本次暂存区，使用 `bin/oneiron`、`node/bin/node` 和 `service/` 下的六个 Node 入口、共享块及生产依赖。安装目录为 `$XDG_DATA_HOME/oneiron/versions/<版本>`，默认在 `~/.local/share/` 下，版本取 `package.json`。重新安装替换当前程序，无备份；配置、工程、素材、授权和已保存任务保留。
 
-菜单和 `~/.local/bin/oneiron` 共用[已装程序](../../scripts/launch-local.mjs)，启动无需 Vite 或 Cargo。`~/.local/bin/oneiron --version` 只显示产品和版本号；在「设置 → 创作」区分未安装、已关闭和已开启。选装参数只在构建、安装或开发启动时使用。
+菜单和 `~/.local/bin/oneiron` 共用[原生安装入口](../../native/gpui/src/installed.rs)，启动无需 Vite 或 Cargo。`~/.local/bin/oneiron --version` 只显示产品和版本号；在「设置 → 创作」区分未安装、已关闭和已开启。选装参数只在构建、安装或开发启动时使用。
 
 ## 开发与构建选择
 
@@ -65,8 +65,9 @@ Windows 和 macOS 的打包入口见[桌面装配](../../scripts/desktop-package
 | --- | --- | --- |
 | `/usr/bin/ffprobe` | `ONEIRON_CREATION_FFPROBE` | 探测媒体流和监看文件。程序缺失时，导入可按已知扩展名分类，缺少时长、尺寸等信息，影响 LUT 识别和录音核对。 |
 | `/usr/bin/ffmpeg` | `ONEIRON_CREATION_FFMPEG` | 缩略图、波形、悬停预览、取帧、画面分析、代理、录音、混音、分镜预演、监看与导出。导入可缺省缩略图与波形，显式处理失败时报告错误。 |
-| `/usr/bin/ffplay` | `ONEIRON_CREATION_FFPLAY` | 仅在监看播放有音轨且未静音时启动。启动失败或异常退出时提示并静音，画面继续。 |
+| `/usr/bin/ffplay` | `ONEIRON_CREATION_FFPLAY` | 纯音频试听、系统 SDL2 缺失或设备打开失败时使用。音频启动失败或异常退出时提示并静音，画面继续。 |
 
+- 视频播放通过已有 `libloading` 按需加载本机 SDL2（Linux `libSDL2-2.0.so.0`、Windows `SDL2.dll`、macOS `libSDL2-2.0.0.dylib`），用 FFmpeg 输出 48 kHz 双声道 PCM。系统库为可选项，安装包沿用原配置。
 - [监看与导出](../../src/main/creation/render.ts)：直接播放分别输出 RGBA 画面和 PCM 混音，预渲染使用 H.264/AAC MP4。监看需 `colorspace`、`showinfo`。导出默认 `libx264`，另可选 `libx265`、`mpeg4`、`prores_ks`，需本机编码器与目标容器兼容。字幕烧录用 `drawtext` 和本机字体 `Noto Sans CJK SC`，[Hald LUT](creation-exchange.md) 用 `haldclut`。
 - [素材代理](../../src/main/creation/proxies.ts)：普通视频使用 H.264 MP4，透明视频使用 MOV 中的 RGBA PNG，各声流使用 AAC。带 Alpha 标记的 VP8/VP9 WebM 原件需对应的 `libvpx` 或 `libvpx-vp9` 解码器。旧工程缺解码提示时重新导入或重连，旧代理清除后重建。
 - [本机录音](../../src/main/creation/recording.ts)：仅在窗口点「开始录音」后调用 FFmpeg。Linux 取 `pulse` 默认输入，Windows 通过 WinRT 选择默认麦克风交给 DirectShow，macOS 使用 AVFoundation。需对应输入支持和麦克风访问权限。按视频采样率录制 PCM 16 位 WAV，到时自动停止，核对波形和时长后加入新音轨。

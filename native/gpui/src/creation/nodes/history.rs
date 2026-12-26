@@ -193,7 +193,7 @@ impl CreationPanel {
             let h = (height.as_f32() * if wide { 0.56 } else { 0.33 }).max(92.);
             let mut actions = style::actions().flex_none();
             if kind(asset) == "image" {
-                details = details.child(self.image_preview(asset, path.as_deref(), crate::i18n::tr("原图"), Some(h)).flex_none());
+                details = details.child(self.image_preview(asset, path.as_deref(), crate::i18n::tr("原图"), Some(h), false).flex_none());
             } else {
                 let history = self.board.history.as_mut().unwrap();
                 let frame = path.as_deref().and_then(|path| history.player.result_frame(asset, path, &mut history.error, window, cx));
@@ -221,7 +221,7 @@ impl CreationPanel {
                 let job = &project["jobs"][i];
                 let job_id = job["id"].clone();
                 let prompt = label(&job["input"]["prompt"]);
-                details = details.child(studio::caption(&images::requested(job), p).flex_none().whitespace_normal())
+                details = details.child(studio::caption(&jobs::requested(job), p).flex_none().whitespace_normal())
                     .when(!prompt.is_empty(), |d| d.child(div().flex_none().whitespace_normal().child(prompt.to_owned())));
                 actions = actions.child(self.project_button("node-history-job", crate::i18n::tr("查看任务"), &option, window, cx, move |this, window, cx| {
                     this.close_node_history(window, cx);

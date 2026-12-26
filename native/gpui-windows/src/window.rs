@@ -630,9 +630,8 @@ impl WindowsWindow {
             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
         if params.show {
             let mut placement = placement;
-            if !params.focus {
-                placement.showCmd = SW_SHOWNOACTIVATE.0 as u32;
-            }
+            // A newly created HWND has no visible placement to restore yet.
+            placement.showCmd = if params.focus { SW_SHOWNORMAL } else { SW_SHOWNOACTIVATE }.0 as u32;
             unsafe { SetWindowPlacement(hwnd, &placement)? };
         } else {
             this.state.initial_placement.set(Some(WindowOpenStatus {
@@ -641,7 +640,7 @@ impl WindowsWindow {
             }));
         }
 
-        // CREATESTRUCTW describes the outer window. Vulkan presents to the client area.
+        // CREATESTRUCTW describes the outer window. Present to the client area.
         let mut rect = RECT::default();
         unsafe { GetClientRect(hwnd, &mut rect) }?;
         let size = size(
@@ -657,7 +656,7 @@ impl WindowsWindow {
         };
         let surface_handle = &this.state.surface_handle;
         let renderer = WgpuRenderer::new(gpu_context, surface_handle, config, None)
-            .context("Creating Win32 Vulkan renderer")?;
+            .context("Creating Win32 renderer (Vulkan / DX12)")?;
         this.state.renderer.get_or_init(|| RefCell::new(renderer));
         STARTUP_TOPLEVELS.with(|windows| {
             windows
@@ -906,42 +905,14 @@ impl PlatformWindow for WindowsWindow {
                         ShowWindowAsync(hwnd, SW_RESTORE).ok().log_err();
                     }
 
-                    SetActiveWindow(hwnd).ok();
-                    SetFocus(Some(hwnd)).ok();
+                    // The launching process may have transferred its foreground permission.
+                    if SetForegroundWindow(hwnd).as_bool() {
+                        SetActiveWindow(hwnd).ok();
+                        SetFocus(Some(hwnd)).ok();
+                    } else {
+                        flash_window(hwnd);
+                    }
                 }
-
-                // premium ragebait by windows, this is needed because the window
-                // must have received an input event to be able to set itself to foreground
-                // so let's just simulate user input as that seems to be the most reliable way
-                // some more info: https://gist.github.com/Aetopia/1581b40f00cc0cadc93a0e8ccb65dc8c
-                // bonus: this bug also doesn't manifest if you have vs attached to the process
-                let inputs = [
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYBD_EVENT_FLAGS(0),
-                                ..Default::default()
-                            },
-                        },
-                    },
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYEVENTF_KEYUP,
-                                ..Default::default()
-                            },
-                        },
-                    },
-                ];
-                unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-
-                // todo(windows)
-                // crate `windows 0.56` reports true as Err
-                unsafe { SetForegroundWindow(hwnd).as_bool() };
             })
             .detach();
     }
@@ -952,19 +923,7 @@ impl PlatformWindow for WindowsWindow {
         }
 
         let hwnd = self.0.hwnd;
-        self.0
-            .executor
-            .spawn(async move {
-                let info = FLASHWINFO {
-                    cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
-                    hwnd,
-                    dwFlags: FLASHW_ALL,
-                    uCount: 1,
-                    dwTimeout: 0,
-                };
-                unsafe { FlashWindowEx(&info).ok().log_err() };
-            })
-            .detach();
+        self.0.executor.spawn(async move { flash_window(hwnd) }).detach();
     }
 
     fn is_active(&self) -> bool {
@@ -1134,7 +1093,7 @@ impl PlatformWindow for WindowsWindow {
         }
         if renderer.device_lost() {
             if let Err(error) = renderer.recover(&self.state.surface_handle) {
-                log::warn!("Vulkan recovery failed, will retry next frame: {error}");
+                log::warn!("GPU recovery failed, will retry next frame: {error}");
             }
             self.state.force_render_pending.set(true);
             return;
@@ -1518,21 +1477,35 @@ enum WindowOpenState {
     Windowed,
 }
 
-const WINDOW_CLASS_NAME: PCWSTR = w!("Zed::Window");
+fn flash_window(hwnd: HWND) {
+    let info = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_ALL,
+        uCount: 1,
+        dwTimeout: 0,
+    };
+    unsafe { let _ = FlashWindowEx(&info); }
+}
+
+const WINDOW_CLASS_NAME: PCWSTR = w!("Oneiron::Window");
 
 fn register_window_class(icon_handle: HICON) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let wc = WNDCLASSW {
+        let small = unsafe { GetSystemMetrics(SM_CXSMICON) };
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_procedure),
             hIcon: icon_handle,
+            hIconSm: crate::platform::load_icon(small).unwrap_or(icon_handle),
             lpszClassName: PCWSTR(WINDOW_CLASS_NAME.as_ptr()),
             style: CS_HREDRAW | CS_VREDRAW,
             hInstance: get_module_handle().into(),
             hbrBackground: unsafe { CreateSolidBrush(COLORREF(0x00000000)) },
             ..Default::default()
         };
-        unsafe { RegisterClassW(&wc) };
+        unsafe { RegisterClassExW(&wc) };
     });
 }
 

@@ -279,11 +279,13 @@ impl Render for Browser {
                     .child(self.listing(None, window, cx)))
             };
         }
-        let summary = self.issue.as_ref().or(self.manager.message.as_ref()).map(|s| crate::i18n::tr(s).to_owned()).unwrap_or_else(|| self.summary());
+        if let Some(message) = self.manager.message.take() { style::notifications::show(&message, window, cx); }
+        style::notifications::sync("file-issue", self.issue.as_deref().map(crate::i18n::tr), window, cx);
+        let summary = self.summary();
         let hint: SharedString = summary.clone().into();
         let footer = line().child(div().id("file-summary").min_w_0().flex_1().truncate()
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
-            .text_color(rgb(if self.issue.is_some() { p.selection_ink() } else { p.colors().muted }))
+            .text_color(rgb(p.colors().muted))
             .child(summary))
             .when(self.preview.is_none() && self.image_path().is_some(), |d| d.child(self.tool(Zoom, window, cx)))
             .child(self.tool(Cancel, window, cx)).child(self.tool(Confirm, window, cx));

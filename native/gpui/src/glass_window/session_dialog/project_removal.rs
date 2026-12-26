@@ -57,7 +57,6 @@ impl RootView {
         if unlist {
             return Some(body.child(div().whitespace_normal().child(visible(&target.cwd)))
                 .child(crate::i18n::tr("仅移出项目列表，磁盘文件、分支和全部会话均保留。"))
-                .when_some(picker.notice, |d, message| d.child(message))
                 .child(popup_button("project-unlist", crate::i18n::tr("确认移出列表"), !pending, palette, window, cx)
                     .on_click(cx.listener(|this, click, window, cx| {
                         if primary_activation(click) { this.submit_project_removal(window, cx); }
@@ -75,7 +74,6 @@ impl RootView {
         };
         let Some(review) = &picker.deletion else {
             return Some(body.child(div().whitespace_normal().child(visible(&target.cwd)))
-                .when_some(picker.notice, |d, message| d.child(message))
                 .when(!pending, |d| d.child(reload(window, cx))));
         };
         let confirming = review.confirming;
@@ -106,7 +104,7 @@ impl RootView {
         }
         body = body.child(list);
         if review.finished() {
-            return Some(body.when_some(picker.notice, |d, message| d.child(div().whitespace_normal().child(message)))
+            return Some(body
                 .when(!review.removed(&target.cwd), |d| d.child(reload(window, cx))));
         }
         if review.selected.iter().any(|&i| review.items[i].kind == "project") {
@@ -140,6 +138,6 @@ impl RootView {
                     if primary_activation(click) { this.submit_project_removal(window, cx); }
                 })));
         }
-        Some(body.when_some(picker.notice, |d, message| d.child(message)).child(actions))
+        Some(body.child(actions))
     }
 }

@@ -342,7 +342,7 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
                 counts: PendingCounts { permissions: 1, questions: 0 } },
             jump: None, route: None, title: "Session".into(), unavailable: "",
         };
-        let blue = [0.14, 0.66, 1.];
+        let blue = [0.045, 0.40, 1.];
         let orange = [1., 0.23, 0.025];
         let red = [1., 0.013, 0.008];
         for (running, unread, pending, color) in [
@@ -371,6 +371,7 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
                 for lamp in lamps {
                     let UiLightShape::Segment { end, .. } = lamp.shape else { panic!("expected a document stroke") };
                     assert_eq!(Some(lamp.color), light);
+                    if light == Some(blue) { assert_eq!(lamp.power, 2.2); }
                     assert!(lamp.center[0] < initial.0.as_f32() && end[0] < initial.0.as_f32());
                     assert!(lamp.center[0] == end[0] || lamp.center[1] == end[1]);
                 }

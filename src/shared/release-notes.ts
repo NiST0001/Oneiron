@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.33',
+    changes: [
+      '全屏图片和视频支持以指针为中心缩放、拖动平移，按 0 恢复适窗。',
+      '创作文本页新增大纲导航和阅读统计，改进时间线播放与复杂片段预览。',
+      '安装版改由原生主程序直接启动，Pi SDK 升级至 1.12.0。'
+    ]
+  },
+  {
     version: '0.2.32',
     changes: [
       '创作文本页的滚动改为由页面内的目录和阅读区分别处理，滚轮不再把整个工作台移走。'

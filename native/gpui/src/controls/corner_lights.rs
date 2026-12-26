@@ -81,7 +81,6 @@ fn corner_emitters(
 }
 
 /// Append after the selection glass so the lamps follow the same lifted face as its label.
-#[cfg(feature = "creation")]
 pub(crate) fn selection_corners(key: gpui::ElementId, selected: bool, palette: crate::theme::NativePalette)
     -> impl gpui::IntoElement {
     use super::content_glass::{SurfaceLevel, light_frame};

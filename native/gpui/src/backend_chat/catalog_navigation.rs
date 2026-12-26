@@ -194,6 +194,7 @@ impl BackendChat {
                 registered: false, mtime: None, tokens: None });
         }
         self.catalog_only = Some(next.target.clone());
+        self.restore_previews(next);
         self.selected = Some(next.clone());
         self.admission.selected = true;
         // No prompt or runtime start here. The ordinary explicit resume lane

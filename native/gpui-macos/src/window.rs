@@ -1771,6 +1771,9 @@ impl PlatformWindow for MacWindow {
                     !state.parked && !state.closed.load(Ordering::Acquire)
                 }) {
                     let window = unsafe { &*window.cast::<NSWindow>() };
+                    if window.isMiniaturized() {
+                        unsafe { let _: () = msg_send![window, deminiaturize: ptr::null_mut::<AnyObject>()]; }
+                    }
                     if !window.isVisible() {
                         let view = unsafe { &*view.cast::<NSView>() };
                         view.setNeedsDisplay(true);

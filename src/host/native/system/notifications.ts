@@ -79,6 +79,9 @@ function notificationCommand({ executable, platform = process.platform, environm
  */
 export class NativeNotificationService {
   private retired = false
+  private lastCompletionAt = -Infinity
+  private latestDelivery?: symbol
+  private completionOrdinal = 0
   private lastDelivery: NativeNotificationSnapshot['lastDelivery'] = 'none'
   private readonly command?: NotificationCommand
   private readonly pending = new Set<Promise<void>>()
@@ -98,7 +101,13 @@ export class NativeNotificationService {
   }
 
   completion(info: SessionCompletionNotice, assertSource: () => void = () => {}): Promise<void> {
-    return this.dispatch(formatSessionCompletionNotification(info), assertSource)
+    const notice = formatSessionCompletionNotification(info)
+    // Distinguish rapid completions even when the session and reply are identical.
+    const now = performance.now()
+    this.completionOrdinal = now - this.lastCompletionAt < 5000 ? this.completionOrdinal + 1 : 1
+    this.lastCompletionAt = now
+    if (this.completionOrdinal > 1) notice.title += ` · #${this.completionOrdinal}`
+    return this.dispatch(notice, assertSource)
   }
 
   permission(request: ToolPermissionRequest, context: NotificationSessionContext = {}): Promise<void> {
@@ -111,24 +120,26 @@ export class NativeNotificationService {
     })
   }
 
-  private check(assertSource: () => void): void {
+  private checkOwner(): void {
     if (this.retired) throw new Error(SAFE_ERROR)
     this.options.assertCurrent()
-    assertSource()
   }
 
   private dispatch(notice: Notice, assertSource: () => void): Promise<void> {
     const work = Promise.resolve().then(async () => {
       if (!this.command) throw new Error(SAFE_ERROR)
       try {
-        this.check(assertSource)
+        this.checkOwner()
+        assertSource()
       } catch { throw new Error(SAFE_ERROR) }
+      // A later turn may already own the session when this helper exits.
+      const delivery = this.latestDelivery = Symbol()
       try {
         await this.run(this.command(notice))
-        this.check(assertSource)
-        this.lastDelivery = 'submitted'
+        this.checkOwner()
+        if (this.latestDelivery === delivery) this.lastDelivery = 'submitted'
       } catch {
-        if (!this.retired) this.lastDelivery = 'failed'
+        if (!this.retired && this.latestDelivery === delivery) this.lastDelivery = 'failed'
         throw new Error(SAFE_ERROR)
       }
     })

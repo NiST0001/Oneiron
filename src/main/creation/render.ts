@@ -158,9 +158,10 @@ function renderPlan(open: OpenProject, sequence: Sequence, target?: MonitorTarge
   const out = exportSettings(sequence, cut.length, options)
   const overlaps = (clip: Clip) => clip.start < out.end && clip.start + clip.duration > out.start
   const video = frame === undefined ? cut.video.filter(overlaps) : cut.video
-  // The live player trims the continuous mix at its absolute clock, including after unmute.
-  const audioStart = target === 'live' ? 0 : out.start
-  const audio = target === 'live' ? cut.audio : cut.audio.filter(overlaps)
+  // Preserve stateful master filters. Otherwise mix only the tail with one second of preroll.
+  const audioStart = target === 'live' && !sequence.bus?.normalize && sequence.bus?.limit === undefined
+    ? Math.max(0, out.start - Math.ceil(fps / fpsDen)) : 0
+  const audio = target === 'live' ? cut.audio.filter(c => c.start + c.duration > audioStart) : cut.audio.filter(overlaps)
   const cwd = dirname(open.entry.file)
   // File renders share demuxers. Each live pipe has its own zero-based FFmpeg inputs.
   const main = bank ?? inputs(open), sound = target === 'live' && !bank ? inputs(open) : main
@@ -194,10 +195,19 @@ function renderPlan(open: OpenProject, sequence: Sequence, target?: MonitorTarge
   if (!bank && cut.audio.length) {
     // Keep clip envelopes, noise reduction and absolute sample rounding on the original stereo bus.
     const sample = (at: number) => Math.round(at * sequence.sampleRate * fpsDen / fps)
+    const origin = sample(audioStart)
+    const start = target === 'live' ? origin : sample(out.start)
+    const stamp = origin ? `asettb=1/${sequence.sampleRate},asetpts=N+${origin}` : 'asetpts=N/SR/TB'
     if (audio.length) {
-      stereo.push(mixAudio(sequence, audio, out.end, clip => sound.input(clip.assetId, `a:${clip.stream ?? 0}`).index),
-        `[sound]atrim=start_sample=${sample(audioStart)},asetpts=N/SR/TB[stereo]`)
-    } else stereo.push(`anullsrc=r=${sequence.sampleRate}:cl=stereo,atrim=end_sample=${sample(out.end) - sample(out.start)}[stereo]`)
+      stereo.push(mixAudio(sequence, audio, out.end, (clip, base) => {
+        const { index } = sound.input(clip.assetId, `a:${clip.stream ?? 0}`)
+        if (origin) {
+          const seek = Math.max(0, base / sequence.sampleRate - 1)
+          sound.seeks[index] = Math.min(sound.seeks[index] ?? seek, seek)
+        }
+        return index
+      }, origin), `[sound]atrim=start_sample=${start - origin},${stamp}[stereo]`)
+    } else stereo.push(`anullsrc=r=${sequence.sampleRate}:cl=stereo,atrim=end_sample=${sample(out.end) - start},${stamp}[stereo]`)
   }
   if (!bank) graph.push(...main.clock())
   if (sound !== main) stereo.push(...sound.clock())
@@ -214,7 +224,7 @@ function renderPlan(open: OpenProject, sequence: Sequence, target?: MonitorTarge
     // Pad before chroma subsampling so an odd output edge stays on the requested pixel.
     output.push(`scale=${size}:force_original_aspect_ratio=decrease`, 'format=rgb24', `pad=${size}:(ow-iw)/2:(oh-ih)/2`, 'setsar=1')
   }
-  return { cwd, sources, decoders, seeks, graph, picture, output, audioSources: sound.sources, stereo, out, total }
+  return { cwd, sources, decoders, seeks, graph, picture, output, cut, audioSources: sound.sources, audioSeeks: sound.seeks, stereo, out, total }
 }
 
 function inputArgs({ sources, decoders }: Pick<ReturnType<typeof inputs>, 'sources' | 'decoders'>) {
@@ -280,13 +290,42 @@ function localSequence(open: OpenProject, sequenceId: string, sequence = sequenc
   return compose(open.project, { ...sequence, tracks })
 }
 
+// A live visit can read ahead up to the next visual edit. Keep the key local
+// to these layers, so an audio edit or an unrelated cut can reuse the pixels.
+function previewSpan(open: OpenProject, sequence: Sequence, { video, length }: ReturnType<typeof timeline>,
+  start: number, width: number, height: number) {
+  let end = length
+  function visible(item: { start: number; duration: number }) {
+    if (item.start > start) { end = Math.min(end, item.start); return false }
+    const stop = item.start + item.duration
+    if (stop <= start) return false
+    end = Math.min(end, stop)
+    return true
+  }
+  const layers = video.filter(visible)
+  if (layers.length < 2 && !layers.some(c => c.speedKeys?.length || (c.speed ?? 1) !== 1 || c.animation ||
+    c.grade || c.mask || c.key || c.transition || c.effects?.some(effect => effect.enabled !== false))) return
+  const captions = sequence.captions?.filter(visible)
+  const ids = new Set(layers.flatMap(c => [c.assetId, activeLutId(c)]))
+  const assets = open.project.assets.filter(asset => ids.has(asset.id))
+  const sources = assets.map(asset => resolve(dirname(open.entry.file), asset.path))
+  const key = createHash('sha256').update(JSON.stringify([
+    open.entry.file, open.project.id, sequence.id, sequence.width, sequence.height, sequence.fps, sequence.fpsDen,
+    width, height, layers, captions, assets.map(({ id, kind, path, color, videoDecoder, width, height }) =>
+      [id, kind, path, color, videoDecoder, width, height])
+  ])).digest('hex')
+  return { key, end, length, sources }
+}
+
 export function livePlan(open: OpenProject, sequenceId: string, compositionId?: string, start = 0) {
   const root = sequenceFor(open, sequenceId)
   const part = root.compositions?.find(p => p.id === compositionId)
   if (compositionId !== undefined && !part?.angles.length) throw new Error('请选择有机位的嵌套段')
   const { width, height } = monitorSize(root, part?.angles.length)
-  const master = renderPlan(open, localSequence(open, sequenceId, root), 'live', { start })
-  const { audioSources, stereo } = master
+  const sequence = localSequence(open, sequenceId, root)
+  const master = renderPlan(open, sequence, 'live', { start })
+  const preview = part ? undefined : previewSpan(open, sequence, master.cut, start, width, height)
+  const { audioSources, audioSeeks, stereo } = master
   const graph: string[] = []
   // A single PTS covers every picture in the switcher. Changing cameras never
   // restarts the saved mix or a decoder. Ordinary playback renders one view.
@@ -308,8 +347,9 @@ export function livePlan(open: OpenProject, sequenceId: string, compositionId?: 
   } else picture(master)
   const { sources, decoders, seeks } = bank ?? master
   return { start, width, height: height * (part?.angles.length ?? 1), ...(part && { viewHeight: height }),
+    ...(preview && { preview }),
     video: { sources, ...(decoders.length && { decoders }), ...(seeks.some(Boolean) && { seeks }), graph: graph.join(';') },
-    ...(stereo.length && { audio: { sources: audioSources, graph: `${stereo.join(';')};[stereo]anull` } }) }
+    ...(stereo.length && { audio: { sources: audioSources, ...(audioSeeks.some(Boolean) && { seeks: audioSeeks }), graph: `${stereo.join(';')};[stereo]anull` } }) }
 }
 
 export async function renderSequence(open: OpenProject, sequenceId: string, file: string, options?: Record<string, unknown>, onProgress?: RenderProgress): Promise<void> {

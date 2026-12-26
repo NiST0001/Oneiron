@@ -60,7 +60,7 @@ function resourceLoader(cwd: string, agentDir: string, extra: Partial<Constructo
 }
 
 it('SDK 1.4 loads exactly one compiled Plan source and restores/tree/reloads through the actual manager', async () => {
-  expect(VERSION).toBe('1.10.0')
+  expect(VERSION).toBe('1.12.0')
   await isolatedResources(async (cwd, agentDir) => {
     const manager = SessionManager.inMemory(cwd)
     const rawEntries = vi.spyOn(manager, 'getEntries').mockImplementation(() => { throw new Error('unexpected raw get_entries') })

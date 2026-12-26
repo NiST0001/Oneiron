@@ -135,7 +135,7 @@ mod session_activity;
 mod session_activity_view;
 use session_activity::{ActivityLog, RecordKey};
 
-const BOT_STAGES: &[&str] = &["感知", "决策", "行动"];
+const BOT_STAGES: [&str; 3] = ["感知", "思考", "行动"];
 
 mod session_status_controls;
 #[cfg(all(test, target_os = "linux"))]

@@ -1,6 +1,7 @@
-//! The monitor follows ffplay's audio master while audible. Silent playback uses
+//! The monitor follows the device queue or ffplay's master while audible. Silent playback uses
 //! the host clock from the same position; neither clock accumulates rounded frames.
 use super::*;
+mod output;
 use crate::background_video::{CompositeInput, read_pipe};
 #[cfg(unix)]
 use crate::background_video::nonblocking;
@@ -8,7 +9,7 @@ use crate::background_video::nonblocking;
 use std::os::fd::AsRawFd;
 
 fn player(ffplay: PathBuf) -> Command {
-    let mut command = Command::new(ffplay);
+    let mut command = oneiron_native_dev::background_command(ffplay);
     command.args(["-nodisp", "-vn", "-autoexit", "-hide_banner", "-stats", "-sync", "audio"])
         .env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(test)]
@@ -20,6 +21,12 @@ fn trim_filter(pts: f64, until: Option<f64>) -> String {
     let mut trim = format!("atrim=start={pts:.6}");
     if let Some(end) = until { trim.push_str(&format!(":end={end:.6}")); }
     trim
+}
+
+// A raw PCM pipe carries no timestamps. Keep a late first packet at its
+// original distance from the picture by padding the gap before queueing.
+fn pcm_filter(pts: f64, until: Option<f64>) -> String {
+    format!("{},asetpts=PTS-{pts:.6}/TB,aresample=48000:first_pts=0", trim_filter(pts, until))
 }
 
 pub(super) fn audio_command(ffplay: PathBuf, file: &str, pts: f64, until: Option<f64>) -> Command {
@@ -66,19 +73,41 @@ struct Audio {
     retained: Retained,
     child: Option<Child>,
     mixer: Option<Child>,
+    device: Option<output::Device>,
     reports: Reports,
 }
 
 impl Audio {
     fn new(retained: Retained) -> Self {
-        Self { retained, child: None, mixer: None, reports: Reports::default() }
+        Self { retained, child: None, mixer: None, device: None, reports: Reports::default() }
     }
     fn start(command: &mut Command, retained: Retained) -> Result<Self, String> {
         Self::new(retained).launch(command)
     }
+    fn stream(mut mix: Command, device: output::Device, pts: f64, retained: Retained) -> Result<Self, String> {
+        let mut audio = Self::new(retained);
+        audio.reports.origin = pts;
+        audio.device = Some(device);
+        mix.args(["-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        audio.mixer = Some(mix.spawn().map_err(|e| crate::tr_format!("无法启动 ffmpeg 混音：{e}", "Could not start ffmpeg mix: {e}"))?);
+        #[cfg(unix)]
+        nonblocking(audio.mixer.as_ref().unwrap().stdout.as_ref().unwrap().as_raw_fd())?;
+        Ok(audio)
+    }
+    fn start_file(file: &str, pts: f64, until: Option<f64>, retained: Retained) -> Result<Self, String> {
+        if let Some(device) = output::Device::open() {
+            let mut cmd = oneiron_native_dev::background_command(helper("ffmpeg")?);
+            cmd.args(["-nostdin", "-v", "error", "-copyts", "-ss"]).arg(format!("{pts:.6}"))
+                .arg("-i").arg(format!("file:{file}")).args(["-vn", "-sn", "-dn", "-af"]).arg(pcm_filter(pts, until));
+            return Self::stream(cmd, device, pts, retained);
+        }
+        Self::start(&mut audio_command(helper("ffplay")?, file, pts, until), retained)
+    }
     fn start_live(input: &CompositeInput, pts: f64, until: Option<f64>, retained: Retained) -> Result<Self, String> {
         let tail = format!(",{},asetpts=N/SR/TB", trim_filter(pts, until));
         let mut mix = input.command(&helper("ffmpeg")?, &tail, 1);
+        if let Some(device) = output::Device::open() { return Self::stream(mix, device, pts, retained); }
         mix.args(["-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut play = player(helper("ffplay")?);
         let mut audio = Self::new(retained);
@@ -96,6 +125,9 @@ impl Audio {
         Ok(self)
     }
     fn poll(&mut self, now: Duration) -> Result<bool, String> {
+        if let Some(device) = &mut self.device {
+            return device.poll(self.mixer.as_mut().unwrap(), now, &mut self.reports);
+        }
         let child = self.child.as_mut().unwrap();
         let mut buf = [0; 4096];
         while let Some(n) = read_pipe(child.stderr.as_mut().unwrap(), &mut buf)? {
@@ -113,6 +145,7 @@ impl Audio {
 }
 impl Drop for Audio {
     fn drop(&mut self) {
+        drop(self.device.take());
         for (name, slot) in [("ffplay", &mut self.child), ("ffmpeg", &mut self.mixer)] {
             let Some(mut child) = slot.take() else { continue };
             let _ = child.kill();
@@ -144,13 +177,23 @@ impl Transport {
     pub(super) fn new(pts: f64, now: Duration, retained: Retained) -> Self {
         Self { position: pts, previous: now, audible: false, audio: None, retained }
     }
+    pub(super) fn pause(&mut self, now: Duration) {
+        if let Some(device) = self.audio.as_mut().and_then(|audio| audio.device.as_mut()) {
+            device.pause();
+            self.previous = now;
+        } else {
+            self.audio = None;
+            self.audible = false;
+            self.silent(now);
+        }
+    }
     pub(super) fn silent(&mut self, now: Duration) -> f64 {
         self.position += now.saturating_sub(self.previous).as_secs_f64();
         self.previous = now;
         self.position
     }
     pub(super) fn tick(&mut self, file: &str, now: Duration, sound: bool, until: Option<f64>) -> Result<f64, String> {
-        self.advance(now, sound, |pts, retained| Audio::start(&mut audio_command(helper("ffplay")?, file, pts, until), retained))
+        self.advance(now, sound, |pts, retained| Audio::start_file(file, pts, until, retained))
     }
     pub(super) fn tick_live(&mut self, input: &CompositeInput, now: Duration, sound: bool, until: Option<f64>) -> Result<f64, String> {
         self.advance(now, sound, |pts, retained| Audio::start_live(input, pts, until, retained))
@@ -266,6 +309,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local FFmpeg; reads raw PCM, no audio device"]
+    fn creation_monitor_local_pcm_preserves_a_late_audio_start() {
+        let graph = format!("asetpts=PTS+1.25/TB,{}", pcm_filter(1., Some(1.5)));
+        let output = Command::new(helper("ffmpeg").unwrap())
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=r=44100:d=1",
+                "-af", &graph, "-ac", "2", "-f", "s16le", "pipe:1"]).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), 24000 * 4);
+        assert!(output.stdout[..11980 * 4].iter().all(|&v| v == 0));
+        assert!(output.stdout[12000 * 4..].iter().any(|&v| v != 0));
+    }
+
+    #[test]
     #[ignore = "requires local ffmpeg and ffplay with SDL dummy drivers"]
     fn creation_monitor_local_live_mix_resumes_on_the_timeline_and_stops_at_the_out_point() {
         let input = CompositeInput { sources: vec![], decoders: vec![], seeks: vec![], graph: "sine=d=4[a];sine=f=660:d=4[b];[a][b]amix=inputs=2".into() };
@@ -278,6 +334,20 @@ mod tests {
         while tick(&mut bus, true, None) < 1.4 {
             assert!(bus.audio.is_some());
             std::thread::sleep(Duration::from_millis(5));
+        }
+        if std::env::var("SDL_AUDIODRIVER").as_deref() == Ok("dummy") {
+            let mixer = |bus: &Transport| {
+                let audio = bus.audio.as_ref().unwrap();
+                assert!(audio.device.is_some());
+                audio.mixer.as_ref().unwrap().id()
+            };
+            let pid = mixer(&bus);
+            let at = bus.position;
+            bus.pause(began.elapsed());
+            std::thread::sleep(Duration::from_millis(125));
+            let next = tick(&mut bus, true, None);
+            assert_eq!(mixer(&bus), pid);
+            assert!((at..at + 0.05).contains(&next), "pause leaked into clock: {at} -> {next}");
         }
         let muted = tick(&mut bus, false, None);
         assert!(bus.audio.is_none());

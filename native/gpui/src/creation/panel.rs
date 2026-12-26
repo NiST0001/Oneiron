@@ -10,7 +10,6 @@ impl CreationPanel {
             page: CreationPage::Home, scroll: ScrollHandle::new(), settings: Value::Null, data: json!({}),
             people: vec![], selected: String::new(), form: json!({}), fields: BTreeMap::new(), bodies: BTreeMap::new(),
             error: None, notice: None, refresh: false, opening: None,
-            #[cfg(feature = "creation")] saved: None,
             #[cfg(feature = "creation")] mention: None,
             #[cfg(feature = "creation")] path_return: None,
             #[cfg(feature = "creation")] picker: style::PanelPicker::default().with_text_size(type_px(18.)),
@@ -58,7 +57,7 @@ impl CreationPanel {
     pub(super) fn release(&mut self, _cx: &mut Context<Self>) {
         self.select("");
         self.data = json!({});
-        #[cfg(feature = "creation")] { self.saved = None; }
+        self.notice = None;
         self.people.clear();
         self.opening = None;
         self.refresh = false;
@@ -194,7 +193,6 @@ impl CreationPanel {
         self.scroll.set_offset(Default::default());
         self.error = None;
         self.notice = None;
-        #[cfg(feature = "creation")] { self.saved = None; }
     }
     pub(crate) fn show(&mut self, page: CreationPage, cx: &mut Context<Self>) {
         #[cfg(feature = "creation")]
@@ -279,10 +277,7 @@ impl CreationPanel {
         let entering = self.needs_project() && matches!(op, "home" | "open");
         if entering { self.refresh = false; }
         let success = !reply.error && !payload["error"].is_string();
-        #[cfg(feature = "creation")]
-        if op == "save" {
-            self.saved = (success && !payload["notice"].is_string()).then(|| progress::Saved::new(&payload["project"], cx));
-        }
+
         #[cfg(feature = "creation")]
         if self.form["cutPaste"] == op {
             if success { self.asset_grid.clear_cut(); }
@@ -355,7 +350,11 @@ impl CreationPanel {
                 self.show_jobs(true);
             }
             if matches!(op, "proxies.build" | "proxies.clear" | "relocate") { self.data["playback"] = Value::Null; }
-            self.notice = payload["notice"].as_str().map(str::to_owned);
+            self.notice = payload["notice"].as_str().map(str::to_owned).or_else(|| (op == "save").then(|| {
+                let name = label(&payload["project"]["name"]);
+                let revision = &payload["project"]["revision"];
+                crate::tr_format!("已保存「{name}」 · 修订 {revision}", "Saved “{name}” · Revision {revision}")
+            }));
             self.release_missing(&payload, cx);
             if let Value::Object(fields) = payload {
                 #[cfg(feature = "creation")]
@@ -548,15 +547,17 @@ impl Render for CreationPanel {
         let mut root = div().size_full().min_h_0().flex().flex_col().text_size(type_px(18.)).text_color(rgb(self.palette.colors().text));
         #[cfg(feature = "creation")]
         if self.available() { root = root.children(self.activity_bar(window, cx)); }
-        let message = self.error.as_ref().or(self.notice.as_ref());
+        if let Some(title) = self.notice.take() { style::notifications::show(&crate::i18n::message(&title), window, cx); }
+        let message = self.error.as_ref();
         #[cfg(feature = "creation")]
-        let message = self.audition.error.as_ref().or(message).filter(|_| !self.managing_projects());
+        let message = self.audition.error.as_ref().or(message);
         let message = message.map(String::as_str);
+        style::notifications::sync("creation-message", message.map(crate::i18n::message).as_deref(), window, cx);
         #[cfg(feature = "creation")]
         let sync = self.sync_notice(cx).filter(|n| Some(*n) != message && self.page != CreationPage::Settings && !self.managing_projects());
         #[cfg(not(feature = "creation"))]
         let sync = None;
-        for text in [message, sync].into_iter().flatten() {
+        if let Some(text) = sync {
             root = root.child(div().px_5().py_2().child(crate::i18n::message(text)));
         }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
@@ -570,7 +571,7 @@ impl Render for CreationPanel {
         let shell = if self.page == CreationPage::Text { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
         let root = root.child(shell.child(body));
         #[cfg(feature = "creation")]
-        let root = root.relative().children(self.saved_bar(window, cx)).children(self.mention_panel(window, cx)).children(self.path_popup(window,cx));
+        let root = root.relative().children(self.mention_panel(window, cx)).children(self.path_popup(window,cx));
         root
     }
 }

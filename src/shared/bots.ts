@@ -38,6 +38,8 @@ export interface BotSettings {
   models: Record<Stage, BotModel | null>
   reflection?: 'quiet' | 'proactive'
   autoMemory?: boolean
+  /** Older cognition profiles used autoMemory alone, with the two triggers mutually exclusive. */
+  modelMemory?: boolean
   thinkingLevels: Record<Stage, ThinkingLevel | null>
   customStages: { enabled: boolean; stages: Record<Stage, { prompt: string; outputSchema: string }> }
   workerProfile: RoleProfile & { mode: 'fixed' | 'auto' }

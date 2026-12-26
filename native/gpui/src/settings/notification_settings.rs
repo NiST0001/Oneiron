@@ -1,5 +1,5 @@
 //! Global notification settings embedded in the Capabilities pane.
-use gpui::{Context, div, prelude::*, rgb};
+use gpui::{Context, prelude::*};
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
 
@@ -103,12 +103,11 @@ impl NotificationSettings {
         Some(request)
     }
     pub(super) fn section(&self, palette: NativePalette, window: &mut gpui::Window, cx: &mut Context<CapabilitiesPanel>) -> gpui::Div {
-        let colors = palette.colors();
         let generation = Rc::as_ptr(&self.stamp) as usize as u64;
         let mut section = panel_style::settings_card(crate::i18n::tr("桌面提醒"), "", palette, cx);
-        if let Some(error) = self.error {
-            section = section.child(div().text_color(rgb(colors.warm)).child(error))
-                .child(panel_style::action("notifications-retry", crate::i18n::tr("重试"), !self.wire.busy(), generation, palette, window, cx)
+        panel_style::notifications::sync("notification-setting-error", self.error, window, cx);
+        if self.error.is_some() {
+            section = section.child(panel_style::action("notifications-retry", crate::i18n::tr("重试"), !self.wire.busy(), generation, palette, window, cx)
                     .on_click(cx.listener(|pane, _, _, cx| pane.notifications.refresh(cx))));
         }
         if let Some(data) = &self.data {

@@ -158,7 +158,8 @@ describe('AgentBridge notification payloads', () => {
     h.background.emit({ type: 'message_end', message: final })
     h.background.emit({ type: 'message_end', parentToolCallId: 'child', message: assistant() })
     end(h, final)
-    expect(h.completed).not.toHaveBeenCalled() // Local queue suppression affects OS notices only.
+    expect(h.completed).toHaveBeenCalledTimes(1)
+    expect(h.completed.mock.calls[0][1]).not.toThrow()
     const identity = { cwd: h.background.record.cwd, sessionPath: h.background.record.sessionPath,
       sessionId: 'background-id', title: 'background name', firstGeneration: 1 }
     const envelope = { kind: 'event', sequence: 1, channel, value: snapshots().at(-1) }
@@ -239,11 +240,10 @@ describe('AgentBridge notification payloads', () => {
     expect(h.completed.mock.calls[0][0].summary).toBeUndefined()
   })
 
-  it.each(['error', 'aborted', 'queue'])('preserves notification suppression for %s', async (mode) => {
+  it.each(['error', 'aborted'])('preserves notification suppression for %s', async (mode) => {
     const h = await fixture()
     h.background.start()
-    if (mode === 'queue') h.background.record.localFollowUps = [{ runId: 'queued', text: 'next', images: [] }]
-    end(h, { ...assistant(), stopReason: mode === 'queue' ? 'stop' : mode })
+    end(h, { ...assistant(), stopReason: mode })
     expect(h.completed).not.toHaveBeenCalled()
   })
 

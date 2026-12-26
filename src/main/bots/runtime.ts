@@ -3,7 +3,6 @@ import { dirname, join } from 'node:path'
 import { contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type ImageContent, type Usage } from '@earendil-works/pi-ai'
 import { defineTool, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
-import { peopleFormat } from './cognition/people'
 import { botThinkingLevel, childTurnLimit, mindOf } from '../../shared/bots'
 import type { Bot, BotChannel, BotModel, BotRun, BotTurnEntry, Fact, MemoryChange, PeopleUpdate, Stage } from '../../shared/bots'
 import { writeAtomicJson } from '../atomic-json-file'
@@ -15,7 +14,7 @@ import { botContext, windowStart } from './context'
 import { memoryBatch } from './memory-batch'
 import { dialogueEntry } from './dialogue'
 import { botStoragePaths } from './storage-layout'
-import { AUTO_MEMORY_INSTRUCTIONS, BOT_COGNITION_MEMORY_RESPONSIBILITY, responsibilities } from './prompts'
+import { AUTO_MEMORY_INSTRUCTIONS, BOT_COGNITION_MEMORY_RESPONSIBILITY, PERCEPTION_FORMAT, responsibilities, thinkingFormat } from './prompts'
 import { botState, reviews, structured } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
@@ -31,6 +30,42 @@ function dialogue(entries: ReturnType<typeof turnEntries>) {
     const turn = dialogueEntry(entry)
     return turn && entry.type === 'message' ? [{ ...turn, time: entry.message.timestamp }] : []
   })
+}
+
+function stageNotes(...fields: [string, unknown][]) {
+  const lines: string[] = []
+  for (const [label, value] of fields) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (typeof item === 'string' && item.trim()) lines.push(`${label}：${item.trim()}`)
+    }
+  }
+  return lines.join('\n')
+}
+
+function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boolean) {
+  if (custom) return { output: text, notes: text, selected: memories }
+  const data = structured<{ time: string[]; dialogue: string[]; memoryIds: string[] }>(text)
+  const notes = stageNotes(['时间线索', data?.time], ['对话', data?.dialogue])
+  const ids = new Set(Array.isArray(data?.memoryIds) ? data.memoryIds : [])
+  const selected = memories.filter(fact => ids.has(fact.id))
+  // Status shows the full record. Downstream stages receive the facts separately, with weights and IDs.
+  const output = [`当前时间：${time.toISOString()}`, notes, ...selected.map(fact => `记忆 [${fact.id}]：${fact.content}`)]
+    .filter(Boolean).join('\n')
+  const formatError = [data?.time, data?.dialogue, data?.memoryIds].some(Array.isArray)
+    ? undefined : '感知结果缺少可用的 JSON 字段，已跳过本阶段的提取内容。'
+  return { output, notes, selected, formatError }
+}
+
+function thinkingNotes(text: string, custom: boolean) {
+  const plan = structured<{ intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
+    contacts?: PeopleUpdate; botStateUpdate?: { emotion?: string; state?: string } }>(text)
+  const output = custom ? text : stageNotes(['意图', plan?.intent], ['目标', plan?.goal], ['约束', plan?.constraints],
+    ['待执行', plan?.steps], ['待确认', plan?.questions])
+  const hasPlan = typeof plan?.intent === 'string' || typeof plan?.goal === 'string'
+    || [plan?.constraints, plan?.steps, plan?.questions].some(Array.isArray)
+  const formatError = custom || hasPlan || plan?.contacts || plan?.botStateUpdate
+    ? undefined : '思考结果缺少可用的 JSON 字段，已跳过本阶段的方案。'
+  return { output, contacts: plan?.contacts, mood: plan?.botStateUpdate, formatError }
 }
 
 export function trackRun(call: BotChannel, details: Omit<BotRun, 'started' | 'status'>) {
@@ -102,11 +137,13 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const items = bot.embedding ? await recall(query) : []
       return { content: [{ type: 'text' as const, text: JSON.stringify(items) }], details: {} }
     } })
+  const modelMemory = () => bot.settings.modelMemory ?? (bot.settings.autoMemory === false)
   const memoryTool = defineTool({ name: ONEIRON_TOOLS.memoryRequest, label: '整理心智记忆',
-    prepareLoadout: () => bot.settings.autoMemory || !mindOf(bot.settings).memory ? { hiddenDeclarations: [ONEIRON_TOOLS.memoryRequest] } : {},
+    prepareLoadout: () => modelMemory() && bot.embedding ? {} : { hiddenDeclarations: [ONEIRON_TOOLS.memoryRequest] },
     description: 'Request an independent memory task after the current response. Describe the facts to remember, refine or forget.',
     parameters: Type.Object({ task: Type.String() }), async execute(_id, { task }) {
       if (!mindOf(bot.settings).memory) throw new Error('长期记忆已关闭')
+      if (!modelMemory()) throw new Error('模型主动提炼已关闭')
       if (!bot.embedding) throw new Error('请先配置嵌入模型')
       tasks.push(task)
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
@@ -128,35 +165,40 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let answeredBy: SubagentResult['answeredBy']
     let previousModel = actionModel(), previousLevel = botThinkingLevel(bot.settings, 'action')
 
-    // Each private stage has its own in-memory SDK session. Only the ordinary
-    // understanding stage gets the parent's read tools; action keeps its SID.
-    const stage = async (role: Stage | 'memory', systemPrompt: string, payload: object, read = false, images?: ImageContent[]) => {
+    const runStage = async <T extends { output: string; formatError?: string }>(role: Stage | 'memory', systemPrompt: string, payload: object,
+      project: (text: string) => T, images?: ImageContent[]) => {
       const settings = bot.settings, memory = settings.memoryProfile
       const model = (role === 'memory' ? memory.model : settings.models[role]) ?? bot.model
       const selected = select(models(), model)
       const requested = botThinkingLevel(settings, role)
       const level = requested ? clampThinkingLevel(selected, requested) : getSupportedThinkingLevels(selected)[0]
-      // Stages have their own turn cap and are bounded by the session signal,
-      // not the subagent batch limits. Their text feeds the next stage whole.
+      // Stages use the session signal and their own turn cap, independent of subagent batches.
       const limits: SubagentSettings = {
         maxParallel: 1, timeoutMinutes: Number.MAX_SAFE_INTEGER,
         maxTurns: childTurnLimit(bot.settings.stageMaxTurns),
         maxResultChars: Number.MAX_SAFE_INTEGER, defaultThinkingLevel: level
       }
       const { done, progress } = start({ role, model, thinkingLevel: level, reflection: !foreground && role !== 'memory' })
-      const result = await runChild({ name: role, model, task: JSON.stringify(payload), botStage: { systemPrompt, read, memory: role === 'memory', images } },
+      const perception = role === 'understanding' && !!foreground
+      const memorySearch = !!bot.embedding && (perception || role === 'memory')
+      const result = await runChild({ name: role, model, task: JSON.stringify(payload),
+        botStage: { systemPrompt, memorySearch, perception, images } },
         foreground ?? controller.signal, progress, limits).catch(error => {
           done('failed', undefined, String(error))
           throw error
         })
-      done(result.status, result.usage ? [result.usage] : [], result.status === 'failed' ? result.text : undefined,
-        result.status === 'completed' ? result.text : undefined)
+      const projected = result.status === 'completed' ? project(result.text) : undefined
+      // A projection failure belongs to this stage. Retain usage and continue the original turn.
+      const error = result.status === 'failed' ? result.text : projected?.formatError
+      done(projected?.formatError ? 'failed' : result.status, result.usage ? [result.usage] : [], error, projected?.output)
       if (role === 'action') answeredBy = result.answeredBy
       if (result.usage) pi.appendUsage({ kind: `bot_${role}`, provider: result.answeredBy?.provider ?? model.provider,
         model: result.answeredBy?.model ?? model.id, usage: result.usage })
-      if (result.status !== 'completed') throw new Error(result.text)
-      return result.text
+      if (!projected) throw new Error(result.text)
+      return projected
     }
+    const stage = async (role: Stage | 'memory', prompt: string, payload: object) =>
+      (await runStage(role, prompt, payload, output => ({ output }))).output
     const report = (ctx: ExtensionContext, e: unknown) => {
       const text = e instanceof Error ? e.message : String(e)
       ctx.ui.notify(text, 'error')
@@ -174,18 +216,19 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (result.error) throw new Error(result.error)
     }
     const batch = memoryBatch(file('memory-batch'))
-    const automatic = () => bot.embedding && (cognitive ? bot.settings.autoMemory : bot.settings.memoryProfile.model)
-    async function refine(turn: BotTurnEntry[], auto: boolean) {
-      const instructions = [BOT_COGNITION_MEMORY_RESPONSIBILITY, auto && AUTO_MEMORY_INSTRUCTIONS,
+    const automatic = () => bot.embedding && (cognitive ? bot.settings.autoMemory !== false : bot.settings.memoryProfile.model)
+    async function refine(turn: BotTurnEntry[], requested: boolean) {
+      const instructions = [BOT_COGNITION_MEMORY_RESPONSIBILITY, (!requested || automatic()) && AUTO_MEMORY_INSTRUCTIONS,
+        requested && '处理 tasks 中的记忆请求。source、memories 和 work 属于最后一轮，与这批对话中的相同事实合并处理。',
         mindOf(bot.settings).preference && '可记录用户明确表达的长期偏好。'].filter(Boolean).join('\n')
-      const evidence = auto ? { turn } : { tasks, turn, source, memories, work: workers.results }
+      const evidence = requested ? { tasks, turn, source, memories, work: workers.results } : { turn }
       const raw = await stage('memory', instructions, { ...evidence,
         outputFormat: 'JSON 数组，每项为 {operation: remember | update | forget, id: 已有记忆ID, content: 正文, weight: 0到100整数（forget 时降低权重）, confidence: 0到100整数}。' })
       const changes = structured<MemoryChange[]>(raw)
       if (!Array.isArray(changes)) throw new Error('记忆代理未给出可用的修改列表')
       if (changes.length) await call({ action: 'commit', changes })
     }
-    const extract = (entries: BotTurnEntry[]) => cognitive ? refine(entries, true) : collect(entries)
+    const extract = (entries: BotTurnEntry[], requested: boolean) => cognitive ? refine(entries, requested) : collect(entries)
     function scheduleDaily(ctx: ExtensionContext) {
       clearTimeout(timer)
       const delay = dailyDelay(bot, lastDay)
@@ -321,9 +364,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const available = planning ? active : codingTools ?? active
         pi.setActiveTools([...enabled.filter(name => !coding.has(name)), ...available.filter(name => bot.tools.includes(name))])
         const custom = bot.settings.customStages
-        const get = (role: Stage) => custom.enabled ? custom.stages[role] : undefined
+        const get = (role: Stage) => {
+          const stage = custom.enabled ? custom.stages[role] : undefined
+          return stage?.prompt.trim() || stage?.outputSchema?.trim() ? stage : undefined
+        }
         const mind = mindOf(bot.settings)
-        const prompt = (role: Stage) => get(role)?.prompt.trim() || responsibilities(role, mind, !!bot.embedding && !bot.settings.autoMemory)
+        const prompt = (role: Stage) => {
+          const extra = get(role)?.prompt.trim()
+          const base = responsibilities(role, mind, !!bot.embedding && modelMemory())
+          return role === 'understanding' && extra ? `${extra}\n${base}` : extra || base
+        }
         prepareTurn = async () => {
           const from = await batch.start(ctx.sessionManager.getSessionId(), branch)
           const firstRecent = Math.max(from, windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings, {
@@ -338,7 +388,6 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             memories.length = 0
           }
           if (bot.embedding && event.prompt) await recall(event.prompt)
-          const identity = { name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects }
           const beginAction = () => {
             const actual = session().model ?? model
             actionDone = start({ role: 'action', model: { provider: actual.provider, id: actual.id }, thinkingLevel: session().thinkingLevel })
@@ -349,31 +398,37 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             return
           }
           const { social, character, strategy, contacts: directory } = await state.context(event.prompt)
-          const persona = mind.personality ? bot.settings.persona : undefined
-          const express = { ...(persona && { persona }), ...(character.length && { character }) }
-          const people = directory ? { contacts: directory } : {}
-          const round = { ...identity, ...people, currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
-            ...(mind.mood && { botState: await state.emotion() }), ...(bot.embedding && { memorySearchResults: memories }),
-            ...(social.length && { social }), ...(strategy.length && { strategy }) }
-          const understanding = await stage('understanding', prompt('understanding'), { ...round, outputFormat: get('understanding')?.outputSchema }, true, event.images)
-          const schema = get('decision')?.outputSchema?.trim()
-          const extractPeople = mind.people && !schema
-          const moodFormat = mind.mood ? '可选 botStateUpdate: {emotion, state}。' : ''
-          const result = await stage('decision', prompt('decision'), { ...round, understanding, ...express,
-            outputFormat: schema || (extractPeople ? '仅返回 JSON，decision 为本轮行动方案字符串。' + moodFormat + peopleFormat(mind)
-              : mind.mood ? '自然语言；更新情绪时可返回含 botStateUpdate: {emotion, state} 的 JSON。' : '自然语言') })
-          const parsed = structured<{ decision?: string; contacts?: PeopleUpdate; botStateUpdate?: { emotion?: string; state?: string } }>(result)
-          if (mind.people) contacts = parsed?.contacts
-          const decision = extractPeople && typeof parsed?.decision === 'string' ? parsed.decision : result
-          const mood = parsed?.botStateUpdate
-          if (mind.mood && mood) await state.saveMood(mood)
-          source = { understanding, decision }
-          await writeAtomicJson(file('cognition'), { ...source, time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
-          input = JSON.stringify({ ...identity, ...people, ...source, ...express, ...(bot.embedding && { memorySearchResults: memories }), currentTime: new Date(), outputFormat: get('action')?.outputSchema })
+          const observed = { currentTime: new Date(), recentDialogue: dialogue(branch.slice(firstRecent)), user: event.prompt,
+            ...(bot.embedding && { memorySearchResults: memories }) }
+          const format = get('understanding')?.outputSchema?.trim()
+          const perception = await runStage('understanding', prompt('understanding'), { ...observed, outputFormat: format || PERCEPTION_FORMAT },
+            text => perceptionNotes(text, observed.currentTime, memories, !!format), event.images)
+          const shared = {
+            name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects,
+            contacts: directory, persona: mind.personality ? bot.settings.persona : undefined,
+            ...(character.length && { character }), ...(perception.selected.length && { memorySearchResults: perception.selected })
+          }
+          const thinking = get('decision')
+          const schema = thinking?.outputSchema?.trim()
+          let botState = mind.mood ? await state.emotion() : undefined
+          const plan = await runStage('decision', prompt('decision'), {
+            ...shared, botState, user: event.prompt, currentTime: observed.currentTime, understanding: perception.notes,
+            recentDialogue: thinking ? observed.recentDialogue : undefined,
+            ...(social.length && { social }), ...(strategy.length && { strategy }), outputFormat: schema || thinkingFormat(mind)
+          }, text => thinkingNotes(text, !!schema))
+          if (mind.people) contacts = plan.contacts
+          if (mind.mood && plan.mood) botState = await state.saveMood(plan.mood)
+          source = { understanding: perception.notes, decision: plan.output }
+          await writeAtomicJson(file('cognition'), { understanding: perception.output, decision: plan.output,
+            time: Date.now(), recalled: memories.map(({ id, revision }) => ({ id, revision })) })
+          // The permanent SDK session already carries the original dialogue, images and live tool results.
+          const action = get('action')
+          input = JSON.stringify({ ...shared, botState, decision: plan.output, currentTime: new Date(),
+            understanding: format || action ? perception.notes : undefined, outputFormat: action?.outputSchema })
           beginAction()
         }
         if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}` }
-        return { systemPrompt: bot.settings.autoMemory && bot.embedding
+        return { systemPrompt: automatic() && !modelMemory()
           ? prompt('action') + '\n记忆代理按近期对话窗口批量提炼，无需申请。'
           : prompt('action') }
       } catch (error) { ctx.abort(); await report(ctx, error); throw error }
@@ -406,11 +461,12 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const branch = ctx.sessionManager.getBranch()
         const firstRecent = windowStart(branch, entry => entry.type === 'message' ? entry.message : undefined, bot.settings)
         const sid = ctx.sessionManager.getSessionId()
+        const requested = cognitive && tasks.length > 0
         if (automatic()) {
-          if (await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn)) return
+          if (await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn, requested ? 'request' : 'auto')) return
         } else {
-          if (cognitive && tasks.length) {
-            try { await refine(turn, false) }
+          if (requested) {
+            try { await refine(turn, true) }
             catch (error) {
               await batch(sid, branch, firstRecent, bot.settings.contextTurns, extract, turn, 'defer')
               throw error

@@ -166,7 +166,9 @@ impl CreationPanel {
             self.error = Some(crate::i18n::tr("时间线为空，请先添加片段。").into());
             return;
         };
-        if self.video.playback.resume_matching(repeat) {
+        if first == self.video.cursor && !self.saving_properties()
+            && self.video.movie(&self.data, self.form["useProxies"] == true).is_some()
+            && self.video.playback.resume_matching(first, repeat) {
             self.video.playing = None;
             self.video.preview_revision = None;
             self.error = None;

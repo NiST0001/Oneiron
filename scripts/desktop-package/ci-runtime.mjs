@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { probeNodePtyNode } from '../native-node-pty.mjs'
 import { verifyBinaryTarget } from '../native-package.mjs'
-import { desktopPaths } from './launch.mjs'
+import { desktopPaths } from './paths.mjs'
 
 export async function stageCiNode({ runtime, platform, arch, executable = process.execPath },
   { probe = probeNodePtyNode, request = fetch } = {}) {

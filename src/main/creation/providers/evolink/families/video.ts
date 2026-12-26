@@ -31,6 +31,7 @@ const screen = ['auto', '16:9', '9:16']
 const seedRange: [number, number] = [0, 4294967295]
 const grok = ['16:9', '9:16', '1:1', '3:2', '2:3']
 const audio = { generateAudio: true }
+const museTimes = seconds(4, 30)
 
 export const videos: Route[] = [
   ...['1.1', '1.0'].flatMap(happyHorse),
@@ -45,6 +46,10 @@ export const videos: Route[] = [
   video('PixVerse', 'pixverse-v7-image-to-video', 'i2v', seconds(3, 60), px, [], { ...audio, references: refs(1) }),
   video('PixVerse', 'pixverse-v7-reference-to-video', 'm2v', seconds(3, 60), px, ['auto', ...pix],
     { ...audio, references: { ...refs(30, 5, 5), requireAnyOfTypes: ['image', 'video'] } }),
+  video('Muse Video', 'muse-video-2-text-to-video', 't2v', museTimes, ['720p'], wide),
+  video('Muse Video', 'muse-video-2-image-to-video', 'i2v', museTimes, ['720p'], adaptive, { references: refs(1) }),
+  video('Muse Video', 'muse-video-2-reference-to-video', 'm2v', museTimes, ['720p'], wide,
+    { references: refs(20, 0, 5, 0), wire: { tags: 'muse' } }),
   video('Magi', 'magi-2-text-to-video', 't2v', seconds(4, 30), ['1080p'], wide, audio),
   video('Magi', 'magi-2-image-to-video', 'i2v', seconds(4, 30), ['1080p'], ['auto', ...standard], audio),
   video('Magi', 'magi-2-reference-to-video', 'm2v', seconds(4, 30), ['1080p'], wide, { ...audio, references: refs(10, 5, 5) }),
@@ -57,6 +62,7 @@ export const videos: Route[] = [
           throw new Error('超过 10 秒时最多使用一段参考视频')
         }
       } }),
+  video('Veo', 'veo3-fast', 'video', [8], ['standard'], screen, { references: refs(1, 0, 0, 0) }),
   ...['', '-fast', '-lite'].map(v => video('Veo', 'veo-3.1' + v + '-generate-preview', 'video', [4, 6, 8],
     v === '-lite' ? hd : [...hd, '4k'], screen, {
       ...audio, seedRange: [1, 4294967295], wire: { generationType: 'veo' }, references: refs(2, 0, 0, 0)

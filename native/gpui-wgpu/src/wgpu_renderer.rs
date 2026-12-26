@@ -199,6 +199,7 @@ struct WgpuPipelines {
     mono_sprites: wgpu::RenderPipeline,
     subpixel_sprites: Option<wgpu::RenderPipeline>,
     poly_sprites: wgpu::RenderPipeline,
+    video_sprites: wgpu::RenderPipeline,
     #[allow(dead_code)]
     surfaces: wgpu::RenderPipeline,
 }
@@ -368,6 +369,7 @@ struct WgpuResources {
 
 struct CachedTextureBindGroup {
     texture_generation: u64,
+    planar: bool,
     bind_group: wgpu::BindGroup,
 }
 
@@ -1121,6 +1123,14 @@ impl WgpuRendererCore {
             &shader_module,
         );
 
+        let video_sprites = create_pipeline(
+            "video_sprites", "vs_poly_sprite", "fs_video_sprite",
+            &layouts.globals, &layouts.instances,
+            Some(&crate::video_convert::YuvConverter::layout(device)),
+            wgpu::PrimitiveTopology::TriangleStrip,
+            &[Some(color_target.clone())], 1, &shader_module,
+        );
+
         let surfaces = create_pipeline(
             "surfaces",
             "vs_surface",
@@ -1143,6 +1153,7 @@ impl WgpuRendererCore {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            video_sprites,
             surfaces,
         }
     }
@@ -2183,7 +2194,11 @@ impl WgpuRendererCore {
                         self.draw_sprites(
                             instance_bindings.polychrome_sprites.as_ref(),
                             *texture_id,
-                            &self.draw_pipelines(replay).poly_sprites,
+                            if self.resources().atlas_texture_bind_groups.get(texture_id).is_some_and(|t| t.planar) {
+                                &self.draw_pipelines(replay).video_sprites
+                            } else {
+                                &self.draw_pipelines(replay).poly_sprites
+                            },
                             instance_range(range.clone()),
                             &mut pass,
                         )?;
@@ -2296,12 +2311,14 @@ impl WgpuRendererCore {
                 continue;
             }
 
-            let bind_group =
-                self.create_texture_bind_group("atlas_texture_bind_group", &texture_info.view);
+            let planar = texture_info.video_binding.is_some();
+            let bind_group = texture_info.video_binding.unwrap_or_else(||
+                self.create_texture_bind_group("atlas_texture_bind_group", &texture_info.view));
             self.resources_mut().atlas_texture_bind_groups.insert(
                 texture_id,
                 CachedTextureBindGroup {
                     texture_generation: texture_info.generation,
+                    planar,
                     bind_group,
                 },
             );

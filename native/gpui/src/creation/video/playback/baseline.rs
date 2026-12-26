@@ -68,6 +68,54 @@ fn next_frame(source: &mut VideoSource, began: Instant, deadline: Instant) -> Op
     }
 }
 
+// Exercise the production handoff up to (but excluding) the atlas/GPU write.
+// Use a fast clock and keep the normal recent-frame cache alive throughout.
+#[test]
+#[ignore = "requires the synthetic playback baseline fixtures"]
+fn creation_playback_handoff() {
+    let dir = PathBuf::from(std::env::var_os("ONEIRON_PLAYBACK_BASELINE_DIR").unwrap());
+    let manifest: Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    for item in ["fixtures", "livePlans"] {
+        for entry in manifest[item].as_array().unwrap() {
+            let label = entry["label"].as_str().unwrap();
+            let rate = entry["fps"].as_f64().unwrap();
+            let movie = if let Some(file) = entry["path"].as_str() {
+                json!({"file": dir.join(file), "hasAudio": entry["hasAudio"]})
+            } else { json!({"live": entry["live"]}) };
+            let movie = Movie::deserialize(&movie).unwrap();
+            let view_height = match &movie { Movie::Composite { live } => live.view_height, _ => None };
+            let mut playback = Playback::default();
+            let surface = VideoSurface::new();
+            let mut updates = Vec::new();
+            let before = usage();
+            let began = Instant::now();
+            let mut source = movie.video(0, rate).unwrap();
+            while let Some(frame) = next_frame(&mut source, began, began + Duration::from_secs(30)) {
+                let n = updates.len();
+                assert_eq!(frame.sequence, n as u64);
+                assert_eq!((frame.pts_seconds * rate).round() as usize, n);
+                if item == "fixtures" { assert!(frame.yuv.is_some()); }
+                let views = frame_views(frame, view_height).unwrap();
+                playback.cache_frame(1, n as i64, &views);
+                let start = Instant::now();
+                surface.update(&views);
+                updates.push(start.elapsed());
+            }
+            source.finish_blocking().unwrap();
+            let elapsed = began.elapsed();
+            let after = usage();
+            updates.sort_unstable();
+            let n = updates.len();
+            assert_eq!(n, (rate * entry["duration"].as_f64().unwrap()).round() as usize);
+            emit(label, "surface", json!({
+                "frames": n, "parent_cpu_ms": after.self_ms - before.self_ms,
+                "child_cpu_ms": after.child_ms - before.child_ms, "elapsed_ms": elapsed.as_millis(),
+                "update_p95_us": updates[(95 * n).div_ceil(100) - 1].as_secs_f64() * 1e6,
+            }));
+        }
+    }
+}
+
 // Measure the real destination of the current pipeline: process start/probe and
 // first complete RGBA frame, supply rate, CPU conversion into RenderImage(s),
 // and the bytes the GPUI atlas would be asked to store for each picture.
@@ -157,12 +205,13 @@ fn measure_seeks(label: &str, path: &Path, rate: f64, targets: &[i64]) {
     }));
 }
 
-// Run the same `play` loop used by Playback's visit. The observer drains the slot
-// as the UI would and records the delay of every unique picture relative to the
-// first one. A missing PTS is a slot overwrite; a growing delay is supply lag.
-fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64,
-    duration: f64, frame_bytes: usize, muted: bool) {
+// Observe the normal playback clock through the same cache and texture slot as
+// the handoff benchmark. Count each sheet once, using its actual I420/RGBA size.
+fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64, duration: f64, muted: bool) {
     let movie = Movie::deserialize(movie).unwrap();
+    let cache = RefCell::new(Playback::default());
+    let surface = VideoSurface::new();
+    let bytes = Cell::new(0usize);
     let visit = Visit::default();
     visit.lock().unwrap().muted = muted;
     let before = usage();
@@ -170,17 +219,21 @@ fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64,
     let limit = Duration::from_secs_f64((duration * 3. + 5.).max(10.));
     let arrivals: RefCell<Vec<(f64, f64)>> = RefCell::new(Vec::new());
     let stop = Cell::new(false);
-    let wait = || {
+    let waits = Cell::new(0_u64);
+    let timed = Cell::new(0_u64);
+    let wait = |delay: Duration| {
+        waits.set(waits.get() + 1);
+        if !delay.is_zero() { timed.set(timed.get() + 1); }
         let mut slot = visit.lock().unwrap();
         if let Some((pts, views)) = slot.frame.take() {
-            if views.first().is_some_and(|view| view.frame.yuv.is_none()) {
-                let _pictures = adapt_views(views);
-            }
+            cache.borrow_mut().cache_frame(1, (pts * rate).round() as i64, &views);
+            surface.update(&views);
+            bytes.set(bytes.get() + views[0].frame.as_ref().as_ref().len());
             arrivals.borrow_mut().push((pts, began.elapsed().as_secs_f64() * 1000.));
         }
         if began.elapsed() > limit { slot.stop = true; stop.set(true); }
         drop(slot);
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(delay);
         ready(())
     };
     let result = pollster::block_on(play(&movie, Target::Play { first: start, repeat: None }, rate, &visit, wait));
@@ -199,7 +252,7 @@ fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64,
     } else { (0., 0., 0., vec![]) };
     let first_pts = arrivals.first().map(|a| a.0).unwrap_or(0.);
     let last_pts = arrivals.last().map(|a| a.0).unwrap_or(0.);
-    let expected = if arrivals.len() > 1 { ((last_pts - first_pts) * rate).round() as i64 + 1 } else { arrivals.len() as i64 };
+    let expected = (duration * rate).round() as i64 - start;
     let missing = (expected - arrivals.len() as i64).max(0);
     let mut sorted = intervals.clone();
     sorted.sort_by(f64::total_cmp);
@@ -213,15 +266,15 @@ fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64,
     let media_span = (last_pts - first_pts) * 1000.;
     emit(label, kind, json!({
         "result": result.as_ref().map_err(|e| e.clone()),
-        "muted": muted, "start": start,
+        "muted": muted, "start": start, "waits": waits.get(), "timed_waits": timed.get(),
         "unique_frames": arrivals.len(), "expected_frames": expected, "missing_frames": missing,
         "first_frame_ms": first_ms, "total_ms": total_ms,
         "effective_fps": effective_fps, "wall_after_first_ms": wall_after_first, "media_span_ms": media_span,
         "late_mean_ms": lateness, "late_max_ms": late_max,
         "interval_p50_ms": p50, "interval_p95_ms": p95,
         "timed_out": stop.get(),
-        "candidate_upload_bytes": arrivals.len() * frame_bytes,
-        "candidate_upload_mb_per_s": arrivals.len() as f64 * frame_bytes as f64 / 1_000_000. / (total_ms / 1000.),
+        "candidate_upload_bytes": bytes.get(),
+        "candidate_upload_mb_per_s": bytes.get() as f64 / 1_000_000. / (total_ms / 1000.),
         "self_cpu_ms": after.self_ms - before.self_ms,
         "child_cpu_ms": after.child_ms - before.child_ms,
         "self_peak_rss_kb": after.self_rss_kb,
@@ -229,8 +282,7 @@ fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64,
     }));
 }
 
-// The existing audio transports use FFplay as the sample clock. Measure the
-// first audible progress and the short steady rate without opening a device.
+// Measure the virtual output clock, not physical sound or device latency.
 fn measure_audio(label: &str, file: Option<&Path>, live_audio: Option<&Value>) {
     let before = usage();
     let began = Instant::now();
@@ -270,6 +322,51 @@ fn measure_audio(label: &str, file: Option<&Path>, live_audio: Option<&Value>) {
 
 #[test]
 #[ignore = "requires a generated fixture manifest in ONEIRON_PLAYBACK_BASELINE_DIR"]
+fn creation_playback_jog() {
+    let dir = PathBuf::from(std::env::var_os("ONEIRON_PLAYBACK_BASELINE_DIR").unwrap());
+    let manifest: Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    let plan = &manifest["livePlans"][0];
+    let movie = Movie::deserialize(json!({"live":plan["live"]})).unwrap();
+    let rate = plan["fps"].as_f64().unwrap();
+    let visit = Visit::default();
+    visit.lock().unwrap().paused = true;
+    let mut playback = Playback::default();
+    playback.seek_still(0);
+    playback.started = true;
+    playback.active = Some(visit.clone());
+    playback.play_source = Some((1, rate));
+    let mut samples = Vec::new();
+    let began = Instant::now();
+    std::thread::scope(|s| {
+        let worker = s.spawn(|| pollster::block_on(play(&movie, Target::Still(0), rate, &visit, ready)));
+        let mut decoder = None;
+        for frame in 0..=40 {
+            let request = Instant::now();
+            playback.seek_still(frame);
+            let (pts, views) = pollster::block_on(std::future::poll_fn(|cx| {
+                let mut slot = visit.lock().unwrap();
+                if let Some(picture) = slot.frame.take() { return std::task::Poll::Ready(picture); }
+                assert!(!slot.finished, "{:?}", slot.error);
+                slot.display_waker = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }));
+            let elapsed = request.elapsed().as_secs_f64() * 1000.;
+            if frame > 0 { samples.push(elapsed); }
+            assert_eq!((pts * rate).round() as i64, frame);
+            assert_eq!(*decoder.get_or_insert(views[0].frame.source), views[0].frame.source);
+        }
+        playback.stop();
+        worker.join().unwrap().unwrap();
+    });
+    samples.sort_by(f64::total_cmp);
+    emit(plan["label"].as_str().unwrap(), "jog", json!({
+        "steps": samples.len(), "decoders": 1, "p50_ms": samples[19], "p95_ms": samples[37],
+        "total_ms": began.elapsed().as_secs_f64() * 1000.,
+    }));
+}
+
+#[test]
+#[ignore = "requires a generated fixture manifest in ONEIRON_PLAYBACK_BASELINE_DIR"]
 fn creation_playback_baseline() {
     let dir = PathBuf::from(std::env::var_os("ONEIRON_PLAYBACK_BASELINE_DIR")
         .expect("set ONEIRON_PLAYBACK_BASELINE_DIR to the generated media directory"));
@@ -281,30 +378,27 @@ fn creation_playback_baseline() {
         let height = fixture["height"].as_u64().unwrap() as u32;
         let rate = fixture["fps"].as_f64().unwrap();
         let duration = fixture["duration"].as_f64().unwrap();
-        let frames = fixture["frames"].as_i64().unwrap();
-        let frame_bytes = width as usize * height as usize * 4;
         measure_decode(label, &path, width, height);
         let targets: Vec<i64> = fixture["seekFrames"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
         measure_seeks(label, &path, rate, &targets);
         let has_audio = fixture["hasAudio"].as_bool().unwrap();
         let cached = json!({"file": path.to_string_lossy(), "hasAudio": has_audio});
-        measure_play(label, "cached_silent", &cached, rate, 0, duration, frame_bytes, true);
+        measure_play(label, "cached_silent", &cached, rate, 0, duration, true);
         if has_audio {
             measure_audio(label, Some(&path), None);
         }
-        let _ = frames;
     }
     for plan in manifest["livePlans"].as_array().unwrap() {
         let label = plan["label"].as_str().unwrap();
-        let width = plan["width"].as_u64().unwrap() as u32;
-        let height = plan["height"].as_u64().unwrap() as u32;
         let rate = plan["fps"].as_f64().unwrap();
         let duration = plan["duration"].as_f64().unwrap();
         let movie = json!({"live": plan["live"].clone()});
-        let frame_bytes = width as usize * height as usize * 4;
-        measure_play(label, "live_silent", &movie, rate, 0, duration, frame_bytes, true);
+        measure_play(label, "live_silent", &movie, rate, 0, duration, true);
         if plan["live"]["audio"].is_object() {
             measure_audio(label, None, Some(&plan["live"]["audio"]));
+            if std::env::var("SDL_AUDIODRIVER").as_deref() == Ok("dummy") {
+                measure_play(label, "live_dummy", &movie, rate, 0, duration, false);
+            }
         }
     }
 }

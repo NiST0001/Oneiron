@@ -227,9 +227,12 @@ impl BackendChat {
             value.as_ref().filter(|v| v["phase"] == "accepted" && v.get("command").is_none())
                 .map_or(SendOutcome::Unknown, |v| receipt.outcome(v))
         };
-        if !current || !matches!(outcome, SendOutcome::Accepted(_))
+        if !matches!(outcome, SendOutcome::Accepted(_))
             || value.as_ref().is_some_and(|v| matches!(v["diverted"].as_str(), Some("queued" | "handled"))) {
             self.send_previews.rows.retain(|row| row.ticket != ticket);
+            if let Some(history) = self.history.get_mut(&route) {
+                history.parked_previews.rows.retain(|row| row.ticket != ticket);
+            }
         }
         // The parent owns the current draft comparison, not this transport slot.
         if self.admission.attempt.as_ref().is_some_and(|active| active.ticket == ticket) {

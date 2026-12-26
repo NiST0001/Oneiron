@@ -173,14 +173,16 @@ impl CreationPanel {
         let body = if self.text.mode == Mode::Render && markdown {
             self.text_rich_body(window, cx)
         } else {
-            let links = self.mention_links(&editor, cx);
+            let links = self.mention_links(&editor, window, cx);
             let column = div().relative().w_full().min_h_0().flex().flex_col().flex_1()
                 .child(div().flex_1().min_h_0().flex().flex_col().child(Textarea::new(&editor)))
                 .children(links);
             self.mention_drop(column, "text.editor", editor, cx)
         };
-        let column = div().w_full().max_w(px(READING_COLUMN)).flex_1().min_h_0().flex().flex_col().gap_2()
-            .when_some(toolbar, |column, toolbar| column.child(div().w_full().flex_none().child(toolbar)))
+        let wide_render = self.text.mode == Mode::Render && markdown;
+        let column = div().w_full().when(!wide_render, |d| d.max_w(px(READING_COLUMN))).flex_1().min_h_0().flex().flex_col().gap_2()
+            .when_some(toolbar, |column, toolbar| column.child(div().w_full().flex_none().flex().justify_center()
+                .child(div().w_full().max_w(px(READING_COLUMN)).child(toolbar))))
             .child(body);
         pane.text_size(px(font.px())).line_height(px(font.line_height()))
             .child(div().flex_1().min_w_0().min_h_0().flex().justify_center().child(column))

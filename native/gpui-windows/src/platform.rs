@@ -181,7 +181,7 @@ impl Drop for PowerRequest {
 impl WindowsPlatform {
     pub fn new(headless: bool) -> Result<Self> {
         unsafe {
-            // Keep WM_SIZE, pointer coordinates and the Vulkan client extent in physical pixels.
+            // Keep WM_SIZE, pointer coordinates and the GPU client extent in physical pixels.
             if !headless {
                 let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             }
@@ -251,7 +251,7 @@ impl WindowsPlatform {
             None
         };
         let icon = if !headless {
-            load_icon().unwrap_or_default()
+            load_icon(0).unwrap_or_default()
         } else {
             HICON::default()
         };
@@ -1555,15 +1555,15 @@ fn file_save_dialog(
     Ok(Some(PathBuf::from(file_path_string)))
 }
 
-fn load_icon() -> Result<HICON> {
+pub(crate) fn load_icon(size: i32) -> Result<HICON> {
     let module = unsafe { GetModuleHandleW(None).context("unable to get module handle")? };
     let handle = unsafe {
         LoadImageW(
             Some(module.into()),
             windows::core::PCWSTR(1 as _),
             IMAGE_ICON,
-            0,
-            0,
+            size,
+            size,
             LR_DEFAULTSIZE | LR_SHARED,
         )
         .context("unable to load icon file")?

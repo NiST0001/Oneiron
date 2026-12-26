@@ -133,8 +133,10 @@ jobs:
         run: node scripts/desktop-package/package.mjs --runtime out/desktop-runtime --output out/lite --edition lite
       - name: Probe Windows Lite
         if: runner.os == 'Windows'
-        shell: cmd
-        run: call out\lite\oneiron\oneiron.cmd --probe-only
+        shell: pwsh
+        run: |
+          $probe = Start-Process out/lite/oneiron/bin/oneiron.exe -ArgumentList '--probe-only' -Wait -PassThru
+          exit $probe.ExitCode
       - name: Build Creation
         if: matrix.edition != 'lite'
         run: npm run build
@@ -153,7 +155,7 @@ jobs:
           $setup = (Get-Item out/desktop/*-setup.exe).FullName
           foreach ($edition in 'lite','creation','agent','full') {
             $dest = Join-Path $env:RUNNER_TEMP "Oneiron-$edition"
-            $tasks = @{lite='';creation='creation';agent='bots';full='creation,bots'}[$edition]
+            $tasks = @{lite='';creation='creation';agent='bots';full='creation,bots,desktopicon'}[$edition]
             $install = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"","/TASKS=$tasks" -Wait -PassThru
             if ($install.ExitCode) { throw "$edition install: $($install.ExitCode)" }
             $source = if ($tasks.Contains('creation')) { 'out/desktop/oneiron' } else { 'out/lite/oneiron' }
@@ -161,16 +163,35 @@ jobs:
               if ((Get-FileHash "$source/$file").Hash -ne (Get-FileHash "$dest/$file").Hash) { throw "$edition mismatch: $file" }
             }
             if ((Test-Path "$dest/runtime-assets") -ne $tasks.Contains('bots')) { throw "$edition runtime selection" }
-            & "$dest/oneiron.cmd" --probe-only
-            if ($LASTEXITCODE) { throw "$edition probe failed" }
+            $exe = Get-Item "$dest/bin/oneiron.exe"
+            $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oneiron.lnk'
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+            if ($target -ne $exe.FullName) { throw "$edition shortcut: $target" }
+            $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Oneiron.lnk'
+            if ((Test-Path $desktop) -ne $tasks.Contains('desktopicon')) { throw "$edition desktop shortcut selection" }
+            if ((Test-Path $desktop) -and (New-Object -ComObject WScript.Shell).CreateShortcut($desktop).TargetPath -ne $target) { throw "$edition desktop shortcut target" }
+            $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+            if ($exe.VersionInfo.FileDescription -ne 'Oneiron' -or $exe.VersionInfo.ProductVersion -ne $version) { throw "$edition version info" }
+            $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 24 + 68) -ne 2) { throw "$edition requires a GUI executable" }
+            $probe = Start-Process $target -ArgumentList '--probe-only' -Wait -PassThru
+            if ($probe.ExitCode) { throw "$edition probe failed: $($probe.ExitCode)" }
           }
       - name: Probe the assembled Windows diagnostic sidecar without opening a window
         if: runner.os == 'Windows'
-        shell: cmd
-        run: call out\desktop\oneiron\oneiron.cmd --probe-only
+        shell: pwsh
+        run: |
+          $probe = Start-Process out/desktop/oneiron/bin/oneiron.exe -ArgumentList '--probe-only' -Wait -PassThru
+          exit $probe.ExitCode
       - name: Probe the assembled macOS diagnostic sidecar without opening a window
         if: runner.os == 'macOS'
-        run: out/desktop/image/Oneiron.app/Contents/MacOS/oneiron-launcher --probe-only
+        run: |
+          contents=out/desktop/image/Oneiron.app/Contents
+          executable=$(plutil -extract CFBundleExecutable raw -o - "$contents/Info.plist")
+          test "$executable" = Oneiron
+          "$contents/MacOS/$executable" -psn_0_1 --version
+          "$contents/MacOS/$executable" --probe-only
       - name: Exercise the packaged Git worker on isolated worktree fixtures
         env:
           ONEIRON_GIT_FS_HELPER: ${{ github.workspace }}/out/desktop/${{ runner.os == 'Windows' && 'oneiron/bin/oneiron.exe' || 'image/Oneiron.app/Contents/MacOS/Oneiron' }}
@@ -254,8 +275,7 @@ jobs:
           mkdir -p build/Release
           mv ../pty.node build/Release/
           cd "$GITHUB_WORKSPACE"
-          cp scripts/desktop-package/linux-launch.sh "$app/oneiron"
-          chmod +x "$app/oneiron"
+          ln -s bin/oneiron "$app/oneiron"
           tar -czf "Oneiron-$version-${{ matrix.edition }}-linux-x64.tar.gz" -C "$stage" Oneiron
       - name: Bundle the complete agent runtime with the same application
         shell: bash
@@ -276,6 +296,9 @@ jobs:
           for file in Oneiron-*-linux-x64.tar.gz; do
             dir=$(mktemp -d)
             tar -xzf "$file" -C "$dir"
+            test "$(readlink "$dir/Oneiron/oneiron")" = bin/oneiron
+            XDG_DATA_HOME="$dir/menu" "$dir/Oneiron/oneiron" --install-desktop
+            grep -F "$dir/Oneiron/bin/oneiron" "$dir/menu/applications/dev.oneiron.native.desktop"
             (cd "$dir/Oneiron" && ./oneiron --version && ./oneiron --probe-only && ./node/bin/node -e "require('./service/node_modules/node-pty')")
           done
       - uses: actions/upload-artifact@v4

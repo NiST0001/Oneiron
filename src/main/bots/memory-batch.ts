@@ -29,13 +29,14 @@ export function memoryBatch(path: string) {
     return after ? branch.findLastIndex(e => e.id === after) + 1 : 0
   }
   async function run(session: string, branch: SessionEntry[], firstRecent: number, interval: number,
-    extract: (entries: BotTurnEntry[]) => Promise<void>, turn?: BotTurnEntry[], mode: 'auto' | 'manual' | 'defer' = 'auto') {
+    extract: (entries: BotTurnEntry[], requested: boolean) => Promise<void>, turn?: BotTurnEntry[],
+    mode: 'auto' | 'request' | 'manual' | 'defer' = 'auto') {
     const batch = await load(session)
     const manual = mode === 'manual'
     if (!manual && !turn && !batch.pending.length) return false
     const recent = new Set(branch.slice(firstRecent).map(entry => entry.id))
     if (mode === 'defer') {
-      // Autonomous mode keeps only the unreviewed part of the recent window.
+      // With the periodic trigger off, retain unreviewed recent turns for /compact.
       const pending = batch.pending.filter(ids => recent.has(ids[0]!))
       if (turn) pending.push(turn.map(entry => entry.id))
       await save({ ...batch, pending })
@@ -47,7 +48,10 @@ export function memoryBatch(path: string) {
       await writeAtomicJson(path, batch)
     }
     const full = manual || batch.completed >= interval
-    const due = full ? batch.pending : batch.pending.filter(ids => !recent.has(ids[0]!))
+    // A request adds the current turn to the same extraction, without moving the regular boundary.
+    const requested = mode === 'request'
+    const due = full ? batch.pending : batch.pending.filter(ids =>
+      !recent.has(ids[0]!) || (requested && ids[0] === turn?.[0]?.id))
     if (!manual && !due.length) return false
     const ids = new Set(due.flat())
     const entries: BotTurnEntry[] = []
@@ -56,7 +60,7 @@ export function memoryBatch(path: string) {
       const message = dialogueEntry(entry)
       if (message) entries.push(message)
     }
-    if (entries.length) await extract(entries)
+    if (entries.length) await extract(entries, requested)
     if (manual) {
       await save({ session, after: branch.at(-1)?.id, completed: 0, pending: [] })
     } else {

@@ -304,7 +304,7 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     const root = join(base, 'checkout'), home = join(base, "home ' %d"), data = join(base, "data ' $folder")
     const versions = join(data, 'oneiron/versions'), launcher = join(home, '.local/bin/oneiron')
     const fixture = await recordingLauncher(root, home)
-    for (const name of ['install-local.sh', 'install-local.mjs', 'launch-local.mjs', 'build-native.mjs']) await copyScript(root, name)
+    for (const name of ['install-local.sh', 'install-local.mjs', 'desktop-config.mjs', 'linux-desktop.mjs', 'build-native.mjs']) await copyScript(root, name)
     const put = async (path, value) => {
       await mkdir(dirname(path), { recursive: true })
       await writeFile(path, value)
@@ -342,7 +342,13 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     const first = join(versions, '0.2.0')
     const legacy = join(home, '.local/bin/pion')
     await assert.rejects(lstat(legacy), { code: 'ENOENT' })
-    await put(legacy, await readFile(launcher, 'utf8'))
+    assert.equal(await readlink(launcher), join(first, 'bin/oneiron'))
+    // Upgrade a legacy script with the previous shell quoting, including a single quote in XDG_DATA_HOME.
+    const binding = `APP_DIR='${first.replaceAll("'", "'\\''")}'`
+    const old = `#!/bin/sh\n${binding}\nexec "$APP_DIR/node/bin/node" "$APP_DIR/scripts/launch-local.mjs" "$@"\n`
+    await put(legacy, old)
+    await rm(launcher)
+    await put(launcher, old)
     await put(join(first, 'stale'), 'old program file')
     await install('--binary', join(root, 'native-fixture'))
     await assert.rejects(lstat(join(first, 'stale')), { code: 'ENOENT' })
@@ -351,7 +357,7 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     await put(join(root, 'package.json'), version('0.2.1'))
     await bundle({ exitCode: 1 })
     await assert.rejects(install(), /fixture Node build failed/)
-    assert.equal((await run('--version')).stdout.trim(), 'Oneiron 0.2.0')
+    assert.equal(await readlink(launcher), join(first, 'bin/oneiron'))
     await bundle()
     await install()
     await rename(root, join(base, 'offline'))
@@ -362,12 +368,16 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     assert.deepEqual((await readdir(join(current, assets))).sort(), ['hindsight-facts-v1-dev4', 'postgres'])
     assert.equal(await readFile(join(current, assets, 'postgres/bin/initdb'), 'utf8'), 'initdb')
     assert.equal(await readFile(join(current, assets, 'postgres/share/extension/vector.control'), 'utf8'), 'vector')
-    assert.equal((await run('--version')).stdout.trim(), 'Oneiron 0.2.1')
+    assert.equal(await readlink(launcher), join(current, 'bin/oneiron'))
+    assert.equal(JSON.parse(await readFile(join(current, 'package.json'))).version, '0.2.1')
+    assert.equal(JSON.parse(await readFile(join(current, 'scripts/desktop.json'))).tools.ffplay, 'ONEIRON_CREATION_FFPLAY')
     await mkdir(root)
-    await run('--probe-only')
-    assert.deepEqual(await fixture.recorded(), ['--probe-only'])
-    await run()
-    assert.deepEqual(await fixture.recorded(), ['--interactive', '--read-only-entry', join(service, 'agent-sidecar.mjs'),
+    for (const arg of ['--version', '--probe-only']) {
+      await run(arg)
+      assert.equal((await readFile(fixture.record, 'utf8')).trimEnd(), arg)
+    }
+    const settings = await exec(join(current, 'node/bin/node'), [join(current, 'scripts/desktop-config.mjs')], { cwd: base, env })
+    assert.deepEqual(JSON.parse(settings.stdout).argv, ['--interactive', '--read-only-entry', join(service, 'agent-sidecar.mjs'),
       '--read-only-user-data', join(home, '.config/oneiron'), '--read-only-sdk-agent-dir', join(home, '.pi/agent'),
       '--read-only-runtime-entry', join(service, 'agent-runtime.mjs'), '--ui-preferences', join(home, '.config/oneiron/ui-preferences.local.json')])
     assert.equal(await readFile(join(home, '.config/pion/settings.json'), 'utf8'), 'keep user settings')
@@ -380,6 +390,16 @@ linuxTest('local GPUI install replaces only the active program, preserves versio
     assert.equal(await readFile(join(data, 'applications/pion.desktop'), 'utf8'), menu + 'NoDisplay=true\n')
     assert.equal(await readFile(join(current, 'lily.png'), 'utf8'), 'native/gpui/icons/lily.png')
     assert.equal(await readFile(join(data, 'applications/dev.oneiron.native.desktop'), 'utf8'), menu + 'NoDisplay=true\n')
+    const portable = join(base, '解压版 Oneiron')
+    await rename(current, portable)
+    const portableData = join(base, 'portable-menu')
+    await exec(join(portable, 'node/bin/node'), [join(portable, 'scripts/linux-desktop.mjs')], {
+      cwd: base, env: { ...env, XDG_DATA_HOME: portableData }
+    })
+    const entry = await readFile(join(portableData, 'applications/oneiron.desktop'), 'utf8')
+    assert.ok(entry.includes(join(portable, 'bin/oneiron')))
+    assert.ok(entry.includes(`Icon=${join(portable, 'lily.png')}`))
+    assert.equal(await readFile(join(data, 'applications/oneiron.desktop'), 'utf8'), menu)
   } finally { await rm(base, { recursive: true, force: true }) }
 })
 
