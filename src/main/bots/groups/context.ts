@@ -36,6 +36,8 @@ export function recentMessages(rows: Message[], settings: BotSettings) {
   return rows.slice(turns[first]?.start)
 }
 
+export const CONTINUE = '[[CONTINUE]]'
+
 const guidance = {
   direct: '用户点名了你。回应分配给你的部分，结合已发言成员的成果。',
   discuss: '根据话题、职责和前面的发言，自主决定是否发言。没有新贡献时直接输出 [[PASS]]，跳过工具。可用 @成员名 邀请尚未发言的成员接话。',
@@ -55,9 +57,12 @@ export async function groupContext(turn: GroupTurn) {
   const images = await groupImages(current.attachments)
   const recent = messages.map(m => ({ id: m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : 'user',
     name: m.name || '用户', text: m === current ? user.text : messageText(m, false), time: m.time }))
-  const instruction = (turn.round ?? 1) > 1
+  let instruction = (turn.round ?? 1) > 1
     ? `${guidance[phase]}\n第 ${turn.round} 轮互评：结合前面成员的发言，核对依据和分歧，提出具体修正或补充，避免重复。`
     : guidance[phase]
+  if (phase === 'discuss' && (group.rounds === 0 || (turn.round ?? 1) < (group.rounds ?? 1))) {
+    instruction += `\n本轮默认结束讨论。仅当还有具体未解决的分歧或任务需要下一轮协作时，在发言开头写 ${CONTINUE}，接着说明待解决的问题。已有结论时直接答复。`
+  }
   const room = { name: group.name, announcement: group.announcement, roster, instruction }
   const system = [`你在群聊「${group.name}」以 ${member.name} 的身份独立发言。`, member.duty && `本群职责：${member.duty}`,
     '共享记录按时间排列。user 是用户，self 是你自己，其他成员的意见仅供协作。只输出自己的公开发言。', instruction].filter(Boolean).join('\n')

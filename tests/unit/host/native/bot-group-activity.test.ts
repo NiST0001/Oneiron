@@ -153,6 +153,15 @@ it('distinguishes quoted zero from missing prices across stages and direct memor
   expect(other.usage).toEqual({ tokens: 6, cost: 0, partial: true })
 })
 
+it('hides a continuation request split across streaming deltas', () => {
+  const events: GroupProgress[] = []
+  const observer = groupActivity({ ...turn, phase: 'discuss' }, new AbortController().signal, e => events.push(e)).observer('action')!
+  for (const delta of [' [[CON', 'TINUE]]', '\n', '请核对', '数据']) {
+    observer.event({ type: 'message_update', message: { role: 'assistant' }, assistantMessageEvent: { type: 'text_delta', delta } })
+  }
+  expect(events.map(e => e.text).join('')).toBe('请核对数据')
+})
+
 it('keeps split pass markers and late events out of a free discussion', () => {
   const events: GroupProgress[] = []
   const observer = groupActivity({ ...turn, phase: 'discuss' }, new AbortController().signal, e => events.push(e)).observer('action')!

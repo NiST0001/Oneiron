@@ -102,6 +102,7 @@ type Placement = Box<dyn Fn(usize) -> gpui::Point<Pixels>>;
 
 pub struct RowBand<F> {
     placement: Option<Placement>,
+    floating: Option<usize>,
     count: usize,
     height: f32,
     gap: f32,
@@ -113,7 +114,7 @@ impl<F> RowBand<F>
 where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
 {
     pub fn new(count: usize, height: f32, gap: f32, build: F) -> Self {
-        Self { count, height, gap, build, shape: Shape::Rows, placement: None }
+        Self { count, height, gap, build, shape: Shape::Rows, placement: None, floating: None }
     }
 
     pub fn squares(count: usize, side: impl Into<SquareSide>, gap: f32, build: F) -> Self {
@@ -132,6 +133,12 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
     /// Place live children (including their hitboxes) without moving the virtual scroll slots.
     pub fn placement(mut self, place: impl Fn(usize) -> gpui::Point<Pixels> + 'static) -> Self {
         self.placement = Some(Box::new(place));
+        self
+    }
+
+    /// Keep the grabbed row mounted above its siblings even when its slot scrolls away.
+    pub fn floating(mut self, index: Option<usize>) -> Self {
+        self.floating = index;
         self
     }
 
@@ -242,7 +249,13 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
             rows.start * columns..(rows.end * columns).min(self.count)
         } else { 0..0 };
         let mut children = (self.build)(visible.clone(), grid, window, cx);
-        for (i, child) in visible.zip(&mut children) {
+        if let Some(i) = self.floating {
+            let child = if visible.contains(&i) { children.remove(i - visible.start) }
+                else { (self.build)(i..i + 1, grid, window, cx).pop().unwrap() };
+            children.push(child);
+        }
+        let indices = visible.filter(|i| Some(*i) != self.floating).chain(self.floating);
+        for (i, child) in indices.zip(&mut children) {
             let rect = grid.bounds(i);
             let origin = self.placement.as_ref().map_or(rect.origin, |place| place(i));
             child.prepaint_as_root(origin, rect.size.map(AvailableSpace::Definite), window, cx);

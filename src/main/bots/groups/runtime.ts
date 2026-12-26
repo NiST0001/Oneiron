@@ -1,6 +1,6 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
 import type { GroupTurn } from '../groups'
-import { groupContext } from './context'
+import { CONTINUE, groupContext } from './context'
 export type { GroupCommand, GroupReporter } from './activity'
 
 type Context = Awaited<ReturnType<typeof groupContext>>
@@ -25,9 +25,15 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const label = [room.name, turn.messages[currentIndex]!.text].filter(Boolean).join(' · ')
   // The action system prompt already carries the phase and this member's duty.
   const roster = room.roster.map(m => m.id === 'self' ? { ...m, duty: undefined } : m)
+  let continueDiscussion = false
   const text = await runtime.respond(label, [prompt, system].filter(Boolean).join('\n'),
     { room: { name: room.name, announcement: room.announcement, roster }, recentDialogue, user: user.text, ...details },
-    raw => turn.phase === 'discuss' && raw.trim() === '[[PASS]]' ? '' : raw.trim(), context.images)
+    raw => {
+      const answer = raw.trim()
+      if (turn.phase !== 'discuss') return answer
+      continueDiscussion = answer.startsWith(CONTINUE)
+      return answer === '[[PASS]]' ? '' : continueDiscussion ? answer.slice(CONTINUE.length).trimStart() : answer
+    }, context.images)
   signal.throwIfAborted()
   if (!text) return { text }
 
@@ -43,5 +49,5 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
       { id: turn.id, parentId: sourceId, role: 'assistant', text }
     ]).catch(error => warnings.push(String(error)))
   }
-  return { text, warning: warnings.join('\n') }
+  return { text, continueDiscussion, warning: warnings.join('\n') }
 }

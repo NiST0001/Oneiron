@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.38',
+    changes: [
+      '侧栏支持长按拖动排序，群聊、智能体和已归档分组分别记住顺序。',
+      '智能体可关联已登记的外部代码项目或工作树，原会话工作目录保持不变。',
+      '群聊支持设置和裁剪群头像，消息左右分列，头像呼吸光提示运行和发言状态。'
+    ]
+  },
+  {
     version: '0.2.37',
     changes: [
       '素材库新增框选、评分、版本分组、批量改名和查重，可对比素材、查看引用关系。',

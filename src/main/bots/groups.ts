@@ -10,13 +10,14 @@ import type { Group, GroupMember, GroupMode, GroupTurn, GroupProgress,
 
 export { mentions } from './groups/mentions'
 export type { Group, GroupMember, GroupMode, GroupProgress, GroupTurn, Message } from '../../shared/desktop-protocol/bot-groups'
-export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void) =>
-  Promise<{ text: string; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
+export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void, groupYolo?: () => boolean) =>
+  Promise<{ text: string; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
 type Directory = Pick<Bot, 'botId' | 'name' | 'status'>[]
 
 export class BotGroups {
   private readonly store: GroupStore
   private readonly runs = new Map<string, ReturnType<typeof startDiscussion>>()
+  private readonly yolo = new Set<string>()
   private readonly errors = new Map<string, string>()
 
   private readonly streams = new Map<string, GroupStream>()
@@ -30,7 +31,9 @@ export class BotGroups {
   room(id: string) { return this.store.room(id) }
   seen(id: string, seq: number) { this.store.seen(id, seq) }
   activity(id: string) {
-    return { id, revision: this.streams.get(id)?.revision ?? 0, running: this.runs.has(id), ...this.store.activity(id) }
+    const run = this.runs.get(id)
+    return { id, revision: this.streams.get(id)?.revision ?? 0, running: !!run,
+      ...(run && { speaking: run.speaking }), ...this.store.activity(id) }
   }
 
   private live(id: string): GroupSnapshot {
@@ -41,7 +44,10 @@ export class BotGroups {
 
   save(input: GroupForm, directory: Directory) {
     if (!input.name.trim()) throw new Error('请填写群名')
-    const names = input.id ? this.store.edit(input.id).names : new Map<string, string>()
+    const previous = input.id ? this.store.edit(input.id) : undefined
+    const names = previous?.names ?? new Map<string, string>()
+    const avatar = input.avatarPng === undefined ? previous?.avatar
+      : input.avatarPng === null ? undefined : Buffer.from(input.avatarPng).toString('base64')
     const active = new Map(directory.filter(b => b.status === 'active').map(b => [b.botId, b.name]))
     const handles = new Map([...names].map(([name, id]) => [id, name]))
     const members = input.members.map(({ botId, duty }) => {
@@ -63,21 +69,28 @@ export class BotGroups {
     const group = this.store.put({ id: input.id || randomUUID(), name: input.name.trim(), announcement: input.announcement.trim(),
       members, host, mode: input.mode,
       ...(input.parallel != null && { parallel: Math.max(1, Math.min(8, input.parallel)) }),
-      ...(input.rounds != null && { rounds: Math.max(1, Math.min(8, input.rounds)) }),
-      ...(input.budget != null && { budget }) }, names)
+      ...(input.rounds != null && { rounds: Math.max(0, Math.min(8, input.rounds)) }),
+      ...(input.budget != null && { budget }) }, names, avatar)
     this.runs.get(group.id)?.retainMembers(ids)
     return group
   }
 
+  setYolo(id: string, enabled: boolean) {
+    this.store.room(id)
+    if (enabled) this.yolo.add(id)
+    else this.yolo.delete(id)
+  }
+
   mode(id: string, mode: GroupMode) {
-    const { group, names } = this.store.edit(id)
-    return this.store.put({ ...group, mode }, names)
+    const { group, names, avatar } = this.store.edit(id)
+    return this.store.put({ ...group, mode }, names, avatar)
   }
 
   async remove(id: string) {
     if (this.runs.has(id)) throw new Error('请先结束本轮讨论')
     this.store.room(id)
     this.store.remove(id)
+    this.yolo.delete(id)
     this.streams.delete(id)
     this.errors.delete(id)
     try { await removeAttachments(this.root, id) }
@@ -86,7 +99,7 @@ export class BotGroups {
 
   read(id: string, after = 0, before?: number, details: boolean | GroupUsagePage = true) {
     this.streams.get(id)?.snapshotRead()
-    return { group: this.store.room(id), ...this.store.page(id, after, before), ...this.live(id),
+    return { group: this.store.room(id), yolo: this.yolo.has(id), ...this.store.page(id, after, before), ...this.live(id),
       activity: this.activity(id), usage: this.store.usage().summary(id, details) }
   }
 
@@ -128,7 +141,9 @@ export class BotGroups {
       stream = new GroupStream(id, () => this.live(id), () => this.activity(id), this.publish)
       this.streams.set(id, stream)
     }
-    const run = startDiscussion(group, targets, this.store, this.open, this.reply, stream.changed.bind(stream), retry, userSeq)
+    const reply: GroupRunner = (bot, turn, signal, progress) =>
+      this.reply(bot, turn, signal, progress, () => this.yolo.has(id))
+    const run = startDiscussion(group, targets, this.store, this.open, reply, stream.changed.bind(stream), retry, userSeq)
     this.runs.set(id, run)
     run.done = run.done.catch(error => { this.errors.set(id, String(error)) })
       .finally(() => { this.runs.delete(id); stream.finish() })

@@ -31,7 +31,18 @@ impl BotPanel {
     fn group_header(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let group = &self.rooms.current;
-        let mut actions = self.modes(false, window, cx);
+        let enabled = self.wire.pending_args("group.yolo").map_or(self.rooms.yolo, |a| a["enabled"] == true);
+        let timing = crate::controls::motion_timing(if enabled { 160 } else { 220 }, p, window, cx);
+        let id = format!("group-yolo-{}", label(&group["id"]));
+        let glow = gpui_base::motion::transition(id.clone(), if enabled { 1_f32 } else { 0. }, timing, window, cx);
+        let mut actions = self.modes(false, window, cx).child(self.action(id, "YOLO", window, cx, |p, cx| {
+            let mut args = p.group_args();
+            args["enabled"] = json!(!p.rooms.yolo);
+            args["confirmed"] = json!(true);
+            p.send("group.yolo", args, cx);
+        }).px_2().gap_1().selected(enabled)
+            .accessibility_label(if enabled { tr("YOLO 已开启") } else { tr("YOLO 已关闭") })
+            .child(crate::chat_view::yolo_indicator(enabled, glow, 0., None)));
         if let Some(name) = self.rooms.speaker().and_then(|id| member_name(group, id)).filter(|s| !s.is_empty()) {
             let title = crate::tr_format!("本轮：{} · {}", "This turn: {} · {}", mode(&self.rooms.running_mode), name);
             actions = actions.child(style::settings_hint(&title, p));
@@ -52,7 +63,11 @@ impl BotPanel {
                 }
             }).text_color(rgb(p.selection_ink())));
         }
-        style::settings_row(label(&group["name"]), "", p).child(actions)
+        let name = label(&group["name"]);
+        let id = label(&group["id"]);
+        let running = self.rooms.activity.get(id).is_some_and(|a| a.running);
+        style::actions().w_full().child(self.badge(name, self.rooms.avatars.get(id), 40., running))
+            .child(div().text_size(px(19.)).min_w_0().truncate().child(name.to_owned())).child(actions)
             .child(self.action("group-edit", tr("群设置"), window, cx, |p, cx| p.edit_group(p.rooms.current.clone(), cx)))
             .child(self.action("group-refresh", tr("刷新"), window, cx, |p, cx| p.group_request("group.read", cx)))
     }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Socket } from 'node:net'
 import { resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -119,7 +120,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   cwd: string; store: ToolPermissionStore; assertCurrent(): void; questions(): Promise<QuestionSettings>
   bot?: import('../shared/bots').BotChannel
   creation?: { enabled(): boolean; call(command: CreationCommand): Promise<unknown> }
-  authorize?(request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal): Promise<() => void>
+  authorize?(request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal, groupYolo?: boolean): Promise<() => void>
   onRetire?(): void
 }) {
   let retired = false, exited = false, hello = false, lastId = 0
@@ -130,7 +131,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   let nativeTaskRevision = 0
   // Reverse requests have their own IDs, separate from runtime permission calls.
   let desktopId = 0
-  const desktop = new Map<number, { resolve(text: string): void; reject(error: Error): void; progress?: GroupReporter }>()
+  const desktop = new Map<number, { resolve(text: string): void; reject(error: Error): void; progress?: GroupReporter; groupYolo?: () => boolean }>()
   const retire = () => {
     if (retired) return
     retired = true
@@ -238,7 +239,13 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
         assertCurrent(); return settings
       }
       if (message.method !== 'execution.begin') throw new Error('Unknown policy operation')
-      const p = record(message.params); exact(p, ['toolCallId', 'toolName', 'cwd', 'categories', ...(Object.hasOwn(p, 'permission') ? ['permission'] : [])])
+      const p = record(message.params)
+      const groupCall = p.groupCall
+      exact(p, ['toolCallId', 'toolName', 'cwd', 'categories', ...(Object.hasOwn(p, 'permission') ? ['permission'] : []),
+        ...(groupCall !== undefined ? ['groupCall'] : [])])
+      // The runtime can identify its originating call; only the owner holds the room switch.
+      const groupYolo = groupCall === undefined ? undefined : desktop.get(groupCall)?.groupYolo
+      if (groupCall !== undefined && !groupYolo) throw new Error('Group call retired')
       if (!bounded(p.toolCallId) || !bounded(p.toolName) || !bounded(p.cwd) || resolve(p.cwd) !== resolve(options.cwd)
         || !Array.isArray(p.categories) || new Set(p.categories).size !== p.categories.length
         || p.categories.some((category: unknown) => !isToolPermissionCategory(category))) throw new Error('Invalid execution scope')
@@ -255,7 +262,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
         throw new Error('Creation tool unavailable')
       }
       if (!options.authorize) throw new Error('Policy authorization port unavailable')
-      const authorization = await options.authorize(p as unknown as PolicyExecutionRequest, assertCurrent, approval?.signal)
+      const authorization = await options.authorize(p as unknown as PolicyExecutionRequest, assertCurrent, approval?.signal, groupYolo?.())
       const lease = await options.store.beginExecution(options.cwd, p.categories as ToolPermissionCategory[], () => { assertCurrent(); authorization() })
       // Never release a possibly delivered admission on disconnect. Actual SDK
       // execute end, or its verified process exit, owns release.
@@ -274,10 +281,10 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   return {
     ready,
     retire,
-    async runDesktop(request: DesktopRuntimeRequest, progress?: GroupReporter): Promise<string> {
+    async runDesktop(request: DesktopRuntimeRequest, progress?: GroupReporter, groupYolo?: () => boolean): Promise<string> {
       assertCurrent()
       const id = ++desktopId
-      const result = new Promise<string>((resolve, reject) => desktop.set(id, { resolve, reject, progress }))
+      const result = new Promise<string>((resolve, reject) => desktop.set(id, { resolve, reject, progress, groupYolo: request.name === 'bot-group' ? groupYolo ?? (() => false) : undefined }))
       void io.write({ kind: 'desktop', id, request, ...(progress && { progress: true }) }).catch(error => {
         desktop.get(id)?.reject(error)
         desktop.delete(id)
@@ -307,6 +314,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
 
 export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: DesktopHandler): { channel: PermissionRuntimeChannel; ready: Promise<void> } {
   let retired = false, id = 0, connected = false
+  const groupCall = new AsyncLocalStorage<number>()
   const desktopWork = new Set<Promise<void>>()
   const pending = new Map<number, { method: string; resolve(value: any): void; reject(error: Error): void }>()
   let yes!: () => void, no!: (error: Error) => void
@@ -321,9 +329,10 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
     if (message.kind === 'desktop' && runDesktop) {
       const reply = { kind: 'desktop-result', id: message.id }
       if (retired) return
-      const run = message.progress ? runDesktop(message.request, event => {
+      const invoke = () => message.progress ? runDesktop(message.request, event => {
         void io.write({ kind: 'desktop-progress', id: message.id, event }).catch(io.fail)
       }) : runDesktop(message.request)
+      const run = message.request.name === 'bot-group' ? groupCall.run(message.id, invoke) : invoke()
       const work = run.then(text => io.write({ ...reply, text }), () => io.write(reply)).catch(() => {})
       desktopWork.add(work)
       void work.then(() => desktopWork.delete(work))
@@ -365,7 +374,8 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
   }
   return { ready, channel: {
     async beginExecution(input, signal) {
-      const reply = await request('execution.begin', input, false, signal)
+      const call = groupCall.getStore()
+      const reply = await request('execution.begin', call === undefined ? input : { ...input, groupCall: call }, false, signal)
       try {
         const value = record(reply); exact(value, ['leaseId'])
         if (!bounded(value.leaseId)) throw new Error('Invalid execution admission')

@@ -142,6 +142,7 @@ fn bot_edits_and_group_operations_reach_the_interactive_business_wire() {
         ("mind.edit", json!({"botId":"member","change":{"edit":"update","id":"trait","value":-0.25,"revision":1}})),
         ("group.save", json!({"group":{"name":"编辑部","announcement":"","mode":"free","host":"","members":[]}})),
         ("group.read", json!({"groupId":"room"})),
+        ("group.yolo", json!({"groupId":"room","enabled":true,"confirmed":true})),
         ("group.mode", json!({"groupId":"room","mode":"host"})),
         ("group.send", json!({"groupId":"room","text":"资料","quote":7,"paths":["/tmp/notes.md"]})),
         ("group.stop", json!({"groupId":"room"})),

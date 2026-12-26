@@ -175,7 +175,7 @@ struct DraftSlots {
 }
 
 pub struct Tree {
-    layout: SidebarLayout,
+    pub(super) layout: SidebarLayout,
     folds: layout::PendingFolds,
     projects: Vec<Project>,
     backend: Option<BackendProject>,
@@ -283,6 +283,10 @@ impl Tree {
         self.running_paths = paths;
         if self.status_filter_active() || self.sort == SessionSort::RunningFirst { self.invalidate_rows(); }
         true
+    }
+
+    pub(super) fn path_running(&self, path: &str) -> bool {
+        self.running_paths.as_ref().is_some_and(|paths| paths.contains(path))
     }
 
     pub(super) fn is_running(&self, key: &SessionKey) -> bool { self.facts(key).running == Some(true) }

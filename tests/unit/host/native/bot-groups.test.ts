@@ -31,6 +31,23 @@ afterEach(async () => {
 })
 const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).runningMode).toBeUndefined(), { interval: 2 })
 
+it('keeps avatars on the directory only and resets each room YOLO on reopen', async () => {
+  const { store, root } = await setup(vi.fn<GroupRunner>())
+  const group = store.save({ ...room, rounds: 0, members: [], avatarPng: [1, 2, 3] }, [])
+  const other = store.save({ ...room, members: [] }, [])
+  store.setYolo(group.id, true)
+  expect(store.read(group.id).yolo).toBe(true)
+  expect(store.read(other.id).yolo).toBe(false)
+  store.mode(group.id, 'host')
+  store.save({ ...group, name: '改名' }, [])
+  const reopened = (await setup(vi.fn<GroupRunner>(), root)).store
+  expect(reopened.list()).toContainEqual({ ...group, name: '改名', rounds: 0, avatar: 'AQID' })
+  expect(reopened.read(group.id).yolo).toBe(false)
+  expect(reopened.room(group.id)).not.toHaveProperty('avatar')
+  reopened.save({ ...group, avatarPng: null }, [])
+  expect(reopened.list()).toContainEqual(group)
+})
+
 it('keeps the attachment copy if SQLite rejects deletion and removes it after a committed delete', async () => {
   const { store, root } = await setup(vi.fn<GroupRunner>())
   const { id } = store.save({ ...room, members: [] }, [])

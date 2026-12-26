@@ -13,9 +13,9 @@ impl BotPanel {
 
     fn discussion_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut limits = style::actions().w_full().items_start().gap_3();
-        for (key, title) in [("parallel", tr("并行人数")), ("rounds", tr("讨论轮数"))] {
+        for (key, title) in [("parallel", tr("并行人数")), ("rounds", tr("讨论轮数上限（0 为不限）"))] {
             let mut options = style::actions().gap_1();
-            for n in 1..=8 {
+            for n in i32::from(key == "parallel")..=8 {
                 options = options.child(self.choice(format!("room-{key}-{n}"), &n.to_string(), self.form[key] == n,
                     window, cx, move |p| p.form[key] = json!(n)).px_2().accessibility_label(format!("{title} {n}")));
             }
@@ -29,22 +29,27 @@ impl BotPanel {
         let p = self.palette;
         let editing = self.form["id"].is_string();
         let title = if editing { tr("群设置") } else { tr("新建群聊") };
+        let save_enabled = self.ready() && !self.avatar.loading;
         let controls = style::actions().child(self.action("room-cancel", tr("返回"), window, cx, move |p,cx| {
             if editing { p.send("group.read", json!({"groupId":p.form["id"]}), cx); }
             else { p.show(Page::List, Value::Null); }
         })).child(self.action("room-save", if editing { tr("保存") } else { tr("创建") }, window, cx, |p,cx| {
+            if p.avatar.loading { return; }
             let mut group = p.form.clone();
+            p.avatar.apply(&mut group);
             for (path, field) in &p.fields { group[&path[1..]] = json!(field.value(cx)); }
             for m in group["members"].as_array_mut().unwrap() {
                 if let Some(input) = p.rooms.duties.get(label(&m["botId"])) { m["duty"] = json!(input.read(cx).value().to_string()); }
             }
             p.send("group.save", json!({"group":group}), cx);
-        }));
+        }).map(|mut save| { save.0 = save.0.disabled(!save_enabled); save }));
         let mut page = style::settings_page(p).child(style::settings_header(title, "", p).child(controls))
-            .child(style::settings_surface(p, cx).child(self.field("/name", tr("群名"), false, window, cx))
+            .child(style::settings_surface(p, cx)
+                .child(style::actions().child(self.avatar_view(cx)).child(self.avatar_actions(window, cx)))
+                .child(self.field("/name", tr("群名"), false, window, cx))
                 .child(self.field("/announcement", tr("群公告"), true, window, cx)).child(self.modes(true, window, cx))
                 .child(self.discussion_limits(window, cx))
-                .child(style::settings_hint(tr("自由讨论由成员决定是否发言，主持人可分工和汇总，点名仅唤起 @ 的成员。多位成员参与可能产生多次模型费用。"), p)));
+                .child(style::settings_hint(tr("自主讨论中，有成员请求继续才进入下一轮。0 表示不限轮数，可能持续产生费用。"), p)));
         let members = rows(&self.form["members"]);
         let title = crate::tr_format!("群成员与职责 · {} 人", "Members and roles · {}", members.len());
         let mut roster = style::settings_card(&title, tr("群成员可随时添加或移除。职责仅在本群生效。"), p, cx);

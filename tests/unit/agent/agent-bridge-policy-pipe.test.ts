@@ -30,7 +30,7 @@ async function fixture() {
   const backend = { key: 'gateway', cwd: root, client, activeRunId: 'run', phase: 'running', busy: true } as BackendRecord
   const internal = bridge as unknown as {
     backendPool: BackendPool
-    authorizeRuntimeExecution(backend: BackendRecord, client: RpcClient, request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal): Promise<() => void>
+    authorizeRuntimeExecution(backend: BackendRecord, client: RpcClient, request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal, groupYolo?: boolean): Promise<() => void>
     clearToolPermissionRequest(id: string): unknown
     clearSubagentPermissions(backend: BackendRecord): void
     yoloSessions: Set<string>
@@ -51,6 +51,40 @@ async function fixture() {
     disconnect: () => { alive = false },
     authorize: () => internal.authorizeRuntimeExecution(backend, client, input, () => { if (!alive) throw new Error('pipe retired') }) }
 }
+
+it('scopes YOLO to each originating group call independently of private messages and deny', async () => {
+  const h = await fixture()
+  const [host, runtime] = duplexPair()
+  const owner = h.bridge.attachOwnedPolicyPipe(host, { cwd: h.root, assertCurrent() {},
+    authorize: (...args) => h.internal.authorizeRuntimeExecution(h.backend, h.client, ...args) })
+  const client = connectPermissionRuntimeChannel(runtime, async () => {
+    await Promise.resolve()
+    const lease = await client.channel.beginExecution(h.input)
+    await client.channel.endExecution(lease.leaseId)
+    return 'ran'
+  })
+  await Promise.all([owner.ready, client.ready])
+  const call = (enabled: boolean) => owner.runDesktop({ name: 'bot-group', argument: '', sessionId: 's',
+    sessionPath: 'one', leafId: null }, undefined, () => enabled)
+  try {
+    h.internal.yoloSessions.add(h.backend.key)
+    const waiting = call(false)
+    await vi.waitFor(() => expect(h.bridge.getPendingToolPermissionRequests()).toHaveLength(1))
+    h.internal.yoloSessions.clear()
+    expect(await call(true)).toBe('ran')
+    const [pending] = h.bridge.getPendingToolPermissionRequests()
+    await h.bridge.resolveToolPermission(pending.id, 'allow-once')
+    expect(await waiting).toBe('ran')
+    expect(h.internal.yoloSessions.size).toBe(0)
+    await h.bridge.setToolPermissionPolicy(h.root, { network: 'deny' })
+    await expect(call(true)).rejects.toThrow()
+  } finally {
+    for (const pending of h.bridge.getPendingToolPermissionRequests()) h.internal.clearToolPermissionRequest(pending.id)
+    await client.channel.shutdown()
+    await owner.confirmProcessExit()
+    runtime.destroy()
+  }
+})
 
 it.each(['stop', 'remove'])('cancels only the waiting group approval on %s, through the runtime pipe', async action => {
   const h = await fixture()

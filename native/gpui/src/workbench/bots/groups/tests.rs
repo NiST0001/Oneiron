@@ -40,8 +40,18 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         });
         let tickets = Rc::new(Cell::new(0));
         let panel = cx.new(|_| BotPanel::new(tickets.clone(), false));
+        use crate::controls::content_glass::{Frame, collect};
+        struct Host(Entity<BotPanel>, Frame);
+        impl gpui::Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                collect(div().size_full().child(self.0.clone()), self.1.clone(), true)
+            }
+        }
+        let frame = Frame::default();
+        frame.borrow_mut().lighting = true;
+        let host = cx.new(|_| Host(panel.clone(), frame.clone()));
         let window = cx.open_window(WindowOptions::default(), |window,cx|
-            cx.new(|cx| gpui_base::Root::new(panel.clone(),window,cx))).unwrap();
+            cx.new(|cx| gpui_base::Root::new(host,window,cx))).unwrap();
         let window = AnyWindowHandle::from(window);
         let respond = |payload: Value, cx: &mut gpui::App| panel.update(cx, |p,cx| {
             let ticket = tickets.get();
@@ -87,8 +97,10 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         assert!(panel.read(cx).page == Page::Group);
         assert_eq!(panel.read(cx).rooms.current, form);
         assert_eq!(panel.read(cx).rooms.list, [form]);
+        let empty_height = frame.borrow().group_composer.unwrap().bounds.size.height;
         panel.update(cx, |p,cx| p.edit_group(group.clone(),cx));
         draw(cx);
+        assert!(frame.borrow().group_composer.is_none());
         panel.update(cx, |p,cx| {
             assert_eq!(p.rooms.duties["b"].read(cx).value().as_ref(),"审核");
             p.remove_member("a");
@@ -105,9 +117,15 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         panel.update(cx, |p,cx| p.send("group.save",json!({"group":group}),cx));
         respond(json!({"group":group,"messages":[{"seq":1,"text":"初稿"}]}),cx);
         draw(cx);
+        let face = frame.borrow().group_composer.unwrap();
+        assert!(face.bounds.size.height < empty_height);
+        assert_eq!(face.corner_radius, 20.);
+        assert!(!face.over_transcript);
+        assert_eq!(crate::controls::accent_corner_lights(face.bounds, px(face.corner_radius),
+            face.clip, face.bounds.size, 12_640, 1.).count(), 4);
         window.update(cx, |_,window,cx| panel.update(cx, |p,cx| {
             let draft = p.rooms.drafts["room"].editor.as_ref().unwrap();
-            input::insert_mention(draft,"乙",window,cx);
+            input::insert_token(draft,"@乙",true,window,cx);
             p.send_group_text(window,cx);
             assert_eq!(p.wire.pending_args("group.send").unwrap()["text"],"@乙 ");
         })).unwrap();
@@ -130,10 +148,17 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         assert_eq!(p.rooms.current["mode"],"host");
         assert_eq!(p.rooms.running_mode,"free");
         assert!(p.chat_name("a").is_none());
-        click(5, cx); // Member usage after modes, settings and refresh.
+        click(3, cx);
+        let args = panel.read(cx).wire.pending_args("group.yolo").unwrap();
+        assert_eq!(args["enabled"], true);
+        assert_eq!(args["confirmed"], true);
+        respond(json!({"group":group,"yolo":true,"after":2,"messages":[],"runningMode":"free",
+            "speakers":[{"botId":"b","stage":"action","cwd":cwd,"sessionPath":path}]}),cx);
+        assert!(panel.read(cx).rooms.yolo);
+        click(6, cx); // Member usage after modes, YOLO, settings and refresh.
         let query = panel.read(cx).group_args();
         assert_eq!(query["usagePage"],json!({"view":"members","page":0}));
-        click(6, cx); // Switch before the member page arrives.
+        click(7, cx); // Switch before the member page arrives.
         panel.update(cx, |p,cx| {
             let page = |view: &str| json!({"after":2,"messages":[],"runningMode":"free",
                 "speakers":[{"botId":"b","stage":"action","cwd":cwd,"sessionPath":path}],
@@ -144,7 +169,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
             p.receive_group_background("group.read",&query,page("members"),true,cx);
             assert_eq!(p.rooms.usage["view"],"rounds");
         });
-        click(6, cx);
+        click(7, cx);
         assert!(panel.read(cx).group_args().get("usagePage").is_none());
         let cards = window.update(cx, |_,window,cx|
             cx.new(|cx| crate::backend_interactions::InteractionPanel::new(window,cx))).unwrap();
@@ -162,7 +187,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         sync(cx);
         panel.update(cx, |p,cx| {
             let mut live = json!({"id":"room","revision":7,"runningMode":"free",
-                "activity":{"id":"room","running":true,"unread":0,"last":2},
+                "activity":{"id":"room","running":true,"speaking":["a","b"],"unread":0,"last":2},
                 "speakers":[{"botId":"a","cwd":"/a","sessionPath":"/a/private","stage":"action","text":"# 草案"},
                     {"botId":"b","cwd":cwd,"sessionPath":path}]});
             p.group_event(&live,cx);
@@ -174,6 +199,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
             p.group_event(&json!({"id":"room","revision":7,"speakers":[]}),cx);
             assert_eq!(p.group_sessions().len(),2);
             assert_eq!(p.rooms.speakers[0].text,"# 草案");
+            assert!(p.rooms.speaking("a") && p.rooms.speaking("b"));
             let patch = json!({"id":"room","revision":10,"base":8,"activity":live["activity"],
                 "deltas":[{"botId":"a","text":" 续写","tool":"read"}]});
             p.group_event(&patch,cx);
@@ -189,6 +215,9 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
             assert!(p.rooms.sync.dirty);
             assert_eq!(p.rooms.speakers[0].text,"# 草案 续写");
         });
+        draw(cx);
+        assert!(frame.borrow().lights.iter().any(|l| matches!(l.shape,
+            oneiron_raytrace_lab::ui_material::UiLightShape::Ring { .. } | oneiron_raytrace_lab::ui_material::UiLightShape::ClippedRing { .. })));
         panel.update(cx, |p,cx| {
             let args = json!({"groupId":"room","after":2});
             let mut page = json!({"after":2,"messages":[{"seq":3,"text":"已落盘"}],"revision":8});
@@ -210,12 +239,13 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
             assert_eq!(p.rooms.sync.seen,3);
             p.group_activity(&json!([{"id":"room","revision":14,"last":4,"unread":3}]));
             assert_eq!(p.rooms.activity["room"].unread,1);
+            assert!(!p.rooms.speaking("a"));
         });
         sync(cx);
         assert_eq!(panel.read(cx).rooms.pending[0].0, "b");
         let counts = panel.read(cx).rooms.pending[0].1.counts;
         assert_eq!((counts.permissions, counts.questions), (1, 1));
-        click(3, cx); // The member shortcut follows the three discussion modes.
+        click(4, cx); // The member shortcut follows the discussion modes and YOLO.
         assert_eq!(panel.read(cx).wire.pending_args("open").unwrap()["botId"], "b");
         cards.update(cx, |v,cx| {
             v.update_permissions(1, &json!([]), cx);

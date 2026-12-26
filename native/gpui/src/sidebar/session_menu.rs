@@ -13,6 +13,13 @@ const HEADER_HEIGHT: f32 = 26.;
 const PADDING: f32 = 5.;
 const EDGE: f32 = 4.;
 
+pub(super) fn menu_key(event: &KeyDownEvent) -> bool {
+    let stroke = &event.keystroke;
+    !event.is_held && !event.prefer_character_input && !stroke.modifiers.modified()
+        && !stroke.modifiers.function && ((stroke.modifiers.shift && stroke.key == "f10")
+            || (!stroke.modifiers.shift && matches!(stroke.key.as_str(), "menu" | "contextmenu")))
+}
+
 fn popup_axis(anchor: Pixels, extent: Pixels, viewport: Pixels) -> Pixels {
     let min = px(EDGE);
     let max = (viewport - extent - min).max(min);
@@ -21,11 +28,15 @@ fn popup_axis(anchor: Pixels, extent: Pixels, viewport: Pixels) -> Pixels {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { Open, History, Sort(bool), Project(super::ProjectAction), Folder(FolderAction), Session(SessionMenuOperation) }
+enum Action { ConfigureBot, DeleteBot, ConfirmDelete, Cancel, Open, History, Sort(bool), Project(super::ProjectAction), Folder(FolderAction), Session(SessionMenuOperation) }
 
 impl Action {
     fn label(self) -> &'static str {
         match self {
+            Self::ConfigureBot => crate::i18n::tr("配置"),
+            Self::DeleteBot => crate::i18n::tr("删除智能体…"),
+            Self::ConfirmDelete => crate::i18n::tr("确认删除"),
+            Self::Cancel => crate::i18n::tr("取消"),
             Self::Open => crate::i18n::tr("打开会话"),
             Self::Project(action) => action.title(),
             Self::Folder(FolderAction::Create) => crate::i18n::tr("新建子文件夹…"),
@@ -73,13 +84,22 @@ struct Source {
 
 struct Item { action: Action, focus: FocusHandle, hover: ScalarTransition }
 
-pub(super) struct RowMenu {
+enum Target {
+    Tree(TreeTarget),
+    Bot { panel: gpui::Entity<crate::bots::BotPanel>, id: String, name: gpui::SharedString, epoch: u64 },
+}
+
+struct TreeTarget {
     row: Row,
     from_favorites: bool,
     source: Option<Source>,
     project: Option<super::ProjectTarget>,
     history: Option<RowTaskHistory>,
     selection: Option<(u64, ConversationTarget)>,
+}
+
+pub(super) struct RowMenu {
+    target: Target,
     anchor: Point<Pixels>,
     restore: Option<FocusHandle>,
     preserve_focus: bool,
@@ -87,9 +107,9 @@ pub(super) struct RowMenu {
 }
 
 impl SidebarView {
-    fn row_menu_allowed(&mut self, window: &Window, cx: &gpui::App) -> bool {
+    fn row_menu_allowed(&self, mode: super::SidebarMode, window: &Window, cx: &gpui::App) -> bool {
         self.mounted && !self.panel_open
-            && (self.motion.mode() == super::SidebarMode::Sessions || self.motion.destination() == super::SidebarMode::Sessions) && !self.project_dialog_open()
+            && (self.motion.mode() == mode || self.motion.destination() == mode) && !self.project_dialog_open()
             && self.row_window_presented(window) && !cx.has_active_drag()
     }
 
@@ -143,7 +163,7 @@ impl SidebarView {
 
     fn open_menu_at(&mut self, row: &Row, from_favorites: bool, anchor: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.project.retire_press();
-        if !self.row_menu_allowed(window, cx) { return false; }
+        if !self.row_menu_allowed(super::SidebarMode::Sessions, window, cx) { return false; }
         let source = self.row_menu_source(row, from_favorites);
         let mut history = None;
         let mut available = Vec::new();
@@ -173,25 +193,42 @@ impl SidebarView {
         if available.is_empty() { return false; }
         let preserve_focus = self.chat_pointer_blocked(window, cx, !background_draft);
         let selection = self.project.row_selected_owner.clone();
+        self.session_scroll.cancel();
+        let target = Target::Tree(TreeTarget { row: row.clone(), from_favorites, source, project, history, selection });
+        self.show_row_menu(target, anchor, preserve_focus, available, window, cx);
+        true
+    }
+
+    pub(super) fn open_bot_menu(&mut self, panel: gpui::Entity<crate::bots::BotPanel>, id: &str, anchor: Point<Pixels>,
+        window: &mut Window, cx: &mut Context<Self>) {
+        if !self.row_menu_allowed(super::SidebarMode::Bots, window, cx) || self.session_marks_blocked { return; }
+        let Some((name, epoch)) = panel.read(cx).menu_identity(id) else { return; };
+        let target = Target::Bot { name: name.to_owned().into(), id: id.to_owned(), epoch, panel };
+        self.bots.drag = None;
+        self.bots.scroll.cancel();
+        self.show_row_menu(target, anchor, false, [Action::ConfigureBot, Action::DeleteBot], window, cx);
+    }
+
+    fn show_row_menu(&mut self, target: Target, anchor: Point<Pixels>, preserve_focus: bool,
+        available: impl IntoIterator<Item = Action>, window: &mut Window, cx: &mut Context<Self>) {
         let restore = self.row_menu.take().map_or_else(|| window.focused(cx), |menu| menu.restore);
         let items: Vec<_> = available.into_iter()
             .map(|action| Item { action, focus: cx.focus_handle(), hover: ScalarTransition::new(0.) }).collect();
         if !preserve_focus { window.focus(&items[0].focus, cx); }
-        self.session_scroll.cancel();
-        self.row_menu = Some(RowMenu { row: row.clone(), from_favorites, source, project, history, selection, anchor, restore, preserve_focus, items });
+        self.row_menu = Some(RowMenu { target, anchor, restore, preserve_focus, items });
         cx.notify();
         window.refresh();
-        true
     }
 
-    fn dismiss_row_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.row_menu.take() else { return; };
+    fn dismiss_row_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Target> {
+        let menu = self.row_menu.take()?;
         if menu.items.iter().any(|item| item.focus.is_focused(window)) {
             if let Some(restore) = menu.restore { window.focus(&restore, cx); }
             else { window.blur(cx); }
         }
         cx.notify();
         window.refresh();
+        Some(menu.target)
     }
 
     /// Some means the menu owns this key; false lets its focused Button process it.
@@ -202,7 +239,7 @@ impl SidebarView {
         if stroke.modifiers.modified() || stroke.modifiers.function || event.prefer_character_input { return Some(true); }
         let count = menu.items.len();
         match stroke.key.as_str() {
-            "escape" | "tab" => self.dismiss_row_menu(window, cx),
+            "escape" | "tab" => { self.dismiss_row_menu(window, cx); }
             "up" => window.focus(&menu.items[(index + count - 1) % count].focus, cx),
             "down" => window.focus(&menu.items[(index + 1) % count].focus, cx),
             "home" => window.focus(&menu.items[0].focus, cx),
@@ -214,26 +251,44 @@ impl SidebarView {
     }
 
     fn activate_row_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let allowed = self.row_menu_allowed(window, cx);
-        let captured = self.row_menu.as_ref().filter(|menu|
-            allowed && self.menu_source_current(menu)).and_then(|menu|
-            Some((menu.items.get(index)?.action, menu.row.clone(), menu.source.clone(), menu.history.clone(), menu.selection.clone())));
-        self.dismiss_row_menu(window, cx);
-        if let Some((Action::Sort(enabled), row, ..)) = &captured {
-            if self.can_sort(row) { self.set_sorting(*enabled, cx); }
+        let Some(menu) = self.row_menu.as_ref() else { return; };
+        let current = self.menu_source_current(&menu.target, window, cx);
+        let action = menu.items[index].action;
+        let anchor = menu.anchor;
+        let target = self.dismiss_row_menu(window, cx);
+        if !current { return; }
+        let Some(target) = target else { return; };
+        let tree = match target {
+            Target::Bot { panel, id, name, epoch } => {
+                match action {
+                    Action::ConfigureBot => panel.update(cx, |p, cx| p.configure(&id, cx)),
+                    Action::DeleteBot => self.show_row_menu(Target::Bot { panel, id, name, epoch }, anchor, false,
+                        [Action::Cancel, Action::ConfirmDelete], window, cx),
+                    Action::ConfirmDelete => panel.update(cx, |p, cx| p.delete_bot(&id, cx)),
+                    Action::Cancel => {}
+                    _ => unreachable!(),
+                }
+                return;
+            }
+            Target::Tree(tree) => tree,
+        };
+        let TreeTarget { row, source, history, selection, .. } = tree;
+        if let Action::Sort(enabled) = action {
+            if self.can_sort(&row) { self.set_sorting(enabled, cx); }
             return;
         }
-        if let Some((Action::Project(action), row, ..)) = &captured {
-            if let Some(target) = self.tree.project_target(row) { cx.emit(super::ProjectIntent { action: *action, target }); }
+        if let Action::Project(action) = action {
+            if let Some(target) = self.tree.project_target(&row) { cx.emit(super::ProjectIntent { action, target }); }
             return;
         }
-        if let Some((Action::Folder(action), Row::Group { key: NodeKey::BackendFolder { cwd, id }, .. }, ..)) = &captured {
-            cx.emit(FolderIntent { cwd: cwd.to_string(), id: id.to_string(), action: *action });
+        if let (Action::Folder(action), Row::Group { key: NodeKey::BackendFolder { cwd, id }, .. }) = (action, &row) {
+            cx.emit(FolderIntent { cwd: cwd.to_string(), id: id.to_string(), action });
             return;
         }
-        let Some((action, Row::Session { key, name, .. }, Some(source), history, selection)) = captured else { return; };
+        let (Row::Session { key, name, .. }, Some(source)) = (row, source) else { return; };
         match action {
-            Action::Sort(_) | Action::Folder(_) | Action::Project(_) => unreachable!(),
+            Action::Sort(_) | Action::Folder(_) | Action::Project(_) | Action::ConfigureBot
+                | Action::DeleteBot | Action::Cancel | Action::ConfirmDelete => unreachable!(),
             Action::Open => {
                 if self.request_session_chat(&key) { cx.notify(); window.refresh(); }
             }
@@ -249,7 +304,13 @@ impl SidebarView {
         }
     }
 
-    fn menu_source_current(&self, menu: &RowMenu) -> bool {
+    fn menu_source_current(&self, target: &Target, window: &Window, cx: &gpui::App) -> bool {
+        let menu = match target {
+            Target::Bot { panel, id, name, epoch } => return self.row_menu_allowed(super::SidebarMode::Bots, window, cx)
+                && !self.session_marks_blocked && panel.read(cx).menu_identity(id) == Some((name.as_ref(), *epoch)),
+            Target::Tree(menu) => menu,
+        };
+        if !self.row_menu_allowed(super::SidebarMode::Sessions, window, cx) { return false; }
         match &menu.source {
             Some(expected) => self.row_menu_source(&menu.row, menu.from_favorites).as_ref() == Some(expected),
             None if menu.project.is_some() => self.row_is_action_target(&menu.row) && self.tree.project_target(&menu.row) == menu.project,
@@ -272,25 +333,29 @@ impl SidebarView {
 
     pub(crate) fn row_menu_overlay(&mut self, glass: &OverlayGlass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         glass.set(None);
-        let allowed = self.row_menu_allowed(window, cx);
         let menu = self.row_menu.as_ref()?;
+        let confirming = menu.items[0].action == Action::Cancel;
+        let header = HEADER_HEIGHT + if confirming { 76. } else { 0. };
         let size = window.viewport_size();
-        let width = px(200.).min(size.width - px(2. * EDGE));
+        let width = px(if confirming { 320. } else { 200. }).min(size.width - px(2. * EDGE));
         let count = menu.items.len() as f32;
-        let item_height = ((size.height - px(HEADER_HEIGHT + 2. * (EDGE + PADDING))) / count).min(px(ITEM_HEIGHT));
-        let height = px(HEADER_HEIGHT + 2. * PADDING) + item_height * count;
-        if !allowed || width < px(84.) || item_height < px(18.)
+        let item_height = ((size.height - px(header + 2. * (EDGE + PADDING))) / count).min(px(ITEM_HEIGHT));
+        let height = px(header + 2. * PADDING) + item_height * count;
+        if width < px(84.) || item_height < px(18.)
             || (if menu.preserve_focus { window.focused(cx) != menu.restore }
                 else { !menu.items.iter().any(|item| item.focus.is_focused(window)) })
-            || !self.menu_source_current(menu) {
+            || !self.menu_source_current(&menu.target, window, cx) {
             self.dismiss_row_menu(window, cx);
             return None;
         }
         let menu = self.row_menu.as_mut()?;
-        let name = match &menu.row {
-            Row::Session { name, .. } => name.clone(),
-            Row::Child { .. } => return None,
-            Row::Group { name, .. } => gpui::SharedString::from(name.to_string()),
+        let name = match &menu.target {
+            Target::Bot { name, .. } => name.clone(),
+            Target::Tree(tree) => match &tree.row {
+                Row::Session { name, .. } => name.clone(),
+                Row::Child { .. } => return None,
+                Row::Group { name, .. } => gpui::SharedString::from(name.to_string()),
+            },
         };
         let left = popup_axis(menu.anchor.x, width, size.width);
         let top = popup_axis(menu.anchor.y, height, size.height);
@@ -307,6 +372,10 @@ impl SidebarView {
             }));
         let mut contents = div().relative().flex().flex_col().p(px(PADDING)).child(
             div().h(px(HEADER_HEIGHT)).flex_none().px(px(7.)).text_size(px(12.)).truncate().child(name.clone()));
+        if confirming {
+            contents = contents.child(div().h(px(header - HEADER_HEIGHT)).flex_none().px(px(7.)).text_size(px(14.))
+                .line_height(px(18.)).whitespace_normal().child(crate::i18n::tr("将永久删除此智能体及其会话、文件、记忆和配置，无法撤销。")));
+        }
         let preserve_focus = menu.preserve_focus;
         for (index, item) in menu.items.iter_mut().enumerate() {
             let gain = item.hover.sample(self.now);

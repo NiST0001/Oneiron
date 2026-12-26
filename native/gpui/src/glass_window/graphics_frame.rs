@@ -231,7 +231,9 @@ impl GraphicsState {
             // Match GPUI's logical-to-physical mapping exactly, including fractional DPI.
             let viewport = [frame.size.0 as f32 / self.scale, frame.size.1 as f32 / self.scale];
             if self.preferences.forced_colors || self.video.is_none() || self.video_has_frame {
-                let measured = self.bounds.borrow().filter(|m| !self.composer_hidden && m.bounds.size.width > px(0.) && m.bounds.size.height > px(0.));
+                let group = self.content_glass.borrow().group_composer;
+                let measured = group.or_else(|| self.bounds.borrow().filter(|m|
+                    !self.composer_hidden && m.bounds.size.width > px(0.) && m.bounds.size.height > px(0.)));
                 let composer = measured.map(|m| GlassSurface {
                     x: m.bounds.origin.x.into(), y: m.bounds.origin.y.into(),
                     width: m.bounds.size.width.into(), height: m.bounds.size.height.into(),
@@ -240,7 +242,7 @@ impl GraphicsState {
                 renderer.set_composer_clip(measured.map(|m| [m.clip.left().into(), m.clip.top().into(),
                     m.clip.right().into(), m.clip.bottom().into()]))?;
                 let control = self.attachment.borrow();
-                let ui_material = measured.filter(|_| !self.oneiron).and(control.geometry).map_or(UiMaterialSnapshot::default(), |geometry| {
+                let ui_material = measured.filter(|_| !self.oneiron && group.is_none()).and(control.geometry).map_or(UiMaterialSnapshot::default(), |geometry| {
                     let button = geometry.glass;
                     UiMaterialSnapshot {
                         glass: Some(GlassSurface {

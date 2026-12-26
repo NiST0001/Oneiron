@@ -152,6 +152,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
   }
 
   return { controller, retainMembers, mode: group.mode,
+    get speaking() { return Array.from(visible.values()).filter(entry => entry.cancel).map(entry => entry.speaker.botId) },
     get speakers(): readonly Speaker[] { return Array.from(visible.values(), entry => ({ ...entry.speaker })) },
     done: run() }
 }

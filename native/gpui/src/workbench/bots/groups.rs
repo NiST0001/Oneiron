@@ -26,7 +26,9 @@ mod tests;
 #[derive(Default)]
 pub(super) struct Rooms {
     pub list: Vec<Value>,
+    pub avatars: BTreeMap<String, avatar::Picture>,
     current: Value,
+    yolo: bool,
     messages: Vec<Message>,
     earlier: bool,
     pending: Vec<(String, PendingGroup)>,
@@ -44,8 +46,16 @@ pub(super) struct Rooms {
     insights: insights::Insights,
 }
 
+impl Rooms {
+    pub(super) fn set_list(&mut self, groups: Value) {
+        let Value::Array(mut rows) = groups else { return; };
+        self.avatars = avatar::pictures(&mut rows, "id");
+        self.list = rows;
+    }
+}
+
 fn mode(key: &str) -> &'static str {
-    match key { "host" => tr("主持人"), "mention" => tr("点名"), _ => tr("自由讨论") }
+    match key { "host" => tr("主持人"), "mention" => tr("点名"), _ => tr("自主讨论") }
 }
 
 impl BotPanel {
@@ -113,7 +123,7 @@ impl BotPanel {
 
     pub(super) fn receive_group(&mut self, op: &str, mut data: Value, cx: &mut Context<Self>) {
         if op == "group.relations" { self.rooms.relations = data["relations"].take(); return; }
-        if data["groups"].is_array() { self.rooms.list = rows(&data["groups"]).to_vec(); }
+        self.rooms.set_list(data["groups"].take());
         if op == "group.delete" {
             let id = label(&self.form["id"]);
             self.rooms.drafts.remove(id);
@@ -135,6 +145,7 @@ impl BotPanel {
             self.show(Page::Group, Value::Null);
             cx.emit(ShowBotPage);
         }
+        self.rooms.yolo = data["yolo"] == true;
         self.rooms.current = data["group"].take();
         if let Some(row) = self.rooms.list.iter_mut().find(|g| g["id"] == self.rooms.current["id"]) {
             *row = self.rooms.current.clone();

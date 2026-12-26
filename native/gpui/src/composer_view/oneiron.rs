@@ -9,7 +9,7 @@ use super::ComposerBounds;
 use crate::controls::content_glass::PanelProjection;
 
 pub(super) const EDITOR_HEIGHT: f32 = 58.;
-pub(super) const WIDTH_RATIO: f32 = 0.92;
+pub(crate) const WIDTH_RATIO: f32 = 0.92;
 const CORNER: f32 = 20.;
 
 #[derive(Default)]
@@ -81,7 +81,7 @@ fn cut_length(width: Pixels, height: Pixels) -> Pixels {
     px(CORNER).min(width * 0.25).min(height * 0.4)
 }
 
-pub(super) fn editor_style(enabled: bool, forced: bool) -> InputEditorStyle {
+pub(crate) fn editor_style(enabled: bool, forced: bool) -> InputEditorStyle {
     let foreground = rgb(if forced { 0xffffff } else if enabled { 0xd6d3d0 } else { 0xe8f4f5 }).into();
     InputEditorStyle {
         foreground,
@@ -107,13 +107,18 @@ fn face(bounds: Bounds<Pixels>, stroke: bool) -> Option<gpui::Path<Pixels>> {
     path.build().ok()
 }
 
-pub(super) fn shell(bounds: ComposerBounds, forced: bool, floating: bool,
+pub(crate) fn editor_row() -> Div {
+    div().relative().w_full().min_h(px(EDITOR_HEIGHT)).flex().items_center().px(px(16.)).py(px(9.))
+}
+
+pub(crate) fn shell(publish: impl FnOnce(Option<super::ComposerMeasurement>, &mut Window, &mut App) + 'static,
+    forced: bool, floating: bool,
     status: Option<AnyElement>, editor: impl IntoElement) -> Div {
     // Status, expanded details and the editor share one optical surface (3000).
     // The text caret and corner lights already indicate focus.
     div().relative().w_full().min_w_0().flex_none().max_h_full().flex().flex_col().overflow_hidden()
         .when(floating, |d| d.block_mouse_except_scroll())
-        .child(canvas(move |measured, window, _| {
+        .child(canvas(move |measured, window, cx| {
             let measurement = super::ComposerMeasurement {
                 bounds: measured,
                 clip: measured,
@@ -122,7 +127,7 @@ pub(super) fn shell(bounds: ComposerBounds, forced: bool, floating: bool,
                 corner_gain: 0.,
             }.clipped(window.content_mask().bounds,
                 Bounds::new(point(px(0.), px(0.)), window.viewport_size()));
-            *bounds.borrow_mut() = measurement;
+            publish(measurement, window, cx);
             measurement.is_some()
         }, move |measured, admitted, window: &mut Window, _: &mut App| {
             if admitted && forced {

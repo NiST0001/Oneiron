@@ -189,11 +189,7 @@ impl MeasuredRow {
             })).on_click(window.listener_for(&owner, move |view, event, window, cx| {
                 view.activate_measured_row(&click_row, visible, event, window, cx);
             })).when(menu, |button| button.on_key_down(move |event, window, cx| {
-                let stroke = &event.keystroke;
-                if !event.is_held && !event.prefer_character_input && !stroke.modifiers.modified()
-                    && !stroke.modifiers.function
-                    && ((stroke.modifiers.shift && stroke.key == "f10")
-                        || (!stroke.modifiers.shift && matches!(stroke.key.as_str(), "menu" | "contextmenu")))
+                if crate::sidebar::session_menu::menu_key(event)
                     && owner.update(cx, |view, cx| {
                         view.row_press = None;
                         view.open_row_menu(&row, keyboard_anchor, window, cx)

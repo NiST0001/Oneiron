@@ -569,7 +569,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
         }, () => botReflection?.changed(),
         sessionPath => bridge.withSessionOperation(() => bridge.stopSessionBackend(sessionPath)),
-        (bot, turn, signal, progress) => bridge.groupBot(bot, turn, signal, progress),
+        (...args) => bridge.groupBot(...args),
         event => {
           if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotGroup, event)
         })] : []),

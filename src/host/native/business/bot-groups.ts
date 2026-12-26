@@ -26,6 +26,9 @@ export async function executeGroupRequest(bots: BotCollection, groups: BotGroups
     case 'group.read': break
     case 'group.stop': groups.stop(id); break
     case 'group.retry': groups.retry(id, request.args.seq); break
+    case 'group.yolo':
+      groups.setYolo(id, request.args.enabled === true && request.args.confirmed === true)
+      break
     case 'group.mode': groups.mode(id, request.args.mode); break
     case 'group.send': {
       const { paths, text, quote } = request.args

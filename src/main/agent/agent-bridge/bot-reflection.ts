@@ -15,15 +15,15 @@ export function wakeBot(bridge: BotReflectionPort, cwd: string, sessionPath: str
   return backgroundCommand(bridge, cwd, sessionPath, 'bot-wakeup', id)
 }
 
-export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal, progress]: Parameters<GroupRunner>) {
-  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress })
+export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal, progress, groupYolo]: Parameters<GroupRunner>) {
+  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress, groupYolo })
   if (raw === 'busy') throw new Error('智能体正在处理其他会话')
   return JSON.parse(raw) as Awaited<ReturnType<GroupRunner>>
 }
 
 async function backgroundCommand(bridge: BotReflectionPort, cwd: string, sessionPath: string,
   name: 'bot-reflect' | 'bot-wakeup' | 'bot-group', argument: string,
-  turn?: { id: string; signal: AbortSignal; progress?: GroupReporter }): Promise<string> {
+  turn?: { id: string; signal: AbortSignal; progress?: GroupReporter; groupYolo?: () => boolean }): Promise<string> {
   bridge.assertHistoryAvailable()
   const key = bridge.backendKeysBySessionPath.get(sessionPath) ?? sessionPath
   let backend = bridge.backendPool.get(key)
@@ -44,9 +44,8 @@ async function backgroundCommand(bridge: BotReflectionPort, cwd: string, session
   turn?.signal.addEventListener('abort', stop)
   try {
     const request = { name, argument, ...target }
-    if (!turn?.progress) return await pipe.runDesktop(request)
-    return await pipe.runDesktop(request, event => {
+    return await pipe.runDesktop(request, turn?.progress && (event => {
       if (!turn.signal.aborted && bridge.backendStillOwned(backend)) turn.progress?.(event)
-    })
+    }), turn?.groupYolo)
   } finally { turn?.signal.removeEventListener('abort', stop) }
 }

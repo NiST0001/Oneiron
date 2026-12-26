@@ -45,7 +45,7 @@ it('shares a snapshot within each batch, commits in roster order and feeds the n
       progress!({ text: '@', thinking: '分', stage: 'action' })
       progress!({ text: '丁', thinking: '析', tool: 'read' })
       await wait
-      return { text: '@丁' }
+      return { text: '@丁', continueDiscussion: true }
     }
     progress!({ text: bot.botId })
     return { text: bot.botId }
@@ -66,6 +66,13 @@ it('shares a snapshot within each batch, commits in roster order and feeds the n
   expect(turns[4]?.messages.map(m => m.text)).toEqual(['开始', '@丁', '乙', '丁', '丙'])
   expect(store.recent(id, 1).slice(1).map(m => m.round)).toEqual([1, 1, 1, 1, 2, 2, 2, 2])
   expect(run.speakers).toEqual([])
+})
+
+it.each([[0, 10], [8, 2], [1, 1]])('treats %i as a ceiling, stopping when nobody asks to continue', async (rounds, count) => {
+  const { store, room } = setup({ members: members.slice(0, 1), rounds })
+  const reply = vi.fn<GroupRunner>(async (_, turn) => ({ text: '核对', continueDiscussion: turn.round! < (rounds ? 2 : 10) }))
+  await startDiscussion(room, [], store, open, reply).done
+  expect(reply).toHaveBeenCalledTimes(count)
 })
 
 it('prepares the largest active window once after slow opens and applies per-member turn and token limits', async () => {
@@ -103,7 +110,7 @@ it('reuses the prepared current user message across sequential batches and revie
   const seen: Message[] = []
   await startDiscussion(room, [], store, open, async (_, turn) => {
     seen.push(turn.messages[0]!)
-    return { text: '继续' }
+    return { text: '继续', continueDiscussion: true }
   }).done
   expect(prepare).toHaveBeenCalledOnce()
   expect(seen).toHaveLength(4)
@@ -238,7 +245,7 @@ it('skips history when all opens fail and spends only known amounts before the n
 
 it('applies the room budget between batches including passes and clears all totals on deletion', async () => {
   const { store, room, id, messages } = setup({ parallel: 2, rounds: 3, budget: 0.75, members: members.slice(0, 2) })
-  const reply = vi.fn<GroupRunner>(async () => ({ text: '', usage: { tokens: 4, cost: 0.25 } }))
+  const reply = vi.fn<GroupRunner>(async bot => ({ text: bot.botId === '甲' ? '待核对' : '', continueDiscussion: true, usage: { tokens: 4, cost: 0.25 } }))
   await startDiscussion(room, [], store, open, reply).done
   expect(reply).toHaveBeenCalledTimes(4)
   expect(messages.at(-1)?.text).toContain('预算')

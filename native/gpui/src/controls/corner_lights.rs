@@ -86,6 +86,11 @@ pub(crate) fn selection_corners(key: gpui::ElementId, selected: bool, palette: c
 
 pub(crate) fn selection_corners_on(key: gpui::ElementId, selected: bool, palette: crate::theme::NativePalette,
     level: super::content_glass::SurfaceLevel) -> impl gpui::IntoElement {
+    selection_corners_gain(key, selected, palette, level, None)
+}
+
+pub(crate) fn selection_corners_gain(key: gpui::ElementId, selected: bool, palette: crate::theme::NativePalette,
+    level: super::content_glass::SurfaceLevel, pulse: Option<f32>) -> impl gpui::IntoElement {
     use super::content_glass::{SurfaceLevel, light_frame};
     use gpui::{Styled, px};
     use oneiron_raytrace_lab::glass_surface::session_card_cut;
@@ -98,6 +103,7 @@ pub(crate) fn selection_corners_on(key: gpui::ElementId, selected: bool, palette
             let timing = super::motion_timing(if selected { 160 } else { 85 }, palette, window, cx);
             gpui_base::motion::transition((key, "corners"), target, timing, window, cx)
         } else { target };
+        let gain = pulse.unwrap_or(gain);
         if gain <= 0. { return None; }
 
         let face = crate::p4_models::panel_style::projected_icon(slot);

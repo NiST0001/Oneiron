@@ -86,7 +86,6 @@ impl BotPanel {
         let open = self.agent_folds.get(key).is_some_and(|f| f.open);
         let arrow = if open { "▾" } else { "›" };
         self.action(key, format!("{title}  {arrow}"), window, cx, move |p, cx| {
-            if key == "bot-manage" { p.delete_confirm = None; }
             p.toggle_fold(key.into(), cx);
         }).aria_expanded(open)
     }
@@ -355,31 +354,11 @@ impl BotPanel {
             identity = identity.child(style::settings_row(crate::i18n::tr("模式"), crate::i18n::tr("创建后固定"), palette).child(mode));
         } else if self.showing("bot-manage") {
             let archived = self.form["status"] == "archived";
-            let bot_id = label(&self.form["botId"]).to_owned();
-            let confirming = self.delete_confirm.as_deref() == Some(bot_id.as_str());
-            let mut actions = style::actions()
+            let management = style::actions()
                 .child(self.action("copy-bot", crate::i18n::tr("复制已保存配置"), window, cx, |p,cx|
                     p.send("copy", json!({"botId":p.form["botId"]}), cx)))
                 .child(self.action("archive-bot", if archived { crate::i18n::tr("恢复") } else { crate::i18n::tr("归档") }, window, cx, move |p,cx|
                     p.send("archive", json!({"botId":p.form["botId"],"archived":!archived}), cx)));
-            if !confirming {
-                let target = bot_id.clone();
-                actions = actions.child(self.action("delete-bot", crate::i18n::tr("删除智能体…"), window, cx,
-                    move |p, _| p.delete_confirm = Some(target.clone())));
-            }
-            let mut management = div().w_full().flex().flex_col().gap_2().child(actions);
-            if confirming {
-                management = management.child(div().w_full().min_w_0().flex().flex_col().gap_2()
-                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(gpui::rgb(palette.selection_ink()))
-                        .child(crate::i18n::tr("删除智能体？")))
-                    .child(style::settings_hint(crate::i18n::tr("将永久删除此智能体及其会话、文件、记忆和配置，无法撤销。"), palette))
-                    .child(style::actions()
-                        .child(self.action("delete-confirm", crate::i18n::tr("确认删除"), window, cx,
-                            |p,cx| p.send("delete", json!({"botId":p.form["botId"]}), cx)))
-                        .child(self.action("delete-cancel", crate::i18n::tr("取消"), window, cx,
-                            |p,_| p.delete_confirm = None))));
-            }
             identity = identity.child(self.reveal("bot-manage", management));
         }
         identity = identity.child(pair(
@@ -808,8 +787,7 @@ fn confirmed_delete_announces_the_removed_bot_and_returns_to_the_list() {
                 p.bots = Rc::from([json!({"botId":"a","name":"A","status":"active"})]);
                 p.show(Page::Profile, json!({"botId":"a","name":"A","status":"active","settings":{"mode":"direct"}}));
                 assert_eq!(tickets.get(), 0);
-                p.delete_confirm = Some("a".into());
-                p.send("delete", json!({"botId":"a"}), cx);
+                p.delete_bot("a", cx);
             }));
             let request = sent.borrow_mut().pop().unwrap();
             assert_eq!(request.params["operation"], "delete");

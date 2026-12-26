@@ -140,6 +140,7 @@ use session_activity::{ActivityLog, RecordKey};
 const BOT_STAGES: [&str; 3] = ["感知", "思考", "行动"];
 
 mod session_status_controls;
+pub(crate) use session_status_controls::yolo_indicator;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use session_status_controls::PickerButtonBounds;
 

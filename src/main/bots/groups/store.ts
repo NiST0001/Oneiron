@@ -11,8 +11,8 @@ function message(row: Record<string, unknown>): Message {
 
 // Keep former members' handles in the same atomic room record, off the public roster.
 function unpack(config: unknown) {
-  const { handles, ...group } = JSON.parse(String(config)) as Group & { handles?: [string, string][] }
-  return { group, handles }
+  const { handles, avatar, ...group } = JSON.parse(String(config)) as Group & { handles?: [string, string][]; avatar?: string }
+  return { group, handles, avatar }
 }
 
 export class GroupStore {
@@ -69,9 +69,12 @@ export class GroupStore {
     return row && message(row)
   }
 
-  list(): Group[] {
+  list(): (Group & { avatar?: string })[] {
     if (!this.database && !existsSync(this.path)) return []
-    return this.db().prepare('SELECT config FROM rooms ORDER BY rowid DESC').all().map(r => unpack(r.config).group)
+    return this.db().prepare('SELECT config FROM rooms ORDER BY rowid DESC').all().map(r => {
+      const { group, avatar } = unpack(r.config)
+      return avatar ? { ...group, avatar } : group
+    })
   }
 
   private saved(id: string) {
@@ -83,8 +86,8 @@ export class GroupStore {
   room(id: string) { return this.saved(id).group }
 
   edit(id: string) {
-    const { group, handles } = this.saved(id)
-    if (handles) return { group, names: new Map(handles) }
+    const { group, handles, avatar } = this.saved(id)
+    if (handles) return { group, avatar, names: new Map(handles) }
     // Older rooms retain current names and author identities in the transcript.
     const known = new Map<string, string>()
     for (const row of this.db().prepare('SELECT botId,name FROM messages WHERE room=? AND botId IS NOT NULL ORDER BY seq').iterate(id)) {
@@ -94,12 +97,12 @@ export class GroupStore {
       known.delete(m.name)
       known.set(m.name, m.botId)
     }
-    return { group, names: known }
+    return { group, avatar, names: known }
   }
 
-  put(group: Group, handles: Map<string, string>) {
+  put(group: Group, handles: Map<string, string>, avatar?: string) {
     this.db().prepare('INSERT INTO rooms VALUES(?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config')
-      .run(group.id, JSON.stringify({ ...group, handles: [...handles] }))
+      .run(group.id, JSON.stringify({ ...group, avatar, handles: [...handles] }))
     return group
   }
 

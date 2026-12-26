@@ -20,6 +20,7 @@ pub(super) struct Activity {
     pub(super) last: u64,
     pub(super) unread: u64,
     pub(super) running: bool,
+    speaking: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,10 +36,15 @@ struct Patch {
 impl Rooms {
     pub(in crate::bots) fn reset_streams(&mut self) {
         self.activity.clear();
+        self.yolo = false;
         self.sync = RoomSync::default();
         self.speakers.clear();
         self.running_mode.clear();
         self.pending.clear();
+    }
+
+    pub(in crate::bots) fn speaking(&self, id: &str) -> bool {
+        self.activity.values().any(|room| room.running && room.speaking.iter().any(|bot| bot == id))
     }
 
     pub(super) fn last(&self) -> u64 { self.messages.last().and_then(|m| m.seq).unwrap_or(0) }
@@ -53,7 +59,7 @@ impl Rooms {
         // Saving a read cursor or appending to a silent room need not advance the live stream.
         if old.is_some_and(|old| old.revision > next.revision || old.last > next.last
             || (old.last == next.last && old.unread < next.unread)) { return false; }
-        let changed = old.is_none_or(|old| old.running != next.running || old.unread != next.unread);
+        let changed = old.is_none_or(|old| old.running != next.running || old.unread != next.unread || old.speaking != next.speaking);
         self.activity.insert(next.id.clone(), next);
         changed
     }

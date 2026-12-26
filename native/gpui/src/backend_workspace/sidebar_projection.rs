@@ -40,7 +40,12 @@ impl Workspace {
         }
         self.publish_sidebar_patches(sidebar, cx);
         let bot = self.active_bot().map(|b| b.id.as_str());
-        sidebar.update(cx, |view, cx| view.set_active_bot(bot, cx));
+        let ready = self.owner.borrow().state() == OwnerState::Ready;
+        let unread = if ready { self.unread.summary() } else { None };
+        sidebar.update(cx, |view, cx| {
+            view.set_active_bot(bot, cx);
+            view.set_session_indicators(unread, self.chat.sidebar_running(), cx);
+        });
         // Keep the ordinary tree on its own project, including its local drafts.
         if bot.is_some() { return; }
         let refresh_enabled = self.chat.interactive() && self.active && self.owner.borrow().state() == OwnerState::Ready;
@@ -78,7 +83,6 @@ impl Workspace {
         sidebar.update(cx, |view, cx| {
             if view.project_favorites(self.favorites.project()) { cx.notify(); }
         });
-        let ready = self.owner.borrow().state() == OwnerState::Ready;
         let nav = self.panel.read(cx).pending_navigation();
         let pending = nav.groups().map(|group| {
             let scope = &group.scope;
@@ -93,8 +97,6 @@ impl Workspace {
             }
         }).collect();
         sidebar.update(cx, |view, cx| view.set_pending_rows(pending, cx));
-        let unread = if ready { self.unread.summary() } else { None };
-        sidebar.update(cx, |view, cx| view.set_session_indicators(unread, self.chat.sidebar_running(), cx));
         sidebar.update(cx, |view, cx| view.project_children(&self.children, cx));
         let route = self.chat.route();
         let recovered = self.recovered_drafts.take().map(|mut routes| {

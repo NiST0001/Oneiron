@@ -11,7 +11,7 @@ import { botSettings, type BotTurnEntry } from '../../../../src/shared/bots'
 const member = { botId: 'a', name: '编辑#2', duty: '核对台词' }
 const peer = { botId: 'b', name: '导演', duty: '统筹' }
 const turn: GroupTurn = { id: 't', phase: 'discuss', round: 2, member,
-  group: { id: 'g', name: '剧组', mode: 'free', announcement: '短片', host: 'b', members: [member, peer] },
+  group: { id: 'g', name: '剧组', mode: 'free', rounds: 0, announcement: '短片', host: 'b', members: [member, peer] },
   messages: [
     { seq: 1, time: 1, botId: null, name: '', text: '上轮提问', notice: 0 },
     { seq: 2, time: 2, botId: 'a', name: member.name, text: '上轮答复', notice: 0 },
@@ -44,12 +44,13 @@ it.each(['direct', 'cognition'] as const)('sends one copy of each group input pe
       if (task.name === 'memory') remembered = JSON.parse(task.task).turn
       else tasks.push(task)
       const text = task.name === 'understanding' ? '{"dialogue":["感知线索"]}' : task.name === 'decision' ? '{"goal":"核稿"}'
-        : task.name === 'memory' ? '[]' : '答复'
+        : task.name === 'memory' ? '[]' : '[[CONTINUE]]\n答复'
       return { name: task.name, status: 'completed', text }
     }, root, [], () => true)
     await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
-    expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text: '答复', warning: '' })
+    expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text: '答复', warning: '', continueDiscussion: true })
     const { user, recent, room } = await groupContext(turn)
+    expect(room.instruction).toContain('[[CONTINUE]]')
     expect(recalled).toBe(user.text)
     expect(remembered.map(m => m.text)).toEqual([`【群聊：剧组】${user.text}`, '答复'])
     expect(tasks.map(t => t.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])

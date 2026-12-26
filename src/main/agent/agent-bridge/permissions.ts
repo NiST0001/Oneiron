@@ -131,7 +131,8 @@ export async function authorizeRuntimeExecution(
   client: RpcClient,
   input: PolicyExecutionRequest,
   assertPipe: () => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  groupYolo?: boolean
 ): Promise<() => void> {
   const scope = bridge.capturePendingScope(backend)
   const permission = input.permission
@@ -163,7 +164,7 @@ export async function authorizeRuntimeExecution(
   const forced = !permission.canRemember || permission.risks.length > 0
     || input.toolName === 'codemode'
 
-  const yolo = bridge.yoloSessions.has(backend.key)
+  const yolo = groupYolo ?? bridge.yoloSessions.has(backend.key)
 
   const memo = bridge.policySessionGrants.get(client)
   const combination = JSON.stringify([...input.categories].sort())

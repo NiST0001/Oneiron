@@ -78,6 +78,8 @@ it('routes group attachments, quotes, live updates, retry, read cursors, relatio
     expect((await peer.next()).kind).toBe('ready')
     const saved = await request<Page>('group.save', { group: { name: '编辑部', mode: 'mention', host: '0', announcement: '', members } })
     const groupId = saved.group.id
+    expect(saved.yolo).toBe(false)
+    expect(await request('group.yolo', { groupId, enabled: true, confirmed: true })).toMatchObject({ yolo: true })
     const note = await request<Page>('group.send', { groupId, after: 0, text: '原稿', paths: [] })
     const quote = note.messages[0]!.seq
     const image = join(root, '封面.png'), file = join(root, '资料.md'), png = makeStaticPng()
@@ -89,7 +91,7 @@ it('routes group attachments, quotes, live updates, retry, read cursors, relatio
     const live = await update()
     expect(live).toMatchObject({ id: groupId, runningMode: 'mention',
       speakers: [{ botId: '0', ...session, stage: 'action', tool: 'read', thinking: '核对资料', text: '已读' }],
-      activity: { id: groupId, last: userSeq, running: true, unread: 0 } })
+      activity: { id: groupId, last: userSeq, running: true, speaking: ['0'], unread: 0 } })
     expect(live.revision).toBeGreaterThan(sent.revision)
     expect(sent.usage).not.toHaveProperty('rounds')
     const progress = reply.mock.calls[0]![3]!

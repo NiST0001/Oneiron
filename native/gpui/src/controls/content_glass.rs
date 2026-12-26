@@ -64,6 +64,7 @@ pub(crate) struct Snapshot {
     pending_poses: Vec<(ChatGlassSurface, GlassPose)>,
     pub(crate) lights: Vec<oneiron_raytrace_lab::ui_material::UiLight>,
     pub(crate) lighting: bool,
+    pub(crate) group_composer: Option<crate::composer_view::ComposerMeasurement>,
     generation: u64,
     accepting: bool,
 }
@@ -86,6 +87,7 @@ impl Snapshot {
         self.poses.clear();
         self.pending_poses.clear();
         self.lights.clear();
+        self.group_composer = None;
     }
 
     fn push(&mut self, face: ChatGlassSurface, level: SurfaceLevel) {
@@ -226,6 +228,18 @@ pub(crate) fn star(bounds: Bounds<Pixels>, window: &Window) {
     snapshot.pending_poses.push((face, GlassPose::STAR));
 }
 
+/// The group editor occupies the chat pane in place of the ordinary composer.
+pub(crate) fn group_composer(mut face: crate::composer_view::ComposerMeasurement, enabled: bool, focused: bool,
+    palette: crate::theme::NativePalette, window: &mut Window, cx: &mut App) {
+    let Some(frame) = current(window).and_then(|lease| lease.active_frame(window)) else { return; };
+    if frame.borrow().lighting && enabled && window.is_visible() && window.is_window_active()
+        && !cx.has_active_drag() && gpui_base::active_focus_trap(window, cx).is_none() {
+        let timing = super::motion_timing(if focused { 160 } else { 220 }, palette, window, cx);
+        face.corner_gain = gpui_base::motion::transition("group-composer-focus", if focused { 1. } else { 0. }, timing, window, cx);
+    }
+    frame.borrow_mut().group_composer = Some(face);
+}
+
 pub(crate) fn light_frame(window: &Window) -> Option<Frame> {
     current(window)?.active_frame(window).filter(|frame| frame.borrow().lighting)
 }
@@ -233,16 +247,22 @@ pub(crate) fn light_frame(window: &Window) -> Option<Frame> {
 /// Measured foreground lights share the window's normal light table and crop.
 pub(crate) fn light(window: &Window, start: gpui::Point<Pixels>, end: Option<gpui::Point<Pixels>>,
     diameter: f32, power: f32, color: [f32; 3]) {
-    use oneiron_raytrace_lab::ui_material::{UiLight, UiLightShape};
+    use oneiron_raytrace_lab::ui_material::UiLightShape;
+    let shape = match end {
+        Some(p) => UiLightShape::Segment { end: [p.x.into(), p.y.into()], stroke: diameter },
+        None => UiLightShape::Disc { radius: diameter * 0.5 },
+    };
+    shaped_light(window, start, shape, power, color);
+}
+
+pub(crate) fn shaped_light(window: &Window, start: gpui::Point<Pixels>, shape: oneiron_raytrace_lab::ui_material::UiLightShape,
+    power: f32, color: [f32; 3]) {
+    use oneiron_raytrace_lab::ui_material::UiLight;
     if power <= 0. { return; }
     let Some(frame) = light_frame(window) else { return; };
     let mut frame = frame.borrow_mut();
     let viewport = window.viewport_size();
     let mask = window.content_mask().bounds;
-    let shape = match end {
-        Some(p) => UiLightShape::Segment { end: [p.x.into(), p.y.into()], stroke: diameter },
-        None => UiLightShape::Disc { radius: diameter * 0.5 },
-    };
     let lamp = UiLight { id: (1 << 40) + frame.lights.len() as u64,
         center: [start.x.into(), start.y.into()], viewport: [viewport.width.into(), viewport.height.into()],
         color, power, shape };

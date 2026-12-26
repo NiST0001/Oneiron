@@ -53,6 +53,17 @@ pub(super) struct Hold {
     faces: Vec<(Row, Bounds<Pixels>)>,
 }
 
+pub(super) fn destination(from: usize, at: usize, after: bool) -> Option<usize> {
+    let to = at + usize::from(after) - usize::from(at > from);
+    (at != from && to != from).then_some(to)
+}
+
+pub(super) fn insertion_line(face: Bounds<Pixels>, after: bool) -> Bounds<Pixels> {
+    let h = px(2.).min(face.size.height);
+    let y = if after { face.bottom() - h } else { face.top() };
+    Bounds::new(point(face.left(), y), size(face.size.width, h))
+}
+
 enum Landing { Order(usize), Folder(FolderTarget) }
 
 impl Hold {
@@ -69,8 +80,7 @@ impl Hold {
         }
         let after = offset >= px(0.);
         let to = group.destination(row, after)?;
-        let y = if after { face.bottom() - h } else { face.top() };
-        Some((Landing::Order(to), Bounds::new(point(face.left(), y), size(face.size.width, h))))
+        Some((Landing::Order(to), insertion_line(*face, after)))
     }
 }
 
@@ -83,6 +93,10 @@ impl SidebarView {
     }
 
     pub(crate) fn exit_sorting(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.bots.drag.is_some() {
+            self.cancel_row_hold(cx);
+            return true;
+        }
         if !self.sorting.enabled || self.row_menu_open() { return false; }
         self.set_sorting(false, cx);
         true
@@ -140,6 +154,10 @@ impl SidebarView {
     }
 
     fn cancel_row_hold(&mut self, cx: &mut Context<Self>) {
+        if self.bots.drag.take().is_some() {
+            self.bots.skip_click = true;
+            cx.notify();
+        }
         if self.row_drag.take().is_some() {
             self.row_press = None;
             cx.notify();
@@ -147,24 +165,31 @@ impl SidebarView {
     }
 
     fn row_drag_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(hold) = &mut self.row_drag else { return; };
-        let Some((_, origin)) = &self.row_press else { return; };
-        let delta = event.position - *origin;
+        let (start, origin, pointer, dragging) = if let Some(drag) = &mut self.bots.drag {
+            (drag.start, drag.origin, &mut drag.pointer, drag.start.elapsed() >= HOLD)
+        } else if let (Some(hold), Some((_, origin))) = (&mut self.row_drag, &self.row_press) {
+            (hold.start, *origin, &mut hold.pointer, hold.group.is_some())
+        } else { return; };
+        let delta = event.position - origin;
         let moved = f32::from(delta.x).powi(2) + f32::from(delta.y).powi(2) > SLOP_SQUARED;
         if event.pressed_button != Some(MouseButton::Left) {
             // Some platforms send a stationary unpressed motion immediately before click.
-            if moved || hold.group.is_some() { self.cancel_row_hold(cx); }
-            else { self.row_drag = None; }
-        } else if moved && hold.start.elapsed() < HOLD {
+            if moved || dragging { self.cancel_row_hold(cx); }
+            else { self.row_drag = None; self.bots.drag = None; }
+        } else if moved && start.elapsed() < HOLD {
             self.cancel_row_hold(cx);
-        } else if hold.pointer != event.position {
-            hold.pointer = event.position;
+        } else if *pointer != event.position {
+            *pointer = event.position;
             cx.notify();
         }
     }
 
     fn row_drag_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.button != MouseButton::Left { return; }
+        if let Some(drag) = self.bots.drag.take() {
+            self.drop_bot(drag, event.position, window, cx);
+            return;
+        }
         let Some(mut hold) = self.row_drag.take() else { return; };
         cx.notify();
         if hold.start.elapsed() < HOLD { return; }
@@ -188,6 +213,8 @@ impl SidebarView {
         window.refresh();
     }
 
+    fn holding_row(&self) -> bool { self.row_drag.is_some() || self.bots.drag.is_some() }
+
     pub(super) fn drag_layer(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         if self.row_drag.is_some() && !self.row_press.as_ref().is_some_and(|(row, _)| self.can_sort(row)) {
             self.cancel_row_hold(cx);
@@ -195,12 +222,14 @@ impl SidebarView {
         if !self.session_order_manual() && self.row_drag.as_ref().is_some_and(|h| h.start.elapsed() >= HOLD) {
             self.set_sorting(true, cx);
         }
+        if self.row_drag.as_ref().is_some_and(|h| h.start.elapsed() < HOLD)
+            || self.bots.drag.as_ref().is_some_and(|h| h.start.elapsed() < HOLD) {
+            let owner = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| { let _ = owner.update(cx, |_, cx| cx.notify()); });
+        }
         if let (Some(hold), Some((row, _))) = (&mut self.row_drag, &self.row_press) {
             hold.faces.clear();
-            if hold.start.elapsed() < HOLD {
-                let owner = cx.entity().downgrade();
-                window.on_next_frame(move |_, cx| { let _ = owner.update(cx, |_, cx| cx.notify()); });
-            } else if hold.group.is_none() {
+            if hold.start.elapsed() >= HOLD && hold.group.is_none() {
                 self.sorting.enabled = true;
                 hold.group = Siblings::capture(&self.tree, &hold.plan, row);
             }
@@ -212,8 +241,12 @@ impl SidebarView {
         let lamps = owner.clone();
         canvas(move |_, window, cx| {
             let view = lamps.read(cx);
-            let hold = view.row_drag.as_ref()?;
-            let (_, line) = hold.landing(hold.pointer)?;
+            let line = if let Some(drag) = &view.bots.drag {
+                drag.landing(drag.pointer)?.1
+            } else {
+                let hold = view.row_drag.as_ref()?;
+                hold.landing(hold.pointer)?.1
+            };
             if view.forced_colors || !view.ui_lights { return Some(line); }
             let y = line.center().y;
             crate::controls::content_glass::light(window, point(line.left(), y), Some(point(line.right(), y)),
@@ -225,13 +258,13 @@ impl SidebarView {
             let releasing = owner.clone();
             let leaving = owner.clone();
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, win, cx| {
-                if phase == DispatchPhase::Capture && moving.read(cx).row_drag.is_some() { motion(e, win, cx); }
+                if phase == DispatchPhase::Capture && moving.read(cx).holding_row() { motion(e, win, cx); }
             });
             window.on_mouse_event(move |e: &MouseUpEvent, phase, win, cx| {
-                if phase == DispatchPhase::Capture && releasing.read(cx).row_drag.is_some() { release(e, win, cx); }
+                if phase == DispatchPhase::Capture && releasing.read(cx).holding_row() { release(e, win, cx); }
             });
             window.on_mouse_event(move |e: &MouseExitEvent, phase, win, cx| {
-                if phase == DispatchPhase::Capture && leaving.read(cx).row_drag.is_some() { exit(e, win, cx); }
+                if phase == DispatchPhase::Capture && leaving.read(cx).holding_row() { exit(e, win, cx); }
             });
             let view = owner.read(cx);
             if let Some(line) = fallback {

@@ -20,20 +20,21 @@ export interface GroupTurn {
 }
 export interface GroupProgress { text?: string; thinking?: string; tool?: string; stage?: string }
 export interface Speaker extends GroupProgress { botId: string; cwd?: string; sessionPath?: string }
-export interface GroupActivity { id: string; revision: number; last: number; unread: number; running: boolean }
+export interface GroupActivity { id: string; revision: number; last: number; unread: number; running: boolean; speaking?: string[] }
 export interface GroupSnapshot {
   id: string; revision: number; speakers: readonly Speaker[]; runningMode?: GroupMode; problem?: string
 }
 export type GroupEvent = { id: string; revision: number; activity: GroupActivity } & (
   GroupSnapshot | { base: number; deltas: readonly Speaker[] }
 )
-export type GroupForm = Omit<Group, 'id' | 'budget'> & { id?: string; budget?: number | string }
+export type GroupForm = Omit<Group, 'id' | 'budget'> & { id?: string; budget?: number | string; avatarPng?: number[] | null }
 export interface GroupUsagePage { view: 'members' | 'rounds'; page: number }
 export interface GroupQuery {
   groupId: string; after?: number; before?: number; background?: boolean; details?: boolean; usagePage?: GroupUsagePage
 }
 export type GroupRequest =
   | { operation: 'group.save'; args: { group: GroupForm } }
+  | { operation: 'group.yolo'; args: GroupQuery & { enabled: boolean; confirmed: true } }
   | { operation: 'group.mode'; args: GroupQuery & { mode: GroupMode } }
   | { operation: 'group.send'; args: GroupQuery & { text: string; paths?: string[]; quote?: number } }
   | { operation: 'group.retry'; args: GroupQuery & { seq: number } }

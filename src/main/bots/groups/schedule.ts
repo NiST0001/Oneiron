@@ -2,13 +2,14 @@ import type { Group, GroupMember, GroupTurn, Message } from '../groups'
 import { mentions } from './mentions'
 
 type Phase = GroupTurn['phase']
-type RunBatch = (batch: GroupMember[], phase: Phase, round: number) => Promise<{ text: string }[]>
+type RunBatch = (batch: GroupMember[], phase: Phase, round: number) => Promise<{ text: string; continueDiscussion?: boolean }[]>
 
 /** Only public replies can hand off work. Refresh eligibility between batches. */
 export async function scheduleDiscussion(group: Group, targets: GroupMember[], retry: Message | undefined,
   eligible: () => GroupMember[], runBatch: RunBatch) {
   const { members, parallel = 1, rounds = 1 } = group
 
+  const requests = new Set<GroupMember>()
   async function schedule(queue: GroupMember[], phase: Phase, round = 1) {
     let remaining = [...queue]
     while (remaining.length) {
@@ -22,7 +23,11 @@ export async function scheduleDiscussion(group: Group, targets: GroupMember[], r
       if (!batch.length) break
       const replies = await runBatch(batch, phase, round)
       if (phase === 'assign') return replies[0]?.text ?? ''
-      if (phase !== 'discuss' || !remaining.length) continue
+      if (phase !== 'discuss') continue
+      replies.forEach((reply, i) => {
+        if (reply.text && reply.continueDiscussion) requests.add(batch[i]!)
+      })
+      if (!remaining.length) continue
       const handoffs = new Set<GroupMember>()
       for (const { text } of replies) {
         if (/[@＠]/.test(text)) for (const next of mentions(text, remaining)) handoffs.add(next)
@@ -44,8 +49,10 @@ export async function scheduleDiscussion(group: Group, targets: GroupMember[], r
       await schedule([host], 'summary')
     }
   } else if (group.mode === 'free') {
-    for (let round = 1; round <= rounds && eligible().length; round++) {
+    for (let round = 1; (rounds === 0 || round <= rounds) && eligible().length; round++) {
+      requests.clear()
       await schedule(eligible(), 'discuss', round)
+      if (!eligible().some(member => requests.has(member))) break
     }
   }
 }

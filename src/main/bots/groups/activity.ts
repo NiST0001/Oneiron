@@ -6,6 +6,8 @@ import type { SubagentSessionObserver } from '../../agent/subagent-session-obser
 import type { SubagentResult } from '../../agent/subagents'
 import type { GroupProgress, GroupTurn } from '../groups'
 
+import { CONTINUE } from './context'
+
 export type GroupReporter = (event: GroupProgress) => void
 export type GroupCommand = (argument: string, stop: boolean, progress?: GroupReporter) => Promise<string>
 
@@ -69,7 +71,15 @@ export function groupActivity(turn: GroupTurn, signal: AbortSignal, report?: Gro
           change('replying')
           // A pass can arrive split over several SDK deltas.
           prefix += part.delta
-          if (start && turn.phase === 'discuss' && '[[PASS]]'.startsWith(prefix.trim())) return
+          if (start && turn.phase === 'discuss') {
+            const head = prefix.trimStart()
+            if ('[[PASS]]'.startsWith(prefix.trim()) || CONTINUE.startsWith(head)) return
+            if (head.startsWith(CONTINUE)) {
+              const text = head.slice(CONTINUE.length).trimStart()
+              if (!text) return
+              prefix = text
+            }
+          }
           emit({ text: (start && hasText ? '\n\n' : '') + prefix })
           prefix = ''; start = false; hasText = true
         }

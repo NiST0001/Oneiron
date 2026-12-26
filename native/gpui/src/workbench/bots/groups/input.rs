@@ -1,8 +1,8 @@
-//! Native Composer shell, shortcuts and quote preview for the current room.
+//! Shared conversation composer with group mentions, attachments and quotes.
 use super::*;
-use crate::{composer_view::{ComposerBounds, ComposerShape, composer_shell}, controls::{self, StatusHint}};
+use crate::{composer_view::oneiron, controls::{self, StatusHint}};
 use gpui::{EntityInputHandler, Focusable, MouseButton};
-use gpui_base::input::{self as keys, InputEditorStyle};
+use gpui_base::input as keys;
 
 #[path = "input/attachments.rs"]
 mod attachments;
@@ -15,16 +15,11 @@ pub(super) use draft::{GroupDraft, GroupSend};
 
 #[derive(Default)]
 pub(super) struct InputExtras {
-    bounds: ComposerBounds,
     mentions: mentions::Menu,
     attachment: controls::GlassButtonState,
 }
 
-pub(super) fn insert_mention(input: &Entity<TextareaState>, name: &str, window: &mut Window, cx: &mut gpui::App) {
-    insert_token(input, &format!("@{name}"), false, window, cx);
-}
-
-fn insert_token(input: &Entity<TextareaState>, token: &str, completing: bool, window: &mut Window, cx: &mut gpui::App) {
+pub(super) fn insert_token(input: &Entity<TextareaState>, token: &str, completing: bool, window: &mut Window, cx: &mut gpui::App) {
     input.update(cx, |input, cx| {
         if input.marked_text_range(window, cx).is_some() { return; }
         let text = input.value();
@@ -41,40 +36,6 @@ fn insert_token(input: &Entity<TextareaState>, token: &str, completing: bool, wi
 }
 
 impl BotPanel {
-    fn room_shortcuts(&self, input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let p = self.palette;
-        let mut bar = div().w_full().min_w_0().flex_none().flex().items_center().gap_2().px_4().pt_2();
-        let mut strip = div().id("room-shortcuts").flex_1().min_w_0().flex().items_center().gap_2().smooth_x(window,cx,None);
-        if !self.projects.is_empty() {
-            for project in &self.projects {
-                let path = label(&project["cwd"]).to_owned();
-                let hint: gpui::SharedString = path.clone().into();
-                strip = strip.child(self.action(format!("attach-project-{path}"), label(&project["title"]).to_owned(), window, cx, move |panel,cx| {
-                    panel.add_room_paths([path.clone()]);
-                    panel.projects.clear();
-                    cx.notify();
-                }).flex_none().tooltip(move |_,cx| cx.new(|_| StatusHint(hint.clone(),p == NativePalette::Contrast)).into()));
-            }
-            return bar.child(self.action("cancel-room-projects",tr("取消"),window,cx, |p,_| p.projects.clear()).flex_none()).child(strip);
-        }
-        bar = bar.child(self.action("room-projects",tr("项目"),window,cx, |p,cx| p.send("projects",json!({}),cx))
-            .accessibility_label(tr("选择项目与工作树")).flex_none());
-        let members = rows(&self.rooms.current["members"]);
-        if members.is_empty() {
-            strip = strip.child(self.action("room-add-members", tr("添加成员"), window, cx, |p,cx| p.edit_group(p.rooms.current.clone(),cx)).flex_none())
-                .child(style::settings_hint(tr("暂无成员，消息仅保存到群聊。"),p).flex_none());
-        } else {
-            for name in members.iter().map(|m| label(&m["name"])).chain(["everyone"]) {
-                let name = name.to_owned();
-                let editor = input.clone();
-                strip = strip.child(style::action(format!("room-mention-{name}"),format!("@{name}"),self.enabled,self.wire.scope().epoch,p,window,cx)
-                    .flex_none().capture_any_mouse_down(|_,window,_| window.prevent_default())
-                    .on_click(cx.listener(move |_,_,window,cx| insert_mention(&editor,&name,window,cx))));
-            }
-        }
-        bar.child(strip)
-    }
-
     fn room_quote(&self, room: &str, seq: u64, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let msg = self.rooms.messages.binary_search_by_key(&Some(seq), |m| m.seq)
             .ok().map(|index| &self.rooms.messages[index]);
@@ -103,9 +64,7 @@ impl BotPanel {
         let (input, sent) = self.group_draft(&id, window, cx);
         let focused = input.focus_handle(cx).is_focused(window);
         let composing = input.update(cx, |editor,cx| {
-            let ink = rgb(p.colors().text).into();
-            editor.set_editor_style(InputEditorStyle { foreground: ink, caret: ink, muted_foreground: rgb(p.colors().muted).into(),
-                selection: style::editor_selection(p), ..Default::default() });
+            editor.set_editor_style(oneiron::editor_style(true, forced));
             editor.marked_text_range(window,cx).is_some()
         });
         let draft = &self.rooms.drafts[&id];
@@ -119,10 +78,17 @@ impl BotPanel {
                 .capture_any_mouse_down(|_,window,_| window.prevent_default())
                 .on_click(cx.listener(|p,_,window,cx| p.send_group_text(window,cx)))
         };
-        let status = div().w_full().min_w_0().flex_none().flex().flex_col()
-            .child(self.room_shortcuts(&input, window, cx))
-            .children(draft.quote.map(|seq| self.room_quote(&id, seq, window, cx)))
-            .children(self.room_attachments(&id, &draft.attachments, &input, window, cx));
+        let empty = rows(&self.rooms.current["members"]).is_empty();
+        let status = (empty || draft.quote.is_some() || !draft.attachments.is_empty()).then(|| {
+            div().w_full().min_w_0().flex_none().flex().flex_col()
+                .when(empty, |d| d.child(div().flex().items_center().gap_2().px_4().pt_2()
+                    .child(self.action("room-add-members", tr("添加成员"), window, cx,
+                        |p,cx| p.edit_group(p.rooms.current.clone(),cx)).flex_none())
+                    .child(style::settings_hint(tr("暂无成员，消息仅保存到群聊。"),p))))
+                .children(draft.quote.map(|seq| self.room_quote(&id, seq, window, cx)))
+                .children(self.room_attachments(&id, &draft.attachments, &input, window, cx))
+                .into_any_element()
+        });
         let editor = div().relative().flex_1().min_w_0().text_size(px(21.))
             .capture_action(cx.listener(Self::room_paste))
             .capture_action(cx.listener(|p,_:&keys::MoveUp,w,cx| p.mention_key("up",w,cx)))
@@ -132,21 +98,23 @@ impl BotPanel {
             .child(Textarea::new(&input));
         let narrow = window.viewport_size().width < px(620.);
         let gap = || div().w(px(if narrow { 7. } else { 14. })).flex_shrink_1();
-        let row = div().relative().w_full().min_h(px(58.)).flex_none().flex().items_center().px_4().py(px(9.))
+        let row = oneiron::editor_row().flex_none()
             .child(self.room_attach_button(window,cx)).child(gap())
-            .child(div().w(px(1.)).h(px(23.)).flex_none().bg(rgb(p.colors().border))).child(gap())
+            .child(div().w(px(1.)).h(px(23.)).flex_none().bg(rgb(if forced { 0xffffff } else { 0x333336 }))).child(gap())
             .child(editor).child(gap()).child(button.flex_none().h(px(38.)).max_w(gpui::relative(0.3)));
-        let shell = composer_shell(self.rooms.extras.bounds.clone(), forced, ComposerShape { radius: 20. }, Some(status.into_any_element()), row)
-            .min_h(px(58.)).max_w_full()
-            .when(!forced, |d| d.child(controls::content_glass::surface(controls::content_glass::SurfaceLevel::Base, 20.))
-                .child(controls::selection_corners("group-composer".into(), focused && self.enabled, p)))
+        let enabled = self.enabled;
+        let shell = oneiron::shell(move |face,window,cx| {
+            if let Some(face) = face {
+                controls::content_glass::group_composer(face, enabled, focused, p, window, cx);
+            }
+        }, forced, false, status, row)
             .when(self.enabled, |d| d.on_drop(cx.listener(|panel, paths: &gpui::ExternalPaths, _, cx| {
                 panel.add_room_paths(paths.paths().iter().filter_map(|path| path.to_str().map(str::to_owned)));
                 cx.stop_propagation(); cx.notify();
             })));
         let popup = gpui_base::Popup::new("room-input",shell).w_full().relative().anchor(gpui::Anchor::BottomCenter).offset(px(8.));
         let menu = (self.enabled && focused && !composing).then(|| self.mention_panel(&input,window,cx)).flatten();
-        let view = div().w(gpui::relative(0.92)).min_w_0().flex_none().child(popup.when_some(menu, |popup,menu| popup.content(menu)));
+        let view = div().w(gpui::relative(oneiron::WIDTH_RATIO)).min_w_0().flex_none().child(popup.when_some(menu, |popup,menu| popup.content(menu)));
         (view, sent)
     }
 }

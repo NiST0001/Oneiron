@@ -14,6 +14,14 @@ fn face(card: bool) -> gpui::AnyElement {
         .absolute().inset_0().into_any_element()
 }
 
+struct Host(Entity<SidebarView>);
+impl Render for Host {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu = self.0.update(cx, |v, cx| v.row_menu_overlay(&Default::default(), window, cx));
+        div().size_full().child(self.0.clone()).children(menu)
+    }
+}
+
 #[test]
 fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
     gpui_platform::headless().run(|cx| {
@@ -34,6 +42,8 @@ fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
             let view = cx.new(|cx| {
                 let mut view = SidebarView::new(window, cx, Default::default(), false);
                 view.set_bot_panel(panel.clone(), window, cx);
+                view.set_backend_sessions("/project", vec![]);
+                view.project.headless_row_actions = true;
                 let requests = requests.clone();
                 cx.subscribe(&panel, move |_, _, request: &BusinessRequest, _| requests.borrow_mut().push(request.clone())).detach();
                 let opened = opened.clone();
@@ -41,7 +51,8 @@ fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
                 view
             });
             rail = Some(view.clone());
-            cx.new(|cx| gpui_base::Root::new(view, window, cx))
+            let host = cx.new(|_| Host(view));
+            cx.new(|cx| gpui_base::Root::new(host, window, cx))
         }).unwrap();
         let rail = rail.unwrap();
         let win = AnyWindowHandle::from(win);
@@ -72,10 +83,42 @@ fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
             {"botId":"old","name":"Echo","status":"archived","mode":"direct"},
             {"botId":"current","name":"Echo","status":"active","mode":"cognition"}
         ]);
-        respond("list", json!({}), json!({"items":items,"draft":{}}), cx);
+        let groups = json!([{"id":"first","name":"群甲","members":[]},{"id":"second","name":"群乙","members":[]}]);
+        respond("list", json!({}), json!({"items":items,"groups":groups,"draft":{}}), cx);
         rail.read(cx).shared.borrow_mut().session_hover_tick = true;
-        assert_eq!(draw(cx).iter().filter(|(card, _)| *card).count(), 3);
+        assert_eq!(draw(cx).iter().filter(|(card, _)| *card).count(), 5);
         assert!(!rail.read(cx).shared.borrow().session_hover_tick);
+        let saved = Rc::new(RefCell::new(Vec::new()));
+        let sink = saved.clone();
+        let _sub = cx.subscribe(&rail, move |_, layout: &SidebarLayout, _| sink.borrow_mut().push(json!(layout)));
+        let cards: Vec<_> = draw(cx).into_iter().filter_map(|(card, b)| card.then_some(b)).collect();
+        let drag = |cards: &[Bounds<Pixels>], held: bool, cx: &mut App| {
+            win.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left, position: cards[0].center(), click_count: 1, ..Default::default() }), cx);
+                if held {
+                    rail.update(cx, |v, _| v.bots.drag.as_mut().unwrap().start -= crate::topbar::HOLD);
+                }
+            }).unwrap();
+            draw(cx);
+            win.update(cx, |_, window, cx| {
+                let position = point(cards[1].center().x, cards[1].bottom() - px(8.));
+                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position, pressed_button: Some(MouseButton::Left), ..Default::default() }), cx);
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left, position, click_count: 1, ..Default::default() }), cx);
+            }).unwrap();
+        };
+        drag(&cards[2..], false, cx);
+        assert!(saved.borrow().is_empty());
+        drag(&cards[2..], true, cx);
+        assert_eq!(saved.borrow()[0]["bots"]["agents"], json!({"current":0,"other":1}));
+        drag(&cards[..2], true, cx);
+        let layout = saved.borrow()[1].clone();
+        assert_eq!(layout["bots"]["groups"], json!({"second":0,"first":1}));
+        assert_eq!(layout["bots"]["agents"], saved.borrow()[0]["bots"]["agents"]);
+        assert!(requests.borrow().is_empty());
+        rail.update(cx, |v, _| v.restore_layout(serde_json::from_value(layout).unwrap()));
         let search = rail.read(cx).bots.search().unwrap().clone();
         win.update(cx, |_, window, cx| search.update(cx, |s, cx| s.set_value("echo", window, cx))).unwrap();
         let faces = draw(cx);
@@ -106,6 +149,45 @@ fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
         respond("archive", json!({"botId":"old","archived":false}), json!({"items":items}), cx);
         assert_eq!(panel.read(cx).chat_name("old"), Some("Echo"));
         assert!(opened.borrow().is_empty());
+
+        // Both agents are named Echo. Menu actions keep the clicked ID, even
+        // while the other agent is the current chat.
+        let faces = draw(cx);
+        let second = faces.iter().filter(|(card, _)| *card).nth(1).unwrap().1;
+        let open_menu = |bounds: Bounds<Pixels>, cx: &mut App| {
+            let anchor = point(bounds.left() + px(14.), bounds.center().y);
+            win.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Right, position: anchor, click_count: 1, ..Default::default() }), cx);
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Right, position: anchor, click_count: 1, ..Default::default() }), cx);
+            }).unwrap();
+            draw(cx);
+            assert!(rail.read(cx).row_menu_open());
+            assert!(requests.borrow().is_empty());
+            anchor
+        };
+        let choose = |anchor: gpui::Point<Pixels>, y, cx: &mut App| {
+            click(Bounds::new(anchor + point(px(20.), px(y)), size(px(2.), px(2.))), cx);
+            draw(cx);
+        };
+        let at = open_menu(second, cx);
+        choose(at, 79., cx); // Delete opens a separate confirmation.
+        assert!(rail.read(cx).row_menu_open() && requests.borrow().is_empty());
+        choose(at, 123., cx); // Cancel.
+        assert!(!rail.read(cx).row_menu_open() && requests.borrow().is_empty());
+        let at = open_menu(second, cx);
+        choose(at, 79., cx);
+        choose(at, 155., cx);
+        respond("delete", json!({"botId":"old"}), json!({"items":[items[0],items[2]]}), cx);
+        assert_eq!(panel.read(cx).chat_name("current"), Some("Echo"));
+        assert!(panel.read(cx).chat_name("old").is_none());
+        draw(cx);
+        let at = open_menu(cards[0], cx);
+        choose(at, 47., cx);
+        let request = requests.borrow_mut().pop().unwrap();
+        assert_eq!(request.params["operation"], "read");
+        assert_eq!(request.params["args"], json!({"botId":"current"}));
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }

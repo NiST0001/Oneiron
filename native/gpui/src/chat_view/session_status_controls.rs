@@ -144,7 +144,7 @@ pub(super) fn face(button: Button, radius: f32, level: f32, permanent: bool, for
 
 const YOLO_RADIUS: f32 = 3.;
 
-fn yolo_indicator(selected: bool, glow: f32, hover: f32, lamps: Option<super::ChatFrameState>) -> impl IntoElement {
+pub(crate) fn yolo_indicator(selected: bool, glow: f32, hover: f32, lamps: Option<super::ChatFrameState>) -> impl IntoElement {
     use gpui::{Bounds, BoxShadow, Pixels, canvas, point, size};
     let red = rgb(crate::theme::Role::Alert.rgb()).blend(rgb(0xffffff).opacity(hover * 0.35));
     canvas(move |slot: Bounds<Pixels>, window, _| {

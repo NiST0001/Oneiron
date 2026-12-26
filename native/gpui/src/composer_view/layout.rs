@@ -236,7 +236,8 @@ impl MainView {
             .children(self.draft_links(cx));
         let anchor = self.bounds.clone();
         let shell = if self.oneiron {
-            oneiron::shell(anchor.clone(), self.forced_colors, clearance.is_some(), status, row)
+            let bounds = anchor.clone();
+            oneiron::shell(move |face, _, _| *bounds.borrow_mut() = face, self.forced_colors, clearance.is_some(), status, row)
         } else { composer_shell(self.bounds.clone(), self.forced_colors, shape, status, row) };
         let resize = space.filter(|_| !self.panel_open && !self.oneiron_home && !draining_search && self.status_window_active(window))
             .map(|space| {

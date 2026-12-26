@@ -31,7 +31,7 @@ mod layout;
 mod main_view;
 mod media_strip;
 mod model_search;
-mod oneiron;
+pub(crate) mod oneiron;
 mod resize;
 mod run_indicator;
 mod sender_button;
@@ -596,10 +596,11 @@ impl Render for ComposerView {
         // Keep the nominal gaps, but yield them before the caret's minimum
         // column when the dock gives Chat a narrow pane.
         let gap = || div().w(if pixel { px(if narrow { 7. } else { 14. }) } else { composer_px(16.) }).flex_shrink_1();
-        div().relative().w_full().min_h(px(if pixel { oneiron::EDITOR_HEIGHT } else { COMPOSER_MIN_HEIGHT }))
-            .flex().items_center()
-            .px(if pixel { px(16.) } else { composer_px(16.) })
-            .py(if pixel { px(9.) } else { composer_px(COMPOSER_ROW_PADDING) })
+        let row = if pixel { oneiron::editor_row() } else {
+            div().relative().w_full().min_h(px(COMPOSER_MIN_HEIGHT)).flex().items_center()
+                .px(composer_px(16.)).py(composer_px(COMPOSER_ROW_PADDING))
+        };
+        row
             .when(attachment_visible, |row| row.child(
                 div().relative().size(button_size).flex_none().child(
                     Button::new(attachment_epoch.map_or_else(|| ElementId::from("composer-attachment"), |epoch| ElementId::from(("backend-composer-attachment", epoch))))

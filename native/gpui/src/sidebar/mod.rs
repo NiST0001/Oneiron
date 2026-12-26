@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod benchmark;
 mod bots;
+pub(crate) use bots::order::{BotList, BotRow};
 pub(crate) mod footer_unread;
 mod pending_view;
 pub(crate) mod pending_navigation;
@@ -494,6 +495,7 @@ impl SidebarView {
             self.row_press = None;
             self.row_drag = None;
             self.sorting = Default::default();
+            self.bots.drag = None;
             self.suspend_scroll();
             self.retire_pending(window, cx);
             if self.focus.contains_focused(window, cx) { window.blur(cx); }
@@ -543,6 +545,7 @@ impl SidebarView {
         self.running = running;
         self.reduced = reduced_motion || self.forced_colors;
         self.panel_open = panel_open;
+        if !running || marks_blocked { self.bots.drag = None; }
         self.motion.advance(self.now, self.reduced);
         let flight = self.motion.is_animating();
         for (mode, handle) in [(SidebarMode::Sessions, &self.session_scroll), (SidebarMode::Settings, &self.settings_scroll)] {
@@ -590,6 +593,7 @@ impl SidebarView {
         let target = if open { SidebarMode::Settings } else { self.motion.chat_target() };
         if target == self.motion.target() { return; }
         self.now = self.clock.advance(self.started.elapsed(), self.running);
+        self.bots.drag = None;
         self.motion.request(self.now, target, self.row_count());
         self.refresh_flight(window, cx);
     }
@@ -610,6 +614,7 @@ impl SidebarView {
         self.project.retire_press();
         self.project.retire_feedback();
         self.retire_pending(window, cx);
+        self.bots.drag = None;
         self.motion = SidebarMotion::new(if bot { SidebarMode::Bots } else { SidebarMode::Sessions });
         self.refresh_flight(window, cx);
         true
@@ -661,7 +666,8 @@ impl Render for SidebarView {
             .child(row_prepaint);
         if self.motion.mode() == SidebarMode::Bots {
             let width = width.min(320.);
-            return root.w(px(width)).pt(px(self.top_inset)).child(self.bot_rail(width, window, cx));
+            return root.w(px(width)).pt(px(self.top_inset)).child(self.bot_rail(width, window, cx))
+                .child(self.drag_layer(window, cx));
         }
         let height = self.rail_height(window);
         let extent = [width.max(WIDE), height.max(300.0)];

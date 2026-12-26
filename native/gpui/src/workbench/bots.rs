@@ -29,6 +29,8 @@ pub(crate) struct BotPanel {
     bots: Rc<[Value]>,
     rooms: groups::Rooms,
     avatars: BTreeMap<String, avatar::Picture>,
+    bot_paths: BTreeMap<String, String>,
+    pulse_origin: std::time::Instant,
     avatar: avatar::Editor,
     models: models::ModelDirectory,
     plugins: Vec<Value>,
@@ -79,7 +81,7 @@ impl BotPanel {
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), group_background: BusinessPanelState::new("bots", tickets.clone()),
             follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
-            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
+            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
@@ -105,7 +107,7 @@ impl BotPanel {
     }
     pub fn set_scope(&mut self, scope: BusinessScope, cx: &mut Context<Self>) {
         if self.wire.scope() == &scope { return; }
-        if self.wire.scope().epoch != scope.epoch { self.rooms.reset_streams(); }
+        if self.wire.scope().epoch != scope.epoch { self.rooms.reset_streams(); self.bot_paths.clear(); }
         self.refresh = scope.active && self.page != Page::Fact;
         self.picker.retire();
         self.group_background.set_scope(BusinessScope { active: scope.active && self.page == Page::Group, ..scope.clone() });
@@ -156,7 +158,9 @@ impl BotPanel {
         self.delete_confirm = None;
         self.fields.clear();
         self.create_directory = None;
-        self.avatar = avatar::Editor::new(self.avatars.get(label(&form["botId"])).cloned());
+        let picture = if page == Page::GroupEdit { self.rooms.avatars.get(label(&form["id"])) }
+            else { self.avatars.get(label(&form["botId"])) };
+        self.avatar = avatar::Editor::new(picture.cloned());
         self.plugins.clear();
         self.capabilities.clear();
         if self.page == Page::Profile {
@@ -217,7 +221,7 @@ impl BotPanel {
         if let Some((reply, params)) = self.group_background.receive_with_params(response) {
             return self.finish_group_background(reply, params, cx);
         }
-        let Some(reply) = self.wire.receive(response) else { return; };
+        let Some((reply, params)) = self.wire.receive_with_params(response) else { return; };
         let mut data = reply.payload;
         if reply.operation == "group.send" {
             self.finish_group_send(!reply.error && !data["error"].is_string(), cx);
@@ -232,6 +236,9 @@ impl BotPanel {
             match reply.operation.as_str() {
                 op if op.starts_with("group.") => self.receive_group(op, data, cx),
                 "open" => {
+                    if let Some(path) = data["sessionPath"].as_str() {
+                        self.bot_paths.insert(label(&self.selected["botId"]).to_owned(), path.to_owned());
+                    }
                     self.show(Page::List, Value::Null);
                     cx.emit(BotOpen { id: label(&self.selected["botId"]).into(), name: label(&data["name"]).into(),
                         target: ConversationTarget { cwd: label(&data["cwd"]).into(),
@@ -261,14 +268,15 @@ impl BotPanel {
                 }
                 "detail" => self.show(Page::Fact, data["item"].take()),
                 "delete" => {
-                    let id = label(&self.form["botId"]).to_owned();
-                    if self.selected["botId"].as_str() == Some(id.as_str()) { self.selected = Value::Null; }
-                    self.show(Page::List, Value::Null);
+                    let id = label(&params["args"]["botId"]).to_owned();
+                    if self.selected["botId"] == id { self.selected = Value::Null; }
+                    if self.page == Page::Profile && self.form["botId"] == id { self.show(Page::List, Value::Null); }
+                    self.bot_paths.remove(&id);
                     cx.emit(BotDeleted { id });
                 }
                 _ => {
                     if reply.operation == "list" {
-                        self.rooms.list = rows(&data["groups"]).to_vec();
+                        self.rooms.set_list(data["groups"].take());
                         self.group_activity(&data["activity"]);
                         self.template = data["draft"].take();
                         self.default_directory = label(&data["defaultDirectory"]).to_owned();

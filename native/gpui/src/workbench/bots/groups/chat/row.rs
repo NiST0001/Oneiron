@@ -29,8 +29,8 @@ impl BotPanel {
         let author = if live {
             member_name(group, bot).unwrap_or(bot)
         } else if bot.is_empty() && !notice { tr("我") } else { msg.name.as_str() };
-        let mut heading = style::actions();
-        if let Some(pic) = self.avatars.get(bot) { heading = heading.child(avatar::view(pic, 32.)); }
+        let mine = bot.is_empty() && !notice;
+        let mut heading = style::actions().when(mine, |bar| bar.justify_end());
         if !author.is_empty() { heading = heading.child(div().text_color(rgb(p.selection_ink())).child(author.to_owned())); }
         if notice { heading = heading.child(tr("提示")); }
         if let Some(n) = msg.round {
@@ -63,7 +63,7 @@ impl BotPanel {
             }
             format!("group-speaker-{room}-{bot}")
         };
-        let mut card = style::settings_surface(p, cx).p_3().gap_1().child(heading);
+        let mut card = style::settings_surface(p, cx).w_auto().max_w_full().p_3().gap_1();
         if let Some(quote) = &msg.quote && let Some(seq) = quote.seq {
             let author = if quote.name.is_empty() { tr("我") } else { quote.name.as_str() };
             card = card.child(style::settings_hint(&format!("↪ #{seq} {author} · {}", quote.text), p).truncate());
@@ -84,6 +84,15 @@ impl BotPanel {
             }
             card = card.child(style::settings_hint(name, p).truncate());
         }
-        shell.id(key).pb_3().child(card).into_any_element()
+        if notice {
+            return shell.id(key).items_center().pb_3().child(heading).child(card).into_any_element();
+        }
+        let column = div().flex().flex_col().min_w_0().max_w(gpui::relative(0.82)).gap_1()
+            .when(mine, |col| col.items_end()).when(!mine, |col| col.items_start())
+            .child(heading).child(card);
+        shell.id(key).flex_row().items_start().gap_3().pb_4()
+            .when(mine, |row| row.flex_row_reverse())
+            .child(self.badge(author, self.avatars.get(bot), 40., live && msg.stage != "done"))
+            .child(column).into_any_element()
     }
 }

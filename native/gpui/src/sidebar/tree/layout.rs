@@ -15,6 +15,8 @@ pub(crate) struct SidebarLayout {
     closed_projects: BTreeSet<String>,
     closed_branches: BTreeSet<String>,
     favorites_closed: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::sidebar) bots: BTreeMap<String, BTreeMap<String, usize>>,
 }
 
 impl EventEmitter<SidebarLayout> for SidebarView {}
@@ -111,8 +113,7 @@ impl Siblings {
 
     pub(in crate::sidebar) fn destination(&self, target: &Row, after: bool) -> Option<usize> {
         let at = self.rows.iter().position(|r| r.same_target(target))?;
-        let to = at + usize::from(after) - usize::from(at > self.from);
-        (at != self.from && to != self.from).then_some(to)
+        crate::sidebar::row_drag::destination(self.from, at, after)
     }
 
     pub(in crate::sidebar) fn current(&self, tree: &Tree, plan: &RowPlan) -> bool {
@@ -172,7 +173,7 @@ impl SidebarView {
     }
 
     pub(in crate::sidebar) fn save_sidebar_layout(&mut self, cx: &mut Context<Self>) {
-        if !self.tree.is_backend() { return; }
+        if !self.tree.is_backend() && self.bots.search().is_none() { return; }
         // An explicit reorder already includes the current folds.
         self.tree.folds.layout = false;
         cx.emit(self.tree.layout.clone());

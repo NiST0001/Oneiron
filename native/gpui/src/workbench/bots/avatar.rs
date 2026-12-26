@@ -35,14 +35,58 @@ pub(super) fn view(image: &Picture, size: f32) -> gpui::Img {
     img(image.clone()).size(px(size)).flex_none().rounded(px(size * 0.25)).object_fit(ObjectFit::Cover)
 }
 
+// Keep compressed images out of selection events, group forms and row clones.
+pub(super) fn pictures(rows: &mut [Value], key: &str) -> BTreeMap<String, Picture> {
+    rows.iter_mut().filter_map(|row| {
+        let bytes = base64(row.as_object_mut()?.remove("avatar")?.as_str()?)?;
+        Some((label(&row[key]).to_owned(), picture(bytes)))
+    }).collect()
+}
+
+fn portrait(name: &str, picture: Option<&Picture>, side: f32, palette: NativePalette) -> Div {
+    let face = div().relative().size(px(side)).flex_none().rounded_full().flex().items_center().justify_center();
+    if let Some(image) = picture { return face.child(view(image, side).rounded_full()); }
+    let initial = name.trim().chars().next().unwrap_or('+');
+    face.bg(gpui::rgb(palette.colors().surface)).text_color(gpui::rgb(palette.colors().text))
+        .text_size(px(side * 0.5)).line_height(px(side)).child(initial.to_string())
+}
+
 impl BotPanel {
+    pub(super) fn badge(&self, name: &str, picture: Option<&Picture>, side: f32, running: bool) -> Div {
+        use crate::{controls::{content_glass, ember}, theme::Role};
+        use oneiron_raytrace_lab::ui_material::UiLightShape;
+        let face = portrait(name, picture, side, self.palette);
+        if !running { return face; }
+        let contrast = self.palette == NativePalette::Contrast;
+        let start = self.pulse_origin;
+        face.child(gpui::canvas(move |slot, window, cx| {
+            let face = style::projected_icon(slot).dilate(px(3.));
+            if !face.intersects(&window.content_mask().bounds) { return None; }
+            let lit = !contrast && content_glass::light_frame(window).is_some();
+            let animate = lit && window.is_visible() && window.is_window_active() && !cx.reduce_motion();
+            let power = if animate {
+                window.request_animation_frame();
+                0.7 + 1.1 * ember::RUNNING_PULSE.sample(start.elapsed().as_secs_f64())
+            } else { 1.65 };
+            if lit {
+                let radius = face.size.width.as_f32() * 0.5 - 1.;
+                content_glass::shaped_light(window, face.center(), UiLightShape::Ring { radius, stroke: 2. },
+                    power, Role::Running.linear());
+            }
+            Some((face, lit, power))
+        }, move |_, mark, window, _| {
+            let Some((face, lit, power)) = mark else { return; };
+            let ink = gpui::rgb(if contrast { 0xffffff } else { Role::Running.rgb() });
+            if lit { ember::glow(Role::Running, window, face, 12., power * 0.36); }
+            let ink = ink.opacity(if lit { power * 0.5 } else { 1. });
+            window.paint_quad(gpui::outline(face, ink, gpui::BorderStyle::Solid)
+                .corner_radii(face.size.width * 0.5).border_widths(px(2.)));
+        }).absolute().inset_0().size_full())
+    }
+
     pub(super) fn set_directory(&mut self, items: Value) {
-        // Keep the compressed image out of selection events and row clones.
         let Value::Array(mut rows) = items else { return; };
-        self.avatars = rows.iter_mut().filter_map(|row| {
-            let bytes = base64(row.as_object_mut()?.remove("avatar")?.as_str()?)?;
-            Some((label(&row["botId"]).to_owned(), picture(bytes)))
-        }).collect();
+        self.avatars = pictures(&mut rows, "botId");
         self.bots = rows.into();
     }
 
@@ -98,7 +142,7 @@ impl BotPanel {
 
 #[test]
 fn avatar_edits_are_local_and_only_the_square_thumbnail_is_submitted() {
-    let image = picture(vec![4, 5, 6]);
+    let image = picture(vec![7, 8, 9]);
     assert!(Crop::load(b"invalid").is_none());
     let mut panel = BotPanel::new(Default::default(), false);
     panel.set_directory(json!([{"botId":"a","avatar":"AQID"}, {"botId":"b"}]));
@@ -111,6 +155,10 @@ fn avatar_edits_are_local_and_only_the_square_thumbnail_is_submitted() {
     assert_eq!(args, json!({"avatarPng":null}));
     panel.show(Page::Profile, json!({"botId":"b"}));
     assert!(panel.avatar.current.is_none());
+    panel.rooms.set_list(json!([{"id":"a","avatar":"BAUG"}]));
+    panel.show(Page::GroupEdit, json!({"id":"a"}));
+    assert_eq!(panel.avatar.current.as_ref().unwrap().bytes(), &[4, 5, 6]);
+    assert!(panel.rooms.list[0].get("avatar").is_none());
     panel.avatar.current = Some(image.clone());
     panel.avatar.apply(&mut args);
     assert_eq!(args["avatarPng"], json!(image.bytes()));

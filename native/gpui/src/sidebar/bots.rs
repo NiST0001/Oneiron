@@ -8,6 +8,8 @@ use gpui_base::input::{InputEvent, InputState};
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
+pub(crate) mod order;
+
 const SAMPLES: [(&str, &str); 4] = [
     ("tide", "观察卡"), ("amber", "夜景"), ("violet", "留白"), ("mint", "薄荷"),
 ];
@@ -17,6 +19,8 @@ pub(super) struct BotRail {
     directory: Option<(Entity<BotPanel>, Entity<InputState>)>,
     active: Option<String>,
     preview: usize,
+    pub(super) drag: Option<order::Drag>,
+    pub(super) skip_click: bool,
     pub(super) scroll: SmoothScrollHandle,
 }
 
@@ -36,6 +40,7 @@ impl SidebarView {
         });
         cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.bots.drag = None;
                 this.bots.scroll.cancel();
                 this.bots.scroll.native().set_offset(Default::default());
                 cx.notify();
@@ -54,19 +59,20 @@ impl SidebarView {
         }
     }
 
-    pub(super) fn bot_rail(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn bot_rail(&mut self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let enabled = self.running && !self.session_marks_blocked;
         let scroll = &self.bots.scroll;
         scroll.set_animation_enabled(enabled && !self.reduced);
         let body = if let Some((panel, search)) = &self.bots.directory {
-            panel.update(cx, |panel, cx| panel.sidebar(self.bots.active.as_deref(), width, search, window, cx))
+            let mut list = BotList::new(cx.entity(), &self.tree.layout, &mut self.bots.drag);
+            panel.update(cx, |panel, cx| panel.sidebar(&mut list, self.bots.active.as_deref(), width, search, window, cx))
         } else {
             let p = if self.forced_colors { NativePalette::Contrast } else { NativePalette::default() };
             let mut list = div().w_full().flex().flex_col().gap_2()
                 .child(div().text_color(rgb(p.colors().text)).text_size(px(18.)).child(crate::i18n::tr("智能体 · 本地预览")));
             for (i, (route, name)) in SAMPLES.into_iter().enumerate() {
                 let id = ElementId::from(("sample-bot", i));
-                let card = bot_card(id, name, crate::i18n::tr("本地预览"), None, self.bots.preview_route() == route, enabled, 0, p, window, cx)
+                let card = bot_card(id, name, crate::i18n::tr("本地预览"), None, self.bots.preview_route() == route, None, enabled, 0, p, window, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.bots.preview = i;
                         cx.notify();
