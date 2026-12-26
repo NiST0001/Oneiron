@@ -94,7 +94,7 @@ fn apply_motion(clip: &mut Value, motion: &[Value], sign: f64) {
             let i = keys.partition_point(|k| time(k) <= position);
             let original = match (keys[..i].last(), keys.get(i)) {
                 (Some(a), Some(b)) => {
-                    let t = curve_weight(label(&a["ease"]), (position - time(a)) as f64 / (time(b) - time(a)) as f64);
+                    let t = inspector::key_weight(a, (position - time(a)) as f64 / (time(b) - time(a)) as f64);
                     value(a) + (value(b) - value(a)) * t
                 }
                 (Some(a), _) => value(a), (None, Some(b)) => value(b), _ => base,
@@ -197,6 +197,17 @@ impl CreationPanel {
                     apply_motion(clip, &motion, sign);
                     Ok(())
                 });
+            }));
+        }
+        for (action, title) in [("motion.stabilize", crate::tr_format!("平滑防抖", "Stabilize")),
+            ("motion.reframe", crate::tr_format!("主体居中", "Center subject")),
+            ("motion.mask", crate::tr_format!("跟踪蒙版", "Track mask"))] {
+            let target = id(clip).to_owned();
+            bar = bar.child(self.action(action, &title, window, cx, move |this, cx| {
+                let report = &this.data["analysisFrames"];
+                let args = json!({"sequenceId":this.video.sequence,"action":action,"clipId":target,
+                    "motion":report["motion"],"region":report["region"]});
+                this.send("video.edit", args, cx);
             }));
         }
         bar

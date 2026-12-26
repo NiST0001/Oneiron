@@ -37,11 +37,15 @@ export function createPermissionToolWrapper(channel: PermissionRuntimeChannel, o
       const authorizedInput = inputHash()
       const categories = classify(input)
       const permission = takePermissionIntent(toolCallId, toolName, input, options.cwd)
-      const lease = await channel.beginExecution({ toolCallId, toolName, cwd: options.cwd, categories, ...(permission ? { permission } : {}) })
+      const request = { toolCallId, toolName, cwd: options.cwd, categories, ...(permission ? { permission } : {}) }
+      // The worker's gate combines the member turn and SDK tool signals.
+      const signal: AbortSignal | undefined = permission?.subagent
+        ? Reflect.get(input as object, Symbol.for('oneiron.subagent.abort')) ?? args[2] : undefined
+      const lease = await (signal ? channel.beginExecution(request, signal) : channel.beginExecution(request))
       try {
         // Admission may have waited while the SDK's original signal was cancelled,
         // the descriptor was replaced, or the validated input/source changed.
-        if (args[2]?.aborted) throw new Error('Tool execution aborted before admission')
+        if (signal?.aborted || args[2]?.aborted) throw new Error('Tool execution aborted before admission')
         if (inputHash() !== authorizedInput || tool.name !== toolName || Reflect.get(tool, 'execute', tool) !== originalExecute
           || JSON.stringify(classify(input)) !== JSON.stringify(categories)) throw new Error('SDK tool execution identity changed')
         return await Reflect.apply(originalExecute, tool, args)

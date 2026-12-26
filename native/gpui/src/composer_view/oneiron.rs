@@ -172,7 +172,7 @@ pub(super) struct FloatingConversation {
     pub navigation: Option<AnyElement>,
     pub composer: AnyElement,
     pub requests: Option<AnyElement>,
-    pub references_only: bool,
+    pub overlay: bool,
     pub request_glass: RequestGlass,
     pub request_lift: f32,
     pub reserve_navigation: bool,
@@ -208,8 +208,8 @@ impl Element for FloatingConversation {
         let width = AvailableSpace::Definite(bounds.size.width);
         let composer = self.composer.layout_as_root(size(width, AvailableSpace::Definite(bounds.size.height)), window, cx);
         let uncovered = (bounds.size.height - composer.height).max(px(0.));
-        // Keep the scroller behind both surfaces. Only its tail needs space
-        // for the actual (possibly collapsed) request stack.
+        // Permissions, questions and reference candidates share the editor's
+        // overlay layer. Only in-flow workspace controls add tail clearance.
         let mut projection = None;
         let panel = self.requests.as_mut().map(|panel| {
             let gutter = if self.reserve_navigation { px(crate::chat_view::history_rail::GUTTER_WIDTH) } else { px(0.) };
@@ -229,7 +229,7 @@ impl Element for FloatingConversation {
                 }));
             (origin, measured.height + px(8.))
         });
-        let covered = composer.height + panel.filter(|_| !self.references_only).map_or(px(0.), |(_, height)| height);
+        let covered = composer.height + panel.filter(|_| !self.overlay).map_or(px(0.), |(_, height)| height);
         let floats = history_floats(uncovered, self.topbar_inset);
         self.clearance.set(if floats { covered + px(8.) } else { px(0.) });
         let history_height = if floats { bounds.size.height } else { (bounds.size.height - covered).max(px(0.)) };

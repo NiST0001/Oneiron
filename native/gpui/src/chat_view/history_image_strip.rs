@@ -65,14 +65,6 @@ fn preview_image(image: &Arc<RenderImage>) -> impl IntoElement + use<> {
     img(image.clone()).absolute().inset_0().size_full().rounded(px(8.)).object_fit(ObjectFit::Contain)
 }
 
-/// Adapt the worker's already decoded bounded pixels to a GPUI atlas source.
-pub(crate) fn render_thumbnail(preview: &oneiron_native_dev::private_preview::MediaPreview) -> Option<Arc<RenderImage>> {
-    let pixels = oneiron_native_dev::private_preview::MediaPreview {
-        width: preview.width, height: preview.height, rgba: preview.rgba.clone(),
-    }.into_bgra()?;
-    Some(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ToolSlot {
     pub part_index: u64,

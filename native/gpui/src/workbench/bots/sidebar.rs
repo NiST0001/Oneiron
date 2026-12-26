@@ -74,6 +74,11 @@ impl BotPanel {
         body
     }
 
+    pub(super) fn open_member(&mut self, bot: Value, cx: &mut Context<Self>) {
+        self.selected = bot;
+        self.send("open", json!({"botId":self.selected["botId"]}), cx);
+    }
+
     fn bot_row(&self, bot: &Value, current: bool, compact: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let id = label(&bot["botId"]);
         let name = label(&bot["name"]);
@@ -91,8 +96,7 @@ impl BotPanel {
                     panel.show(Page::List, Value::Null);
                     cx.emit(ShowBotPage);
                 } else {
-                    panel.selected = selected.clone();
-                    panel.send("open", json!({"botId":selected["botId"]}), cx);
+                    panel.open_member(selected.clone(), cx);
                 }
                 cx.stop_propagation();
                 cx.notify();

@@ -11,6 +11,7 @@ export const IPC_EVENTS = {
   AgentState: 'oneiron:agent-state',
   VerificationRuns: 'oneiron:verification-runs',
   VerificationLog: 'oneiron:verification-log',
+  BotGroup: 'oneiron:bot-group',
   GitSnapshot: 'oneiron:git-snapshot',
   CreationProjectChanged: 'oneiron:creation-project-changed',
   CreationRenderProgress: 'oneiron:creation-render-progress',

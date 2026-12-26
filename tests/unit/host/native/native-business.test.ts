@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeBusinessService, nativeBusinessLane, NativeBusinessPublicationRetiredError } from '../../../../src/host/native/business/registry'
 import type { NativeBusinessDomain } from '../../../../src/host/native/business/types'
+import { parseAgentRequest } from '../../../../src/shared/desktop-protocol/agent'
 import { parseNativeBusinessRequest } from '../../../../src/shared/desktop-protocol/native-business'
 
 const target = { cwd: '/project', sessionPath: '/project/session.jsonl', sessionId: 'session', selectionRevision: 1 }
@@ -19,6 +20,17 @@ const compose = (domains: NativeBusinessDomain[], assertTarget = (_target: typeo
   createNativeBusinessService({ domains, ownerId: 1, assertCurrent() {}, assertTarget })
 
 describe('native business strict composition router', () => {
+  it('accepts signed personality values through both parsers while revisions remain integers', () => {
+    const params = { domain: 'bots', operation: 'mind.edit', target: null, intentRevision: 1,
+      args: { botId: 'a', change: { edit: 'update', value: -0.25, revision: 2 } } }
+    const wire = () => parseAgentRequest(JSON.stringify({ kind: 'request', id: 1, method: 'business.request', params }))
+    expect(wire().params).toEqual(params)
+    expect(parseNativeBusinessRequest(JSON.stringify(params))).toEqual(params)
+    params.args.change.revision = 0.5
+    expect(wire).toThrow()
+    expect(() => parseNativeBusinessRequest(JSON.stringify(params))).toThrow()
+  })
+
   it('separates actual read services from writes while keeping conflicting writes together', async () => {
     expect(nativeBusinessLane('git', 'diff', target)).not.toBe(nativeBusinessLane('git', 'stage', target))
     expect(nativeBusinessLane('git', 'stage', target)).toBe(nativeBusinessLane('git', 'commit', target))

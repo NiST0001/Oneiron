@@ -3,18 +3,34 @@ use super::*;
 use std::cell::OnceCell;
 
 pub(super) struct Drag {
-    project: String,
-    revision: Value,
     from: Value,
     ids: OnceCell<Vec<String>>,
-    token: Rc<()>,
+    token: Rc<Source>,
 }
 
-struct Active(gpui::WindowId, std::rc::Weak<()>);
+pub(super) struct Source {
+    project: String,
+    revision: Value,
+}
+
+impl Source {
+    fn matches(&self, view: &CreationPanel) -> bool {
+        let project = &view.data["project"];
+        view.ready() && project["id"] == self.project && project["revision"] == self.revision
+    }
+}
+
+struct Active(gpui::WindowId, std::rc::Weak<Source>);
 impl gpui::Global for Active {}
 
 pub(crate) fn dragging_asset(window: &Window, cx: &App) -> bool {
     cx.has_active_drag() && cx.try_global::<Active>().is_some_and(|a| a.0 == window.window_handle().window_id() && a.1.strong_count() > 0)
+}
+
+pub(super) fn source(view: &CreationPanel, window: &Window, cx: &App) -> Option<std::rc::Weak<Source>> {
+    if !dragging_asset(window, cx) { return None; }
+    let token = &cx.global::<Active>().1;
+    token.upgrade()?.matches(view).then(|| token.clone())
 }
 
 struct Preview(String);
@@ -37,8 +53,8 @@ impl CreationPanel {
     pub(in crate::creation) fn asset_source<E: StatefulInteractiveElement>(&self, element: E, asset: &Value, cx: &Context<Self>) -> E {
         if !self.ready() { return element; }
         let project = &self.data["project"];
-        let drag = Drag { project: studio::id(project).to_owned(), revision: project["revision"].clone(),
-            from: self.move_source(self.entry_folder(asset)), ids: OnceCell::new(), token: Rc::new(()) };
+        let token = Rc::new(Source { project: studio::id(project).to_owned(), revision: project["revision"].clone() });
+        let drag = Drag { from: self.move_source(self.entry_folder(asset)), ids: OnceCell::new(), token };
         let owner = cx.entity();
         let id = studio::id(asset).to_owned();
         let name = file_name(asset).to_owned();
@@ -46,7 +62,7 @@ impl CreationPanel {
             cx.set_global(Active(window.window_handle().window_id(), Rc::downgrade(&drag.token)));
             let view = owner.read(cx);
             let ids = drag.ids.get_or_init(|| {
-                if view.page == CreationPage::Assets && !view.entity_target() && view.form["assetIds"][&id] == true { view.selected_assets() }
+                if matches!(view.page, CreationPage::Assets | CreationPage::Entities) && !view.entity_target() && view.form["assetIds"][&id] == true { view.selected_assets() }
                 else { vec![id.clone()] }
             });
             let title = if ids.len() == 1 { name.clone() } else { crate::tr_format!("{} 项素材", "{} assets", ids.len()) };
@@ -63,8 +79,7 @@ impl CreationPanel {
         receive: impl Fn(&mut Self, &[String], &Value, &mut Window, &mut Context<Self>) + 'static) -> E {
         element.on_drop(cx.listener(move |this, drag: &Drag, window, cx| {
             cx.stop_propagation();
-            let project = &this.data["project"];
-            if !this.ready() || project["id"] != drag.project || project["revision"] != drag.revision { return; }
+            if !drag.token.matches(this) { return; }
             if let Some(ids) = drag.ids.get() { receive(this, ids, &drag.from, window, cx); }
         }))
     }

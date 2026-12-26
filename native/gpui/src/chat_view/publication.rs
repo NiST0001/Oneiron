@@ -497,7 +497,7 @@ impl ChatView {
         if self.backend.is_some() {
             self.backend_scroll.get(&key).map_or(gpui::Point::default(), |scroll| scroll.handle.offset())
         } else {
-            self.views.get(&key).map_or(gpui::Point::default(), |view| view.transcript.offset())
+            self.views.get(&key).map_or(gpui::Point::default(), |view| view.transcript_smooth.native().offset())
         }
     }
 

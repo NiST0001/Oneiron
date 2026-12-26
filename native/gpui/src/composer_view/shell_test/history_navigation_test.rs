@@ -150,14 +150,17 @@ fn full_history_real_root_preserves_tracked_range_and_mounts_early_rail() {
             let rail = main.update(cx, |view, cx| view.chat.history_navigation(
                 &crate::chat_view::ChatGlassFrame::new(false), false, false, cx.entity().downgrade())).unwrap();
             assert_eq!((rail.gesture)(window, cx), main.read(cx).history_reading_gesture(ROUTE));
-            // Use the actual ScrollHandle to expose the long last row. Production
-            // visibility remains Hidden, so headless supplies no follow receipt.
+            // Headless supplies no follow receipt. Measurements above the long
+            // final row can shift both the offset and range on subsequent paints.
             handle.set_offset(point(px(0.), -handle.max_offset().y));
             for _ in 0..4 { draw(window, cx); }
             let before = handle.offset();
+            assert_eq!(before.y, -handle.max_offset().y, "initial layout starts at the tail");
+            main.read(cx).chat.begin_history_navigation_for_test();
             handle.set_offset(point(px(0.), before.y + px(192.)));
             for _ in 0..4 { draw(window, cx); }
             assert!(handle.offset().y > before.y + px(100.));
+            assert!(handle.max_offset().y + handle.offset().y > px(100.), "stay above the remeasured tail");
             assert!(!frame.borrow().history_marks.is_empty(), "real Root prepaint mounted rail faces");
             let gesture = main.read(cx).history_reading_gesture(ROUTE);
             window.dispatch_event(PlatformInput::Scroll(ScrollEvent {

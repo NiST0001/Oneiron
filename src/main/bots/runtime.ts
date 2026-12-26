@@ -13,6 +13,7 @@ import { dailyDelay, localDay } from '../memory/maintenance'
 import type { GroupTurn } from './groups'
 import type { groupContext } from './groups/context'
 import { runGroupTurn } from './groups/runtime'
+import { groupActivity, type GroupCommand } from './groups/activity'
 import { botContext, windowStart } from './context'
 import { memoryBatch } from './memory-batch'
 import { dialogueEntry } from './dialogue'
@@ -153,7 +154,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       return { content: [{ type: 'text' as const, text: '已登记本轮记忆任务。' }], details: {} }
     } })
   let compact: () => Promise<string>
-  let group: (argument: string, stop: boolean) => Promise<string>
+  let group: GroupCommand
   let wake: (id: string) => Promise<string>
   let runReflection: (() => Promise<string>) | undefined
   const extension: ExtensionFactory = pi => {
@@ -162,6 +163,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let review: Promise<void> | undefined, background: Promise<void> | undefined
     let waking: Promise<string> | undefined
     let controller = new AbortController()
+    let member: ReturnType<typeof groupActivity> | undefined
+    const appendUsage = (record: Parameters<typeof pi.appendUsage>[0], coverage?: SubagentResult['costCoverage']) => {
+      member?.record(record.usage, coverage)
+      pi.appendUsage(record)
+    }
     let input = ''
     let priorLeaf: string | null
     let foreground: AbortSignal | undefined
@@ -191,7 +197,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const memorySearch = !!bot.embedding && (perception || role === 'memory')
       const result = await runChild({ name: role, model, task: JSON.stringify(payload),
         botStage: { systemPrompt, memorySearch, perception, images } },
-        foreground ?? controller.signal, progress, limits).catch(error => {
+        foreground ?? controller.signal, progress, limits, member?.observer(role)).catch(error => {
           done('failed', undefined, String(error))
           throw error
         })
@@ -200,8 +206,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const error = result.status === 'failed' ? result.text : projected?.formatError
       done(projected?.formatError ? 'failed' : result.status, result.usage ? [result.usage] : [], error, projected?.output)
       if (role === 'action') answeredBy = result.answeredBy
-      if (result.usage) pi.appendUsage({ kind: `bot_${role}`, provider: result.answeredBy?.provider ?? model.provider,
-        model: result.answeredBy?.model ?? model.id, usage: result.usage })
+      if (result.usage) appendUsage({ kind: `bot_${role}`, provider: result.answeredBy?.provider ?? model.provider,
+        model: result.answeredBy?.model ?? model.id, usage: result.usage }, result.costCoverage)
       if (!projected) throw new Error(result.text)
       return projected
     }
@@ -220,7 +226,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       }) as {
         meter: { provider: string; model: string; usage: Usage; kind?: string }[]; error?: string }
       done(result.error ? 'failed' : 'completed', result.meter.map(item => item.usage), result.error)
-      for (const usage of result.meter) pi.appendUsage({ kind: entries ? 'bot_retain' : 'bot_daily', ...usage })
+      for (const usage of result.meter) appendUsage({ kind: entries ? 'bot_retain' : 'bot_daily', ...usage })
       if (result.error) throw new Error(result.error)
     }
     const batch = memoryBatch(file('memory-batch'))
@@ -229,7 +235,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const instructions = [BOT_COGNITION_MEMORY_RESPONSIBILITY, (!requested || automatic()) && AUTO_MEMORY_INSTRUCTIONS,
         requested && '处理 tasks 中的记忆请求。source、memories 和 work 属于最后一轮，与这批对话中的相同事实合并处理。',
         mindOf(bot.settings).preference && '可记录用户明确表达的长期偏好。'].filter(Boolean).join('\n')
-      const evidence = requested ? { tasks, turn, source, memories, work: groupId ? undefined : workers.results } : { turn }
+      const evidence = requested ? { tasks, turn, source, memories, work: member ? undefined : workers.results } : { turn }
       const raw = await stage('memory', instructions, { ...evidence,
         outputFormat: 'JSON 数组，每项为 {operation: remember | update | forget, id: 已有记忆ID, content: 正文, weight: 0到100整数（forget 时降低权重）, confidence: 0到100整数}。' })
       const changes = structured<MemoryChange[]>(raw)
@@ -276,7 +282,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       return { get, mind, prompt }
     }
 
-    async function think(user: string, recentDialogue: unknown[], images?: ImageContent[], room?: ReturnType<typeof groupContext>['room']) {
+    async function think(user: string, recentDialogue: unknown[], images?: ImageContent[], room?: Awaited<ReturnType<typeof groupContext>>['room']) {
       const { get, mind, prompt } = stagePrompts()
       const { social, character, strategy, contacts: directory } = await state.context(room ? [user, ...room.roster.map(m => m.name)].join('\n') : user)
       const observed = { currentTime: new Date(), recentDialogue, user, room,
@@ -311,22 +317,21 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     // Wakeups and group replies both use the active member's tools and model
     // in an in-memory conversation, with a single usage and activity receipt.
     async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
-      payload: object, signal: AbortSignal, project: (raw: string) => string) {
+      payload: object, signal: AbortSignal, project: (raw: string) => string, images?: ImageContent[]) {
       const model = actionModel(), level = botThinkingLevel(bot.settings, 'action')
       const { done, progress } = start({ role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level })
-      const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: true } : { botWakeup: true }),
+      const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: { images } } : { botWakeup: true }),
         workerSession: SessionManager.inMemory(bot.cwd), workerPlugins, workerPrompt, task: JSON.stringify(payload)
-      }, signal, progress, stageLimits(level)).catch(error => { done('failed', [], String(error)); throw error })
-      if (reply.usage) pi.appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage })
+      }, signal, progress, stageLimits(level), member?.observer('action')).catch(error => { done('failed', [], String(error)); throw error })
+      if (reply.usage) appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage }, reply.costCoverage)
       const text = project(reply.text)
       done(reply.status, reply.usage ? [reply.usage] : [], reply.status === 'completed' ? undefined : reply.text, text)
       return { reply, text }
     }
 
-    let groupId: string | undefined
-    group = async (argument, stop) => {
+    group = async (argument, stop, progress) => {
       if (stop) {
-        if (argument === groupId) controller.abort()
+        if (argument === member?.id) controller.abort()
         return ''
       }
       const ctx = session().extensionRunner?.createCommandContext()
@@ -334,7 +339,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const turn = JSON.parse(argument) as GroupTurn
       controller = new AbortController()
       const active = controller, { signal } = active
-      groupId = turn.id
+      const activity = groupActivity(turn, signal, progress)
+      member = activity
+      progress?.({ stage: 'starting' })
       const run = async () => {
         bot = await profile()
         if (bot.botId !== turn.member.botId) throw new Error('群成员已变更')
@@ -344,28 +351,35 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         foreground = signal
         memories.length = tasks.length = 0
         source = contacts = undefined
-        return JSON.stringify(await runGroupTurn(turn, bot, signal, {
+        return runGroupTurn(turn, bot, signal, {
           call,
-          async prepare({ user, recent, room }) {
-            if (bot.embedding) await recall(user.text)
-            if (!cognitive) return { details: { memories } }
-            const details = await think(user.text, recent, undefined, room)
+          async prepare({ user, recent, room, images }) {
+            if (bot.embedding && user.text) await recall(user.text)
+            if (!cognitive) return { details: { projects: bot.projects, memories } }
+            // Group actions already receive these in the system prompt. Keep
+            // codingProjects from the cognitive plan as the only project list.
+            const { instructions, rules, ...details } = await think(user.text, recent, images, room)
             return { details, contacts, prompt: stagePrompts().get('action')?.prompt }
           },
-          async respond(label, instruction, payload, project) {
+          async respond(label, instruction, payload, project, images) {
             const prompt = [bot.instructions, bot.rule, bot.soul, instruction].filter(Boolean).join('\n')
-            const { reply, text } = await memberAction('group', label, plugins, prompt, payload, signal, project)
+            const { reply, text } = await memberAction('group', label, plugins, prompt, payload, signal, project, images)
             if (reply.status !== 'completed') throw new Error(reply.text)
             return text
           },
           async remember(entries) {
-            if (automatic() || tasks.length) await extract(entries, tasks.length > 0)
+            if (!automatic() && !tasks.length) return
+            if (!cognitive) activity.retaining()
+            await extract(entries, tasks.length > 0)
           }
-        }))
+        })
       }
-      waking = run().catch(error => JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+      waking = run().then(
+        result => JSON.stringify({ ...result, usage: activity.usage }),
+        error => JSON.stringify({ text: '', error: error instanceof Error ? error.message : String(error), usage: activity.usage })
+      )
       try { return await waking } finally {
-        groupId = undefined
+        member = undefined
         foreground = undefined
         memories.length = tasks.length = 0
         waking = undefined
@@ -620,7 +634,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     })
     runReflection = reflectNow
   }
-  return { extension, group: (argument: string, stop: boolean) => group(argument, stop), wake: (id: string) => wake(id), compact: () => compact(), reflect: () => runReflection
+  return { extension, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string) => wake(id), compact: () => compact(), reflect: () => runReflection
     ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)

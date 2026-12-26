@@ -6,6 +6,7 @@ impl CreationPanel {
         Self {
             #[cfg(feature = "creation")] hover: hover::Hover::new(tickets.clone()),
             #[cfg(feature = "creation")] activity: Default::default(),
+            #[cfg(feature = "creation")] export_wire: BusinessPanelState::new("creation", tickets.clone()),
             wire: BusinessPanelState::new("creation", tickets), enabled: false, palette: NativePalette::default(),
             page: CreationPage::Home, scroll: ScrollHandle::new(), settings: Value::Null, data: json!({}),
             people: vec![], selected: String::new(), form: json!({}), fields: BTreeMap::new(), bodies: BTreeMap::new(),
@@ -80,13 +81,18 @@ impl CreationPanel {
         if self.wire.scope().active { self.refresh(cx); }
     }
     pub(crate) fn bind(&mut self, scope: BusinessScope, cx: &mut Context<Self>) {
-        #[cfg(feature = "creation")] self.hover.set_scope(scope.clone());
+        #[cfg(feature = "creation")] {
+            self.hover.set_scope(scope.clone());
+            self.export_wire.set_scope(scope.clone());
+        }
         self.wire.set_scope(scope);
         self.settings = Value::Null;
         self.release(cx);
         cx.notify();
     }
     pub(crate) fn can_dispatch(&self, request: &BusinessRequest) -> bool {
+        #[cfg(feature = "creation")]
+        if self.export_wire.can_dispatch(request) { return request.params["args"]["projectId"] == self.data["project"]["id"]; }
         #[cfg(feature = "creation")]
         if self.hover.wire.can_dispatch(request) || self.hover.models.can_dispatch(request) || self.hover.thumbs.can_dispatch(request) { return true; }
         self.wire.can_dispatch(request)
@@ -111,13 +117,21 @@ impl CreationPanel {
         self.page != CreationPage::Permissions
     }
     pub(crate) fn owner_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
-        #[cfg(feature = "creation")] self.hover.owner_closed(epoch);
+        #[cfg(feature = "creation")] {
+            self.hover.owner_closed(epoch);
+            self.export_wire.owner_closed(epoch);
+        }
         #[cfg(feature = "creation")]
         if self.wire.scope().epoch == epoch { self.clear_activity(cx); }
         self.wire.owner_closed(epoch);
         self.resume(cx);
     }
     pub(crate) fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        #[cfg(feature = "creation")]
+        if let Some((reply, params)) = self.export_wire.rejected_with_params(ticket) {
+            self.finish_export(ticket, reply, params, cx);
+            return;
+        }
         #[cfg(feature = "creation")]
         if self.reject_preview(ticket) { self.request_review(cx); cx.notify(); return; }
         #[cfg(feature = "creation")] self.finish_activity(ticket, cx);
@@ -262,6 +276,11 @@ impl CreationPanel {
     // Only a current, successful response may update another visible editor.
     pub(crate) fn receive(&mut self, response: &Response, cx: &mut Context<Self>) -> bool {
         #[cfg(feature = "creation")]
+        if let Some((reply, params)) = self.export_wire.receive_with_params(response) {
+            self.finish_export(response.ticket, reply, params, cx);
+            return false;
+        }
+        #[cfg(feature = "creation")]
         if self.receive_preview(response, cx) { return false; }
         let Some(reply) = self.wire.receive(response) else { return false; };
         #[cfg(feature = "creation")] self.finish_activity(response.ticket, cx);
@@ -296,6 +315,14 @@ impl CreationPanel {
             } else {
                 self.error = Some(payload["error"].as_str().unwrap_or(crate::i18n::tr("创作操作失败，请刷新后再试")).to_owned());
             }
+        } else if op == "assets.duplicates" {
+            #[cfg(feature = "creation")]
+            if payload["projectId"] == self.data["project"]["id"] && payload["revision"] == self.data["project"]["revision"] {
+                self.duplicate_results(&payload["duplicates"]);
+                cx.notify();
+            }
+            self.resume(cx);
+            return false;
         } else if op == "folders.deletePreview" {
             self.resume(cx);
             return false;
@@ -544,7 +571,12 @@ impl Render for CreationPanel {
         let body = self.settings_page(window, cx);
         let mut root = div().size_full().min_h_0().flex().flex_col().text_size(type_px(18.)).text_color(rgb(self.palette.colors().text));
         #[cfg(feature = "creation")]
-        if self.available() { root = root.children(self.activity_bar(window, cx)); }
+        if self.available() {
+            root = root.children(self.activity_bar(window, cx));
+            if let Some(title) = self.activity.take_export_notice(cx) {
+                style::notifications::show(&crate::i18n::message(&title), window, cx);
+            }
+        }
         if let Some(title) = self.notice.take() { style::notifications::show(&crate::i18n::message(&title), window, cx); }
         let message = self.error.as_ref();
         #[cfg(feature = "creation")]

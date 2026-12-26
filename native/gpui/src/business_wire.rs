@@ -100,14 +100,22 @@ impl BusinessPanelState {
         Some(BusinessRequest { ticket, method: AgentMethod::BusinessRequest, params })
     }
     pub fn receive(&mut self, response: &Response) -> Option<BusinessReply> {
+        self.receive_with_params(response).map(|(reply, _)| reply)
+    }
+    /// Return the captured request alongside its receipt, including transport failures.
+    pub fn receive_with_params(&mut self, response: &Response) -> Option<(BusinessReply, Value)> {
         let p = self.pending.get(&response.ticket)?;
         if p.scope.epoch != response.connection_epoch || response.method != AgentMethod::BusinessRequest { return None; }
-        let p = self.pending.remove(&response.ticket)?;
+        self.settle(response.ticket, response.result.as_ref().ok().and_then(|value| value.get("payload")))
+    }
+    pub fn rejected_with_params(&mut self, ticket: u64) -> Option<(BusinessReply, Value)> {
+        self.settle(ticket, None)
+    }
+    fn settle(&mut self, ticket: u64, payload: Option<&Value>) -> Option<(BusinessReply, Value)> {
+        let p = self.pending.remove(&ticket)?;
         let current = self.current(&p);
-        let value = match &response.result { Ok(value) => value, Err(_) => return Some(BusinessReply { operation: p.operation, payload: Value::Null, current, error: true }) };
-        let payload = value.get("payload").cloned();
-        let error = payload.is_none();
-        Some(BusinessReply { operation: p.operation, payload: payload.unwrap_or(Value::Null), current, error })
+        let reply = BusinessReply { operation: p.operation, payload: payload.cloned().unwrap_or(Value::Null), current, error: payload.is_none() };
+        Some((reply, p.params))
     }
     /// Synchronous proof of no transport admission, never a timeout substitute.
     pub fn rejected(&mut self, ticket: u64) { self.pending.remove(&ticket); }

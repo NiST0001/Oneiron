@@ -17,6 +17,15 @@ pub(super) use menu::Menu;
 
 mod folders;
 mod cards;
+mod navigation;
+mod layout;
+mod marquee;
+mod query;
+mod organize;
+mod inspector;
+mod compare;
+mod thumbs;
+mod hover_video;
 pub(super) use folders::*;
 pub(super) use cards::{media_info, waveform, waveform_canvas};
 
@@ -28,6 +37,15 @@ const MAX_ZOOM: i32 = 4;
 pub(super) struct Grid {
     clipboard: Option<menu::clipboard::Selection>,
     library: Zoom,
+    navigation: navigation::History,
+    layout: layout::Layout,
+    marquee: marquee::State,
+    index: std::cell::RefCell<query::Index>,
+    organize: organize::State,
+    inspector: inspector::State,
+    compare: compare::State,
+    thumbs: thumbs::Cache,
+    hover_video: hover_video::Preview,
     pub(super) entities: Zoom,
     pub(super) entity_media: Zoom,
     pub(super) gallery: Zoom,
@@ -336,14 +354,8 @@ impl CreationPanel {
     }
 
     fn library_items(&self, query: &str) -> (Vec<usize>, Vec<usize>) {
-        if self.recursive_results() { return flat::items(&self.data, &self.form, query); }
-        if self.page == CreationPage::Entities {
-            let current = label(&self.form["assetFolder"]);
-            let entities = rows(&self.data["project"]["entities"]).iter().enumerate().filter_map(|(i, entity)|
-                (entity["folderId"].as_str().unwrap_or("entity:") == current).then_some(i)).collect();
-            return (entities, Vec::new());
-        }
-        (Vec::new(), matching_assets(&self.data, &self.form, query))
+        let (entities, items) = self.query_library(query);
+        (entities, self.grouped_assets(items))
     }
 
     fn select_matching(&mut self, query: &str) {
@@ -502,6 +514,8 @@ impl CreationPanel {
     }
 
     pub(super) fn assets_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.restore_navigation(window, cx);
+        if let Some(compare) = self.comparison(window, cx) { return compare; }
         if !self.selected.is_empty() {
             let id = std::mem::take(&mut self.selected);
             self.target_asset(&id);
@@ -521,6 +535,7 @@ impl CreationPanel {
         let mut tools = style::settings_surface(self.palette, cx).child(self.library_folders(&counts, &children, &focus, window, cx));
         let selected = self.selected_assets();
         let mut page = self.library_page(&focus, selected.len(), window, cx);
+        page = self.navigation_keys(page, cx);
         let group = self.form["assetGroup"].is_string() && !self.flat_library();
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
         let (search, query) = self.directory_search("asset-search", crate::i18n::tr("搜索名称、路径、目录和标签"), window, cx);
@@ -529,7 +544,13 @@ impl CreationPanel {
             filters = filters.child(self.action("entity-new", crate::i18n::tr("新建实体"), window, cx, |this, _| this.new_entity()))
                 .child(self.new_folder_button(window, cx));
         }
-        tools = self.tag_filters(tools.child(search), filters, window, cx);
+        let controls = style::actions().child(self.navigation_bar(window, cx))
+            .child(self.query_controls(window, cx));
+        let regular = self.page != CreationPage::Entities || self.recursive_results();
+        let controls = if regular { controls.child(self.layout_controls(window, cx))
+            .child(self.inspector_controls(window, cx)).child(self.compare_button(window, cx)) } else { controls };
+        tools = self.tag_filters(tools.child(search), filters, window, cx).child(controls);
+        if regular { tools = tools.child(self.organize_panel(window, cx)); }
         let parent = self.form["assetFolder"].as_str().or(self.form["assetGroup"].as_str()).unwrap_or("");
         let parent = if parent == "folder:" { "" } else { parent };
         let tree = rows(&self.data["assetTree"]);
@@ -554,9 +575,16 @@ impl CreationPanel {
             .map(|i| folders.len() + entities.len() + i);
         let owner = cx.weak_entity();
         let side = self.asset_grid.library.sample(Surface::Library, &self.scroll, count, self.palette, window, cx);
-        let grid = RowBand::squares(count, side, GAP, move |range, grid, window, cx| {
+        let status = self.library_status(count, &visible, window, cx);
+        let first = folders.len() + entities.len();
+        let keys = folders.iter().map(|&i| format!("folder:{}", studio::id(&tree[i])))
+            .chain(entities.iter().map(|&(i, start)| format!("entity:{}:{start:?}", studio::id(&self.data["project"]["entities"][i]))))
+            .chain(visible.iter().map(|&i| studio::id(&self.data["project"]["assets"][i]).to_owned())).collect();
+        let grid = self.library_band(keys, side, move |range, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 view.asset_grid.library.measured = Some((grid, count, view.scroll.offset().y));
+                view.marquee_layout(grid, first, visible.clone(), window, cx);
+                view.preload_thumbs(grid, range.clone(), first, &visible, window, cx);
                 view.locate_row(grid, locate, cx);
                 let nav = keyboard::Grid::new("library-keys", count, grid, &view.scroll, &mut view.keys);
                 if let Some((i, mods)) = nav.arrival.filter(|(i, _)| range.contains(i)) {
@@ -571,23 +599,25 @@ impl CreationPanel {
                 }
                 let branch = if flat { flat::scope(&view.data, &view.form) } else { None };
                 range.map(|i| nav.cell(i, window, cx, |handle, _, window, cx| {
-                    let slot = grid.bounds(i);
+                    let slot = view.asset_grid.layout.slot(grid, i);
                     if let Some(&index) = folders.get(i) {
-                        view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), &counts, &children, &focus, Some(handle), window, cx)
+                        view.folder_card(&view.data["assetTree"][index], false, slot.size.width.as_f32(), slot.size.height.as_f32(), &counts, &children, &focus, Some(handle), window, cx)
                     } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
-                        view.entity_card(index, start, entities.clone(), &fold, None, slot.size.width.as_f32(), handle, window, cx)
+                        view.entity_card(index, start, entities.clone(), &fold, None, slot.size.height.as_f32(), handle, window, cx)
                     } else {
                         let index = visible[i - folders.len() - entities.len()];
                         view.asset_card(&view.data["project"]["assets"][index], visible.clone(), branch.as_ref(), slot, handle, window, cx)
                     }
                 })).collect()
             }).unwrap_or_default()
-        });
+        }, window, cx);
         let scroll = self.scroll.clone();
-        let area = self.library_motion(area.child(grid), window, cx);
+        let area = self.marquee_area(area.child(grid), window, cx);
+        let area = self.library_motion(area, window, cx);
+        let area = self.with_inspector(area, window, cx);
         page = page.on_scroll(cx.listener(move |view, event, window, cx|
             view.asset_wheel(Surface::Library, &scroll, event, window, cx)));
-        let mut actions = style::actions().child(crate::tr_format!("{} 项 · 已选 {}", "{} items · {} selected", count, selected.len()))
+        let mut actions = style::actions()
             .child(self.action("select-matching-assets", crate::i18n::tr("全选结果"), window, cx, move |this, _| {
                 this.select_matching(&query);
             }));
@@ -596,7 +626,7 @@ impl CreationPanel {
                 this.form["assetIds"] = Value::Null;
                 this.reset_asset_editor();
             }));
-            if self.entity_target() { return page.child(tools.child(actions)).child(area); }
+            if self.entity_target() { return page.child(tools.child(actions)).child(area).child(status); }
             for (key, title) in [("edit", crate::i18n::tr("整理")), ("references", crate::i18n::tr("查看引用"))] {
                 let active = self.form["assetPanel"] == key;
                 if key == "references" && selected.len() != 1 && !active { continue; }
@@ -615,7 +645,7 @@ impl CreationPanel {
             Some((1, self.asset_references(id, window, cx)))
         } else { None };
         page = page.children(motion::drawer("asset-details", detail, self.palette, window, cx));
-        page.child(area)
+        page.child(area).child(status)
     }
 }
 

@@ -4,7 +4,7 @@ use oneiron_native_dev::scroll::SmoothViewport;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use gpui::{ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, ScrollHandle, Window, div, prelude::*, px};
 use gpui_base::{Button, input::{InputEvent, InputState, Textarea, TextareaState}};
-use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
+use oneiron_native_dev::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessReply, BusinessRequest, BusinessScope},
     conversation_state::ConversationTarget, p4_models::panel_style::{self as style, PanelPicker, PickerChoice, PickerView}, theme::NativePalette};
 use serde_json::{Value, json};
 
@@ -12,12 +12,15 @@ use serde_json::{Value, json};
 pub(crate) struct BotOpen { pub id: String, pub target: ConversationTarget, pub name: String }
 pub(crate) struct BotDeleted { pub id: String }
 pub(crate) struct ShowBotPage;
+pub(crate) struct GroupFiles { pub room: String }
+impl EventEmitter<GroupFiles> for BotPanel {}
 #[derive(Clone, Copy, PartialEq)]
 enum Page { List, Profile, Memories, Status, Fact, Group, GroupEdit }
 enum Field { Line(Entity<InputState>), Body(Entity<TextareaState>) }
 
 pub(crate) struct BotPanel {
     wire: BusinessPanelState,
+    group_background: BusinessPanelState,
     follow_page: Option<Page>,
     enabled: bool,
     palette: NativePalette,
@@ -74,7 +77,8 @@ impl BotPanel {
     }
 
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
-        Self { wire: BusinessPanelState::new("bots", tickets.clone()), follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
+        Self { wire: BusinessPanelState::new("bots", tickets.clone()), group_background: BusinessPanelState::new("bots", tickets.clone()),
+            follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
             scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
@@ -101,8 +105,10 @@ impl BotPanel {
     }
     pub fn set_scope(&mut self, scope: BusinessScope, cx: &mut Context<Self>) {
         if self.wire.scope() == &scope { return; }
+        if self.wire.scope().epoch != scope.epoch { self.rooms.reset_streams(); }
         self.refresh = scope.active && self.page != Page::Fact;
         self.picker.retire();
+        self.group_background.set_scope(BusinessScope { active: scope.active && self.page == Page::Group, ..scope.clone() });
         self.wire.set_scope(scope);
         self.refresh_pending(cx);
         self.sync_local_models(cx);
@@ -125,11 +131,27 @@ impl BotPanel {
     fn send(&mut self, op: &str, args: Value, cx: &mut Context<Self>) {
         if let Some(request) = self.wire.request(op, args) { self.error = None; cx.emit(request); cx.notify(); }
     }
+    fn send_group_background(&mut self, op: &str, mut args: Value, cx: &mut Context<Self>) {
+        args["background"] = Value::Bool(true);
+        if let Some(request) = self.group_background.request(op, args) { cx.emit(request); }
+    }
+    fn finish_group_background(&mut self, reply: BusinessReply, params: Value, cx: &mut Context<Self>) {
+        if reply.current {
+            let success = !reply.error && !reply.payload["error"].is_string();
+            self.receive_group_background(&reply.operation, &params["args"], reply.payload, success, cx);
+        }
+        cx.notify();
+    }
     fn offset(&self) -> u64 { self.facts["offset"].as_u64().unwrap_or(0) }
     fn read_page(&mut self, offset: u64, cx: &mut Context<Self>) {
         self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"]}), cx);
     }
     fn show(&mut self, page: Page, form: Value) {
+        // A direct room switch also retires the previous visit, retaining its wire slot.
+        if self.page == Page::Group {
+            self.group_background.set_scope(BusinessScope { active: false, ..self.wire.scope().clone() });
+        }
+        if page == Page::Group { self.group_background.set_scope(self.wire.scope().clone()); }
         self.picker.retire();
         self.delete_confirm = None;
         self.fields.clear();
@@ -172,15 +194,19 @@ impl BotPanel {
         cx.emit(ShowBotPage);
     }
     pub fn can_dispatch(&self, request: &BusinessRequest) -> bool {
-        self.wire.can_dispatch(request) || self.models.wire.can_dispatch(request)
+        self.wire.can_dispatch(request) || self.group_background.can_dispatch(request) || self.models.wire.can_dispatch(request)
     }
     pub fn owner_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
         self.wire.owner_closed(epoch);
+        self.group_background.owner_closed(epoch);
         self.models.owner_closed(epoch);
         cx.notify();
     }
     pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
         if self.models.rejected(ticket, cx) { return; }
+        if let Some((reply, params)) = self.group_background.rejected_with_params(ticket) {
+            return self.finish_group_background(reply, params, cx);
+        }
         self.wire.rejected(ticket);
         self.error = Some(crate::i18n::tr("操作未提交，请重试。").into());
         self.refresh_pending(cx);
@@ -188,8 +214,14 @@ impl BotPanel {
     }
     pub fn receive(&mut self, response: &Response, cx: &mut Context<Self>) {
         if self.receive_local(response, cx) { return; }
+        if let Some((reply, params)) = self.group_background.receive_with_params(response) {
+            return self.finish_group_background(reply, params, cx);
+        }
         let Some(reply) = self.wire.receive(response) else { return; };
         let mut data = reply.payload;
+        if reply.operation == "group.send" {
+            self.finish_group_send(!reply.error && !data["error"].is_string(), cx);
+        }
         if !reply.current { self.refresh_pending(cx); cx.notify(); return; }
         if reply.error || data["error"].is_string() {
             self.error = Some(crate::i18n::message(data["error"].as_str().unwrap_or("智能体操作失败")));
@@ -237,6 +269,7 @@ impl BotPanel {
                 _ => {
                     if reply.operation == "list" {
                         self.rooms.list = rows(&data["groups"]).to_vec();
+                        self.group_activity(&data["activity"]);
                         self.template = data["draft"].take();
                         self.default_directory = label(&data["defaultDirectory"]).to_owned();
                         self.models.catalog_error = data["modelError"].as_str().map(str::to_owned);

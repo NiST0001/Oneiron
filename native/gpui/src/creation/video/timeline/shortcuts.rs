@@ -4,8 +4,8 @@ use super::*;
 pub(super) const FINE_HINT: &str = "时间轴单选精剪（−1 帧 / +1 帧）：Q/W 波纹，E/R 滚动，Shift+Z/X 滑移，Shift+C/V 滑动。";
 
 enum Key {
-    Cancel, Tool(Pointer), Clip(ClipAction), Seek(i64), Zoom(Zoom), Split, Play, Mark(monitor::Mark),
-    Fine(&'static str, &'static str), Page(i32), Snap, Project(&'static str),
+    Cancel, Tool(Pointer), Clip(ClipAction), Seek(i64), Zoom(Zoom), Split, Play, Shuttle(i8), Marker, Mark(monitor::Mark),
+    Fine(&'static str, &'static str), Page(i32), Snap, Project(&'static str), Group { ungroup: bool },
 }
 
 fn shortcut(event: &KeyDownEvent, seq: &Value, ui: &VideoState) -> Option<Key> {
@@ -20,6 +20,7 @@ fn shortcut(event: &KeyDownEvent, seq: &Value, ui: &VideoState) -> Option<Key> {
         "x" if mods.alt && !mods.control && !mods.platform && !mods.shift && !event.is_held => Key::Mark(monitor::Mark::Clear),
         _ if mods.alt => return None,
         "z" if command => Key::Project(if mods.shift { "redo" } else { "undo" }),
+        "g" if command => Key::Group { ungroup: mods.shift },
         _ if command && !mods.shift => match key {
             "c" => Key::Clip(ClipAction::Copy),
             "v" => Key::Clip(ClipAction::Paste),
@@ -57,8 +58,12 @@ fn shortcut(event: &KeyDownEvent, seq: &Value, ui: &VideoState) -> Option<Key> {
         "," => Key::Clip(ClipAction::Nudge(-1)),
         "." => Key::Clip(ClipAction::Nudge(1)),
         "n" => Key::Snap,
+        "m" => Key::Marker,
         "s" => Key::Split,
         "space" => Key::Play,
+        "j" => Key::Shuttle(-1),
+        "k" => Key::Shuttle(0),
+        "l" => Key::Shuttle(1),
         "i" => Key::Mark(monitor::Mark::In),
         "o" => Key::Mark(monitor::Mark::Out),
         "q" | "w" => Key::Fine("clip.ripple", if key == "q" { "-1" } else { "+1" }),
@@ -92,7 +97,7 @@ impl CreationPanel {
     pub(in crate::creation::video) fn program_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = oneiron_native_dev::shortcuts::local_key(&event.keystroke);
         let key = stroke.key.as_str();
-        if matches!(key, "space" | "i" | "o" | "left" | "right" | "home" | "end")
+        if matches!(key, "space" | "i" | "o" | "m" | "left" | "right" | "home" | "end")
             || (key == "x" && stroke.modifiers.alt) {
             self.timeline_key(event, window, cx);
         }
@@ -111,7 +116,7 @@ impl CreationPanel {
         if !self.transport_ready() { return; }
         let event = &oneiron_native_dev::shortcuts::local_event(event);
         let Some(key) = self.sequence().and_then(|seq| shortcut(event, seq, &self.video)) else { return };
-        if !self.ready() && !matches!(key, Key::Play | Key::Seek(_)) { return; }
+        if !self.ready() && !matches!(key, Key::Play | Key::Shuttle(_) | Key::Seek(_)) { return; }
         if self.settings_composing(window, cx) { return; }
         match key {
             Key::Cancel => {
@@ -131,11 +136,14 @@ impl CreationPanel {
                 }
             }
             Key::Clip(action) => self.clip_action(action, cx),
+            Key::Group { ungroup } => self.group_clips(ungroup, cx),
             Key::Seek(at) => self.timeline_seek(at),
             Key::Zoom(zoom) => self.timeline_zoom(zoom, None),
             Key::Split => self.cut_at_cursor(None, true, cx),
             Key::Play => self.toggle_program(cx),
+            Key::Shuttle(direction) => self.shuttle_key(direction, cx),
             Key::Mark(mark) => self.set_mark(mark, cx),
+            Key::Marker => self.add_timeline_marker(cx),
             Key::Fine(op, delta) => {
                 let Some(seq) = self.clip_sequence() else { return };
                 match self.fine_nudge(seq, op, delta) {
@@ -207,6 +215,9 @@ mod tests {
         assert!(matches!(key("ctrl-c"), Some(Key::Clip(ClipAction::Copy))));
         assert!(matches!(key("ctrl-v"), Some(Key::Clip(ClipAction::Paste))));
         assert!(matches!(key("space"), Some(Key::Play)));
+        for (name, direction) in [("j", -1), ("k", 0), ("l", 1)] {
+            assert!(matches!(key(name), Some(Key::Shuttle(d)) if d == direction));
+        }
         assert!(matches!(key("i"), Some(Key::Mark(monitor::Mark::In))));
         assert!(matches!(key("o"), Some(Key::Mark(monitor::Mark::Out))));
         assert!(matches!(key("s"), Some(Key::Split)));
@@ -217,6 +228,10 @@ mod tests {
         assert!(matches!(key("ctrl-b"), Some(Key::Split)));
         assert!(matches!(key("shift-="), Some(Key::Zoom(Zoom::Step(1)))));
         assert!(matches!(key("n"), Some(Key::Snap)));
+        assert!(matches!(key("m"), Some(Key::Marker)));
+        let mut held = press("m");
+        held.is_held = true;
+        assert!(shortcut(&held, &seq, &ui).is_none());
         assert!(matches!(key(","), Some(Key::Clip(ClipAction::Nudge(-1)))));
         assert!(matches!(key("."), Some(Key::Clip(ClipAction::Nudge(1)))));
         assert!(matches!(key("alt-x"), Some(Key::Mark(monitor::Mark::Clear))));
@@ -224,7 +239,7 @@ mod tests {
             "ctrl-x", "shift-delete", "alt-backspace"] {
             assert!(key(name).is_none());
         }
-        for key in ["backspace", "delete", "v", "c", "x", "ctrl-z", "ctrl-b", "n", "q"] {
+        for key in ["backspace", "delete", "v", "c", "x", "ctrl-z", "ctrl-b", "n", "q", "j", "k", "l"] {
             assert!(shortcut(&KeyDownEvent { prefer_character_input: true, ..press(key) }, &seq, &ui).is_none());
             assert!(shortcut(&KeyDownEvent { is_held: true, ..press(key) }, &seq, &ui).is_none());
         }

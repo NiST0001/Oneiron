@@ -1,21 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bots'
 import { startDiscussion } from './groups/discussion'
-import { mentions } from './groups/mentions'
+import { parseMentions } from './groups/mentions'
 import { GroupStore } from './groups/store'
+import { withAttachments, removeAttachments } from './groups/attachments'
+import { GroupStream } from './groups/stream'
+import type { Group, GroupMember, GroupMode, GroupTurn, GroupProgress,
+  GroupAttachment, GroupEvent, GroupForm, GroupSnapshot, GroupUsagePage, Message } from '../../shared/desktop-protocol/bot-groups'
 
-export { mentions }
-export type GroupMode = 'free' | 'host' | 'mention'
-export interface GroupMember { botId: string; name: string; duty: string }
-export interface Group {
-  id: string; name: string; announcement: string; mode: GroupMode; host: string; members: GroupMember[]
-}
-export interface Message { seq: number; botId: string | null; name: string; text: string; time: number; notice: number }
-export interface GroupTurn {
-  id: string; group: Group; member: GroupMember; messages: Message[]
-  phase: 'direct' | 'discuss' | 'assign' | 'work' | 'summary'
-}
-export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal) => Promise<{ text: string; warning?: string }>
+export { mentions } from './groups/mentions'
+export type { Group, GroupMember, GroupMode, GroupProgress, GroupTurn, Message } from '../../shared/desktop-protocol/bot-groups'
+export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void) =>
+  Promise<{ text: string; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
 type Directory = Pick<Bot, 'botId' | 'name' | 'status'>[]
 
 export class BotGroups {
@@ -23,60 +19,119 @@ export class BotGroups {
   private readonly runs = new Map<string, ReturnType<typeof startDiscussion>>()
   private readonly errors = new Map<string, string>()
 
-  constructor(root: string, private open: (id: string) => Promise<Bot>, private reply: GroupRunner) {
+  private readonly streams = new Map<string, GroupStream>()
+
+  constructor(private root: string, private open: (id: string) => Promise<Bot>, private reply: GroupRunner,
+    private publish?: (snapshot: GroupEvent) => void) {
     this.store = new GroupStore(root)
   }
 
   list() { return this.store.list() }
+  room(id: string) { return this.store.room(id) }
+  seen(id: string, seq: number) { this.store.seen(id, seq) }
+  activity(id: string) {
+    return { id, revision: this.streams.get(id)?.revision ?? 0, running: this.runs.has(id), ...this.store.activity(id) }
+  }
 
-  save(input: Group, directory: Directory) {
+  private live(id: string): GroupSnapshot {
+    const run = this.runs.get(id)
+    return { id, revision: this.streams.get(id)?.revision ?? 0, speakers: run?.speakers ?? [],
+      runningMode: run?.mode, problem: this.errors.get(id) }
+  }
+
+  save(input: GroupForm, directory: Directory) {
     if (!input.name.trim()) throw new Error('请填写群名')
-    const previous = input.id ? this.store.room(input.id) : undefined
+    const names = input.id ? this.store.edit(input.id).names : new Map<string, string>()
     const active = new Map(directory.filter(b => b.status === 'active').map(b => [b.botId, b.name]))
-    const handles = new Map(previous?.members.map(m => [m.botId, m.name]))
-    const names = new Set(['everyone', '全体'])
+    const handles = new Map([...names].map(([name, id]) => [id, name]))
     const members = input.members.map(({ botId, duty }) => {
-      const name = handles.get(botId) ?? active.get(botId)
-      if (!name || !active.has(botId)) throw new Error('请移除已归档或已删除的成员')
-      let handle = name
-      for (let n = 2; names.has(handle); n++) handle = `${name}#${n}`
-      names.add(handle)
+      const name = active.get(botId)
+      if (!name) throw new Error('请移除已归档或已删除的成员')
+      let handle = handles.get(botId)
+      if (!handle) {
+        handle = name
+        for (let n = 2; handle === 'everyone' || handle === '全体' || names.has(handle); n++) handle = `${name}#${n}`
+        names.set(handle, botId)
+      }
       return { botId, name: handle, duty: duty.trim() }
     })
     const ids = new Set(members.map(m => m.botId))
     if (ids.size !== members.length) throw new Error('群成员重复')
     const host = ids.has(input.host) ? input.host : members[0]?.botId ?? ''
-    const group = this.store.put({ id: previous?.id ?? randomUUID(), name: input.name.trim(), announcement: input.announcement.trim(),
-      members, host, mode: input.mode })
+    const budget = Number(input.budget ?? 0)
+    if (!Number.isFinite(budget) || budget < 0) throw new Error('请填写有效的群预算')
+    const group = this.store.put({ id: input.id || randomUUID(), name: input.name.trim(), announcement: input.announcement.trim(),
+      members, host, mode: input.mode,
+      ...(input.parallel != null && { parallel: Math.max(1, Math.min(8, input.parallel)) }),
+      ...(input.rounds != null && { rounds: Math.max(1, Math.min(8, input.rounds)) }),
+      ...(input.budget != null && { budget }) }, names)
     this.runs.get(group.id)?.retainMembers(ids)
     return group
   }
 
-  mode(id: string, mode: GroupMode) { return this.store.put({ ...this.store.room(id), mode }) }
+  mode(id: string, mode: GroupMode) {
+    const { group, names } = this.store.edit(id)
+    return this.store.put({ ...group, mode }, names)
+  }
 
-  remove(id: string) {
+  async remove(id: string) {
     if (this.runs.has(id)) throw new Error('请先结束本轮讨论')
+    this.store.room(id)
     this.store.remove(id)
+    this.streams.delete(id)
     this.errors.delete(id)
+    try { await removeAttachments(this.root, id) }
+    catch (error) { return String(error) }
   }
 
-  read(id: string, after = 0, before?: number) {
-    const group = this.store.room(id), run = this.runs.get(id)
-    return { group, ...this.store.page(id, after, before), speaker: run?.speaker, runningMode: run?.mode, problem: this.errors.get(id) }
+  read(id: string, after = 0, before?: number, details: boolean | GroupUsagePage = true) {
+    this.streams.get(id)?.snapshotRead()
+    return { group: this.store.room(id), ...this.store.page(id, after, before), ...this.live(id),
+      activity: this.activity(id), usage: this.store.usage().summary(id, details) }
   }
 
-  send(id: string, raw: string) {
+  send(id: string, raw: string, paths?: string[], quoteSeq?: number, current?: () => void) {
     const group = this.store.room(id), text = raw.trim()
     if (this.runs.has(id)) throw new Error('本群还有成员在发言')
-    if (!text) throw new Error('请输入消息')
-    const targets = mentions(text, group.members)
+    if (!text && !paths?.length) throw new Error('请输入消息')
+    const quoted = quoteSeq && this.store.message(id, quoteSeq)
+    if (quoteSeq && !quoted) throw new Error('找不到引用消息')
+    const quote = quoted ? { seq: quoted.seq, name: quoted.name,
+      text: quoted.text || quoted.attachments?.map(a => a.name).join('、') || '' } : undefined
+    const { targets, directed } = parseMentions(text, group.members)
+    const append = (attachments?: GroupAttachment[]) => {
+      current?.()
+      this.errors.delete(id)
+      return this.store.append(id, text, undefined, false, attachments || quote ? { attachments, quote } : undefined)
+    }
+    const dispatch = (userSeq: number) => {
+      if (!group.members.length) return
+      if (!targets.length && directed) return '群聊已保存消息，未匹配到点名成员。'
+      if (!targets.length && group.mode === 'mention') return
+      this.start(group, targets, undefined, userSeq)
+    }
+    return paths?.length ? withAttachments(this.root, id, paths, append).then(dispatch) : dispatch(append())
+  }
+
+  retry(id: string, seq: number) {
+    if (this.runs.has(id)) throw new Error('本群还有成员在发言')
+    const group = this.store.room(id), message = this.store.message(id, seq)
+    if (!message?.retry || !group.members.some(m => m.botId === message.botId)) throw new Error('请选择仍在群内的成员重试')
     this.errors.delete(id)
-    this.store.append(id, text)
-    if (!group.members.length || (!targets.length && group.mode === 'mention')) return
-    const run = startDiscussion(group, targets, this.store, this.open, this.reply)
+    this.start(group, [], message)
+  }
+
+  private start(group: Group, targets: GroupMember[], retry?: Message, userSeq?: number) {
+    const { id } = group
+    let stream = this.streams.get(id)
+    if (!stream) {
+      stream = new GroupStream(id, () => this.live(id), () => this.activity(id), this.publish)
+      this.streams.set(id, stream)
+    }
+    const run = startDiscussion(group, targets, this.store, this.open, this.reply, stream.changed.bind(stream), retry, userSeq)
     this.runs.set(id, run)
     run.done = run.done.catch(error => { this.errors.set(id, String(error)) })
-      .finally(() => this.runs.delete(id))
+      .finally(() => { this.runs.delete(id); stream.finish() })
   }
 
   stop(id: string) { this.runs.get(id)?.controller.abort() }

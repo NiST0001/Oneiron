@@ -428,7 +428,7 @@ impl CreationPanel {
                 visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
                     if let Some((folders, counts, focus)) = &directories && i < prefix {
                         if moved.is_some() { view.pick_directory(folders[i]); }
-                        return view.folder_card(&view.data["assetTree"][folders[i]], false, grid.bounds(i).size.width.as_f32(),
+                        return view.folder_card(&view.data["assetTree"][folders[i]], false, grid.bounds(i).size.width.as_f32(), grid.bounds(i).size.height.as_f32(),
                             &Default::default(), counts, focus, Some(handle), window, cx);
                     }
                     let (index, start) = indices[i - prefix];

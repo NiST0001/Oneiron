@@ -1,9 +1,15 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as atomicJson from '../../../src/main/atomic-json-file'
 import type { RpcClient } from '@earendil-works/pi-coding-agent'
+import { connectPermissionRuntimeChannel } from '../../../src/host/policy-pipe'
+import { recordPermissionIntent } from '../../../src/host/policy-client'
+import { createPermissionToolWrapper } from '../../../src/main/agent/permission-runtime'
+import { BotGroups } from '../../../src/main/bots/groups'
+import { botSettings, type Bot } from '../../../src/shared/bots'
 import { AgentBridge } from '../../../src/main/agent/agent-bridge'
 import { BackendPool } from '../../../src/main/agent/backend-pool'
 import type { BackendRecord } from '../../../src/main/agent/types'
@@ -24,7 +30,7 @@ async function fixture() {
   const backend = { key: 'gateway', cwd: root, client, activeRunId: 'run', phase: 'running', busy: true } as BackendRecord
   const internal = bridge as unknown as {
     backendPool: BackendPool
-    authorizeRuntimeExecution(backend: BackendRecord, client: RpcClient, request: PolicyExecutionRequest, assertPipe: () => void): Promise<() => void>
+    authorizeRuntimeExecution(backend: BackendRecord, client: RpcClient, request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal): Promise<() => void>
     clearToolPermissionRequest(id: string): unknown
     clearSubagentPermissions(backend: BackendRecord): void
     yoloSessions: Set<string>
@@ -45,6 +51,58 @@ async function fixture() {
     disconnect: () => { alive = false },
     authorize: () => internal.authorizeRuntimeExecution(backend, client, input, () => { if (!alive) throw new Error('pipe retired') }) }
 }
+
+it.each(['stop', 'remove'])('cancels only the waiting group approval on %s, through the runtime pipe', async action => {
+  const h = await fixture()
+  const [host, runtime] = duplexPair()
+  const owner = h.bridge.attachOwnedPolicyPipe(host, { cwd: h.root, assertCurrent() {},
+    authorize: (request, check, signal) => h.internal.authorizeRuntimeExecution(h.backend, h.client, request, check, signal) })
+  const client = connectPermissionRuntimeChannel(runtime)
+  await Promise.all([owner.ready, client.ready])
+  const execute = vi.fn(async (_id: string, _input: unknown, _signal?: AbortSignal) => ({ content: [], details: {} }))
+  const tool = createPermissionToolWrapper(client.channel, { cwd: h.root, categories: () => ['network'] })({
+    name: 'fetch', label: 'fetch', description: 'fixture', parameters: { type: 'object', properties: {} }, execute
+  })
+  const calls: string[] = []
+  const members = ['a','b'].map(botId => ({ botId, name: botId, duty: '', status: 'active' as const }))
+  const rooms = new BotGroups(h.root, async id => ({ botId: id, status: 'active', settings: botSettings('direct') } as Bot),
+    async (bot, _, signal) => {
+      calls.push(bot.botId)
+      if (bot.botId === 'a') {
+        const input = {}
+        Object.defineProperty(input, Symbol.for('oneiron.subagent.abort'), { value: signal })
+        const toolCallId = 'subagent-group-1'
+        recordPermissionIntent({ toolCallId, toolName: 'fetch', input }, { cwd: h.root }, h.input.permission)
+        await tool.execute(toolCallId, input, new AbortController().signal)
+      }
+      return { text: bot.botId }
+    })
+  vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '1')
+  const other = h.authorize().catch(error => error)
+  try {
+    await vi.waitFor(() => expect(h.bridge.getPendingToolPermissionRequests()).toHaveLength(1))
+    const [sibling] = h.bridge.getPendingToolPermissionRequests()
+    const room = rooms.save({ id: '', name: '工作组', members, host: 'a', announcement: '', mode: 'free' }, members)
+    rooms.send(room.id, '@a@b 处理')
+    await vi.waitFor(() => expect(h.bridge.getPendingToolPermissionRequests()).toHaveLength(2))
+    const waiting = h.bridge.getPendingToolPermissionRequests().find(r => r.subagent)!
+    if (action === 'stop') rooms.stop(room.id)
+    else rooms.save({ ...room, members: members.slice(1) }, members)
+    await vi.waitFor(() => expect(rooms.read(room.id).runningMode).toBeUndefined())
+    expect(calls).toEqual(action === 'stop' ? ['a'] : ['a','b'])
+    expect(h.bridge.getPendingToolPermissionRequests()).toEqual([sibling])
+    await expect(h.bridge.resolveToolPermission(waiting.id, 'allow-once')).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllEnvs()
+    for (const pending of h.bridge.getPendingToolPermissionRequests()) h.internal.clearToolPermissionRequest(pending.id)
+    await other
+    await rooms.shutdown()
+    await client.channel.shutdown()
+    await owner.confirmProcessExit()
+    runtime.destroy()
+  }
+})
 
 it('authorizes at execution, remembers only the current client and policy epoch, and rechecks at commit', async () => {
   const h = await fixture()

@@ -1,6 +1,8 @@
 //! Local chat previews and opt-in backend transcript projection. Native layout
 //! measures message glass and status lights; the composer owns the inline status surface.
 
+#[path = "workbench/bots/groups/reading.rs"]
+pub(crate) mod group_reading;
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::Instant};
 #[cfg(test)]
 use std::time::Duration;
@@ -292,7 +294,6 @@ struct RouteView {
     detail_requested: bool,
     detail_page: DetailPage,
     slash_detail: bool,
-    transcript: ScrollHandle,
     transcript_smooth: SmoothScrollHandle,
     detail: ScrollHandle,
     detail_smooth: SmoothScrollHandle,
@@ -309,13 +310,12 @@ struct RouteView {
 
 impl Default for RouteView {
     fn default() -> Self {
-        let transcript = ScrollHandle::new();
         let detail = ScrollHandle::new();
         let record_scroll = ScrollHandle::new();
         Self {
             parked: None, disclosure: Disclosure::default(), detail_requested: false,
             detail_page: DetailPage::default(), slash_detail: false,
-            transcript_smooth: SmoothScrollHandle::new(transcript.clone()), transcript,
+            transcript_smooth: SmoothScrollHandle::default(),
             detail_smooth: SmoothScrollHandle::new(detail.clone()), detail,
             queue_scroll: SmoothScrollHandle::default(), command_scroll: SmoothScrollHandle::default(),
             record_smooth: SmoothScrollHandle::new(record_scroll.clone()), record_scroll,

@@ -75,6 +75,8 @@ Windows 和 macOS 的打包入口见[桌面装配](../../scripts/desktop-package
 
 本机安装未捆绑 FFmpeg 工具链、即梦 CLI 或上述字幕字体。Oneiron 的 MITNC-1.0 许可只覆盖相应项目代码。另行分发时按实际 FFmpeg 构建选项及链接库核对 LGPL/GPL、编解码专利、字体与素材权利；Node、Rust、SDK 和其他依赖仍需[随包许可审查](licenses/gpui-license-closure.md)。
 
+- 可选能力取决于本机 FFmpeg。`overlay_vulkan` 需可用的 Vulkan 设备，硬编按宿主选择 NVENC、QSV、AMF 或 VideoToolbox。Whisper 需带 `whisper` 滤镜的 FFmpeg 以及用户提供的本机模型文件。动态 WebP 需要 `libwebp_anim`，透明 ProRes 需要 `prores_ks`。这些操作沿现有 FFmpeg 配置执行。
+
 ## 暂停与退出
 
 含创作版首次默认开启。只想暂停时，先保存编辑，再点「设置 → 创作 → 关闭创作」。窗口与工具共用操作队列，关闭排在此前操作之后。保存成功即释放工程实例，界面隐藏创作入口、停止监看并清空临时表单。再次开启后，下一次工程操作创建新实例。重装含创作版沿用 `userData/creation/settings.json`。

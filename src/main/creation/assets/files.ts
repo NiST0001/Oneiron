@@ -78,20 +78,33 @@ export async function createDirectories(root: string, paths: Iterable<string>) {
   for (const folder of paths) await ensureDirectory(root, folder)
 }
 
-export function updatePaths(project: CreationProject, changes: Map<string, string>) {
-  const update = (asset: Asset) => {
-    const to = changes.get(asset.path)
-    if (!to) return
-    asset.previewKey ??= asset.path
-    if (asset.thumbnail === asset.path) asset.thumbnail = to
-    asset.path = to
-    asset.name = basename(to)
-    if (asset.kind === 'text') {
-      const format = textFormat(to)
-      if (format) asset.textFormat = format
-      else delete asset.textFormat
-    }
+function updatePath(asset: Asset, to: string | undefined) {
+  if (!to) return
+  asset.previewKey ??= asset.path
+  if (asset.thumbnail === asset.path) asset.thumbnail = to
+  asset.path = to
+  asset.name = basename(to)
+  if (asset.kind === 'text') {
+    const format = textFormat(to)
+    if (format) asset.textFormat = format
+    else delete asset.textFormat
   }
+}
+
+// Rebase keeps checkpoint jobs intact. Follow only references to the moved original,
+// including shared paths, leaving already restored and pre-relink snapshots alone.
+export function restoreJobPaths(before: CreationProject, project: CreationProject, moves: AssetRename[]) {
+  const destinations = new Map(moves.map(m => [m.from, m.to]))
+  const prior = new Map(before.assets.map(a => [a.id, a.path]))
+  const restored = new Map(project.assets.map(a => [a.id, a.path]))
+  for (const job of project.jobs) for (const ref of job.references ?? []) {
+    const to = destinations.get(ref.path)
+    if (to && prior.get(ref.id) === ref.path && restored.get(ref.id) === to) updatePath(ref, to)
+  }
+}
+
+export function updatePaths(project: CreationProject, changes: Map<string, string>) {
+  const update = (asset: Asset) => updatePath(asset, changes.get(asset.path))
   project.assets.forEach(update)
   for (const job of project.jobs) job.references?.forEach(update)
 }
@@ -114,7 +127,7 @@ export async function syncAssetTree(current: OpenProject, project: CreationProje
   const added = [...dirs].filter(dir => !oldDirs.has(dir))
   const removed = [...oldDirs].filter(dir => !dirs.has(dir))
   const prior = new Map(current.project.assets.map(a => [a.id, a]))
-  const changes = new Set<string>()
+  const changes = new Map<string, string>()
   const names = new Map<string, Set<string>>()
   const pending = new Set(moves.map(m => m.to))
   const cleanup = async (paths: string[]) => {
@@ -137,9 +150,11 @@ export async function syncAssetTree(current: OpenProject, project: CreationProje
       }
       const to = dir + '/' + availableName(basename(asset.path), used)
       moves.push({ id: asset.id, from: asset.path, to })
-      changes.add(asset.path)
+      changes.set(asset.path, to)
     }
-    if (moves.length) updatePaths(project, new Map(moves.map(m => [m.from, m.to])))
+    // Explicit renames (and restored snapshots) already contain their final paths.
+    // Reapplying them here would undo a swap or advance a chain twice.
+    if (changes.size) updatePaths(project, changes)
     await publish()
   } catch (error) {
     await cleanup(added)
@@ -154,7 +169,17 @@ export async function withAssetRenames(entry: OpenProject['entry'], moves: Asset
   if (!moves.length) return publish?.()
   const root = await assetRoot(entry, moves.flatMap(m => [m.from, m.to]))
   return withFileMoves(async move => {
-    for (const item of moves) await move(join(root, item.from), join(root, item.to))
+    // Vacate source names reused by this batch before publishing any destination.
+    const targets = new Map(moves.map(item => [diskKey(item.to), item.id]))
+    const sources = new Map<string, string>()
+    for (const { id, from, to } of moves) {
+      const occupant = targets.get(diskKey(from))
+      if (occupant === undefined || (occupant === id && diskKey(from) !== diskKey(to))) continue
+      const temporary = join(root, dirname(from), `.oneiron-${randomUUID()}`)
+      await move(join(root, from), temporary)
+      sources.set(from, temporary)
+    }
+    for (const { from, to } of moves) await move(sources.get(from) ?? join(root, from), join(root, to))
     await publish?.()
   })
 }
@@ -184,18 +209,18 @@ export async function withFileMoves<T>(work: (move: (from: string, to: string) =
   }
 }
 
-export async function renameOriginal({ entry, project }: OpenProject, asset: Asset, name: string, pending?: AssetRename[]) {
+export function originalRename(asset: Asset, name: string): AssetRename {
   if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) throw new Error('请填写文件名，不含目录')
   const from = asset.path
   if (!extname(name)) name += extname(from)
-  if (asset.kind === 'text') {
-    const format = textFormat(name)
-    if (!format) throw new Error('请使用支持的文本扩展名')
-    asset.textFormat = format
-  }
-  const to = `${dirname(from)}/${name}`
+  if (asset.kind === 'text' && !textFormat(name)) throw new Error('请使用支持的文本扩展名')
+  return { id: asset.id, from, to: `${dirname(from)}/${name}` }
+}
+
+export async function renameOriginal({ entry, project }: OpenProject, asset: Asset, name: string, pending?: AssetRename[]) {
+  const move = originalRename(asset, name)
+  const { from, to } = move
   if (from === to) return
-  const move = { id: asset.id, from, to }
   if (pending) pending.push(move)
   else await withAssetRenames(entry, [move])
   updatePaths(project, new Map([[from, to]]))

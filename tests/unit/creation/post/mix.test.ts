@@ -20,6 +20,24 @@ it('总线旁路保留变速、降噪、声像与片段音量，输出级只在�
   expect(graph({ normalize: true, volume: 0, limit: 0.8 })).toMatch(/amix=.*loudnorm=.*aresample=44100,volume=0,alimiter=limit=0.8:level=0:latency=1\[sound\]$/)
 })
 
+local('分数帧率音量曲线按绝对边界舍入，裁边后从采样中途起播与完整导出一致', async () => {
+  const sample = (frame: number) => Math.round(frame * seq.sampleRate * seq.fpsDen / seq.fps)
+  const volume = [{ at: 10, value: 0.37 }, { at: 2, value: 0 }, { at: 5, value: 1 }]
+  const source = { ...clip, start: 1, offset: 2, animationShift: 1, duration: 9, animation: { volume } }
+  async function pcm(origin: number) {
+    const graph = mixAudio(seq, [source], 10, () => 0, origin)
+    return media('-f', 'lavfi', '-i', 'aevalsrc=0.25|0.25:s=44100:d=1',
+      '-filter_complex', graph, '-map', '[sound]', '-f', 'f32le', '-')
+  }
+  const all = await pcm(0)
+  expect(all.readFloatLE(sample(1) * 8)).toBeCloseTo(0.25 * sample(1) / sample(3), 7)
+  expect(all.readFloatLE(sample(3) * 8)).toBe(0.25)
+  for (const origin of [sample(4) + 17, sample(8)]) {
+    expect((await pcm(origin)).equals(all.subarray(origin * 8))).toBe(true)
+  }
+  expect(mixAudio(seq, [source], 10, () => 0, sample(8))).toContain("aeval='val(ch)*0.37'")
+})
+
 local('总线按叠加后的电平限幅，保留低电平、双声道位置和末尾脉冲', async () => {
   const left = { ...clip, pan: -1 }
   const graph = mixAudio({ ...seq, bus: { volume: 2, limit: 0.25 } }, [left, left], 31, () => 0)

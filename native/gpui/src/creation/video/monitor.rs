@@ -1,52 +1,51 @@
 //! Playback and scrubbing share the current composition. A cached movie is optional.
 use super::*;
 use crate::controls::StatusHint;
-use gpui::{ObjectFit, StyledImage, img, retain_all};
+use gpui::{Bounds, DevicePixels, ObjectFit, StyledImage, canvas, fill, img, point, retain_all, size};
 use std::path::Path;
 
+mod controls;
+mod range;
+mod source;
+#[cfg(test)]
+mod tests;
 mod transform;
 mod transport;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Controls { Range, Preview }
+pub(super) use controls::Controls;
+pub(super) use range::{Interval, Mark};
+use source::Mode;
+pub(super) use source::Quality;
 
-// Both marks name visible frames. The out point stays on screen for a full frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Interval {
-    pub(super) first: i64,
-    pub(super) last: i64,
+fn program_resolution(seq: &Value) -> gpui::Size<DevicePixels> {
+    size(DevicePixels::from(seq["width"].as_u64().unwrap_or(1)),
+        DevicePixels::from(seq["height"].as_u64().unwrap_or(1)))
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Mark { In, Out, Loop, Clear }
-
-impl Interval {
-    pub(super) fn read(marks: &Value, length: i64) -> Self {
-        let end = (length - 1).max(0);
-        let first = frame(&marks["in"]).min(end);
-        Self { first, last: marks["out"].as_i64().unwrap_or(end).clamp(first, end) }
-    }
-
-    fn edit(marks: &mut Value, action: Mark, cursor: i64, length: i64) {
-        let at = cursor.min((length - 1).max(0));
-        let old = Self::read(marks, length);
-        match action {
-            Mark::In => {
-                marks["in"] = json!(at);
-                if at > old.last { marks["out"] = Value::Null; }
+fn guides(seq: &Value, safe: bool, thirds: bool) -> impl IntoElement + use<> {
+    let resolution = program_resolution(seq);
+    canvas(|_, _, _| (), move |screen, _, window, _| {
+        let picture = ObjectFit::Contain.get_bounds(screen, resolution);
+        let (w, h) = (picture.size.width, picture.size.height);
+        // Draw both strokes over the fitted program only, leaving letterboxing clear.
+        for (width, ink) in [(3., gpui::rgba(0x00000066)), (1., gpui::rgba(0xffffffbb))] {
+            if safe {
+                for scale in [0.9, 0.8] {
+                    let area = Bounds::centered_at(picture.center(), size(w * scale, h * scale));
+                    window.paint_quad(fill(area, gpui::transparent_black()).border_widths(px(width)).border_color(ink));
+                }
             }
-            Mark::Out => {
-                marks["out"] = json!(at);
-                if at < old.first { marks["in"] = Value::Null; }
+            if thirds {
+                let line = px(width);
+                for ratio in [1. / 3., 2. / 3.] {
+                    let x = picture.origin + point(w * ratio - line * 0.5, px(0.));
+                    let y = picture.origin + point(px(0.), h * ratio - line * 0.5);
+                    window.paint_quad(fill(Bounds::new(x, size(line, h)), ink));
+                    window.paint_quad(fill(Bounds::new(y, size(w, line)), ink));
+                }
             }
-            Mark::Loop => marks["loop"] = json!(marks["loop"] != true),
-            Mark::Clear => *marks = Value::Null,
         }
-    }
-
-    fn wrap(self, at: i64) -> i64 {
-        self.first + (at - self.first).rem_euclid(self.last - self.first + 1)
-    }
+    }).absolute().inset_0().size_full()
 }
 
 fn generating_at(seq: &Value, key: &str, frame: i64) -> bool {
@@ -56,109 +55,7 @@ fn generating_at(seq: &Value, key: &str, frame: i64) -> bool {
     })
 }
 
-impl VideoState {
-    fn source<'a>(&self, data: &'a Value, key: &str) -> Option<&'a Value> {
-        let project = &data["project"];
-        let source = &data[key];
-        if source["revision"].as_u64()? != project["revision"].as_u64()? || self.project != id(project)
-            || source["projectId"] != self.project || source["sequenceId"] != self.sequence { return None; }
-        Some(source)
-    }
-
-    fn movie<'a>(&self, data: &'a Value, use_proxies: bool) -> Option<&'a Value> {
-        self.source(data, "playback").filter(|s| (s["useProxies"] == true) == use_proxies
-            && label(&s["compositionId"]) == self.switcher
-            && (!s["live"].is_object() || self.playback.requested_start().is_none_or(|at| frame(&s["live"]["start"]) == at)))
-    }
-
-    fn preview_file<'a>(&self, data: &'a Value) -> Option<&'a str> {
-        if self.preview_revision? != data["project"]["revision"].as_u64()? || data["preview"]["frame"].as_i64()? != self.cursor {
-            return None;
-        }
-        self.source(data, "preview")?["file"].as_str()
-    }
-}
-
 impl CreationPanel {
-    // Transport uses the independent live channel. Keep editing on the normal writer.
-    pub(in crate::creation::video) fn transport_ready(&self) -> bool {
-        self.ready() || self.enabled && self.wire.scope().active && self.opening.is_none()
-            && ["generate.confirm", "generate.status", "open"].iter().any(|op|
-                self.wire.pending_args(op).is_some_and(|args| args["projectId"] == self.video.project))
-    }
-
-    // Still and play share a recipe at the same frame. Later seeks supersede an in-flight read.
-    fn live_owner(&self) -> Option<Value> {
-        let start = self.video.playback.requested_start()?;
-        let proxies = self.form["useProxies"] == true;
-        (self.transport_ready() && self.wire.pending_args("open").is_none() && self.page == CreationPage::Video && self.video.movie(&self.data, proxies).is_none()).then(|| {
-            let mut owner = json!({"projectId":self.video.project, "revision":self.data["project"]["revision"],
-                "sequenceId":self.video.sequence, "useProxies":proxies, "start":start});
-            if !self.video.switcher.is_empty() { owner["compositionId"] = json!(self.video.switcher); }
-            owner
-        })
-    }
-
-    pub(in crate::creation) fn live_reply(&mut self, owner: &Value, mut payload: Value) {
-        if self.live_owner().as_ref() != Some(owner) { return; }
-        if payload["playback"].is_object() {
-            self.data["playback"] = payload["playback"].take();
-        } else {
-            self.video.playback.stop();
-            self.error = Some(payload["error"].as_str().unwrap_or(crate::i18n::tr("读取播放数据失败")).to_owned());
-        }
-    }
-
-    fn preview_playhead(&mut self, cx: &mut Context<Self>) {
-        self.video.stop();
-        self.video.preview_revision = self.data["project"]["revision"].as_u64();
-        self.data["preview"] = Value::Null;
-        self.send("preview", json!({"sequenceId":self.video.sequence, "frame":self.video.cursor}), cx);
-    }
-
-    fn prerender(&mut self, cx: &mut Context<Self>) {
-        self.video.stop();
-        self.video.switcher.clear();
-        self.data["playback"] = Value::Null;
-        self.send("playback", json!({"sequenceId":self.video.sequence,"useProxies":self.form["useProxies"] == true}), cx);
-    }
-
-    pub(super) fn monitor_marks(&self) -> &Value {
-        &self.form["videoRange"][&self.video.project][&self.video.sequence]
-    }
-
-    pub(super) fn marked_interval(&self, length: i64) -> Option<Interval> {
-        let marks = self.monitor_marks();
-        (marks["loop"] == true || marks["in"].is_i64() || marks["out"].is_i64())
-            .then(|| Interval::read(marks, length))
-    }
-
-    pub(super) fn set_mark(&mut self, mark: Mark, cx: &mut Context<Self>) {
-        let Some(length) = self.sequence().map(extent) else { return };
-        let marks = &mut self.form["videoRange"][&self.video.project][&self.video.sequence];
-        let was_looping = marks["loop"] == true;
-        Interval::edit(marks, mark, self.video.cursor, length);
-        if !was_looping && marks["loop"] != true { return; }
-        if self.video.playback.playing() {
-            self.video.playback.pause();
-            self.toggle_monitor(cx);
-        } else if self.video.playing.take().is_some() {
-            self.toggle_storyboard(cx);
-        }
-    }
-
-    fn playback_start(&self) -> Option<(i64, Option<Interval>)> {
-        let length = extent(self.sequence()?);
-        if length == 0 { return None; }
-        let at = self.video.cursor;
-        let marks = self.monitor_marks();
-        if marks["loop"] == true {
-            let range = Interval::read(marks, length);
-            let first = if (range.first..=range.last).contains(&at) { at } else { range.first };
-            Some((first, Some(range)))
-        } else { Some((if at >= length - 1 { 0 } else { at }, None)) }
-    }
-
     pub(super) fn toggle_monitor(&mut self, cx: &mut Context<Self>) {
         if self.video.playback.playing() { self.video.playback.pause(); cx.notify(); return; }
         if self.properties_pending() { self.flush_properties(cx); }
@@ -166,24 +63,19 @@ impl CreationPanel {
             self.error = Some(crate::i18n::tr("时间线为空，请先添加片段。").into());
             return;
         };
-        if first == self.video.cursor && !self.saving_properties()
+        let resumed = first == self.video.cursor && !self.saving_properties()
             && self.video.movie(&self.data, self.form["useProxies"] == true).is_some()
-            && self.video.playback.resume_matching(first, repeat) {
-            self.video.playing = None;
-            self.video.preview_revision = None;
-            self.error = None;
-            cx.notify();
-            return;
-        }
-        if repeat.is_some_and(|range| range.first == range.last) { self.timeline_seek(first); return; }
+            && self.video.playback.resume_matching(first, repeat);
+        if !resumed && repeat.is_some_and(|range| range.first == range.last) { self.timeline_seek(first); return; }
         if self.video.cursor != first { self.timeline_seek(first); }
         self.video.playing = None;
         self.video.preview_revision = None;
         self.error = None;
+        if resumed { cx.notify(); return; }
         self.video.playback.start(first, repeat);
         // Start the recipe read on the click itself. The render path also handles
         // seeks and a preview channel that was occupied at the time of the click.
-        if let Some(owner) = self.live_owner() { self.request_live(owner, cx); }
+        self.request_monitor_source(cx);
     }
 
     pub(super) fn toggle_storyboard(&mut self, cx: &mut Context<Self>) {
@@ -200,9 +92,8 @@ impl CreationPanel {
         let elapsed = cx.background_executor().now().saturating_duration_since(from).as_secs_f64();
         let at = first + (elapsed * fps(seq)).floor() as i64;
         let length = extent(seq);
-        let marks = self.monitor_marks();
-        if marks["loop"] == true {
-            self.video.cursor = Interval::read(marks, length).wrap(at);
+        if let Some(range) = self.loop_interval(length) {
+            self.video.cursor = range.wrap(at);
         } else {
             let last = (length - 1).max(0);
             self.video.cursor = at.min(last);
@@ -220,33 +111,45 @@ impl CreationPanel {
     }
 
     pub(super) fn video_monitor(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.advance_shuttle(seq, window, cx);
+        self.apply_quality(seq);
         if !self.video.switcher.is_empty() && find(&seq["compositions"], &self.video.switcher).is_none() {
             self.video.switcher.clear();
         }
         let movie = if self.saving_properties() { None } else { self.video.movie(&self.data, self.form["useProxies"] == true) };
         if movie.is_none() && self.video.playback.needs_source() && !self.hover.wire.busy() {
-            cx.defer_in(window, |this, _, cx| {
-                if let Some(owner) = this.live_owner() { this.request_live(owner, cx); }
-            });
+            cx.defer_in(window, |this, _, cx| this.request_monitor_source(cx));
         }
         let has_audio = movie.is_some_and(|m| m["hasAudio"] == true);
         let live = movie.is_some_and(|m| m["live"].is_object());
-        self.video.playback.update(movie, seq, &mut self.video.cursor, &mut self.error, window, cx);
-        let image = self.video.playback.surface(self.program_angle(seq));
+        if let Some(shuttle) = &mut self.video.shuttle {
+            let mut error = None;
+            shuttle.update(&mut self.video.playback, movie, seq, &mut error, window, cx);
+            if let Some(error) = error {
+                self.video.shuttle = None;
+                self.video.playback.stop();
+                self.error = Some(error);
+            }
+        } else {
+            self.video.playback.update(movie, seq, &mut self.video.cursor, &mut self.error, window, cx);
+        }
+        let angle = self.program_angle(seq);
+        let image = self.video.playback.surface(angle).or_else(|| self.video.shuttle.as_ref()?.previous(angle));
         let frame = self.video.cursor;
         let rate = fps(seq);
         let length = extent(seq);
-        let looping = self.monitor_marks()["loop"] == true;
         let marked = self.marked_interval(length);
         let preview = self.video.preview_file(&self.data);
         let p = self.palette;
         let mut screen = studio::media_well().min_h_0().flex_1();
+        if self.video.quality.mode == Mode::Auto { screen = screen.child(self.video.quality.measure(seq)); }
         let showing_movie = image.is_some();
         // The decoder and mix above keep advancing underneath the visual placeholder.
         let dots = self.clip_generation(id(seq), |key| generating_at(seq, key, frame), cx);
         let cover = if dots.is_some() { None } else {
             self.positioned_cover(seq, showing_movie || preview.is_some(), window, cx)
         };
+        let show_guides = dots.is_none() && length > 0;
         if let Some(dots) = dots {
             screen = screen.bg(gpui::transparent_black()).child(dots);
         } else if let Some(image) = image {
@@ -271,35 +174,27 @@ impl CreationPanel {
             screen = screen.child(cover);
             placement = hint;
         }
-        let expanded = self.video.desk.monitor;
-        let forced = self.palette == NativePalette::Contrast;
-        let compact = |button: style::Projected<Button>| button.px_1().h(px(32.)).text_size(type_px(15.));
-        // Equal side slots keep the play button on the picture's centre line with or without sound.
-        let side = || style::actions().gap_1().w(px(86.)).flex_grow(1.).min_w_0();
-        let muted = self.video.playback.muted;
-        let sound = side().when(movie.is_none() || has_audio, |d| {
-            let mute = self.action("video-monitor-mute", if muted { crate::i18n::tr("取消静音") } else { crate::i18n::tr("静音") },
-                window, cx, |this, _| this.video.playback.toggle_mute());
-            d.child(studio::active(compact(mute), muted, p, window, cx))
-        });
-        let mut options = side().justify_end();
-        for (key, title, tool) in [("range", crate::i18n::tr("区间"), Controls::Range), ("preview", crate::i18n::tr("预览"), Controls::Preview)] {
-            let open = expanded == Some(tool);
-            let button = self.action(format!("video-monitor-{key}-tools"), title, window, cx, move |this, _| {
-                this.video.desk.monitor = (!open).then_some(tool);
-            });
-            options = options.child(studio::active(compact(button), open, p, window, cx));
+        let player = &self.video.playback;
+        if show_guides && (player.safe_areas || player.thirds) {
+            screen = screen.child(guides(seq, player.safe_areas, player.thirds));
         }
-        let controls = style::actions().w_full().gap_1().flex_none().justify_center()
-            .child(sound).child(self.shuttle(length, window, cx)).child(options);
-        let caption = placement.unwrap_or_else(|| if showing_movie {
+        let muted = player.muted;
+        let sound_enabled = self.video.shuttle.is_none() && (movie.is_none() || has_audio);
+        let controls = self.monitor_controls(length, sound_enabled, window, cx);
+        let caption = placement.unwrap_or_else(|| if let Some(shuttle) = &self.video.shuttle {
+            format!("{:+}× · {}", shuttle.speed, crate::i18n::tr("已静音"))
+        } else if showing_movie {
             let source = if !self.video.switcher.is_empty() { crate::i18n::tr("多机位切台") } else if live { crate::i18n::tr("直接合成") } else { crate::i18n::tr("预渲染") };
             let sound = if !has_audio { crate::i18n::tr("无音轨") } else if muted { crate::i18n::tr("已静音") } else { crate::i18n::tr("含混音") };
             format!("{source} · {sound}")
         } else if preview.is_some() { crate::i18n::tr("精确预览").into() }
         else if self.video.playing.is_some() { crate::i18n::tr("静音分镜预演").into() }
         else if length == 0 { String::new() } else { crate::i18n::tr("分镜 · 视频封面").into() });
-        let spec = format!("{} × {}  ·  {rate:.3} fps", seq["width"], seq["height"]);
+        let spec = if player.show_stats && showing_movie {
+            let (actual, dropped) = player.statistics();
+            let actual = actual.map_or_else(|| "—".to_owned(), |v| format!("{v:.1}"));
+            crate::tr_format!("{actual} / {rate:.2} fps · 掉帧 {dropped}", "{actual} / {rate:.2} fps · Dropped {dropped}")
+        } else { format!("{} × {}  ·  {rate:.3} fps", seq["width"], seq["height"]) };
         let head = div().w_full().flex().flex_none().gap_2().items_center()
             .child(studio::heading(crate::i18n::tr("节目")).text_size(type_px(16.)).line_height(px(21.)).flex_none())
             .child(studio::caption(&caption, p).flex_1().truncate())
@@ -308,165 +203,7 @@ impl CreationPanel {
             .child(head).child(screen)
             .child(self.program_time(seq, length, marked, window, cx))
             .child(controls);
-        let extra = if expanded == Some(Controls::Range) {
-            let range = Interval::read(self.monitor_marks(), length);
-            let mut region = style::actions().justify_center().gap_1();
-            for (key, title, mark) in [("in", crate::i18n::tr("入点 I"), Mark::In), ("out", crate::i18n::tr("出点 O"), Mark::Out),
-                ("loop", crate::i18n::tr("循环"), Mark::Loop), ("clear", crate::i18n::tr("清除"), Mark::Clear)] {
-                region = region.child(compact(self.action(format!("video-range-{key}"), title, window, cx,
-                    move |this, cx| this.set_mark(mark, cx)).selected(matches!(mark, Mark::Loop) && looping)));
-            }
-            for (key, title, at) in [("in", crate::i18n::tr("到入点"), range.first), ("out", crate::i18n::tr("到出点"), range.last)] {
-                region = region.child(compact(self.action(format!("video-jump-{key}"), title, window, cx,
-                    move |this, _| this.timeline_seek(at))));
-            }
-            let span = crate::tr_format!("{} {}–{} 帧", "{} frames {}–{}", if looping { crate::i18n::tr("循环") } else { crate::i18n::tr("入出点") }, range.first, range.last);
-            Some((Controls::Range as usize, div().flex().flex_col().items_center().gap_1()
-                .child(region.flex_none()).child(studio::caption(&span, p))))
-        } else if expanded == Some(Controls::Preview) {
-            let mut composite = style::actions().justify_center().gap_1()
-                .child(compact(self.action("video-capture", crate::i18n::tr("取帧入库"), window, cx, |this, cx| {
-                    this.video.stop();
-                    this.send("frames.capture", json!({"sequenceId":this.video.sequence,"frame":this.video.cursor}), cx);
-                })))
-                .child(compact(self.action("video-monitor-preview", crate::i18n::tr("精确预览"), window, cx, Self::preview_playhead))
-                    .tooltip(move |_, cx| cx.new(|_| StatusHint(
-                        crate::i18n::tr("按已保存版本在本机合成当前帧。长视频靠后的画面首次预览较慢。").into(), forced)).into()))
-                .child(compact(self.action("video-prerender", crate::i18n::tr("预渲染"), window, cx, Self::prerender))
-                    .tooltip(move |_, cx| cx.new(|_| StatusHint(
-                        crate::i18n::tr("在本机合成完整视频。完成后拖动播放头可静音寻帧，原件和导出尺寸保持。").into(), forced)).into()));
-            if owner(seq, &self.video.track).is_some_and(|t| t["locked"] != true)
-                && subject(seq, &self.video.track).is_some_and(|g| kind(g) == "aiVideo" && contains(g, frame)) {
-                composite = composite.child(compact(self.action("video-capture-mark", crate::i18n::tr("取帧作参考"), window, cx, |this, cx| {
-                    this.video.stop();
-                    this.send("frames.capture", json!({"sequenceId":this.video.sequence,"frame":this.video.cursor,"trackId":this.video.track}), cx);
-                })));
-            }
-            let toggle = if self.video.playing.is_some() { crate::i18n::tr("暂停分镜") } else { crate::i18n::tr("分镜预演") };
-            Some((Controls::Preview as usize, composite.child(compact(self.action("video-play", toggle, window, cx, Self::toggle_storyboard)))))
-        } else { None };
+        let extra = self.monitor_options(seq, length, window, cx);
         panel.children(motion::drawer("monitor-options", extra, p, window, cx))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn generation_screen_uses_the_visible_clip_and_an_exclusive_end() {
-        let mut seq = json!({"tracks":[{"id":"lane","kind":"video","generations":[
-            {"id":"a","kind":"aiVideo","start":30,"duration":60},
-            {"id":"b","kind":"aiVideo","start":90,"duration":30}
-        ]}]});
-        for at in [29, 30, 89, 90, 120] {
-            assert_eq!(generating_at(&seq, "a", at), (30..90).contains(&at));
-        }
-        assert!(!generating_at(&seq, "lane", 30));
-        seq["tracks"][0]["hidden"] = json!(true);
-        assert!(!generating_at(&seq, "a", 30));
-    }
-
-    #[test]
-    fn live_recipe_follows_the_latest_seek_and_is_shared_with_play_at_that_frame() {
-        let mut panel = CreationPanel::new(Default::default());
-        panel.wire.set_scope(BusinessScope { epoch: 1, active: true, target: None, selection: 0 });
-        panel.enabled = true;
-        panel.page = CreationPage::Video;
-        panel.data = json!({"project":{"id":"p","revision":7}});
-        panel.video.project = "p".into();
-        panel.video.sequence = "s".into();
-        let request = panel.wire.request("generate.confirm", json!({"projectId":"p","sequenceId":"s","trackId":"clip"})).unwrap();
-        assert!(!panel.ready() && panel.transport_ready());
-        panel.video.seek(12);
-        let old = panel.live_owner().unwrap();
-        panel.wire.rejected(request.ticket);
-        assert_eq!(old["start"], 12);
-        panel.video.seek(21);
-        let key = panel.live_owner().unwrap();
-        assert_eq!(key["start"], 21);
-        panel.live_reply(&old, json!({"playback":{"live":{"start":12}}}));
-        assert!(panel.data["playback"].is_null());
-        let mut movie = key.clone();
-        movie["live"] = json!({"start":21, "width":16, "height":8, "video":{"sources":[], "graph":"color=red:s=16x8,setpts=N+21"}});
-        panel.live_reply(&key, json!({"playback":movie}));
-        panel.video.playback.start(21, None);
-        assert!(panel.live_owner().is_none());
-        assert_eq!(panel.video.movie(&panel.data, false), Some(&movie));
-        assert_eq!(panel.video.cursor, 21);
-        panel.video.switcher = "take".into();
-        let switcher = panel.live_owner().unwrap();
-        assert_eq!(switcher["compositionId"], "take");
-        panel.video.switcher.clear();
-        panel.live_reply(&switcher, json!({"playback": switcher}));
-        assert_eq!(panel.video.movie(&panel.data, false), Some(&movie));
-        panel.video.playback.pause();
-        panel.video.playback.start(28, None);
-        assert_eq!(panel.live_owner().unwrap()["start"], 28);
-        panel.data["project"]["revision"] = json!(8);
-        panel.live_reply(&key, json!({"error":"old"}));
-        assert!(panel.error.is_none() && panel.video.movie(&panel.data, false).is_none());
-        let pending = panel.live_owner().unwrap();
-        panel.video.stop();
-        panel.live_reply(&pending, json!({"error":"stopped"}));
-        assert!(panel.error.is_none() && panel.live_owner().is_none());
-        panel.video.seek(7);
-        panel.live_reply(&pending, json!({"error":"旧位置已失效"}));
-        assert!(panel.error.is_none());
-        let current = panel.live_owner().unwrap();
-        panel.live_reply(&current, json!({"error":"素材已离线"}));
-        assert_eq!(panel.error.as_deref(), Some("素材已离线"));
-        assert!(panel.live_owner().is_none());
-    }
-
-    #[test]
-    fn loop_marks_include_both_frames_and_wrap_elapsed_time_without_drift() {
-        let mut marks = Value::Null;
-        Interval::edit(&mut marks, Mark::In, 24, 120);
-        Interval::edit(&mut marks, Mark::Out, 59, 120);
-        Interval::edit(&mut marks, Mark::Loop, 30, 120);
-        let range = Interval::read(&marks, 120);
-        assert_eq!((range.wrap(59), range.wrap(60), range.wrap(60 + 36 * 11 + 3)), (59, 24, 27));
-        assert_eq!(Interval::read(&marks, 32).last, 31);
-        Interval::edit(&mut marks, Mark::In, 85, 120);
-        assert_eq!(Interval::read(&marks, 120), Interval { first: 85, last: 119 });
-        Interval::edit(&mut marks, Mark::Clear, 85, 120);
-        assert_eq!(Interval::read(&marks, 120), Interval { first: 0, last: 119 });
-    }
-
-    #[test]
-    fn movie_survives_scrubbing_only_on_its_own_project_revision_and_sequence() {
-        let mut state = VideoState { project: "p".into(), sequence: "s".into(), ..Default::default() };
-        let data = json!({"project":{"id":"p","revision":3},
-            "playback":{"projectId":"p","revision":3,"sequenceId":"s","file":"/project/proxy.mp4","hasAudio":true}});
-        state.seek(191);
-        assert_eq!(state.movie(&data, false).unwrap()["file"], "/project/proxy.mp4");
-        assert!(state.movie(&data, true).is_none());
-        for (key, value) in [("projectId", json!("q")), ("revision", json!(2)), ("sequenceId", json!("s2"))] {
-            let mut stale = data.clone();
-            stale["playback"][key] = value;
-            assert!(state.movie(&stale, false).is_none());
-        }
-        state.switch("other");
-        assert!(state.movie(&data, false).is_none());
-    }
-
-    #[test]
-    fn exact_still_belongs_to_one_revision_sequence_frame_and_visible_visit() {
-        let mut state = VideoState { project: "p".into(), sequence: "s".into(), cursor: 7, preview_revision: Some(3), ..Default::default() };
-        let data = json!({"project":{"id":"p","revision":3},
-            "preview":{"projectId":"p","revision":3,"sequenceId":"s","frame":7,"file":"still.png"}});
-        assert_eq!(state.preview_file(&data), Some("still.png"));
-        for (key, value) in [("projectId", json!("q")), ("revision", json!(2)), ("sequenceId", json!("s2")), ("frame", json!(6))] {
-            let mut stale = data.clone();
-            stale["preview"][key] = value;
-            assert_eq!(state.preview_file(&stale), None);
-        }
-        state.seek(8);
-        state.seek(7);
-        assert_eq!(state.preview_file(&data), None);
-        state.preview_revision = Some(3);
-        state.stop();
-        assert_eq!(state.preview_file(&data), None);
     }
 }

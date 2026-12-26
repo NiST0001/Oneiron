@@ -4,7 +4,7 @@ import { basename, dirname, extname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Asset, Clip, OpenProject, Sequence, Track } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
-import { compose, trackClips } from './compositions'
+import { captionWords, compose, trackClips } from './compositions'
 import { entrance, mapAnimation } from './effects'
 import { sliceFades } from './fades'
 import { retimePlan } from './retime'
@@ -22,7 +22,7 @@ type Cut = Clip & { otioAvailableRange?: Range }
 interface Report { notes: Set<string>; extensions: Set<string> }
 // Keep editorial settings separate from OTIO's authoritative media reference and cut boundaries.
 const fields = {
-  speed: '变速', speedKeys: '变速', grade: '调色', mask: '蒙版', key: '抠像', blend: '图层混合', transition: '入场转场',
+  groupId: '片段分组', speed: '变速', speedKeys: '变速', grade: '调色', mask: '蒙版', key: '抠像', blend: '图层混合', transition: '入场转场',
   x: '变换', y: '变换', scale: '变换', rotation: '变换', opacity: '不透明度', animation: '关键帧', animationShift: '关键帧', effects: '滤镜',
   fadeIn: '淡入淡出', fadeOut: '淡入淡出', fadeInElapsed: '淡入淡出', fadeOutTail: '淡入淡出',
   volume: '片段混音', pan: '片段混音', bass: '片段混音', treble: '片段混音', denoise: '片段混音'
@@ -30,12 +30,17 @@ const fields = {
 type Settings = Pick<Clip, keyof typeof fields>
 const keys = Object.keys(fields) as (keyof Settings)[]
 interface AssetLink { name?: string; target_url?: string; metadata?: { oneiron?: { assetId?: string } } }
+type Marker = NonNullable<Sequence['markers']>[number]
+interface OtioMarker {
+  OTIO_SCHEMA: string; name?: string; color?: string; marked_range: Range
+  metadata?: { oneiron?: Pick<Marker, 'id' | 'color' | 'note'> }
+}
 interface Item extends AssetLink {
   OTIO_SCHEMA: string; kind?: string; enabled?: boolean; children: Item[]
   source_range?: Range; available_range?: Range
   media_reference?: Item; media_references?: Record<string, Item>; active_media_reference_key?: string
   metadata?: { oneiron?: Settings & { assetId?: string; stream?: number; kind?: string; lut?: AssetLink } }
-  effects?: { OTIO_SCHEMA: string }[]; markers?: unknown[]
+  effects?: { OTIO_SCHEMA: string }[]; markers?: OtioMarker[]
 }
 interface Timeline {
   OTIO_SCHEMA: string; name?: string; tracks: Item; global_start_time?: Time
@@ -166,9 +171,14 @@ function exportTimeline(open: OpenProject, root: Movie, { notes, extensions }: R
     return { ...item, OTIO_SCHEMA: 'Track.1', name: track.name, kind: audio ? 'Audio' : 'Video', children,
       metadata: { oneiron: { kind: track.kind } }, enabled: audio ? !track.muted && (!solo || !!track.solo) : !track.hidden }
   })
+  const markers = (seq.markers ?? []).map(({ id, name, at, note, color }) => ({
+    OTIO_SCHEMA: 'Marker.2', name, marked_range: span(at, 0),
+    color: color && /^[A-Z]+$/.test(color) ? color : 'RED', metadata: { oneiron: { id, note, color } }
+  }))
+  if (markers.length) extensions.add('标记 ID、备注与原色')
   const metadata = { oneiron: { rate, captions: seq.captions, bus: seq.bus } }
   return { OTIO_SCHEMA: 'Timeline.1', name: seq.name, metadata, global_start_time: seq.otioGlobalStartTime ?? time(0, rate),
-    tracks: { ...item, OTIO_SCHEMA: 'Stack.1', name: 'tracks', children } }
+    tracks: { ...item, OTIO_SCHEMA: 'Stack.1', name: 'tracks', markers, children } }
 }
 
 // Resolve only against the open project's catalogue. An OTIO target URL is a lookup key, never a file to import.
@@ -221,19 +231,35 @@ function importTimeline(open: OpenProject, format: Sequence, file: string, input
   const extra = input.metadata?.oneiron
   const ratio = rate / (extra?.rate ?? rate)
   if (extra?.bus) { movie.bus = extra.bus; extensions.add('总线') }
+  const markers: Marker[] = []
+  for (const marker of input.tracks.markers ?? []) {
+    if (marker.OTIO_SCHEMA !== 'Marker.2') { notes.add('已略过未知标记'); continue }
+    const span = readRange(marker.marked_range)
+    const at = Math.round(frames(span.start_time, rate))
+    if (at < 0) { notes.add('已略过零帧之前的标记'); continue }
+    if (span.duration.value) notes.add('区间标记仅保留起点')
+    const data = marker.metadata?.oneiron
+    if (data) extensions.add('标记 ID、备注与原色')
+    const point: Marker = { id: data?.id ?? randomUUID(), name: marker.name || '标记', at }
+    const color = data ? data.color : marker.color
+    if (color) point.color = color
+    if (data?.note !== undefined) point.note = data.note
+    markers.push(point)
+  }
+  if (markers.length) movie.markers = markers.sort((a, b) => a.at - b.at)
   if (extra?.captions?.length) {
     extensions.add('字幕')
     movie.captions = extra.captions.map(cue => {
       const start = Math.round(cue.start * ratio)
       const duration = Math.max(1, Math.round((cue.start + cue.duration) * ratio) - start)
-      return { ...cue, id: randomUUID(), start, duration }
+      return { ...cue, id: randomUUID(), start, duration, ...captionWords(cue, at => Math.round(at * ratio), start, duration) }
     })
   }
   const match = resolver(open, file, notes)
   function inspect(item: Item) {
     if (item.effects?.some(e => /^(?:LinearTimeWarp|FreezeFrame|TimeEffect)\./.test(e.OTIO_SCHEMA))) throw new Error('请先烘焙 OTIO 变速或定帧')
     if (item.effects?.length) notes.add('已略过外部 OTIO 效果')
-    if (item.markers?.length) notes.add('已略过标记')
+    if (item !== input.tracks && item.markers?.length) notes.add('已略过轨道或片段标记')
   }
   function children(parent: Item) {
     inspect(parent)

@@ -169,7 +169,7 @@ function save<T extends { id: string }>(items: T[], item: T): void {
   else items[index] = item
 }
 
-export function applyEntityEdit(project: CreationProject, op: string, args: Record<string, unknown>): void {
+export function applyEntityEdit(project: CreationProject, op: string, args: Record<string, unknown>, indexedAssets?: Map<string, Asset>): void {
   if (op === 'entities.link' || op === 'entities.display') {
     const entity = project.entities.find(e => e.id === args.id)
     if (!entity) throw new Error('找不到实体')
@@ -198,7 +198,7 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
     project.entities.splice(index, 1)
     return
   }
-  const assets = assetsById(project)
+  const assets = indexedAssets ?? assetsById(project)
   if (op === 'types.save') {
     const type = template(args.type as EntityType)
     if (type.id === localType.id) throw new Error('请在实体内编辑自定义属性')
@@ -264,6 +264,18 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
   save(project.entities, entity)
 }
 
+export function effectiveLook(entity: CreationEntity, variant?: CreationEntity['variants'][number]): Partial<EntityLook> {
+  if (!variant) return entity
+  if (entity.variantMode) return variant
+  const { description, voice, coverId, assetIds, values } = entity
+  const merged: Partial<EntityLook> = { description, voice, coverId, assetIds, ...variant, values: { ...values, ...variant.values } }
+  // A variant may replace the entire media selection, including the inherited main image.
+  if (variant.assetIds && !variant.coverId && merged.coverId && !variant.assetIds.includes(merged.coverId)) {
+    delete merged.coverId
+  }
+  return merged
+}
+
 function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<string, Asset>) {
   const entity = project.entities.find(entity => entity.id === ref.entityId)
   if (!entity) throw new Error(`找不到实体：${ref.entityId}`)
@@ -272,11 +284,7 @@ function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<strin
       ? entity.variants.find(v => v.id === entity.displayVariantId) ?? entity.variants[0] : undefined)
   if (ref.variantId !== undefined && !variant) throw new Error(`「${entity.name}」没有该变体：${ref.variantId}`)
   const type = withCustomFields(entityType(project, entity.typeId), entity)
-  const merged = variant && entity.variantMode ? variant : { ...entity, ...variant, values: { ...entity.values, ...variant?.values } }
-  // The main reference belongs to its media selection. A variant can replace the entire selection.
-  if (variant?.assetIds && !variant.coverId && merged.coverId && !variant.assetIds.includes(merged.coverId)) {
-    delete merged.coverId
-  }
+  const merged = effectiveLook(entity, variant)
   const look: EntityLook & { name: string } = {
     name: variant ? `${entity.name}·${variant.name}` : entity.variantMode ? `${entity.name}·${entity.baseName ?? '变体 1'}` : entity.name,
     description: '', values: {}, assetIds: [], ...readLook(merged, type, assets)

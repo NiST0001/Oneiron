@@ -1,10 +1,28 @@
 use super::*;
 
 impl BotPanel {
-    pub(super) fn edit_group(&mut self, group: Value, cx: &mut Context<Self>) {
+    pub(super) fn edit_group(&mut self, mut group: Value, cx: &mut Context<Self>) {
+        for key in ["parallel", "rounds"] {
+            if group[key].is_null() { group[key] = json!(1); }
+        }
+        if group["budget"].is_null() { group["budget"] = json!("0"); }
         self.rooms.duties.clear();
         self.show(Page::GroupEdit, group);
         cx.emit(ShowBotPage);
+    }
+
+    fn discussion_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut limits = style::actions().w_full().items_start().gap_3();
+        for (key, title) in [("parallel", tr("并行人数")), ("rounds", tr("讨论轮数"))] {
+            let mut options = style::actions().gap_1();
+            for n in 1..=8 {
+                options = options.child(self.choice(format!("room-{key}-{n}"), &n.to_string(), self.form[key] == n,
+                    window, cx, move |p| p.form[key] = json!(n)).px_2().accessibility_label(format!("{title} {n}")));
+            }
+            limits = limits.child(div().min_w_0().flex().flex_col().gap_1().child(title).child(options));
+        }
+        limits.child(self.field("/budget", tr("群预算（美元，0 为不限）"), false, window, cx)
+            .min_w_0().flex_basis(px(216.)).flex_grow(1.))
     }
 
     pub(in crate::bots) fn group_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -12,7 +30,8 @@ impl BotPanel {
         let editing = self.form["id"].is_string();
         let title = if editing { tr("群设置") } else { tr("新建群聊") };
         let controls = style::actions().child(self.action("room-cancel", tr("返回"), window, cx, move |p,cx| {
-            if editing { p.group_request("group.read", cx); } else { p.show(Page::List, Value::Null); }
+            if editing { p.send("group.read", json!({"groupId":p.form["id"]}), cx); }
+            else { p.show(Page::List, Value::Null); }
         })).child(self.action("room-save", if editing { tr("保存") } else { tr("创建") }, window, cx, |p,cx| {
             let mut group = p.form.clone();
             for (path, field) in &p.fields { group[&path[1..]] = json!(field.value(cx)); }
@@ -24,6 +43,7 @@ impl BotPanel {
         let mut page = style::settings_page(p).child(style::settings_header(title, "", p).child(controls))
             .child(style::settings_surface(p, cx).child(self.field("/name", tr("群名"), false, window, cx))
                 .child(self.field("/announcement", tr("群公告"), true, window, cx)).child(self.modes(true, window, cx))
+                .child(self.discussion_limits(window, cx))
                 .child(style::settings_hint(tr("自由讨论由成员决定是否发言，主持人可分工和汇总，点名仅唤起 @ 的成员。多位成员参与可能产生多次模型费用。"), p)));
         let members = rows(&self.form["members"]);
         let title = crate::tr_format!("群成员与职责 · {} 人", "Members and roles · {}", members.len());

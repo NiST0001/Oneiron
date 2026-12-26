@@ -6,7 +6,7 @@ import { backupProject } from './backups'
 import { DEFAULT_BACKUP_LIMIT, PROJECT_EXT, type CreationGuard, type CreationProject, type OpenProject, type ProjectEntry, type Sequence } from '../../shared/creation'
 import { writeAtomicJson } from '../atomic-json-file'
 import { copyContents, createDirectories, ownEntityMedia, withCopies, removeProjectMedia, syncAssetTree, withAssetRenames, type AssetRename } from './assets'
-import { assetRoot, withFileMoves } from './assets/files'
+import { assetRoot, restoreJobPaths, withFileMoves } from './assets/files'
 import { deleteAssets } from './assets/deletion'
 import { assetDirectories, defaultCanvas, reconcileFolders } from './folders'
 import { publishedIndex, type DiskIndex } from './disk-identity'
@@ -14,6 +14,7 @@ import { reconcileDisk } from './disk-sync'
 import { publishEntityFiles, type EntityFile } from './entity-files'
 import { builtinTypes, migrateEntityTypes } from './entities'
 import { lanes, subject } from './lanes'
+import { reconcileLibrary } from './library-meta'
 import { withTextWrites, type TextWrite } from './texts'
 import { alignClips, checkTrackLocks } from './timeline'
 
@@ -25,6 +26,13 @@ interface Cursor { undo?: string; redo?: string; lastEdit?: EditInfo }
 type StoredMedia = { path: string; key: string }
 interface Step extends Cursor { origin?: string; before: CreationProject; next?: string; moves?: AssetRename[]; texts?: TextWrite[]; media?: StoredMedia[] }
 const revisionKey = (project: CreationProject) => `${project.revision}-${project.updatedAt}`
+
+function stepInfo(step: Step, key: string): EditInfo | undefined {
+  if (step.lastEdit) return step.lastEdit
+  if (!step.origin) return
+  const [revision, updatedAt] = key.split('-').map(Number)
+  return { origin: step.origin, action: step.redo === key ? 'undo' : 'edit', revision, updatedAt }
+}
 
 type Position = { frame: number; trackId: string; zoom: number }
 export interface VideoPosition { projectId: string; last: string; sequences: Record<string, Position> }
@@ -329,6 +337,32 @@ export class CreationProjects {
     return { canUndo: !!cursor?.undo, canRedo: !!cursor?.redo, lastEdit: cursor?.lastEdit }
   }
 
+  // Follow each active stack from its head; checkpoints and discarded branches are not edits.
+  async editHistory({ project }: OpenProject, args: Record<string, unknown>) {
+    const cached = this.cursors.get(project.id)
+    const head = revisionKey(project)
+    const cursor = cached?.key === head ? cached : await readOptional<Step>(this.stepFile(project.id, head))
+    const offset = typeof args.offset === 'number' ? Math.max(0, Math.floor(args.offset)) : 0
+    const limit = typeof args.limit === 'number' ? Math.max(1, Math.floor(args.limit)) : 20
+    const items: (EditInfo & { direction: Direction })[] = []
+    let index = 0
+    for (const direction of ['undo', 'redo'] as const) {
+      if (args.direction && args.direction !== direction) continue
+      let key = cursor?.[direction]
+      while (key) {
+        const step = await readOptional<Step>(this.stepFile(project.id, key))
+        if (!step) break
+        const info = stepInfo(step, key)
+        key = step.next
+        if (!info || index++ < offset) continue
+        if (items.length === limit) return { offset, items, nextOffset: offset + limit }
+        const { origin, action, revision, updatedAt } = info
+        items.push({ direction, origin, action, revision, updatedAt })
+      }
+    }
+    return { offset, items, nextOffset: null }
+  }
+
   private positionFile(id: string): string {
     return join(dirname(this.registry), 'positions', `${encodeURIComponent(id)}.json`)
   }
@@ -383,9 +417,7 @@ export class CreationProjects {
     const key = revisionKey(project)
     if (this.cursors.get(project.id)?.key === key) return
     const step = await readOptional<Step>(this.stepFile(project.id, key))
-    const lastEdit: EditInfo | undefined = step?.lastEdit ?? (step?.origin ? {
-      origin: step.origin, action: step.redo === key ? 'undo' : 'edit', revision: project.revision, updatedAt: project.updatedAt
-    } : undefined)
+    const lastEdit = step && stepInfo(step, key)
     this.cursors.set(project.id, { key, undo: step?.undo, redo: step?.redo, lastEdit })
   }
 
@@ -454,10 +486,13 @@ export class CreationProjects {
     const after = await this.snapshot(current.project, step.before.revision + 1)
     const project = rebase(after, step.before, current.project, true)
     // Only this step's saved originals can revive a deleted asset.
+    const currentIds = new Set(current.project.assets.map(a => a.id))
+    const movedPaths = new Set(step.moves?.map(move => move.to))
+    const textPaths = new Set(step.texts?.map(t => t.path))
     const stored = new Set(step.media?.map(item => item.path))
     if (current.project.deletedAssets?.length) {
       const deleted = new Set(current.project.deletedAssets.map(a => a.id))
-      project.assets = project.assets.filter(a => !deleted.has(a.id) || stored.has(a.path) || current.project.assets.some(live => live.id === a.id))
+      project.assets = project.assets.filter(a => !deleted.has(a.id) || stored.has(a.path) || currentIds.has(a.id))
     }
     // Relinks keep their previous path; new imports move out of the scanned tree.
     const live = new Set(project.assets.map(a => a.path))
@@ -465,19 +500,19 @@ export class CreationProjects {
     const remaining = new Set(project.assets.map(a => a.id))
     const media = new Map<string, StoredMedia>()
     for (const a of current.project.assets) {
-      if (live.has(a.path) || step.moves?.some(move => move.to === a.path)) continue
+      if (live.has(a.path) || movedPaths.has(a.path)) continue
       if (remaining.has(a.id)) retired.add(a.path)
-      else if (a.path.startsWith('assets/') && !step.texts?.some(t => t.path === a.path)) {
+      else if (a.path.startsWith('assets/') && !textPaths.has(a.path)) {
         media.set(a.path, { path: a.path, key: randomUUID() })
       }
     }
     for (const path of live) retired.delete(path)
     if (retired.size) project.retiredEntityPaths = [...retired]
     else delete project.retiredEntityPaths
-    const moves = step.moves?.reverse().filter(m => current.project.assets.some(a => a.id === m.id))
+    const moves = step.moves?.reverse().filter(m => currentIds.has(m.id))
       .map(({ id, from, to }) => ({ id, from: to, to: from }))
     const texts = step.texts?.map(item => ({ ...item, before: item.after, after: item.before }))
-      .filter(item => item.after === null || project.assets.some(a => a.id === item.id))
+      .filter(item => item.after === null || remaining.has(item.id))
     return this.commit(current, project, {
       origin: step.origin, before: current.project, next: cursor[inverse], [direction]: step.next, moves,
       ...(texts?.length && { texts }), ...(media.size && { media: [...media.values()] })
@@ -493,6 +528,7 @@ export class CreationProjects {
       assets: draft.assets.map(a => ({ ...a })), jobs: draft.jobs.map(job => job.references
         ? { ...job, references: job.references.map(ref => ({ ...ref })) } : job) }
     reconcileFolders(project)
+    reconcileLibrary(project)
     const key = revisionKey(project)
     if (action) {
       step[action === 'undo' ? 'redo' : 'undo'] = key
@@ -500,6 +536,7 @@ export class CreationProjects {
     }
     // Write the inverse first. Only the published project's revision selects the active history.
     const moves = step.moves ?? []
+    if ((action === 'undo' || action === 'redo') && moves.length) restoreJobPaths(before, project, moves)
     const texts = step.texts ?? []
     // Explicit deletion already captured the originals before moving them into history.
     if (action !== 'edit' || !step.media) await this.backup(current)

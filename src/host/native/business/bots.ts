@@ -1,11 +1,14 @@
 import { checkWakeHours, wakeDefaults } from '../../../main/bots/wakeup'
-import { BotGroups, type Group, type GroupRunner } from '../../../main/bots/groups'
+import { BotGroups, type GroupRunner } from '../../../main/bots/groups'
+import type { GroupEvent, GroupRequest } from '../../../shared/desktop-protocol/bot-groups'
+import { executeGroupRequest } from './bot-groups'
 import type { BotCollection } from '../../../main/bots/collection'
 import type { ProviderVisibilityStore } from '../../../main/provider-visibility'
 import type { MemoryInput } from '../../../main/memory/bot-memory'
 import { providerEmbedding } from '../../../main/memory/embeddings'
 import { botSettings, dailyDefault, type BotDraft, type BotModel } from '../../../shared/bots'
 import type { CapabilityItem } from '../../../shared/capability-settings'
+import { BOT_OPERATIONS } from '../../../shared/desktop-protocol/bot-operations'
 import { botPlugins } from '../../../main/bots/plugins'
 import { chatPort, localModels, localProvider } from '../../../main/bots/local-models'
 import type { NativeBusinessDomain } from './types'
@@ -14,7 +17,6 @@ import type { CognitionPage } from '../../../main/bots/cognition/store'
 import type { MindEdit } from '../../../main/bots/cognition/personality'
 
 interface Input extends MemoryInput {
-  group: Group; groupId: string; mode: Group['mode']; after?: number; before?: number; text: string
   change: MindEdit; page?: CognitionPage
   avatarPng?: number[] | null
   port?: number; botId: string; draft: BotDraft; directory?: string; archived: boolean
@@ -28,34 +30,20 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
     changed(path: string): void
   },
   changed?: () => void,
-  stopSession?: (sessionPath: string) => Promise<void>, groupRunner?: GroupRunner): NativeBusinessDomain {
-  const groups = groupRunner && new BotGroups(bots.root, id => bots.open(id), groupRunner)
+  stopSession?: (sessionPath: string) => Promise<void>, groupRunner?: GroupRunner,
+  progress?: (event: GroupEvent) => void): NativeBusinessDomain {
+  const groups = groupRunner && new BotGroups(bots.root, id => bots.open(id), groupRunner, progress)
   return {
     retire: () => groups?.retire(),
     shutdown: async () => groups?.shutdown(),
-    domain: 'bots', operations: ['group.read', 'group.save', 'group.mode', 'group.send', 'group.stop', 'group.delete',
-      'list', 'banks', 'local', 'plugins', 'projects', 'read', 'create', 'save', 'copy', 'archive', 'delete', 'open', 'status', 'mind.edit', 'memory', 'detail', 'remember', 'update', 'forget'],
+    domain: 'bots', operations: BOT_OPERATIONS,
     async execute(operation, args, context) {
-      const input = args as Input
       try {
         if (operation.startsWith('group.')) {
           if (!groups) throw new Error('群聊服务未启用')
-          const { groupId: id, after, before } = input
-          if (operation === 'group.save') {
-            const directory = input.group.members.length ? await bots.list() : []
-            context.assertCurrent()
-            const group = groups.save(input.group, directory)
-            return { groups: groups.list(), ...groups.read(group.id) }
-          }
-          if (operation === 'group.delete') {
-            groups.remove(id)
-            return { groups: groups.list() }
-          }
-          if (operation === 'group.mode') groups.mode(id, input.mode)
-          if (operation === 'group.send') groups.send(id, input.text)
-          if (operation === 'group.stop') groups.stop(id)
-          return { ...groups.read(id, after, before), after, before }
+          return await executeGroupRequest(bots, groups, { operation, args } as GroupRequest, context.assertCurrent)
         }
+        const input = args as Input
         if (operation === 'projects') return { items: await listProjects(context.assertCurrent) }
         if (operation === 'plugins') {
           const items = botPlugins(await extensions()).map(({ id, name }) => ({ id, name }))
@@ -76,7 +64,8 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           // Only the live local directory supplies that provider's choices.
           const catalog = await models().then(rows => visibility.filterModels(rows.filter(m => m.provider !== localProvider)))
             .then(models => ({ models }), error => ({ modelError: error instanceof Error ? error.message : '模型目录读取失败' }))
-          return { items: await bots.list(), groups: groups?.list(), ...catalog, defaultDirectory: bots.root, draft: { name: '', description: '', instructions: '',
+          const rooms = groups?.list()
+          return { items: await bots.list(), groups: rooms, activity: rooms?.map(room => groups!.activity(room.id)), ...catalog, defaultDirectory: bots.root, draft: { name: '', description: '', instructions: '',
             tools: ['read', 'grep', 'find', 'ls'], model: null, wakeup: wakeDefaults, settings: botSettings('direct'), maintenance: dailyDefault, autoSoul: false, rule: '', soul: '', embedding: null } }
         }
         if (operation === 'open') {

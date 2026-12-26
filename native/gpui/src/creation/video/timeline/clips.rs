@@ -31,6 +31,25 @@ pub(super) fn members<'a>(seq: &'a Value, ids: &'a [String]) -> impl Iterator<It
         .filter(move |(_, c)| keys.contains(id(c)))
 }
 
+// The hit stays first for single-cut commands, including on overlapping clips.
+// A press preserves the current multi-selection until release distinguishes a click from a drag.
+pub(super) fn pick(seq: &Value, block: &Value, mut selected: Vec<String>) -> Vec<String> {
+    let key = id(block);
+    if let Some(index) = selected.iter().position(|k| k == key) {
+        selected.swap(0, index);
+    } else {
+        selected = vec![key.to_owned()];
+    }
+    if let Some(group) = block["groupId"].as_str() {
+        let seen: BTreeSet<_> = selected.iter().map(String::as_str).collect();
+        let extra: Vec<_> = rows(&seq["tracks"]).iter().flat_map(blocks)
+            .filter(|c| c["groupId"] == group && !seen.contains(id(c)))
+            .map(|c| id(c).to_owned()).collect();
+        selected.extend(extra);
+    }
+    selected
+}
+
 // Project the same explicit picks and implicit audio links as editGroup.
 // Collect first, then append: dragging down must not move a cut twice.
 pub(super) fn move_preview(seq: &mut Value, ids: &[String], delta: i64, target: Option<&str>) -> Result<(), String> {
@@ -116,6 +135,53 @@ fn command_at(action: Action, seq: &Value, ids: &[String], playhead: i64, track:
 }
 
 impl CreationPanel {
+    pub(in crate::creation) fn timeline_selection(&self) -> Value {
+        let mut value = self.video_position().unwrap_or_else(|| json!({}));
+        if let Some(seq) = self.sequence() {
+            let ids = self.selected_clip_ids(seq);
+            value["clipId"] = json!(ids.first());
+            value["clipIds"] = json!(ids);
+            value["range"] = self.form["videoRange"].clone();
+            value["assetId"] = json!(self.video.asset);
+        }
+        value
+    }
+
+    pub(in crate::creation) fn select_timeline_target(&mut self, sequence: Option<&str>, clip: Option<&str>,
+        frame: Option<i64>, cx: &mut Context<Self>) -> Result<(), String> {
+        let sequences = &self.data["project"]["sequences"];
+        let seq = match sequence {
+            Some(key) => find(sequences, key),
+            None if clip.is_some() => rows(sequences).iter().find(|s| rows(&s["tracks"]).iter()
+                .flat_map(blocks).any(|c| c["id"].as_str() == clip)),
+            None => self.video_position().and_then(|pos| find(sequences, label(&pos["sequenceId"])))
+                .or_else(|| find(sequences, label(&self.data["videoPosition"]["last"]))).or_else(|| rows(sequences).first()),
+        }.ok_or("视频不存在")?;
+        let hit = if let Some(key) = clip {
+            let (lane, block) = rows(&seq["tracks"]).iter().find_map(|lane| blocks(lane)
+                .find(|block| id(block) == key).map(|block| (lane, block))).ok_or("片段不存在")?;
+            Some((id(if ai(block) { block } else { lane }).to_owned(), start(block)))
+        } else { None };
+        let key = id(seq).to_owned();
+        self.collaboration_show(CreationPage::Video, cx);
+        self.selected = key;
+        self.sync_video_position();
+        self.video.format = false;
+        if let Some((track, at)) = hit {
+            self.video.track = track;
+            self.video.desk.active_row = None;
+            let project = &self.data["project"];
+            let seq = find(&project["sequences"], &self.video.sequence).ok_or("视频不存在")?;
+            bind(&mut self.form[CLIPS], project, seq);
+            self.form[CLIPS]["ids"] = json!([clip]);
+            self.timeline_seek(frame.unwrap_or(at));
+        } else if let Some(at) = frame {
+            self.clear_clip_selection();
+            self.timeline_seek(at);
+        }
+        Ok(())
+    }
+
     pub(in crate::creation::video) fn clear_clip_selection(&mut self) {
         self.form[CLIPS]["ids"] = Value::Null;
     }
@@ -126,7 +192,7 @@ impl CreationPanel {
 
     // Keep the explicitly picked cut on top when several blocks cover the same frame.
     pub(in crate::creation::video) fn picked_block<'a>(&self, lane: &'a Value) -> Option<&'a Value> {
-        let [key] = rows(&self.form[CLIPS]["ids"]) else { return None };
+        let key = rows(&self.form[CLIPS]["ids"]).first()?;
         blocks(lane).find(|c| id(c) == label(key) && contains(c, self.video.cursor))
     }
 
@@ -135,6 +201,16 @@ impl CreationPanel {
         if selected.is_array() { return rows(selected).iter().map(|key| label(key).to_owned()).collect(); }
         owner(seq, &self.video.track).filter(|t| available(t))
             .and_then(|t| generation_at(t, self.video.cursor).or_else(|| clip_at(t, self.video.cursor))).map(|c| id(c).to_owned()).into_iter().collect()
+    }
+
+    pub(super) fn group_clips(&mut self, ungroup: bool, cx: &mut Context<Self>) {
+        let Some(seq) = self.clip_sequence() else { return };
+        let ids = self.selected_clip_ids(seq);
+        if ungroup {
+            if !members(seq, &ids).any(|(_, c)| c["groupId"].is_string()) { return; }
+        } else if ids.len() < 2 { return; }
+        let action = if ungroup { "clips.ungroup" } else { "clips.group" };
+        self.send("video.edit", json!({"sequenceId":id(seq), "action":action, "clipIds":ids}), cx);
     }
 
     pub(super) fn clip_action(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -173,11 +249,45 @@ impl CreationPanel {
                 .on_any_mouse_down(|_, window, _| window.prevent_default());
             bar = bar.child(button);
         }
+        if here {
+            let ids = self.selected_clip_ids(seq);
+            let plain = !ids.is_empty() && members(seq, &ids).all(|(_, c)| c["assetId"].is_string());
+            for (action, title, enabled) in [
+                ("clips.insert", crate::tr_format!("磁性插入", "Insert at playhead"), plain),
+                ("clips.closeGaps", crate::tr_format!("消除轨道空隙", "Close track gaps"), true),
+                ("clips.splitAtMarkers", crate::tr_format!("按标记切分", "Split at markers"), plain && !rows(&seq["markers"]).is_empty()),
+            ] {
+                if !enabled { continue; }
+                bar = bar.child(self.action(action, &title, window, cx, move |this, cx| {
+                    let Some(seq) = this.clip_sequence() else { return };
+                    let mut args = json!({"sequenceId":id(seq),"action":action});
+                    if action == "clips.closeGaps" {
+                        let Some(track) = owner(seq, &this.video.track) else { return };
+                        args["trackId"] = json!(id(track));
+                    } else {
+                        args["clipIds"] = json!(this.selected_clip_ids(seq));
+                        if action == "clips.insert" { args["at"] = json!(this.video.cursor); }
+                    }
+                    this.send("video.edit", args, cx);
+                }).px_2().h(px(32.)).text_size(type_px(15.)));
+            }
+        }
         let mut summary = crate::tr_format!("第 {} 帧", "Frame {}", self.video.cursor);
         if count > 0 { summary.push_str(&crate::tr_format!(" · 选中 {count} 段", " · {count} segments selected")); }
         if copied > 0 { summary.push_str(&crate::tr_format!(" · 已复制 {copied} 段", " · {copied} segments copied")); }
         bar.child(studio::caption(&summary, self.palette).ml_auto().truncate())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn grouped_pick_preserves_the_hit_and_expands_across_lanes_once() {
+    let seq = json!({"tracks":[{"clips":[{"id":"a","groupId":"g"},{"id":"other"}]},
+        {"clips":[{"id":"b","groupId":"g"},{"id":"c","groupId":"h"}]}]});
+    let hit = &seq["tracks"][1]["clips"][0];
+    assert_eq!(pick(&seq, hit, vec!["other".into()]), ["b", "a"]);
+    assert_eq!(pick(&seq, hit, vec!["other".into(), "b".into(), "a".into()]), ["b", "other", "a"]);
+    assert_eq!(pick(&seq, hit, vec![]), ["b", "a"]);
 }
 
 #[cfg(test)]
@@ -195,8 +305,7 @@ fn group_gestures_share_one_offset_and_change_lanes_only_on_explicit_target() {
     assert_eq!(at(Action::Paste), json!({"op":"clips.copy","args":{"ids":ids,"delta":-8}}));
     assert_eq!(at(Action::PasteHere)["args"], json!({"ids":ids,"delta":-8,"trackId":"dest"}));
     assert_eq!(at(Action::MoveHere)["args"], json!({"ids":ids,"trackId":"dest"}));
-    let drag = Drag { target: Target::Block { clip: Some("b".into()), edge: Edge::Body },
-        anchor: 52, origin_y: px(0.), delta: -32, destination: None, still: false, snap: false, scale_key: false, points: vec![], edges: vec![50,55,20,30], ids, revision: json!(1) };
+    let drag = Drag { anchor: 52, snap: false, edges: vec![50,55,20,30], ids, ..edge_drag(Some("b"), Edge::Body, -32) };
     let ui = VideoState { track: "v".into(), ..Default::default() };
     let (preview, edit, cursor) = drag.project(&seq, &ui).unwrap();
     assert_eq!(edit, [json!({"op":"clips.move","args":{"ids":["b","a"],"delta":-20}})]);
@@ -237,9 +346,16 @@ fn vertical_preview_moves_media_and_storyboards_without_retiming_local_marks() {
         {"id":"to","kind":"video","clips":[]}
     ]});
     let ui = VideoState { track: "g".into(), ..Default::default() };
-    let drag = Drag { destination: Some(Destination::Lane("to".into())), ids: vec!["g".into(),"c".into()],
+    let mut drag = Drag { destination: Some(Destination::Lane("to".into())), ids: vec!["g".into(),"c".into()],
         ..edge_drag(None, Edge::Body, 0) };
-    let mut moved = drag.preview(&seq, &ui).unwrap();
+    let landed = drag.preview(&seq, &ui).unwrap();
+    drag.destination = None;
+    assert!(drag.preview(&seq, &ui).is_none());
+    drag.destination = Some(Destination::Insert { index: 1, lane: new_track("video", 0, 0) });
+    let inserted = drag.preview(&seq, &ui).unwrap();
+    assert_eq!(id(owner(&inserted, "g").unwrap()), id(&inserted["tracks"][1]));
+    assert_eq!(rows(&landed["tracks"]).len(), 3);
+    let mut moved = Rc::unwrap_or_clone(landed);
     assert_eq!(blocks(&moved["tracks"][0]).count(), 0);
     assert_eq!(id(owner(&moved,"g").unwrap()), "to");
     assert_eq!(moved["tracks"][1]["clips"], seq["tracks"][1]["clips"]);

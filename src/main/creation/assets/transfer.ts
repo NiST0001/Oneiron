@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Asset, CreationProject, Director, EntityRef, GenerationJob, OpenProject, Track } from '../../../shared/creation'
 import { entityTokens, localType, mentions } from '../entities'
-import { assetDirectories, entityFolder, transferFolders } from '../folders'
+import { assetDirectories, clipOutput, entityFolder, transferFolders, videoFolder } from '../folders'
 import { sources, subject } from '../lanes'
 import { trackMarks } from '../timeline'
 import { strings, byId, type ItemProgress, reportItem, original } from './common'
@@ -282,4 +282,38 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   target.project.entities.push(...entities.copies.values())
   target.project.sequences.push(...sequences.copies.values())
   target.project.jobs.push(...jobs.copies.values())
+
+  // Metadata follows the selected graph; a group or cover never pulls in another original.
+  const library = project.library
+  if (!library) return
+  const next: NonNullable<CreationProject['library']> = target.project.library ?? { ratings: {}, covers: {}, groups: {} }
+  for (const [old, asset] of assets.copies) {
+    const rating = library.ratings[old]
+    if (rating) next.ratings[asset.id] = rating
+  }
+  for (const group of Object.values(library.groups)) {
+    const ids = group.ids.flatMap(id => assets.copies.get(id)?.id ?? [])
+    if (ids.length >= 2) next.groups[randomUUID()] = {
+      name: group.name, ids, coverId: assets.copies.get(group.coverId)?.id ?? ids[0]
+    }
+  }
+  if (Object.keys(library.covers).length) {
+    const folders = new Map(entityFolders)
+    for (const [old, entity] of entities.copies) folders.set(`group:entity:${old}`, `group:entity:${entity.id}`)
+    for (const [old, type] of typeIds) folders.set(`type:${old}`, `type:${type}`)
+    for (const [old, sequence] of sequences.copies) {
+      for (const prefix of ['', 'group:', 'outputs:']) folders.set(prefix + videoFolder(old), prefix + videoFolder(sequence.id))
+      for (const track of sources(sequences.get(old))) {
+        folders.set(clipOutput(old, track.id), clipOutput(sequence.id, child(sequence.id, track.id)))
+      }
+    }
+    const directories = assetDirectories(target.project)
+    for (const [folder, old] of Object.entries(library.covers)) {
+      const image = assets.copies.get(old)
+      const shared = folder.startsWith('folder:') || ['image', 'output:image', 'text', 'group:image', 'group:text', 'video:', 'canvas:', 'entity:'].includes(folder)
+      const key = shared ? folder : folders.get(folder)
+      if (image && key && directories.has(key)) next.covers[key] ??= image.id
+    }
+  }
+  if (Object.keys(next.ratings).length || Object.keys(next.groups).length || Object.keys(next.covers).length) target.project.library = next
 }

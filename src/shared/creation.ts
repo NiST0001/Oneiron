@@ -71,19 +71,21 @@ export interface Keyframe extends Director { id: string; at: number; assetId: st
 export interface Shot extends Director { id: string; start: number; name?: string }
 export interface AudioCue { id: string; at: number; duration?: number; text: string; voice?: string; entity?: EntityRef; fields?: Record<string, string> }
 export type AnimatedProperty = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume'
-export interface EffectKey { at: number; value: number; ease?: 'hold' | 'linear' | 'smooth' }
+export interface EffectKey { at: number; value: number; ease?: 'hold' | 'linear' | 'smooth' | 'bezier'; curve?: [number, number, number, number] }
 export interface ClipEffect { kind: 'brightness' | 'contrast' | 'saturation' | 'blur' | 'grayscale'; value: number; enabled?: boolean; keys?: EffectKey[] }
-export interface Caption { id: string; start: number; duration: number; text: string; color?: string; size?: number }
+export interface Caption { id: string; start: number; duration: number; text: string; color?: string; size?: number; highlightColor?: string; words?: { at: number; text: string }[] }
 export interface Clip {
+  groupId?: string
   id: string; name?: string; assetId: string; start: number; duration: number; offset: number; link?: string; stream?: number
   animation?: Partial<Record<AnimatedProperty, EffectKey[]>>; animationShift?: number; effects?: ClipEffect[]
-  pan?: number; bass?: number; treble?: number; denoise?: boolean
+  pan?: number; bass?: number; treble?: number; denoise?: boolean; voiceEnhance?: boolean
   speed?: number; speedKeys?: { at: number; speed: number }[]
   transition?: { kind: 'dissolve' | 'pushLeft' | 'pushRight' | 'zoom'; duration: number; enabled?: boolean; elapsed?: number }
   blend?: 'normal' | 'screen' | 'multiply'
-  grade?: { enabled?: boolean; lutId?: string; lift?: number; gamma?: number; gain?: number; temperature?: number; tint?: number; curve?: string
+  grade?: { enabled?: boolean; lutId?: string; lift?: number; gamma?: number; gain?: number; temperature?: number; tint?: number; curve?: string; hue?: number; rgbCurves?: Partial<Record<'r' | 'g' | 'b', string>>
+    hsl?: { range: 'reds' | 'yellows' | 'greens' | 'cyans' | 'blues' | 'magentas'; hue: number; saturation: number; lightness: number }[]
     shadows?: number[]; midtones?: number[]; highlights?: number[] }
-  mask?: { enabled?: boolean; shape: 'ellipse' | 'box' | 'polygon'; x: number; y: number; width: number; height: number
+  mask?: { enabled?: boolean; motion?: { at: number; x: number; y: number }[]; shape: 'ellipse' | 'box' | 'polygon'; x: number; y: number; width: number; height: number
     points?: { x: number; y: number }[]; feather?: number; invert?: boolean }
   key?: { enabled?: boolean; color: string; similarity: number; blend: number }
   x?: number; y?: number; scale?: number; rotation?: number; opacity?: number; volume?: number; fadeIn?: number; fadeOut?: number
@@ -108,6 +110,7 @@ export interface Track extends Pick<Clip, 'effects' | 'pan' | 'bass' | 'treble' 
 export interface Sequence {
   id: string; name: string; width: number; height: number; fps: number; fpsDen: number; sampleRate: number
   tracks: Track[]; updatedAt: number; coverId?: string; captions?: Caption[]
+  markers?: { id: string; at: number; name: string; color?: string; note?: string }[]
   bus?: { volume?: number; limit?: number; normalize?: boolean }
   directorTemplates?: { name: string; fields: Record<string, string> }[]
   compositions?: {
@@ -120,6 +123,11 @@ export interface CreationProject {
   version: 1; id: string; name: string; revision: number; updatedAt: number
   assets: Asset[]; types: EntityType[]; entities: CreationEntity[]; sequences: Sequence[]; jobs: GenerationJob[]
   retainedOutputs?: { id: string; canvasId: string; name: string }[]
+  library?: {
+    ratings: Record<string, number>
+    covers: Record<string, string>
+    groups: Record<string, { name: string; ids: string[]; coverId: string }>
+  }
   libraryFolders?: string[]
   folderFavorites?: string[]
   entityFolders?: true

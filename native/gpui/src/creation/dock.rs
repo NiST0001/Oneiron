@@ -163,6 +163,17 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         nodes.update(cx, |p, cx| p.send("save", json!({}), cx));
         pages(&[Assets, Nodes], cx);
         assert!(entities.read(cx).ready() && !nodes.read(cx).ready());
+        let ui = |request: Value, cx: &mut App| AnyWindowHandle::from(win).update(cx, |_, window, cx| {
+            view.update(cx, |v, cx| v.creation_ui(&request, window, cx))
+        }).unwrap();
+        let selection = |id: &str, revision: u64, cx: &mut App| ui(json!({"op":"ui.selection", "projectId":id, "revision":revision}), cx);
+        view.update(cx, |v, _| v.set_current_creation_page(Some(Assets)));
+        let navigate = |revision: u64, cx: &mut App| ui(json!({"op":"ui.navigate", "projectId":"a", "revision":revision, "page":"nodes"}), cx);
+        assert!(navigate(5, cx).is_err());
+        assert!(selection("other", 5, cx).is_err());
+        assert!(selection("a", 6, cx).is_err());
+        assert_eq!(rows(&selection("a", 5, cx).unwrap()["panes"]).len(), 2);
+        assert!(!nodes.read(cx).ready());
         reply("save", project(6), cx);
         assert!(nodes.read(cx).notice.as_deref().is_some_and(|title| title.contains('6')));
         assert!(entities.read(cx).notice.is_none());
@@ -170,6 +181,8 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         assert_eq!(entities.read(cx).selected, "local");
         assert_eq!(entities.read(cx).data["project"]["revision"], 6);
         assert!(nodes.read(cx).ready());
+        assert_eq!(navigate(6, cx).unwrap()["page"], "nodes");
+        assert_eq!(entities.read(cx).selected, "local");
 
         let reading = |pane: &Entity<CreationPanel>, cx: &App| {
             let pane = pane.read(cx);
@@ -191,6 +204,7 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         assert_eq!(reading(&entities, cx), Some(("导入中", Some(50.))));
         draw(cx);
         pages(&[Assets], cx);
+        assert_eq!(rows(&selection("a", 6, cx).unwrap()["panes"]).len(), 1);
         reply("assets.import", json!({"error":"导入失败"}), cx);
         measure(ticket, cx);
         assert!(reading(&entities, cx).is_none());
@@ -233,6 +247,8 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
         active["project"]["jobs"] = json!([{"id":"j","input":{"kind":"image","provider":"evolink"},"status":"submitted"}]);
         reply("open", active, cx);
         entities.update(cx, |p, _| p.form["entity"] = json!({"name":"未保存"}));
+        assert_eq!(rows(&selection("a", 8, cx).unwrap()["panes"]).len(), 1);
+        assert_eq!(entities.read(cx).form["entity"]["name"], "未保存");
         assert!(reading(&entities, cx).is_none());
         let image_active = |cx: &mut App| entities.update(cx, |pane, cx| pane.image_generation(cx).is_some());
         assert!(image_active(cx));

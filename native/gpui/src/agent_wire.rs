@@ -513,6 +513,11 @@ fn git_conflict_params(p: &Value, operation: &str) -> bool {
     }
 }
 
+static BOT_OPERATIONS: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| {
+    include_str!("../../../src/shared/desktop-protocol/bot-operations.ts")
+        .split('`').nth(1).expect("bots operation list").split_ascii_whitespace().collect()
+});
+
 fn business_params(p: &Value) -> bool {
     fn valid_values(v: &Value) -> bool {
         match v {
@@ -527,8 +532,7 @@ fn business_params(p: &Value) -> bool {
     closed(p, &["domain", "operation", "target", "args", "intentRevision"])
         && match p["domain"].as_str() {
             Some("creation") => p["target"].is_null(),
-            Some("bots") => p["target"].is_null() && matches!(p["operation"].as_str(),
-                Some("list" | "banks" | "local" | "plugins" | "projects" | "read" | "create" | "save" | "copy" | "archive" | "delete" | "open" | "status" | "memory" | "detail" | "remember" | "update" | "forget")),
+            Some("bots") => p["target"].is_null() && p["operation"].as_str().is_some_and(|op| BOT_OPERATIONS.contains(&op)),
             Some("plugins") => p["target"].is_null() && matches!(p["operation"].as_str(),
                 Some("snapshot" | "catalog" | "installed" | "prepare" | "apply" | "operation" | "open")),
             Some("terminal") => p["target"].is_null() && matches!(p["operation"].as_str(),
@@ -714,7 +718,7 @@ fn channel_allowed(channel: &str) -> bool {
         | "oneiron:agent-run-telemetry" | "oneiron:agent-state" | "oneiron:agent-sessions"
         | "oneiron:subagent-sessions" | "oneiron:agent-running-sessions" | "oneiron:agent-unread-sessions" | "oneiron:agent-tree"
         | "oneiron:tool-permission-requests" | "oneiron:extension-ui-requests" | "oneiron:git-snapshot"
-        | "oneiron:verification-runs" | "oneiron:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
+        | "oneiron:bot-group" | "oneiron:verification-runs" | "oneiron:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
         | "oneiron:model-provider-auth-state" | "oneiron:native-clipboard"
         | "oneiron:display-invalidated")
 }

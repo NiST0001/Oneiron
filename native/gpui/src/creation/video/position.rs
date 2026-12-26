@@ -106,7 +106,7 @@ impl CreationPanel {
         self.scroll.set_offset(Default::default());
     }
 
-    pub(super) fn sync_video_position(&mut self) {
+    pub(in crate::creation) fn sync_video_position(&mut self) {
         let source = &self.data["project"];
         let project = id(source);
         let sequences = &source["sequences"];

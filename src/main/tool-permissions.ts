@@ -10,6 +10,7 @@ import type {
   ToolPermissionRules
 } from '../shared/types'
 
+import { CREATION_LIBRARY_QUERIES } from '../shared/capabilities'
 import { TOOL_PERMISSION_CATEGORIES as CATEGORIES } from '../shared/types'
 import type { NativeP4PolicySnapshot } from '../shared/desktop-protocol/native-p4-capabilities'
 
@@ -31,8 +32,14 @@ interface ToolPermissionFile {
   projects: Record<string, ToolPermissionRules>
 }
 
-/** Shared with the generated gate and the private execution wrapper. toolInfo is the SDK's actual tool descriptor. */
-export function permissionExecutionCategories(toolName: string, value: unknown, _cwd: string, toolInfo?: { sourceInfo?: { source?: string } }): ToolPermissionCategory[] {
+// Bind the same operation list in the application and the standalone extension.
+const creationReads = [
+  ...CREATION_LIBRARY_QUERIES, 'ui.selection', 'home', 'open', 'providers', 'proxies.list',
+  'assets.duplicates', 'assets.similar', 'assets.compare', 'frames.analyze', 'mix.analyze', 'video.inspect', 'compare'
+]
+export const permissionExecutionCategories = executionCategories.bind(null, creationReads)
+
+function executionCategories(reads: readonly string[], toolName: string, value: unknown, _cwd: string, toolInfo?: { sourceInfo?: { source?: string } }): ToolPermissionCategory[] {
   const input = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   const native = toolInfo?.sourceInfo?.source === 'builtin'
   if (toolName === 'oneiron_task' || toolName === 'oneiron_ask_user' || toolName === 'oneiron_subagents') return []
@@ -44,8 +51,8 @@ export function permissionExecutionCategories(toolName: string, value: unknown, 
     return ['read', 'write', 'shell', 'network', 'external']
   }
   if (toolName === 'oneiron_creation') {
-    if (input.op === 'home' || input.op === 'open' || input.op === 'providers' || input.op === 'proxies.list'
-      || input.op === 'frames.analyze' || input.op === 'mix.analyze' || input.op === 'compare') return ['read', 'external']
+    if (reads.includes(input.op as string)
+      || input.op === 'assets.batchRename' && (input.args as { preview?: boolean } | undefined)?.preview === true) return ['read', 'external']
     if (input.op === 'providers.models') return ['network', 'read', 'external']
     if (input.op === 'generate.status' || input.op === 'generate.submit') return ['network', 'read', 'write', 'external']
     return ['write', 'read', 'external']
@@ -494,7 +501,7 @@ const parsePermissionFile = ${parsePermissionFile.toString()};
 const policyKeyFor = ${policyKeyFor.toString()};
 const policyRulesFor = ${policyRulesFor.toString()};
 const canonicalPolicyCwd = ${canonicalPolicyCwd.toString()};
-const permissionExecutionCategories = ${permissionExecutionCategories.toString()};
+const permissionExecutionCategories = ${executionCategories.toString()}.bind(null, ${JSON.stringify(creationReads)});
 const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const WRITE_TOOLS = new Set(["write", "edit"]);
 const SHELL_TOOLS = new Set(["bash", "powershell"]);
@@ -631,6 +638,8 @@ function classify(event, ctx) {
     const files = input.op === "assets.import" ? input.args?.paths
       : input.op === "proxies.relink" && Array.isArray(input.args?.links) ? input.args.links.map(link => link?.path)
       : input.op === "assets.relink" ? [input.args?.path]
+      : input.op === "render.batch" && Array.isArray(input.args?.outputs) ? input.args.outputs.map(output => output?.file)
+      : input.op === "captions.transcribe" ? [input.args?.model]
       : ["render", "pack", "captions.import", "captions.export", "exchange.import", "exchange.export"].includes(input.op) ? [input.args?.file] : [];
     if (Array.isArray(files)) for (const file of files) if (typeof file === "string") paths.push(resolve(root, file));
   }
@@ -666,10 +675,10 @@ function classify(event, ctx) {
   return { toolName, category, policyCategories: categories, summary, detail, risks };
 }
 
-async function checkpointGate(event, ctx) {
+async function checkpointGate(event, ctx, request) {
   // Delegated tools re-enter this gate individually with the parent's context.
   if (event.toolName === "oneiron_subagents" || CHECKPOINT_READ_ONLY.has(event.toolName)) return;
-  if (event.toolName === "oneiron_creation" && ["home", "open", "providers", "providers.models", "compare", "proxies.list", "frames.analyze", "mix.analyze"].includes(event.input?.op)) return;
+  if (event.toolName === "oneiron_creation" && !request.policyCategories.includes("write")) return;
   // Native discovery loads schemas, not the discovered tools' side effects.
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;
   if (!ctx.hasUI) return;
@@ -690,7 +699,7 @@ async function gate(event, ctx) {
   if (process.env.ONEIRON_POLICY_OWNER_REQUIRED === "1") {
     // The actual execute wrapper consumes this first-party intent. Approval
     // and the lease are acquired together from the live parent policy owner.
-    await checkpointGate(event, ctx);
+    await checkpointGate(event, ctx, request);
     if (signal?.aborted) return { block: true, reason: abortReason };
     try {
       const entry = process.env.ONEIRON_POLICY_CLIENT_ENTRY;
@@ -706,7 +715,7 @@ async function gate(event, ctx) {
     return { block: true, reason: "Oneiron 项目权限策略已拒绝此工具调用" };
   }
   // Nested calls (parentToolCallId included) take exactly the same gate.
-  await checkpointGate(event, ctx);
+  await checkpointGate(event, ctx, request);
   if (signal?.aborted) return { block: true, reason: abortReason };
   if (internal) return undefined;
   const policy = readPolicy(ctx.cwd);

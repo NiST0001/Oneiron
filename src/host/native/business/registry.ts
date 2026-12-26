@@ -8,8 +8,8 @@ import { isDesktopInspection } from '../../../shared/slash-commands'
 import { NATIVE_P4_COMMAND_NAVIGATION, parseNativeP4Slash } from '../../../shared/desktop-protocol/native-p4-commands'
 
 const readOperations: Partial<Record<NativeBusinessDomainName, readonly string[]>> = {
-  bots: ['group.read', 'list', 'banks', 'read', 'local', 'plugins', 'projects', 'status', 'memory', 'detail'],
-  creation: ['settings', 'home', 'people', 'preview', 'text.read', 'generate.preview', 'hover', 'providers', 'proxies.list', 'playback', 'playback.live', 'compare', 'mix.analyze', 'frames.analyze', 'providers.models'],
+  bots: ['group.read', 'group.relations', 'list', 'banks', 'read', 'local', 'plugins', 'projects', 'status', 'memory', 'detail'],
+  creation: ['settings', 'home', 'people', 'preview', 'text.read', 'generate.preview', 'hover', 'providers', 'proxies.list', 'playback', 'playback.live', 'compare', 'mix.analyze', 'video.inspect', 'frames.analyze', 'assets.duplicates', 'assets.similar', 'assets.compare', 'providers.models'],
   models: ['snapshot', 'pageSnapshot', 'authState'],
   capabilities: ['snapshot', 'policy.get', 'question.get', 'mode.get', 'trust.get'],
   tasks: ['snapshot', 'history.read', 'run.detail', 'subagent.list', 'subagent.detail', 'subagent.sidebar'],
@@ -68,9 +68,13 @@ export function registerNativeBusinessDomains(domains: readonly NativeBusinessDo
   return registry
 }
 
-/** Host-derived lanes only; RPC arguments never select or manufacture a slot. */
+/** Host-derived lanes only. Incremental reads and seen receipts share one lane across rooms. */
 export function nativeBusinessLane(domain: NativeBusinessDomainName, operation: string, target: NativeConversationTarget | null, args?: unknown): string {
+  if (domain === 'bots' && target === null && (operation === 'group.seen' || (operation === 'group.read'
+    && args && typeof args === 'object' && 'background' in args && args.background === true))) return 'bots:group-background'
+  if (domain === 'creation' && (operation === 'render' || operation === 'render.batch')) return 'creation:export'
   if (domain === 'sessions' && (operation === 'sidebar.patch' || operation === 'patch')) return 'sessions:organization'
+  if (domain === 'creation' && operation === 'ui.reply') return 'creation:ui.reply'
   if (domain === 'workflows' && operation === 'verification.cancel') return 'workflows:cancel'
   if (domain === 'models' && target === null) {
     if (operation === 'authState') return 'models:auth-read'
@@ -176,7 +180,11 @@ export function createNativeBusinessService(deps: NativeBusinessDependencies) {
         return { domain: p.domain, operation: p.operation, target: p.target,
           intentRevision: p.intentRevision, payload }
       })
-      const held = actual.finally(() => { pending.delete(lane) })
+      const held = actual.finally(() => {
+        pending.delete(lane)
+        // A one-shot window reply consumes its request ID; later requests get new lanes.
+        if (p.domain === 'creation' && p.operation === 'ui.reply') highWater.delete(lane)
+      })
       pending.set(lane, held)
       return held
     },

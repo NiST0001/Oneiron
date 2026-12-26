@@ -24,13 +24,14 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
         use crate::backend_interactions::{InlineReferenceAction, InlineReferenceControls};
         panel.update(cx, |p, _| p.headless_input = true);
         let history = main.update(cx, |view, _| view.chat.sample_history_scroll());
-        let before = (history.bounds(), history.max_offset(), history.offset());
+        let geometry = || (history.bounds(), history.max_offset(), history.offset());
+        let original = geometry();
         panel.update(cx, |p, cx| p.set_inline_references(Some(InlineReferenceControls {
             generation: 1, status: None, actions: vec![(InlineReferenceAction::List, "查找引用文件".into())],
         }), cx));
         draw(window, cx);
         assert!(face.get().is_some());
-        assert_eq!((history.bounds(), history.max_offset(), history.offset()), before);
+        assert_eq!(geometry(), original);
         panel.update(cx, |p, cx| { p.headless_input = false; p.set_inline_references(None, cx); });
         let first = json!({"id":"p","cwd":"/demo","sessionPath":"/demo/chat",
             "toolName":"read","summary":"读取文件","detail":"src/lib.rs"});
@@ -40,6 +41,7 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
             p.update_permissions(1, &json!([first]), cx);
         });
         draw(window, cx);
+        assert_eq!(geometry(), original);
         let stack = face.get().expect("only the first request is laid out").surface;
         assert_eq!(stack.width, oneiron::REQUEST_WIDTH);
         assert!(stack.height > 100. && stack.height < 300., "{stack:?}");
@@ -62,11 +64,13 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
         assert_eq!(panel.read(cx).external_scroll_id(window).unwrap(), first_scroll);
         panel.update(cx, |p, cx| p.update_permissions(1, &json!([second]), cx));
         draw(window, cx);
+        assert_eq!(geometry(), original);
         let second_scroll = panel.read(cx).external_scroll_id(window).unwrap();
         assert_ne!(second_scroll, first_scroll);
         assert!(face.get().unwrap().surface.height > stack.height);
         panel.update(cx, |p, cx| p.update_permissions(1, &json!([]), cx));
         draw(window, cx);
+        assert_eq!(geometry(), original);
         let next = face.get().expect("question follows permission").surface;
         assert!(next.height > stack.height && next.height <= 460.);
         assert_ne!(panel.read(cx).external_scroll_id(window).unwrap(), second_scroll);
@@ -96,6 +100,7 @@ fn request_stack_floats_over_real_history_and_leaves_the_editor_in_place() {
         panel.update(cx, |p, cx| p.set_scope("/other".into(), Some("/other/chat".into()), 1, 2, true, cx));
         draw(window, cx);
         assert!(face.get().is_none());
+        assert_eq!(geometry(), original);
     });
 }
 

@@ -2,7 +2,7 @@ import type { Client } from 'pg'
 import { mindOf, type Bot, type BotOperation, type WorkerRecord } from '../../../shared/bots'
 import { transaction, type PostgresRuntime } from '../../postgres/runtime'
 import { changeMind, project, snapshot } from './personality-store'
-import { observe, peopleContext, peoplePage } from './social-store'
+import { observe, peopleContext, peoplePage, peopleRelations } from './social-store'
 import type { MindEdit } from './personality'
 
 export interface CognitionPage { offset?: number; filter?: string; since?: number; person?: string }
@@ -41,6 +41,9 @@ export class CognitionStore {
       case 'learn': return this.pg.use('oneiron_cognition', db => transaction(db, () => changeMind(db,op,mindOf(bot.settings))))
       case 'people': return this.pg.use('oneiron_cognition', db => transaction(db, () => observe(db,owner(bot),mindOf(bot.settings),op)))
     }
+  }
+  relations(ids: string[], network: boolean) {
+    return this.read(db => peopleRelations(db, ids, network))
   }
   status(bot: Bot, page?: CognitionPage) {
     return this.read(async db => {

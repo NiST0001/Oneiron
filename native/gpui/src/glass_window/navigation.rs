@@ -321,6 +321,8 @@ impl RootView {
         let dock = (review || history).then_some((review, history));
         let tasks = self.tasks_exposed(window);
         let usage = !self.sidebar_child_open() && self.global_stats && self.dock_page_exposed(TabId::Status, window);
+        let group_visible = bots[0] && allowed && self.dock_page_exposed(TabId::Chat, window)
+            && window.is_window_active() && !self.workbench_child_open(cx);
         let refresh_git = dock.is_some() && allowed && !self.workbench_child_open(cx);
         if let Some(backend) = &mut self.backend {
             if !clone { backend.retire_clone_drawer(cx); }
@@ -332,12 +334,14 @@ impl RootView {
                     #[cfg(feature = "creation")]
                     view.set_asset_drag(asset_drag, cx);
                     view.set_creation_pages(&creation, cx);
+                    #[cfg(feature = "creation")]
+                    view.set_current_creation_page(self.topbar.read(cx).selected_tab().creation());
                 });
             }
             if !allowed { backend.set_workbench_input_enabled(false, cx); }
             backend.sync_workbench(presented, cx);
-            if bots[0] && allowed && let Some(view) = backend.workbench() {
-                view.read(cx).bots.clone().update(cx, |pane, cx| pane.refresh_group(Instant::now(), cx));
+            if group_visible && let Some(view) = backend.workbench() {
+                view.read(cx).bots.clone().update(cx, |pane, cx| pane.refresh_group(cx));
             }
             if bots[2] && allowed && let Some(view) = backend.workbench() {
                 view.read(cx).bot_status.clone().update(cx, |pane, cx| pane.refresh_status(Instant::now(), cx));

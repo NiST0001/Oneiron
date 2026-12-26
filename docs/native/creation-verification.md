@@ -214,6 +214,27 @@ SDL2 队列按 48 kHz 双声道 s16le 输出，按已取走的样本和一个设
 
 **验证边界**：默认与基础版离线 `cargo check` 通过，保留未使用代码警告。定向 Rust 常规 32 项、本机 FFmpeg / 虚拟音频 12 项、CUDA 对照、3 项基准、6 项 wgpu 及着色器用例通过。TypeScript 定向检查覆盖 render、mix、retime 和 live 测试；Vitest 的 live、retime、mix、proxy-parity、thumbnails 共 27 项通过。未开业务窗口、未接实体音频。空格到运动画面、真实拖动到呈现的 P95、音画输出偏差及 Windows / macOS 实测待验。
 
+### 时间线快照与音画编排拆分
+
+- 同修订重绘沿同一 `Rc<Value>`，相同落点及松手复用预览。有效拖动位置变化时仍构造完整预览。测试夹具直接改写同一修订时显式清快照，业务切换取工程、修订和视频 ID。正式显示只走视频纹理，旧逐机位图片适配只供像素测试。
+- Linux 本地合成序列，1920×1080、30 fps、300 帧，12 条视频轨各 100 个 X 关键帧，1 条音轨。同一进程预热后交替 8 组、每组 20 次，单次耗时中位数：`livePlan(...).audio` 约 0.253 ms，`liveAudioPlan` 约 0.005 ms。音频配方深比较相同。仅比较两种编排方式，未计媒体读取、转写或窗口呈现。
+- 定向 Vitest 222 项通过、1 项跳过。Rust 视频、导出和进度 116 项通过、14 项忽略；另用本地 FFmpeg 与 SDL dummy 跑 11 项通过，覆盖 I420、机位、定位、播放、原件和混音。两组有范围交叉。核心定向严格 TypeScript 检查通过，带整个工作区时仍报 `duplicates.ts:178` TS7022。未打开实窗或验证实体音频。
+
+### 批量剪辑与后台交付
+
+- Linux、Node 26.15.1，无窗口。运行 `node_modules/.bin/jiti tests/unit/creation/timeline/video-edit.bench.ts`。8 轨共 2,000 个片段，单批 24 项，含工作区保存与历史写入，停用自动备份。五次中位数：标记 52.62 → 15.54 ms，关键帧 52.44 → 12.09 ms，批量属性 53.99 → 12.66 ms。仅代表本地合成工程。
+- 创作定向 Vitest 26 文件 134 项通过。覆盖解绑切分、换源时长、静音边界、跨块同步、字幕排版缓存、有状态母线采样和导出。后台调度夹具使用真实工作区和业务路由、可控编码回执，验证编辑并行、批次输入复用、原路径被替换、临时文件释放、设置关闭及退出等待；文件交付另有本机 FFmpeg 回归。
+- 当前工作树生成的 Linux 测试程序运行 `creation::video::`、`creation::export_wire` 和 `creation::progress`，113 项通过、14 项忽略。覆盖连续倒放换速、循环重定位及导出回执。未打开窗口，预设实际操作和其他平台另验。
+- 剪辑、曲线、音频分析、交付核心的定向严格 TypeScript 检查通过。扩大到工作区时，素材查重 `duplicates.ts` 的 `frame` 推断报 TS7022。
+
+### 剪辑台与 AI 协作扩展
+
+- Linux 离线夹具覆盖了 `video.inspect`、`video.edit` 单次与批量、权限管道、撤销与失败回滚；FFmpeg 合成短片核对声音互相关、静音与节拍、曲线与 HSL、跟踪蒙版、字幕、区间缓存、GIF／动态 WebP、PNG 序列、透明 ProRes 和分轨 WAV。导出批次中途失败保留成功文件。Whisper 使用模拟进程回执，本机模型识别另验。
+- 本机 Vulkan 三层合成在 0 和 5 帧起播对比帧数与 PTS，RGBA 最大通道差 1/255。GPU 高斯模糊试验输出异常，保留原 CPU 滤镜。仅叠加在 GPU 上执行，仍有主机传输，未测整窗收益。Linux CUDA、本机 FFmpeg 与 SDL dummy 复测通过，Windows／macOS、各硬编、实窗延迟、实体同步另验。
+- 定向 Node 两组分别通过 58、64 项。视频核心 TypeScript 检查通过；扩大到工作区的检查遇到并行改动中的 `bots/groups.ts` 与 `creation/duplicates.ts` 类型错误。基础版离线检查通过。最新工作树原生复测遇到群聊代码编译错误，在临时目录以 HEAD 的其他 GPUI 源码加当前 creation、background_video、row_band 和英文表复核，通过 115 项，另跳过 17 项。此前工作树单独执行本机夹具 13 项通过。无窗口验证，未启动业务工程。
+- 可单独复核 `tests/unit/creation/{collaboration/video-actions,delivery/export-formats,timeline/{video-edit,gpu-composite,playback-cache},post/{audio-analysis,curves,hsl,karaoke,motion-edit,transcribe}}.test.ts`。原生定向入口为 `cargo test --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron -- creation::video:: background_video::tests`。
+- 该轮边界：标记、组、关键帧和曲线保存在工程；双监看布局和导出列表保存在窗口。多项导出串行执行。区间文件可经 `video.prerender` 再次取回。未覆盖通用 GPU 特效栈、独立调整图层、人像分割、自由拆窗及后台导出调度。
+
 ## 回归与构建
 
 - 创作 Vitest 加能力刷新、新稿工具切换：49 个文件、268 项通过；默认跳过的长片另用 `PION_CREATION_LONG_EDIT=1` 执行通过。另选工作代理与能力相关 4 项、[选装隔离样例](../../tests/native/creation-install.test.mjs) 3 项通过；不同集合有重合。

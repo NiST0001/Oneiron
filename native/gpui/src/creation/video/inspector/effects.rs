@@ -1,6 +1,8 @@
 //! Clip-local drafts share autosave with the other inspector fields. Key positions
 //! stay in source frames across trims; effect inputs follow their slot on reorder.
 use super::*;
+mod bezier;
+pub(in crate::creation::video) use bezier::weight as key_weight;
 
 pub(super) const VISUAL: &[(&str, &str)] = &[
     ("x", "水平"), ("y", "垂直"), ("scale", "缩放"), ("rotation", "旋转角度"), ("opacity", "不透明度"),
@@ -60,9 +62,24 @@ fn new_key(keys: &[Value], at: i64, read: impl Fn(Option<&Value>) -> Result<f64,
     let mut value = read(left.or(right))?;
     if let (Some(a), Some(b)) = (left, right) && ease != "hold" {
         let u = (at - key_at(a)) as f64 / (key_at(b) - key_at(a)) as f64;
-        value += (read(Some(b))? - value) * curve_weight(ease, u);
+        value += (read(Some(b))? - value) * key_weight(a, u);
     }
-    Ok(json!({"at":at, "value":value, "ease":ease}))
+    let mut key = json!({"at":at, "value":value, "ease":ease});
+    if let Some(a) = left && ease == "bezier" { key["curve"] = json!(bezier::handles(a)); }
+    Ok(key)
+}
+
+// A move retires the old input only after its latest text has been captured.
+fn transfer_key(keys: &mut Vec<Value>, from: i64, at: i64, copy: bool, property: &str,
+    read: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+    let Some(index) = keys.iter().rposition(|k| key_at(k) == from) else { return Ok(()) };
+    let mut key = keys[index].clone();
+    if let Some(raw) = read("") && raw != key["value"].to_string() { key["value"] = json!(number(property, &raw)?); }
+    if key["ease"] == "bezier" && let Some(raw) = read("/curve") { bezier::apply(&mut key, &raw)?; }
+    key["at"] = json!(at);
+    if copy { keys.push(key); } else { keys[index] = key; }
+    keys.sort_by_key(key_at);
+    Ok(())
 }
 
 fn apply_draft(clip: &mut Value, draft: &Value, read: impl Fn(&str) -> Option<String>) -> Result<(), String> {
@@ -77,6 +94,9 @@ fn apply_draft(clip: &mut Value, draft: &Value, read: impl Fn(&str) -> Option<St
             for key in keys {
                 let field = format!("{prefix}/{}", key_at(key));
                 update(key, property, &field)?;
+                if key["ease"] == "bezier" && let Some(raw) = read(&format!("{field}/curve")) {
+                    bezier::apply(key, &raw)?;
+                }
             }
         }
         Ok(())
@@ -111,14 +131,14 @@ fn apply_draft(clip: &mut Value, draft: &Value, read: impl Fn(&str) -> Option<St
 
 // Plot the same outgoing segments used by the editor. Cropping the time axis
 // keeps the original curve on both sides of a trim, even with no keys in view.
-fn curve_plot(keys: &[Value], clip: &Value, at: i64, ink: u32, read: impl Fn(i64) -> Option<f64>) -> Div {
+fn curve_plot(keys: &[Value], clip: &Value, at: i64, ink: u32) -> Div {
     use gpui::{PathBuilder, canvas};
     let first = source_frame(clip, start(clip));
     let span = (duration(clip) - 1).max(1) as f64;
     let mut points = keys.iter().map(|key| {
         let time = key_at(key);
-        let value = read(time).or_else(|| key["value"].as_f64()).unwrap_or_default();
-        (time, value, key["ease"].clone())
+        let value = key["value"].as_f64().unwrap_or_default();
+        (time, value, key.clone())
     }).collect::<Vec<_>>();
     points.sort_by_key(|p| p.0);
     let chart = canvas(|_, _, _| (), move |bounds, _, window, _| {
@@ -128,21 +148,21 @@ fn curve_plot(keys: &[Value], clip: &Value, at: i64, ink: u32, read: impl Fn(i64
             let a = &points[i.saturating_sub(1)];
             if i == 0 || i == points.len() { return a.1; }
             let b = &points[i];
-            a.1 + (b.1 - a.1) * curve_weight(label(&a.2), (time - a.0 as f64) / (b.0 - a.0) as f64)
+            a.1 + (b.1 - a.1) * key_weight(&a.2, (time - a.0 as f64) / (b.0 - a.0) as f64)
         };
         let x = |time: i64| (time - first) as f64 / span;
-        let mut lo = sample(0.).min(sample(1.));
-        let mut hi = sample(0.).max(sample(1.));
+        let steps = (bounds.size.width / px(1.)).ceil().max(1.) as usize;
+        let samples = (0..=steps).map(|i| sample(i as f64 / steps as f64)).collect::<Vec<_>>();
+        let mut lo = samples.iter().copied().fold(f64::INFINITY, f64::min);
+        let mut hi = samples.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         for &(time, value, _) in &points {
             if (0.0..=1.).contains(&x(time)) { lo = lo.min(value); hi = hi.max(value); }
         }
         let pos = |x, value| color::screen(bounds, [x, if hi > lo { (hi - value) / (hi - lo) } else { 0.5 }]);
-        let steps = (bounds.size.width / px(1.)).ceil().max(1.) as usize;
         let mut path = PathBuilder::stroke(px(1.5));
-        path.move_to(pos(0., sample(0.)));
-        for i in 1..=steps {
-            let u = i as f64 / steps as f64;
-            path.line_to(pos(u, sample(u)));
+        path.move_to(pos(0., samples[0]));
+        for (i, value) in samples.into_iter().enumerate().skip(1) {
+            path.line_to(pos(i as f64 / steps as f64, value));
         }
         if let Ok(path) = path.build() { window.paint_path(path, rgb(ink)); }
         let mut previous = -1.;
@@ -264,18 +284,24 @@ impl CreationPanel {
         };
         let property = property.to_owned();
         let mut body = div().flex().flex_col().gap_1().flex_none();
-        let keys = curve.keys(state);
+        let mut keys = curve.keys(state).to_vec();
+        for key in &mut keys {
+            let field = format!("{prefix}/{}", key_at(key));
+            if let Some(input) = self.fields.get(&field) && let Ok(value) = number(&property, &input.read(cx).value()) {
+                key["value"] = json!(value);
+            }
+            if key["ease"] == "bezier" && let Some(input) = self.fields.get(&format!("{field}/curve")) {
+                let _ = bezier::apply(key, &input.read(cx).value());
+            }
+        }
         if !keys.is_empty() {
-            let ink = self.palette.colors().accent;
-            body = body.child(curve_plot(keys, clip, at, ink, |time| {
-                let input = self.fields.get(&format!("{prefix}/{time}"))?;
-                number(&property, &input.read(cx).value()).ok()
-            }));
+            body = body.child(curve_plot(&keys, clip, at, self.palette.colors().accent));
         }
         let times = keys.iter().map(|k| sequence_frame(clip, key_at(k))).filter(|&time| contains(clip, time));
         let mut nav = style::actions().gap_1();
-        for (time, label) in [(times.clone().filter(|&t| t < cursor).max(), crate::i18n::tr("上一点")),
-            (times.filter(|&t| t > cursor).min(), crate::i18n::tr("下一点"))] {
+        let neighbors = [(times.clone().filter(|&t| t < cursor).max(), crate::i18n::tr("上一点")),
+            (times.filter(|&t| t > cursor).min(), crate::i18n::tr("下一点"))];
+        for (time, label) in neighbors {
             if let Some(time) = time {
                 nav = nav.child(self.fx_action(format!("{prefix}-jump-{time}"), &crate::tr_format!("{label} · {time} 帧", "{label} · Frame {time}"),
                     window, cx, move |this, _| this.timeline_seek(time)));
@@ -284,8 +310,33 @@ impl CreationPanel {
         let owner = scope.to_owned();
         let field = format!("{prefix}/{at}");
         let Some((i, current)) = keys.iter().enumerate().rev().find(|(_, k)| key_at(k) == at) else {
+            let mut transfer = style::actions().gap_1();
+            for (time, label) in neighbors.into_iter().filter(|_| contains(clip, cursor)) {
+                let Some(time) = time else { continue };
+                let from = source_frame(clip, time);
+                for copy in [true, false] {
+                    let title = if copy { crate::tr_format!("复制{label}到此", "Copy {label} here") }
+                        else { crate::tr_format!("移动{label}到此", "Move {label} here") };
+                    let owner = scope.to_owned();
+                    let source = format!("{prefix}/{from}");
+                    let property = property.clone();
+                    transfer = transfer.child(self.fx_action(format!("{source}-transfer-{copy}"), &title, window, cx, move |this, cx| {
+                        let (parent, name) = curve.edit(&mut this.form[&owner]);
+                        let keys = list(parent, name);
+                        let result = transfer_key(keys, from, at, copy, &property, |suffix| {
+                            this.fields.get(&format!("{source}{suffix}")).map(|input| input.read(cx).value().to_string())
+                        });
+                        if let Err(error) = result { this.error = Some(error); return; }
+                        if !copy {
+                            this.fields.remove(&source);
+                            this.fields.remove(&format!("{source}/curve"));
+                        }
+                        this.timeline_seek(cursor);
+                    }));
+                }
+            }
             let add = self.fx_action(format!("{prefix}-add-key"), &crate::tr_format!("＋ 在播放头打点 · {cursor} 帧", "＋ Mark at playhead · Frame {cursor}"), window, cx, move |this, cx| {
-                let key = new_key(curve.keys(&this.form[&owner]), at, |point| {
+                let key = new_key(&keys, at, |point| {
                     if let Some(point) = point {
                         let id = format!("{prefix}/{}", key_at(point));
                         if this.fields.contains_key(&id) { return number(&property, &this.value(&id, cx)); }
@@ -308,29 +359,38 @@ impl CreationPanel {
                     Err(error) => this.error = Some(error),
                 }
             });
-            return body.child(nav.child(add));
+            return body.child(nav.child(add)).when(contains(clip, cursor) && neighbors.iter().any(|(time, _)| time.is_some()), |d| d.child(transfer));
         };
         let ease = current["ease"].as_str().unwrap_or("linear");
         let mut easing = style::actions().gap_1().child(hint(crate::i18n::tr("到下一点"), self.palette));
-        for (mode, name) in [("hold", crate::i18n::tr("保持")), ("linear", crate::i18n::tr("线性")), ("smooth", crate::i18n::tr("平滑"))] {
+        let control = format!("{field}/curve");
+        for &(mode, name, handles) in bezier::PRESETS {
             let owner = scope.to_owned();
-            easing = easing.child(self.fx_action(format!("{field}-{mode}"), name, window, cx,
+            let input = control.clone();
+            let selected = ease == mode && handles.is_none_or(|p| bezier::handles(current) == p);
+            easing = easing.child(self.fx_action(format!("{field}-{name}"), crate::i18n::tr(name), window, cx,
                 move |this, _| {
+                    this.fields.remove(&input);
                     let (parent, name) = curve.edit(&mut this.form[&owner]);
-                    parent[name][i]["ease"] = json!(mode);
+                    let key = &mut parent[name][i];
+                    key["ease"] = json!(mode);
+                    if let Some(p) = handles { key["curve"] = json!(p); }
+                    else { key.as_object_mut().unwrap().remove("curve"); }
                 })
-                .selected(ease == mode).when(ease == mode, |b| b.underline()));
+                .selected(selected).when(selected, |b| b.underline()));
         }
+        let pad = (ease == "bezier").then(|| self.bezier_pad(&control, current, window, cx));
         let initial = current["value"].to_string();
         let value = self.live_field(&field, &crate::tr_format!("{title} · {cursor} 帧", "{title} · Frame {cursor}"), &initial, window, cx).flex_1();
         let delete = self.fx_action(format!("{field}-delete"), crate::i18n::tr("删除点"), window, cx, move |this, _| {
             this.fields.remove(&field);
+            this.fields.remove(&control);
             let (parent, name) = curve.edit(&mut this.form[&owner]);
             let keys = list(parent, name);
             keys.retain(|key| key_at(key) != at);
             if keys.is_empty() { parent.as_object_mut().unwrap().remove(name); }
         });
-        body.child(nav).child(style::actions().items_end().child(value).child(delete)).child(easing)
+        body.child(nav).child(style::actions().items_end().child(value).child(delete)).child(easing).children(pad)
     }
 
     fn effect_chain(&mut self, clip: &Value, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -399,6 +459,21 @@ mod tests {
             let key = new_key(&keys, at, |k| Ok(k.unwrap()["value"].as_f64().unwrap())).unwrap();
             assert_eq!(key, json!({"at":12,"value":expected,"ease":ease}));
         }
+    }
+
+    #[test]
+    fn bezier_samples_use_time_and_transfers_keep_pending_edits() {
+        let mut keys = vec![json!({"at":0,"value":0,"ease":"bezier","curve":[0,0,0,1]}), json!({"at":8,"value":10})];
+        let key = new_key(&keys, 1, |k| Ok(k.unwrap()["value"].as_f64().unwrap())).unwrap();
+        assert!((key["value"].as_f64().unwrap() - 5.).abs() < 1e-7);
+        transfer_key(&mut keys, 0, 4, true, "x", |suffix| Some(if suffix.is_empty() { "7" } else { "0.3 -1 0.8 2" }.into())).unwrap();
+        assert_eq!(keys[1]["value"], 7.0);
+        assert_eq!(keys[1]["curve"], json!([0.3,-1.,0.8,2.]));
+        transfer_key(&mut keys, 4, 9, false, "x", |_| None).unwrap();
+        assert_eq!(keys.iter().map(key_at).collect::<Vec<_>>(), [0, 8, 9]);
+        let before = keys.clone();
+        assert!(transfer_key(&mut keys, 9, 3, false, "x", |s| (!s.is_empty()).then(|| "0 0 1.1 1".into())).is_err());
+        assert_eq!(keys, before);
     }
 
     #[test]

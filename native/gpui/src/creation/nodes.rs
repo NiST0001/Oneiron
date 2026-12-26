@@ -50,7 +50,7 @@ pub(super) struct Board {
 }
 
 impl Board {
-    fn attach(&mut self, project: &Value) {
+    pub(super) fn attach(&mut self, project: &Value) {
         if self.project != id(project) {
             *self = Self { project: id(project).to_owned(), canvas: first_canvas(project).to_owned(),
                 frame_all: true, ..Default::default() };
@@ -201,6 +201,35 @@ impl CreationPanel {
         self.board.folder = folder;
         self.select_node(key);
         self.board.frame_all = true;
+    }
+
+    pub(super) fn node_selection(&self) -> Value {
+        let project = &self.data["project"];
+        let (folders, nodes): (Vec<_>, Vec<_>) = self.selected_ids().partition(|key| find(&project["nodeFolders"], key).is_some());
+        json!({"canvasId":self.board.canvas, "folderId":self.board.folder, "nodeIds":nodes, "nodeFolderIds":folders})
+    }
+
+    pub(super) fn select_board_target(&mut self, canvas: Option<&str>, keys: Option<&[String]>, cx: &mut Context<Self>) -> Result<(), String> {
+        let project = &self.data["project"];
+        if let Some(first) = keys.and_then(|ids| ids.first()) {
+            let node = find(&project["nodes"], first).ok_or("节点不存在")?;
+            let target = canvas_of(node);
+            let folder = label(&node["folderId"]);
+            let keys: BTreeSet<_> = keys.unwrap_or_default().iter().cloned().collect();
+            if canvas.is_some_and(|c| c != target) || members(&project["nodes"], target)
+                .filter(|n| label(&n["folderId"]) == folder && keys.contains(id(n))).count() != keys.len() {
+                return Err("请选择同一画布、同一目录内的节点".into());
+            }
+            self.collaboration_show(CreationPage::Nodes, cx);
+            self.locate_node(first, cx);
+            self.select_items(keys);
+        } else {
+            if let Some(key) = canvas && find(&project["nodeCanvases"], key).is_none() { return Err("画布不存在".into()); }
+            self.collaboration_show(CreationPage::Nodes, cx);
+            if let Some(key) = canvas { self.choose_canvas(key, cx); }
+            if keys.is_some() { self.select_node(""); }
+        }
+        Ok(())
     }
 
     pub(super) fn node_prompt_changed(&mut self, key: &str, cx: &App) {

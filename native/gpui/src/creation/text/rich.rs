@@ -150,6 +150,12 @@ impl RichDoc {
 }
 
 impl CreationPanel {
+    pub(in crate::creation) fn active_rich_editor(&self) -> Option<(usize, &Entity<EditorState>)> {
+        let doc = self.text.rich.as_ref()?;
+        let active = doc.active?;
+        doc.blocks.iter().enumerate().find(|(_, block)| block.id == active).map(|(i, block)| (i, &block.editor))
+    }
+
     pub(super) fn text_ensure_rich(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let stale = self.text.rich.as_ref().is_none_or(|doc|
             doc.loaded != self.text.loaded || doc.palette != self.palette);

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { NATIVE_TEXT_METHODS, validateNativeTextParams, receiptPayload, textField, type NativeTextMethod, type NativeTextOperation } from './native-text-transport'
 import { canonicalUnsigned, parseDesktopJson } from './handshake'
 import { validateNativeClipboardAck, type NativeClipboardAck } from './native-clipboard'
-import { validateNativeBusinessRequest, type NativeBusinessRequest } from './native-business'
+import { businessDecimal, validateNativeBusinessRequest, type NativeBusinessRequest } from './native-business'
 import { validateNativeHistoryParams, type NativeHistoryParameters } from './native-history'
 import { validateNativeWorkspaceParams, type NativeWorkspaceParameters } from './native-workspace'
 import { validateProjectDelete, validateProjectMutation, validateProjectRename, validateProjectSelection, type ProjectDelete, type ProjectRename } from './native-project-picker'
@@ -83,6 +83,7 @@ export interface AgentEventChunk { kind: 'event-chunk'; eventSequence: number; s
 export interface CreationProjectChange {
   projectId: string; revision: number; canvasId?: string; notice?: string
   job?: { id: string; running: boolean; progress?: string }
+  ui?: Record<string, unknown> & { requestId: string; op: string; projectId: string; revision: number }
 }
 export interface CreationRenderProgress { ticket: number; frame: number; total: number }
 export const AGENT_HELLO = JSON.stringify({ kind: 'desktop-hello', bootstrap: 1,
@@ -180,10 +181,9 @@ export function parseAgentRequest(input: string): ParsedAgentRequest {
     number(path, value, token) {
       if (path[0] !== 'params') return
       const request = envelope as AgentRequest
-      // Positions, gain and animation values can be signed or fractional. Tickets stay canonical.
-      if (request.method === 'business.request' && (request.params as NativeBusinessRequest)?.domain === 'creation'
-        && path[1] === 'args') badNumber ||= !Number.isFinite(value)
-      else badNumber ||= !parameterNumber(request.method, path, value, token)
+      if (request.method === 'business.request' && businessDecimal(request.params as NativeBusinessRequest, path, 1)) {
+        badNumber ||= !Number.isFinite(value)
+      } else badNumber ||= !parameterNumber(request.method, path, value, token)
       return true
     }
   }))

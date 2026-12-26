@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{backend_auth::{AuthAction, TextChallenge}, backend_models::{ModelAction, ModelSearch, ModelSearchKind, ThinkingScale}};
 
-use crate::sidebar::pending_navigation::{PendingKind, PendingNavigation};
+use crate::sidebar::pending_navigation::{PendingKind, PendingNavigation, PendingScope};
 
 mod activation;
 mod auth_input;
@@ -219,6 +219,7 @@ pub struct InteractionRequest {
     pub selection: u64,
     pub method: AgentMethod,
     pub params: Value,
+    pub(crate) group_member: Option<PendingScope>,
     activation: Activation,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -249,6 +250,7 @@ struct Model {
     cards: BTreeMap<Key, Card>, last_arrival: u64, pending: BTreeMap<u64, Pending>,
     closed: BTreeSet<u64>,
     navigation: PendingNavigation,
+    group_sessions: Vec<PendingScope>,
     // Keep only identity, even if a snapshot removes or replaces the card.
     unknown: BTreeSet<Key>,
 }
@@ -271,14 +273,20 @@ fn custom_allowed(v: &Value) -> bool {
         && v["options"].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(CUSTOM)))
 }
 impl Model {
-    /// Only the oldest request in the visible session owns the shared panel.
+    fn group_member(&self, request: &Value) -> Option<&PendingScope> {
+        self.group_sessions.iter().find(|member| member.cwd == field(request, "cwd")
+            && member.path == field(request, "sessionPath"))
+    }
+
+    /// The room and the parked conversation share cards, never their visible queues.
     fn front(&self) -> Option<(&Key, usize)> {
-        let scope = self.scope.as_ref().filter(|s| self.active && !self.closed.contains(&s.epoch))?;
-        let path = scope.path.as_deref()?;
+        let scope = self.scope.as_ref().filter(|s| !self.closed.contains(&s.epoch))?;
         let mut count = 0;
         let (key, _) = self.cards.iter()
-            .filter(|(key, card)| key.epoch == scope.epoch && field(&card.request, "cwd") == scope.cwd
-                && field(&card.request, "sessionPath") == path)
+            .filter(|(key, card)| key.epoch == scope.epoch && if self.group_sessions.is_empty() {
+                self.active && field(&card.request, "cwd") == scope.cwd
+                    && scope.path.as_deref() == Some(field(&card.request, "sessionPath"))
+            } else { self.group_member(&card.request).is_some() })
             .inspect(|_| count += 1)
             .min_by_key(|(_, card)| card.arrival)?;
         Some((key, count - 1))
@@ -488,6 +496,7 @@ impl InteractionPanel {
     pub fn set_scope(&mut self, cwd: String, session_path: Option<String>, epoch: u64, selection: u64, active: bool, cx: &mut Context<Self>) {
         let scope = Scope { cwd, path: session_path, epoch, selection };
         if self.model.scope.as_ref() == Some(&scope) && self.model.active == active { return; }
+        if self.model.scope.as_ref().is_some_and(|old| old.epoch != epoch) { self.model.group_sessions.clear(); }
         self.model.scope = Some(scope);
         self.model.active = active;
         if let Some(controls) = &mut self.controls {
@@ -495,10 +504,28 @@ impl InteractionPanel {
             controls.actions.retain(|(action, _)| !action.is_queue());
         }
         self.workspace_key_press = None;
-        self.hover.clear();
         self.queue_hover.clear();
         self.retire_command_drawer();
         self.suspend_picker();
+        // A parked Chat selection can finish changing while a room owns the card.
+        // Entering and leaving that surface already retire the previous handlers.
+        if self.model.group_sessions.is_empty() { self.retire_request_scope(epoch, cx); }
+        else { cx.notify(); }
+    }
+    pub(crate) fn set_group_sessions(&mut self, sessions: Vec<PendingScope>, epoch: u64, cx: &mut Context<Self>) {
+        if self.model.group_sessions == sessions || self.model.scope.as_ref().is_none_or(|s| s.epoch != epoch) { return; }
+        let same_room_surface = !sessions.is_empty() && !self.model.group_sessions.is_empty();
+        let front = self.model.front().map(|(key, _)| key.clone());
+        self.model.group_sessions = sessions;
+        // A different speaker finishing must not interrupt a press on the current card.
+        if same_room_surface && self.model.front().map(|(key, _)| key) == front.as_ref() {
+            cx.notify();
+        } else {
+            self.retire_request_scope(epoch, cx);
+        }
+    }
+    fn retire_request_scope(&mut self, epoch: u64, cx: &mut Context<Self>) {
+        self.hover.clear();
         if let Some(next) = self.model.scope_generation.checked_add(1) { self.model.scope_generation = next; }
         else { self.model.closed.insert(epoch); }
         cx.notify();
@@ -533,10 +560,12 @@ impl InteractionPanel {
     pub fn admits(&self, request: &InteractionRequest) -> bool {
         let Some(p) = self.model.pending.get(&request.ticket) else { return false; };
         p.key.epoch == request.connection_epoch && p.key.kind.method() == request.method
+            && request.params["requestId"] == p.key.id
             && p.incarnation == request.activation.incarnation
             && self.input_generation != u64::MAX && self.input_generation == request.activation.input_generation
-            && self.model.scope.as_ref().is_some_and(|scope| scope.selection == request.selection)
+            && (request.group_member.is_some() || self.model.scope.as_ref().is_some_and(|scope| scope.selection == request.selection))
             && self.model.current(&p.key, request.activation) && self.model.cards[&p.key].expanded
+            && self.model.group_member(&self.model.cards[&p.key].request) == request.group_member.as_ref()
             && !self.model.unknown.contains(&p.key)
     }
     /// Call only on the parent's positive connection-owner-closed receipt, never timeout.
@@ -573,10 +602,11 @@ impl InteractionPanel {
         let Some(ticket) = tickets.get().checked_add(1).filter(|t| *t <= crate::agent_wire::SAFE_INTEGER) else { return; };
         if self.model.pending.contains_key(&ticket) { return; }
         let selection = self.model.scope.as_ref().unwrap().selection;
+        let group_member = self.model.group_member(&card.request).cloned();
         tickets.set(ticket);
         self.model.pending.insert(ticket, Pending { key: key.clone(), incarnation: activation.incarnation });
         self.model.cards.get_mut(key).unwrap().error = None;
-        cx.emit(InteractionRequest { ticket, connection_epoch: key.epoch, selection, method: key.kind.method(), params, activation });
+        cx.emit(InteractionRequest { ticket, connection_epoch: key.epoch, selection, method: key.kind.method(), params, group_member, activation });
         cx.notify();
     }
     fn submit(&mut self, key: &Key, activation: Activation, window: &mut Window, cx: &mut Context<Self>) {

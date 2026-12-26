@@ -17,7 +17,9 @@ fn creation_hint(text: &str, palette: NativePalette) -> Div {
 
 mod panel;
 mod dock;
+#[cfg(feature = "creation")] mod collaboration;
 #[cfg(feature = "creation")] mod progress;
+#[cfg(feature = "creation")] mod export_wire;
 #[cfg(feature = "creation")] mod studio;
 #[cfg(feature = "creation")] mod mentions;
 #[cfg(feature = "creation")] mod links;
@@ -52,6 +54,7 @@ struct ImageEditor {
 
 pub(crate) struct CreationPanel {
     wire: BusinessPanelState,
+    #[cfg(feature = "creation")] export_wire: BusinessPanelState,
     enabled: bool,
     palette: NativePalette,
     page: CreationPage,
@@ -179,7 +182,12 @@ impl CreationPanel {
             if args["revision"].is_null() { args["revision"] = self.data["project"]["revision"].clone(); }
         }
         #[cfg(feature = "creation")]
-        if matches!(operation, "save" | "timeline.edit" | "sequences.save") && let Some(position) = self.video_position() {
+        if matches!(operation, "render" | "render.batch") {
+            self.send_export(operation, args, cx);
+            return;
+        }
+        #[cfg(feature = "creation")]
+        if matches!(operation, "save" | "timeline.edit" | "sequences.save" | "video.edit" | "captions.transcribe") && let Some(position) = self.video_position() {
             args["position"] = position;
         }
         if let Some(request) = self.wire.request(operation, args) {

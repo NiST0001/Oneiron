@@ -13,12 +13,14 @@ pub struct RowGrid {
     scale: f32,
     offset: Pixels,
     pitch: f32,
+    x_pitch: f32,
+    fit: Fit,
     cell: gpui::Size<Pixels>,
 }
 
 impl RowGrid {
     pub fn bounds(&self, index: usize) -> Bounds<Pixels> {
-        let x = self.left + px((index % self.columns) as f32 * self.pitch / self.scale);
+        let x = self.left + px((index % self.columns) as f32 * self.x_pitch / self.scale);
         let y = self.row_top(index / self.columns);
         Bounds::new(point(x, y), self.cell)
     }
@@ -26,18 +28,18 @@ impl RowGrid {
     /// Predict the next layout in the current scroll space, including device-pixel rounding.
     pub fn resized_squares(&self, side: impl Into<SquareSide>, gap: f32) -> Self {
         let (_, gap) = row_metrics(0., gap, self.scale);
-        let (columns, card) = side.into().grid(self.width, gap, self.scale);
-        let edge = px(card / self.scale);
-        Self { columns, pitch: card + gap, cell: size(edge, edge), ..*self }
+        let (columns, width, height) = self.fit.metrics(side.into(), self.width, gap, self.scale);
+        Self { columns, pitch: height + gap, x_pitch: width + gap,
+            cell: size(px(width / self.scale), px(height / self.scale)), ..*self }
     }
 
     /// The nearest occupied slot, including gaps and the incomplete last row.
     pub fn nearest(&self, at: gpui::Point<Pixels>, count: usize) -> Option<usize> {
         let last = count.checked_sub(1)?;
         let first = self.bounds(0).center();
-        let step = |delta: Pixels| (delta.as_f32() * self.scale / self.pitch).round().max(0.) as usize;
-        let row = step(at.y - first.y).min(last / self.columns);
-        let col = step(at.x - first.x).min(self.columns - 1);
+        let step = |delta: Pixels, pitch: f32| (delta.as_f32() * self.scale / pitch).round().max(0.) as usize;
+        let row = step(at.y - first.y, self.pitch).min(last / self.columns);
+        let col = step(at.x - first.x, self.x_pitch).min(self.columns - 1);
         Some((row * self.columns + col).min(last))
     }
 
@@ -47,7 +49,29 @@ impl RowGrid {
 }
 
 #[derive(Clone, Copy)]
-enum Shape { Rows, Squares(SquareSide), Aspect(f32) }
+enum Shape { Rows, Cards(SquareSide, Fit), Aspect(f32) }
+
+#[derive(Clone, Copy)]
+enum Fit { Squares(f32), Details { min_width: Option<f32>, height_factor: f32 } }
+
+impl Fit {
+    // The layout, wheel limit and pointer anchor must all use the same fitted size.
+    fn metrics(self, side: SquareSide, width: Pixels, gap: f32, scale: f32) -> (usize, f32, f32) {
+        match self {
+            Self::Squares(factor) => {
+                let side = SquareSide::between(side.from * factor, side.to * factor, side.progress);
+                let (columns, edge) = side.grid(width, gap, scale);
+                (columns, edge, edge)
+            }
+            Self::Details { min_width, height_factor } => {
+                let width = (width.as_f32() * scale).round();
+                let columns = min_width.map_or(1, |min| ((width + gap) / (min * scale + gap)).floor().max(1.) as usize);
+                let height = row_metrics(side.height() * height_factor, 0., scale).0;
+                (columns, ((width + gap) / columns as f32).floor() - gap, height)
+            }
+        }
+    }
+}
 
 /// Interpolate the fitted edges, not the nominal minimums: within one
 /// column count, different minimums often produce exactly the same grid.
@@ -74,7 +98,10 @@ impl SquareSide {
     }
 }
 
+type Placement = Box<dyn Fn(usize) -> gpui::Point<Pixels>>;
+
 pub struct RowBand<F> {
+    placement: Option<Placement>,
     count: usize,
     height: f32,
     gap: f32,
@@ -86,12 +113,26 @@ impl<F> RowBand<F>
 where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
 {
     pub fn new(count: usize, height: f32, gap: f32, build: F) -> Self {
-        Self { count, height, gap, build, shape: Shape::Rows }
+        Self { count, height, gap, build, shape: Shape::Rows, placement: None }
     }
 
     pub fn squares(count: usize, side: impl Into<SquareSide>, gap: f32, build: F) -> Self {
-        let side = side.into();
-        Self { shape: Shape::Squares(side), ..Self::new(count, side.height(), gap, build) }
+        Self::scaled_squares(count, side.into(), gap, 1., build)
+    }
+
+    pub fn scaled_squares(count: usize, side: SquareSide, gap: f32, factor: f32, build: F) -> Self {
+        Self { shape: Shape::Cards(side, Fit::Squares(factor)), ..Self::new(count, side.height() * factor, gap, build) }
+    }
+
+    pub fn details(count: usize, side: SquareSide, gap: f32, height_factor: f32, min_width: Option<f32>, build: F) -> Self {
+        Self { shape: Shape::Cards(side, Fit::Details { min_width, height_factor }),
+            ..Self::new(count, side.height() * height_factor, gap, build) }
+    }
+
+    /// Place live children (including their hitboxes) without moving the virtual scroll slots.
+    pub fn placement(mut self, place: impl Fn(usize) -> gpui::Point<Pixels> + 'static) -> Self {
+        self.placement = Some(Box::new(place));
+        self
     }
 
     /// A single card whose final height follows its measured column width.
@@ -157,13 +198,13 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let layout = if let Shape::Aspect(ratio) = self.shape {
             style.aspect_ratio = Some(ratio);
             window.request_layout(style, [], cx)
-        } else if let Shape::Squares(side) = self.shape {
+        } else if let Shape::Cards(side, fit) = self.shape {
             window.request_measured_layout(style, move |known, available, _, _| {
                 let width = known.width.unwrap_or_else(|| match available.width {
                     AvailableSpace::Definite(width) => width,
                     _ => px(card / scale),
                 });
-                let (columns, side) = side.grid(width, gap, scale);
+                let (columns, _, side) = fit.metrics(side, width, gap, scale);
                 size(width, height(columns, side))
             })
         } else {
@@ -176,10 +217,14 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, layout: &mut LayoutId, window: &mut Window, cx: &mut App) -> Self::PrepaintState {
         let scale = window.scale_factor();
         let (card, gap) = row_metrics(self.height, self.gap, scale);
-        let (columns, card) = match self.shape {
-            Shape::Rows => (1, card),
-            Shape::Squares(side) => side.grid(bounds.size.width, gap, scale),
-            Shape::Aspect(_) => (1, bounds.size.height.as_f32() * scale),
+        let full = bounds.size.width.as_f32() * scale;
+        let (columns, width, card, fit) = match self.shape {
+            Shape::Rows => (1, full, card, Fit::Squares(1.)),
+            Shape::Cards(side, fit) => {
+                let (columns, width, height) = fit.metrics(side, bounds.size.width, gap, scale);
+                (columns, width, height, fit)
+            }
+            Shape::Aspect(_) => (1, full, bounds.size.height.as_f32() * scale, Fit::Squares(1.)),
         };
         let offset = window.pixel_snap(window.element_offset().y);
         // Start from the unscrolled device origin to avoid losing precision
@@ -189,7 +234,8 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let clip = window.content_mask().bounds;
         let height = px(card / scale);
         let grid = RowGrid { columns, left: bounds.left(), width: bounds.size.width, device_top, scale, offset, pitch: card + gap,
-            cell: size(if matches!(self.shape, Shape::Squares(_)) { height } else { bounds.size.width }, height) };
+            x_pitch: width + gap, fit,
+            cell: size(if matches!(self.shape, Shape::Cards(..)) { px(width / scale) } else { bounds.size.width }, height) };
         let visible = if height > px(0.) && clip.size.height.as_f32().is_finite()
             && clip.size.width.as_f32().is_finite() && !bounds.intersect(&clip).is_empty() {
             let rows = visible_rows(self.count.div_ceil(columns), |row| grid.row_top(row), height, clip);
@@ -198,7 +244,8 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let mut children = (self.build)(visible.clone(), grid, window, cx);
         for (i, child) in visible.zip(&mut children) {
             let rect = grid.bounds(i);
-            child.prepaint_as_root(rect.origin, rect.size.map(AvailableSpace::Definite), window, cx);
+            let origin = self.placement.as_ref().map_or(rect.origin, |place| place(i));
+            child.prepaint_as_root(origin, rect.size.map(AvailableSpace::Definite), window, cx);
         }
         children
     }
@@ -206,4 +253,19 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut LayoutId, children: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         for child in children { child.paint(window, cx); }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn detail_columns_keep_horizontal_pitch_and_wheel_anchor_when_zooming() {
+    let base = RowGrid { columns: 1, left: px(42.), width: px(916.), device_top: 60., scale: 1.5,
+        offset: px(-81.), pitch: 0., x_pitch: 0., cell: size(px(0.), px(0.)),
+        fit: Fit::Details { min_width: Some(388.), height_factor: 0.46 } };
+    let grid = base.resized_squares(204., 12.);
+    let larger = grid.resized_squares(265., 12.);
+    assert_eq!(larger.columns, 2);
+    assert_eq!(grid.bounds(1).left(), larger.bounds(1).left());
+    assert!(larger.bounds(2).top() > grid.bounds(2).top());
+    for i in 0..5 { assert_eq!(larger.nearest(larger.bounds(i).center(), 5), Some(i)); }
+    assert_eq!(larger.nearest(larger.bounds(5).center(), 5), Some(4));
 }

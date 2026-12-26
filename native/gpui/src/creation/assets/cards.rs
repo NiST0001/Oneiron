@@ -1,6 +1,94 @@
 //! Shared media and folder cards for the asset library.
 use super::*;
 
+// Lowercasing can change the UTF-8 length (e.g. İ). Keep highlight offsets in the displayed string.
+fn matches_in(text: &str, term: &str) -> Vec<std::ops::Range<usize>> {
+    if term.is_empty() { return Vec::new(); }
+    let lower = text.to_lowercase();
+    let term = term.to_lowercase();
+    let mut chars = text.char_indices();
+    let mut folded = 0;
+    let mut byte = 0;
+    let mut boundary = |at| {
+        while folded < at && let Some((i, ch)) = chars.next() {
+            byte = i + ch.len_utf8();
+            folded += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+        }
+        byte
+    };
+    lower.match_indices(&term).filter_map(|(i, hit)| {
+        let range = boundary(i)..boundary(i + hit.len());
+        (!range.is_empty()).then_some(range)
+    }).collect()
+}
+
+fn marked(text: String, term: &str, p: NativePalette) -> gpui::AnyElement {
+    let hits = matches_in(&text, term);
+    if hits.is_empty() { return text.into_any_element(); }
+    gpui::StyledText::new(text).with_highlights(hits.into_iter().map(|range| (range, gpui::HighlightStyle {
+        color: Some(rgb(p.selection_ink()).into()),
+        underline: Some(gpui::UnderlineStyle { thickness: px(1.), color: None, wavy: false }),
+        ..Default::default()
+    }))).into_any_element()
+}
+
+// One scan per visible library revision, shared by all its visible folders. Retain indices only:
+// a preview refresh can replace thumbnail paths without changing the project revision.
+fn cover_index(data: &Value) -> BTreeMap<String, Vec<usize>> {
+    let project = &data["project"];
+    let mut covers = BTreeMap::<String, Vec<usize>>::new();
+    let parents: BTreeMap<_, _> = rows(&data["assetTree"]).iter().filter(|f| f["shortcut"] != true)
+        .map(|f| (studio::id(f), label(&f["parent"]))).collect();
+    let mut pinned = BTreeMap::<&str, Vec<&str>>::new();
+    for (folder, image) in project["library"]["covers"].as_object().into_iter().flatten() {
+        pinned.entry(label(image)).or_default().push(folder);
+    }
+    let mut chosen = Vec::new();
+    for (index, asset) in rows(&project["assets"]).iter().enumerate() {
+        if asset["kind"] == "image" && let Some(ids) = pinned.get(studio::id(asset)) {
+            for &folder in ids { chosen.push((folder.to_owned(), vec![index])); }
+        }
+        if label(&asset["thumbnail"]).is_empty() { continue; }
+        let home = primary_folder(asset);
+        for mut folder in std::iter::once(home.as_str()).chain(rows(&asset["links"]).iter().map(label)) {
+            while !folder.is_empty() {
+                let items = covers.entry(folder.to_owned()).or_default();
+                if items.len() == 4 || items.last() == Some(&index) { break; }
+                items.push(index);
+                folder = parents.get(folder).copied().unwrap_or_default();
+            }
+        }
+    }
+    covers.extend(chosen);
+    covers
+}
+
+#[cfg(test)]
+#[test]
+fn library_name_hits_preserve_displayed_byte_ranges() {
+    let name = "İ海Sea 海SEA";
+    let hits = matches_in(name, "海sea");
+    assert_eq!(hits.into_iter().map(|r| &name[r]).collect::<Vec<_>>(), ["海Sea", "海SEA"]);
+    assert!(matches_in(name, "").is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn library_cover_resolves_pins_and_distinct_descendants() {
+    let data = json!({"assetTree":[{"id":"a","parent":"group"},{"id":"b","parent":"group"}],
+        "project":{"library":{"covers":{"a":"p","b":"missing"}},"assets":[
+            {"id":"p","kind":"image","folderId":"other","thumbnail":"p"},
+            {"id":"1","kind":"image","folderId":"a","links":["b"],"thumbnail":"1"},
+            {"id":"2","kind":"image","folderId":"a","thumbnail":"2"},
+            {"id":"3","kind":"image","folderId":"a","thumbnail":"3"},
+            {"id":"4","kind":"image","folderId":"a","thumbnail":"4"},
+            {"id":"5","kind":"image","folderId":"a","thumbnail":"5"}]}});
+    let covers = cover_index(&data);
+    assert_eq!(covers["a"], [0]);
+    assert_eq!(covers["b"], [1]);
+    assert_eq!(covers["group"], [1, 2, 3, 4]);
+}
+
 #[cfg(test)]
 #[test]
 fn library_range_uses_filtered_display_order_and_control_toggles_one() {
@@ -65,6 +153,10 @@ pub(in crate::creation) fn waveform(samples: &[Value], color: u32, height: f32) 
 impl CreationPanel {
     pub(super) fn asset_card(&self, asset: &Value, order: Rc<Vec<usize>>, branch: Option<&BTreeSet<&str>>, slot: gpui::Bounds<gpui::Pixels>, handle: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let side = slot.size.width.as_f32();
+        let height = slot.size.height.as_f32();
+        let list = side > height + 1.;
+        let search = self.value("asset-search", cx);
+        let term = query::highlight_term(&search);
         let id = label(&asset["id"]).to_owned();
         let key = ElementId::from(format!("asset-{id}"));
         let selected = !self.entity_target() && self.form["assetIds"][&id] == true;
@@ -91,38 +183,49 @@ impl CreationPanel {
         let current = label(&self.form["assetFolder"]);
         let expected = self.data["assetDirectories"][current].as_str().unwrap_or("assets");
         let show_original = linked || label(&asset["path"]).rsplit_once('/').is_some_and(|(dir, _)| dir != expected);
-        let hint = gpui::SharedString::from(crate::tr_format!("{name} · {info}\n原件：{original} › {name}\n{location}", "{name} · {info}\nOriginal: {original} › {name}\n{location}"));
+        let rating = self.data["project"]["library"]["ratings"][&id].as_u64().unwrap_or_default();
+        let stars = if rating > 0 { format!(" ★{rating}") } else { String::new() };
+        let hint = gpui::SharedString::from(crate::tr_format!("{name}{stars} · {info}\n原件：{original} › {name}\n{location}", "{name}{stars} · {info}\nOriginal: {original} › {name}\n{location}"));
         let lines = if show_original { [original, info] } else { [info, location] };
         let peaks = rows(&asset["waveform"]);
-        let cover = label(&asset["thumbnail"]);
-        let mut preview = div().w_full().min_h_0().flex_1().flex().flex_col().items_center().justify_center().gap_1();
+        let preview_width = if list { ((height - 12.) * 1.35).min(side * 0.35) } else { side - 28. };
+        let mut preview = div().min_h_0().flex().flex_col().items_center().justify_center().gap_1().overflow_hidden()
+            .when(list, |d| d.flex_none().w(px(preview_width)).h_full())
+            .when(!list, |d| d.w_full().flex_1());
         if asset["kind"] == "text" {
             preview = preview.child(div().flex_none().px_3().py_2().rounded(px(8.))
                 .bg(rgb(p.colors().surface)).text_size(type_px(16.))
                 .when(p == NativePalette::Contrast, |d| d.border_1().border_color(rgb(p.colors().text)))
                 .child(text::short_badge(label(&asset["path"]), label(&asset["textFormat"]))));
         }
-        let has_cover = !cover.is_empty() || asset["kind"] == "video";
-        let details = if side < 150. { usize::from(show_original) } else if side < 192. { 1 } else { 2 };
+        let has_cover = matches!(label(&asset["kind"]), "image" | "video") || !label(&asset["thumbnail"]).is_empty();
+        let details = if list { ((height - 37.) / 20.).clamp(0., 2.) as usize }
+            else if side < 150. { usize::from(show_original) } else if side < 192. { 1 } else { 2 };
+        let wave_height = if peaks.is_empty() { 0. } else if !has_cover { (height - 16.).min(64.) }
+            else if list { 12. } else { 22. };
         if has_cover {
-            let waveform = if peaks.is_empty() { 0. } else { 26. };
-            let height = (side - 58. - details as f32 * 20. - waveform).max(0.);
-            preview = preview.child(self.hover_thumb(asset, slot, (side - 28.).max(0.), height, window, cx));
+            let available = if list { height - 12. } else { height - 58. - details as f32 * 20. };
+            let h = (available - wave_height - if wave_height > 0. { 4. } else { 0. }).max(0.);
+            preview = preview.child(if asset["kind"] == "video" {
+                self.video_hover(asset, slot, preview_width, h, window, cx)
+            } else { self.library_thumb(asset, slot, preview_width, h, window, cx) });
         }
-        if !peaks.is_empty() {
-            preview = preview.child(waveform(peaks, ink, if has_cover { 22. } else { 64. }));
-        }
+        if wave_height > 0. { preview = preview.child(waveform(peaks, ink, wave_height)); }
         let focus = handle.clone();
         let button = style::selection_card(Button::new(key.clone()).track_focus(&focus).disabled(!self.ready())
             .when(self.ready(), |b| b.cursor_pointer()).focus_visible(|s| s.underline())
             .accessibility_label(hint.clone()).tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into()), selected, p)
-            .overflow_hidden().text_left().child(preview)
-            .child(div().w_full().flex().items_center().gap_1()
-                .children(tags(asset).take(if side < 150. { 1 } else { 3 }).map(|tag| self.item_tag_dot(tag, false)))
-                .child(div().min_w_0().truncate().text_color(motion::asset_ink(&key, selected, p, window, cx)).text_size(type_px(18.)).line_height(px(25.))
-                    .when(linked, |d| d.child(crate::i18n::tr("↗ 链接 · "))).child(name.to_owned())))
-            .children(lines.into_iter().take(details).map(|text| div().w_full().truncate().text_size(type_px(14.))
-                .line_height(px(20.)).text_color(rgb(p.colors().muted)).child(text)));
+            .overflow_hidden().text_left()
+            .when(list, |b| b.flex_row().items_center().gap_2().py(px(6.)).when(asset["kind"] == "audio", |b| b.pr(px(96.))))
+            .child(preview)
+            .child(div().min_w_0().flex().flex_col().when(list, |d| d.flex_1()).when(!list, |d| d.w_full().flex_none())
+                .child(div().w_full().flex().items_center().gap_1()
+                    .children(tags(asset).take(if side < 150. { 1 } else { 3 }).map(|tag| self.item_tag_dot(tag, false)))
+                    .child(div().min_w_0().flex_1().truncate().text_color(motion::asset_ink(&key, selected, p, window, cx)).text_size(type_px(18.)).line_height(px(25.))
+                        .child(marked(if linked { format!("{}{name}", crate::i18n::tr("↗ 链接 · ")) } else { name.to_owned() }, term, p)))
+                    .when(rating > 0, |d| d.child(div().flex_none().text_size(type_px(14.)).text_color(rgb(p.selection_ink())).child(stars))))
+                .children(lines.into_iter().take(details).map(|text| div().w_full().truncate().text_size(type_px(14.))
+                    .line_height(px(20.)).text_color(rgb(p.colors().muted)).child(marked(text, term, p)))));
         let target = id.clone();
         let trigger = focus.clone();
         let keyboard = id.clone();
@@ -163,11 +266,33 @@ impl CreationPanel {
                 .child(self.audition_button(asset, "library", window, cx))).into_any_element()
     }
 
-    pub(in crate::creation) fn folder_card(&self, folder: &Value, favorite: bool, side: f32, counts: &FolderCounts,
+    fn library_folder_icon(&self, id: &str, edge: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use gpui::{ObjectFit, StyledImage, img};
+        let project = &self.data["project"];
+        let key = format!("library-covers:{}:{}", studio::id(project), project["revision"]);
+        let index = window.use_keyed_state(key, cx, |_, _| cover_index(&self.data));
+        let Some(items) = index.read(cx).get(id) else { return folder_icon(id, edge, self.palette) };
+        let tile = if items.len() == 1 { edge } else { (edge - 2.) / 2. };
+        let mut face = div().relative().flex_none().size(px(edge)).rounded(px(7.)).overflow_hidden();
+        for (i, &asset) in items.iter().enumerate() {
+            let path = label(&project["assets"][asset]["thumbnail"]);
+            face = face.child(img(std::path::Path::new(path)).absolute().size(px(tile)).object_fit(ObjectFit::Cover)
+                .left(px((i % 2) as f32 * (tile + 2.))).top(px((i / 2) as f32 * (tile + 2.))));
+        }
+        face.child(div().absolute().bottom_0().right_0().child(folder_icon(id, (edge * 0.32).max(16.), self.palette))).into_any_element()
+    }
+
+    pub(in crate::creation) fn folder_card(&self, folder: &Value, favorite: bool, side: f32, height: f32, counts: &FolderCounts,
         children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, handle: Option<&gpui::FocusHandle>, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette;
         let id = studio::id(folder);
         let name = label(&folder["name"]).to_owned();
+        let list = !favorite && side > height + 1.;
+        let row = favorite || list;
+        let library = !favorite && matches!(self.page, CreationPage::Assets | CreationPage::Entities);
+        let search = if library { self.value("asset-search", cx) } else { String::new() };
+        let icon = if favorite { 32. } else if list { (height - 14.).min(80.) } else { (side * 0.4).clamp(32., 88.) };
+        let icon = if library { self.library_folder_icon(id, icon, window, cx) } else { folder_icon(id, icon, p) };
         let shortcut = folder["shortcut"] == true;
         let detail = if shortcut {
             format!("↗ {}", label(&self.data["assetDirectories"][id]))
@@ -193,11 +318,12 @@ impl CreationPanel {
             .when(favorite, |b| b.flex_none().flex_row().text_left()
                 .when(self.page == CreationPage::Video, |b| b.size_full())
                 .when(self.page != CreationPage::Video, |b| b.w(px(206.)).h(px(58.))))
-            .when(!favorite, |b| b.size_full().flex_col().justify_center())
-            .child(folder_icon(id, if favorite { 32. } else { (side * 0.4).clamp(32., 88.) }, p))
-            .child(div().min_w_0().flex().flex_col().when(favorite, |d| d.flex_1()).when(!favorite, |d| d.w_full().items_center())
-                .child(div().truncate().text_size(type_px(17.)).child(name))
-                .when((favorite && self.page != CreationPage::Video) || side > 142., |d| d.child(studio::caption(&detail, p).truncate())));
+            .when(list, |b| b.size_full().flex_row().text_left().justify_start().py(px(6.)))
+            .when(!row, |b| b.size_full().flex_col().justify_center())
+            .child(icon)
+            .child(div().min_w_0().flex().flex_col().when(row, |d| d.flex_1()).when(!row, |d| d.w_full().items_center())
+                .child(div().truncate().text_size(type_px(17.)).child(marked(name, query::highlight_term(&search), p)))
+                .when((favorite && self.page != CreationPage::Video) || (side > 142. && (!list || height >= 58.)), |d| d.child(studio::caption(&detail, p).truncate())));
         let button = {
             let folder = id.to_owned();
             button.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -228,7 +354,7 @@ impl CreationPanel {
                 }
             }));
         style::selection_feedback(button, key.clone(), self.wire.scope().epoch, self.ready(), 12., p, window, cx)
-            .relative().when(!favorite, |b| b.child(crate::controls::selection_corners(key, selected, p))).into_any_element()
+            .relative().when(!favorite, |b| b.child(crate::controls::selection_corners(key, selected, p))).with_images().into_any_element()
     }
 
 }

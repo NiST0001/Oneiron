@@ -33,6 +33,16 @@ export async function peoplePage(db: Client, owner: PeopleOwner, person = '') {
     events: await events(db, person ? 'src=$1 OR dst=$1' : 'TRUE', person ? [person] : [], 20) }
 }
 
+export async function peopleRelations(db: Client, ids: string[], network: boolean) {
+  const { rows } = await db.query<{ id: string; impression: string | null; links: Link[] | null }>(`
+    SELECT p.id, p.profile->>'impression' AS impression, outgoing.links
+    FROM social.people p LEFT JOIN (
+      SELECT src, jsonb_agg(detail ORDER BY ordinal) AS links FROM social.links
+      WHERE $2 AND src=ANY($1) AND dst=ANY($1) GROUP BY src
+    ) outgoing ON outgoing.src=p.id WHERE p.id=ANY($1)`, [ids, network])
+  return rows
+}
+
 export async function peopleContext(db: Client, owner: PeopleOwner, mind: Mind, query: string) {
   if (!mind.people) return {}
   const { rows } = await db.query(`WITH mentioned AS (

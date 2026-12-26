@@ -136,6 +136,43 @@ fn rewind_recovery_wire_requires_saved_target_and_exact_interactive_args() {
 }
 
 #[test]
+fn bot_edits_and_group_operations_reach_the_interactive_business_wire() {
+    let mut session = ready();
+    for (op, args) in [
+        ("mind.edit", json!({"botId":"member","change":{"edit":"update","id":"trait","value":-0.25,"revision":1}})),
+        ("group.save", json!({"group":{"name":"编辑部","announcement":"","mode":"free","host":"","members":[]}})),
+        ("group.read", json!({"groupId":"room"})),
+        ("group.mode", json!({"groupId":"room","mode":"host"})),
+        ("group.send", json!({"groupId":"room","text":"资料","quote":7,"paths":["/tmp/notes.md"]})),
+        ("group.stop", json!({"groupId":"room"})),
+        ("group.retry", json!({"groupId":"room","seq":11,"after":12})),
+        ("group.relations", json!({"groupId":"room"})),
+        ("group.seen", json!({"groupId":"room","after":12})),
+        ("group.delete", json!({"groupId":"room"})),
+    ] {
+        let params = json!({"domain":"bots","operation":op,"target":null,"args":args,"intentRevision":1});
+        let (_, frame) = session.request(AgentMethod::BusinessRequest, params.clone(), 1)
+            .unwrap_or_else(|err| panic!("{op}: {err}"));
+        assert_eq!(parse_json(&frame[4..]).unwrap()["params"], params);
+    }
+}
+
+#[test]
+fn shared_bot_operations_are_global_and_interactive_only() {
+    let check = |mode, p: &Value| validate_request(mode, AgentMethod::BusinessRequest, p).is_ok();
+    let mut p = json!({"domain":"bots","operation":"group.unknown","target":null,"args":{},"intentRevision":1});
+    assert!(!check(AgentMode::Interactive, &p));
+    for &op in BOT_OPERATIONS.iter() {
+        p["operation"] = json!(op);
+        p["target"] = Value::Null;
+        assert!(check(AgentMode::Interactive, &p), "{op}");
+        assert!(!check(AgentMode::ReadOnly, &p), "{op}");
+        p["target"] = json!({"cwd":"/p","sessionPath":null,"sessionId":null,"selectionRevision":1});
+        assert!(!check(AgentMode::Interactive, &p), "{op}");
+    }
+}
+
+#[test]
 fn business_request_has_exact_bounded_envelope_and_stays_interactive() {
     let validate = |p: &Value| validate_request(AgentMode::Interactive, AgentMethod::BusinessRequest, p);
     let base = json!({"domain":"models", "operation":"snapshot", "target":null, "args":{}, "intentRevision":1});

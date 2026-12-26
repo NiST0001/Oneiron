@@ -20,6 +20,7 @@ import { createConversationTiming } from './conversation-timing'
 import { autoNameSession } from './session-auto-name'
 import { botSessionSettings } from '../bots/context'
 import { createBotRuntime, readBotProfile } from '../bots/runtime'
+import type { GroupCommand } from '../bots/groups/runtime'
 import { createMessageIdentities } from './message-identities'
 import { createOneironNativeExtensions, createOneironNativeLoadoutBoundary, createOneironNativeMcpCloseBarrier } from './native-extensions'
 import { readCapabilityPreferences } from '../capability-settings'
@@ -62,12 +63,13 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
   const root = resolve(initialCwd)
   const options = parseRuntimeArgs(args, root)
   let compactBot: (() => Promise<string>) | undefined
-  let groupBot: ((argument: string, stop: boolean) => Promise<string>) | undefined
+  let groupBot: GroupCommand | undefined
   let wakeBot: ((id: string) => Promise<string>) | undefined
   let reflectBot: (() => Promise<string>) | undefined
   let desktopRuntime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined
   const policy: PermissionRuntimeChannel | undefined =
-    process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel(request => runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit, compactBot, reflectBot, wakeBot, groupBot)) : undefined
+    process.env.ONEIRON_POLICY_OWNER_REQUIRED === '1' ? await openPermissionRuntimeChannel((request, progress) =>
+      runDesktopCommand(desktopRuntime?.session, request, previousTasks?.edit, compactBot, reflectBot, wakeBot, groupBot, progress)) : undefined
   let policyEpoch: object = {}
   // Select only the exact application-produced module bytes; no user data is
   // evaluated or used as a factory. The compiled inline implementation owns it.
@@ -100,9 +102,9 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     await policy?.publishNativeTasks?.(null)
     await policy?.publishNativeMode?.(null)
     const scopedPolicy: PermissionRuntimeChannel | undefined = policy ? {
-      async beginExecution(request) {
+      async beginExecution(request, signal) {
         assertPolicyEpoch()
-        const lease = await policy.beginExecution(request)
+        const lease = await policy.beginExecution(request, signal)
         try { assertPolicyEpoch(); return lease } catch (error) { await policy.endExecution(lease.leaseId); throw error }
       },
       endExecution: id => policy.endExecution(id),

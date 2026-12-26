@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn snapping_keeps_stationary_keys_and_excludes_moving_linked_media() {
+    let seq = json!({"markers":[{"at":50}],"captions":[{"start":48,"duration":7}],
+        "compositions":[{"start":60,"duration":20,"cuts":[{"at":3}]}],
+        "tracks":[{"kind":"video","clips":[
+            {"id":"moving","start":10,"duration":40,"link":"pair"},
+            {"id":"other","start":90,"duration":20,"offset":5,"animationShift":-2,
+             "animation":{"x":[{"at":2},{"at":4}]},"effects":[{"keys":[{"at":8}]}],"speedKeys":[{"at":12}]}]},
+            {"kind":"audio","clips":[{"id":"paired","start":10,"duration":40,"link":"pair"}]}]});
+    let points = gesture_points(&seq, &["moving".into()], None, vec![21]);
+    assert_eq!(points, [0,21,48,50,55,60,63,80,90,91,95,102,110]);
+    assert_eq!(snap_shift(&points, 22, 8.), Some(-1));
+    assert_eq!(snap_shift(&points, 22, 9.), None);
+}
+
+#[test]
+fn clip_handles_edit_only_the_grabbed_edge_or_scalar() {
+    let seq = json!({"tracks":[{"id":"a","kind":"audio","clips":[{"id":"c","start":7,"duration":60,
+        "fadeIn":20,"fadeInElapsed":5,"fadeOut":24,"fadeOutTail":4,"volume":1.25}]}]});
+    let ui = VideoState { track:"a".into(), cursor:13, ..Default::default() };
+    for (field, delta, value) in [("fadeIn", 5, json!(20)), ("fadeOut", 8, json!(12)), ("volume", -50, json!(0.75))] {
+        let drag = Drag { target:Target::Mark(field, "c".into()), ..edge_drag(Some("c"), Edge::Body, delta) };
+        let (preview, edits, cursor) = drag.project(&seq, &ui).unwrap();
+        assert!(edits.is_empty());
+        assert_eq!(cursor, 13);
+        let mut expected = seq.clone();
+        let clip = &mut expected["tracks"][0]["clips"][0];
+        clip[field] = value;
+        if field != "volume" { clip.as_object_mut().unwrap().remove(if field == "fadeIn" { "fadeInElapsed" } else { "fadeOutTail" }); }
+        assert_eq!(preview, expected);
+    }
+}
+
+#[test]
 fn version_drag_carries_the_source_cut_even_after_activating_the_drop_lane() {
     for kind in ["aiAudio", "aiVideo"] {
         let drag = AssetDrag::new(&json!({"kind":kind, "id":"source", "selectedId":"take"}));
@@ -108,10 +141,16 @@ fn drag_preview_and_command_share_trim_points_on_all_streams() {
         {"id":"sound","kind":"audio","clips":[{"id":"a","link":"l","start":20,"duration":120,"offset":10}]}
     ]});
     let ui = VideoState { track: "sound".into(), ..Default::default() };
-    let drag = Drag { points: snap_points(&seq), ..edge_drag(Some("a"), Edge::Head, 8) };
+    let mut drag = Drag { points: snap_points(&seq), ..edge_drag(Some("a"), Edge::Head, 7) };
+    let previous = drag.preview(&seq, &ui).unwrap();
+    drag.delta = 8;
+    let current = drag.preview(&seq, &ui).unwrap();
+    assert!(!Rc::ptr_eq(&previous, &current));
+    assert!(Rc::ptr_eq(&current, &drag.preview(&seq, &ui).unwrap()));
     assert_eq!(snap_shift(&drag.points, 137, 2.), Some(3));
     assert_eq!(snap_shift(&drag.points, 137, 4.), None);
-    let (preview, edit, cursor) = drag.project(&seq, &ui).unwrap();
+    let (preview, edit, cursor) = drag.projection(&seq, &ui).result.unwrap();
+    assert!(Rc::ptr_eq(&current, &preview));
     assert_eq!(cursor, 28);
     assert_eq!(edit, [json!({"op":"clip.trim","args":{"trackId":"sound","id":"a","start":28,"duration":112,"offset":18}})]);
     for t in rows(&preview["tracks"]) {

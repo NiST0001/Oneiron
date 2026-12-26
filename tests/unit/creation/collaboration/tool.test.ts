@@ -14,6 +14,7 @@ import {
   permissionExecutionCategories, RUN_CHECKPOINT_MARKER, TOOL_PERMISSION_MARKER,
   toolPermissionExtensionSource, ToolPermissionStore
 } from '../../../../src/main/tool-permissions'
+import { CreationWorkspace } from '../../../../src/main/creation/workspace'
 import { applyTimelineEdit } from '../../../../src/main/creation/timeline'
 import type { CreationCommand, CreationProject } from '../../../../src/shared/creation'
 
@@ -94,6 +95,68 @@ it('resolves authorized projects and their contents by exact name or ID without 
     })
     await expect(h.run({ ...open, select: { collection: 'entities', key: '旅人' } })).rejects.toThrow('重名')
     expect((await h.run({ ...open, select: { collection: 'entities', key: 'b' } })).entities).toEqual([{ id: 'b', name: '旅人' }])
+  } finally { await h.close() }
+})
+
+it('uses the granted project over FD3 for document edits, library previews, reports and undo', async () => {
+  const h = await fixture()
+  try {
+    const workspace = new CreationWorkspace(join(h.cwd, 'profile'))
+    const guard = () => {}
+    const actor = { kind: 'session' as const, id: 'author', name: '作者' }
+    const created = await workspace.run({ op: 'create', args: { directory: h.cwd, name: '草稿' } }, guard)
+    if (!('project' in created)) throw new Error('missing project')
+    const projectId = created.project.id
+    let revision = created.project.revision
+    h.call.mockImplementation(command => workspace.run(command, guard, actor))
+    const run = async (op: string, fields: JsonObject = {}) => {
+      const result = await h.run({ op, args: { projectId, revision, ...fields } })
+      revision = result.revision
+      return result
+    }
+    await expect(run('project.history')).rejects.toThrow('Policy owner denied operation')
+    await workspace.run({ op: 'grants.set', args: { projectId, grants: [actor] } }, guard)
+    const { text: { assetId, hash } } = await run('text.create', { name: '故事', content: '# 秋天' })
+    const { report } = await run('text.read', { assetId })
+    expect(report).toMatchObject({ hash, content: '# 秋天' })
+    await run('text.replace', { assetId, base: hash, oldText: '秋', newText: '冬' })
+    expect((await run('text.outline', { assetId })).report.outline[0].title).toBe('冬天')
+    const saved = revision
+    expect((await run('assets.search', { query: '故事' })).report.total).toBe(1)
+    expect((await run('assets.batchRename', { preview: true, names: [{ id: assetId, name: '冬天.md' }] })).report.preview).toBe(true)
+    for (const op of ['project.dependencies', 'project.missing', 'jobs.search', 'entities.inspect']) {
+      expect((await run(op)).report).toBeDefined()
+    }
+    expect((await run('project.history')).report.items).toHaveLength(2)
+    expect(revision).toBe(saved)
+    await run('undo')
+    expect((await run('text.read', { assetId })).report.content).toBe('# 秋天')
+  } finally { await h.close() }
+})
+
+it('returns revision-scoped asset checks over FD3 without write or network access', async () => {
+  const h = await fixture()
+  try {
+    await h.store.setPolicy(h.cwd, { write: 'deny', network: 'deny' })
+    const scope = { projectId: 'p', revision: 4 }
+    const source = { id: 'a', name: '天空.png' }, other = { id: 'b', name: '天空.jpg' }
+    const assets = [source, other], similarity = 97.5
+    const cases: [string, JsonObject, JsonObject][] = [
+      ['assets.duplicates', {}, { duplicates: { exact: [], similar: [['a', 'b']] }, assets }],
+      ['assets.similar', { assetId: 'a' }, { source, matches: [{ ...other, similarity }], skipped: 0 }],
+      ['assets.compare', { assetIds: ['a', 'b'] }, { assets, similarity, similar: true }]
+    ]
+    for (const [op, args, report] of cases) {
+      const command = { op, args: { ...scope, ...args } }
+      h.call.mockResolvedValueOnce({ ...scope, ...report, grants: ['private'], project: { id: 'private' } })
+      expect(await h.run(command)).toEqual({ ...scope, ...report })
+      expect(h.call).toHaveBeenLastCalledWith(command)
+    }
+    await h.store.setPolicy(h.cwd, { write: 'allow' })
+    for (const [op, args] of cases) {
+      await expect(h.run({ op: 'batch', args: { ...scope, edits: [{ op, args }] } })).rejects.toThrow('批量编辑')
+    }
+    expect(h.call).toHaveBeenCalledTimes(cases.length)
   } finally { await h.close() }
 })
 
@@ -263,11 +326,16 @@ it('checks pack output like render and checkpoints local edits but not lookups i
     const read = ['read', 'external'], write = ['write', ...read]
     for (const [op, categories] of Object.entries({
       home: read, open: read, providers: read, compare: read, 'providers.models': ['network', ...read],
+      'assets.duplicates': read, 'assets.similar': read, 'assets.compare': read, 'video.inspect': read,
+      'assets.search': read, 'text.references': read, 'project.history': read, 'ui.selection': read,
+      'assets.batchRename': write, 'text.replace': write, 'ui.select': write,
       rename: write, pack: write, batch: write, render: write, 'generate.prepare': write, 'generate.submit': ['network', 'read', 'write', 'external'], 'generate.status': ['network', 'read', 'write', 'external']
     })) {
       select.mockClear()
       const file = join(root, 'out.oneironpack')
-      await gate({ toolName: 'oneiron_creation', input: { op, args: { projectId: 'p', file } } }, ctx)
+      const input = { op, args: { projectId: 'p', file } }
+      expect(permissionExecutionCategories('oneiron_creation', input, ctx.cwd)).toEqual(categories)
+      await gate({ toolName: 'oneiron_creation', input }, ctx)
       const titles = select.mock.calls.map(([title]) => title)
       expect(titles.includes(RUN_CHECKPOINT_MARKER)).toBe(categories.includes('write'))
       const prompt = JSON.parse(titles.at(-1)!.slice(TOOL_PERMISSION_MARKER.length))

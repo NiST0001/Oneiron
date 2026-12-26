@@ -7,23 +7,16 @@ pub(super) fn scope<'a>(data: &'a Value, form: &'a Value) -> Option<BTreeSet<&'a
 }
 
 pub(in crate::creation) fn items(data: &Value, form: &Value, query: &str) -> (Vec<usize>, Vec<usize>) {
+    if !query.is_empty() { return query::Index::default().items(data, form, query, true, false); }
+    // Empty @ searches have no persistent Grid; avoid constructing a text index for them.
     let branch = scope(data, form);
-    let matches = |item: &Value, parent: &str, entity: bool| {
-        branch.as_ref().is_none_or(|ids| ids.contains(parent)
-            || rows(&item["links"]).iter().any(|link| ids.contains(label(link))))
-            && (query.is_empty() || tags(item).chain([label(&item["name"]), label(&item["path"]), label(&item["folder"]),
-                label(&data["assetDirectories"][parent])]).any(|s| s.to_lowercase().contains(query))
-                || rows(&item["links"]).iter().any(|link| label(&data["assetDirectories"][label(link)]).to_lowercase().contains(query))
-                || entity && std::iter::once(item).chain(rows(&item["variants"]))
-                    .any(|look| super::super::entities::matches_look(look, query)))
-    };
     let entities = rows(&data["project"]["entities"]).iter().enumerate().filter_map(|(i, e)| {
-        if !matches_filters(form, e, "entity") { return None; }
         let parent = e["folderId"].as_str().unwrap_or("entity:");
-        matches(e, parent, true).then_some(i)
+        (matches_filters(form, e, "entity") && branch.as_ref().is_none_or(|ids| ids.contains(parent)
+            || rows(&e["links"]).iter().any(|link| ids.contains(label(link))))).then_some(i)
     }).collect();
     let assets = rows(&data["project"]["assets"]).iter().enumerate().filter_map(|(i, a)| {
-        (matches_filters(form, a, label(&a["kind"])) && matches(a, &primary_folder(a), false)).then_some(i)
+        (matches_filters(form, a, label(&a["kind"])) && branch.as_ref().is_none_or(|ids| in_branch(a, ids))).then_some(i)
     }).collect();
     (entities, assets)
 }
@@ -76,8 +69,12 @@ impl CreationPanel {
     }
 
     pub(super) fn locate_item(&mut self, id: &str) {
-        let entity = self.entity_target();
-        let Some(item) = studio::find(&self.data["project"][self.tag_items()], id) else { return };
+        self.locate_library_item(id, self.entity_target());
+    }
+
+    pub(in crate::creation) fn locate_library_item(&mut self, id: &str, entity: bool) {
+        let items = if entity { "entities" } else { "assets" };
+        let Some(item) = studio::find(&self.data["project"][items], id) else { return };
         let parent = if entity { item["folderId"].as_str().unwrap_or("entity:").to_owned() }
             else { primary_folder(item) };
         self.visit_asset_folder(&parent);

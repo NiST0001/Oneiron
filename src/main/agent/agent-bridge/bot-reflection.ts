@@ -1,3 +1,5 @@
+import type { GroupRunner } from '../../bots/groups'
+import type { GroupReporter } from '../../bots/groups/runtime'
 import type { BridgeRuntime } from './runtime'
 
 type BotReflectionPort = Pick<BridgeRuntime,
@@ -13,16 +15,15 @@ export function wakeBot(bridge: BotReflectionPort, cwd: string, sessionPath: str
   return backgroundCommand(bridge, cwd, sessionPath, 'bot-wakeup', id)
 }
 
-export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal]: Parameters<import('../../bots/groups').GroupRunner>) {
-  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal })
+export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal, progress]: Parameters<GroupRunner>) {
+  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress })
   if (raw === 'busy') throw new Error('智能体正在处理其他会话')
-  const result = JSON.parse(raw) as { text: string; error?: string; warning?: string }
-  if (result.error) throw new Error(result.error)
-  return result
+  return JSON.parse(raw) as Awaited<ReturnType<GroupRunner>>
 }
 
 async function backgroundCommand(bridge: BotReflectionPort, cwd: string, sessionPath: string,
-  name: 'bot-reflect' | 'bot-wakeup' | 'bot-group', argument: string, turn?: { id: string; signal: AbortSignal }): Promise<string> {
+  name: 'bot-reflect' | 'bot-wakeup' | 'bot-group', argument: string,
+  turn?: { id: string; signal: AbortSignal; progress?: GroupReporter }): Promise<string> {
   bridge.assertHistoryAvailable()
   const key = bridge.backendKeysBySessionPath.get(sessionPath) ?? sessionPath
   let backend = bridge.backendPool.get(key)
@@ -41,6 +42,11 @@ async function backgroundCommand(bridge: BotReflectionPort, cwd: string, session
   turn?.signal.throwIfAborted()
   const stop = () => { void pipe.runDesktop({ ...target, name: 'bot-group-stop', argument: turn!.id }).catch(() => {}) }
   turn?.signal.addEventListener('abort', stop)
-  try { return await pipe.runDesktop({ name, argument, ...target }) }
-  finally { turn?.signal.removeEventListener('abort', stop) }
+  try {
+    const request = { name, argument, ...target }
+    if (!turn?.progress) return await pipe.runDesktop(request)
+    return await pipe.runDesktop(request, event => {
+      if (!turn.signal.aborted && bridge.backendStillOwned(backend)) turn.progress?.(event)
+    })
+  } finally { turn?.signal.removeEventListener('abort', stop) }
 }

@@ -132,8 +132,8 @@ impl MainView {
         let clearance = (transcript_visible && self.oneiron && !self.forced_colors && !self.panel_open
             && !self.composer_hidden()).then(|| Rc::new(Cell::new(px(0.))));
         let measured_composer = self.bounds.clone();
-        let references_only = interactions.as_ref().is_some_and(|(panel, _)| panel.read(cx).references_only());
-        let requests = (!references_only).then(|| self.requests.face.clone());
+        let overlay = interactions.as_ref().is_some_and(|(panel, (_, kind))| kind.is_some() || panel.read(cx).references_only());
+        let requests = (!overlay).then(|| self.requests.face.clone());
         let composer_top: Rc<dyn Fn() -> Option<Pixels>> = Rc::new(move || requests.as_ref().and_then(|face| face.get())
             .map(|panel| px(panel.surface.y.max(panel.clip[1])))
             .or_else(|| measured_composer.borrow().as_ref().map(|measurement| measurement.clip.top())));
@@ -293,13 +293,13 @@ impl MainView {
             column = column.child(oneiron::FloatingConversation {
                 transcript: div().size_full().flex().flex_col().children(transcript).into_any_element(),
                 navigation: navigation.map(|rail| div().relative().size_full().child(rail).into_any_element()),
-                requests, references_only, request_glass: self.requests.clone(), request_lift, reserve_navigation,
+                requests, overlay, request_glass: self.requests.clone(), request_lift, reserve_navigation,
                 composer: composer.into_any_element(),
                 bounds: self.bounds.clone(),
                 topbar_inset,
                 clearance,
             });
-        } else if references_only {
+        } else if overlay {
             column = column.children(transcript).children(navigation).child(
                 div().relative().flex_none().w_full().max_h_full().child(composer)
                     .child(div().absolute().bottom(gpui::relative(1.)).w_full().flex().justify_center().children(requests)));

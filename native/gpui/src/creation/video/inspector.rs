@@ -7,6 +7,7 @@ mod autosave;
 pub(super) use autosave::Autosave;
 mod director;
 mod effects;
+pub(super) use effects::key_weight;
 pub(super) use effects::{EFFECTS, EffectAction};
 mod color;
 mod retime;

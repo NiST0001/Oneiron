@@ -503,9 +503,15 @@ impl Workspace {
         admitted && self.chat.panel_active() && self.chat.epoch() == epoch && self.chat.selection_revision() == selection
     }
 
+    pub(crate) fn interaction_panel(&self) -> &Entity<InteractionPanel> { &self.panel }
+
     pub fn interaction(&mut self, request: &InteractionRequest, admitted: bool, cx: &mut App) {
-        let current = self.interaction_source_current(admitted, request.connection_epoch, request.selection)
-            && self.panel.read(cx).admits(request);
+        // Room members use their own pending request, independent of the parked Chat selection.
+        let current = match &request.group_member {
+            Some(member) => admitted && self.auth_ready() && request.connection_epoch == self.chat.epoch()
+                && self.group_sessions(cx).contains(member),
+            None => self.interaction_source_current(admitted, request.connection_epoch, request.selection),
+        } && self.panel.read(cx).admits(request);
         if !current || self.owner.borrow_mut().request(request.method, request.params.clone(), request.ticket).is_err() {
             self.panel.update(cx, |view, cx| view.rejected(request.ticket, cx));
         }

@@ -1,8 +1,12 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { dbTest } from './cognition-db'
+import { createBotsDomain } from '../../../../src/host/native/business/bots'
+import { createNativeBusinessService } from '../../../../src/host/native/business/registry'
+import { BotCollection } from '../../../../src/main/bots/collection'
 import { observe, peoplePage } from '../../../../src/main/bots/cognition/social-store'
 import { BotGroups, mentions, type Group, type GroupRunner, type GroupTurn } from '../../../../src/main/bots/groups'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
@@ -16,7 +20,8 @@ const stores: BotGroups[] = []
 async function setup(reply: GroupRunner, existing?: string) {
   const root = existing ?? await mkdtemp(join(tmpdir(), 'oneiron-group-'))
   if (!existing) roots.push(root)
-  const store = new BotGroups(root, async id => ({ botId: id, status: 'active', settings: botSettings('direct') } as Bot), reply)
+  const store = new BotGroups(root, async id => ({ botId: id, status: 'active', settings: botSettings('direct'),
+    cwd: join(root, id), sessionPath: join(root, id, 'session.jsonl') } as Bot), reply)
   stores.push(store)
   return { store, root }
 }
@@ -24,7 +29,53 @@ afterEach(async () => {
   await Promise.all(stores.splice(0).map(store => store.shutdown()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
-const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).speaker).toBeUndefined(), { interval: 2 })
+const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).runningMode).toBeUndefined(), { interval: 2 })
+
+it('keeps the attachment copy if SQLite rejects deletion and removes it after a committed delete', async () => {
+  const { store, root } = await setup(vi.fn<GroupRunner>())
+  const { id } = store.save({ ...room, members: [] }, [])
+  const copy = join(root, 'group-attachments', id, 'draft.md')
+  await mkdir(join(root, 'group-attachments', id), { recursive: true })
+  await writeFile(copy, '保留')
+  const db = new DatabaseSync(join(root, 'groups.sqlite'))
+  try {
+    db.exec("CREATE TRIGGER deny_delete BEFORE DELETE ON rooms BEGIN SELECT RAISE(ABORT, 'busy'); END")
+    await expect(store.remove(id)).rejects.toThrow('busy')
+    expect(store.room(id).name).toBe(room.name)
+    expect(await readFile(copy, 'utf8')).toBe('保留')
+    db.exec('DROP TRIGGER deny_delete')
+    await store.remove(id)
+    expect(store.list()).toEqual([])
+    await expect(readFile(copy)).rejects.toMatchObject({ code: 'ENOENT' })
+  } finally { db.close() }
+})
+
+it('saves the desktop new-group form without an id and reopens it via the business service', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-group-wire-'))
+  roots.push(root)
+  const bots = new BotCollection(root, root)
+  const reply = vi.fn<GroupRunner>()
+  const service = createNativeBusinessService({
+    ownerId: 1, assertCurrent() {}, assertTarget() { throw new Error('expected a global request') },
+    domains: [createBotsDomain(bots, { filterModels: async models => models },
+      async () => [], async () => [], async () => [], undefined, undefined, undefined, reply)]
+  })
+  let intentRevision = 0
+  const request = (operation: string, args: unknown) => service.request(JSON.stringify({
+    domain: 'bots', target: null, operation, args, intentRevision: ++intentRevision
+  })).then(r => r.payload)
+  try {
+    const form = { name: '编辑部', announcement: '', mode: 'free', host: '', members: [] }
+    const saved = await request('group.save', { group: form }) as { group: Group }
+    expect(saved.group).toEqual({ ...form, id: expect.any(String) })
+    expect(await request('list', {})).toMatchObject({ groups: [saved.group] })
+    expect(await request('group.read', { groupId: saved.group.id })).toMatchObject({ group: saved.group, messages: [] })
+    expect(reply).not.toHaveBeenCalled()
+  } finally {
+    await service.shutdown()
+    await bots.shutdown()
+  }
+})
 
 it('creates an empty room, stores notes in every mode and keeps history after removing the last member', async () => {
   const reply = vi.fn<GroupRunner>(async () => ({ text: '收到' }))
@@ -34,7 +85,7 @@ it('creates an empty room, stores notes in every mode and keeps history after re
   for (const mode of ['host', 'free', 'mention'] as const) {
     store.mode(empty.id, mode)
     store.send(empty.id, '@everyone ' + mode)
-    expect(store.read(empty.id).speaker).toBeUndefined()
+    expect(store.read(empty.id).runningMode).toBeUndefined()
   }
   expect(reply).not.toHaveBeenCalled()
   const solo = store.save({ ...empty, members: [members[1]!] }, directory)
@@ -51,7 +102,7 @@ it('creates an empty room, stores notes in every mode and keeps history after re
 
 it('removes active and queued members immediately and admits newcomers on the next message', async () => {
   const calls: string[] = []
-  const { store } = await setup(async (_, turn, signal) => {
+  const { store, root } = await setup(async (_, turn, signal) => {
     calls.push(turn.member.botId)
     if (calls.length === 1) {
       await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()))
@@ -62,10 +113,12 @@ it('removes active and queued members immediately and admits newcomers on the ne
   const saved = store.save(room, directory)
   store.send(saved.id, '@everyone 讨论')
   await vi.waitFor(() => expect(calls).toEqual(['0']), { interval: 2 })
+  expect(store.read(saved.id).speakers[0]).toMatchObject({ cwd: join(root, '0'), sessionPath: join(root, '0', 'session.jsonl') })
   const newcomer = { botId: 'new', name: '新成员', duty: '记录', status: 'active' as const }
   const changed = store.save({ ...saved, members: [members[2]!, newcomer] }, [...directory, newcomer])
   expect(changed.host).toBe('2')
   await idle(store, saved.id)
+  expect(store.read(saved.id).speakers).toEqual([])
   expect(calls).toEqual(['0', '2'])
   expect(store.read(saved.id).messages.map(m => m.text)).toEqual(['@everyone 讨论', '2'])
   store.send(saved.id, '@everyone 继续')
@@ -83,7 +136,12 @@ it('keeps per-room roles and paged history across reopen, with a separate stable
   expect(store.read(second.id).messages).toHaveLength(0)
   const last = store.read(first.id)
   expect(last.earlier).toBe(true)
-  expect(store.read(first.id, 0, Number(last.messages[0]?.seq)).messages).toHaveLength(3)
+  const earlier = store.read(first.id, 0, last.messages[0]!.seq)
+  expect(earlier.messages).toHaveLength(3)
+  const catchup = store.read(first.id, earlier.messages[0]!.seq)
+  expect(catchup.more).toBe(true)
+  expect(catchup.messages[0]!.text).toBe('笔记1')
+  expect(store.read(first.id, catchup.messages.at(-1)!.seq).messages.map(m => m.text)).toEqual(['笔记81', '笔记82'])
   await stores.pop()!.shutdown()
   const { store: reopened } = await setup(reply, root)
   expect(reopened.list()).toEqual([second, first])
@@ -98,8 +156,85 @@ it('keeps per-room roles and paged history across reopen, with a separate stable
   expect(reply.mock.calls[1]?.[1].messages).toHaveLength(1)
   const twin = reopened.save(room, directory.map(m => ({ ...m, name: '同名' })))
   expect(mentions('@同名#2，@同名#3', twin.members).map(m => m.botId)).toEqual(['1','2'])
-  reopened.remove(first.id)
+  await reopened.remove(first.id)
   expect(reopened.list()).toEqual([twin, second])
+})
+
+it('keeps unmatched or removed handles out of automatic discussion and preserves mention order', async () => {
+  const reply = vi.fn<GroupRunner>()
+  const { store } = await setup(reply)
+  const same = directory.map(m => ({ ...m, name: '导演' }))
+  const saved = store.save(room, same)
+  expect(mentions('@导演#3 @全体', saved.members).map(m => m.botId)).toEqual(['2', '0', '1'])
+  const solo = store.save({ ...saved, members: saved.members.slice(0, 1) }, same)
+  for (const mode of ['free', 'host', 'mention'] as const) {
+    store.mode(solo.id, mode)
+    for (const text of ['@导演助理 整理', '@导演#2 请复核', '@全体成员']) {
+      expect(store.send(solo.id, text)).toContain('未匹配')
+      expect(store.read(solo.id).runningMode).toBeUndefined()
+    }
+  }
+  expect(store.read(solo.id).messages).toHaveLength(9)
+  expect(mentions('@导演，开始', solo.members)).toEqual(solo.members)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+it('keeps adjacent handles, emoji and email addresses distinct in automatic modes', async () => {
+  const reply = vi.fn<GroupRunner>(async () => ({ text: '收到' }))
+  const { store } = await setup(reply)
+  const bots = directory.map((m,i) => ({ ...m, name: ['AI','导演','🎥'][i]! }))
+  const saved = store.save({ ...room, mode: 'free' }, bots)
+  expect(mentions('foo@example.org @AI@导演@🎥', saved.members)).toEqual(saved.members)
+  expect(mentions('＠导演＠AI', saved.members).map(m => m.botId)).toEqual(['1','0'])
+  expect(mentions('@导演@AI@全体', saved.members).map(m => m.botId)).toEqual(['1','0','2'])
+  expect(mentions('foo@AI', saved.members)).toEqual([])
+  const next = store.save({ ...saved, members: saved.members.slice(0,2) }, bots)
+  for (const mode of ['free','host','mention'] as const) {
+    store.mode(next.id, mode)
+    for (const text of ['@🎥 复核','@🇨🇳 复核','@导演🎥 复核','@‼️ 复核']) expect(store.send(next.id, text)).toContain('未匹配')
+  }
+  expect(reply).not.toHaveBeenCalled()
+  store.send(next.id, '@AI@导演 复核')
+  await idle(store, next.id)
+  expect(reply.mock.calls.map(([,turn]) => turn.member.name)).toEqual(['AI','导演'])
+})
+
+it('reserves removed handles across empty rosters, mode changes and reopen, restoring only the same bot', async () => {
+  const reply = vi.fn<GroupRunner>()
+  const { store, root } = await setup(reply)
+  const bots = directory.map(m => ({ ...m, name: '小白' }))
+  const first = store.save({ ...room, members: members.slice(0,2) }, bots)
+  store.save({ ...first, members: [] }, bots)
+  store.mode(first.id, 'free')
+  await stores.pop()!.shutdown()
+  const { store: reopened } = await setup(reply, root)
+  const next = reopened.save({ ...first, members: [members[2]!] }, bots)
+  expect(next.members[0]?.name).toBe('小白#3')
+  expect(reopened.list()).toEqual([next])
+  expect(reopened.read(first.id).group).toEqual(next)
+  expect(reopened.send(first.id, '@小白#2 旧稿')).toContain('未匹配')
+  expect(reply).not.toHaveBeenCalled()
+  const restored = reopened.save({ ...next, members: [...next.members, members[1]!] }, bots)
+  expect(restored.members.map(m => m.name)).toEqual(['小白#3','小白#2'])
+  expect(reopened.save(room, bots).members[0]?.name).toBe('小白')
+})
+
+it('recovers previous authors from legacy rooms without a handle registry', async () => {
+  const reply = vi.fn<GroupRunner>(async () => ({ text: '收到' }))
+  const { store, root } = await setup(reply)
+  const bots = directory.map(m => ({ ...m, name: '同名' }))
+  const first = store.save({ ...room, members: members.slice(0,2) }, bots)
+  store.send(first.id, '@同名#2 初稿')
+  await idle(store, first.id)
+  store.save({ ...first, members: members.slice(0,1) }, bots)
+  await stores.pop()!.shutdown()
+  const db = new DatabaseSync(join(root, 'groups.sqlite'))
+  try { db.exec("UPDATE rooms SET config=json_remove(config,'$.handles')") } finally { db.close() }
+  const { store: reopened } = await setup(reply, root)
+  const saved = reopened.save({ ...first, members: [members[2]!,members[0]!] }, bots)
+  expect(saved.members.map(m => m.name)).toEqual(['同名#3','同名'])
+  expect(reopened.send(first.id, '@同名#2 复核')).toContain('未匹配')
+  expect(reply).toHaveBeenCalledOnce()
 })
 
 it('freezes the in-flight host round while switches affect the next message in the same room', async () => {
@@ -169,6 +304,7 @@ it('runs a cognitive group member on its own model, with social evidence and no 
   settings.persona = '冷静'
   const bot = { ...directory[0], settings, model, cwd: root, instructions:'记录事实', tools: [], embedding: {} }
   const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [] } }
+  let cancel = false
   const stages: string[] = []
   const runtime = await createBotRuntime(async op => {
     calls.push(op)
@@ -182,6 +318,7 @@ it('runs a cognitive group member on its own model, with social evidence and no 
       ? '{"goal":"讨论","contacts":{"people":[{"id":"bot:1","name":"小白兔","impression":"细心"}]}}'
       : task.name === 'memory' ? '[]' : '好'
     if (task.name === 'group') {
+      if (cancel) await runtime.group('cancelled', true)
       expect(task.model).toEqual(model)
       expect(task.workerPrompt).toContain('本群职责：主持')
       expect(task.workerSession?.getSessionFile()).toBeUndefined()
@@ -195,4 +332,9 @@ it('runs a cognitive group member on its own model, with social evidence and no 
   expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text:'好' })
   expect(stages).toEqual(['understanding','decision','group','memory'])
   expect(calls.find(op => op.action === 'people')).toMatchObject({ source:{turn:'group:room:1:turn',peers:['bot:1','bot:2']} })
+  cancel = true
+  const stopped = await runtime.group(JSON.stringify({ ...turn, id: 'cancelled' }), false)
+  expect(JSON.parse(stopped)).toHaveProperty('error')
+  expect(calls.filter(op => op.action === 'people')).toHaveLength(1)
+  expect(stages.filter(stage => stage === 'memory')).toHaveLength(1)
 })

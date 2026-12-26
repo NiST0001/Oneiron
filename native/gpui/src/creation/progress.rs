@@ -13,6 +13,8 @@ pub(crate) struct Shared(Rc<OnceCell<Entity<Activity>>>);
 #[derive(Default)]
 struct Activity {
     pending: BTreeMap<u64, Task>,
+    export: Option<u64>,
+    export_notice: Cell<Option<String>>,
     project: String,
     revision: u64,
     notice: Option<(u64, String)>,
@@ -74,10 +76,10 @@ impl Task {
             "generate.status" => crate::i18n::tr("核对中"),
             "generate.attach" => crate::i18n::tr("关联中"),
             "nodes.audio" => crate::i18n::tr("合成音频中"),
-            "render" => crate::i18n::tr("导出中"), "playback" => crate::i18n::tr("预渲染中"), "preview" => crate::i18n::tr("生成预览中"),
+            "render" | "render.batch" => crate::i18n::tr("导出中"), "playback" | "video.prerender" => crate::i18n::tr("预渲染中"), "preview" => crate::i18n::tr("生成预览中"),
             "proxies.clear" => crate::i18n::tr("清理代理中"), "proxies.build" => crate::i18n::tr("生成代理中"), "proxies.relink" | "assets.relink" => crate::i18n::tr("重新链接中"),
             "previews.rebuild" => crate::i18n::tr("生成预览中"),
-            "frames.analyze" | "mix.analyze" => crate::i18n::tr("分析中"), "frames.capture" => crate::i18n::tr("截帧中"),
+            "frames.analyze" | "mix.analyze" | "video.inspect" | "captions.transcribe" => crate::i18n::tr("分析中"), "frames.capture" => crate::i18n::tr("截帧中"),
             "compare" => crate::i18n::tr("合成对比中"), "recording.take" => crate::i18n::tr("录音中"),
             "assets.import" | "import" | "exchange.import" | "captions.import" => crate::i18n::tr("导入中"),
             "assets.copy" | "copy" | "transfer" => crate::i18n::tr("复制中"),
@@ -85,7 +87,7 @@ impl Task {
             "pack" => crate::i18n::tr("打包中"), "unpack" => crate::i18n::tr("解包中"),
             _ => return None,
         };
-        let unit = if matches!(op, "render" | "playback" | "frames.analyze") { crate::i18n::tr("帧") } else { crate::i18n::tr("项") };
+        let unit = if matches!(op, "render" | "playback" | "video.prerender" | "frames.analyze") { crate::i18n::tr("帧") } else { crate::i18n::tr("项") };
         let mut targets = Vec::new();
         if matches!(op, "generate.confirm" | "nodes.audio") {
             targets.extend(Surface::from_input(args, &args["nodeId"]));
@@ -111,6 +113,11 @@ impl Activity {
     fn sync(&mut self, project: &Value) {
         let revision = project["revision"].as_u64().unwrap_or_default();
         if self.project == studio::id(project) && revision < self.revision { return; }
+        if self.project != studio::id(project) {
+            // Retire only the display; the original pane still owns the request until settlement.
+            if let Some(ticket) = self.export { self.pending.remove(&ticket); }
+            self.export_notice.take();
+        }
         if self.project != studio::id(project) || self.notice.as_ref().is_some_and(|(at, _)| *at < revision) {
             self.notice = None;
         }
@@ -148,6 +155,23 @@ impl Shared {
 
     fn state(&self, cx: &mut App) -> &Entity<Activity> {
         self.0.get_or_init(|| cx.new(|_| Activity::default()))
+    }
+
+    pub(super) fn exporting(&self, cx: &App) -> bool {
+        self.0.get().is_some_and(|state| state.read(cx).export.is_some())
+    }
+
+    pub(super) fn take_export_notice(&self, cx: &App) -> Option<String> {
+        self.0.get()?.read(cx).export_notice.take()
+    }
+
+    pub(super) fn finish_export(&self, ticket: u64, message: Option<String>, cx: &mut App) {
+        self.state(cx).update(cx, |state, cx| {
+            if state.export != Some(ticket) { return; }
+            state.export = None;
+            if state.pending.remove(&ticket).is_some() { state.export_notice.set(message); }
+            cx.notify();
+        });
     }
 
     pub(crate) fn measure(&self, value: &Value, cx: &mut App) {
@@ -190,6 +214,9 @@ impl CreationPanel {
         let Some(task) = Task::request(self.page, label(&request.params["operation"]), &request.params["args"],
             &self.data["project"]) else { return };
         self.activity.state(cx).update(cx, |state, cx| {
+            if matches!(label(&request.params["operation"]), "render" | "render.batch") {
+                state.export = Some(request.ticket);
+            }
             state.pending.insert(request.ticket, task);
             cx.notify();
         });

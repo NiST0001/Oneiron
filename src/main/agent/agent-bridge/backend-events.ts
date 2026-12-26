@@ -393,7 +393,7 @@ export function attachBackendPipe(bridge: BackendEventsPort, stream: Duplex, bac
         throw new Error('Agent 策略管道归属已改变')
       }
     },
-    authorize: (request, assertPipe) => bridge.authorizeRuntimeExecution(backend, client, request, assertPipe),
+    authorize: (request, assertPipe, signal) => bridge.authorizeRuntimeExecution(backend, client, request, assertPipe, signal),
     onRetire: () => {
       if (bot) queueMicrotask(() => { void recoverBotPipe(bridge, backend, client) })
       for (const request of bridge.pendingRequests.getToolPermissionRequests()) {

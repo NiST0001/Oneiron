@@ -8,6 +8,7 @@ use std::path::Path;
 mod tests;
 
 mod labels;
+mod status;
 pub(super) mod clipboard;
 
 const COLOR: &str = "asset-tag-color";
@@ -27,7 +28,7 @@ pub(in crate::creation) struct Menu {
 }
 
 #[derive(Clone, Copy)]
-enum Command { NewText, NewEntity, CopyId, Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
+enum Command { Clipboard(&'static str), NewText, NewEntity, CopyId, Locate, EntityFiles, MoveEntity, Favorite, RemoveReference, Tags, Edit(Edit), Import, FromLibrary, References, Reveal, Fullscreen, Previews, Transfer, Links, Unlink, MoveFolder, Delete, ConfirmDelete, Cancel }
 
 impl CreationPanel {
     pub(super) fn close_asset_menu(&mut self) {
@@ -133,6 +134,13 @@ impl CreationPanel {
     }
 
     fn asset_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if let Command::Clipboard(key) = command {
+            // Keep the active menu target: the library handler resolves folder vs. batch.
+            let event = KeyDownEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(), is_held: false, prefer_character_input: false,
+            };
+            return self.library_key(&event, window, cx);
+        }
         let Some(mut menu) = self.asset_menu.take() else { return };
         let project = &self.data["project"];
         if let Some((id, shortcut)) = &menu.folder {
@@ -256,12 +264,30 @@ impl CreationPanel {
     fn asset_commands(&self, menu: &Menu, asset: Option<&Value>, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let viewport = window.viewport_size();
+        let library = matches!(self.page, CreationPage::Assets | CreationPage::Entities);
+        let linked = if menu.target.is_some() && !menu.reference && !self.entity_target() && menu.deleting.is_none() {
+            self.selected_links(None).0.len()
+        } else { 0 };
+        let paste = library && !self.form["assetGroup"].is_string() && self.asset_grid.clipboard.is_some();
+        let width = if menu.folder.is_some() && menu.deleting.is_some() { 460. } else if library { 330. } else { 248. };
         let body = style::context_menu("asset-menu", &menu.focus, p, window, cx)
-            .w((viewport.width - px(16.)).clamp(px(1.), px(if menu.folder.is_some() && menu.deleting.is_some() { 460. } else { 248. }))).text_color(rgb(p.colors().text));
+            .w((viewport.width - px(16.)).clamp(px(1.), px(width))).text_color(rgb(p.colors().text));
         let list = div().id("asset-commands").w_full().flex().flex_col().gap_1().smooth_y(window, cx, None)
             .max_h((viewport.height - px(32.)).max(px(36.)));
         let mut item = |id: &str, title: &str, command| {
             let focus = menu.focus.clone();
+            let shortcut = match command {
+                Command::Edit(Edit::Name) => Some("F2"),
+                Command::Cancel => Some("Esc"),
+                Command::Clipboard("ctrl-c") => Some("Ctrl+C"),
+                Command::Clipboard("ctrl-x") => Some("Ctrl+X"),
+                Command::Clipboard("ctrl-v") => Some("Ctrl+V"),
+                Command::Edit(Edit::NewFolder) if library && !self.form["assetGroup"].is_string() => Some("Ctrl+Shift+N"),
+                Command::Fullscreen if library => Some("F11"),
+                Command::Delete if library && linked == 0 => Some("Delete"),
+                Command::Unlink if library && linked > 0 => Some("Delete"),
+                _ => None,
+            };
             self.menu_item(format!("asset-menu-{id}"), title.to_owned(), window, cx)
                 .when(matches!(command, Command::Tags), |b| b.relative().child("›").child(menu.tags.anchor()))
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -269,7 +295,7 @@ impl CreationPanel {
                         m.tags.hover(matches!(command, Command::Tags), cx);
                     }
                 }))
-                .when(matches!(command, Command::Edit(Edit::Name)), |b| b.child(studio::caption("F2", p)))
+                .children(shortcut.map(|key| studio::caption(key, p).flex_none().text_right().whitespace_nowrap()))
                 .on_click(cx.listener(move |this, event, window, cx| {
                     if !primary_activation(event) || !this.ready()
                         || this.asset_menu.as_ref().is_none_or(|m| m.focus != focus || m.editing.is_some()) { return; }
@@ -305,7 +331,10 @@ impl CreationPanel {
             let title = if favorite { crate::i18n::tr("取消收藏") } else { crate::i18n::tr("收藏文件夹") };
             let favorite = item("favorite", title, Command::Favorite);
             if !id.starts_with("folder:") { return body.child(list.child(favorite)); }
-            return body.child(list.child(item("rename-folder", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
+            return body.child(list.when(library && (!self.entity_target() || self.form["pickedFolder"] == id.as_str()), |list| list
+                .child(item("copy", crate::i18n::tr("复制"), Command::Clipboard("ctrl-c")))
+                .child(item("cut", crate::i18n::tr("剪切"), Command::Clipboard("ctrl-x"))))
+                .child(item("rename-folder", crate::i18n::tr("重命名"), Command::Edit(Edit::Name)))
                 .child(favorite)
                 .child(item("move-folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
                 .child(item("link-folder", crate::i18n::tr("链接到目录…"), Command::Links))
@@ -314,6 +343,7 @@ impl CreationPanel {
         if self.entity_target() {
             let Some(entity) = asset else {
                 return body.child(list
+                    .when(paste, |list| list.child(item("paste", crate::i18n::tr("粘贴"), Command::Clipboard("ctrl-v"))))
                     .when(self.page == CreationPage::Entities, |list| list.child(item("new-entity", crate::i18n::tr("新建实体"), Command::NewEntity)))
                     .child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
             };
@@ -353,7 +383,9 @@ impl CreationPanel {
             .child(item("collect", crate::i18n::tr("从素材库链接…"), Command::FromLibrary))
             .child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))));
         let Some(asset) = asset else {
-            return body.child(list.when(!module, |list| list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))))
+            return body.child(list
+                .when(paste, |list| list.child(item("paste", crate::i18n::tr("粘贴"), Command::Clipboard("ctrl-v"))))
+                .when(!module, |list| list.child(item("new-folder", crate::i18n::tr("新建文件夹…"), Command::Edit(Edit::NewFolder))))
                 .child(item("import", crate::i18n::tr("导入素材…"), Command::Import)));
         };
         if let Some(args) = &menu.deleting {
@@ -377,8 +409,10 @@ impl CreationPanel {
         if count > 1 {
             list = list.child(studio::caption(&crate::tr_format!("已选 {count} 项", "{count} selected"), p).px_3().py_1().flex_none());
         }
-        let linked = self.selected_links(None).0.len();
-        body.child(list.child(item("links", crate::i18n::tr("链接到目录…"), Command::Links))
+        body.child(list.when(library, |list| list
+                .child(item("copy", crate::i18n::tr("复制"), Command::Clipboard("ctrl-c")))
+                .child(item("cut", crate::i18n::tr("剪切"), Command::Clipboard("ctrl-x"))))
+            .child(item("links", crate::i18n::tr("链接到目录…"), Command::Links))
             .child(item("folder", crate::i18n::tr("移动到目录…"), Command::MoveFolder))
             .child(item("tags", crate::i18n::tr("标签"), Command::Tags))
             .when(asset["kind"] != "text", |list| list.child(item("previews", crate::i18n::tr("补齐预览"), Command::Previews)))

@@ -46,7 +46,7 @@ pub(super) fn looks(project: &Value) -> Vec<Look<'_>> {
     choices
 }
 
-fn image_index(project: &Value, history: &[usize], selected: &str) -> Option<usize> {
+pub(super) fn image_index(project: &Value, history: &[usize], selected: &str) -> Option<usize> {
     let assets = &project["assets"];
     if let Some(job) = focused_job(project, selected) {
         if job["status"] != "done" || job["input"]["kind"] != "image" { return None; }

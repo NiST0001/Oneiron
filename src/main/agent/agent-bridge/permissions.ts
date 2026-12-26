@@ -130,11 +130,13 @@ export async function authorizeRuntimeExecution(
   backend: BackendRecord,
   client: RpcClient,
   input: PolicyExecutionRequest,
-  assertPipe: () => void
+  assertPipe: () => void,
+  signal?: AbortSignal
 ): Promise<() => void> {
   const scope = bridge.capturePendingScope(backend)
   const permission = input.permission
   const assertScope = () => {
+    signal?.throwIfAborted()
     assertPipe()
     if (bridge.hostServicesClosing || client !== backend.client || !bridge.pendingScopeOwned(scope, backend)) {
       throw new Error('工具执行所属 Agent 已退休')
@@ -178,15 +180,17 @@ export async function authorizeRuntimeExecution(
       ...(permission.subagent ? { subagent: true } : {}),
       createdAt, timeoutAt: null
     }
+    const cancel = () => { bridge.clearToolPermissionRequest(id) }
     const result = await new Promise<{ allowed: boolean; epoch: object }>(resolveApproval => {
       bridge.pendingRequests.addToolPermission(id, {
         request, backendKey: backend.key, extensionRequestId: '', scope,
         resolveApproval: allowed => resolveApproval({ allowed, epoch: bridge.policyEpoch })
       })
       bridge.policyPendingScopes.set(id, assertScope)
+      signal?.addEventListener('abort', cancel, { once: true })
       bridge.notifyToolPermissionRequested(request)
       bridge.pushToolPermissionRequests()
-    })
+    }).finally(() => signal?.removeEventListener('abort', cancel))
     if (!result.allowed) throw new Error('工具执行未获授权')
     epoch = result.epoch
   }

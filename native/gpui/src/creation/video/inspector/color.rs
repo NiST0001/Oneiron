@@ -3,6 +3,10 @@ use super::*;
 use gpui::{Bounds, DispatchPhase, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, PathBuilder, Pixels, Point, canvas, fill, linear_color_stop, linear_gradient, point, size};
 
+mod curves;
+mod hsl;
+use curves::{CHANNELS, channel};
+
 const SECTIONS: &[(&str, &str)] = &[("grade", "调色"), ("mask", "蒙版"), ("key", "抠像")];
 const TONES: &[(&str, &str)] = &[("shadows", "阴影"), ("midtones", "中间调"), ("highlights", "高光")];
 
@@ -25,13 +29,14 @@ fn defaults(section: &str) -> Value {
 fn params(section: &str) -> &'static [(&'static str, &'static str)] {
     match section {
         "grade" => &[("lift", "黑位"), ("gamma", "伽马"), ("gain", "增益"), ("temperature", "色温"),
-            ("tint", "色调"), ("curve", "RGB 曲线 · 输入/输出")],
+            ("tint", "色调"), ("hue", "色相"), ("curve", "总曲线")],
         "mask" => &[("x", "左 X"), ("y", "上 Y"), ("width", "宽"), ("height", "高"), ("feather", "向内羽化")],
         _ => &[("color", "颜色 #RRGGBB"), ("similarity", "相似度"), ("blend", "边缘过渡")],
     }
 }
 
 fn initial(settings: &Value, field: &str) -> String {
+    if channel(field) { return settings["rgbCurves"][field].as_str().unwrap_or_default().to_owned(); }
     if field == "points" {
         return rows(&settings[field]).iter().map(|v| format!("{}/{}", v["x"], v["y"])).collect::<Vec<_>>().join(" ");
     }
@@ -78,30 +83,33 @@ fn parameter(field: &str, text: &str) -> Result<Value, String> {
         }
         return Ok(json!(text));
     }
-    if field == "curve" {
-        let error = crate::i18n::tr("曲线请按输入递增填写 0–1 控制点，例如 0/0 0.5/0.6 1/1");
-        let mut previous = -1;
-        let points = text.split_whitespace();
-        if points.clone().nth(1).is_none() { return Err(error.into()); }
-        let unit = |s: &str| s.parse::<f64>().ok().filter(|n| (0.0..=1.).contains(n)).ok_or(error);
-        for point in points {
-            let (x, y) = point.split_once('/').ok_or(error)?;
-            let index = (unit(x)? * 255.) as i32;
-            unit(y)?;
-            if index <= previous { return Err(error.into()); }
-            previous = index;
+    if field == "curve" || channel(field) {
+        if curves::points(text).is_none() {
+            return Err(crate::i18n::tr("曲线请按输入递增填写 0–1 控制点，例如 0/0 0.5/0.6 1/1").into());
         }
         return Ok(json!(text));
     }
     let n = effects::number(field, text)?;
     match field {
+        "hue" if n.abs() > 180. => Err(crate::i18n::tr("色相范围为 −180° 至 180°").into()),
         "gamma" if n <= 0. => Err(crate::i18n::tr("伽马须大于 0").into()),
         "gain" if n < 0. => Err(crate::i18n::tr("增益须大于等于 0").into()),
         "lift" | "temperature" | "tint" if n.abs() > 1. => Err(crate::i18n::tr("黑位、色温和色调范围为 -1 至 1").into()),
-        "gamma" | "gain" | "lift" | "temperature" | "tint" => Ok(json!(n)),
+        "gamma" | "gain" | "lift" | "temperature" | "tint" | "hue" => Ok(json!(n)),
         _ if !(0.0..=1.).contains(&n) => Err(crate::i18n::tr("蒙版与抠像参数范围为 0–1").into()),
         _ => Ok(json!(n)),
     }
+}
+
+fn set_parameter(settings: &mut Value, field: &str, value: Option<Value>) {
+    if channel(field) {
+        if let Some(value) = value { settings["rgbCurves"][field] = value; }
+        else if let Some(rgb) = settings["rgbCurves"].as_object_mut() {
+            rgb.remove(field);
+            if rgb.is_empty() { settings.as_object_mut().unwrap().remove("rgbCurves"); }
+        }
+    } else if let Some(value) = value { settings[field] = value; }
+    else { settings.as_object_mut().unwrap().remove(field); }
 }
 
 fn apply_color(clip: &mut Value, state: &Value, read: impl Fn(&str, &str) -> Option<String>) -> Result<(), String> {
@@ -114,16 +122,16 @@ fn apply_color(clip: &mut Value, state: &Value, read: impl Fn(&str, &str) -> Opt
             continue;
         }
         let extra = match section { "grade" => TONES, "mask" => &[("points", crate::i18n::tr("顶点"))][..], _ => &[] };
-        for &(field, _) in params(section).iter().chain(extra) {
+        let channels = if section == "grade" { CHANNELS } else { &[] };
+        for &(field, _) in params(section).iter().chain(extra).chain(channels) {
             let Some(value) = read(section, field) else { continue };
             let text = value.trim();
             if text == initial(&settings, field) { continue; }
-            if text.is_empty() && (section == "grade" || field == "feather") {
-                settings.as_object_mut().unwrap().remove(field);
-            } else {
-                settings[field] = parameter(field, text)?;
-            }
+            let value = if text.is_empty() && (section == "grade" || field == "feather") { None }
+                else { Some(parameter(field, text)?) };
+            set_parameter(&mut settings, field, value);
         }
+        if section == "grade" { hsl::collect(&mut settings, &read)?; }
         if settings["shape"] == "polygon" && settings["enabled"] != false && rows(&settings["points"]).len() < 3 {
             return Err(crate::i18n::tr("路径蒙版至少需要三个顶点").into());
         }
@@ -138,7 +146,10 @@ fn apply_color(clip: &mut Value, state: &Value, read: impl Fn(&str, &str) -> Opt
 // The geometry editor and keyboard field share one draft. A drawn line appends vertices;
 // starting on a handle instead moves only that vertex, including after reopening a clip.
 #[derive(Clone, Copy)]
-enum Stroke { Draw, Vertex(usize), Erase(usize), Wheel }
+enum Stroke { Draw, Vertex(usize), Erase(usize), Wheel, Hue, Curve(Option<usize>), RemovePoint(usize) }
+
+#[derive(Clone, Copy)]
+enum Pad { Polygon, Wheel, Hue, Curve(u32) }
 
 pub(super) fn screen(bounds: Bounds<Pixels>, [x, y]: [f64; 2]) -> Point<Pixels> {
     point(bounds.left() + bounds.size.width * x as f32, bounds.top() + bounds.size.height * y as f32)
@@ -150,9 +161,15 @@ fn wheel(x: f64, y: f64) -> [f64; 3] {
     [x / scale, (-x - v) / (2. * scale), (-x + v) / (2. * scale)]
 }
 
-fn hit_vertex(text: &str, bounds: Bounds<Pixels>, position: Point<Pixels>) -> Option<usize> {
-    vertices(text).ok()?.iter().position(|&p| {
-        let delta = screen(bounds, p) - position;
+fn hit_vertex(pad: Pad, text: &str, bounds: Bounds<Pixels>, position: Point<Pixels>) -> Option<usize> {
+    let points = match pad {
+        Pad::Polygon => vertices(text).ok()?,
+        Pad::Curve(_) => curves::points(text)?,
+        _ => return None,
+    };
+    points.iter().position(|&[x, y]| {
+        let y = if matches!(pad, Pad::Curve(_)) { 1. - y } else { y };
+        let delta = screen(bounds, [x, y]) - position;
         delta.x.as_f32().hypot(delta.y.as_f32()) <= 6.
     })
 }
@@ -162,7 +179,12 @@ fn draw_input(input: &Entity<InputState>, bounds: Bounds<Pixels>, position: Poin
     let unit = |t: f32| (t.clamp(0., 1.) as f64 * 100_000.).round() / 100_000.;
     let x = unit((position.x - bounds.left()) / bounds.size.width);
     let y = unit((position.y - bounds.top()) / bounds.size.height);
-    let text = if matches!(stroke, Stroke::Wheel) {
+    let mut stroke = stroke;
+    let text = if matches!(stroke, Stroke::Hue) {
+        ((x - 0.5) * 360.).round().to_string()
+    } else if matches!(stroke, Stroke::Curve(_) | Stroke::RemovePoint(_)) {
+        curves::edit(&input.read(cx).value(), &mut stroke, x, y)?
+    } else if matches!(stroke, Stroke::Wheel) {
         let [r, g, b] = wheel(2. * x - 1., 2. * y - 1.);
         format!("{r:.3} {g:.3} {b:.3}")
     } else {
@@ -262,6 +284,12 @@ impl CreationPanel {
             div().w_full().max_w(px(180. * ratio)).aspect_ratio(ratio).bg(rgb(0))
                 .child(self.thumb(label(&asset["thumbnail"]), 180., 180.).absolute().inset_0().size_full())
         } else { div().size(px(110.)) };
+        let pad = self.picture_pad(pad, if polygon { Pad::Polygon } else { Pad::Wheel }, input, window, cx);
+        div().flex().flex_col().gap_1().flex_none().child(bar)
+            .child(div().flex().justify_center().flex_none().child(pad)).child(editor)
+    }
+
+    fn picture_pad(&self, pad: Div, mode: Pad, input: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let measured = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let capture = measured.clone();
         let drag = window.use_keyed_state(format!("picture-drag-{:?}", input.entity_id()), cx, |_, _| Cell::new(None::<Stroke>));
@@ -271,27 +299,39 @@ impl CreationPanel {
         let erase_bounds = measured.clone();
         let enabled = self.ready();
         let ink = self.palette.colors().accent;
-        let pad = pad.relative().flex_none().when(enabled, |d| d.cursor(gpui::CursorStyle::Crosshair)
+        pad.relative().flex_none().when(enabled, |d| d.cursor(gpui::CursorStyle::Crosshair)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if !this.ready() { return; }
                 window.prevent_default();
                 let bounds = measured.get();
-                let hit = if polygon { hit_vertex(&source.read(cx).value(), bounds, e.position) } else { None };
-                let gesture = hit.map(Stroke::Vertex).or_else(|| draw_input(&source, bounds, e.position,
-                    if polygon { Stroke::Draw } else { Stroke::Wheel }, window, cx));
+                let hit = hit_vertex(mode, &source.read(cx).value(), bounds, e.position);
+                let gesture = match (mode, hit) {
+                    (Pad::Polygon, Some(i)) => Some(Stroke::Vertex(i)),
+                    (Pad::Curve(_), Some(i)) => Some(Stroke::Curve(Some(i))),
+                    _ => draw_input(&source, bounds, e.position, match mode {
+                        Pad::Polygon => Stroke::Draw, Pad::Wheel => Stroke::Wheel,
+                        Pad::Hue => Stroke::Hue, Pad::Curve(_) => Stroke::Curve(None),
+                    }, window, cx),
+                };
                 press.read(cx).set(gesture);
                 cx.stop_propagation();
             })))
-            .when(enabled && polygon, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+            .when(enabled && matches!(mode, Pad::Polygon | Pad::Curve(_)), |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let bounds = erase_bounds.get();
-                if this.ready() && let Some(i) = hit_vertex(&erase.read(cx).value(), bounds, e.position) {
-                    let _ = draw_input(&erase, bounds, e.position, Stroke::Erase(i), window, cx);
+                if this.ready() && let Some(i) = hit_vertex(mode, &erase.read(cx).value(), bounds, e.position) {
+                    let stroke = if matches!(mode, Pad::Polygon) { Stroke::Erase(i) } else { Stroke::RemovePoint(i) };
+                    let _ = draw_input(&erase, bounds, e.position, stroke, window, cx);
                     window.prevent_default();
                     cx.stop_propagation();
                 }
             })))
             .child(canvas(move |bounds, _, _| capture.set(bounds), move |bounds, _, window, cx| {
-                paint_pad(bounds, &input.read(cx).value(), polygon, ink, window);
+                let value = input.read(cx).value();
+                match mode {
+                    Pad::Hue => curves::paint_hue(bounds, &value, window),
+                    Pad::Curve(color) => curves::paint_curve(bounds, &value, color, window),
+                    _ => paint_pad(bounds, &value, matches!(mode, Pad::Polygon), ink, window),
+                }
                 if !enabled { drag.read(cx).set(None); return; }
                 let motion = drag.clone();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
@@ -307,9 +347,7 @@ impl CreationPanel {
                     if phase == DispatchPhase::Capture && e.button == MouseButton::Left { release.read(cx).set(None); }
                 });
                 window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| drag.read(cx).set(None));
-            }).absolute().inset_0().size_full());
-        div().flex().flex_col().gap_1().flex_none().child(bar)
-            .child(div().flex().justify_center().flex_none().child(pad)).child(editor)
+            }).absolute().inset_0().size_full())
     }
 
     fn grade_lut(&self, scope: &str, settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -413,9 +451,19 @@ impl CreationPanel {
                 move |this, _| this.form[&owner]["mask"]["invert"] = json!(!invert)).px_2().selected(invert));
         }
         let bypass = settings["enabled"] == false;
-        let owner = scope.clone();
-        controls = controls.child(self.property_action(format!("{scope}{section}-bypass"), if bypass { crate::i18n::tr("启用") } else { crate::i18n::tr("旁路") }, window, cx,
-            move |this, _| this.form[&owner][section]["enabled"] = json!(bypass)).px_2());
+        if section == "grade" {
+            for (enabled, title) in [(false, "调色前"), (true, "调色后")] {
+                let owner = scope.clone();
+                let selected = enabled == !bypass;
+                controls = controls.child(self.property_action(format!("{scope}grade-{enabled}"), crate::i18n::tr(title), window, cx,
+                    move |this, _| this.form[&owner]["grade"]["enabled"] = json!(enabled))
+                    .px_2().selected(selected).when(selected, |b| b.underline()));
+            }
+        } else {
+            let owner = scope.clone();
+            controls = controls.child(self.property_action(format!("{scope}{section}-bypass"), if bypass { crate::i18n::tr("启用") } else { crate::i18n::tr("旁路") }, window, cx,
+                move |this, _| this.form[&owner][section]["enabled"] = json!(bypass)).px_2());
+        }
         let owner = scope.clone();
         controls = controls.child(self.property_action(format!("{scope}{section}-remove"), crate::i18n::tr("移除"), window, cx, move |this, _| {
             let prefix = format!("{owner}{section}/");
@@ -425,13 +473,17 @@ impl CreationPanel {
         }).px_2());
         let polygon = section == "mask" && settings["shape"] == "polygon";
         let mut body = body.child(controls);
-        if section == "grade" { body = body.child(self.grade_lut(&scope, &settings, window, cx)); }
+        if section == "grade" {
+            body = body.child(self.grade_curves(&scope, &settings, window, cx))
+                .child(self.grade_hsl(&scope, &settings, window, cx))
+                .child(self.grade_lut(&scope, &settings, window, cx));
+        }
         if polygon || section == "grade" { body = body.child(self.color_pad(&scope, clip, section, &settings, window, cx)); }
         let mut fields = style::actions().flex_none();
         for &(field, title) in params(section) {
             let title = crate::i18n::tr(title);
-            if polygon && field != "feather" { continue; }
-            let width = match field { "curve" => 240., "color" => 148., _ => 96. };
+            if matches!(field, "curve" | "hue") || polygon && field != "feather" { continue; }
+            let width = if field == "color" { 148. } else { 96. };
             fields = fields.child(self.field(&format!("{scope}{section}/{field}"), title, &initial(&settings, field), window, cx)
                 .w(px(width)).flex_grow(1.));
         }

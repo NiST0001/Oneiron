@@ -33,7 +33,7 @@ export interface SubagentTask {
   workerPlugins?: string
   workerPrompt?: string
   botWakeup?: boolean
-  botGroup?: boolean
+  botGroup?: { images?: import('@earendil-works/pi-ai').ImageContent[] }
   botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: import('@earendil-works/pi-ai').ImageContent[] }
 }
 function captureModel(value: unknown): SubagentModelSelection | null {
@@ -67,13 +67,20 @@ function catalogGuidance(catalog: readonly SubagentModelSelection[]): string {
   return ` Available child models (use exact IDs; ask the user for an explicit model choice): ${JSON.stringify(selected)}.`
 }
 type Usage = NonNullable<AgentToolResult<unknown>['usage']>
-export interface SubagentResult { name: string; status: 'completed' | 'failed' | 'aborted'; text: string; usage?: Usage; answeredBy?: Pick<import('@earendil-works/pi-ai').AssistantMessage, 'api' | 'provider' | 'model'> }
+export interface SubagentResult {
+  name: string; status: 'completed' | 'failed' | 'aborted'; text: string; usage?: Usage
+  costCoverage?: 'known' | 'unknown' | 'partial'
+  answeredBy?: Pick<import('@earendil-works/pi-ai').AssistantMessage, 'api' | 'provider' | 'model'>
+}
 type BatchTaskMetadata = Omit<SubagentBatchTask, 'status'> & { status: 'pending' | 'running' | SubagentResult['status'] }
 type Runner = (task: SubagentTask, signal: AbortSignal, progress: (text: string) => void, settings?: Readonly<SubagentSettings>, observer?: SubagentSessionObserver) => Promise<SubagentResult>
 export const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } })
 function addUsage(total: Usage, usage: Usage) {
   for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'totalTokens'] as const) total[key] += usage[key] || 0
-  for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'total'] as const) total.cost[key] += usage.cost[key] || 0
+  for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'total'] as const) {
+    const value = usage.cost?.[key]
+    if (Number.isFinite(value)) total.cost[key] += value
+  }
 }
 
 /** Per-parent-runtime control. No plugin installation, global toggle or recursive delegation. */
@@ -435,7 +442,15 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       }
     }
     signal.addEventListener('abort', abort, { once: true })
-    const usage = emptyUsage()
+    const result: SubagentResult = { name: task.name, status: 'failed', text: '' }
+    const meter = (sample: Usage) => {
+      // The SDK accumulator starts at zero, so retain price coverage separately from its numeric totals.
+      if (stage || task.botGroup) {
+        const coverage = Number.isFinite(sample.cost?.total) ? 'known' : 'unknown'
+        result.costCoverage = result.costCoverage && result.costCoverage !== coverage ? 'partial' : coverage
+      }
+      addUsage(result.usage ??= emptyUsage(), sample)
+    }
     // Independent usage entries never enter the parent's model context. Keep
     // their real IDs for this child lifetime; message entries are accounted via
     // message_end, not again through entry_appended.
@@ -449,28 +464,27 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       if (event.type === 'turn_end') writeCalls = new WeakMap()
       if (event.type === 'tool_execution_start') progress(`正在调用 ${event.toolName}`)
       if (event.type === 'message_end' && (event.message.role === 'assistant' || event.message.role === 'toolResult') && event.message.usage) {
-        addUsage(usage, event.message.usage)
+        meter(event.message.usage)
       }
+      if (event.type === 'compaction_end' && event.result?.usage) meter(event.result.usage)
       if (event.type === 'entry_appended' && event.entry.type === 'usage' && !usageEntryIds.has(event.entry.id)) {
         usageEntryIds.add(event.entry.id)
-        addUsage(usage, event.entry.usage)
+        meter(event.entry.usage)
       }
     })
-    let finalStatus: SubagentResult['status'] = 'failed'
     try {
       if (signal.aborted) { abort(); throw new Error('子代理已中止') }
       observe((value) => value.running())
-      await session.prompt(task.task, { expandPromptTemplates: false, images: stage?.images })
+      await session.prompt(task.task, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
       const last = [...session.messages].reverse().find((message) => message.role === 'assistant')
-      const status = signal.aborted || limited || last?.stopReason === 'aborted' ? 'aborted'
+      result.status = signal.aborted || limited || last?.stopReason === 'aborted' ? 'aborted'
         : last?.stopReason === 'error' ? 'failed' : 'completed'
-      finalStatus = status
       const text = last?.errorMessage || session.getLastAssistantText() || '未返回文本结果'
-      const answeredBy = (stage || task.botWakeup) && last ? { api: last.api, provider: last.provider, model: last.model } : undefined
-      return { name: task.name, status, ...(answeredBy ? { answeredBy } : {}), text: (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : ''), usage }
+      if ((stage || task.botWakeup) && last) result.answeredBy = { api: last.api, provider: last.provider, model: last.model }
+      result.text = (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : '')
     } catch (error) {
-      finalStatus = signal.aborted ? 'aborted' : 'failed'
-      return { name: task.name, status: finalStatus, text: String(error).slice(0, settings.maxResultChars), usage }
+      result.status = signal.aborted ? 'aborted' : 'failed'
+      result.text = String(error).slice(0, settings.maxResultChars)
     } finally {
       // Keep collecting completed usage while shutdown settles. The returned
       // result owns this same accumulator, including cancellation/failure paths.
@@ -483,7 +497,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
         }
         try { await abortPromise } catch { abortRejected = true }
         session.dispose()
-        if (!abortRejected) observe((value) => value.finish(signal.aborted || limited ? 'aborted' : finalStatus))
+        if (!abortRejected) observe((value) => value.finish(signal.aborted || limited ? 'aborted' : result.status))
         else observe((value) => value.cancelling())
       } catch {
         observe((value) => value.cancelling())
@@ -493,6 +507,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
         unsubscribe()
       }
     }
+    return result
     } catch (error) {
       if (!childCreated) observe((value) => value.finish(signal.aborted ? 'aborted' : 'failed'))
       else observe((value) => value.cancelling())

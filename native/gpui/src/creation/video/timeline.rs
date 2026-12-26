@@ -1,7 +1,7 @@
 //! The ruler, lanes and pointer all share one measured, horizontally scrolling origin.
 use super::*;
 use crate::controls::{RowBand, RowGrid};
-use gpui::{Bounds, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollEvent, point};
+use gpui::{Bounds, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, point};
 use std::ops::Range;
 
 mod clips;
@@ -14,15 +14,17 @@ mod ruler;
 mod shortcuts;
 mod timecode;
 pub(super) use timecode::Clock;
+mod viewport;
+use viewport::Zoom;
 mod waveform;
 use clips::{Action as ClipAction, CLIPS};
 use drag::snap_points;
 
-const RULER: f32 = 32.;
+const RULER: f32 = 48.;
 pub(super) const LANE: f32 = 64.;
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Controls { Tracks, Generate, Seek, Drag }
+pub(super) enum Controls { Tracks, Generate, Seek, Drag, Markers }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Pointer {
@@ -37,6 +39,7 @@ enum Edge { Head, Body, Tail }
 #[derive(Clone)]
 enum Target {
     Seek,
+    Marquee { origin: Point<Pixels>, area: Option<Bounds<Pixels>>, track: String, additive: bool },
     Block { clip: Option<String>, edge: Edge },
     Mark(&'static str, String),
     Asset(AssetDrag),
@@ -51,6 +54,7 @@ struct AssetDrag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Placement { Clip, Frame, CutFrame }
 
+#[derive(Clone, PartialEq)]
 enum Destination {
     Lane(String),
     Insert { index: usize, lane: Value },
@@ -74,13 +78,14 @@ pub(super) struct Drag {
     points: Vec<i64>,
     edges: Vec<i64>,
     ids: Vec<String>,
-    revision: Value,
+    pub(super) revision: Value,
+    preview: Cell<Option<drag::Preview>>,
 }
 
 #[cfg(test)]
 fn edge_drag(clip: Option<&str>, edge: Edge, delta: i64) -> Drag {
     Drag { target: Target::Block { clip: clip.map(str::to_owned), edge }, anchor: 0, origin_y: px(0.), delta, destination: None, still: false,
-        snap: true, scale_key: false, points: vec![], edges: vec![], ids: vec![], revision: json!(1) }
+        snap: true, scale_key: false, points: vec![], edges: vec![], ids: vec![], preview: Cell::default(), revision: json!(1) }
 }
 
 // Keep the same snapped grid and ancestor clip for layout, drag feedback and release.
@@ -109,7 +114,6 @@ impl LaneViewport {
     }
 }
 
-// Round once to GPUI pixels, using the same frame scale for all lane geometry.
 #[test]
 fn clip_titles_prefer_the_cut_over_the_source_file() {
     let lane = json!({"kind":"video"});
@@ -125,158 +129,15 @@ fn clip_name<'a>(block: &'a Value, asset: Option<&'a Value>, lane: &'a Value) ->
     asset.map(|a| label(&a["name"])).unwrap_or_else(|| track_name(kind(if ai(block) { block } else { lane })))
 }
 
+// Round once to GPUI pixels, using the same frame scale for all lane geometry.
 fn x_at(frame: i64, scale: f64) -> f32 { (frame as f64 * scale) as f32 }
 
-impl layout::Desk {
-    fn lane_height(&self) -> f32 { LANE + 8. * self.lane_zoom as f32 }
-
-    fn zoom_tracks(&mut self, step: i32, y: Pixels, window: &Window) {
-        let old = window.pixel_snap(px(self.lane_height()));
-        self.lane_zoom = (self.lane_zoom + step).clamp(-3, 12);
-        let height = window.pixel_snap(px(self.lane_height()));
-        // Preserve the fractional row under the pointer. The scroll range is
-        // recomputed at the new pitch on the next prepaint.
-        let port = self.tracks.bounds();
-        let anchor = (y - port.top()).clamp(px(0.), port.size.height);
-        let row = (anchor - self.tracks.offset().y) / old;
-        self.tracks.set_offset(point(px(0.), (anchor - height * row).min(px(0.))));
-    }
-
-    fn scroll_tracks(&self, delta: Pixels) {
-        let y = (self.tracks.offset().y + delta).clamp(-self.tracks.max_offset().y, px(0.));
-        self.tracks.set_offset(point(px(0.), y));
-    }
-}
-
-// WheelAxis settles in pixel units. Scale log2 zoom so even a fine step eases.
-const ZOOM_UNITS: f32 = 1024.;
-const ZOOM_STEP: f32 = ZOOM_UNITS / 8.;
-
-#[derive(Clone, Copy)]
-enum Zoom { Step(i32), Fine(f64), Fit, Frame }
-
-impl VideoState {
-    fn pixels_per_second(&self) -> f64 { 48. * 2.0f64.powf(self.zoom) }
-
-    // Captured drags may cross frame zero: a ripple head can reveal earlier
-    // source frames while its timeline start stays at zero.
-    fn time_at(&self, x: Pixels, rate: f64) -> i64 {
-        let distance = x.as_f32() as f64 - self.timeline_origin().as_f32() as f64;
-        (distance * rate / self.pixels_per_second()).round() as i64
-    }
-
-    fn timeline_origin(&self) -> Pixels {
-        self.lanes.as_ref().map(|v| v.grid.bounds(0).left())
-            .unwrap_or_else(|| self.timeline.bounds().left() + self.timeline.offset().x)
-    }
-
-    fn width(&self, length: i64, rate: f64) -> f32 {
-        let pps = self.pixels_per_second();
-        (length.max(self.cursor) as f64 * (pps / rate) + pps * 4.).max(pps * 20.).max(800.) as f32
-    }
-
-    fn zoom_at(&mut self, zoom: Zoom, pointer: Option<Pixels>, length: i64, rate: f64) {
-        let viewport = self.timeline.bounds().size.width.as_f32() as f64;
-        let old = self.pixels_per_second();
-        let offset = self.timeline.offset().x.as_f32() as f64;
-        let cursor = offset + self.cursor as f64 * (old / rate);
-        let x = pointer.map(|p| (p - self.timeline.bounds().left()).as_f32().max(0.) as f64)
-            .unwrap_or(if (0.0..viewport).contains(&cursor) { cursor } else { viewport * 0.5 });
-        let frame_zoom = rate.log2().ceil() as i32; // At least 48 px per frame, also at high rates.
-        self.zoom = match zoom {
-            Zoom::Fit if length == 0 => 0.,
-            Zoom::Fit => (viewport * 0.95 * rate / (length as f64 * 48.)).log2().floor(),
-            Zoom::Step(step) => self.zoom + step as f64,
-            Zoom::Fine(level) => level,
-            Zoom::Frame => frame_zoom as f64,
-        }.clamp(-12., frame_zoom.max(5) as f64);
-        // The ScrollHandle still reports the previous layout's range while zooming in.
-        let next = match zoom {
-            Zoom::Fit => 0.,
-            Zoom::Frame => x - self.cursor as f64 * (self.pixels_per_second() / rate),
-            Zoom::Step(_) | Zoom::Fine(_) => x - (x - offset) * self.pixels_per_second() / old,
-        };
-        let min = (viewport - self.width(length, rate) as f64).min(0.);
-        self.timeline.set_offset(point(px(next.clamp(min, 0.) as f32), px(0.)));
-    }
-
-    // Hold the cut steady within the viewport; page only on a crossing or loop.
-    pub(super) fn reveal_cursor(&self, rate: f64) {
-        let width = self.timeline.bounds().size.width.as_f32();
-        let left = x_at(self.cursor, self.pixels_per_second() / rate);
-        if !(0.0..width).contains(&(left + self.timeline.offset().x.as_f32())) {
-            self.timeline.set_offset(point(px((width * 0.5 - left).min(0.)), px(0.)));
-        }
-    }
-
-    fn pan(&self, x: f32) {
-        self.timeline.set_offset(point(px(x).clamp(-self.timeline.max_offset().x, px(0.)), px(0.)));
-    }
+fn block_bounds(block: &Value, scale: f64, height: f32) -> Bounds<Pixels> {
+    Bounds::new(point(px(x_at(start(block), scale)), px(3.)),
+        gpui::size(px(x_at(duration(block), scale).max(2.)), px(height - 7.)))
 }
 
 impl CreationPanel {
-    fn timeline_zoom(&mut self, step: Zoom, at: Option<Pixels>) {
-        let Some(seq) = self.sequence() else { return };
-        let (length, rate) = (extent(seq), fps(seq));
-        self.video.zoom_wheel.cancel();
-        self.video.pan_wheel.cancel();
-        self.video.zoom_at(step, at, length, rate);
-    }
-
-    pub(super) fn timeline_seek(&mut self, frame: i64) {
-        let Some(rate) = self.sequence().map(fps) else { return };
-        self.video.seek(frame);
-        self.video.reveal_cursor(rate);
-    }
-
-    fn timeline_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.prevent_default();
-        cx.stop_propagation();
-        if !self.ready() || self.video.drag.is_some() { return; }
-        let d = event.delta.pixel_delta(window.line_height());
-        // Some platforms already rotate Shift+wheel onto X.
-        let dominant = if d.x.abs() > d.y.abs() { d.x } else { d.y };
-        let mods = event.modifiers;
-        let immediate = cx.reduce_motion() || self.palette == NativePalette::Contrast || crate::controls::precise_scroll(event);
-        if !mods.control { self.video.zoom_wheel.cancel(); }
-        if mods.control {
-            if dominant == px(0.) { return; }
-            self.video.pan_wheel.cancel();
-            self.video.track_wheel.cancel();
-            let Some(seq) = self.sequence() else { return };
-            let (length, rate) = (extent(seq), fps(seq));
-            let video = &mut self.video;
-            video.zoom_anchor = event.position.x;
-            let step = if dominant > px(0.) { ZOOM_STEP } else { -ZOOM_STEP };
-            let level = video.zoom_wheel.wheel(video.zoom as f32 * ZOOM_UNITS, step,
-                (-12. * ZOOM_UNITS, rate.log2().ceil().max(5.) as f32 * ZOOM_UNITS), immediate);
-            if immediate {
-                video.zoom_at(Zoom::Fine((level / ZOOM_UNITS).into()), Some(video.zoom_anchor), length, rate);
-            }
-        } else if mods.alt {
-            if dominant == px(0.) { return; }
-            self.video.pan_wheel.cancel();
-            self.video.track_wheel.cancel();
-            let step = if dominant > px(0.) { 1 } else { -1 };
-            self.video.desk.zoom_tracks(step, event.position.y, window);
-        } else if mods.shift {
-            if dominant == px(0.) { return; }
-            self.video.track_wheel.cancel();
-            let timeline = &self.video.timeline;
-            let next = self.video.pan_wheel.wheel(timeline.offset().x.as_f32(), dominant.as_f32(),
-                (-timeline.max_offset().x.as_f32(), 0.), immediate);
-            self.video.pan(next);
-        } else {
-            if d.y == px(0.) { return; }
-            self.video.pan_wheel.cancel();
-            let tracks = &self.video.desk.tracks;
-            let y = tracks.offset().y;
-            let next = self.video.track_wheel.wheel(y.as_f32(), d.y.as_f32(), (-tracks.max_offset().y.as_f32(), 0.), immediate);
-            tracks.set_offset(point(px(0.), px(next)));
-        }
-        cx.notify();
-    }
-
     fn track_choices(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut add = style::actions().gap_1();
         for k in ["video", "audio"] {
@@ -296,23 +157,9 @@ impl CreationPanel {
         add
     }
 
-    pub(super) fn video_timeline(&mut self, seq: Value, heights: layout::Heights, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn video_timeline(&mut self, seq: Rc<Value>, heights: layout::Heights, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        if self.video.drag.is_some() {
-            self.video.zoom_wheel.cancel();
-            self.video.pan_wheel.cancel();
-            self.video.track_wheel.cancel();
-        }
-        if let Some(level) = self.video.zoom_wheel.advance(self.video.zoom as f32 * ZOOM_UNITS, false, window) {
-            self.video.zoom_at(Zoom::Fine((level / ZOOM_UNITS).into()), Some(self.video.zoom_anchor), extent(&seq), fps(&seq));
-        }
-        if let Some(x) = self.video.pan_wheel.advance(self.video.timeline.offset().x.as_f32(), false, window) {
-            self.video.pan(x);
-        }
-        let y = self.video.desk.tracks.offset().y;
-        if let Some(next) = self.video.track_wheel.advance(y.as_f32(), false, window) {
-            self.video.desk.tracks.set_offset(point(px(0.), px(next)));
-        }
+        self.video.advance_timeline(&seq, window);
         let empty = rows(&seq["tracks"]).is_empty();
         let current = self.video.desk.timeline;
         let focus = window.use_keyed_state("video-timeline-keys", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
@@ -334,7 +181,7 @@ impl CreationPanel {
             edit = edit.child(studio::active(button, self.video.desk.pointer == tool, p, window, cx));
         }
         for (tool, title) in [(Controls::Tracks, crate::i18n::tr("＋ 轨道")), (Controls::Generate, crate::i18n::tr("＋ 生成片段")), (Controls::Seek, crate::i18n::tr("片段与时间码定位")),
-            (Controls::Drag, crate::i18n::tr("拖动选项"))] {
+            (Controls::Markers, crate::i18n::tr("M 标记")), (Controls::Drag, crate::i18n::tr("拖动选项"))] {
             if tool == Controls::Tracks && empty { continue; }
             let open = current == Some(tool);
             let button = self.action(("timeline-tools", tool as usize), title, window, cx, move |this, _| {
@@ -374,6 +221,7 @@ impl CreationPanel {
             }
             Some(Controls::Generate) => Some(self.generation_choices(window, cx)),
             Some(Controls::Seek) => Some(self.timecode_controls(&seq, window, cx)),
+            Some(Controls::Markers) => Some(self.marker_controls(&seq, window, cx)),
             Some(Controls::Drag) => Some(style::actions()
                 .child(self.action("video-scale", if self.video.scale { crate::i18n::tr("AI 时长 · 等比缩放") } else { crate::i18n::tr("AI 时长 · 保留时点") }, window, cx,
                     |this, _| this.video.scale = !this.video.scale).selected(self.video.scale))
@@ -387,20 +235,5 @@ impl CreationPanel {
         let selection = self.clip_actions(&seq, window, cx);
         let menu = self.lane_menu(&seq, window, cx);
         panel.child(self.video_lanes(seq, focus, heights.tracks, cx)).child(selection).children(menu)
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn frame_zoom_keeps_adjacent_ticks_addressable_at_fractional_and_high_rates() {
-    for rate in [24000. / 1001., 30000. / 1001., 120000. / 1001., 240.] {
-        let mut ui = VideoState { cursor: 107892, ..Default::default() };
-        ui.zoom_at(Zoom::Frame, None, 200000, rate);
-        let scale = ui.pixels_per_second() / rate;
-        assert!((48.0..96.0).contains(&scale));
-        for n in [ui.cursor - 1, ui.cursor, ui.cursor + 1] {
-            let at = ui.timeline.offset().x + px(x_at(n, scale));
-            assert_eq!(ui.time_at(at, rate), n);
-        }
     }
 }

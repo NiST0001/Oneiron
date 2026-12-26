@@ -18,12 +18,24 @@ export const SUBAGENT_CAPABILITY_ID = `tool:${ONEIRON_TOOLS.subagents}` as const
 export const CREATION_TOOL_NAME = ONEIRON_TOOLS.creation
 /** A batch edits one project snapshot, without file or provider operations. */
 export const CREATION_BATCH_OPERATIONS = [
-  'entities.save', 'entities.remove', 'types.save', 'assets.update', 'timeline.edit', 'sequences.save'
+  'entities.save', 'entities.remove', 'types.save', 'assets.update', 'timeline.edit', 'sequences.save', 'video.edit'
+] as const
+export const CREATION_LIBRARY_QUERIES = [
+  'assets.search', 'assets.inspect', 'assets.relations', 'assets.unused', 'text.read', 'text.search', 'text.outline',
+  'text.references', 'entities.inspect', 'entities.relations', 'jobs.search', 'project.missing', 'project.dependencies', 'project.history'
+] as const
+export const CREATION_UI_OPERATIONS = ['ui.selection', 'ui.navigate', 'ui.select', 'ui.locate', 'ui.preview', 'ui.compare'] as const
+export const CREATION_SHARED_OPERATIONS = [
+  'assets.organize', 'assets.batchRename', 'assets.move', 'assets.copy', 'assets.createFolder', 'folders.edit',
+  'text.create', 'text.save',
+  'home', 'open', 'rename', 'pack', 'assets.import', 'assets.relink', 'assets.duplicates', 'assets.similar', 'assets.compare',
+  'transfer', 'nodes.edit', 'nodes.switch', 'nodes.audio',
+  'providers', 'providers.models', 'compare', 'render.batch', 'video.prerender', 'captions.transcribe', 'captions.import', 'captions.export', 'exchange.import', 'exchange.export',
+  'proxies.list', 'proxies.build', 'proxies.clear', 'proxies.relink', 'previews.rebuild', 'mix.analyze', 'video.inspect', 'frames.analyze', 'frames.capture',
+  ...CREATION_BATCH_OPERATIONS, 'batch', 'undo', 'redo', 'generate.prepare', 'generate.submit', 'generate.status', 'render'
 ] as const
 /** The editor keeps project registration, grants, live playback, recording and grant settings. */
 export const CREATION_TOOL_OPERATIONS = [
-  'home', 'open', 'rename', 'pack', 'assets.import', 'assets.relink', 'transfer', 'nodes.edit', 'nodes.switch', 'nodes.audio',
-  'providers', 'providers.models', 'compare', 'captions.import', 'captions.export', 'exchange.import', 'exchange.export',
-  'proxies.list', 'proxies.build', 'proxies.clear', 'proxies.relink', 'previews.rebuild', 'mix.analyze', 'frames.analyze', 'frames.capture',
-  ...CREATION_BATCH_OPERATIONS, 'batch', 'undo', 'redo', 'generate.prepare', 'generate.submit', 'generate.status', 'render'
+  ...CREATION_SHARED_OPERATIONS, ...CREATION_LIBRARY_QUERIES, ...CREATION_UI_OPERATIONS,
+  'assets.versions', 'text.replace', 'entities.batch', 'entities.variants', 'entities.fromAssets'
 ] as const

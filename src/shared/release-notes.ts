@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.37',
+    changes: [
+      '素材库新增框选、评分、版本分组、批量改名和查重，可对比素材、查看引用关系。',
+      '智能体群聊支持搜索并点名成员、引用消息和发送附件，各群分别保留草稿。',
+      '优化视频时间线拖动、缩放和播放预览。'
+    ]
+  },
+  {
     version: '0.2.36',
     changes: [
       '创作工程自动备份工程文件和文本原件，默认每个工程保留 20 份，可在设置中调整。',

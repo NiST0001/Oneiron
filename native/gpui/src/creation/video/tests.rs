@@ -416,6 +416,7 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
                     p.video.desk.tool = layout::Tool::Edit;
                     let source = json!({"id":"shot","name":"雨夜","kind":"video","folderId":"video:s","duration":10.,"audioStreams":1});
                     list(&mut p.data["project"], "assets").push(source.clone());
+                    p.video.snapshot = None; // Fixture writes bypass the normal revision change.
                     let seq = &mut p.data["project"]["sequences"][0];
                     seq["tracks"] = Value::Array((0..15)
                         .map(|i| new_track(if i % 2 == 0 { "video" } else { "audio" }, 0, 2401)).collect());
@@ -698,6 +699,7 @@ fn property_inputs(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx
         p.video.cursor = 0;
         p.clear_clip_selection();
         p.hover.set_scope(p.wire.scope().clone());
+        p.video.snapshot = None;
         let seq = &mut p.data["project"]["sequences"][0];
         seq["tracks"] = json!([]);
         p.video.track = insert_generation(seq, "", new_track("aiVideo", 0, 120));
@@ -896,6 +898,7 @@ fn editing_keys(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx: &
         p.video.cursor = 0;
         p.form["videoClips"] = Value::Null;
         let shot = p.data["project"]["assets"][1].clone();
+        p.video.snapshot = None;
         let seq = &mut p.data["project"]["sequences"][0];
         seq["tracks"] = json!([]);
         (p.video.track, p.video.cursor) = insert_asset(seq, "", &shot, 0);
@@ -950,6 +953,7 @@ fn editing_keys(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx: &
     assert_eq!(ripple[1], json!({"op":"clips.move","args":{"ids":[second,first],"delta":-10}}));
     // Drag the head grip past frame zero to restore 10 frames of source.
     panel.update(cx, |p, _| {
+        p.video.snapshot = None;
         let tracks = &mut p.data["project"]["sequences"][0]["tracks"];
         for i in [0, 2] {
             tracks[i]["clips"][0]["offset"] = json!(10);
@@ -979,6 +983,7 @@ fn editing_keys(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx: &
     move_to(96., 16., 64., cx);
     assert!(requests.borrow().is_empty()); // sound is not a video destination
     panel.update(cx, |p, _| {
+        p.video.snapshot = None;
         let seq = &mut p.data["project"]["sequences"][0];
         list(seq, "tracks").insert(1, json!({"id":"dest","name":"V2","kind":"video","clips":[]}));
     });
@@ -987,6 +992,7 @@ fn editing_keys(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx: &
     move_to(96., 16., 64., cx);
     assert_eq!(edit(cx), json!([{"op":"clips.move","args":{"ids":[first],"delta":10,"trackId":"dest"}}]));
     let story = panel.update(cx, |p, _| {
+        p.video.snapshot = None;
         let seq = &mut p.data["project"]["sequences"][0];
         seq["tracks"][0]["clips"] = json!([]);
         seq["tracks"][1]["locked"] = json!(true);
@@ -994,7 +1000,7 @@ fn editing_keys(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx: &
     });
     move_to(96., 0., 64., cx);
     assert!(requests.borrow().is_empty());
-    panel.update(cx, |p, _| p.data["project"]["sequences"][0]["tracks"][1]["locked"] = json!(false));
+    panel.update(cx, |p, _| { p.video.snapshot = None; p.data["project"]["sequences"][0]["tracks"][1]["locked"] = json!(false); });
     move_to(96., 0., 64., cx);
     assert_eq!(requests.borrow()[0].params["args"]["position"]["trackId"], story);
     assert_eq!(edit(cx), json!([{"op":"clips.move","args":{"ids":[story],"delta":0,"trackId":"dest"}}]));
@@ -1020,6 +1026,7 @@ fn timeline_menus(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx:
         p.video.cursor = 0;
         p.video.asset.clear();
         p.form["videoClips"] = Value::Null;
+        p.video.snapshot = None;
         let project = &mut p.data["project"];
         list(project, "assets").push(json!({"kind":"audio","id":"song","name":"音乐","duration":4,"folderId":"video:s"}));
         list(project, "assets").push(json!({"kind":"audio","id":"other","name":"别处","folderId":"video:elsewhere"}));
@@ -1091,6 +1098,7 @@ fn timeline_menus(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx:
     panel.update(cx, |p, _| {
         p.video.desk.tool = layout::Tool::Mix;
         p.video.desk.pointer = timeline::Pointer::Cut;
+        p.video.snapshot = None;
         p.data["project"]["sequences"][0]["tracks"] = json!([still[0], music[1]]);
     });
     menu(0, Some(56.), cx);
@@ -1105,7 +1113,7 @@ fn timeline_menus(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx:
     let edited = save(cx);
     assert_eq!(edited[1]["clips"][0]["denoise"], true);
     assert_eq!(edited[0], still[0]);
-    panel.update(cx, |p, _| p.data["project"]["sequences"][0]["tracks"] = json!([video[0], audio[1]]));
+    panel.update(cx, |p, _| { p.video.snapshot = None; p.data["project"]["sequences"][0]["tracks"] = json!([video[0], audio[1]]); });
     menu(0, Some(56.), cx);
     let edited = save(cx);
     assert_eq!(edited[0]["generations"][0]["effects"][0]["kind"], "brightness");
@@ -1122,6 +1130,7 @@ fn timeline_menus(panel: &Entity<CreationPanel>, win: gpui::AnyWindowHandle, cx:
 
     for (row, asset) in [(0, "film"), (1, "song")] {
         panel.update(cx, |p, _| {
+            p.video.snapshot = None;
             let clip = &mut p.data["project"]["sequences"][0]["tracks"][row]["generations"][0];
             clip["selectedId"] = json!(asset);
             clip["versions"] = json!([asset]);

@@ -98,7 +98,7 @@ async fn play_pass<F: Future>(movie: &Movie, target: Target, first: i64, rate: f
             Duration::from_secs_f64((position - origin).max(0.))
         } else { Duration::ZERO };
         if let Some(views) = video.poll(has_first.then_some((origin, elapsed)), rate)? {
-            let pts = views[0].frame.pts_seconds;
+            let pts = views.frame.pts_seconds;
             if !has_first {
                 let at = (pts * rate).round() as i64;
                 if stepping && at < first { continue; }

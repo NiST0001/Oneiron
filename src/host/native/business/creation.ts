@@ -1,9 +1,13 @@
 import { readFileSync, watch as watchPath, type FSWatcher } from 'node:fs'
 import { basename, dirname, join, sep } from 'node:path'
-import { settleJsonQueue, writeAtomicJson } from '../../../main/atomic-json-file'
+import { CreationQueue } from './creation-queue'
+import { writeAtomicJson } from '../../../main/atomic-json-file'
+import type { ScheduleExport } from '../../../main/creation/render/delivery'
 import type { CreationWorkspace } from '../../../main/creation/workspace'
-import { CREATION_TOOL_OPERATIONS } from '../../../shared/capabilities'
+import { CREATION_SHARED_OPERATIONS, CREATION_TOOL_OPERATIONS } from '../../../shared/capabilities'
 import { DEFAULT_BACKUP_LIMIT, creationInstalled, type CreationActor, type CreationCommand, type CreationGuard, type CreationSettings, type GenerationJob, type ProjectEntry } from '../../../shared/creation'
+import { createCreationUi } from './creation-ui'
+import { nativeBusinessLane } from './registry'
 import type { NativeBusinessDomain } from './types'
 
 type Source = { cwd: string; sessionPath?: string; sessionId?: string }
@@ -34,12 +38,14 @@ function preferences(path: string): CreationSettings {
 
 export function createCreationDomain(options: Options): NativeBusinessDomain & {
   enabled(): boolean
+  windowClosed(): void
   call(source: Source, command: CreationCommand): Promise<unknown>
 } {
   const file = join(options.userData, 'creation', 'settings.json')
   let workspace: CreationWorkspace | undefined
-  let retired = false, tail = Promise.resolve()
-  const reads = new Set<Promise<void>>()
+  let retired = false
+  const queue = new CreationQueue()
+  const ui = createCreationUi(() => retired ? undefined : options.committed)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const collecting = new Set<Promise<void>>()
   let library: { entry: ProjectEntry; revision: number; retry(): void; close(): void } | undefined
@@ -96,7 +102,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       clearTimeout(timer)
       timer = setTimeout(() => {
         queued = true
-        tail = settleJsonQueue(tail.then(sync))
+        void queue.write(sync).catch(() => {})
       }, delay)
       timer.unref()
     }
@@ -135,6 +141,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
     return watchNotice
   }
   function stopWatching() {
+    ui.windowClosed()
     library?.close()
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
@@ -156,9 +163,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       if (!enabled() || workspace !== owner) return
       const commit = await owner.collect(entry, job, guard)
       if (!commit || retired || workspace !== owner) return
-      const write = tail.then(commit)
-      tail = settleJsonQueue(write)
-      const result = await write
+      const result = await queue.write(commit)
       if (result?.revision) {
         if (library?.entry.id === entry.id) library.revision = result.revision
         const { id, status, remote, error } = result.job
@@ -193,10 +198,13 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   }
   const active = () => { if (retired) throw new Error('创作连接已关闭') }
   const tools: readonly string[] = CREATION_TOOL_OPERATIONS
-  const operations = ['settings', 'configure', 'people', 'grants.set', 'create', 'import', 'copy', 'unpack', 'relocate',
-    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'entities.link', 'entities.display', 'entities.tags', 'assets.createFolder', 'folders.edit', 'folders.deletePreview', 'folders.delete', 'assets.delete', 'history.delete', 'assets.copy', 'assets.move', 'text.read', 'text.save', 'text.create', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'clip.thumbnails', 'recording.take', 'save', ...tools]
+  // The window and the agent have separate entry points, even for shared commands.
+  const operations = ['settings', 'configure', 'people', 'grants.set', 'create', 'import', 'copy', 'unpack', 'relocate', 'ui.reply',
+    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'entities.link', 'entities.display', 'entities.tags', 'folders.deletePreview', 'folders.delete', 'assets.delete', 'history.delete',
+    'text.read', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'clip.thumbnails', 'recording.take', 'save',
+    ...CREATION_SHARED_OPERATIONS]
 
-  async function execute({ op, args }: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number) {
+  async function execute({ op, args }: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number, schedule?: ScheduleExport) {
     guard()
     const settings = readSettings()
     if (op === 'settings') return { settings }
@@ -222,7 +230,8 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
         workspace ??= new CreationWorkspace(options.userData, watch, () => preferences(file).backupLimit)
       }
       const result = await workspace.run({ op, args }, guard, actor, !actor && ticket !== undefined && options.progress
-        ? (frame, total) => { if (!retired) options.progress?.({ ticket, frame, total }) } : undefined)
+        ? (frame, total) => { if (!retired) options.progress?.({ ticket, frame, total }) } : undefined, schedule)
+      if (schedule) return result
       if ('deletedProject' in result || 'removedProjects' in result) {
         const removed = new Set('removedProjects' in result ? result.removedProjects : [])
         if ('deletedProject' in result) removed.add(result.deletedProject)
@@ -259,28 +268,30 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   // not queue playback or saves behind it. Settings changes still drain all reads.
   function enqueue(command: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number) {
     active()
-    const before = command.op === 'configure' ? Promise.all([tail, ...reads]) : tail
-    const operation = before.then(() => execute(command, guard, actor, ticket))
-    const done = settleJsonQueue(operation)
-    if (!actor && (command.op === 'generate.preview' || command.op === 'providers.models' || command.op === 'clip.thumbnails')) {
-      reads.add(done)
-      void done.then(() => reads.delete(done))
-    } else tail = done
+    const operation = queue.enqueue(command.op, !!actor, schedule => execute(command, guard, actor, ticket, schedule))
     return operation.catch(error => ({
       error: error instanceof Error ? error.message : '创作操作失败',
       ...(!actor && error?.staleProject ? { staleProject: error.staleProject } : {})
     }))
   }
   return {
-    domain: 'creation', operations, enabled,
+    domain: 'creation', operations, enabled, windowClosed: ui.windowClosed,
+    captureLane(op, args) {
+      const lane = nativeBusinessLane('creation', op, null)
+      if (op === 'ui.reply') return ui.replyLane(lane, args as CreationCommand['args'])
+      return lane === 'creation' ? 'creation:edit' : lane
+    },
     execute(op, args, context) {
+      if (op === 'ui.reply') return ui.reply(args as CreationCommand['args'])
       return enqueue({ op, args: args as CreationCommand['args'] }, context.assertCurrent, undefined, context.intentRevision)
     },
     async call(source, command) {
       if (!enabled() || !tools.includes(command.op)) throw new Error('请在创作窗口操作')
-      return enqueue(command, active, options.actor(source))
+      const result = await enqueue(command, active, options.actor(source))
+      // Wait outside the workspace queue so the editor can finish its own work and reply.
+      return 'ui' in result && result.ui ? ui.request(result) : result
     },
     retire() { retired = true; stopWatching() },
-    async shutdown() { retired = true; stopWatching(); await Promise.all([tail, ...reads, ...collecting]); workspace = undefined }
+    async shutdown() { retired = true; stopWatching(); await Promise.all([queue.drain(), ...collecting]); workspace = undefined }
   }
 }

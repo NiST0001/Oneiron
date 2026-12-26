@@ -19,12 +19,19 @@ export interface NativeBusinessResponse {
   payload: unknown
 }
 
+// Only the argument fields that carry measurements accept signed decimal tokens.
+export function businessDecimal(request: NativeBusinessRequest | undefined, path: readonly string[], offset = 0) {
+  if (path[offset] !== 'args') return false
+  return request?.domain === 'creation' || (request?.domain === 'bots' && request.operation === 'mind.edit'
+    && path.length === offset + 3 && path[offset + 1] === 'change' && path[offset + 2] === 'value')
+}
+
 /** Primitive raw JSON only; the shared scanner rejects decoded duplicate keys,
  * and noncanonical/unsafe identity numbers before domain parsing. */
 export function parseNativeBusinessRequest(raw: unknown): NativeBusinessRequest {
-  const parsed = parseDesktopJson(raw, NATIVE_BUSINESS_MAX_BYTES, value =>
-    (value as NativeBusinessRequest)?.domain === 'creation'
-      ? { number: (path, n) => path[0] === 'args' ? Number.isFinite(n) : undefined } : undefined)
+  const parsed = parseDesktopJson(raw, NATIVE_BUSINESS_MAX_BYTES, value => ({
+    number: (path, n) => businessDecimal(value as NativeBusinessRequest, path) ? Number.isFinite(n) : undefined
+  }))
   return validateNativeBusinessRequest(parsed.ok ? parsed.value : undefined)
 }
 

@@ -1,58 +1,9 @@
-import type { Clip, EffectKey, Sequence } from '../../shared/creation'
+import type { Clip, Sequence } from '../../shared/creation'
 import { framesToSeconds } from './timeline'
+import { animated, curve, motionKeys, numeric } from './effects/keyframes'
+import { hslChannels } from './effects/hsl'
 
-type Property = keyof NonNullable<Clip['animation']>
-
-function numeric(value: number): number {
-  if (!Number.isFinite(value)) throw new Error('片段动画与效果参数须为数值')
-  return value
-}
-
-export function animated(clip: Clip, property: Property, clock: number | string, position?: (frame: number) => number): number | string {
-  const keys = clip.animation?.[property]
-  if (!keys?.length) return numeric(clip[property] ?? (property === 'x' || property === 'y' || property === 'rotation' ? 0 : 1))
-  return curve(clip, keys, clock, position)
-}
-
-// Coordinates use sequence pixels; scale is relative to the fitted source.
-export function mapAnimation(keys: NonNullable<Clip['animation']>, ratio: number, fit = 1, scale = 1) {
-  return Object.fromEntries(Object.entries(keys).map(([name, points]) => {
-    const factor = name === 'x' || name === 'y' ? fit : name === 'scale' ? scale : 1
-    return [name, points.map(p => ({ ...p, at: Math.round(p.at * ratio), value: p.value * factor }))]
-  }))
-}
-
-// Convert source-frame keys to the filter's clip-local clock. An outgoing key owns
-// the easing up to the next key; hold the endpoint values outside the keyed range.
-function curve(clip: Clip, keys: EffectKey[], clock: number | string, position = (frame: number) => frame): number | string {
-  const offset = clip.offset + (clip.animationShift ?? 0)
-  const points = keys.map(({ at, value, ease }) => {
-    if (!Number.isSafeInteger(at) || at < 0) throw new Error('动画位置须为非负整数帧')
-    return { at: position(at - offset), value: numeric(value), ease }
-  }).sort((a, b) => a.at - b.at).filter((p, i, all) => p.at !== all[i + 1]?.at)
-  if (points.length === 1) return points[0].value
-
-  // A balanced expression keeps evaluation logarithmic, including per-sample audio.
-  function interval(lo: number, hi: number): number | string {
-    if (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2)
-      return `if(lt(${clock},${points[mid].at}),${interval(lo, mid)},${interval(mid + 1, hi)})`
-    }
-    const a = points[lo - 1], b = points[lo]
-    if (!a) return b.value
-    if (!b || a.ease === 'hold') return a.value
-    const u = `((${clock}-(${a.at}))/${b.at - a.at})`
-    const amount = a.ease === 'smooth' ? `${u}*${u}*(3-2*${u})` : u
-    return `lerp(${a.value},${b.value},${amount})`
-  }
-  // Only emit segments touched by this cut, or the single segment under the preview cursor.
-  const segment = (time: number) => points.findLastIndex(p => p.at <= time) + 1
-  if (typeof clock === 'number') {
-    const i = segment(clock)
-    return interval(i, i)
-  }
-  return interval(segment(0), segment(position(clip.duration) - 1))
-}
+export { animated, mapAnimation } from './effects/keyframes'
 
 function checkUnit(value: number): void {
   if (numeric(value) < 0 || value > 1) throw new Error('蒙版与抠像参数范围为 0–1')
@@ -83,7 +34,7 @@ function polygonCoverage({ points, feather = 0 }: NonNullable<Clip['mask']>): st
 }
 
 // Clip-local mattes use pixel centres in the fitted image, before its rotation and offset.
-function maskCoverage(mask: NonNullable<Clip['mask']>): string {
+function maskCoverage(clip: Clip, mask: NonNullable<Clip['mask']>, clock: string | number): string {
   const { shape, x, y, width, height, feather = 0, invert } = mask
   checkUnit(feather)
   if (shape === 'polygon') {
@@ -93,8 +44,13 @@ function maskCoverage(mask: NonNullable<Clip['mask']>): string {
   if (shape !== 'box' && shape !== 'ellipse') throw new Error('请选择矩形、椭圆或路径蒙版')
   for (const value of [x, y, width, height]) checkUnit(value)
   if (!width || !height) return invert ? '1' : '0'
-  const dx = `(2*((X+0.5)/W-${x})/${width}-1)`
-  const dy = `(2*((Y+0.5)/H-${y})/${height}-1)`
+  const shift = (axis: 'x' | 'y') => {
+    if (!mask.motion?.length) return ''
+    const keys = motionKeys(mask.motion, axis)
+    return `-(${curve(clip, keys, clock)})`
+  }
+  const dx = `(2*((X+0.5)/W-${x}${shift('x')})/${width}-1)`
+  const dy = `(2*((Y+0.5)/H-${y}${shift('y')})/${height}-1)`
   const radius = shape === 'box' ? `max(abs(${dx}),abs(${dy}))` : `hypot(${dx},${dy})`
   const coverage = feather ? `clip((1-${radius})/${feather},0,1)` : `lte(${radius},1)`
   return invert ? `(1-${coverage})` : coverage
@@ -110,7 +66,7 @@ function keyCoverage(key: NonNullable<Clip['key']>): string {
   return blend ? `clip((${distance}-${similarity})/${blend},0,1)` : `gt(${distance},${similarity})`
 }
 
-function masterCurve(text: string): string {
+function curvePoints(text: string): string {
   const points = text.trim().split(/\s+/)
   let previous = -1
   const coordinates = points.map(point => {
@@ -124,7 +80,7 @@ function masterCurve(text: string): string {
     previous = index
     return `${x}/${y}`
   })
-  return `curves=master='${coordinates.join(' ')}'`
+  return coordinates.join(' ')
 }
 
 // All three channels use the same source luma. Interpolate adjacent wheel offsets
@@ -144,9 +100,13 @@ function wheelChannels(grade: NonNullable<Clip['grade']>): string[] | undefined 
   })
 }
 
+function rgbFilters([r, g, b]: string[], alpha = 'alpha(X,Y)'): string[] {
+  return ['format=gbrap', `geq=r='${r}':g='${g}':b='${b}':a='${alpha}':i=nearest`]
+}
+
 function gradeFilters(grade: NonNullable<Clip['grade']>): string[] {
-  const { lift = 0, gamma = 1, gain = 1, temperature = 0, tint = 0, curve } = grade
-  for (const value of [lift, gamma, gain, temperature, tint]) numeric(value)
+  const { lift = 0, gamma = 1, gain = 1, temperature = 0, tint = 0, curve, rgbCurves, hue = 0 } = grade
+  for (const value of [lift, gamma, gain, temperature, tint, hue]) numeric(value)
   if (gamma <= 0 || gain < 0) throw new Error('伽马须大于 0，增益须大于等于 0')
   if ([lift, temperature, tint].some(n => Math.abs(n) > 1)) throw new Error('黑位、色温和色调范围为 -1 至 1')
   const filters: string[] = []
@@ -156,7 +116,16 @@ function gradeFilters(grade: NonNullable<Clip['grade']>): string[] {
     const channel = (shift: number) => `'round(maxval*pow(clip(lerp(${lift},${gain}*${1 + shift / 2},val/maxval),0,1),1/${gamma}))'`
     filters.push(`lutrgb=r=${channel(temperature + tint)}:g=${channel(-tint)}:b=${channel(tint - temperature)}`)
   }
-  if (curve?.trim()) filters.push(masterCurve(curve))
+  const curves: string[] = []
+  for (const channel of ['r', 'g', 'b'] as const) {
+    const points = rgbCurves?.[channel]
+    if (points?.trim()) curves.push(`${channel}='${curvePoints(points)}'`)
+  }
+  if (curve?.trim()) curves.push(`master='${curvePoints(curve)}'`)
+  if (curves.length) filters.push(`curves=${curves.join(':')}`)
+  const channels = hslChannels(grade.hsl)
+  if (channels) filters.push(...rgbFilters(channels))
+  if (hue % 360) filters.push('format=yuva444p', `hue=h=${hue % 360}`)
   return filters
 }
 
@@ -224,7 +193,8 @@ export function compositeFilter(clip: Clip, i: number, x: string | number, y: st
 }
 
 export function hasAnimatedEffects(clip: Clip): boolean {
-  return !!clip.effects?.some(effect => active(effect) && effect.keys?.length)
+  return (active(clip.mask) && clip.mask.shape !== 'polygon' && !!clip.mask.motion?.length)
+    || !!clip.effects?.some(effect => active(effect) && effect.keys?.length)
 }
 
 export function effectFilters(clip: Clip, index = 0, local = 0, still = false): string[] {
@@ -233,12 +203,11 @@ export function effectFilters(clip: Clip, index = 0, local = 0, still = false): 
   // both mattes together so translucent pixels keep their straight colour and coverage.
   const mattes: string[] = []
   if (active(clip.key)) mattes.push(keyCoverage(clip.key))
-  if (active(clip.mask)) mattes.push(maskCoverage(clip.mask))
+  if (active(clip.mask)) mattes.push(maskCoverage(clip, clip.mask, still ? local : `N+${local}`))
   const wheels = active(clip.grade) ? wheelChannels(clip.grade) : undefined
   if (mattes.length || wheels) {
-    const [r, g, b] = wheels ?? ['r(X,Y)', 'g(X,Y)', 'b(X,Y)']
-    const alpha = mattes.length ? `round(alpha(X,Y)*${mattes.join('*')})` : 'alpha(X,Y)'
-    filters.push('format=gbrap', `geq=r='${r}':g='${g}':b='${b}':a='${alpha}':i=nearest`)
+    const alpha = mattes.length ? `round(alpha(X,Y)*${mattes.join('*')})` : undefined
+    filters.push(...rgbFilters(wheels ?? ['r(X,Y)', 'g(X,Y)', 'b(X,Y)'], alpha))
   }
   if (active(clip.grade)) filters.push(...gradeFilters(clip.grade))
   for (const [slot, { kind, value, enabled, keys }] of (clip.effects ?? []).entries()) {

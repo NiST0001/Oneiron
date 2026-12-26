@@ -1,4 +1,4 @@
-import type { Asset, Clip, CreationProject, Sequence, Track } from '../../shared/creation'
+import type { Asset, Caption, Clip, CreationProject, Sequence, Track } from '../../shared/creation'
 import { entrance, mapAnimation } from './effects'
 import { sliceFades } from './fades'
 import { animationClock, retimeRange } from './retime'
@@ -9,6 +9,14 @@ import { resultClip } from './trim'
 type Composition = NonNullable<Sequence['compositions']>[number]
 type Window = { origin: number; first: number; end: number; picture: boolean; sound: boolean }
 const audio = (t: Track) => t.kind === 'audio' || t.kind === 'aiAudio'
+
+// A cut keeps the entire lyric. Words before it are already lit; words at/after its end stay unlit.
+export function captionWords(cue: Caption, position: (frame: number) => number, start: number, duration: number) {
+  if (!cue.words) return {}
+  return { words: cue.words.map(word => ({ ...word,
+    at: Math.max(0, Math.min(duration, position(cue.start + word.at) - start))
+  })) }
+}
 
 // AI results have separate soundtrack lanes. In a local composition all storyboard marks participate.
 export function trackClips(track: Track): Clip[] {
@@ -64,10 +72,10 @@ function slice(clip: Clip, window: Window, ratio: number, fit: number, seq: Sequ
 }
 
 /** Expand only into the render plan. Keep the project and all editable sequence references intact. */
-export function compose(project: CreationProject, sequence: Sequence): Sequence {
+export function compose(project: CreationProject, sequence: Sequence, index?: ReadonlyMap<string, Asset>): Sequence {
   if (!sequence.compositions?.length) return sequence
   const sources = new Map(project.sequences.map(s => [s.id, s]))
-  const assets = new Map(project.assets.map(a => [a.id, a]))
+  const assets = index ?? new Map(project.assets.map(a => [a.id, a]))
   const path = new Set<string>()
   const tracks: Track[] = [], captions = sequence.captions?.slice() ?? []
   const footage = new Map<Track, Clip[]>()
@@ -121,6 +129,7 @@ export function compose(project: CreationProject, sequence: Sequence): Sequence 
         if (!out) continue
         out.id = prefix + clip.id
         if (clip.link) out.link = prefix + clip.link
+        if (clip.groupId) out.groupId = prefix + clip.groupId
         clips.push(out)
       }
       if (!clips.length) continue
@@ -134,7 +143,7 @@ export function compose(project: CreationProject, sequence: Sequence): Sequence 
       const start = Math.max(window.first, position(cue.start))
       const end = Math.min(window.end, position(cue.start + cue.duration))
       if (end > start) captions.push({ ...cue, id: prefix + cue.id, start, duration: end - start,
-        size: cue.size && Math.max(1, Math.round(cue.size * fit)) })
+        ...captionWords(cue, position, start, end - start), size: cue.size && Math.max(1, Math.round(cue.size * fit)) })
     }
   }
 

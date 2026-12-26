@@ -22,6 +22,7 @@ struct Region {
 
 pub(super) struct Frames {
     pub(super) decoder: Option<VideoSource>,
+    output: Visit,
     lead: VecDeque<FrameViews>,
     region: Option<Region>,
     height: Option<u32>,
@@ -53,7 +54,7 @@ impl Frames {
             }
         }
         let decoder = if complete { None } else { Some(movie.video(first + lead.len() as i64, rate)?) };
-        Ok(Self { decoder, lead, region, height })
+        Ok(Self { decoder, output: output.clone(), lead, region, height })
     }
 
     pub(super) fn pending(&self) -> bool {
@@ -63,7 +64,7 @@ impl Frames {
     pub(super) fn error(&self) -> Option<String> { self.decoder.as_ref().and_then(VideoSource::error) }
 
     pub(super) fn next_pts(&self) -> Option<f64> {
-        self.lead.front().map(|views| views[0].frame.pts_seconds)
+        self.lead.front().map(|views| views.frame.pts_seconds)
             .or_else(|| self.decoder.as_ref()?.next_pts())
     }
 
@@ -72,9 +73,21 @@ impl Frames {
     }
 
     pub(super) fn poll(&mut self, clock: Option<(f64, Duration)>, rate: f64) -> Result<Option<FrameViews>, String> {
+        // A jog primes every intervening PTS. Keep those frames in the same
+        // recent-picture budget so reversing across skipped frames is local.
+        let views = self.poll_inner(clock, rate)?;
+        if clock.is_none() && let Some(views) = &views
+            && let Some((key, cache)) = &mut self.output.lock().unwrap().recent {
+            let at = (views.frame.pts_seconds * rate).round() as i64;
+            cache.remember(*key, at, views);
+        }
+        Ok(views)
+    }
+
+    fn poll_inner(&mut self, clock: Option<(f64, Duration)>, rate: f64) -> Result<Option<FrameViews>, String> {
         let mut due = None;
         while let Some(views) = self.lead.front() {
-            let pts = views[0].frame.pts_seconds;
+            let pts = views.frame.pts_seconds;
             if let Some((origin, elapsed)) = clock {
                 if pts - origin > elapsed.as_secs_f64() { return Ok(due); }
             } else {
@@ -130,10 +143,9 @@ impl Frames {
 
 impl Region {
     fn remember(&self, views: &FrameViews, rate: f64) {
-        let frame = &views[0].frame;
-        let at = (frame.pts_seconds * rate).round() as i64;
+        let at = (views.frame.pts_seconds * rate).round() as i64;
         if at < self.end {
-            self.cache.lock().unwrap().insert(self.key, at, views.clone(), frame.as_ref().as_ref().len());
+            self.cache.lock().unwrap().remember(self.key, at, views);
         }
     }
 }

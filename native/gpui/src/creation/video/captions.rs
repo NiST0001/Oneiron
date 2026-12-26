@@ -7,23 +7,26 @@ fn number(input: &str, minimum: i64) -> Result<i64, String> {
         .ok_or_else(|| crate::i18n::tr("起帧请填非负整数，时长和字号请填正整数").into())
 }
 
+const STYLE_FIELDS: [&str; 3] = ["size", "color", "highlightColor"];
+
 fn caption_style(value: impl Fn(&str) -> String) -> Result<Value, String> {
     let mut style = json!({});
     let size = value("size");
     if !size.trim().is_empty() { style["size"] = json!(number(&size, 1)?); }
-    let color = value("color");
-    let color = color.trim();
-    if !color.is_empty() {
+    for key in ["color", "highlightColor"] {
+        let color = value(key);
+        let color = color.trim();
+        if color.is_empty() { continue; }
         if !color.strip_prefix('#').is_some_and(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit())) {
             return Err(crate::i18n::tr("字幕颜色请用 #RRGGBB，例如 #FFFFFF").into());
         }
-        style["color"] = json!(color);
+        style[key] = json!(color);
     }
     Ok(style)
 }
 
 fn apply_style(cue: &mut Value, style: &Value) {
-    for key in ["size", "color"] {
+    for key in STYLE_FIELDS {
         if style[key].is_null() { cue.as_object_mut().unwrap().remove(key); }
         else { cue[key] = style[key].clone(); }
     }
@@ -41,23 +44,42 @@ fn caption_templates(seq: &Value, sequences: &Value) -> Value {
     let mut templates = json!(presets);
     let mut used = BTreeMap::new();
     for cue in rows(sequences).iter().flat_map(|seq| rows(&seq["captions"])) {
-        used.entry((cue["size"].as_i64(), cue["color"].as_str())).or_insert(cue);
+        used.entry((cue["size"].as_i64(), cue["color"].as_str(), cue["highlightColor"].as_str())).or_insert(cue);
     }
-    for ((size, color), cue) in used {
+    for ((size, color, highlight), cue) in used {
         let mut style = json!({});
         apply_style(&mut style, cue);
         if presets.iter().any(|(_, preset)| preset == &style) { continue; }
         let size = size.map_or_else(|| crate::i18n::tr("自动").to_owned(), |n| format!("{n} px"));
-        let title = format!("{size} · {}", color.unwrap_or(crate::i18n::tr("默认白")));
+        let mut title = format!("{size} · {}", color.unwrap_or(crate::i18n::tr("默认白")));
+        if let Some(ink) = highlight { title.push_str(&format!(" → {ink}")); }
         templates.as_array_mut().unwrap().push(json!([title, style]));
     }
     templates
 }
 
+// SRT, VTT and the renderer share a single multiline text field.
+fn caption_text(saved: &str, value: impl Fn(&str) -> String) -> String {
+    let mut text = value("text");
+    let translation = value("translation");
+    if saved.split_once('\n') == Some((text.as_str(), translation.as_str())) { return saved.to_owned(); }
+    if !translation.is_empty() {
+        if !text.is_empty() { text.push('\n'); }
+        text.push_str(&translation);
+    }
+    text
+}
+
+// Word offsets belong to the original text and cue, not its replacement or fragments.
+fn replace_caption_text(cue: &mut Value, text: String) {
+    cue.as_object_mut().unwrap().remove("words");
+    cue["text"] = Value::String(text);
+}
+
 fn edited_caption(mut cue: Value, value: impl Fn(&str) -> String) -> Result<Value, String> {
-    let text = value("text");
+    let text = caption_text(label(&cue["text"]), &value);
     if text.trim().is_empty() { return Err(crate::i18n::tr("请填写字幕正文").into()); }
-    cue["text"] = json!(text);
+    if text != label(&cue["text"]) { replace_caption_text(&mut cue, text); }
     cue["start"] = json!(number(&value("start"), 0)?);
     cue["duration"] = json!(number(&value("duration"), 1)?);
     apply_style(&mut cue, &caption_style(value)?);
@@ -69,10 +91,10 @@ fn field_text(v: &Value) -> String {
 }
 
 // Alignment changes the draft. The out point, like SRT/VTT's end, is exclusive.
-enum Fill { Move, In, Out, Fit(i64, i64), Style(Value) }
+enum Fill { Move, In, Out, Fit(i64, i64), Style(Value), Highlight(&'static str) }
 
 impl Fill {
-    fn fields(&self, at: i64, value: impl Fn(&str) -> String) -> Result<[(&'static str, String); 2], String> {
+    fn fields(&self, at: i64, value: impl Fn(&str) -> String) -> Result<Vec<(&'static str, String)>, String> {
         let from = || number(&value("start"), 0);
         let length = || number(&value("duration"), 1);
         let (start, duration) = match self {
@@ -80,10 +102,11 @@ impl Fill {
             Self::In => (at, from()? + length()? - at),
             Self::Out => { let start = from()?; (start, at - start) }
             Self::Fit(start, duration) => (*start, *duration),
-            Self::Style(style) => return Ok(["size", "color"].map(|key| (key, field_text(&style[key])))),
+            Self::Style(style) => return Ok(STYLE_FIELDS.map(|key| (key, field_text(&style[key]))).into()),
+            Self::Highlight(ink) => return Ok(vec![("highlightColor", (*ink).to_owned())]),
         };
         if duration < 1 { return Err(crate::i18n::tr("字幕出点须晚于入点").into()); }
-        Ok([("start", start.to_string()), ("duration", duration.to_string())])
+        Ok(vec![("start", start.to_string()), ("duration", duration.to_string())])
     }
 }
 
@@ -93,11 +116,84 @@ fn edit_texts(cues: &mut [Value], edit: impl Fn(&Value) -> Option<String>) -> Re
         let Some(updated) = edit(cue) else { continue };
         if updated == label(&cue["text"]) { continue; }
         if updated.trim().is_empty() { return Err(crate::tr_format!("第 {} 条字幕正文为空", "Caption {} is empty", i + 1)); }
-        cue["text"] = json!(updated);
+        replace_caption_text(cue, updated);
         changed = true;
     }
     if !changed { return Err(crate::i18n::tr("没有改动的字幕正文").into()); }
     Ok(())
+}
+
+// Each line follows the same time cuts. Prefer nearby punctuation and word boundaries,
+// leaving enough room for the remaining text within the requested character count.
+fn segment_caption(cue: &Value, cut: Option<i64>, limit: usize) -> Result<Vec<Value>, String> {
+    let frames = duration(cue);
+    let text = label(&cue["text"]);
+    if text.trim().is_empty() { return Err(crate::i18n::tr("请填写字幕正文").into()); }
+    let count = if let Some(at) = cut {
+        if at <= start(cue) || at >= end(cue) { return Err(crate::i18n::tr("请将播放头移到字幕中间").into()); }
+        2
+    } else {
+        text.lines().map(|line| line.chars().count().div_ceil(limit)).max().unwrap_or(0)
+    };
+    if count <= 1 { return Ok(vec![cue.clone()]); }
+    if count as i64 > frames { return Err(crate::i18n::tr("字幕帧数不足，请增加每句字数或延长字幕").into()); }
+    let mut parts = vec![String::new(); count];
+    for line in text.split('\n') {
+        let chars: Vec<_> = line.chars().collect();
+        let mut from = 0;
+        for (i, part) in parts.iter_mut().enumerate() {
+            let left = count - i;
+            let rest = chars.len() - from;
+            let take = if left == 1 { rest } else if rest < left { rest.min(1) }
+            else {
+                let target = cut.map_or_else(|| rest.div_ceil(left), |at|
+                    (rest as f64 * (at - start(cue)) as f64 / frames as f64).round() as usize);
+                let min = rest.saturating_sub(limit.saturating_mul(left - 1)).max(1);
+                let max = limit.min(rest - (left - 1));
+                let target = target.clamp(min, max);
+                let radius = (target / 3).max(1);
+                (target.saturating_sub(radius).max(min)..=(target + radius).min(max))
+                    .filter(|&n| chars[from + n].is_whitespace() || "，。！？、；：,.!?;:".contains(chars[from + n - 1]))
+                    .min_by_key(|&n| n.abs_diff(target)).unwrap_or(target)
+            };
+            let segment: String = chars[from..from + take].iter().collect();
+            from += take;
+            if !segment.trim().is_empty() {
+                if !part.is_empty() { part.push('\n'); }
+                part.push_str(segment.trim());
+            }
+        }
+    }
+    let mut at = start(cue);
+    parts.into_iter().enumerate().map(|(i, text)| {
+        if text.is_empty() { return Err(crate::i18n::tr("拆分后有空字幕，请调整正文或字数").into()); }
+        let out = if i + 1 == count { end(cue) } else {
+            cut.unwrap_or_else(|| start(cue) + ((i + 1) as i128 * frames as i128 / count as i128) as i64)
+        };
+        let mut part = cue.clone();
+        if i > 0 { part["id"] = json!(uid()); }
+        replace_caption_text(&mut part, text);
+        part["start"] = json!(at);
+        part["duration"] = json!(out - at);
+        at = out;
+        Ok(part)
+    }).collect()
+}
+
+fn merge_caption(cue: &mut Value, next: &Value) {
+    let mut lines: Vec<_> = label(&cue["text"]).split('\n').map(str::to_owned).collect();
+    for (i, line) in label(&next["text"]).split('\n').enumerate() {
+        if let Some(current) = lines.get_mut(i) {
+            if current.ends_with(|c: char| c.is_ascii_alphanumeric()) && line.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                current.push(' ');
+            }
+            current.push_str(line);
+        } else { lines.push(line.to_owned()); }
+    }
+    let first = start(cue).min(start(next));
+    cue["duration"] = json!(end(cue).max(end(next)) - first);
+    cue["start"] = json!(first);
+    replace_caption_text(cue, lines.join("\n"));
 }
 
 fn shift_all(cues: &mut [Value], delta: i64) -> Result<(), String> {
@@ -113,6 +209,8 @@ impl CreationPanel {
     fn caption_tools(&self, scope: &str, prefix: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let clipboard = format!("{scope}/style");
         let mut fills = vec![(crate::i18n::tr("移到播放头"), Fill::Move), (crate::i18n::tr("入点对齐播放头"), Fill::In), (crate::i18n::tr("出点对齐播放头"), Fill::Out)];
+        fills.push((crate::i18n::tr("金色累计高亮"), Fill::Highlight("#FFD45C")));
+        fills.push((crate::i18n::tr("关闭高亮"), Fill::Highlight("")));
         let seq = self.sequence();
         if let Some(track) = seq.and_then(|seq| subject(seq, &self.video.track)) {
             let local = self.video.cursor - start(track);
@@ -181,25 +279,63 @@ impl CreationPanel {
         let key = format!("{scope}/{}/text", id(cue));
         let saved = label(&cue["text"]);
         if self.video.originals.get(&key)?.as_str() != saved { return None; }
-        let draft = self.bodies.get(&key)?.read(cx).value().to_string();
+        self.bodies.get(&key)?;
+        let draft = caption_text(saved, |field| self.value(&format!("{scope}/{}/{field}", id(cue)), cx));
         (draft != saved).then_some(draft)
+    }
+
+    fn caption_transcription(&mut self, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let model = format!("{scope}/model");
+        let language = format!("{scope}/language");
+        let mode = format!("{scope}/overwrite");
+        let replace = self.form[&mode] == true;
+        let mut actions = style::actions();
+        for (overwrite, title) in [(false, crate::i18n::tr("追加字幕")), (true, crate::i18n::tr("覆盖全部字幕"))] {
+            let key = mode.clone();
+            actions = actions.child(self.action(format!("{key}/{overwrite}"), title, window, cx, move |this, _| {
+                this.form[&key] = json!(overwrite);
+            }).selected(replace == overwrite));
+        }
+        let title = if replace { crate::i18n::tr("转写并覆盖全部字幕") } else { crate::i18n::tr("转写并追加字幕") };
+        div().flex().flex_col().gap_2()
+            .child(self.field(&model, crate::i18n::tr("本机 Whisper 模型绝对路径"), "", window, cx))
+            .child(self.field(&language, crate::i18n::tr("语言代码（如 zh、en，留空自动识别）"), "", window, cx))
+            .child(actions.child(self.action(format!("{scope}/submit/{replace}"), title, window, cx, move |this, cx| {
+                let model = this.value(&model, cx);
+                let language = this.value(&language, cx);
+                if !std::path::Path::new(model.trim()).is_absolute() {
+                    this.error = Some(crate::i18n::tr("请填写本机 Whisper 模型的绝对路径").into());
+                    return;
+                }
+                let mut args = json!({"sequenceId":this.video.sequence, "model":model.trim(), "replace":replace});
+                if !language.trim().is_empty() { args["language"] = json!(language.trim()); }
+                this.form[&mode] = Value::Null;
+                this.send("captions.transcribe", args, cx);
+            })))
     }
 
     fn caption_batch(&mut self, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let from = format!("{scope}/find");
         let to = format!("{scope}/replace");
         let delta = format!("{scope}/delta");
+        let search_group = scope.to_owned();
         let replace = style::actions().items_end()
-            .child(self.body_field(&from, crate::i18n::tr("查找 · 已保存字幕"), "", window, cx).min_w(px(175.)).flex_1())
+            .child(self.body_field(&from, crate::i18n::tr("查找 · 含当前草稿"), "", window, cx).min_w(px(175.)).flex_1())
             .child(self.body_field(&to, crate::i18n::tr("替换为"), "", window, cx).min_w(px(175.)).flex_1())
             .child(self.action(format!("{scope}/replace-all"), crate::i18n::tr("全部替换"), window, cx, move |this, cx| {
                 let from = this.value(&from, cx);
                 let to = this.value(&to, cx);
                 if from.is_empty() { this.error = Some(crate::i18n::tr("请填写查找内容").into()); return; }
-                this.video_edit(cx, |seq| edit_texts(list(seq, "captions"), |cue| {
-                    let text = label(&cue["text"]);
+                let Some(mut seq) = this.sequence().cloned() else { return };
+                let result = edit_texts(list(&mut seq, "captions"), |cue| {
+                    let draft = this.caption_text_draft(&search_group, cue, cx);
+                    let text = draft.as_deref().unwrap_or_else(|| label(&cue["text"]));
                     text.contains(&from).then(|| text.replace(&from, &to))
-                }));
+                });
+                match result {
+                    Ok(()) => this.video_save(seq, cx),
+                    Err(error) => this.error = Some(error),
+                }
             }));
         // Switching rows keeps each textarea. Commit their text in one revision, leaving pending timing and style alone.
         let group = scope.to_owned();
@@ -219,7 +355,30 @@ impl CreationPanel {
                     Err(_) => this.error = Some(crate::i18n::tr("请填写整数帧数").into()),
                 }
             }));
-        div().flex().flex_col().gap_2().child(replace).child(shift)
+        let limit = format!("{scope}/limit");
+        let group = scope.to_owned();
+        let split = style::actions().items_end()
+            .child(self.field(&limit, crate::i18n::tr("每句字数（每行）"), "18", window, cx).w(px(168.)))
+            .child(self.action(format!("{scope}/segment"), crate::i18n::tr("全部断句并保存"), window, cx, move |this, cx| {
+                let Some(limit) = this.value(&limit, cx).trim().parse::<usize>().ok().filter(|n| *n > 0) else {
+                    this.error = Some(crate::i18n::tr("每句字数请填正整数").into()); return;
+                };
+                let Some(mut seq) = this.sequence().cloned() else { return };
+                let cues = list(&mut seq, "captions");
+                let mut result = Vec::new();
+                for (i, cue) in cues.iter_mut().enumerate() {
+                    if let Some(text) = this.caption_text_draft(&group, cue, cx) { replace_caption_text(cue, text); }
+                    match segment_caption(cue, None, limit) {
+                        Ok(parts) => result.extend(parts),
+                        Err(error) => { this.error = Some(crate::tr_format!("第 {} 条字幕：{}", "Caption {}: {}", i + 1, error)); return; }
+                    }
+                }
+                if result.len() == cues.len() { this.error = Some(crate::i18n::tr("没有超过字数的字幕").into()); return; }
+                result.sort_by_key(start);
+                *cues = result;
+                this.video_save(seq, cx);
+            }));
+        div().flex().flex_col().gap_2().child(replace).child(shift).child(split)
     }
 
     fn caption_editor(&mut self, scope: &str, cue: &Value, saved: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -227,39 +386,80 @@ impl CreationPanel {
         let prefix = format!("{scope}/{key}");
         let mut editor = div().flex().flex_col().gap_2().w(px(460.)).flex_grow(2.).min_w_0();
         let mut params = style::actions();
-        for (field, title) in [("text", crate::i18n::tr("字幕正文")), ("start", crate::i18n::tr("起帧")), ("duration", crate::i18n::tr("时长（帧）")),
-            ("size", crate::i18n::tr("字号 px · 自动")), ("color", crate::i18n::tr("颜色 #RRGGBB"))] {
+        for (field, title) in [("text", crate::i18n::tr("字幕原文")), ("start", crate::i18n::tr("起帧")), ("duration", crate::i18n::tr("时长（帧）")),
+            ("size", crate::i18n::tr("字号 px · 自动")), ("color", crate::i18n::tr("颜色 #RRGGBB")),
+            ("highlightColor", crate::i18n::tr("累计高亮 #RRGGBB"))] {
             let name = format!("{prefix}/{field}");
             let initial = field_text(&cue[field]);
             if self.video.originals.get(&name) != Some(&initial) {
                 self.fields.remove(&name);
                 self.bodies.remove(&name);
+                if field == "text" { self.bodies.remove(&format!("{prefix}/translation")); }
                 self.video.originals.insert(name.clone(), initial.clone());
             }
             if field == "text" {
-                editor = editor.child(self.body_field(&name, title, &initial, window, cx));
+                let (original, translation) = initial.split_once('\n').unwrap_or((&initial, ""));
+                editor = editor.child(self.body_field(&name, title, original, window, cx))
+                    .child(self.body_field(&format!("{prefix}/translation"), crate::i18n::tr("译文或续行（可选）"), translation, window, cx));
             } else {
-                params = params.child(self.field(&name, title, &initial, window, cx).w(px(128.)).flex_grow(1.));
+                let width = if field == "highlightColor" { 192. } else { 128. };
+                params = params.child(self.field(&name, title, &initial, window, cx).w(px(width)).flex_grow(1.));
             }
         }
-        let tools = self.caption_tools(scope, &prefix, window, cx);
-        let cue = cue.clone();
-        let save = self.action(format!("{prefix}/save"), crate::i18n::tr("保存字幕"), window, cx, move |this, cx| {
-            let updated = match edited_caption(cue.clone(), |field| this.value(&format!("{prefix}/{field}"), cx)) {
-                Ok(updated) => updated,
-                Err(error) => { this.error = Some(error); return; }
-            };
-            this.timeline_seek(start(&updated));
-            this.video_edit(cx, |seq| {
-                let cues = list(seq, "captions");
-                if saved {
-                    let current = cues.iter_mut().find(|c| id(c) == id(&updated)).ok_or(crate::i18n::tr("字幕已移除"))?;
-                    *current = updated;
-                } else { cues.push(updated); }
+        let mut tools = self.caption_tools(scope, &prefix, window, cx);
+        if saved && cue["highlightColor"].is_string() {
+            // Seek the program monitor itself so the preview uses the actual output width and word timing.
+            let mut preview = style::actions().gap_1();
+            for (title, at) in [(crate::i18n::tr("预览首帧"), start(cue)),
+                (crate::i18n::tr("预览中间帧"), start(cue) + duration(cue) / 2),
+                (crate::i18n::tr("预览末帧"), end(cue) - 1)] {
+                preview = preview.child(self.action(format!("{prefix}/{title}"), title, window, cx,
+                    move |this, _| this.timeline_seek(at)).px_2().text_size(type_px(15.)));
+            }
+            tools = div().flex().flex_col().gap_1().child(tools).child(preview);
+        }
+        let mut actions = style::actions();
+        for (op, title) in [("save", crate::i18n::tr("保存字幕")), ("split", crate::i18n::tr("在播放头拆分")),
+            ("merge", crate::i18n::tr("合并下一条"))] {
+            if !saved && op != "save" { continue; }
+            let cue = cue.clone();
+            let group = scope.to_owned();
+            let prefix = prefix.clone();
+            actions = actions.child(self.action(format!("{prefix}/{op}"), title, window, cx, move |this, cx| {
+                let mut updated = match edited_caption(cue.clone(), |field| this.value(&format!("{prefix}/{field}"), cx)) {
+                    Ok(updated) => updated,
+                    Err(error) => { this.error = Some(error); return; }
+                };
+                let Some(mut seq) = this.sequence().cloned() else { return };
+                let cues = list(&mut seq, "captions");
+                let index = if saved {
+                    let Some(index) = cues.iter().position(|c| id(c) == id(&updated)) else {
+                        this.error = Some(crate::i18n::tr("字幕已移除").into()); return;
+                    };
+                    if op == "merge" {
+                        let Some(next) = cues.get_mut(index + 1) else {
+                            this.error = Some(crate::i18n::tr("已是最后一条字幕").into()); return;
+                        };
+                        if let Some(text) = this.caption_text_draft(&group, next, cx) { replace_caption_text(next, text); }
+                        merge_caption(&mut updated, next);
+                        cues.remove(index + 1);
+                    }
+                    index
+                } else { cues.len() };
+                let parts = if op == "split" {
+                    match segment_caption(&updated, Some(this.video.cursor), usize::MAX) {
+                        Ok(parts) => parts,
+                        Err(error) => { this.error = Some(error); return; }
+                    }
+                } else {
+                    this.timeline_seek(start(&updated));
+                    vec![updated]
+                };
+                cues.splice(index..index + usize::from(saved), parts);
                 cues.sort_by_key(start);
-                Ok(())
-            });
-        });
+                this.video_save(seq, cx);
+            }));
+        }
         let scope = scope.to_owned();
         let remove = self.action(format!("caption-remove-{key}"), if saved { crate::i18n::tr("删除字幕") } else { crate::i18n::tr("取消新增") }, window, cx,
             move |this, cx| {
@@ -267,7 +467,7 @@ impl CreationPanel {
                     this.video_edit(cx, |seq| { list(seq, "captions").retain(|c| id(c) != key); Ok(()) });
                 } else { this.form[&scope] = Value::Null; }
             });
-        editor.child(params).child(tools).child(style::actions().child(save).child(remove))
+        editor.child(params).child(tools).child(actions.child(remove))
     }
 
     pub(super) fn captions(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -288,6 +488,13 @@ impl CreationPanel {
                 this.send(op, json!({"sequenceId":this.video.sequence, "file":this.value(&file, cx)}), cx);
             }));
         }
+        let transcription = format!("{scope}/transcription");
+        let open = self.form[&transcription] == true;
+        let toggle = transcription.clone();
+        bar = bar.child(self.action(format!("{scope}/toggle-transcription"), crate::i18n::tr("本机自动字幕"), window, cx, move |this, _| {
+            this.form[&toggle] = json!(!open);
+            this.form[&format!("{toggle}/overwrite")] = Value::Null;
+        }).selected(open));
         let batch = format!("{scope}/batch");
         let expanded = !cues.is_empty() && self.form[&batch] == true;
         if !cues.is_empty() {
@@ -295,6 +502,8 @@ impl CreationPanel {
                 window, cx, move |this, _| this.form[&batch] = json!(!expanded)).selected(expanded));
         }
         let mut panel = pane(self.palette, cx).child(bar);
+        let transcription = open.then(|| (0, self.caption_transcription(&transcription, window, cx)));
+        panel = panel.children(motion::drawer("caption-transcription", transcription, self.palette, window, cx));
         let batch = expanded.then(|| (0, self.caption_batch(&scope, window, cx)));
         panel = panel.children(motion::drawer("caption-batch", batch, self.palette, window, cx));
         let choice = self.form[&scope].clone();
@@ -347,11 +556,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn highlight_keeps_words_until_text_or_segmentation_changes() {
+        let cue = json!({"id":"a", "start":1, "duration":10, "text":"你好", "words":[{"at":1,"text":"你好"}]});
+        let edit = |text: &str, ink: &str| edited_caption(cue.clone(), |key| match key {
+            "text" => text.to_owned(), "highlightColor" => ink.to_owned(), _ => field_text(&cue[key]),
+        });
+        let styled = edit("你好", "#ffD45C").unwrap();
+        assert_eq!(styled["words"], cue["words"]);
+        assert!(edit("你好", "#fff").is_err());
+        let changed = edit("再见", "#ffD45C").unwrap();
+        assert_eq!(changed["text"], "再见");
+        assert!(changed.get("words").is_none());
+        let parts = segment_caption(&styled, Some(6), usize::MAX).unwrap();
+        assert!(parts.iter().all(|c| c.get("words").is_none() && c["highlightColor"] == "#ffD45C"));
+        let mut merged = styled;
+        merge_caption(&mut merged, &changed);
+        assert_eq!(merged["text"], "你好再见");
+        assert!(merged.get("words").is_none());
+        apply_style(&mut merged, &json!({}));
+        assert!(merged.get("highlightColor").is_none());
+    }
+
+    #[test]
+    fn bilingual_split_and_merge_preserve_timing_and_style() {
+        let cue = json!({"id":"a", "start":7, "duration":11, "size":32, "text":"你好，世界\nHello world"});
+        let parts = segment_caption(&cue, Some(12), usize::MAX).unwrap();
+        assert_eq!(parts[0]["text"], "你好，\nHello");
+        assert_eq!(end(&parts[0]), 12);
+        assert_eq!(start(&parts[1]), 12);
+        assert_ne!(id(&parts[0]), id(&parts[1]));
+        assert_eq!(parts[1]["size"], 32);
+        let mut merged = parts[0].clone();
+        merge_caption(&mut merged, &parts[1]);
+        assert_eq!(merged, cue);
+        assert!(segment_caption(&cue, Some(18), usize::MAX).is_err());
+    }
+
+    #[test]
+    fn segmentation_keeps_exclusive_end_and_positive_frames() {
+        let cue = json!({"id":"a", "start":4, "duration":7, "text":"一二三四五六七八"});
+        let parts = segment_caption(&cue, None, 3).unwrap();
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|c| duration(c) > 0 && label(&c["text"]).chars().count() <= 3));
+        assert!(parts.windows(2).all(|w| end(&w[0]) == start(&w[1])));
+        assert_eq!(end(&parts[2]), end(&cue));
+        assert!(segment_caption(&cue, None, 1).is_err());
+    }
+
+    #[test]
     fn align_uses_the_edited_range_and_an_exclusive_out_point() {
         let input = |key: &str| if key == "start" { "8".to_owned() } else { "12".to_owned() };
         for (fill, expected) in [(Fill::Move, ["14", "12"]), (Fill::In, ["14", "6"]),
             (Fill::Out, ["8", "6"]), (Fill::Fit(27, 2), ["27", "2"])] {
-            assert_eq!(fill.fields(14, input).unwrap().map(|(_, v)| v), expected);
+            assert_eq!(fill.fields(14, input).unwrap().into_iter().map(|(_, v)| v).collect::<Vec<_>>(), expected);
         }
         assert!(Fill::In.fields(20, input).is_err());
         assert!(Fill::Out.fields(8, input).is_err());
@@ -366,7 +623,7 @@ mod tests {
         assert_eq!(rows(&templates).len(), 5);
         assert_eq!(templates[4][1], json!({"color":"#112233"}));
         let fields = Fill::Style(templates[4][1].clone()).fields(0, |_| unreachable!()).unwrap();
-        assert_eq!(fields, [("size", String::new()), ("color", "#112233".to_owned())]);
+        assert_eq!(fields, [("size", String::new()), ("color", "#112233".to_owned()), ("highlightColor", String::new())]);
     }
 
     #[test]

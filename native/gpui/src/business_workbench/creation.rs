@@ -16,11 +16,12 @@ pub(super) struct CreationDock {
     tickets: Rc<Cell<u64>>,
     panels: Vec<Panel>,
     visible: Vec<(CreationPage, usize)>,
+    current: Option<CreationPage>,
 }
 
 impl CreationDock {
     pub(super) fn new(tickets: Rc<Cell<u64>>, main: Panel) -> Self {
-        Self { tickets, panels: vec![main], visible: Vec::new() }
+        Self { tickets, panels: vec![main], visible: Vec::new(), current: None }
     }
 
     pub(super) fn extra(&self) -> &[Panel] { &self.panels[1..] }
@@ -131,6 +132,38 @@ impl BusinessWorkbench {
             panel.update(cx, |pane, cx| pane.mount_page(page, refresh, cx));
         }
         self.sync_creation_input(cx);
+    }
+
+    pub(crate) fn set_current_creation_page(&mut self, page: Option<CreationPage>) {
+        self.creation_dock.current = page;
+    }
+
+    #[cfg(feature = "creation")]
+    pub(crate) fn creation_ui(&self, request: &serde_json::Value, window: &mut Window, cx: &mut App)
+        -> Result<serde_json::Value, String>
+    {
+        let (Some(id), Some(revision)) = (request["projectId"].as_str(), request["revision"].as_u64()) else {
+            return Err("缺少创作工程或修订".into());
+        };
+        let mut panes = self.creation_panes();
+        panes.retain(|(page, panel)| {
+            let pane = panel.read(cx);
+            pane.route() == *page && pane.collaboration_project(id, revision)
+        });
+        if panes.is_empty() { return Err("请先在创作窗口打开对应工程并刷新到当前修订".into()); }
+        let mut apply = |panel: &Panel, cx: &mut App| panel.update(cx, |pane, cx| pane.apply_collaboration(request, window, cx));
+        if request["op"] == "ui.selection" {
+            let reports = panes.iter().map(|(_, panel)| apply(panel, cx)).collect::<Result<Vec<_>, _>>()?;
+            return Ok(serde_json::json!({"panes":reports}));
+        }
+        let target = panes[0].1.read(cx).collaboration_target(request);
+        let (_, panel) = if self.creation_dock.visible.iter().any(|&(page, _)| Some(page) == target) {
+            panes.iter().find(|(page, _)| Some(*page) == target).ok_or("目标窗格的工程或修订已变化")?
+        } else {
+            panes.iter().find(|(page, _)| Some(*page) == self.creation_dock.current).unwrap_or(&panes[0])
+        };
+        if panel.read(cx).collaboration_busy() { return Err("目标窗格正在处理其他操作，请稍后重试".into()); }
+        apply(panel, cx)
     }
 
     pub(crate) fn creation_progress(&self, _value: &serde_json::Value, _cx: &mut App) {

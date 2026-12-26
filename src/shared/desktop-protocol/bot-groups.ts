@@ -1,0 +1,41 @@
+import type { NativeAttachmentMimeType } from './native-attachments'
+
+export type GroupMode = 'free' | 'host' | 'mention'
+export interface GroupMember { botId: string; name: string; duty: string }
+export interface Group {
+  id: string; name: string; announcement: string; mode: GroupMode; host: string; members: GroupMember[]
+  parallel?: number; rounds?: number; budget?: number
+}
+export type GroupAttachment = { name: string; path: string } & (
+  { kind: 'image'; mimeType: NativeAttachmentMimeType } | { kind: 'text'; reference?: string } | { kind: 'file' | 'directory' }
+)
+export interface Message {
+  seq: number; botId: string | null; name: string; text: string; time: number; notice: number
+  attachments?: GroupAttachment[]; quote?: Pick<Message, 'seq' | 'name' | 'text'>
+  retry?: { phase: GroupTurn['phase']; userSeq: number; through?: number }; round?: number; cwd?: string
+}
+export interface GroupTurn {
+  id: string; group: Group; member: GroupMember; messages: Message[]; round?: number
+  phase: 'direct' | 'discuss' | 'assign' | 'work' | 'summary'
+}
+export interface GroupProgress { text?: string; thinking?: string; tool?: string; stage?: string }
+export interface Speaker extends GroupProgress { botId: string; cwd?: string; sessionPath?: string }
+export interface GroupActivity { id: string; revision: number; last: number; unread: number; running: boolean }
+export interface GroupSnapshot {
+  id: string; revision: number; speakers: readonly Speaker[]; runningMode?: GroupMode; problem?: string
+}
+export type GroupEvent = { id: string; revision: number; activity: GroupActivity } & (
+  GroupSnapshot | { base: number; deltas: readonly Speaker[] }
+)
+export type GroupForm = Omit<Group, 'id' | 'budget'> & { id?: string; budget?: number | string }
+export interface GroupUsagePage { view: 'members' | 'rounds'; page: number }
+export interface GroupQuery {
+  groupId: string; after?: number; before?: number; background?: boolean; details?: boolean; usagePage?: GroupUsagePage
+}
+export type GroupRequest =
+  | { operation: 'group.save'; args: { group: GroupForm } }
+  | { operation: 'group.mode'; args: GroupQuery & { mode: GroupMode } }
+  | { operation: 'group.send'; args: GroupQuery & { text: string; paths?: string[]; quote?: number } }
+  | { operation: 'group.retry'; args: GroupQuery & { seq: number } }
+  | { operation: 'group.seen'; args: GroupQuery & { after: number } }
+  | { operation: 'group.read' | 'group.stop' | 'group.relations' | 'group.delete'; args: GroupQuery }

@@ -127,6 +127,27 @@ pub(super) fn workbench(
             cx.notify();
         }
     }).detach();
+    cx.subscribe_in(&bots, window, |this: &mut RootView, owner, event: &crate::bots::GroupFiles, window, cx| {
+        use crate::system::file_picker::{self, Mode, PickerOutcome};
+        if !this.bot_panes(window, cx)[0] || !this.dock_page_exposed(TabId::Chat, window)
+            || !this.workbench_overlay_clear(window, cx) || this.workbench_child_open(cx) { return; }
+        let Some(view) = this.backend.as_ref().and_then(|b| b.workbench()) else { return; };
+        let view = view.read(cx);
+        if &view.bots != owner { return; }
+        let epoch = view.scope().epoch;
+        let owner = owner.clone();
+        let room = event.room.clone();
+        file_picker::choose(Mode::Files, window, cx, move |root, _, outcome, window, cx| {
+            let Some(view) = root.backend.as_ref().and_then(|b| b.workbench()) else { return; };
+            let view = view.read(cx);
+            if view.bots != owner || view.scope().epoch != epoch { return; }
+            match outcome {
+                PickerOutcome::Selected(paths) => owner.update(cx, |panel, cx| panel.group_files(&room, paths, cx)),
+                PickerOutcome::Unknown(error) => crate::p4_models::panel_style::notifications::show(&error, window, cx),
+                PickerOutcome::Cancelled => {}
+            }
+        });
+    }).detach();
     cx.subscribe_in(&bots, window, |this: &mut RootView, _, event: &crate::bots::BotDeleted, _, cx| {
         if let Some(backend) = &mut this.backend { backend.forget_bot(&event.id); }
         cx.notify();
@@ -173,6 +194,17 @@ pub(super) fn workbench(
         cx.notify();
     }).detach();
     view.update(cx, |view, cx| view.set_switch_available(true, cx));
+}
+
+impl RootView {
+    /// Called from the room's layout, in the same window as the retained request panel.
+    pub(crate) fn group_interactions(window: &mut Window, cx: &mut App) -> Option<gpui::Div> {
+        let root = Self::for_window(window, cx)?;
+        let root = root.read(cx);
+        let panel = root.backend.as_ref()?.interaction_panel().clone();
+        let height = root.dock.chat_context().1.unwrap_or_else(|| window.viewport_size().height.as_f32());
+        InteractionPanel::group_card(&panel, height, window, cx)
+    }
 }
 
 pub(super) fn interactions(
@@ -311,7 +343,10 @@ pub(super) fn interactions(
         }
     }).detach();
     cx.subscribe_in(panel, window, |this: &mut RootView, _, event: &InteractionRequest, window, cx| {
-        let allowed = this.backend_input_allowed(window, cx);
+        let allowed = if event.group_member.is_some() {
+            this.bot_panes(window, cx)[0] && this.dock_page_exposed(TabId::Chat, window)
+                && this.workbench_overlay_clear(window, cx) && !this.workbench_child_open(cx)
+        } else { this.backend_input_allowed(window, cx) };
         if let Some(backend) = &mut this.backend { backend.interaction(event, allowed, cx); }
     }).detach();
     cx.subscribe_in(panel, window, |this: &mut RootView, _, event: &WorkspaceRequest, window, cx| {

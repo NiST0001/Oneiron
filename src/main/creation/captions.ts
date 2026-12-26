@@ -86,12 +86,48 @@ function captionFont() {
   return file ? `fontfile=${literal(file)}` : 'font=Noto Sans CJK SC'
 }
 
+// Use fixed cells and one baseline per line so changing the highlighted prefix never moves the text.
+function karaokeCells({ text, duration, words }: Caption, size: number) {
+  const parts = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)]
+  const count = parts.filter(({ segment }) => segment.trim()).length
+  const widths = [0]
+  let line = 0, ordinal = 0, cursor = 0, word = 0
+  const timings = words?.map(({ at, text: token }) => {
+    const index = text.indexOf(token, cursor)
+    if (index < 0 || !token || !Number.isSafeInteger(at) || at < 0) throw new Error('请按字幕正文顺序填写词语和相对起帧')
+    cursor = index + token.length
+    return { index, at }
+  })
+  const cells = []
+  for (const { segment, index } of parts) {
+    if (segment.includes('\n')) {
+      widths[++line] = 0
+      continue
+    }
+    const advance = size * (/^[\x20-\x7e]/.test(segment) ? 0.65 : 1)
+    const center = widths[line] + advance / 2
+    widths[line] += advance
+    if (!segment.trim()) continue
+    while (timings && word < timings.length && timings[word].index <= index) word++
+    const at = timings?.length ? (timings[word - 1]?.at ?? timings[0].at) : Math.floor(ordinal++ * duration / count)
+    cells.push({ segment, line, center, at })
+  }
+  return cells.map(cell => ({ ...cell, x: Math.round(cell.center - widths[cell.line] / 2),
+    baseline: Math.round((widths.length - 1 - cell.line) * size * 1.4 + size * 0.25) }))
+}
+
 export function captionFilters(sequence: Sequence, frame?: number, first = 0): string[] {
+  return captionPlan(sequence, frame, first).filters
+}
+
+export function captionPlan(sequence: Sequence, frame?: number, first = 0, stop = Infinity) {
   const filters: string[] = []
+  const rows: { cue: Caption; bottom: number }[] = []
   let font: string | undefined
   let active: { end: number; bottom: number; top: number }[] = []
   for (const cue of (sequence.captions ?? []).toSorted((a, b) => a.start - b.start)) {
     const { start, duration, text, color = '#FFFFFF', size = Math.max(1, Math.round(sequence.height / 20)) } = cue
+    if (start >= stop) break
     const end = start + duration
     if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(duration) || duration < 1) throw new Error('请填写有效字幕起帧和时长')
     if (typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color) || !Number.isSafeInteger(size) || size < 1) {
@@ -106,10 +142,25 @@ export function captionFilters(sequence: Sequence, frame?: number, first = 0): s
     while (i < active.length && bottom + height > active[i].bottom) bottom = active[i++].top
     active.splice(i, 0, { end, bottom, top: bottom + height })
     if ((frame ?? first) >= end) continue
-    const enable = frame === undefined ? `:enable='between(n,${start - first},${end - 1 - first})'` : ''
+    rows.push({ cue, bottom })
     font ??= captionFont()
-    filters.push(`drawtext=${font}:expansion=none:text=${literal(text)}:fontsize=${size}:fontcolor=${color}` +
-      `:borderw=${Math.max(1, Math.round(size / 16))}:bordercolor=black:x=(w-text_w)/2:y=h*0.93-text_h-${bottom}${enable}`)
+    const draw = (value: string, ink: string, position: string, from: number, to: number) => {
+      if (from >= to || (frame ?? first) >= to || (frame !== undefined && frame < from)) return
+      const enable = frame === undefined ? `:enable='between(n,${from - first},${to - 1 - first})'` : ''
+      filters.push(`drawtext=${font}:expansion=none:text=${literal(value)}:fontsize=${size}:fontcolor=${ink}` +
+        `:borderw=${Math.max(1, Math.round(size / 16))}:bordercolor=black:${position}${enable}`)
+    }
+    if (cue.highlightColor === undefined) {
+      draw(text, color, `x=(w-text_w)/2:y=h*0.93-text_h-${bottom}`, start, end)
+      continue
+    }
+    if (!/^#[\da-f]{6}$/i.test(cue.highlightColor)) throw new Error('字幕高亮颜色请用 #RRGGBB')
+    for (const { segment, x, baseline, at } of karaokeCells(cue, size)) {
+      const position = `x=(w-text_w)/2${x < 0 ? '' : '+'}${x}:y=h*0.93-ascent-${bottom + baseline}`
+      const change = Math.min(end, start + at)
+      draw(segment, color, position, start, change)
+      draw(segment, cue.highlightColor, position, change, end)
+    }
   }
-  return filters
+  return { filters, rows }
 }

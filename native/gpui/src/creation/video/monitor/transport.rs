@@ -40,15 +40,19 @@ fn symbol(action: Shuttle, color: u32) -> impl IntoElement {
 
 impl CreationPanel {
     pub(in crate::creation::video) fn toggle_program(&mut self, cx: &mut Context<Self>) {
-        if self.video.playing.is_some() { self.toggle_storyboard(cx); }
+        if self.video.shuttle.is_some() { self.timeline_seek(self.video.cursor); }
+        else if self.video.playing.is_some() { self.toggle_storyboard(cx); }
         else { self.toggle_monitor(cx); }
+    }
+
+    fn program_running(&self) -> bool {
+        self.video.playback.playing() || self.video.playing.is_some() || self.video.shuttle.is_some()
     }
 
     pub(super) fn shuttle(&self, length: i64, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use Shuttle::*;
         let p = self.palette;
-        let playing = self.video.playback.playing() || self.video.playing.is_some();
-        let play = if playing { (Pause, crate::i18n::tr("暂停 · 空格")) } else { (Play, crate::i18n::tr("播放 · 空格")) };
+        let play = if self.program_running() { (Pause, crate::i18n::tr("暂停 · 空格")) } else { (Play, crate::i18n::tr("播放 · 空格")) };
         let focus = window.use_keyed_state("program-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let key_focus = focus.clone();
         let mut controls = style::actions().justify_center().gap_1().flex_none().track_focus(&focus)
@@ -89,7 +93,7 @@ impl CreationPanel {
         let x = match input { SliderInput::Preview(x) | SliderInput::Release(x) => x, SliderInput::Cancel => return true };
         if let Some((last, _)) = &self.video.program_rail
             && let Some(at) = drag_value(frames(*last), bounds, x)
-            && (at as i64 != self.video.cursor || self.video.playback.playing() || self.video.playing.is_some()) {
+            && (at as i64 != self.video.cursor || self.program_running()) {
             self.timeline_seek(at as i64);
         }
         if matches!(input, SliderInput::Preview(_)) { self.video.scrub = Some(bounds); }

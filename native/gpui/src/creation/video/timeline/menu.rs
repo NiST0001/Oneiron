@@ -31,7 +31,7 @@ impl CreationPanel {
         let mut at = self.video.time_at(anchor.x, fps(seq)).max(0);
         if let Some(c) = block { at = at.clamp(start(c), end(c) - 1); }
         let target = id(block.filter(|c| ai(c)).unwrap_or(row)).to_owned();
-        let ids = block.map_or(Value::Null, |c| json!([id(c)]));
+        let ids = block.map_or(Value::Null, |c| json!(clips::pick(seq, c, self.selected_clip_ids(seq))));
         self.video.seek(at);
         self.video.track = target;
         self.form[CLIPS]["ids"] = ids;
@@ -175,6 +175,14 @@ impl CreationPanel {
         let lane = owner(seq, &self.video.track)?;
         let body = self.menu_surface("video-lane-menu", menu, window, cx);
         let body = if let Some(block) = self.picked_block(lane) {
+            let ids = self.selected_clip_ids(seq);
+            let grouped = clips::members(seq, &ids).any(|(_, c)| c["groupId"].is_string());
+            let body = body.when(ids.len() > 1, |d| d.child(self.lane_item("group".into(),
+                crate::tr_format!("组合 · Ctrl+G", "Group · Ctrl+G"), window, cx,
+                |this, _, cx| this.group_clips(false, cx))))
+                .when(grouped, |d| d.child(self.lane_item("ungroup".into(),
+                    crate::tr_format!("解组 · Ctrl+Shift+G", "Ungroup · Ctrl+Shift+G"), window, cx,
+                    |this, _, cx| this.group_clips(true, cx))));
             let body = self.effect_menu(body, block, audio(lane), window, cx);
             if ai(block) {
                 let body = body.when(!audio(block), |d| d.child(self.lane_item("shot".into(), crate::i18n::tr("切镜").into(), window, cx,

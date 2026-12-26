@@ -14,20 +14,24 @@ export function mixAudio(sequence: Pick<Sequence, 'sampleRate' | 'fps' | 'fpsDen
   const sample = (frame: number) => Math.round(frame * sampleRate * fpsDen / fps)
   const graph = clips.map((clip, i) => {
     const { start, stream = 0, pan, bass, treble } = clip
-    const localSample = (local: number) => sample(start + local) - sample(start)
+    const startSample = sample(start)
+    const localSample = (local: number) => sample(start + local) - startSample
     // Retain the complete filter history for WSOLA, reversal, noise and tone filters.
-    const head = Math.max(0, origin - sample(start))
-    const skip = (clip.speed ?? 1) === 1 && !clip.speedKeys?.length && !clip.denoise && !bass && !treble ? head : 0
+    const head = Math.max(0, origin - startSample)
+    const skip = (clip.speed ?? 1) === 1 && !clip.speedKeys?.length && !clip.denoise && !clip.voiceEnhance && !bass && !treble ? head : 0
     const source = sample(clip.offset) + skip
     // Shift by whole seconds, which are integral on both source and edit sample grids.
     const base = origin ? Math.max(0, Math.floor(source / sampleRate) - 1) * sampleRate : 0
-    const volume = animated(clip, 'volume', skip ? `(n+${skip})` : 'n', localSample)
+    const volume = animated(clip, 'volume', skip ? `(n+${skip})` : 'n', localSample, skip)
     const filters = audioRetime(sequence, clip, i, skip, base)
     if (clip.denoise) {
       // afftdn delays two 12.5 ms hops. Flush the tail, then realign before applying the envelope.
       const delay = 2 * Math.floor(sampleRate / 80)
       filters.push(`apad=pad_len=${delay}`, 'afftdn=tn=1', `atrim=start_sample=${delay}`, 'asetpts=N/SR/TB')
     }
+    // Remove rumble, lift consonants and gently level dialogue before the user's EQ and fader.
+    if (clip.voiceEnhance) filters.push('highpass=f=80', 'equalizer=f=3000:t=q:w=1:g=3',
+      'acompressor=threshold=0.125:ratio=2:attack=10:release=120:makeup=1.25')
     if (bass) filters.push(`bass=g=${Number(bass)}`)
     if (treble) filters.push(`treble=g=${Number(treble)}`)
     if (pan) filters.push(`stereotools=balance_out=${Number(pan)}`)
@@ -40,7 +44,7 @@ export function mixAudio(sequence: Pick<Sequence, 'sampleRate' | 'fps' | 'fpsDen
       if (shift || skip) filters.push('asetpts=N')
     }
     if (head > skip) filters.push(`atrim=start_sample=${head}`, 'asetpts=N/SR/TB')
-    filters.push(`adelay=${Math.max(0, sample(start) - origin)}S:all=1`)
+    filters.push(`adelay=${Math.max(0, startSample - origin)}S:all=1`)
     return `[${input(clip, base)}:a:${stream}]${filters.join(',')}[a${i}]`
   })
   const mix = clips.map((_, i) => `[a${i}]`).join('')

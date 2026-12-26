@@ -128,6 +128,130 @@ impl CreationPanel {
     }
 }
 
+const MARKER: &str = "timeline-marker";
+
+fn marker_key(seq: &Value, marker: &Value, field: &str) -> String {
+    format!("marker:{}/{field}", json!([id(seq), id(marker)]))
+}
+
+impl CreationPanel {
+    pub(super) fn goto_marker(&mut self, key: &str) {
+        let Some(marker) = self.sequence().and_then(|s| find(&s["markers"], key)) else { return };
+        self.timeline_seek(frame(&marker["at"]));
+        self.form[MARKER] = json!(key);
+        self.video.desk.timeline = Some(Controls::Markers);
+    }
+
+    pub(super) fn add_timeline_marker(&mut self, cx: &mut Context<Self>) {
+        let Some(mut seq) = self.sequence().cloned() else { return };
+        let at = self.video.cursor;
+        let markers = list(&mut seq, "markers");
+        if let Some(existing) = markers.iter().find(|m| frame(&m["at"]) == at) {
+            self.goto_marker(id(existing));
+            return;
+        }
+        let key = uid();
+        let name = crate::tr_format!("标记 {at}", "Marker {at}");
+        let color = format!("#{:06X}", self.palette.colors().accent);
+        markers.push(json!({"id":key,"name":name,"at":at,"color":color}));
+        markers.sort_by_key(|m| frame(&m["at"]));
+        self.video.desk.timeline = Some(Controls::Markers);
+        self.form[MARKER] = json!(key);
+        self.video_save(seq, cx);
+    }
+
+    fn change_marker(&mut self, key: &str, delete: bool, cx: &mut Context<Self>) {
+        let Some(mut seq) = self.sequence().cloned() else { return };
+        let Some(index) = rows(&seq["markers"]).iter().position(|m| id(m) == key) else { return };
+        let marker = &seq["markers"][index];
+        if delete {
+            list(&mut seq, "markers").remove(index);
+        } else {
+            let read = |field| self.value(&marker_key(&seq, marker, field), cx);
+            let Some(at) = Clock::new(&seq).parse(&read("at")).filter(|at| *at >= 0) else {
+                self.error = Some(crate::i18n::tr(FORMAT).into());
+                return;
+            };
+            let Some(color) = crate::theme::label_rgb(&read("color")) else {
+                self.error = Some(crate::i18n::tr("请输入六位色值，例如 #7DB8FF").into());
+                return;
+            };
+            let name = read("name");
+            if name.trim().is_empty() {
+                self.error = Some(crate::i18n::tr("请输入标记名称").into());
+                return;
+            }
+            let note = read("note");
+            let markers = list(&mut seq, "markers");
+            let marker = &mut markers[index];
+            marker["name"] = json!(name.trim());
+            marker["at"] = json!(at);
+            marker["color"] = json!(format!("#{color:06X}"));
+            if note.is_empty() { marker.as_object_mut().unwrap().remove("note"); }
+            else { marker["note"] = json!(note); }
+            markers.sort_by_key(|m| frame(&m["at"]));
+            self.timeline_seek(at);
+            self.form[MARKER] = json!(key);
+        }
+        self.video_save(seq, cx);
+    }
+
+    pub(super) fn marker_controls(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut markers: Vec<_> = rows(&seq["markers"]).iter().collect();
+        markers.sort_by_key(|m| frame(&m["at"]));
+        let at = self.video.cursor;
+        let index = markers.partition_point(|m| frame(&m["at"]) < at);
+        let current = markers.iter().position(|m| frame(&m["at"]) == at && id(m) == label(&self.form[MARKER]))
+            .or_else(|| markers.get(index).filter(|m| frame(&m["at"]) == at).map(|_| index));
+        let mut row = style::actions().gap_1();
+        if !markers.is_empty() {
+            let count = markers.len();
+            for (title, i) in [("上一标记", current.unwrap_or(index) + count - 1), ("下一标记", current.map_or(index, |i| i + 1))] {
+                let key = id(markers[i % count]).to_owned();
+                row = row.child(self.action(title, crate::i18n::tr(title), window, cx, move |this, _| this.goto_marker(&key)));
+            }
+        }
+        let Some(i) = current else {
+            return row.child(self.action("marker-add", crate::i18n::tr("添加标记 · M"), window, cx, Self::add_timeline_marker));
+        };
+        let marker = markers[i];
+        let color = marker["color"].as_str().map(str::to_owned).unwrap_or_else(|| format!("#{:06X}", self.palette.colors().accent));
+        let timecode = Clock::new(seq).non_drop(at);
+        for (field, title, initial, width) in [
+            ("name", "标记名称", label(&marker["name"]), 144.), ("note", "备注", label(&marker["note"]), 168.),
+            ("at", "帧号或时间码", timecode.as_str(), 148.), ("color", "HEX", color.as_str(), 112.),
+        ] {
+            let key = marker_key(seq, marker, field);
+            if self.video.originals.get(&key).map(String::as_str) != Some(initial) {
+                self.fields.remove(&key);
+                self.video.originals.insert(key.clone(), initial.to_owned());
+            }
+            row = row.child(self.live_field(&key, crate::i18n::tr(title), initial, window, cx).w(px(width)));
+        }
+        if let Some(color) = crate::theme::label_rgb(&self.value(&marker_key(seq, marker, "color"), cx)) {
+            row = row.child(div().size(px(14.)).rounded_full().bg(rgb(color)));
+        }
+        for (title, delete) in [("保存标记", false), ("删除标记", true)] {
+            let key = id(marker).to_owned();
+            row = row.child(self.action(title, crate::i18n::tr(title), window, cx, move |this, cx| this.change_marker(&key, delete, cx)));
+        }
+        row
+    }
+}
+
+#[test]
+fn marker_jump_uses_the_id_even_when_two_share_the_same_frame() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.video.sequence = "seq".into();
+    panel.data = json!({"project":{"sequences":[{"id":"seq","fps":30,"markers":[
+        {"id":"first","at":13,"name":"Start"}, {"id":"second","at":13,"name":"Voice"}
+    ]}]}});
+    panel.goto_marker("second");
+    assert_eq!(panel.video.cursor, 13);
+    assert_eq!(panel.form[MARKER], "second");
+    assert!(panel.video.desk.timeline == Some(Controls::Markers));
+}
+
 #[cfg(test)]
 #[test]
 fn elapsed_time_and_non_drop_labels_round_trip_fractional_rates() {

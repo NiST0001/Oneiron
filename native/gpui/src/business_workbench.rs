@@ -53,7 +53,7 @@ pub(crate) fn global_request(request: &BusinessRequest) -> bool {
 pub(crate) fn settings_read(request: &BusinessRequest) -> bool {
     matches!((request.params["domain"].as_str(), request.params["operation"].as_str()),
         (Some("creation"), Some("settings"))
-        | (Some("bots"), Some("group.read" | "list" | "banks" | "read" | "local" | "status" | "memory" | "detail"))
+        | (Some("bots"), Some("group.read" | "group.relations" | "list" | "banks" | "read" | "local" | "status" | "memory" | "detail"))
         | (Some("models"), Some("snapshot" | "pageSnapshot" | "authState"))
         | (Some("preferences"), Some("read" | "session.read" | "about" | "about.page" | "diagnostics.read"))
         | (Some("capabilities"), Some("snapshot" | "policy.get" | "trust.get" | "question.get" | "mode.get"))
@@ -97,6 +97,33 @@ mod tests {
         changed = scope.clone(); changed.target = Some(ConversationTarget::new_session("/other".into()));
         assert!(!request_matches(&changed, 5, &request));
         changed = scope; changed.target = None; assert!(!request_matches(&changed, 5, &request));
+    }
+    #[test]
+    fn group_background_shares_tickets_but_not_foreground_admission() {
+        use serde_json::json;
+        let tickets = Rc::new(Cell::new(0));
+        let mut background = BusinessPanelState::new("bots", tickets.clone());
+        let mut controls = BusinessPanelState::new("bots", tickets);
+        let scope = BusinessScope { target: None, epoch: 2, selection: 1, active: true };
+        background.set_scope(scope.clone());
+        controls.set_scope(scope.clone());
+        let args = json!({"groupId":"a", "after":4, "background":true});
+        let read = background.request("group.read", args.clone()).unwrap();
+        let stop = controls.request("group.stop", json!({"groupId":"a"})).unwrap();
+        assert!(settings_read(&read) && !settings_read(&stop));
+        assert!(background.request("group.seen", args.clone()).is_none());
+        assert!(background.rejected_with_params(stop.ticket).is_none());
+        background.set_scope(BusinessScope { active: false, ..scope.clone() });
+        background.set_scope(scope);
+        assert!(!background.can_dispatch(&read) && background.busy());
+        let (reply, params) = background.receive_with_params(&Response { ticket: read.ticket, connection_epoch: 2,
+            id: 1, method: read.method, result: Ok(json!({"payload":{}})) }).unwrap();
+        assert!(!reply.current && params == read.params);
+        let seen = background.request("group.seen", args.clone()).unwrap();
+        assert!(!settings_read(&seen));
+        let (reply, params) = background.rejected_with_params(seen.ticket).unwrap();
+        assert!(reply.current && reply.error && params["args"] == args);
+        assert!(!background.busy() && controls.can_dispatch(&stop));
     }
     #[test]
     fn command_protocol_requests_are_not_workbench_tab_requests() {

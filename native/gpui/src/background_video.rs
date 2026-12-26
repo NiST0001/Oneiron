@@ -22,11 +22,22 @@ pub(crate) struct CompositeInput {
     #[serde(default)]
     pub seeks: Vec<Option<f64>>,
     pub graph: String,
+    #[serde(default, rename = "gpuGraph")]
+    pub gpu_graph: Option<String>,
 }
 #[cfg(feature = "creation")]
 impl CompositeInput {
     pub(crate) fn command(&self, ffmpeg: &Path, tail: &str, filter_threads: usize) -> Command {
+        self.graph_command(ffmpeg, tail, filter_threads, None)
+    }
+    fn video_command(&self, ffmpeg: &Path, gpu: Option<&str>, first: i64, delivered: u64) -> Command {
+        // Trim after compositing to preserve absolute PTS across a device failure.
+        let start = i128::from(first) + i128::from(delivered);
+        self.graph_command(ffmpeg, &format!(",trim=start_frame={start},showinfo=checksum=0"), 4, gpu)
+    }
+    fn graph_command(&self, ffmpeg: &Path, tail: &str, filter_threads: usize, gpu: Option<&str>) -> Command {
         let mut command = ffmpeg_command(ffmpeg);
+        if gpu.is_some() { command.args(["-init_hw_device", "vulkan=vk", "-filter_hw_device", "vk"]); }
         command.args(["-filter_complex_threads"]).arg(filter_threads.to_string());
         // Keep the original media clock and keyframe preroll. The graph samples on the sequence grid.
         if !self.seeks.is_empty() { command.args(["-copyts", "-start_at_zero"]); }
@@ -38,7 +49,8 @@ impl CompositeInput {
             if let Some(Some(decoder)) = self.decoders.get(index) { command.args(["-c:v", decoder]); }
             file_input(&mut command, source);
         }
-        command.arg("-filter_complex").arg(format!("{}{tail}[out]", self.graph)).args(["-map", "[out]"]);
+        let graph = gpu.unwrap_or(&self.graph);
+        command.arg("-filter_complex").arg(format!("{graph}{tail}[out]")).args(["-map", "[out]"]);
         command
     }
 }
@@ -114,9 +126,10 @@ impl VideoSource {
         let info = VideoInfo { width, height, format: FrameFormat::Rgba, yuv: None };
         info.frame_bytes()?;
         Self::start_worker(move |source, state, tx| {
-            // Trim after compositing so showinfo retains the sequence's absolute PTS.
-            let command = input.command(&ffmpeg, &format!(",trim=start_frame={first},showinfo=checksum=0"), 4);
-            decode_raw(command, state, source, info, "rgba", &tx, &mut 0)
+            decode_with_fallback(state, input.gpu_graph.as_deref(), || {}, |gpu, delivered| {
+                let command = input.video_command(&ffmpeg, gpu, first, *delivered);
+                decode_raw(command, state, source, info, "rgba", &tx, delivered)
+            })
         })
     }
     fn start_inner(config: VideoConfig, seek_seconds: f64, allow_yuv: bool, hwaccel: Option<String>) -> Result<Self, String> {
@@ -612,7 +625,17 @@ fn probe_file(config: &VideoConfig, state: &Shared, cache: bool) -> Result<Arc<V
     Ok(bytes)
 }
 
-// Short opens and H.264 were faster on the CPU in the local comparison.
+// Reuse the long 4K HEVC policy measured on Linux. FFmpeg selects the
+// Windows/macOS device on the first decode, without a separate probe process.
+fn platform_accelerator(os: &str, nvidia: bool) -> Option<&'static str> {
+    match os {
+        "windows" => Some("d3d11va"),
+        "macos" => Some("videotoolbox"),
+        "linux" if nvidia => Some("cuda"),
+        _ => None,
+    }
+}
+
 // A failed device/driver combination is retired for this FFmpeg in this run.
 static UNAVAILABLE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 fn accelerator(config: &VideoConfig, info: VideoInfo, metadata: &[u8], seek: f64) -> Option<&'static str> {
@@ -622,11 +645,7 @@ fn accelerator(config: &VideoConfig, info: VideoInfo, metadata: &[u8], seek: f64
     let stream = &json["streams"][0];
     let duration = stream["duration"].as_str().or_else(|| json["format"]["duration"].as_str())?.parse::<f64>().ok()?;
     if stream["codec_name"] != "hevc" || duration - seek < 8. { return None; }
-    #[cfg(target_os = "linux")]
-    { return Path::new("/dev/nvidia0").exists().then_some("cuda"); }
-    // Keep other backends on software until measured on their own devices.
-    #[cfg(not(target_os = "linux"))]
-    None
+    platform_accelerator(std::env::consts::OS, cfg!(target_os = "linux") && Path::new("/dev/nvidia0").exists())
 }
 
 fn run_worker(config: &VideoConfig, source: u64, state: &Shared, tx: SyncSender<VideoFrame>, _seek_seconds: f64, allow_yuv: bool, hwaccel: Option<String>) -> Result<(), String> {
@@ -639,19 +658,26 @@ fn run_worker(config: &VideoConfig, source: u64, state: &Shared, tx: SyncSender<
     let info = { let _ = allow_yuv; rgba_info };
     let auto = accelerator(config, info, &metadata, _seek_seconds);
     if let Some(hw) = hwaccel { return decode_file(config, source, state, &tx, info, _seek_seconds, Some(&hw), &mut 0); }
-    adaptive_decode(config, source, state, &tx, info, _seek_seconds, auto)
+    adaptive_decode(config, state, auto, |hw, delivered| {
+        decode_file(config, source, state, &tx, info, _seek_seconds, hw, delivered)
+    })
 }
 
-fn adaptive_decode(config: &VideoConfig, source: u64, state: &Shared, tx: &SyncSender<VideoFrame>,
-    info: VideoInfo, seek: f64, auto: Option<&str>) -> Result<(), String> {
+fn adaptive_decode(config: &VideoConfig, state: &Shared, auto: Option<&str>,
+    decode: impl FnMut(Option<&str>, &mut u64) -> Result<(), String>) -> Result<(), String> {
+    decode_with_fallback(state, auto, || UNAVAILABLE.lock().unwrap().push(config.ffmpeg_path.clone()), decode)
+}
+
+fn decode_with_fallback(state: &Shared, auto: Option<&str>, on_fallback: impl FnOnce(),
+    mut decode: impl FnMut(Option<&str>, &mut u64) -> Result<(), String>) -> Result<(), String> {
     let mut delivered = 0;
-    let result = decode_file(config, source, state, tx, info, seek, auto, &mut delivered);
+    let result = decode(auto, &mut delivered);
     if auto.is_none() || result.is_ok() || state.stop.load(Ordering::Acquire)
         || !state.process.lock().is_ok_and(|slot| slot.is_none()) { return result; }
-    UNAVAILABLE.lock().unwrap().push(config.ffmpeg_path.clone());
+    on_fallback();
     // Restart at the identical seek. Drop the already delivered prefix before
     // showinfo, preserving absolute PTS and the monotonically increasing index.
-    decode_file(config, source, state, tx, info, seek, None, &mut delivered)
+    decode(None, &mut delivered)
 }
 
 fn decode_file(config: &VideoConfig, source: u64, state: &Shared, tx: &SyncSender<VideoFrame>,
@@ -712,11 +738,41 @@ mod tests {
 
     #[cfg(feature = "creation")]
     #[test]
+    fn composite_vulkan_falls_back_at_the_next_frame_and_leaves_audio_on_cpu() {
+        let input: CompositeInput = serde_json::from_value(serde_json::json!({
+            "sources": ["a.mp4"], "seeks": [1.25], "graph": "cpu", "gpuGraph": "gpu"
+        })).unwrap();
+        let state = synthetic_source(&[]);
+        let ffmpeg = Path::new("ffmpeg");
+        let mut attempts = Vec::new();
+        decode_with_fallback(&state.shared, input.gpu_graph.as_deref(), || {}, |gpu, delivered| {
+            let command = input.video_command(ffmpeg, gpu, 7, *delivered);
+            let args: Vec<_> = command.get_args().map(|s| s.to_str().unwrap()).collect();
+            assert!(args.windows(2).any(|p| p == ["-ss", "1.250000"]));
+            attempts.push(*delivered);
+            if gpu.is_some() {
+                assert!(args.windows(4).any(|p| p == ["-init_hw_device", "vulkan=vk", "-filter_hw_device", "vk"]));
+                assert!(args.contains(&"gpu,trim=start_frame=7,showinfo=checksum=0[out]"));
+                *delivered += 3;
+                return Err("device lost".into());
+            }
+            assert!(!args.contains(&"-init_hw_device"));
+            assert!(args.contains(&"cpu,trim=start_frame=10,showinfo=checksum=0[out]"));
+            Ok(())
+        }).unwrap();
+        assert_eq!(attempts, [0, 3]);
+        let audio = input.command(ffmpeg, ",asetpts=PTS", 1);
+        assert!(audio.get_args().any(|s| s == "cpu,asetpts=PTS[out]"));
+        assert!(!audio.get_args().any(|s| s == "-init_hw_device"));
+    }
+
+    #[cfg(feature = "creation")]
+    #[test]
     #[ignore = "requires local /usr/bin/ffmpeg; uses synthetic colors only"]
     fn creation_monitor_local_composite_preserves_pts_pixels_and_close() {
         use std::time::Instant;
         let input = CompositeInput {
-            sources: vec![], decoders: vec![], seeks: vec![],
+            sources: vec![], decoders: vec![], seeks: vec![], gpu_graph: None,
             graph: "color=red:s=16x8:r=4:d=1[base];color=blue:s=8x8:r=4:d=1[patch];\
                 [base][patch]overlay=enable='gte(t,0.5)',setpts=N,format=rgba".into(),
         };
@@ -851,10 +907,48 @@ mod tests {
         assert_eq!(exact.poll_frame(Duration::from_millis(67), true).unwrap().unwrap().pts_seconds, 0.067);
     }
 
+    #[test]
+    fn automatic_decode_selects_native_backend_and_resumes_software_once() {
+        assert_eq!(platform_accelerator("linux", false), None);
+        assert_eq!(platform_accelerator("other", true), None);
+        let state = synthetic_source(&[]);
+        for (os, expected) in [("windows", "d3d11va"), ("macos", "videotoolbox"), ("linux", "cuda")] {
+            let chosen = platform_accelerator(os, os == "linux");
+            assert_eq!(chosen, Some(expected));
+            let config = VideoConfig { path: "fixture.mp4".into(), ffmpeg_path: format!("test-{os}").into(), ffprobe_path: "probe".into() };
+            let mut calls = Vec::new();
+            let result = adaptive_decode(&config, &state.shared, chosen, |hw, delivered| {
+                calls.push((hw.map(str::to_owned), *delivered));
+                *delivered += 5;
+                Err(if hw.is_some() { "device" } else { "software" }.into())
+            });
+            assert_eq!(result, Err("software".into()));
+            assert_eq!(calls, [(Some(expected.to_owned()), 0), (None, 5)]);
+            let mut unavailable = UNAVAILABLE.lock().unwrap();
+            assert!(unavailable.contains(&config.ffmpeg_path));
+            unavailable.retain(|path| path != &config.ffmpeg_path);
+        }
+    }
+
     #[cfg(feature = "creation")]
     #[test]
-    #[ignore = "requires local FFmpeg CUDA decode and ONEIRON_CREATION_HW_FIXTURE"]
-    fn hardware_yuv_decode_matches_software_on_local_cuda() {
+    fn automatic_decode_keeps_existing_i420_size_codec_and_seek_policy() {
+        let config = VideoConfig { path: "fixture.mp4".into(), ffmpeg_path: "test-policy".into(), ffprobe_path: "probe".into() };
+        let metadata = br#"{"streams":[{"width":3840,"height":2160,"codec_name":"hevc","pix_fmt":"yuv420p","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709","chroma_location":"left","field_order":"progressive"}],"format":{"duration":"10"}}"#;
+        let info = yuv_video_info(metadata).unwrap();
+        let native = platform_accelerator(std::env::consts::OS, cfg!(target_os = "linux") && Path::new("/dev/nvidia0").exists());
+        assert_eq!(accelerator(&config, info, metadata, 2.), native);
+        assert_eq!(accelerator(&config, info, metadata, 2.01), None);
+        assert_eq!(accelerator(&config, VideoInfo { width: 1920, ..info }, metadata, 0.), None);
+        assert_eq!(accelerator(&config, probe_info(metadata).unwrap(), metadata, 0.), None);
+        let h264 = br#"{"streams":[{"codec_name":"h264","duration":"10"}]}"#;
+        assert_eq!(accelerator(&config, info, h264, 0.), None);
+    }
+
+    #[cfg(feature = "creation")]
+    #[test]
+    #[ignore = "requires local FFmpeg hardware decode and ONEIRON_CREATION_HW_FIXTURE"]
+    fn hardware_yuv_decode_matches_software_on_local_device() {
         use std::time::Instant;
         #[cfg(unix)]
         fn child_cpu_ms() -> f64 {
@@ -866,8 +960,14 @@ mod tests {
         #[cfg(not(unix))]
         fn child_cpu_ms() -> f64 { 0. }
         let path = PathBuf::from(std::env::var_os("ONEIRON_CREATION_HW_FIXTURE").expect("fixture"));
-        let hw = std::env::var("ONEIRON_CREATION_HWACCEL").unwrap_or_else(|_| "cuda".into());
-        let config = || VideoConfig { path: path.clone(), ffmpeg_path: PathBuf::from("/usr/bin/ffmpeg"), ffprobe_path: PathBuf::from("/usr/bin/ffprobe") };
+        let hw = std::env::var("ONEIRON_CREATION_HWACCEL").unwrap_or_else(|_| {
+            platform_accelerator(std::env::consts::OS, true).expect("native backend").into()
+        });
+        let config = || VideoConfig {
+            path: path.clone(),
+            ffmpeg_path: std::env::var_os("ONEIRON_CREATION_FFMPEG").map(PathBuf::from).unwrap_or_else(|| "/usr/bin/ffmpeg".into()),
+            ffprobe_path: std::env::var_os("ONEIRON_CREATION_FFPROBE").map(PathBuf::from).unwrap_or_else(|| "/usr/bin/ffprobe".into()),
+        };
         let run = |hwaccel: Option<String>| {
             let cpu_before = child_cpu_ms();
             let began = Instant::now();
@@ -914,7 +1014,9 @@ mod tests {
             let chosen = accelerator(&cfg, info, &bytes, 0.);
             eprintln!("automatic decoder: {chosen:?}");
             assert!(accelerator(&cfg, info, &bytes, 1e6).is_none());
-            adaptive_decode(&cfg, source, state, &tx, info, 0., Some("invalid_test_device"))
+            adaptive_decode(&cfg, state, Some("invalid_test_device"), |hw, delivered| {
+                decode_file(&cfg, source, state, &tx, info, 0., hw, delivered)
+            })
         }).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut points = Vec::new();

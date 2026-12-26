@@ -465,6 +465,8 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
         let video = cx.global::<Faces>().folders.borrow()[1].center();
         panel.update(cx, |p, _| {
             p.data["project"]["assets"][0]["links"] = json!(["video:a"]);
+            // This fixture changes membership in place without publishing a new project revision.
+            p.asset_grid.index = Default::default();
             p.form["assetKind"] = json!(["video"]);
         });
         click(MouseButton::Left, video, cx);
@@ -541,7 +543,8 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
             p.data["project"]["assets"] = json!([]);
         });
         draw(cx);
-        let blank = point(px(760.), px(820.));
+        // Leave room for the library status bar below the card area.
+        let blank = point(px(760.), px(774.));
         choose(blank_menu(blank, cx), -2, cx);
         key("enter", cx);
         assert!(requests.borrow().is_empty());

@@ -1,25 +1,34 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
 import type { GroupTurn } from '../groups'
 import { groupContext } from './context'
+export type { GroupCommand, GroupReporter } from './activity'
 
-type Context = ReturnType<typeof groupContext>
+type Context = Awaited<ReturnType<typeof groupContext>>
 interface MemberRuntime {
   call: BotChannel
   prepare(context: Context): Promise<{ details: object; contacts?: PeopleUpdate; prompt?: string }>
-  respond(label: string, prompt: string, payload: object, project: (raw: string) => string): Promise<string>
+  respond(label: string, prompt: string, payload: object, project: (raw: string) => string, images?: Context['images']): Promise<string>
   remember(entries: BotTurnEntry[]): Promise<void>
 }
 
 // Only the public answer leaves the member runtime. Memory and relationship
 // updates use the same group evidence, independently of the private SDK branch.
 export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSignal, runtime: MemberRuntime) {
-  const context = groupContext(turn)
-  const { user, recent, room, system, sourceId } = context
-  const { details, contacts, prompt } = await runtime.prepare(context)
+  const context = await groupContext(turn)
   signal.throwIfAborted()
-  const text = await runtime.respond(`${room.name} · ${user.text}`, [prompt, system].filter(Boolean).join('\n'),
-    { room, recentDialogue: recent, user: user.text, projects: bot.projects, ...details },
-    raw => turn.phase === 'discuss' && raw.trim() === '[[PASS]]' ? '' : raw.trim())
+  const { user, recent, currentIndex, room, system, sourceId } = context
+  // Keep the user's place before any member replies. All stages share one
+  // projection; the full message, quote and references travel in `user`.
+  const recentDialogue = recent.with(currentIndex, { ...recent[currentIndex]!, text: '（本轮原文见顶层 user 字段）' })
+  const { details, contacts, prompt } = await runtime.prepare({ ...context, recent: recentDialogue })
+  signal.throwIfAborted()
+  const label = [room.name, turn.messages[currentIndex]!.text].filter(Boolean).join(' · ')
+  // The action system prompt already carries the phase and this member's duty.
+  const roster = room.roster.map(m => m.id === 'self' ? { ...m, duty: undefined } : m)
+  const text = await runtime.respond(label, [prompt, system].filter(Boolean).join('\n'),
+    { room: { name: room.name, announcement: room.announcement, roster }, recentDialogue, user: user.text, ...details },
+    raw => turn.phase === 'discuss' && raw.trim() === '[[PASS]]' ? '' : raw.trim(), context.images)
+  signal.throwIfAborted()
   if (!text) return { text }
 
   const warnings: string[] = []

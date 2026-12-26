@@ -1,0 +1,75 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import type { SubagentTask } from '../../../../src/main/agent/subagents'
+import type { GroupTurn } from '../../../../src/main/bots/groups'
+import { groupContext } from '../../../../src/main/bots/groups/context'
+import { createBotRuntime } from '../../../../src/main/bots/runtime'
+import { botSettings, type BotTurnEntry } from '../../../../src/shared/bots'
+
+const member = { botId: 'a', name: '编辑#2', duty: '核对台词' }
+const peer = { botId: 'b', name: '导演', duty: '统筹' }
+const turn: GroupTurn = { id: 't', phase: 'discuss', round: 2, member,
+  group: { id: 'g', name: '剧组', mode: 'free', announcement: '短片', host: 'b', members: [member, peer] },
+  messages: [
+    { seq: 1, time: 1, botId: null, name: '', text: '上轮提问', notice: 0 },
+    { seq: 2, time: 2, botId: 'a', name: member.name, text: '上轮答复', notice: 0 },
+    { seq: 3, time: 3, botId: null, name: '', text: '本轮提问', notice: 0,
+      quote: { seq: 0, name: peer.name, text: '被引原话' },
+      attachments: [{ kind: 'text', name: '稿.md', path: '/fixture/稿.md', reference: '附件原文'.repeat(1000) }] },
+    { seq: 4, time: 3, botId: 'b', name: peer.name, text: '同行发言', notice: 0 }
+  ] }
+
+it.each(['direct', 'cognition'] as const)('sends one copy of each group input per stage and keeps the memory original (%s)', async mode => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-prompt-'))
+  try {
+    await mkdir(join(root, 'runtime'))
+    const model = { provider: 'fixture', id: 'one' }, settings = botSettings(mode)
+    settings.memoryProfile.model = model
+    settings.customStages.enabled = true
+    settings.customStages.stages.action = { prompt: '自定行动', outputSchema: '自定格式' }
+    const bot = { ...member, settings, model, cwd: root, tools: [], embedding: {}, projects: ['/fixture/project'],
+      instructions: '个人指令', rule: '个人规则', soul: '个性说明' }
+    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [] } }
+    const tasks: SubagentTask[] = []
+    let remembered: BotTurnEntry[] = [], recalled = ''
+    const runtime = await createBotRuntime(async op => {
+      if (op.action === 'profile') return bot
+      if (op.action === 'cognition') return { social: [], strategy: [], character: [] }
+      if (op.action === 'recall') { recalled = op.query; return [] }
+      if (op.action === 'retain') { remembered = op.entries; return { meter: [] } }
+    }, join(root, 'sessions', 'bot.jsonl'), () => ({ getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any),
+    () => ({ getModel: () => model } as any), async task => {
+      if (task.name === 'memory') remembered = JSON.parse(task.task).turn
+      else tasks.push(task)
+      const text = task.name === 'understanding' ? '{"dialogue":["感知线索"]}' : task.name === 'decision' ? '{"goal":"核稿"}'
+        : task.name === 'memory' ? '[]' : '答复'
+      return { name: task.name, status: 'completed', text }
+    }, root, [], () => true)
+    await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
+    expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text: '答复', warning: '' })
+    const { user, recent, room } = await groupContext(turn)
+    expect(recalled).toBe(user.text)
+    expect(remembered.map(m => m.text)).toEqual([`【群聊：剧组】${user.text}`, '答复'])
+    expect(tasks.map(t => t.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])
+    for (const task of tasks) {
+      const payload = JSON.parse(task.task), prompt = (task.workerPrompt ?? task.botStage!.systemPrompt) + '\n' + task.task
+      expect(payload.user).toBe(user.text)
+      expect(payload.recentDialogue).toEqual(recent.with(2, { ...recent[2]!, text: expect.stringContaining('user') }))
+      for (const value of ['本轮提问', '被引原话', '附件原文'.repeat(1000), '第 2 轮互评', member.duty]) {
+        expect(prompt.split(value)).toHaveLength(2)
+      }
+      if (task.name !== 'group') expect(payload.room).toEqual(room)
+      if (task.name === 'understanding') continue
+      for (const value of [bot.instructions, bot.rule, bot.projects[0]!]) expect(prompt.split(value)).toHaveLength(2)
+      if (task.name !== 'group') continue
+      expect(task.workerPrompt).toContain(room.instruction)
+      expect(payload.room.roster).toMatchObject([{ id: 'self', name: member.name }, { id: 'bot:b', name: peer.name, host: true }])
+      if (mode === 'cognition') {
+        expect(task.workerPrompt).toContain('自定行动')
+        expect(payload).toMatchObject({ understanding: '对话：感知线索', decision: '目标：核稿', outputFormat: '自定格式' })
+      }
+    }
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

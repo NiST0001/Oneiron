@@ -195,7 +195,7 @@ impl CreationPanel {
         let counts = folder_counts(rows(&self.data["project"]["assets"]).iter());
         let children = BTreeMap::new();
         for folder in folders {
-            row = row.child(self.folder_card(folder, true, 0., &counts, &children, &focus, None, window, cx));
+            row = row.child(self.folder_card(folder, true, 0., 0., &counts, &children, &focus, None, window, cx));
         }
         Some(div().w_full().flex_none().child(row.smooth_x(window, cx, None)))
     }
@@ -220,6 +220,7 @@ impl CreationPanel {
             else { self.asset_grid.gallery.scroll.set_offset(Default::default()); }
             return;
         }
+        self.leave_library_folder(id);
         self.audition.stop();
         self.form["flat"] = Value::Null;
         self.form["flatEntity"] = Value::Null;
@@ -231,7 +232,7 @@ impl CreationPanel {
         self.form["assetGroup"] = if group { json!(id) } else { Value::Null };
         self.form["expandedEntity"] = Value::Null;
         self.form["assetFolder"] = if group || id.is_empty() { Value::Null } else { json!(id) };
-        for field in ["createdFolder", "pickedFolder", "assetBrowse", "assetTag", "assetKind", "assetIds"] { self.form[field] = Value::Null; }
+        for field in ["createdFolder", "pickedFolder", "assetBrowse", "assetTag", "assetKind", "assetIds", "assetAnchor"] { self.form[field] = Value::Null; }
         self.fields.remove("asset-search");
         self.reset_asset_editor();
         self.scroll.set_offset(Default::default());
@@ -278,7 +279,8 @@ impl CreationPanel {
         Some(bar)
     }
 
-    pub(in crate::creation) fn library_folders(&self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::creation) fn library_folders(&mut self, counts: &FolderCounts, children: &BTreeMap<String, usize>, page_focus: &gpui::FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.asset_grid.navigation.focus = Some(page_focus.clone());
         let current = label(&self.form["assetFolder"]);
         let group = label(&self.form["assetGroup"]);
         let p = self.palette;
@@ -305,7 +307,7 @@ impl CreationPanel {
         let mut favorites = div().id("asset-favorites").min_w_0().flex_1().flex().items_center().gap_2();
         for id in rows(&self.data["folderFavorites"]) {
             if let Some(folder) = studio::find(tree, label(id)) {
-                favorites = favorites.child(self.folder_card(folder, true, 0., counts, children, page_focus, None, window, cx));
+                favorites = favorites.child(self.folder_card(folder, true, 0., 0., counts, children, page_focus, None, window, cx));
             }
         }
         path.child(div().flex().items_center().gap_3().child(studio::caption(crate::i18n::tr("收藏"), p).flex_none())

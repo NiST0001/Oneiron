@@ -8,8 +8,22 @@ impl Render for InteractionPanel {
 }
 
 impl InteractionPanel {
+    pub(crate) fn group_card(panel: &Entity<Self>, height: f32, window: &mut Window, cx: &mut App) -> Option<gpui::Div> {
+        use oneiron_native_dev::scroll::SmoothViewport;
+        let view = panel.read(cx);
+        if view.model.group_sessions.is_empty() { return None; }
+        let (key, _) = view.model.front()?;
+        let id = ("group-interactions-scroll", view.model.cards[key].arrival);
+        let plate = div().relative().w_full().max_w(px(580.)).min_h_0().flex().flex_col()
+            .when(!view.forced_colors, |d| d.child(crate::controls::content_glass::selection_card(18., 0., false)));
+        Some(plate.child(div().id(id).w_full().min_h_0().max_h(px((height * 0.45).min(460.)))
+            .overflow_x_hidden().smooth_y(window, cx, None).occlude()
+            .on_scroll(|_, _, cx| cx.stop_propagation()).child(panel.clone())))
+    }
+
     /// The next request starts at the top; arrivals behind it keep its scroll position.
     pub(crate) fn external_scroll_id(&self, window: &Window) -> Option<(ElementId, Option<InteractionKind>)> {
+        if !self.model.group_sessions.is_empty() { return None; }
         let (arrival, request) = match self.model.front() {
             Some((key, _)) => (self.model.cards[key].arrival, Some(key.kind)),
             None if self.has_external_controls(window) => (0, None),
@@ -40,13 +54,14 @@ impl InteractionPanel {
 
     pub(super) fn render_for(&mut self, surface: Surface, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let external = matches!(surface, Surface::External);
+        let group = external && !self.model.group_sessions.is_empty();
         let queue_only = matches!(surface, Surface::Queue(_));
         let command_only = matches!(surface, Surface::Command(_));
         let interactive = !matches!(surface, Surface::Queue(false) | Surface::Command(false));
         let command_generation = command_only.then_some(self.command_generation);
         let other_command_generation = command_only.then_some(self.other_command_generation);
         let request = if external { self.model.front().map(|(key, waiting)| (key.clone(), waiting)) } else { None };
-        if external && request.is_none() && !self.has_external_controls(window) {
+        if external && request.is_none() && (group || !self.has_external_controls(window)) {
             self.hover.clear();
             return div();
         }
@@ -101,7 +116,7 @@ impl InteractionPanel {
             active: input_active && interactive, surface, command_generation, animating: false, panel: cx.weak_entity(),
         };
         let mut panel = div().w_full().flex().flex_col().gap_2();
-        if let Some(controls) = &self.controls {
+        if let Some(controls) = self.controls.as_ref().filter(|_| !group) {
             let key = Key { epoch: 0, kind: InteractionKind::Permissions, id: "workspace".into() };
             let mut actions = div().id("backend-workspace-controls").flex().flex_wrap().gap_2();
             let mut has_actions = false;
@@ -207,7 +222,7 @@ impl InteractionPanel {
             if has_actions { panel = panel.child(actions); }
         }
         if !external { return panel; }
-        if let Some(controls) = self.inline_references.as_ref().filter(|r| input_active && r.present()) {
+        if let Some(controls) = self.inline_references.as_ref().filter(|r| !group && input_active && r.present()) {
             let generation = controls.generation;
             let key = Key { epoch: 0, kind: InteractionKind::Permissions, id: "inline-reference".into() };
             let activation = Activation { scope_generation, incarnation: generation, input_generation };
@@ -255,6 +270,7 @@ impl InteractionPanel {
                 InteractionKind::Permissions => permission::copy(v),
                 InteractionKind::Questions => (field(v, "title").to_owned(), field(v, "message").to_owned()),
             };
+            if group { title = format!("{} · {title}", field(v, "cwd")); }
             if waiting > 0 { title.push_str(&crate::tr_format!(" · 另有 {waiting} 项", " · {waiting} more")); }
             let toggle = key.clone();
             let escape = key.clone();

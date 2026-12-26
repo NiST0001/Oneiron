@@ -6,8 +6,11 @@ use gpui::{AnyElement, Bounds, CursorStyle, DevicePixels, Hitbox, HitboxBehavior
     RenderImage, Size, Subscription, WeakEntity, canvas, fill, point, size};
 use std::sync::Arc;
 
+mod motion;
+use motion::Motion;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Adjustment { Move, Scale, Rotate, Opacity }
+enum Adjustment { Move, Scale, Rotate, Opacity, Key(i64) }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
@@ -20,9 +23,14 @@ fn sample(keys: &[Value], at: f64) -> Option<f64> {
     let time = |key: &Value| frame(&key["at"]) as f64;
     let left = keys.iter().filter(|key| time(key) <= at).max_by_key(|key| frame(&key["at"]));
     let right = keys.iter().rev().filter(|key| time(key) > at).min_by_key(|key| frame(&key["at"]));
+    interpolate(left, right, at)
+}
+
+fn interpolate(left: Option<&Value>, right: Option<&Value>, at: f64) -> Option<f64> {
+    let time = |key: &Value| frame(&key["at"]) as f64;
     let value = left.or(right)?["value"].as_f64()?;
     if let (Some(a), Some(b)) = (left, right) {
-        let t = curve_weight(label(&a["ease"]), (at - time(a)) / (time(b) - time(a)));
+        let t = inspector::key_weight(a, (at - time(a)) / (time(b) - time(a)));
         return Some(value + (b["value"].as_f64()? - value) * t);
     }
     Some(value)
@@ -72,6 +80,7 @@ impl Pose {
 
     fn caption(self, mode: Option<Adjustment>) -> String {
         match mode {
+            Some(Adjustment::Key(at)) => crate::tr_format!("关键帧 {} · X {:.1}  Y {:.1}", "Key {} · X {:.1}  Y {:.1}", at, self.x, self.y),
             Some(Adjustment::Move) => crate::tr_format!("平移  X {:.1}  Y {:.1}", "Pan X {:.1} Y {:.1}", self.x, self.y),
             Some(Adjustment::Scale) => crate::tr_format!("缩放  ×{:.3}", "Zoom ×{:.3}", self.scale),
             Some(Adjustment::Rotate) => crate::tr_format!("旋转  {:.1}°", "Rotation {:.1}°", self.rotation),
@@ -147,10 +156,13 @@ impl Frame {
         Self { unit: bounds.size.width.as_f32() / sequence.width.0 as f32, bounds }
     }
 
+    fn center(self, pose: Pose) -> Point<Pixels> {
+        self.bounds.center() + point(px(pose.x as f32 * self.unit), px(pose.y as f32 * self.unit))
+    }
+
     fn picture(self, source: Size<DevicePixels>, pose: Pose) -> Bounds<Pixels> {
         let image = ObjectFit::Contain.get_bounds(self.bounds, source);
-        let offset = point(px(pose.x as f32 * self.unit), px(pose.y as f32 * self.unit));
-        Bounds::centered_at(self.bounds.center() + offset, image.size.map(|n| n * pose.scale as f32))
+        Bounds::centered_at(self.center(pose), image.size.map(|n| n * pose.scale as f32))
     }
 
     fn shifted(self, mut pose: Pose, delta: Point<Pixels>, mode: Adjustment) -> Pose {
@@ -160,10 +172,11 @@ impl Frame {
             if amount == 0. { base } else { (base * units + amount).round() / units }
         };
         match mode {
-            Adjustment::Move => {
+            Adjustment::Move | Adjustment::Key(_) => {
                 let pixels = |n: Pixels| (n.as_f32() / self.unit).round() as f64;
-                if !pose.keyed_x { pose.x += pixels(delta.x); }
-                if !pose.keyed_y { pose.y += pixels(delta.y); }
+                let moving_key = matches!(mode, Adjustment::Key(_));
+                if pose.keyed_x == moving_key { pose.x += pixels(delta.x); }
+                if pose.keyed_y == moving_key { pose.y += pixels(delta.y); }
             }
             // One frame height up doubles the size; the same distance down halves it.
             Adjustment::Scale => pose.scale *= (1. + (-dy).max(0.)) / (1. + dy.max(0.)),
@@ -191,8 +204,7 @@ fn cancel(slot: &mut Option<Drag>, cx: &mut Context<Option<Drag>>) {
     if slot.take().is_some() { cx.notify(); }
 }
 
-fn begin(state: &Gesture, frame: Frame, base: Pose, e: &MouseDownEvent, window: &mut Window, cx: &mut App) {
-    let Some(mode) = base.adjustment(e.modifiers) else { return };
+fn begin(state: &Gesture, frame: Frame, base: Pose, mode: Adjustment, e: &MouseDownEvent, window: &mut Window, cx: &mut App) {
     // Preserve the timeline/editor's keyboard focus. Only this press owns Escape.
     let host = window.window_handle();
     let weak = state.downgrade();
@@ -235,7 +247,7 @@ fn capture(state: Gesture, owner: WeakEntity<CreationPanel>, key: String, base: 
         } else if phase.bubble() && e.button == MouseButton::Left && hit.as_ref().is_some_and(|h| h.is_hovered_at(e.position, window))
             && Rotation::new(base.rotation).contains(picture, e.position)
             && panel.update(cx, |view, cx| view.can_place(window) && !view.settings_composing(window, cx)).unwrap_or(false) {
-            begin(&press, frame, base, e, window, cx);
+            if let Some(mode) = base.adjustment(e.modifiers) { begin(&press, frame, base, mode, e, window, cx); }
         }
     });
     let motion = state.clone();
@@ -262,13 +274,14 @@ fn capture(state: Gesture, owner: WeakEntity<CreationPanel>, key: String, base: 
         let _ = owner.update(cx, |view, cx| {
             cx.notify();
             if pose == drag.base || !view.can_place(window) { return; }
-            let Some((track, clip)) = view.sequence().and_then(|s| visual(s, &view.video.track, view.video.cursor)) else { return };
+            let Some((track, clip)) = view.sequence().and_then(|s| view.placement_target(s)) else { return };
             if view.placement_key(clip) != key || track["locked"] == true { return; }
             let target = id(clip).to_owned();
             let prefix = view.prop_prefix(clip);
             let saved = Pose::read(clip, view.video.cursor);
             let mut edits = Vec::new();
             for (name, value) in pose.changes(drag.base) {
+                if matches!(drag.mode, Adjustment::Key(_)) { edits.push((name, value)); continue; }
                 if let Some(input) = view.fields.get(&format!("{prefix}{name}")) {
                     input.update(cx, |input, cx| input.set_value(value.to_string(), window, cx));
                 }
@@ -278,7 +291,11 @@ fn capture(state: Gesture, owner: WeakEntity<CreationPanel>, key: String, base: 
             view.track_edit(cx, |track| {
                 editable(track)?;
                 let clip = list(track, "clips").iter_mut().find(|c| id(c) == target).ok_or(crate::i18n::tr("请选择片段"))?;
-                for (name, value) in edits { clip[name] = json!(value); }
+                for (name, value) in edits {
+                    if let Adjustment::Key(at) = drag.mode {
+                        motion::set_key(list(&mut clip["animation"], name), at, value);
+                    } else { clip[name] = json!(value); }
+                }
                 Ok(())
             });
         });
@@ -292,6 +309,12 @@ fn visual<'a>(seq: &'a Value, track: &str, cursor: i64) -> Option<(&'a Value, &'
 }
 
 impl CreationPanel {
+    fn placement_target<'a>(&self, seq: &'a Value) -> Option<(&'a Value, &'a Value)> {
+        let (track, active) = visual(seq, &self.video.track, self.video.cursor)?;
+        let clip = self.picked_block(track).unwrap_or(active);
+        (!ai(clip)).then_some((track, clip))
+    }
+
     fn still_poster(&self) -> bool {
         self.video.drag.is_none() && self.video.scrub.is_none() && self.video.playing.is_none() && !self.video.playback.playing()
     }
@@ -310,20 +333,23 @@ impl CreationPanel {
         if !self.can_place(window) { return None; }
         let state: Gesture = window.use_keyed_state(self.placement_key(clip), cx, |_, _| None);
         let drag = state.read(cx).as_ref()?;
+        if matches!(drag.mode, Adjustment::Key(_)) { return None; }
         drag.preview.changes(drag.base).find(|(name, _)| *name == path).map(|(_, n)| n.to_string())
     }
 
     pub(super) fn positioned_cover(&self, seq: &Value, composite: bool, window: &mut Window,
         cx: &mut Context<Self>) -> Option<(AnyElement, Option<String>)> {
-        let (track, clip) = visual(seq, &self.video.track, self.video.cursor)?;
+        let (track, clip) = self.placement_target(seq)?;
         let enabled = track["locked"] != true && self.can_place(window);
         if composite && !enabled { return None; }
         let asset = find(&self.data["project"]["assets"], label(&clip["assetId"]))?;
-        let path = asset["thumbnail"].as_str()?;
-        let image = window.use_asset::<ImgResourceLoader>(&Path::new(path).to_path_buf().into(), cx)?.ok()?;
+        let image = asset["thumbnail"].as_str().and_then(|path| {
+            window.use_asset::<ImgResourceLoader>(&Path::new(path).to_path_buf().into(), cx)?.ok()
+        });
+        let has_poster = image.is_some();
         let resolution = |v: &Value| Some(size(DevicePixels::from(v["width"].as_u64()?), DevicePixels::from(v["height"].as_u64()?)));
         let sequence = resolution(seq)?;
-        let source = resolution(asset).unwrap_or_else(|| image.size(0));
+        let source = resolution(asset).or_else(|| image.as_ref().map(|im| im.size(0))).unwrap_or(sequence);
         let saved = Pose::read(clip, self.video.cursor);
         let base = if self.still_poster() && track["locked"] != true && self.video.preview_file(&self.data).is_none() {
             let prefix = self.prop_prefix(clip);
@@ -336,26 +362,34 @@ impl CreationPanel {
             (key, state)
         });
         let drag = gesture.as_ref().and_then(|(_, state)| state.read(cx).as_ref());
-        let pose = drag.map_or(base, |drag| drag.preview);
         let mode = drag.map(|drag| drag.mode);
-        let local = !composite || pose != saved || mode.is_some();
-        let hint = (enabled && local).then(|| pose.caption(mode));
+        let mut pose = drag.map_or(base, |drag| drag.preview);
+        let motion = gesture.as_ref().and_then(|(_, state)| {
+            let motion = Motion::read(clip, self.video.cursor, base, drag)?;
+            pose = motion.current;
+            Some(motion.overlay(sequence, state.clone(), owner.clone(), self.palette))
+        });
+        if !has_poster && motion.is_none() { return None; }
+        let local = has_poster && (!composite || pose != saved || mode.is_some());
+        let readout = drag.map_or(pose, |d| d.preview);
+        let hint = (enabled && local).then(|| readout.caption(mode));
         let measure = gesture.as_ref().map(|(_, state)| state.clone());
         let cover = canvas(move |bounds, window, cx| {
             let frame = Frame::fit(bounds, sequence);
             let visible = frame.bounds.intersect(&window.content_mask().bounds);
-            let pose = measure.as_ref().and_then(|state| state.update(cx, |slot, cx| {
-                if slot.as_ref().is_some_and(|drag| drag.frame != frame || visible.is_empty()) { cancel(slot, cx); }
-                slot.as_ref().map(|d| d.preview)
-            })).unwrap_or(base);
+            if let Some(state) = measure {
+                state.update(cx, |slot, cx| {
+                    if slot.as_ref().is_some_and(|drag| drag.frame != frame || visible.is_empty()) { cancel(slot, cx); }
+                });
+            }
             let picture = frame.picture(source, pose);
             let turn = Rotation::new(pose.rotation);
             let outer = Bounds::centered_at(picture.center(), turn.extent(picture.size.map(|n| n.as_f32())).map(px));
             let area = outer.intersect(&visible);
-            let hit = (enabled && !area.is_empty()).then(|| window.insert_hitbox(area, HitboxBehavior::Normal));
+            let hit = (enabled && has_poster && !area.is_empty()).then(|| window.insert_hitbox(area, HitboxBehavior::Normal));
             (frame, picture, outer, turn, hit, pose, !area.is_empty())
         }, move |_, (frame, picture, outer, turn, hit, pose, visible), window, cx| {
-            if local && visible && pose.opacity > 0. {
+            if local && visible && pose.opacity > 0. && let Some(image) = image {
                 let image = turn.poster(image, source, window, cx);
                 window.with_content_mask(Some(gpui::ContentMask { bounds: frame.bounds }), |window| {
                     let _ = window.paint_image(outer, outer, Default::default(), image, 0, false);
@@ -368,7 +402,8 @@ impl CreationPanel {
             .child(canvas(|_, _, _| (), move |bounds, _, window, _| {
                 window.paint_quad(fill(Frame::fit(bounds, sequence).bounds, rgb(0)));
             }).absolute().inset_0().size_full()))
-            .child(div().absolute().inset_0().size_full().opacity(pose.opacity as f32).child(cover));
+            .child(div().absolute().inset_0().size_full().opacity(pose.opacity as f32).child(cover))
+            .children(motion);
         if !enabled { return Some((layer.into_any_element(), hint)); }
         let key = ElementId::from(format!("video-placement:{}:{}", self.video.track, id(clip)));
         let (mut layer, gain) = style::feedback(layer.id(key.clone()), key, self.wire.scope().epoch, true, self.palette, window, cx);
@@ -381,8 +416,11 @@ impl CreationPanel {
             let scale = if pose.keyed_scale { crate::i18n::tr("缩放关键帧") } else { crate::i18n::tr("Shift ↕ 缩放") };
             let rotation = if pose.keyed_rotation { crate::i18n::tr("旋转关键帧") } else { crate::i18n::tr("Ctrl ↔ 旋转") };
             let opacity = if pose.keyed_opacity { crate::i18n::tr("不透明度关键帧") } else { crate::i18n::tr("Ctrl+Shift ↕ 不透明度") };
-            let text = if mode.is_some() { crate::tr_format!("{} · 松开保存 · Esc 取消", "{} · Release to save · Esc to cancel", pose.caption(mode)) }
-                else { format!("{movement}　{scale}　{rotation}　{opacity}") };
+            let text = if mode.is_some() { crate::tr_format!("{} · 松开保存 · Esc 取消", "{} · Release to save · Esc to cancel", readout.caption(mode)) }
+                else if !has_poster { crate::tr_format!("拖动关键点", "Drag a keyframe") }
+                else if pose.keyed_x || pose.keyed_y {
+                    crate::tr_format!("拖动关键点 · {}　{}　{}　{}", "Drag a keyframe · {}　{}　{}　{}", movement, scale, rotation, opacity)
+                } else { format!("{movement}　{scale}　{rotation}　{opacity}") };
             layer = layer.child(div().absolute().top(px(4.)).left(px(4.)).right(px(4.)).opacity(gain).text_size(type_px(13.))
                 .line_height(px(18.)).text_color(rgb(0xffffff)).child(text));
         }

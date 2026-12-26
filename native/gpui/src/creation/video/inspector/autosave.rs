@@ -133,7 +133,7 @@ impl CreationPanel {
         self.video.save.composing.as_ref().is_some_and(gpui::AnyWeakEntity::is_upgradable)
     }
 
-    pub(in crate::creation::video) fn properties_pending(&self) -> bool {
+    pub(in crate::creation) fn properties_pending(&self) -> bool {
         !self.video.save.pending.is_empty() || self.video.save.flight.is_some() || self.composing_property()
             || self.page == CreationPage::Nodes && self.board.has_edits()
     }

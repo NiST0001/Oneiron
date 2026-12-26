@@ -2,7 +2,14 @@
 use super::*;
 use crate::i18n::tr;
 use gpui::rgb;
-use std::time::{Duration, Instant};
+use crate::sidebar::pending_navigation::{PendingGroup, PendingScope};
+use std::time::Instant;
+
+#[path = "groups/message.rs"]
+mod message;
+#[path = "groups/state.rs"]
+mod state;
+use message::Message;
 
 #[path = "groups/chat.rs"]
 mod chat;
@@ -10,6 +17,8 @@ mod chat;
 mod editor;
 #[path = "groups/input.rs"]
 mod input;
+#[path = "groups/insights.rs"]
+mod insights;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "groups/tests.rs"]
 mod tests;
@@ -18,15 +27,21 @@ mod tests;
 pub(super) struct Rooms {
     pub list: Vec<Value>,
     current: Value,
-    messages: Vec<Value>,
+    messages: Vec<Message>,
     earlier: bool,
-    speaker: Option<String>,
+    pending: Vec<(String, PendingGroup)>,
     running_mode: String,
-    read: Option<Instant>,
+    sync: state::RoomSync,
     duties: BTreeMap<String, Entity<InputState>>,
-    drafts: BTreeMap<String, Entity<TextareaState>>,
-    sent: Option<String>,
-    accepted: Option<(String, String)>,
+    drafts: BTreeMap<String, input::GroupDraft>,
+    sent: Option<input::GroupSend>,
+    activity: BTreeMap<String, state::Activity>,
+    speakers: Vec<Message>,
+    extras: input::InputExtras,
+    reader: chat::Reader,
+    usage: Value,
+    relations: Value,
+    insights: insights::Insights,
 }
 
 fn mode(key: &str) -> &'static str {
@@ -52,54 +67,78 @@ impl BotPanel {
     }
 
     fn group_args(&self) -> Value {
-        json!({"groupId":self.rooms.current["id"], "after":self.rooms.messages.last().and_then(|m| m["seq"].as_u64()).unwrap_or(0)})
+        let mut args = json!({"groupId":self.rooms.current["id"], "after":self.rooms.last()});
+        if let Some(page) = self.rooms.insights.usage_page(self) { args["usagePage"] = page; }
+        args
     }
     pub(super) fn group_request(&mut self, op: &str, cx: &mut Context<Self>) {
+        if op == "group.read" {
+            self.rooms.sync.failed_seen = None;
+            self.rooms.sync.dirty = true;
+            cx.notify();
+            return;
+        }
         self.send(op, self.group_args(), cx);
     }
-    pub(crate) fn refresh_group(&mut self, now: Instant, cx: &mut Context<Self>) {
-        if self.page == Page::Group && self.rooms.speaker.is_some() && self.ready() && self.error.is_none()
-            && self.rooms.read.is_some_and(|last| now.saturating_duration_since(last) >= Duration::from_millis(700)) {
-            self.group_request("group.read", cx);
+    fn group_actors(&self) -> impl Iterator<Item = (&str, PendingScope)> {
+        // The member runtime reports its first stage only after accepting this turn.
+        self.rooms.speakers.iter().filter_map(|m| {
+            if m.stage.is_empty() || m.session_path.is_empty() { return None; }
+            Some((m.bot_id.as_deref()?, PendingScope { cwd: m.cwd.clone(), path: m.session_path.clone() }))
+        })
+    }
+
+    pub(crate) fn group_sessions(&self) -> Vec<PendingScope> {
+        if self.page != Page::Group { return Vec::new(); }
+        self.group_actors().map(|(_, scope)| scope).collect()
+    }
+
+    pub(crate) fn group_files(&mut self, room: &str, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        if !self.rooms.list.iter().any(|group| group["id"] == room) { return; }
+        self.rooms.drafts.entry(room.into()).or_default()
+            .add_paths(paths.into_iter().filter_map(|p| p.into_os_string().into_string().ok()));
+        cx.notify();
+    }
+
+    pub(crate) fn sync_group_requests(&mut self, panel: &Entity<crate::backend_interactions::InteractionPanel>, cx: &mut Context<Self>) {
+        let nav = panel.read(cx).pending_navigation();
+        let next: Vec<_> = self.group_actors().filter_map(|(id, scope)| {
+            nav.groups().find(|group| group.scope == scope).map(|group| (id.to_owned(), group.clone()))
+        }).collect();
+        if self.rooms.pending != next {
+            self.rooms.pending = next;
+            cx.notify();
         }
     }
 
     pub(super) fn receive_group(&mut self, op: &str, mut data: Value, cx: &mut Context<Self>) {
+        if op == "group.relations" { self.rooms.relations = data["relations"].take(); return; }
         if data["groups"].is_array() { self.rooms.list = rows(&data["groups"]).to_vec(); }
         if op == "group.delete" {
-            self.rooms.drafts.remove(label(&self.form["id"]));
+            let id = label(&self.form["id"]);
+            self.rooms.drafts.remove(id);
+            self.rooms.activity.remove(id);
             self.rooms.current = Value::Null;
             self.rooms.messages.clear();
             self.show(Page::List, Value::Null);
+            self.error = data["warning"].as_str().map(crate::i18n::message);
             return;
         }
         let open = self.page != Page::Group || self.rooms.current["id"] != data["group"]["id"];
-        let append = data["after"].is_number();
-        let prepend = data["before"].is_number();
-        let at_end = self.scroll.max_offset().y + self.scroll.offset().y <= px(2.);
-        if open { self.show(Page::Group, Value::Null); cx.emit(ShowBotPage); }
+        if open {
+            self.rooms.insights = Default::default();
+            self.rooms.relations = Value::Null;
+            self.rooms.messages.clear();
+            self.rooms.sync = Default::default();
+            self.rooms.sync.dirty = self.rooms.activity.get(label(&data["group"]["id"]))
+                .is_some_and(|a| a.revision > data["revision"].as_u64().unwrap_or_default());
+            self.show(Page::Group, Value::Null);
+            cx.emit(ShowBotPage);
+        }
         self.rooms.current = data["group"].take();
         if let Some(row) = self.rooms.list.iter_mut().find(|g| g["id"] == self.rooms.current["id"]) {
             *row = self.rooms.current.clone();
         }
-        self.rooms.read = Some(Instant::now());
-        self.rooms.speaker = data["speaker"].as_str().map(str::to_owned);
-        self.rooms.running_mode = label(&data["runningMode"]).to_owned();
-        self.error = data["problem"].as_str().map(crate::i18n::message);
-        let Value::Array(mut incoming) = data["messages"].take() else { return; };
-        if op == "group.send" {
-            self.rooms.accepted = self.rooms.sent.take().map(|text| (label(&self.rooms.current["id"]).to_owned(),text));
-        }
-        if !append || data["earlier"] == true { self.rooms.earlier = data["earlier"] == true; }
-        if prepend {
-            incoming.append(&mut self.rooms.messages);
-            self.rooms.messages = incoming;
-        } else if append && data["earlier"] != true {
-            if !incoming.is_empty() && (at_end || op == "group.send") { self.scroll.scroll_to_bottom(); }
-            self.rooms.messages.extend(incoming);
-        } else {
-            self.rooms.messages = incoming;
-            self.scroll.scroll_to_bottom();
-        }
+        self.adopt_group_page(&mut data, open);
     }
 }

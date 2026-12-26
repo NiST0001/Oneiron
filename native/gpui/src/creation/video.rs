@@ -9,9 +9,12 @@ mod edit;
 mod inspector;
 mod layout;
 mod monitor;
+mod video_shuttle;
 mod playback;
+pub(super) use playback::helper;
 mod review;
 mod position;
+mod snapshot;
 mod timeline;
 mod captions;
 mod exchange;
@@ -46,7 +49,10 @@ pub(super) struct VideoState {
     asset: String,
     cursor: i64,
     playing: Option<(Instant, i64)>,
+    shuttle: Option<video_shuttle::Shuttle>,
     playback: playback::Playback,
+    quality: monitor::Quality,
+    gpu_composite: bool,
     program_rail: Option<(i64, crate::controls::slider::Rail)>,
     scrub: Option<gpui::Bounds<gpui::Pixels>>,
     switcher: String,
@@ -58,7 +64,8 @@ pub(super) struct VideoState {
     snap: bool,
     format: bool,
     drag: Option<timeline::Drag>,
-    pub(super) pending_drop: Option<Value>,
+    snapshot: Option<snapshot::Snapshot>,
+    pub(super) pending_drop: Option<Rc<Value>>,
     menu: Option<timeline::Menu>,
     review: Option<review::Review>,
     inspector_bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
@@ -84,12 +91,11 @@ impl VideoState {
     }
 
     fn stop_motion(&mut self) {
+        self.shuttle = None;
         self.playing = None;
         self.playback.stop();
         self.scrub = None;
-        self.zoom_wheel.cancel();
-        self.pan_wheel.cancel();
-        self.track_wheel.cancel();
+        self.cancel_timeline_wheels();
         self.desk.cancel();
         self.drag = None;
         self.preview_revision = None;
@@ -99,11 +105,10 @@ impl VideoState {
         self.menu = None;
         self.catalog = None;
         self.review = None;
+        self.shuttle = None;
         self.playing = None;
         self.scrub = None;
-        self.zoom_wheel.cancel();
-        self.pan_wheel.cancel();
-        self.track_wheel.cancel();
+        self.cancel_timeline_wheels();
         self.desk.cancel();
         self.drag = None;
         self.preview_revision = None;
@@ -145,6 +150,8 @@ impl VideoState {
         self.thumbs.clear();
         self.thumb_pending.clear();
         self.lanes = None;
+        self.snapshot = None;
+        self.pending_drop = None;
         std::mem::replace(&mut self.sequence, sequence.to_owned())
     }
 }
@@ -293,7 +300,7 @@ impl CreationPanel {
                     let assets = rows(&view.data["project"]["assets"]);
                     let size = grid.bounds(i).size;
                     if let Some(&index) = folders.get(i) {
-                        view.folder_card(&view.data["assetTree"][index], list, size.height.as_f32(),
+                        view.folder_card(&view.data["assetTree"][index], list, size.height.as_f32(), size.height.as_f32(),
                             &counts, &children, &page_focus, Some(handle), window, cx)
                     } else {
                         let asset = &assets[items[i - folders.len()]];
@@ -413,15 +420,6 @@ impl CreationPanel {
         header
     }
 
-    // Keep the released frame visible without changing the editable project snapshot.
-    fn pending_drop(&self) -> Option<&Value> {
-        let args = self.wire.pending_args("timeline.edit")?;
-        let project = &self.data["project"];
-        self.video.pending_drop.as_ref().filter(|seq| args["projectId"] == project["id"]
-            && args["revision"] == project["revision"] && args["sequenceId"] == self.video.sequence
-            && seq["id"] == args["sequenceId"])
-    }
-
     pub(super) fn video_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.sync_video_position();
         if !self.ready() { self.video.menu = None; self.video.catalog = None; }
@@ -431,6 +429,7 @@ impl CreationPanel {
             self.video.stop_motion();
         } else if !self.transport_ready() {
             // A pending still request keeps its preview revision.
+            self.video.shuttle = None;
             self.video.playing = None;
             // Play can flush the final keystroke. Start with the acknowledged recipe.
             if !(self.saving_properties() && self.video.playback.needs_source() && self.video.playback.playing()) {
@@ -440,9 +439,9 @@ impl CreationPanel {
             self.video.desk.cancel();
             self.video.drag = None;
         }
-        let sequence = self.pending_drop().or_else(|| self.sequence()).cloned();
+        let sequence = self.video_snapshot();
         let mut root = div().relative().w_full().min_w_0().flex().flex_col().flex_grow(1.).flex_shrink_0().text_size(type_px(16.))
-            .child(self.video_header(sequence.as_ref(), window, cx).mb_2());
+            .child(self.video_header(sequence.as_deref(), window, cx).mb_2());
         let Some(seq) = sequence.filter(|_| !self.video.format) else { self.video.stop_motion(); return root };
 
         let previous = self.video.cursor;
@@ -456,7 +455,7 @@ impl CreationPanel {
             if self.video.track != id(target) { self.video.track = id(target).to_owned(); }
         }
         let preview = self.video.drag.as_ref().and_then(|drag| drag.preview(&seq, &self.video));
-        let displayed = preview.as_ref().unwrap_or(&seq);
+        let displayed = preview.as_deref().unwrap_or(&seq);
         let monitor = self.video_monitor(displayed, window, cx);
         if previous != self.video.cursor { self.video.reveal_cursor(fps(displayed)); }
         let inspector = self.video.desk.inspector_visible().then(|| {

@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { TextDecoder } from 'node:util'
 import type { ToolPermissionStore } from '../main/tool-permissions'
+import type { GroupReporter } from '../main/bots/groups/runtime'
 import { isToolPermissionCategory, type ToolPermissionCategory } from '../shared/types'
 import { CREATION_TOOL_NAME, CREATION_TOOL_OPERATIONS } from '../shared/capabilities'
 import type { CreationCommand } from '../shared/creation'
@@ -111,14 +112,14 @@ export interface DesktopRuntimeRequest {
   sessionPath: string
   leafId: string | null
 }
-type DesktopHandler = (request: DesktopRuntimeRequest) => Promise<string>
+type DesktopHandler = (request: DesktopRuntimeRequest, progress?: GroupReporter) => Promise<string>
 
 /** Authority is the actual fourth inherited pipe and its captured backend, not a JSON nonce. */
 export function attachPolicyOwnerPipe(stream: Duplex, options: {
   cwd: string; store: ToolPermissionStore; assertCurrent(): void; questions(): Promise<QuestionSettings>
   bot?: import('../shared/bots').BotChannel
   creation?: { enabled(): boolean; call(command: CreationCommand): Promise<unknown> }
-  authorize?(request: PolicyExecutionRequest, assertPipe: () => void): Promise<() => void>
+  authorize?(request: PolicyExecutionRequest, assertPipe: () => void, signal?: AbortSignal): Promise<() => void>
   onRetire?(): void
 }) {
   let retired = false, exited = false, hello = false, lastId = 0
@@ -129,7 +130,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   let nativeTaskRevision = 0
   // Reverse requests have their own IDs, separate from runtime permission calls.
   let desktopId = 0
-  const desktop = new Map<number, { resolve(text: string): void; reject(error: Error): void }>()
+  const desktop = new Map<number, { resolve(text: string): void; reject(error: Error): void; progress?: GroupReporter }>()
   const retire = () => {
     if (retired) return
     retired = true
@@ -141,6 +142,7 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   }
   // A disconnected partial transaction stays held until verified process exit.
   const leases = new Map<string, { release(): void; creationCall?: string }>()
+  const approvals = new Map<number, AbortController>()
   const pending = new Set<Promise<unknown>>()
   let readyResolve!: () => void, readyReject!: (error: Error) => void
   const ready = new Promise<void>((yes, no) => { readyResolve = yes; readyReject = no })
@@ -157,6 +159,16 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
       void io.write({ kind: 'policy-ready', version: 1 }).then(readyResolve, readyReject)
       return
     }
+    if (message.kind === 'cancel-approval') {
+      exact(message, ['kind', 'id'])
+      approvals.get(message.id)?.abort()
+      return
+    }
+    if (message.kind === 'desktop-progress') {
+      // Only the matching final result settles this desktop call.
+      try { desktop.get(message.id)?.progress?.(message.event) } catch { /* Display only. */ }
+      return
+    }
     if (message.kind === 'desktop-result') {
       const flight = desktop.get(message.id)
       if (!flight) return
@@ -168,6 +180,10 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
     exact(message, ['kind', 'id', 'method', 'params'])
     if (message.kind !== 'request' || !Number.isSafeInteger(message.id) || message.id <= lastId) throw new Error('Policy identity')
     lastId = message.id
+    // Register before yielding: begin and cancel can arrive in a single read.
+    const approval = message.method === 'execution.begin' && message.params?.permission?.subagent === true
+      ? new AbortController() : undefined
+    if (approval) approvals.set(message.id, approval)
     const operation = Promise.resolve().then(async () => {
       if (message.method === 'execution.end') {
         const p = record(message.params); exact(p, ['leaseId'])
@@ -239,13 +255,13 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
         throw new Error('Creation tool unavailable')
       }
       if (!options.authorize) throw new Error('Policy authorization port unavailable')
-      const authorization = await options.authorize(p as unknown as PolicyExecutionRequest, assertCurrent)
+      const authorization = await options.authorize(p as unknown as PolicyExecutionRequest, assertCurrent, approval?.signal)
       const lease = await options.store.beginExecution(options.cwd, p.categories as ToolPermissionCategory[], () => { assertCurrent(); authorization() })
       // Never release a possibly delivered admission on disconnect. Actual SDK
       // execute end, or its verified process exit, owns release.
       leases.set(lease.leaseId, p.toolName === CREATION_TOOL_NAME ? { ...lease, creationCall: p.toolCallId } : lease)
       return { leaseId: lease.leaseId }
-    })
+    }).finally(() => { if (approval) approvals.delete(message.id) })
     // Keep the slot through the actual response write callback, including failure.
     // Waiting on the already-settled operation here would spin while a write stalls.
     const response = operation.then(
@@ -258,11 +274,11 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   return {
     ready,
     retire,
-    async runDesktop(request: DesktopRuntimeRequest): Promise<string> {
+    async runDesktop(request: DesktopRuntimeRequest, progress?: GroupReporter): Promise<string> {
       assertCurrent()
       const id = ++desktopId
-      const result = new Promise<string>((resolve, reject) => desktop.set(id, { resolve, reject }))
-      void io.write({ kind: 'desktop', id, request }).catch(error => {
+      const result = new Promise<string>((resolve, reject) => desktop.set(id, { resolve, reject, progress }))
+      void io.write({ kind: 'desktop', id, request, ...(progress && { progress: true }) }).catch(error => {
         desktop.get(id)?.reject(error)
         desktop.delete(id)
       })
@@ -305,7 +321,10 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
     if (message.kind === 'desktop' && runDesktop) {
       const reply = { kind: 'desktop-result', id: message.id }
       if (retired) return
-      const work = runDesktop(message.request).then(text => io.write({ ...reply, text }), () => io.write(reply)).catch(() => {})
+      const run = message.progress ? runDesktop(message.request, event => {
+        void io.write({ kind: 'desktop-progress', id: message.id, event }).catch(io.fail)
+      }) : runDesktop(message.request)
+      const work = run.then(text => io.write({ ...reply, text }), () => io.write(reply)).catch(() => {})
       desktopWork.add(work)
       void work.then(() => desktopWork.delete(work))
       return
@@ -329,19 +348,24 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
     return method === 'creation.request' || method === 'bot.request'
   })
   void io.write({ kind: 'policy-hello', version: 1 }).catch(no)
-  const request = async (method: string, params: unknown, ending = false): Promise<any> => {
+  const request = async (method: string, params: unknown, ending = false, signal?: AbortSignal): Promise<any> => {
     await ready
+    signal?.throwIfAborted()
     if ((retired && !ending) || id === Number.MAX_SAFE_INTEGER) throw new Error('Policy channel unavailable')
     const requestId = ++id
     const result = new Promise<any>((resolveRequest, rejectRequest) => pending.set(requestId, { method, resolve: resolveRequest, reject: rejectRequest }))
     void io.write({ kind: 'request', id: requestId, method, params }).catch(error => {
       pending.get(requestId)?.reject(error); pending.delete(requestId)
     })
-    return result
+    if (!signal) return result
+    // Cancel just the pending decision. The original reply still owns any lease.
+    const cancel = () => { void io.write({ kind: 'cancel-approval', id: requestId }).catch(io.fail) }
+    signal.addEventListener('abort', cancel, { once: true })
+    try { return await result } finally { signal.removeEventListener('abort', cancel) }
   }
   return { ready, channel: {
-    async beginExecution(input: PolicyExecutionRequest) {
-      const reply = await request('execution.begin', input)
+    async beginExecution(input, signal) {
+      const reply = await request('execution.begin', input, false, signal)
       try {
         const value = record(reply); exact(value, ['leaseId'])
         if (!bounded(value.leaseId)) throw new Error('Invalid execution admission')

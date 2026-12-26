@@ -95,6 +95,82 @@ fn pending_navigation_accepts_an_owner_snapshot_after_selection_but_fences_late_
 }
 
 #[test]
+fn group_requests_follow_speakers_and_keep_the_parked_session_separate() {
+    use gpui::{AnyWindowHandle, WindowOptions};
+    use std::cell::RefCell;
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+            cx.new(|cx| InteractionPanel::new(window, cx))
+        }).unwrap();
+        let panel = win.entity(cx).unwrap();
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = events.clone();
+        cx.subscribe(&panel, move |source, event: &InteractionRequest, cx| {
+            // The parked route changes after emission, before the host admits the intent.
+            if event.method == AgentMethod::PermissionResolve {
+                source.update(cx, |p, cx| p.set_scope("/other".into(), None, 8, 4, false, cx));
+            }
+            assert!(source.read(cx).admits(event));
+            log.borrow_mut().push((event.method, event.group_member.clone(), event.params.clone()));
+        }).detach();
+        let a = PendingScope { cwd: "/bots/a".into(), path: "/sdk/a".into() };
+        let b = PendingScope { cwd: "/bots/b".into(), path: "/sdk/b".into() };
+        let window = AnyWindowHandle::from(win);
+        let respond = |answer: Value, cx: &mut App| window.update(cx, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                assert!(panel.external_scroll_id(window).is_none());
+                let key = panel.model.front().unwrap().0.clone();
+                let activation = Activation { scope_generation: panel.model.scope_generation,
+                    input_generation: panel.input_generation, incarnation: panel.model.cards[&key].incarnation };
+                if key.kind == InteractionKind::Questions {
+                    // Chat becomes active again while the answer button is held.
+                    panel.set_scope("/chat".into(), Some("/sdk/chat".into()), 8, 5, true, cx);
+                }
+                panel.dispatch(&key, activation, answer, window, cx);
+            });
+        }).unwrap();
+        panel.update(cx, |p, cx| {
+            p.headless_input = true;
+            p.set_tickets(Rc::new(Cell::new(0)));
+            p.set_scope("/chat".into(), Some("/sdk/chat".into()), 8, 3, true, cx);
+            p.update_permissions(8, &json!([
+                {"id":"parked", "cwd":"/chat", "sessionPath":"/sdk/chat"},
+                {"id":"crossed", "cwd":a.cwd, "sessionPath":b.path},
+                {"id":"grant", "cwd":a.cwd, "sessionPath":a.path}
+            ]), cx);
+            p.update_questions(8, &json!([{"id":"ask", "cwd":b.cwd, "sessionPath":b.path, "method":"confirm"}]), cx);
+            p.set_group_sessions(vec![b.clone(), a.clone()], 8, cx);
+            p.update_permissions(7, &json!([]), cx);
+            assert_eq!(p.model.front().unwrap().1, 1);
+        });
+        respond(json!("allow-once"), cx);
+        panel.update(cx, |p, cx| {
+            p.set_group_sessions(vec![b.clone()], 8, cx);
+            let mut receipt = Response { connection_epoch: 7, ticket: 1, id: 1,
+                method: AgentMethod::PermissionResolve, result: Ok(Value::Null) };
+            assert!(!p.model.receive(&receipt));
+            receipt.connection_epoch = 8;
+            assert!(p.model.receive(&receipt));
+            assert_eq!(p.model.front().unwrap().0.id, "ask");
+        });
+        respond(json!({"confirmed":false}), cx);
+        panel.update(cx, |p, cx| {
+            p.set_group_sessions(Vec::new(), 8, cx);
+            assert_eq!(p.model.front().unwrap().0.id, "parked");
+        });
+        window.update(cx, |_, window, cx| {
+            assert_eq!(panel.read(cx).external_scroll_id(window).unwrap().1, Some(InteractionKind::Permissions));
+        }).unwrap();
+        assert_eq!(events.take(), [
+            (AgentMethod::PermissionResolve, Some(a), json!({"requestId":"grant", "resolution":"allow-once"})),
+            (AgentMethod::QuestionResolve, Some(b), json!({"requestId":"ask", "response":{"confirmed":false}})),
+        ]);
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+#[test]
 fn requests_advance_one_at_a_time_in_session_arrival_order() {
     use InteractionKind::{Permissions, Questions};
     let mut model = Model { active: true, scope: Some(Scope {

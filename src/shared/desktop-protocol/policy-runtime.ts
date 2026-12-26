@@ -70,7 +70,7 @@ export interface PermissionRuntimeChannel {
     enabled(): Promise<boolean>
     call(toolCallId: string, command: import('../creation').CreationCommand): Promise<unknown>
   }
-  beginExecution(request: PolicyExecutionRequest): Promise<{ leaseId: string }>
+  beginExecution(request: PolicyExecutionRequest, signal?: AbortSignal): Promise<{ leaseId: string }>
   endExecution(leaseId: string): Promise<void>
   getQuestionSettings(): Promise<QuestionSettings>
   /** Internal runtime composition; never placed on the extension facade. */

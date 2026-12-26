@@ -212,7 +212,12 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       try { publish(IPC_EVENTS.CreationRenderProgress, value) }
       catch { /* Completion still belongs to the original request. */ }
     },
-    committed({ projectId, revision, canvasId, job, notice }: CreationProjectChange) {
+    committed({ projectId, revision, canvasId, job, notice, ui }: CreationProjectChange) {
+      if (ui) {
+        owner.assertCurrent()
+        if (nativeDocumentClosed) throw new Error('创作窗口已关闭')
+        return publish(IPC_EVENTS.CreationProjectChanged, { projectId, revision, ui })
+      }
       if (!owner.isCurrent || nativeDocumentClosed) return
       try {
         publish(IPC_EVENTS.CreationProjectChanged, { projectId, revision, canvasId, notice,
@@ -564,7 +569,10 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           changed: path => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged({ sessionPath: path }) }
         }, () => botReflection?.changed(),
         sessionPath => bridge.withSessionOperation(() => bridge.stopSessionBackend(sessionPath)),
-        (bot, turn, signal) => bridge.groupBot(bot, turn, signal))] : []),
+        (bot, turn, signal, progress) => bridge.groupBot(bot, turn, signal, progress),
+        event => {
+          if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotGroup, event)
+        })] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent
@@ -718,6 +726,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     shutdown,
     notifyNativeDocumentClosed() {
       nativeDocumentClosed = true
+      creation?.windowClosed()
       projectCatalog?.retire()
       textTransport.retire()
       conversation.retire()

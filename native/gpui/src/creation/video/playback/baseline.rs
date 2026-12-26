@@ -228,7 +228,7 @@ fn measure_play(label: &str, kind: &str, movie: &Value, rate: f64, start: i64, d
         if let Some((pts, views)) = slot.frame.take() {
             cache.borrow_mut().cache_frame(1, (pts * rate).round() as i64, &views);
             surface.update(&views);
-            bytes.set(bytes.get() + views[0].frame.as_ref().as_ref().len());
+            bytes.set(bytes.get() + views.byte_len());
             arrivals.borrow_mut().push((pts, began.elapsed().as_secs_f64() * 1000.));
         }
         if began.elapsed() > limit { slot.stop = true; stop.set(true); }
@@ -353,7 +353,7 @@ fn creation_playback_jog() {
             let elapsed = request.elapsed().as_secs_f64() * 1000.;
             if frame > 0 { samples.push(elapsed); }
             assert_eq!((pts * rate).round() as i64, frame);
-            assert_eq!(*decoder.get_or_insert(views[0].frame.source), views[0].frame.source);
+            assert_eq!(*decoder.get_or_insert(views.frame.source), views.frame.source);
         }
         playback.stop();
         worker.join().unwrap().unwrap();

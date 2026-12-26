@@ -4,6 +4,28 @@ use crate::{controls::slider::SliderInput, workspace_dock::Axis};
 use gpui::Pixels;
 use gpui_base::motion::{Interpolate, transition};
 
+mod source;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Preset { #[default] Standard, Dual, Tracks }
+
+#[derive(Clone, Copy, Default)]
+struct Arrangement {
+    widths: [Option<f32>; 2],
+    folded: [bool; 2],
+    share: Option<f32>,
+}
+
+impl Preset {
+    fn defaults(self) -> Arrangement {
+        match self {
+            Self::Standard => Arrangement::default(),
+            Self::Dual => Arrangement { folded: [false, true], share: Some(0.7), ..Default::default() },
+            Self::Tracks => Arrangement { folded: [true; 2], share: Some(0.25), ..Default::default() },
+        }
+    }
+}
+
 const MIN_SIDE: [f32; 2] = [194., 256.];
 const MIN_MONITOR: f32 = 392.;
 const DEFAULT_SIDE: [f32; 2] = [246., 308.];
@@ -50,6 +72,7 @@ pub(super) struct Heights {
 // remaining width above the monitor minimum, even on a fast change of tools.
 #[derive(Clone, Copy, PartialEq)]
 struct Frame {
+    source: f32,
     left: f32,
     right: f32,
     heights: Heights,
@@ -60,6 +83,7 @@ impl Interpolate for Frame {
         let a = self.heights;
         let b = next.heights;
         Self {
+            source: self.source.interpolate(&next.source, t),
             left: self.left.interpolate(&next.left, t),
             right: self.right.interpolate(&next.right, t),
             heights: Heights {
@@ -90,6 +114,8 @@ pub(super) struct Desk {
     pub(super) tool: Tool,
     pub(super) monitor: Option<monitor::Controls>,
     pub(super) timeline: Option<timeline::Controls>,
+    preset: Preset,
+    layouts: [Option<Arrangement>; 3],
     widths: [Option<f32>; 2],
     folded: [bool; 2],
     large: bool,
@@ -100,6 +126,26 @@ pub(super) struct Desk {
 }
 
 impl Desk {
+    fn select_layout(&mut self, preset: Preset) {
+        self.cancel();
+        if self.preset != preset {
+            self.layouts[self.preset as usize] = Some(Arrangement {
+                widths: self.widths, folded: self.folded, share: self.shares[0],
+            });
+            let saved = self.layouts[preset as usize].unwrap_or_else(|| preset.defaults());
+            self.widths = saved.widths;
+            self.folded = saved.folded;
+            self.shares[0] = saved.share;
+            self.preset = preset;
+        }
+        self.tool = Tool::Edit;
+        self.large = false;
+    }
+
+    fn dual(&self) -> bool { self.preset == Preset::Dual && self.tool == Tool::Edit && !self.large }
+
+    fn inline_source(&self, width: f32) -> bool { self.dual() && width >= MIN_MONITOR + source::MIN_WIDTH }
+
     pub(super) fn inspector_visible(&self) -> bool { self.tool == Tool::Edit && !self.large && !self.folded[1] }
 
     pub(super) fn reveal_inspector(&mut self, page: &ScrollHandle) {
@@ -114,6 +160,7 @@ impl Desk {
     // Unfitted sides move below the timeline so they never separate it from the monitor.
     fn splits(&self, width: f32) -> [Option<Split>; 2] {
         let mut room = width - MIN_MONITOR;
+        if self.inline_source(width) { room -= source::MIN_WIDTH; }
         let mut split = [None; 2];
         for (side, min) in MIN_SIDE.into_iter().enumerate() {
             let cost = min + Axis::X.strip_width();
@@ -198,7 +245,7 @@ impl CreationPanel {
             let desk = &mut this.video.desk;
             let divider = desk.divider(split);
             match input {
-                Grab { double: true, .. } if axis == Axis::Y => *desk.setting(divider) = None,
+                Grab { double: true, .. } => *desk.setting(divider) = None,
                 Grab { at, .. } => desk.drag = Some((divider, at, *desk.setting(divider))),
                 Step(delta) => *desk.setting(divider) = Some(divider.shifted(delta)),
             }
@@ -209,7 +256,15 @@ impl CreationPanel {
         let desk = &self.video.desk;
         let large = desk.large;
         // Keep the tool tabs in the same place when the side toggles leave.
-        let mut bar = style::actions().gap_1().w(px(164.)).max_w_full().justify_end();
+        let mut bar = style::actions().gap_1().w(px(354.)).max_w_full().justify_end();
+        for (preset, title) in [(Preset::Standard, crate::i18n::tr("标准")), (Preset::Dual, crate::i18n::tr("双监看")),
+            (Preset::Tracks, crate::i18n::tr("多轨"))] {
+            let active = !large && desk.tool == Tool::Edit && desk.preset == preset;
+            let button = self.action(("video-layout", preset as usize), title, window, cx,
+                move |this, _| this.video.desk.select_layout(preset))
+                .px_2().text_size(type_px(15.)).on_any_mouse_down(|_, window, _| window.prevent_default());
+            bar = bar.child(studio::active(button, active, self.palette, window, cx));
+        }
         if !large && desk.tool == Tool::Edit {
             for (side, label) in [crate::i18n::tr("素材栏"), crate::i18n::tr("属性栏")].into_iter().enumerate() {
                 let folded = desk.folded[side];
@@ -242,16 +297,22 @@ impl CreationPanel {
         }, |_, _, _, _| ()).absolute().inset_0().size_full();
         let gutter = Axis::X.strip_width();
         let tool_width = (tool.is_some() && width >= MIN_MONITOR + 376.).then(|| (width * 0.46).min(760.));
+        let left_width = left.map_or(0., |s| s.width + gutter);
+        let right_width = right.map_or_else(|| tool_width.map_or(0., |w| w + 8.), |s| s.width + gutter);
         let target = Frame {
-            left: left.map_or(0., |s| s.width + gutter),
-            right: right.map_or_else(|| tool_width.map_or(0., |w| w + 8.), |s| s.width + gutter),
+            source: if desk.inline_source(width) { source::width(width - left_width - right_width) } else { 0. },
+            left: left_width,
+            right: right_width,
             heights: desk.heights(),
         };
 
         // Resize, direct manipulation and switching videos must never chase a tween.
-        let geometry = (Rc::as_ptr(&desk.size), width, window.viewport_size(), window.scale_factor(), desk.widths, desk.shares);
-        let last = window.use_keyed_state("video-desk-geometry", cx, |_, _| Cell::new(geometry));
-        let immediate = last.read(cx).replace(geometry) != geometry || !self.enabled || desk.drag.is_some()
+        let geometry = (Rc::as_ptr(&desk.size), width, window.viewport_size(), window.scale_factor());
+        let layout = (desk.widths, desk.shares);
+        let current = (geometry, desk.preset, layout);
+        let last = window.use_keyed_state("video-desk-geometry", cx, |_, _| Cell::new(current));
+        let (previous, preset, settings) = last.read(cx).replace(current);
+        let immediate = previous != geometry || (preset == desk.preset && settings != layout) || !self.enabled || desk.drag.is_some()
             || self.video.drag.is_some() || self.video.scrub.is_some();
         let policy = motion::timing(if immediate { 0 } else { 235 }, self.palette, window, cx);
         let frame = transition("video-desk-frame", target, policy.clone(), window, cx);
@@ -277,10 +338,15 @@ impl CreationPanel {
                 controls = Some(div().flex().justify_end().child(tool.w(px(w)).flex_none().h_full()));
             } else { below.push(tool); }
         }
+        let source = if desk.dual() {
+            let panel = self.source_monitor(window, cx);
+            if target.source > 0. { Some(panel.pr_2()) } else { below.insert(0, panel); None }
+        } else { None };
         let heights = frame.heights;
         let row = div().relative().w_full().min_w_0().flex().flex_shrink_0()
             .h(px(heights.monitor)).flex_grow(heights.monitor_share).child(measure)
             .child(shelf(frame.left, target.left, library, 0., true))
+            .child(shelf(frame.source, target.source, source, 0., true))
             .child(monitor.flex_1().h_full())
             .child(shelf(frame.right, target.right, controls, offset, false));
         let rack = (!below.is_empty()).then(|| div().w_full().min_w_0().flex().flex_wrap().gap_2().flex_shrink_0()
@@ -338,7 +404,7 @@ impl CreationPanel {
 #[test]
 fn tool_transition_shares_space_without_changing_tracks_or_losing_the_monitor() {
     let mut desk = Desk::default();
-    let edit = Frame { left: 262., right: 324., heights: desk.heights() };
+    let edit = Frame { source: 0., left: 262., right: 324., heights: desk.heights() };
     let captions = Frame { left: 0., right: 560., ..edit };
     let halfway = edit.interpolate(&captions, 0.5);
     assert_eq!((halfway.left, halfway.right), (131., 442.));
@@ -346,7 +412,7 @@ fn tool_transition_shares_space_without_changing_tracks_or_losing_the_monitor() 
     assert_eq!(halfway.heights.monitor, edit.heights.monitor);
     assert!(halfway.interpolate(&edit, 0.) == halfway);
     desk.large = true;
-    let large = Frame { left: 0., right: 0., heights: desk.heights() };
+    let large = Frame { source: 0., left: 0., right: 0., heights: desk.heights() };
     for step in 0..=10 {
         let frame = halfway.interpolate(&large, step as f32 / 10.);
         assert!(980. - frame.left - frame.right >= MIN_MONITOR);

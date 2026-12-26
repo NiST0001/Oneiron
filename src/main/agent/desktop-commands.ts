@@ -5,6 +5,7 @@ import { sessionForkPoints, sessionMode } from './wire'
 import { promptPreview } from './utils'
 import { isDesktopInspection } from '../../shared/slash-commands'
 import type { DesktopRuntimeRequest } from '../../host/policy-pipe'
+import type { GroupCommand, GroupReporter } from '../bots/groups/runtime'
 
 // The SDK exposes these helpers to its interactive mode, outside its public barrel.
 // Resolve against the same installed SDK as the active runtime, only on invocation.
@@ -80,14 +81,14 @@ async function llama(session: AgentSession, argument: string): Promise<string> {
 export async function runDesktopCommand(session: AgentSession | undefined, request: DesktopRuntimeRequest,
   taskEditor?: import('./task-planning').TaskEditor, compactBot?: () => Promise<string>,
   reflectBot?: () => Promise<string>, wakeBot?: (id: string) => Promise<string>,
-  groupBot?: (argument: string, stop: boolean) => Promise<string>): Promise<string> {
+  groupBot?: GroupCommand, progress?: GroupReporter): Promise<string> {
   if (!session || session.sessionId !== request.sessionId || session.sessionFile !== request.sessionPath) {
     throw new Error('Desktop session changed')
   }
   const { name, argument } = request
   if (name === 'bot-group' || name === 'bot-group-stop') {
     if (!groupBot) throw new Error('Bot group unavailable')
-    return groupBot(argument, name === 'bot-group-stop')
+    return groupBot(argument, name === 'bot-group-stop', progress)
   }
   if (name === 'bot-wakeup') {
     if (!wakeBot) throw new Error('Bot wakeup unavailable')

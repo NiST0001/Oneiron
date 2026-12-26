@@ -6,8 +6,8 @@ import { runMedia } from './programs'
 import { reportItem, type ItemProgress } from './assets'
 import { renderPreview, renderSequence } from './render'
 
-type Region = { x: number; y: number; width: number; height: number }
-type Motion = { frame: number; x: number; y: number; error: number }
+export type Region = { x: number; y: number; width: number; height: number }
+export type Motion = { frame: number; x: number; y: number; error: number }
 
 // The pipe has arbitrary chunk boundaries. Reuse one RGB frame, even for a long selection.
 async function decode(file: string, width: number, height: number, count: number, sample: (rgb: Buffer, index: number) => void) {

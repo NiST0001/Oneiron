@@ -16,7 +16,7 @@ pub(super) struct WorkbenchHost {
     view: Option<Entity<BusinessWorkbench>>,
     destination: Option<Destination>,
     dock_usage: bool,
-    dock_bots: bool,
+    dock_bots: [bool; 3],
     pub(super) bots: super::catalog_navigation::BotSessions,
     task_backend: Option<String>,
     presented: bool,
@@ -52,6 +52,15 @@ pub(super) fn display_scope(selected: Option<&Selection>, epoch: u64, revision: 
     (selected.map(|s| &s.target), epoch, selected.map_or(revision, |s| s.revision), active)
 }
 
+fn creation_ui_reply(ticket: u64, request: &Value, result: Result<Value, String>) -> Value {
+    let mut args = json!({"requestId":request["requestId"], "projectId":request["projectId"], "revision":request["revision"]});
+    match result {
+        Ok(report) => args["report"] = report,
+        Err(error) => args["error"] = Value::String(error),
+    }
+    json!({"domain":"creation", "operation":"ui.reply", "target":null, "intentRevision":ticket, "args":args})
+}
+
 fn request_target_current(scope: &BusinessScope, request: &BusinessRequest) -> bool {
     if global_request(request) { return request.params.get("target") == Some(&Value::Null); }
     match request.params["domain"].as_str() {
@@ -67,6 +76,16 @@ mod settings_host_tests {
     use super::*;
     use oneiron_native_dev::business_wire::BusinessPanelState;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn creation_ui_reply_only_returns_the_request_identity_and_result() {
+        let request = json!({"requestId":"r", "projectId":"p", "revision":7, "op":"ui.selection"});
+        let reply = creation_ui_reply(42, &request, Ok(json!({"panes":[]})));
+        assert_eq!(reply, json!({"domain":"creation", "operation":"ui.reply", "target":null, "intentRevision":42,
+            "args":{"requestId":"r", "projectId":"p", "revision":7, "report":{"panes":[]}}}));
+        let failed = creation_ui_reply(43, &request, Err("hidden".into()));
+        assert_eq!(failed["args"], json!({"requestId":"r", "projectId":"p", "revision":7, "error":"hidden"}));
+    }
 
     #[test]
     fn task_refresh_tracks_runtime_start_and_replacement_without_polling() {
@@ -142,7 +161,7 @@ impl Workspace {
         let epoch = self.chat.epoch();
         // Global Settings can remain available from Bot or a non-Chat dock tab.
         // Selection-bound operations still require the exact admitted Chat target.
-        let global_settings = self.workbench.dock_bots || self.workbench.dock_usage || matches!(self.workbench.destination, Some(Destination::Models | Destination::Providers | Destination::Subagents
+        let global_settings = self.workbench.dock_bots.contains(&true) || self.workbench.dock_usage || matches!(self.workbench.destination, Some(Destination::Models | Destination::Providers | Destination::Subagents
             | Destination::General | Destination::Session | Destination::Appearance | Destination::Shortcuts | Destination::About | Destination::Diagnostics
             | Destination::Capabilities | Destination::Security | Destination::Questions | Destination::Notifications | Destination::Plugins | Destination::Usage | Destination::Creation));
         let active = presented && (self.active || global_settings) && owner.state() == OwnerState::Ready
@@ -177,7 +196,7 @@ impl Workspace {
 
     pub(crate) fn sync_workbench_dock(&mut self, git: Option<(bool, bool)>, tasks: bool, usage: bool, bots: [bool; 3], cx: &mut App) {
         self.workbench.dock_usage = usage;
-        self.workbench.dock_bots = bots.contains(&true);
+        self.workbench.dock_bots = bots;
         if let Some(view) = self.workbench() {
             view.update(cx, |view, cx| {
                 view.set_bot_panes(bots, cx);
@@ -220,9 +239,21 @@ impl Workspace {
         } else if started && presented {
             view.read(cx).tasks().update(cx, |pane, cx| pane.refresh_dock(cx));
         }
+        let sessions = self.group_sessions(cx);
+        if !sessions.is_empty() {
+            view.read(cx).bots.clone().update(cx, |p, cx| p.sync_group_requests(&self.panel, cx));
+        }
+        self.panel.update(cx, |panel, cx| panel.set_group_sessions(sessions, self.chat.epoch(), cx));
         if view.read(cx).row_history_target(cx).is_some_and(|target| !self.chat.row_history_current(target)) {
             view.update(cx, |workbench, cx| workbench.retire_row_history(cx));
         }
+    }
+
+    pub(super) fn group_sessions(&self, cx: &App) -> Vec<crate::sidebar::pending_navigation::PendingScope> {
+        if !self.workbench.presented || !self.workbench.dock_bots[0] { return Vec::new(); }
+        let Some(view) = self.workbench().map(|view| view.read(cx)) else { return Vec::new(); };
+        if !view.scope().active || view.scope().epoch != self.chat.epoch() { return Vec::new(); }
+        view.bots.read(cx).group_sessions()
     }
 
     // Durable recovery remains available for previously staged or unknown drafts.
@@ -282,6 +313,19 @@ impl Workspace {
 
     pub(super) fn workbench_owner_event(&mut self, event: &OwnerEvent, content: &Entity<MainView>, window: &mut Window, cx: &mut App) {
         self.sync_workbench(self.workbench.presented, cx);
+        if let OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. }) = event
+            && channel == CREATION_PROJECT_CHANGED && let Some(request) = value.get("ui") {
+            if *connection_epoch != self.chat.epoch() || !self.auth_ready() { return; }
+            // Reply on the connection, independent of editor requests and project refreshes.
+            let Some(ticket) = self.workbench_ticket() else { return; };
+            let result = match self.workbench() {
+                #[cfg(feature = "creation")]
+                Some(view) if window.is_visible() => view.update(cx, |view, cx| view.creation_ui(request, window, cx)),
+                _ => Err("当前没有可见的创作窗口".into()),
+            };
+            let _ = self.owner.borrow_mut().request(Method::BusinessRequest, creation_ui_reply(ticket, request, result), ticket);
+            return;
+        }
         let Some(view) = self.workbench().cloned() else { return; };
         let (generation, exposed) = self.workbench_navigation_context(&view, cx);
         if let Some(event) = self.workbench_navigation_event(event, generation, exposed, content, window, cx) {
@@ -289,6 +333,11 @@ impl Workspace {
         }
         self.recovery_owner_event(event, exposed, content, window, cx);
         match event {
+            OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:bot-group" =>
+            {
+                view.read(cx).bots.clone().update(cx, |panel,cx| panel.group_event(value,cx));
+            }
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
                 if *connection_epoch == self.chat.epoch() && channel == "oneiron:agent-event"
                     && (value["type"] == "agent_settled" || (value["type"] == "tool_execution_end"

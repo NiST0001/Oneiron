@@ -9,6 +9,13 @@ impl ChatView {
     }
 
     #[cfg(test)]
+    pub(crate) fn begin_history_navigation_for_test(&self) {
+        // A hidden Root can paint rows, but never receives display or wheel receipts.
+        self.backend_scroll[&(self.bot_mode, self.route.clone())].showed_rows.set(true);
+        self.history_viewport.borrow_mut().begin_navigation(true);
+    }
+
+    #[cfg(test)]
     pub(crate) fn present_history_layout_for_test(&mut self) {
         // Admit synthetic layout/paint only; platform visibility still controls
         // reading receipts, user input and actual preload ownership.
@@ -23,7 +30,7 @@ impl ChatView {
     }
 
     #[cfg(test)]
-    pub(crate) fn sample_history_scroll(&mut self) -> ScrollHandle { self.view().transcript.clone() }
+    pub(crate) fn sample_history_scroll(&mut self) -> ScrollHandle { self.view().transcript_smooth.native() }
 
     /// The floating parent writes its bottom clearance before requesting the
     /// transcript's layout. Inline callers use zero or `None`. The editor

@@ -93,7 +93,7 @@ fn creation_monitor_local_seek_matches_linear_decode_and_leaves_background_live(
     eprintln!("seek to RGBA (ms): {times:?}");
     // A live cut retains the GOP preroll and lets the fps filter select the source frame.
     let live = CompositeInput {
-        sources: vec![path.clone()], decoders: vec![], seeks: vec![Some(86. / rate)],
+        sources: vec![path.clone()], decoders: vec![], seeks: vec![Some(86. / rate)], gpu_graph: None,
         graph: "[0:V:0]fps=30000/1001:start_time=0,trim=start_frame=87,\
             colorspace=all=bt709:trc=iec61966-2-1:format=yuv444p,format=rgba,setpts=N+87".into(),
     };
@@ -133,7 +133,7 @@ fn creation_monitor_local_idle_complex_region_is_exact_and_reusable() {
         let clock = (at > origin).then(|| (origin as f64 / 20., Duration::from_millis(((at - origin) * 50 + 1) as u64)));
         loop {
             if let Some(views) = frames.poll(clock, 20.).unwrap() {
-                let frame = views[0].frame.clone();
+                let frame = views.frame.clone();
                 assert!((frame.pts_seconds - at as f64 / 20.).abs() < 1e-6);
                 break frame;
             }
@@ -146,7 +146,7 @@ fn creation_monitor_local_idle_complex_region_is_exact_and_reusable() {
     pollster::block_on(frames.warm(&visit, 1, 20., &delay)).unwrap();
     assert!(visit.lock().unwrap().frame.is_none());
     let cache = visit.lock().unwrap().preview.clone();
-    assert_eq!(cache.lock().unwrap().entries.len(), 7);
+    assert_eq!(cache.lock().unwrap().len(), 7);
     let reference: Vec<_> = (1..12).map(|at| next(&mut frames, at, 0)).collect();
     frames.decoder.take().unwrap().finish_blocking().unwrap();
     let start = Instant::now();
@@ -215,7 +215,7 @@ fn creation_monitor_local_seek_primes_one_decoder_and_sleeps_until_resume_or_sto
         let mut slot = visit.lock().unwrap();
         assert!(slot.resume_waker.is_some());
         let (pts, views) = slot.frame.take().unwrap();
-        ((pts * 20.).round() as i64, views[0].frame.source, views[0].frame.sequence)
+        ((pts * 20.).round() as i64, views.frame.source, views.frame.sequence)
     };
     let (n, source, index) = sample();
     assert_eq!((n, index), (7, 0));
@@ -470,41 +470,14 @@ fn one_sheet_advances_all_three_angles_together_and_keeps_the_paused_choice() {
 fn shared_frame_views_share_one_pixel_buffer_until_the_display_adapter_retires_it() {
     let views = frame_views(VideoFrame { source: 1, sequence: 2, pts_seconds: 1.,
         width: 2, height: 2, rgba: vec![255,0,0,255, 255,0,0,255, 0,0,255,255, 0,0,255,255], yuv: None, recycle: None }, Some(1)).unwrap();
-    assert_eq!(views.len(), 2);
-    assert!(Arc::ptr_eq(&views[0].frame, &views[1].frame));
-    assert_eq!(views[0].rect, PixelRect { x: 0, y: 0, width: 2, height: 1 });
-    assert_eq!(views[1].rect, PixelRect { x: 0, y: 1, width: 2, height: 1 });
-    let weak = Arc::downgrade(&views[0].frame);
+    assert_eq!((views.count, views.view_height, views.frame.width), (2, 1, 2));
+    assert_eq!(Arc::strong_count(&views.frame), 1);
+    let weak = Arc::downgrade(&views.frame);
     let pictures = adapt_views(views);
     assert_eq!(pictures.len(), 2);
     assert!(weak.upgrade().is_none());
     assert_eq!(&pictures[0].as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
     assert_eq!(&pictures[1].as_bytes(0).unwrap()[..4], &[255, 0, 0, 255]);
-}
-
-#[test]
-fn video_surface_uploads_the_strip_once_and_exposes_each_camera_view() {
-    let mut playback = Playback::default();
-    let rgba = vec![128u8; 2 * 6 * 4];
-    let ptr = rgba.as_ptr();
-    let (recycle, spare) = std::sync::mpsc::sync_channel(1);
-    let views = frame_views(VideoFrame { source: 1, sequence: 0, pts_seconds: 1., width: 2, height: 6,
-        rgba, yuv: None, recycle: Some(recycle) }, Some(2)).unwrap();
-    let weak = Arc::downgrade(&views[0].frame);
-    playback.active = Some(Arc::new(Mutex::new(Output { frame: Some((1., views)), finished: true, ..Default::default() })));
-    assert_eq!(playback.receive_frame(&mut None), Some(1.));
-    assert_eq!(weak.strong_count(), 1, "the texture owns the original allocation");
-    assert!(playback.surface(0).is_some() && playback.surface(2).is_some());
-    assert!(playback.surface(3).is_none());
-    let inner = &playback.surface.as_ref().unwrap().0;
-    assert_eq!(inner.texture.dimensions(), (2, 6));
-    assert_eq!(inner.geometry.lock().unwrap().views, 3);
-    assert!(spare.try_recv().is_err());
-    playback.stop();
-    assert!(playback.surface(0).is_none());
-    assert!(weak.upgrade().is_none());
-    let recycled = spare.try_recv().unwrap();
-    assert_eq!(recycled.as_ptr(), ptr);
 }
 
 #[test]
@@ -526,7 +499,7 @@ fn playback_frames_populate_the_same_still_cache() {
     assert_eq!(warm, Target::Play { first: 24, repeat: None });
     assert!(playback.surface(0).is_some());
     let cached = playback.stills.get(key, 24).unwrap();
-    assert_eq!(cached[0].frame.pts_seconds, 1.);
+    assert_eq!(cached.frame.pts_seconds, 1.);
     for (field, value) in [("revision", json!(4)), ("compositionId", json!("take")), ("useProxies", json!(true))] {
         let mut other = data.clone();
         other[field] = value;
@@ -564,7 +537,7 @@ fn still_cache_hits_recent_frames_and_respects_its_byte_budget() {
     let mut cache = StillCache::default();
     let views = frame_views(VideoFrame { source: 1, sequence: 0, pts_seconds: 0.,
         width: 1, height: 1, rgba: vec![0, 0, 0, 255], yuv: None, recycle: None }, None).unwrap();
-    let bytes = views[0].frame.rgba.len();
+    let bytes = views.frame.rgba.len();
     cache.insert(11, 7, views.clone(), bytes);
     assert!(cache.get(11, 7).is_some());
     assert!(cache.get(12, 7).is_none());

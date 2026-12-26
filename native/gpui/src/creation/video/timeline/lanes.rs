@@ -27,15 +27,17 @@ impl CreationPanel {
         window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let track = if ai(block) { block } else { row };
         let clip = (!ai(block)).then_some(block);
-        let left = x_at(start(block), lane.scale);
-        let width = x_at(duration(block), lane.scale).max(2.);
-        let height = lane.height - 7.;
+        let bounds = block_bounds(block, lane.scale, lane.height);
+        let left = bounds.left().as_f32();
+        let width = bounds.size.width.as_f32();
+        let height = bounds.size.height.as_f32();
         if !lane.intersects(left, 3., width, height) { return None; }
         let key = id(block);
         let target = |edge| Target::Block { clip: clip.map(|c| id(c).to_owned()), edge };
         let selection = &self.form[CLIPS]["ids"];
-        let selected = rows(selection).iter().any(|value| value == key);
-        let active = selected || (!selection.is_array() && self.video.track == id(track) && contains(block, self.video.cursor));
+        let sweep = self.video.drag.as_ref().filter(|d| matches!(d.target, Target::Marquee { area: Some(_), .. }));
+        let selected = sweep.map_or_else(|| rows(selection).iter().any(|value| value == key), |d| d.ids.iter().any(|k| k == key));
+        let active = selected || (sweep.is_none() && !selection.is_array() && self.video.track == id(track) && contains(block, self.video.cursor));
         let ink = self.palette.colors();
         let color = if active { ink.accent } else if audio(track) { ink.warm } else { ink.text };
         let source = match clip {
@@ -53,11 +55,22 @@ impl CreationPanel {
         let paired = audio(row) && self.generated_sound(block);
         let link = if paired { crate::i18n::tr("AI 原声 · ") } else if block["link"].is_string() { crate::i18n::tr("联 · ") }
             else if ai(block) && asset.is_some() { "AI · " } else { "" };
+        let adjusting = self.video.drag.as_ref().and_then(|drag| match &drag.target {
+            Target::Mark(field, clip) if clip == key && drag.target.clip_handle() => Some(*field),
+            _ => None,
+        });
         let timing = if ai(block) { crate::tr_format!("{} 秒", "{} s", ai_seconds(duration(block), lane.rate, true)) }
             else { crate::tr_format!("{:.3} s · {} 帧", "{:.3} s · {} frames", duration(block) as f64 / lane.rate, duration(block)) };
         let two_lines = height >= 40. && !ai(track) && wave.is_none();
         let mut title = format!("{link}{name}");
         if !two_lines { title.push_str(&format!(" · {timing}")); }
+        if let Some(field) = adjusting {
+            title = if field == "volume" {
+                format!("×{:.2}", block[field].as_f64().unwrap_or(1.))
+            } else {
+                crate::tr_format!("{} 帧", "{} frames", drag::fade_length(block, field))
+            };
+        }
         let text = |size| div().ml(px(title_left - left)).w(px(title_width)).truncate().px(px(12.))
             .text_size(type_px(size)).line_height(px(title_height));
         let face = ElementId::from(format!("video-block-{}-{key}", id(track)));
@@ -100,7 +113,13 @@ impl CreationPanel {
             .child(text(14.).text_color(rgb(color)).when(selected, |d| d.child("✓ ")).child(title)
                 .when(ai(track) && wave.is_none(), |d| d.absolute().left_0().top(px(2.))))
             .when(two_lines, |d| d.child(text(13.).text_color(rgb(ink.muted)).child(timing)))
-            .children(wave);
+            .children(wave)
+            .children(drag::key_times(block).map(|at| x_at(at, lane.scale).round() as i64)
+                .filter(|&x| lane.intersects(left + x as f32, height - 5., 3., 6.))
+                .collect::<BTreeSet<_>>().into_iter().map(|x| {
+                    div().absolute().left(px(x as f32)).bottom(px(1.)).w(px(3.)).h(px(6.))
+                        .bg(rgb(ink.accent)).border_1().border_color(rgb(ink.text))
+                }));
         let mut element = div().absolute().left(px(left)).top(px(3.)).w(px(width)).h(px(height))
             .child(style::selection_feedback(body, face, self.wire.scope().epoch, enabled, 7., self.palette, window, cx).with_images());
         // Keep both grips above the opening cut and any marks close to the edges.
@@ -114,6 +133,48 @@ impl CreationPanel {
             let (grip, gain) = style::feedback(grip, grip_id, self.wire.scope().epoch, enabled, self.palette, window, cx);
             element = element.child(grip.child(div().w(px(3.)).h(gpui::relative(0.68)).rounded_full()
                 .bg(rgb(color).opacity(if self.palette == NativePalette::Contrast { 1. } else { 0.62 + 0.38 * gain }))));
+        }
+        if clip.is_some() && width >= 32. && self.video.desk.pointer == Pointer::Select {
+            let contrast = self.palette == NativePalette::Contrast;
+            let epoch = self.wire.scope().epoch;
+            let handle = |field| Target::Mark(field, key.to_owned());
+            let ink = |gain: f32| rgb(color).opacity(if contrast { 1. } else { 0.66 + 0.34 * gain });
+            // Keep a fixed grab point on each corner even when the ramps overlap.
+            // Below the corner the original edge grip remains available for trims.
+            for field in ["fadeIn", "fadeOut"] {
+                let head = field == "fadeIn";
+                let side = |d: Div| if head { d.left_0() } else { d.right_0() };
+                let span = x_at(drag::fade_length(block, field), lane.scale);
+                let token = ElementId::from(format!("video-{field}-{}-{key}", id(track)));
+                let grip = self.time_grab(side(div().absolute().top_0().size(px(12.)))
+                    .flex().items_center().justify_center(), id(track), handle(field), cx)
+                    .id(token.clone()).cursor(gpui::CursorStyle::ResizeLeftRight)
+                    .aria_label(crate::i18n::tr(if head { "淡入（帧）" } else { "淡出（帧）" }));
+                let (grip, gain) = style::feedback(grip, token, epoch, true, self.palette, window, cx);
+                if span > 0. {
+                    element = element.child(side(div().absolute().top(px(if head { 3. } else { 7. })).w(px(span)).h(px(2.)))
+                        .bg(ink(gain)).child(div().absolute().top(px(-2.)).w(px(2.)).h(px(6.)).bg(ink(gain))
+                            .map(|d| if head { d.right_0() } else { d.left_0() })));
+                }
+                element = element.child(grip.child(div().size(px(8.)).rounded_full().bg(ink(gain))));
+            }
+            // Automation supersedes the scalar in the mixer. Leave keyed clips to
+            // the curve editor rather than writing a value with no audible effect.
+            if audio(row) && width >= 48. && rows(&block["animation"]["volume"]).is_empty() {
+                let original = if adjusting == Some("volume") {
+                    self.sequence().and_then(|seq| subject(seq, id(track))).and_then(|t| find(&t["clips"], key))
+                } else { None };
+                let max = drag::volume_scale(original.unwrap_or(block));
+                let gain = block["volume"].as_f64().unwrap_or(1.).max(0.) / max;
+                let y = 14. + (1. - gain as f32) * drag::volume_travel(height);
+                let token = ElementId::from(format!("video-volume-{}-{key}", id(track)));
+                let line = self.time_grab(div().absolute().left(px(12.)).right(px(12.)).top(px(y - 4.))
+                    .h(px(8.)).flex().items_center(), id(track), handle("volume"), cx)
+                    .id(token.clone()).cursor(gpui::CursorStyle::ResizeUpDown)
+                    .aria_label(crate::i18n::tr("音量倍数"));
+                let (line, hover) = style::feedback(line, token, epoch, true, self.palette, window, cx);
+                element = element.child(line.child(div().w_full().h(px(2.)).bg(ink(hover))));
+            }
         }
         Some(element)
     }
@@ -238,8 +299,8 @@ impl CreationPanel {
     fn video_lane(&mut self, track: &Value, view: Lane, landing: Option<(i64, Placement)>,
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = self.palette.colors();
-        let mut lane = self.time_grab(div().relative().size_full().cursor(gpui::CursorStyle::Crosshair)
-            .child(div().absolute().bottom_0().w_full().h(px(1.)).bg(rgb(colors.border))), id(track), Target::Seek, cx);
+        let mut lane = div().relative().size_full().cursor(gpui::CursorStyle::Crosshair)
+            .child(div().absolute().bottom_0().w_full().h(px(1.)).bg(rgb(colors.border)));
         // Both sorted lists use the same row, time origin and visible bounds.
         for group in ["clips", "generations"] {
             let items = rows(&track[group]);
@@ -255,7 +316,7 @@ impl CreationPanel {
         lane
     }
 
-    pub(super) fn video_lanes(&self, mut seq: Value, focus: gpui::FocusHandle, track_space: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn video_lanes(&self, seq: Rc<Value>, focus: gpui::FocusHandle, track_space: f32, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let rate = fps(&seq);
         let pps = self.video.pixels_per_second();
@@ -268,18 +329,19 @@ impl CreationPanel {
         // Project the new lane as an insertion line, keeping all hit rows stationary.
         let insertion = self.video.drag.as_ref().and_then(|drag| {
             let Destination::Insert { index, lane } = drag.destination.as_ref()? else { return None };
-            (id(&seq["tracks"][*index]) == id(lane)).then(|| (*index, list(&mut seq, "tracks").remove(*index)))
+            (id(&seq["tracks"][*index]) == id(lane)).then_some(*index)
         });
-        let count = rows(&seq["tracks"]).len();
+        let count = rows(&seq["tracks"]).len() - usize::from(insertion.is_some());
+        let source_row = move |i: usize| i + usize::from(insertion.is_some_and(|at| i >= at));
         let mut counts = [0; 2];
         let mut active = None;
-        let numbers: Vec<_> = rows(&seq["tracks"]).iter().enumerate().map(|(i, t)| {
+        let numbers: Vec<_> = (0..count).map(|i| {
+            let t = &seq["tracks"][source_row(i)];
             if owns(t, &self.video.track) { active = Some(i); }
             let n = &mut counts[audio(t) as usize];
             *n += 1;
             *n
         }).collect();
-        let seq = Rc::new(seq);
         let labels = seq.clone();
         let owner = cx.weak_entity();
         let gutter = || div().flex().flex_col().w(px(146.)).max_w(gpui::relative(0.35)).min_w_0().flex_none();
@@ -288,7 +350,7 @@ impl CreationPanel {
         let names = gutter()
             .child(RowBand::new(count, height, 0., move |visible, _, window, cx| {
                 owner.update(cx, |view, cx| visible.map(|i|
-                    view.video_track_name(&labels["tracks"][i], numbers[i], &name_focus, window, cx)
+                    view.video_track_name(&labels["tracks"][source_row(i)], numbers[i], &name_focus, window, cx)
                     .into_any_element()).collect()).unwrap_or_default()
             }));
         let owner = cx.weak_entity();
@@ -313,14 +375,15 @@ impl CreationPanel {
                     let clip = Bounds::new(clip.origin - row.origin, clip.size);
                     let lane = Lane { clip, height: row.size.height.as_f32(), rate, scale };
                     let drop = landing.filter(|&(row, _, _)| row == i).map(|(_, at, action)| (at, action));
-                    let mut body = view.video_lane(&seq["tracks"][i], lane, drop, window, cx);
-                    if let Some((at, track)) = &insertion && (*at == i || (*at == last && i + 1 == last)) {
-                        let top = if *at == i { clip.top().max(px(0.)) }
+                    let mut body = view.video_lane(&seq["tracks"][source_row(i)], lane, drop, window, cx);
+                    if let Some(at) = insertion && (at == i || (at == last && i + 1 == last)) {
+                        let track = &seq["tracks"][at];
+                        let top = if at == i { clip.top().max(px(0.)) }
                             else { row.size.height.min(clip.bottom()) - px(24.) };
                         let left = px(x_at(start(track), scale));
                         let color = rgb(p.colors().accent);
                         body = body.child(div().absolute().top(top).w_full().h(px(24.)).text_color(color)
-                            .child(div().absolute().w_full().h(px(2.)).bg(color).when(*at != i, |d| d.bottom_0()))
+                            .child(div().absolute().w_full().h(px(2.)).bg(color).when(at != i, |d| d.bottom_0()))
                             .child(div().absolute().left(left).w(px(x_at(duration(track), scale))).h_full().bg(color.opacity(0.22)))
                             .child(div().ml(left.max(clip.left()).min(clip.right() - px(170.))).px_1().text_size(type_px(15.))
                                 .child(crate::tr_format!("＋ {}轨 · 第 {} 帧", "＋ {} track · Frame {}", track_name(kind(track)), start(track)))));
@@ -332,16 +395,23 @@ impl CreationPanel {
         let timeline = focus.clone();
         let lanes = div().relative().w(px(width)).min_w(gpui::relative(1.)).min_h(gpui::relative(1.))
             .flex_none().flex().flex_col().child(tracks)
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::blank_press))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 this.open_lane_menu(&timeline, event.position, window, cx);
             }))
             .on_scroll(cx.listener(Self::timeline_wheel));
         let needle = div().absolute().left(px(x_at(self.video.cursor, scale))).top_0().bottom_0()
             .w(px(2.)).bg(rgb(p.colors().accent));
+        let marquee = self.video.drag.as_ref().and_then(|d| {
+            let Target::Marquee { area: Some(area), .. } = &d.target else { return None };
+            let ink = rgb(p.colors().accent);
+            Some(div().absolute().left(area.left()).top(area.top()).w(area.size.width).h(area.size.height)
+                .border_1().border_color(ink).bg(ink.opacity(0.14)))
+        });
         let key_focus = focus.clone();
         let lines = div().id("video-scroll-x").min_w_0().flex_1().overflow_x_scroll()
             .restrict_scroll_to_axis().track_scroll(&self.video.timeline)
-            .child(lanes.child(needle));
+            .child(lanes.child(needle).children(marquee));
         let tracks = div().id("video-scroll-y").w_full().flex_1().min_h_0().flex().flex_col()
             .overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&self.video.desk.tracks)
             .child(div().w_full().min_h(gpui::relative(1.)).flex_shrink_0().flex().gap_2()

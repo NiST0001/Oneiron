@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { exec, ffmpeg, hasFFmpeg, mediaCommand, mediaRoot } from '../fixtures'
 import { CommandRunner } from '../../../../src/main/command-runner'
-import { livePlan, renderPreview, renderSequence } from '../../../../src/main/creation/render'
+import { liveAudioPlan, livePlan, planExport, renderPreview, renderSequence } from '../../../../src/main/creation/render'
+import * as captions from '../../../../src/main/creation/captions'
 import { applyTimelineEdit } from '../../../../src/main/creation/timeline'
 import type { OpenProject, Sequence } from '../../../../src/shared/creation'
 
@@ -27,6 +28,34 @@ function project(root: string): OpenProject {
   }
 }
 
+it('实时播放音画共用素材索引，批量导出复用传入索引并独立编号', () => {
+  const root = tmpdir(), open = project(root)
+  const assets = new Map(open.project.assets.map(asset => [asset.id, asset]))
+  const read = vi.spyOn(open.project.assets, 'map')
+  try {
+    const live = livePlan(open, 's', undefined, 2)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(planExport(open, 's', {}, assets).sources).toEqual(live.video.sources)
+    expect(planExport(open, 's', { codec: 'wav' }, assets).sources).toEqual([join(root, movie)])
+    expect(read).toHaveBeenCalledTimes(1)
+  } finally { read.mockRestore() }
+})
+
+it('多机位只构建各机位画面，已保存切点仍决定混音', () => {
+  const open = project(tmpdir()), [src] = open.project.sequences
+  const program: Sequence = { ...src, id: 'program', tracks: [], compositions: [{ id: 'n', name: '', start: 0,
+    duration: 5, angles: [{ id: 'a', sequenceId: src.id, offset: 2 }, { id: 'b', sequenceId: src.id, offset: 3 }],
+    cuts: [{ at: 2, angleId: 'b' }] }] }
+  open.project.sequences.push(program)
+  const draw = vi.spyOn(captions, 'captionPlan')
+  try {
+    const live = livePlan(open, program.id, 'n')
+    expect(live.audio).toEqual(liveAudioPlan(open, program))
+    expect(live.video.graph).toContain('vstack=inputs=2')
+    expect(draw).toHaveBeenCalledTimes(2)
+  } finally { draw.mockRestore() }
+})
+
 it('预渲染只复用当前复杂区间，按剪切点和字幕分隔，跟随图层与素材变化', () => {
   const open = project(tmpdir()), seq = open.project.sequences[0]
   const span = (at: number) => livePlan(open, seq.id, undefined, at).preview
@@ -45,6 +74,19 @@ it('预渲染只复用当前复杂区间，按剪切点和字幕分隔，跟随�
   seq.tracks[0].clips[0].scale = 0.25
   open.project.assets[1].path = 'changed.png'
   expect(span(3)!.key).not.toBe(key)
+})
+
+it('重叠字幕结束后，预览键仍包含在场字幕排版占用的行高', () => {
+  const open = project(tmpdir()), seq = open.project.sequences[0]
+  const early = { id: 'early', text: 'a', start: 2, duration: 2, size: 8 }
+  seq.captions = [early, { id: 'held', text: 'b', start: 3, duration: 4 }]
+  const preview = () => livePlan(open, seq.id, undefined, 5)
+  const key = preview().preview!.key
+  early.text = 'c'
+  expect(preview().preview).toMatchObject({ key, end: 7 })
+  early.text = 'a\nc'
+  expect(preview().video.graph).toContain('y=h*0.93-text_h-23')
+  expect(preview().preview!.key).not.toBe(key)
 })
 
 it('只编排本地输入，按通道去重；隐藏、静音和旁路省去相应输入', () => {
