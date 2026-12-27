@@ -4,6 +4,7 @@ import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
 import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
+import { attributedReply, type ReplyLink } from './journal/groups'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
 import { QQGroups } from './qq-groups'
@@ -11,7 +12,7 @@ import { channelPersonId, channelTopic } from './identity'
 import { GroupBatches } from './group-batch'
 import { groupMedia, groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
-import { pauseReply, replyLines, sendReplies } from './replies'
+import { groupReplyLines, pauseReply, replyLines, sendReplies } from './replies'
 import type { ChannelScheduler } from './scheduler'
 
 export class Login {
@@ -259,6 +260,8 @@ export class Login {
       if (!permitted(this.account, m)) return cancel.abort('blocked')
       if (!this.responds(m)) return cancel.abort('observed')
     }
+    let turnId: string | undefined
+    let links: ReplyLink[] | undefined
     const mark = (state: Delivery, detail?: string, answer?: string, rest?: string | ReplyLine[], replyId?: string | ReplyPart[]) => {
       if (stage === 'queued') {
         for (const entry of batch) {
@@ -267,7 +270,7 @@ export class Login {
             : state === 'pending' ? 'pending' : state === 'running' ? { mergedInto: seq } : 'observed')
         }
       }
-      this.journal.mark(seq, state, detail, answer, rest, replyId)
+      this.journal.mark(seq, state, detail, answer, rest, replyId, links, turnId)
       stage = state
       this.changed()
     }
@@ -303,6 +306,8 @@ export class Login {
           reading: room && { updates: room.updates, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
             waitedSeconds, mediaSeq: room.mediaSeq } }
       }
+      let silence: string | undefined
+      let plannedQuote: number | null | undefined
       let turn: GroupTurn
       let memory: ChannelMemory | undefined
       let answer = !m.media?.length && m.text === '继续' ? previous.rest : ''
@@ -329,6 +334,7 @@ export class Login {
             if (media.length !== old.length || media.some((item, i) => item !== old[i])) return 'refresh' as const
           }
           turn = makeTurn()
+          turnId = turn.id
           reading = false
           mark('running')
           this.current = { id: turn.id, sender: m.sender, signal }
@@ -362,17 +368,48 @@ export class Login {
           // Only the completed reading owns these entries. Cancellation leaves
           // other speakers in the room buffer, with their original timestamps.
           for (const entry of this.batches.consume(m.conversation, additions)) this.journal.mark(entry.seq, { mergedInto: seq })
+          silence = result.silence
+          plannedQuote = result.replySeq
           answer = result.text
           break
         }
       }
       if (stopped()) return
-      const lines = typeof answer === 'string' ? replyLines(answer) : answer
-      if (!lines.length) return mark('ignored')
-      mark('sending')
+      // The trigger still owns the delivery, permissions and memory. Only the visible quote varies.
+      const quotes = new Map<number, IncomingText>()
+      let initial: number | null | undefined
+      if (room && !memory?.continuation && !this.groups) {
+        const visible = new Set([...room.messages, ...room.updates].map(row => row.seq))
+        for (const entry of [...batch, ...additions]) {
+          if (visible.has(entry.seq * 2)) quotes.set(entry.seq * 2, entry.message)
+        }
+        if (plannedQuote !== undefined) initial = plannedQuote
+        else if (new Set([...quotes.values()].map(message => message.sender)).size > 1) {
+          const mentions = [...quotes].filter(([, message]) => !message.optionalReply)
+          initial = mentions.length === 1 ? mentions[0]![0] : null
+        }
+      }
+      const lines = typeof answer !== 'string' ? answer
+        : room && !memory?.continuation ? groupReplyLines(answer, initial) : replyLines(answer)
+      const routed: ReplyLink[] = []
+      const routedGroup = quotes.size > 0 && (lines.length > 1 || lines.some(item => item.quoteSeq !== undefined) || quotes.size > 1)
+      const resolveQuote = (line: ReplyLine) => {
+        if (!routedGroup) return
+        const key = line.quoteSeq === undefined ? seq * 2 : line.quoteSeq
+        const original = key === null ? undefined : quotes.get(key)
+        const quote = original && permitted(this.account, original)
+          ? { seq: key!, id: original.id, personId: channelPersonId(this.account, original) } : undefined
+        routed.push({ length: line.text.length, quote })
+        return quote?.id ?? ''
+      }
+      const confirmed = (sent: string, parts?: ReplyPart[], messageId?: string) => {
+        if (!routed.length || !sent) return
+        const receipts = parts?.length ? parts : [{ id: messageId, text: sent }]
+        links = receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))
+      }
       const settleMemory = async (sent: string) => {
         if (!memory || !active() || (!sent && memory.continuation)) return
-        const delivery = { memory, sent }
+        const delivery = { memory, sent, ...(links && { attributed: attributedReply(sent, links) }) }
         try {
           const receipt = await this.scheduler.run(bot.botId, signal, () => this.runner(bot,
             { ...turn, expires: undefined, delivery }, signal, undefined, yolo))
@@ -381,13 +418,20 @@ export class Login {
           if (receipt.error !== undefined) throw new Error(receipt.error)
         } catch { if (active()) console.warn('[oneiron] 渠道消息记忆登记失败') }
       }
+      if (!lines.length) {
+        mark('ignored', silence ?? (!answer ? 'empty' : typeof answer === 'string' && answer.trim() === '[[PASS]]' ? 'pass' : 'control'))
+        if (memory) await settleMemory('')
+        return
+      }
+      mark('sending')
       let result: Awaited<ReturnType<TextAdapter['reply']>>
-      try { result = await sendReplies(this.adapter, m, lines, signal, () => active() && !expired()) }
+      try { result = await sendReplies(this.adapter, m, lines, signal, () => active() && !expired(), resolveQuote) }
       catch (error) {
         const partial = error instanceof DeliveryError ? error : undefined
         if (!partial?.sent && stopped()) return
         this.problem = 'send'
         if (grouped && partial?.sent) this.replied.set(m.conversation, Date.now())
+        confirmed(partial?.sent ?? '', partial?.parts)
         mark('failed', partial?.message ?? this.problem, partial?.sent, '', partial?.parts)
         return settleMemory(partial?.sent ?? '')
       }
@@ -395,6 +439,7 @@ export class Login {
       this.problem = undefined
       if (grouped) this.replied.set(m.conversation, Date.now())
       const sent = result?.sent ?? lines[0]!.text
+      confirmed(sent, result?.parts, result?.messageId)
       mark(result?.rest ? 'more' : 'sent', '', sent, result?.restLines ?? result?.rest, result?.parts ?? result?.messageId)
       await settleMemory(sent)
     }

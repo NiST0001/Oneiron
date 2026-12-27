@@ -33,6 +33,9 @@ it('keeps Google originals only in the matching turn, including tool continuatio
   }
   store.settle()
   expect(store.apply(request())).toBeUndefined()
+  const prompt = store.attach('本轮', files)
+  expect(store.take(prompt)).toEqual({ text: '本轮', files })
+  expect(store.take(prompt).files).toBeUndefined()
 })
 
 it('uses one metered helper request for a text model and omits chat text from it', async () => {

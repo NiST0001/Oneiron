@@ -240,6 +240,12 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
       expect(await send(5 + index, '接着说')).toBe('ok')
       for (const task of prompts) {
         const payload = JSON.parse(task.task)
+        if (mode === 'cognition' && task.name !== 'understanding') {
+          expect(task.task).not.toMatch(/接着说|当前用户上文|recentDialogue/)
+          if (task.name === 'decision') expect(payload.memorySearchResults).toMatchObject([{ content: fact.content }])
+          else expect(payload).not.toHaveProperty('memorySearchResults')
+          continue
+        }
         expect(payload.user).toBe('接着说')
         expect(payload.recentDialogue.at(-1)).toMatchObject({ id: personId, name: `昵称${5 + index}` })
         expect(payload.recentDialogue.find((m: { text: string }) => m.text === own.text)?.id).toBe(personId)

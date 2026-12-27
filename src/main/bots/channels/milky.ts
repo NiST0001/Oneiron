@@ -21,9 +21,9 @@ export class MilkyAdapter extends QQBridge<MilkySocket> implements TextAdapter {
     return friends.map(f => ({ id: String(f.user_id), name: f.remark || f.nickname }))
   }
 
-  async reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean) {
+  async reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean, quoteId = message.id) {
     const peer: Peer = { kind: message.kind === 'group' ? 'group' : 'user', id: message.conversation }
-    return { messageId: await this.send(peer, { text }, signal, active, message.id) }
+    return { messageId: await this.send(peer, { text }, signal, active, quoteId) }
   }
 
   async send(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean, reply?: string) {

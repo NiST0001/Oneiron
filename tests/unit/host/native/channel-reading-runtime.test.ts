@@ -36,6 +36,12 @@ test.each(['0', '-1', '1.5', '9'.repeat(400)])('finishes and remembers an invali
   expect(perceptionNotes(`{"waitSeconds":${seconds}}`, new Date(), [], false, true).waitSeconds).toBeUndefined()
 })
 
+test('distinguishes explicit silence, an empty result and stripped reading controls', async () => {
+  expect((await read('[[PASS]]')).result.silence).toBe('pass')
+  expect((await read('  ')).result.silence).toBe('empty')
+  expect((await read('[[WAIT:0]]')).result.silence).toBe('control')
+})
+
 test('preserves the first indented code line in a channel answer', async () => {
   const code = '    [[NEXT]]\n正文'
   expect((await read('\r\n' + code)).result.text).toBe(code)

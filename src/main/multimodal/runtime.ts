@@ -19,6 +19,15 @@ export class NativeMedia {
     return [text, tag].filter(Boolean).join('\n')
   }
 
+  take(text: string) {
+    for (const [tag, files] of this.pending) {
+      if (!text.includes(tag)) continue
+      this.pending.delete(tag)
+      return { text: text.replace('\n' + tag, '').replace(tag, ''), files }
+    }
+    return { text, files: undefined }
+  }
+
   apply(payload: unknown) {
     if (!this.pending.size) return
     const { contents } = payload as { contents?: Content[] }
@@ -57,15 +66,17 @@ export function groupMediaPrompt(session: AgentSession, prompt: string, files?: 
   return JSON.stringify(body)
 }
 
-export function mediaExtension(profile: string): ExtensionFactory {
+export function mediaExtension(profile: string, perception?: {
+  store: NativeMedia; model: () => Parameters<typeof routeMedia>[2]
+}): ExtensionFactory {
   return pi => {
-    const media = new NativeMedia()
+    const media = perception?.store ?? new NativeMedia()
     const stop = new AbortController()
     pi.on('input', async ({ text, images }, ctx) => {
       if (!images?.length || !ctx.model) return
       try {
         const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal
-        const result = await routeMedia(profile, { text, images }, ctx.model, ctx.modelRegistry, signal, record => pi.appendUsage(record))
+        const result = await routeMedia(profile, { text, images }, perception?.model() ?? ctx.model, ctx.modelRegistry, signal, record => pi.appendUsage(record))
         return { action: 'transform', text: media.attach(result.text, result.native), images: result.images }
       } catch (error) {
         ctx.ui.notify(error instanceof Error ? error.message : String(error), 'error')
@@ -73,7 +84,7 @@ export function mediaExtension(profile: string): ExtensionFactory {
       }
     })
     pi.on('before_provider_request', ({ payload }, ctx) => {
-      if (ctx.model && nativeParts(ctx.model)) return media.apply(payload)
+      if (!perception && ctx.model && nativeParts(ctx.model)) return media.apply(payload)
     })
     pi.on('agent_settled', () => media.settle())
     pi.on('session_shutdown', () => stop.abort())

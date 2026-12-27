@@ -5,6 +5,7 @@ use crate::system::file_picker::{self, Mode, PickerOutcome, WindowPicker};
 use gpui::EntityInputHandler;
 
 pub(super) const ACTION_INSET: f32 = 16.;
+pub(super) const ACTION_HEIGHT: f32 = 52.;
 const ADVANCED: &[&str] = &["bot-mind", "bot-stages", "bot-wake", "bot-memory", "bot-tools", "bot-project-links"];
 
 fn same_embedding(saved: &Value, item: &Value) -> bool {
@@ -201,6 +202,11 @@ impl BotPanel {
                 actions = actions.child(self.choice("proactive", tr("允许主动发言"), proactive, window, cx, Self::toggle_proactive));
             }
             card = card.child(actions);
+            if reflect {
+                card = card.child(pair(
+                    self.field("/settings/reflectionSeedCount", tr("每次反思抽取的起点记忆条数"), false, window, cx),
+                    self.field("/settings/reflectionFanout", tr("每条起点最多发散的记忆条数（0 为关闭）"), false, window, cx)));
+            }
         }
         let edit = &self.form["wakeup"]["edit"];
         if edit.is_null() && enabled && self.form["botId"].is_string() {
@@ -573,7 +579,7 @@ impl BotPanel {
             let memory = self.memory_card(cognitive, window, cx);
             body = body.child(self.reveal("bot-memory", memory));
         }
-        body.pb(px(ACTION_INSET + 40. + 12.))
+        body.pb(px(ACTION_INSET + ACTION_HEIGHT + 12.))
     }
 
     fn memory_card(&mut self, cognitive: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -727,6 +733,8 @@ fn profile_actions_float_over_the_scroll_and_clear_the_last_card() {
         assert_eq!(before.len(), 2);
         assert_eq!(scroll.bounds().size.height, px(380.));
         assert_eq!(before[1].bottom(), scroll.bounds().bottom() - px(ACTION_INSET));
+        assert!(before.iter().all(|b| b.size.height == px(ACTION_HEIGHT) && b.size.width == px(144.)));
+        assert_eq!(before[0].union(&before[1]).center().x, scroll.bounds().center().x);
         assert!(scroll.max_offset().y > px(0.));
         scroll.set_offset(-scroll.max_offset());
         cx.update_window(handle.into(), |_, window, cx| {

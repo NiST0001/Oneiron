@@ -23,7 +23,7 @@ export class BotCollection {
     encode(bytes: Uint8Array, image: AvatarImage): Promise<Uint8Array>
     changed(botId: string, avatar: string | null): void
   }
-  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'readGroup' | 'blockSender' | 'napcat'>
+  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'readGroup' | 'blockSender' | 'napcat' | 'deliveryStatus'>
   groups?: Pick<import('./groups').BotGroups, 'memberRequest' | 'recentGroups'>
   private readonly entries = new Map<string, Entry>()
   private readonly opened = new Map<string, Promise<BotRepository>>()
@@ -259,6 +259,11 @@ export class BotCollection {
     const agents = roles.map(role => ({ role, model: (role === 'action' ? this.conversationModel(bot.sessionPath) : undefined)
       ?? (role === 'memory' ? settings.memoryProfile.model : settings.models[role]) ?? bot.model,
       thinkingLevel: botThinkingLevel(settings, role), run: runs?.get(role) }))
+    const action = agents.find(agent => agent.role === 'action')
+    if (action?.run?.channelTurn) {
+      const delivery = this.channels?.deliveryStatus(bot.botId, action.run.channelTurn)
+      Object.assign(action, { delivery })
+    }
     const wake = runs?.get('wakeup')
     const { enabled, next } = await this.schedule(bot.botId).read()
     const wakeup = { enabled, next, history: wakeOffset == null ? undefined : historyPage(repo.paths.runtime, 'wakeup', wakeOffset, 10) }

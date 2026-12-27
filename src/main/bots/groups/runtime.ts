@@ -22,7 +22,8 @@ export function readingDelay(seconds?: number) {
 // Only the public answer leaves the member runtime. Memory and relationship
 // updates use the same group evidence, independently of the private SDK branch.
 export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSignal, runtime: MemberRuntime) {
-  const context = await groupContext(turn)
+  const serial = bot.settings.mode === 'cognition'
+  const context = await groupContext(turn, serial)
   signal.throwIfAborted()
   const { user, currentIndex, room, system, sourceId } = context
   const batch = new Set(turn.channelBatch ?? [user.seq])
@@ -35,7 +36,6 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const speakers = turn.reading ? recent.filter(line => line.inBatch && line.id.startsWith('channel:'))
     : turn.externalChannel ? context.recent.filter((_, i) => turn.messages[i]!.personId && batch.has(turn.messages[i]!.seq)) : []
   const transcript = speakers.map(m => `${m.name} [${m.id}]：${m.text}`)
-  const serial = !!turn.reading && bot.settings.mode === 'cognition'
   const recentDialogue = turn.reading ? recent : recent.with(prior.length,
     { ...recent[prior.length]!, text: '（本轮原文见顶层 user 字段）' })
   const { details, contacts, prompt, waitSeconds } = await runtime.prepare({ ...context, recent: recentDialogue,
@@ -48,7 +48,10 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const roster = room.roster.map(m => m.id === 'self' ? { ...m, duty: undefined } : m)
   let continueDiscussion = false
   let delay: number | undefined
-  const readingPrompt = directReading && 'recentDialogue 中每条发言分别标注 name、id、time。inBatch 表示本轮消息，mention 表示点名，replyTarget 表示投递目标，media 为从 1 开始的附件编号。' +
+  let silence: 'pass' | 'empty' | 'control' | undefined
+  const replySeq = serial && 'replySeq' in details && (typeof details.replySeq === 'number' || details.replySeq === null)
+    ? details.replySeq : undefined
+  const readingPrompt = directReading && 'recentDialogue 中每条发言分别标注 name、id、time。inBatch 表示本轮消息，mention 表示点名，seq 是消息序号，replyTarget 仅表示投递触发消息，media 为从 1 开始的附件编号。' +
     '最低阅读时间已到。若还需等对方补充，在调用工具前只输出 [[WAIT:秒数]]，例如 [[WAIT:5]]。到时重读，room.reading.waitedSeconds 是已额外等待的秒数。'
   const text = await runtime.respond(label, [prompt, system, readingPrompt].filter(Boolean).join('\n'),
     serial ? details : { room: { name: room.name, announcement: room.announcement, roster, speaker: room.speaker,
@@ -61,7 +64,11 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
         answer = replyBody(answer.replace(/\[\[WAIT\s*:[^\]]*\]\]/gi, '').trimEnd())
       }
       const head = answer.trimStart()
-      if ((turn.externalChannel || turn.phase === 'discuss') && head === '[[PASS]]') return ''
+      if (turn.externalChannel && (!head || head === '[[PASS]]')) {
+        silence = head ? 'pass' : raw.trim() ? 'control' : 'empty'
+        return ''
+      }
+      if (turn.phase === 'discuss' && head === '[[PASS]]') return ''
       if (turn.phase !== 'discuss') return answer
       continueDiscussion = head.startsWith(CONTINUE)
       return continueDiscussion ? afterContinue(head) : answer
@@ -93,5 +100,5 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
     if (text) entries.push({ id: turn.id, parentId: sourceId, role: 'assistant', text: lines?.map(line => line.text).join('\n') ?? text })
     await runtime.remember(entries, (lines?.length ?? 0) > 1).catch(error => warnings.push(String(error)))
   }
-  return { text, continueDiscussion, warning: warnings.join('\n') }
+  return { text, continueDiscussion, ...(silence && { silence }), ...(replySeq !== undefined && { replySeq }), warning: warnings.join('\n') }
 }

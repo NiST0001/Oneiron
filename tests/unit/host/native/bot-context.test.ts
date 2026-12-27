@@ -131,7 +131,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
         await tool.execute('search', { query: 'specific' }, undefined, undefined, {} as any)
       }
       if (options.people && task.name === 'decision') {
-        const contacts = stages.decision.user.includes('介绍') ? {
+        const contacts = stages.decision.understanding.includes('介绍') ? {
           people: [{ id: 'visitor', name: '未央', expectation: '等待介绍' }],
           links: [{ from: 'self', to: 'visitor', label: '待介绍', status: 'proposed' },
             { from: 'user', to: 'visitor', label: '介绍人', status: 'reported' }]
@@ -140,7 +140,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       }
       const text = task.name === 'memory' ? JSON.stringify(options.change
         ? [{ operation: 'remember', content: '喜欢蓝色', confidence: 95, weight: 80 }] : [])
-        : task.name === 'understanding' ? options.perception ?? JSON.stringify({ memoryIds: ['match', 'extra'] })
+        : task.name === 'understanding' ? options.perception ?? JSON.stringify({ memoryIds: ['match', 'extra'], dialogue: options.people ? [stages.understanding.user] : [] })
         : options.thinking ?? JSON.stringify({ goal: '回应问候' })
       return { name: task.name, status: 'completed', text }
     }, home, [], () => true)
@@ -200,11 +200,11 @@ dbTest('remembers an introduction without claiming contact or requiring an embed
   const options = { people: db, noEmbedding: true }
   const { calls, stages } = await round('cognition', false, { ...options, count: 2 })
   expect(calls.filter(op => op.action === 'people')[0]).toMatchObject({ source: { turn: 'u1' } })
-  expect(stages.understanding).not.toHaveProperty('contacts')
-  expect(stages.decision.contacts.people).toMatchObject([
+  expect(stages.decision).not.toHaveProperty('contacts')
+  expect(stages.understanding.contacts.people).toMatchObject([
     { name: '呱呱' }, { name: '长乐' }, { name: '未央', met: false, expectation: '等待介绍' }
   ])
-  expect(stages.decision.contacts.links).toMatchObject([
+  expect(stages.understanding.contacts.links).toMatchObject([
     { from: 'self', to: 'p1', status: 'proposed' }, { from: 'user', to: 'p1', status: 'reported' }
   ])
   expect(calls.some(c => c.action === 'recall')).toBe(false)
@@ -220,7 +220,7 @@ it('keeps all three stages but skips memory and inactive personality input', asy
   expect(stages.memory).toBeUndefined()
 })
 
-it('passes selected perception facts once per stage and keeps the complete record for status', async () => {
+it('passes selected perception facts only to thinking and keeps the complete record for status', async () => {
   const perception = JSON.stringify({ time: ['昨天'], dialogue: ['用户提到颜色'], memoryIds: ['extra', 'unknown'], reply: '为您推荐蓝色' })
   const result = await round('cognition', true, { perception })
   const input = result.stages.understanding
@@ -228,11 +228,9 @@ it('passes selected perception facts once per stage and keeps the complete recor
   expect(result.perception).toMatchObject({ perception: true, memorySearch: true, systemPrompt: expect.stringContaining('禁止向用户回复') })
   const notes = '时间线索：昨天\n对话：用户提到颜色'
   expect(result.stages.decision).toMatchObject({ currentTime: input.currentTime, understanding: notes })
-  for (const stage of [result.stages.decision, result.action]) {
-    expect(stage.memorySearchResults).toMatchObject([{ id: 'extra' }])
-    expect(JSON.stringify(stage).match(/用户喜欢蓝色/g)).toHaveLength(1)
-    expect(stage).not.toHaveProperty('recentDialogue')
-  }
+  expect(result.stages.decision.memorySearchResults).toMatchObject([{ id: 'extra' }])
+  expect(JSON.stringify(result.stages.decision).match(/用户喜欢蓝色/g)).toHaveLength(1)
+  expect(result.action).not.toHaveProperty('memorySearchResults')
   expect(result.action).not.toHaveProperty('understanding')
   const output = `当前时间：${input.currentTime}\n${notes}\n记忆 [extra]：用户喜欢蓝色`
   expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity', run: expect.objectContaining({ role: 'understanding', output }) }))
@@ -244,7 +242,7 @@ it('passes selected perception facts once per stage and keeps the complete recor
   expect(plain.perception).toMatchObject({ memorySearch: false })
 })
 
-it('hands the action agent a plan, actual dialogue and current mood without a draft answer or social updates', async () => {
+it('hands the action agent a plan and current mood without a draft answer or social updates', async () => {
   const contacts = { people: [{ id: 'user', name: '长乐' }] }
   const thinking = JSON.stringify({ intent: '查询', goal: '核对本地资料', constraints: ['只读'], steps: ['查看记录'], questions: ['日期范围'],
     reply: '已经检查完毕', contacts, botStateUpdate: { emotion: '好奇' } })
@@ -255,7 +253,8 @@ it('hands the action agent a plan, actual dialogue and current mood without a dr
   expect(result.stages.decision.outputFormat).toContain('botStateUpdate')
   expect(result.stages.understanding.recentDialogue[0].text).toBe('我喜欢蓝色')
   expect(result.stages.decision).not.toHaveProperty('recentDialogue')
-  expect(result.projected.messages[0]).toEqual(user('我喜欢蓝色'))
+  expect(result.projected.messages).toHaveLength(1)
+  expect(JSON.stringify([result.projected, result.stages.decision])).not.toMatch(/我喜欢蓝色|hello/)
   const plan = '意图：查询\n目标：核对本地资料\n约束：只读\n待执行：查看记录\n待确认：日期范围'
   expect(result.action.decision).toBe(plan)
   expect(result.action.botState).toMatchObject({ emotion: '好奇', state: '良好' })
@@ -266,7 +265,7 @@ it('hands the action agent a plan, actual dialogue and current mood without a dr
   expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity', run: expect.objectContaining({ role: 'decision', output: plan }) }))
 })
 
-it('keeps a failed worker result visible to action alongside the original request and plan', async () => {
+it('keeps a failed worker result visible to action alongside the plan', async () => {
   const toolName = ONEIRON_TOOLS.sessions
   const afterUser: ContextEvent['messages'] = [
     { role: 'assistant', api: 'openai-completions', provider: 'test', model: 'test', timestamp: 2, usage: emptyUsage(),
@@ -277,7 +276,7 @@ it('keeps a failed worker result visible to action alongside the original reques
   const { projected, actionPrompt, action } = await round('cognition', false, { afterUser, thinking: '{"steps":["核对文件"]}' })
   expect(actionPrompt).toContain(`${toolName}（operation: result）`)
   expect(action.decision).toBe('待执行：核对文件')
-  expect(projected.messages[0].content).toMatch(/hello$/)
+  expect(JSON.parse(projected.messages[0].content)).toEqual(action)
   expect(projected.messages.slice(1)).toEqual(afterUser)
 })
 
@@ -294,7 +293,7 @@ it('drops free-form draft replies from default thinking and preserves explicit c
   expect(plain.calls).toContainEqual({ action: 'activity', run: expect.objectContaining({
     role: 'decision', status: 'failed', error: expect.stringContaining('JSON')
   }) })
-  expect(plain.projected.messages[0].content).toMatch(/hello$/)
+  expect(plain.projected.messages[0].content).not.toContain('hello')
   const custom = await round('cognition', false, { customFormat: '逐行摘录', perception: '用户：hello',
     thinkingFormat: '单行方案', thinking: '用英语问候' })
   expect(custom.stages.understanding.outputFormat).toBe('逐行摘录')
@@ -302,17 +301,18 @@ it('drops free-form draft replies from default thinking and preserves explicit c
     expect(custom.calls).toContainEqual({ action: 'activity', run: expect.objectContaining({ role, status: 'completed' }) })
   }
   expect(custom.stages.decision).toMatchObject({ understanding: '用户：hello', outputFormat: '单行方案' })
-  expect(custom.action).toMatchObject({ understanding: '用户：hello', decision: '用英语问候' })
+  expect(custom.action.decision).toBe('用英语问候')
+  expect(JSON.stringify(custom.action)).not.toContain('hello')
 })
 
-it('recalls before perception and shares additional searches with thinking and action', async () => {
+it('recalls before perception and shares additional searches with thinking only', async () => {
   const plain = await round('cognition', false)
   expect(plain.calls.filter(c => c.action === 'recall')).toEqual([{ action: 'recall', query: 'hello' }])
   const { calls, stages, projected } = await round('cognition', true)
   expect(calls.filter(c => c.action === 'recall')).toEqual([{ action: 'recall', query: 'hello' }, { action: 'recall', query: 'specific' }])
   expect(stages.understanding.memorySearchResults).toMatchObject([{ id: 'match' }])
   expect(stages.decision.memorySearchResults).toMatchObject([{ id: 'match' }, { id: 'extra' }])
-  expect(projected.messages[0].content).toContain('extra')
+  expect(projected.messages[0].content).not.toContain('extra')
   expect((await round('direct', false)).calls.filter(c => c.action === 'recall')).toEqual([{ action: 'recall', query: 'hello' }])
 })
 
@@ -380,7 +380,8 @@ it('keeps the window on extraction failure or missing settings and skips already
   expect(failed.projected.messages).toHaveLength(3)
   const disabled = await round('cognition', false, { compact: true, offlineMind: true })
   expect(disabled.result).toBe('请先开启长期记忆。')
-  expect(disabled.projected.messages).toHaveLength(3)
+  expect(disabled.projected.messages).toHaveLength(1)
+  expect(disabled.stages.understanding.recentDialogue).not.toHaveLength(0)
   const done = await round('direct', false, { compact: true, interval: 1 })
   expect(done.calls.filter(op => op.action === 'retain')).toHaveLength(1)
   expect(done.result).toBe('没有待提炼的对话，近期窗口已重置。')

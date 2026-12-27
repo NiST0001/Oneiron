@@ -114,7 +114,7 @@ it('claims eligible follow-ups once, including media, while another room remains
     expect(reply).toHaveBeenCalledTimes(2)
     expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
       messages: [{ state: 'sent' }, { state: 'merged' }] })
-    expectSharedBatch(service, bot, turns[2]!, 1, [['42', 'question'], ['43', 'photo']], 'answer')
+    expectSharedBatch(service, bot, turns[2]!, 1, [['42', 'question'], ['43', 'photo']], '【回复 #2 channel:napcat:123:42】answer')
   } finally { vi.useRealTimers(); await close() }
 })
 
@@ -271,7 +271,7 @@ it('merges different speakers, prioritizes a mention, and leaves queued work rec
     expect(reply.mock.calls[0]?.[0]).toMatchObject({ sender: '44', id: 'three' })
     expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
       messages: [{ state: 'merged' }, { state: 'merged' }, { state: 'sent' }] })
-    expectSharedBatch(service, bot, turns[0]!, 3, [['42', 'one'], ['43', 'two'], ['44', 'three']], 'response')
+    expectSharedBatch(service, bot, turns[0]!, 3, [['42', 'one'], ['43', 'two'], ['44', 'three']], '【回复 #6 channel:napcat:123:44】response')
     await change({ mergeSeconds: 0 })
     emit('cooldown')
     await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]?.state).toBe('observed'))

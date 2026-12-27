@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { MindEdit } from '../bots/cognition/personality'
 import { CognitionStore } from '../bots/cognition/store'
-import type { Bot, BotOperation, BotTurnEntry, Fact, MemoryChange } from '../../shared/bots'
+import { defaultBotLimits, type Bot, type BotOperation, type BotTurnEntry, type Fact, type MemoryChange } from '../../shared/bots'
 import type { BotRepository } from '../bots/repository'
 import { digest } from '../bots/postgres-schema'
 import { transaction } from '../postgres/runtime'
@@ -142,14 +142,20 @@ export class BotMemory {
         case 'commit': return this.change(bot, operation.changes, operation.sources)
         case 'reflect': {
           const { binding } = embeddingOptions(bot.embedding!)
-          return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH seed AS MATERIALIZED (
-            SELECT * FROM ${table} WHERE ${evidence} ORDER BY -ln(1-random())/weight LIMIT 1
-          ), nearby AS MATERIALIZED (
-            SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) (SELECT embedding FROM seed) AS distance
-            FROM ${table} WHERE ${evidence} AND dimensions=(SELECT dimensions FROM seed) AND id<>(SELECT id FROM seed)
-          ) SELECT ${fields} FROM seed UNION ALL
-            (SELECT ${fields} FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT 3)`,
-          [...params(bot), binding()])).rows)
+          const { reflectionSeedCount = defaultBotLimits.reflectionSeedCount, reflectionFanout = defaultBotLimits.reflectionFanout } = bot.settings
+          return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH seeds AS MATERIALIZED (
+            SELECT * FROM ${table} WHERE ${evidence} ORDER BY -ln(1-random())/weight LIMIT $5
+          ), related AS (
+            SELECT neighbor.* FROM seeds s CROSS JOIN LATERAL (
+              WITH nearby AS MATERIALIZED (
+                SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) s.embedding AS distance
+                FROM ${table} WHERE ${evidence} AND dimensions=s.dimensions AND id NOT IN (SELECT id FROM seeds)
+              )
+              SELECT * FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT $6
+            ) neighbor
+          ) SELECT ${fields} FROM seeds UNION ALL
+            (SELECT ${fields} FROM related GROUP BY id,content,weight,confidence,revision ORDER BY min(distance),id)`,
+          [...params(bot), binding(), reflectionSeedCount, reflectionFanout])).rows)
         }
         case 'note': {
           const { binding, dimensions } = embeddingOptions(bot.embedding!)

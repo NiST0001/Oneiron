@@ -4,8 +4,33 @@ use oneiron_ui::animation::Disclosure;
 use oneiron_native_dev::conversation_time::{absolute, duration_label};
 use std::time::{Duration, Instant};
 
+pub(super) fn delivery_label(event: &Value) -> &'static str {
+    crate::i18n::tr(match label(&event["state"]) {
+        "ignored" => match label(&event["detail"]) {
+            "pass" => "主动静默",
+            "empty" => "未发送：行动没有正文",
+            "control" => "未发送：仅有控制标记",
+            _ => "已忽略",
+        },
+        "running" | "busy" => "已生成，待投递",
+        "sending" => "正在发送",
+        "sent" if event["receipt"] == 1 => "渠道已回执",
+        "more" => "等待继续",
+        "failed" if event["hasAnswer"] == 1 => "部分发送成功",
+        "failed" if event["detail"] == "agent" => "智能体执行失败",
+        "failed" => "渠道发送失败",
+        "blocked" => "已拉黑",
+        "expired" => "回复时限已过",
+        "interrupted" => "已中断",
+        _ => "投递未确认",
+    })
+}
+
 fn state(agent: &Value, run: &Value) -> &'static str {
     if agent["closed"] == true { return crate::i18n::tr("已结束会话"); }
+    if run["channelTurn"].is_string() && run["status"] == "completed" {
+        return delivery_label(&agent["delivery"]);
+    }
     match label(&run["status"]) {
         "running" => crate::i18n::tr("运行中"), "completed" => crate::i18n::tr("已完成"), "failed" => crate::i18n::tr("失败"),
         "aborted" => crate::i18n::tr("已中止"), "disconnected" => crate::i18n::tr("连接已断开，结果未知"),
@@ -19,8 +44,15 @@ impl BotPanel {
     }
 
     pub(super) fn read_status(&mut self, cx: &mut Context<Self>) {
+        self.status_slice(0, cx);
+    }
+
+    pub(super) fn status_slice(&mut self, offset: u64, cx: &mut Context<Self>) {
         self.status_read = Some(Instant::now());
-        self.send("status", json!({"botId": self.selected["botId"], "page": self.form["page"], "wakeOffset": self.form["wakeOffset"]}), cx);
+        let mut page = self.form["page"].clone();
+        if page.is_object() { page["offset"] = json!(offset); }
+        let wake = self.form["wakeOffset"].is_u64().then_some(offset);
+        self.send("status", json!({"botId": self.selected["botId"], "page": page, "wakeOffset": wake}), cx);
     }
 
     pub(crate) fn refresh_status(&mut self, now: Instant, cx: &mut Context<Self>) {
@@ -119,26 +151,17 @@ impl BotPanel {
         if self.fold_frame.is_some() { window.request_animation_frame(); }
     }
 
-    fn wake_page(&mut self, offset: Option<u64>, cx: &mut Context<Self>) {
-        self.form = json!({"wakeOffset": offset});
-        self.scroll.set_offset(Default::default());
+    pub(super) fn status_view(&mut self, form: Value, cx: &mut Context<Self>) {
+        self.show(Page::Status, form);
+        self.facts = Value::Null;
         self.read_status(cx);
     }
 
     fn wake_history(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use crate::i18n::tr;
         let page = &self.facts["wakeup"]["history"];
-        let offset = page["offset"].as_u64().unwrap_or_default();
-        let mut actions = style::actions().child(self.action("wake-back", tr("返回"), window, cx,
-            |p, cx| p.wake_page(None, cx)));
-        if offset > 0 {
-            actions = actions.child(self.action("wake-prev", tr("上一页"), window, cx,
-                move |p, cx| p.wake_page(Some(offset.saturating_sub(10)), cx)));
-        }
-        if page["hasMore"] == true {
-            actions = actions.child(self.action("wake-next", tr("下一页"), window, cx,
-                move |p, cx| p.wake_page(Some(offset + 10), cx)));
-        }
+        let actions = style::actions().child(self.action("wake-back", tr("返回"), window, cx,
+            |p, cx| p.status_view(Value::Null, cx)));
         let mut body = style::settings_page(self.palette).child(actions);
         if page.is_object() && rows(&page["items"]).is_empty() {
             body = body.child(tr("暂无唤醒记录"));
@@ -183,12 +206,12 @@ impl BotPanel {
                 card = card.child(intent.to_owned());
             }
             body = body.child(card.child(style::actions().child(self.action("wake-history", crate::i18n::tr("唤醒历史"), window, cx,
-                |p, cx| p.wake_page(Some(0), cx)))));
+                |p, cx| p.status_view(json!({"wakeOffset":0}), cx)))));
         }
         let cognitive = s["cognitive"] == true;
         if cognitive {
             body = body.child(style::actions().child(self.action("mind-page", crate::i18n::tr("人格与成长"), window, cx,
-                |p, cx| p.mind_page(0, "", cx)))
+                |p, cx| p.mind_page("", cx)))
                 .child(self.action("people-page", crate::i18n::tr("人物与关系"), window, cx, |p,cx| p.open_person("", cx))));
         }
         if cognitive && s["emotion"].is_object() {

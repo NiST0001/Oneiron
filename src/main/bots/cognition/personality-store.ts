@@ -31,7 +31,7 @@ export async function snapshot(db: Client, offset = 0, filter = '', since = 0) {
   const where = `at >= $1 ${filter ? 'AND feature=$2' : ''}`
   const args = filter ? [since, filter] : [since]
   const total: number = (await db.query(`SELECT count(*)::float8 AS total FROM personality.history WHERE ${where}`, args)).rows[0].total
-  const { rows: history } = await db.query<Change>(`SELECT h.at::float8, h.reason, h.prior AS before, h.result AS after,
+  const { rows: history } = await db.query<Change & { id: string }>(`SELECT h.id::text, h.at::float8, h.reason, h.prior AS before, h.result AS after,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.fact,'revision',s.revision,'content',s.content) ORDER BY s.fact)
       FROM personality.citations c JOIN personality.sources s USING(fact,revision) WHERE c.change_id=h.id),'[]') AS sources
     FROM (SELECT * FROM personality.history WHERE ${where} ORDER BY at DESC,id DESC LIMIT 12 OFFSET $${args.length + 1}) h

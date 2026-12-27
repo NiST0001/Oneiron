@@ -204,7 +204,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
           ...(planFactory ? [{ name: 'oneiron-owned-plan-mode', factory: planFactory }] : []),
           ...(capabilityPolicy ? [capabilityPolicy.extension] : []), { name: 'oneiron-message-identities', factory: identities.extension },
           { name: 'oneiron-conversation-timing', factory: timing.extension },
-          ...(speech && policy ? [{ name: 'oneiron-media-input', factory: mediaExtension(dirname(speech)) }] : []),
+          ...(speech && policy ? [{ name: 'oneiron-media-input', factory: mediaExtension(dirname(speech), bot?.perceptionMedia) }] : []),
           ...(bot ? [{ name: 'oneiron-bot', factory: bot.extension }] : []),
           ...(options.autoName && !options.sessionPath && !options.noExtensions
             ? [{ name: 'oneiron-session-auto-name', factory: autoNameSession }] : []),

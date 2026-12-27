@@ -13,7 +13,7 @@ fn memory_follows_confirmed_bot_and_discards_late_pages() {
             let panel = cx.new(|_| if status { BotPanel::status_panel(tickets.clone()) } else { BotPanel::new(tickets.clone(), true) });
             let request = |ticket: u64, id: &str| BusinessRequest { ticket, method: AgentMethod::BusinessRequest,
                 params: json!({"domain":"bots","operation":if status { "status" } else { "memory" },"target":null,
-                    "args":if status { json!({"botId":id,"page":null}) } else { json!({"botId":id,"offset":0,"query":null}) },"intentRevision":ticket}) };
+                    "args":if status { json!({"botId":id,"page":null,"wakeOffset":null}) } else { json!({"botId":id,"offset":0,"query":null,"history":false}) },"intentRevision":ticket}) };
             panel.update(cx, |p, cx| {
                 p.set_scope(BusinessScope { target: None, epoch: 1, selection: 1, active: true }, cx);
                 assert_eq!(tickets.get(), 0);
@@ -41,6 +41,56 @@ fn memory_follows_confirmed_bot_and_discards_late_pages() {
             });
         }
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+#[test]
+fn bot_feed_requests_more_history_only_near_the_bottom() {
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        let panel = cx.new(|_| {
+            let mut p = BotPanel::new(Default::default(), true);
+            p.wire.set_scope(BusinessScope { epoch: 1, selection: 1, target: None, active: true });
+            p.selected = json!({"botId":"a","name":"A"});
+            p.show(Page::Memories, Value::Null);
+            let items: Vec<_> = (0..20).map(|id| if id == 0 { json!({"id":id,"changes":[]}) }
+                else if id == 2 { json!({"id":id,"failure":"说明".repeat(100)}) }
+                else { json!({"id":id}) }).collect();
+            p.facts = json!({"history":true,"items":items,"hasMore":true});
+            p
+        });
+        let win = cx.open_window(WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(720.), px(480.))))),
+            ..Default::default()
+        }, |window, cx| cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
+        cx.defer(move |cx| {
+            let p = panel.read(cx);
+            assert!(!p.wire.busy());
+            let (grid, _, _) = p.memory_zoom.measured.unwrap();
+            let flow = p.memory_zoom.waterfall.clone().unwrap();
+            let scroll = p.scroll.clone();
+            cx.update_window(win.into(), |_, window, _| {
+                assert!(flow.bounds(grid, 0, window).is_empty());
+                let short = flow.bounds(grid, 1, window);
+                let tall = flow.bounds(grid, 2, window);
+                assert!(tall.size.height > short.size.height);
+                assert_eq!(flow.nearest(grid, tall.center(), window), Some(2));
+            }).unwrap();
+            let height = scroll.bounds().size.height;
+            assert!(scroll.max_offset().y > height);
+            let y = height * 0.25 - scroll.max_offset().y;
+            scroll.set_offset(point(px(0.), y));
+            cx.update_window(win.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }).unwrap();
+            cx.defer(move |cx| {
+                let args = panel.read(cx).wire.pending_args("memory").unwrap();
+                assert_eq!(args, &json!({"botId":"a","offset":20,"query":null,"history":true}));
+                assert_eq!(scroll.offset().y, y);
+                cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+            });
+        });
     });
 }
 

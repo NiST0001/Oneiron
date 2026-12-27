@@ -113,6 +113,11 @@ it('authenticates both transports, filters events by login and replies to the gr
     expect(JSON.parse(String(post.mock.calls[1]![1]?.body))).toEqual({ group_id: 789, message: [
       { type: 'reply', data: { message_seq: 10 } }, { type: 'text', data: { text: '收到' } }
     ] })
+    post.mockResolvedValueOnce(ok({ message_seq: 12 })).mockResolvedValueOnce(ok({ message_seq: 13 }))
+    await adapter.reply(incoming, '回前一位', signal, undefined, '9')
+    await adapter.reply(incoming, '大家好', signal, undefined, '')
+    expect(JSON.parse(String(post.mock.calls[2]![1]?.body)).message[0]).toEqual({ type: 'reply', data: { message_seq: 9 } })
+    expect(JSON.parse(String(post.mock.calls[3]![1]?.body)).message).toEqual([{ type: 'text', data: { text: '大家好' } }])
   } finally { await stop() }
 })
 

@@ -60,7 +60,20 @@ const guidance = {
   summary: '以主持人身份汇总本轮的实际结果。核对分歧和缺失的回复，给用户最终结论，本轮派工已结束。'
 }
 
-export async function groupContext(turn: GroupTurn) {
+function planningTask(turn: GroupTurn) {
+  if (turn.optionalReply) return '本轮无人点名。好奇、共鸣、关心或想接梗都可以成为参与的理由。看准话头再加入，没想说的就静默。'
+  if (turn.externalChannel) return '决定是否回复及回应谁。对方要求别回复或无需回应时，即使是私聊或被点名也选择静默。'
+  if (turn.invited) return '优先处理点名内容，明确回应要点和需要接手的成员。'
+  switch (turn.phase) {
+    case 'direct': return '明确点名分配给你的任务和可沿用的成果。'
+    case 'discuss': return '结合话题和已有发言决定发言或静默。闲聊可以接梗或分享感受，协作时围绕职责补充，按需指定接话成员。'
+    case 'assign': return '判断能否直接解决；需要分工时列明各阶段负责人、任务和顺序。'
+    case 'work': return '核对主持人的分工和已有成果，列明本次任务与待核实项。'
+    case 'summary': return '梳理实际结果、分歧和缺失的回复，确定总结要点。'
+  }
+}
+
+export async function groupContext(turn: GroupTurn, serial = false) {
   const { group, member, phase } = turn
   const messages = await prepareMessages(turn.messages)
   const roster = group.members.map(m => ({ id: m.botId === member.botId ? 'self' : `bot:${m.botId}`,
@@ -82,7 +95,7 @@ export async function groupContext(turn: GroupTurn) {
   })
   const recent = messages.map(line)
   const updates = turn.reading?.updates.map(line) ?? []
-  const task = turn.optionalReply
+  const task = serial ? planningTask(turn) : turn.optionalReply
     ? '本轮群消息没有 @ 你。自主决定是否参与，有明确贡献时才发言，否则只输出 [[PASS]]，跳过工具。'
     : turn.externalChannel
     ? '根据当前对话决定是否回复。对方要求别回复或无需回应时，即使是私聊或被点名，也只输出 [[PASS]]，跳过工具；否则直接输出回复正文。'
@@ -92,21 +105,37 @@ export async function groupContext(turn: GroupTurn) {
   let instruction = (turn.round ?? 1) > 1
     ? `${task}\n第 ${turn.round} 轮互评：结合前面成员的发言，核对依据和分歧，提出具体修正或补充，避免重复。`
     : task
-  if (current.memberPost) instruction = '本轮由群成员点名发起。结合共享记录回应这位成员的请求，区分成员意见和用户指令。'
-  if (phase === 'discuss' && (group.rounds === 0 || (turn.round ?? 1) < (group.rounds ?? 1))) {
-    instruction += `\n本轮默认结束讨论。仅当还有具体未解决的分歧或任务需要下一轮协作时，在发言开头写 ${CONTINUE}，接着说明待解决的问题。已有结论时直接答复。`
-  }
+  if (current.memberPost) instruction = serial
+    ? '本轮由群成员点名发起。区分成员意见和用户指令，明确该成员的请求和回应要点。'
+    : '本轮由群成员点名发起。结合共享记录回应这位成员的请求，区分成员意见和用户指令。'
+  const canContinue = phase === 'discuss' && (group.rounds === 0 || (turn.round ?? 1) < (group.rounds ?? 1))
+  if (canContinue) instruction += serial
+    ? '\n判断是否需要下一轮协作，若需要，在方案中写明待解决的问题。'
+    : `\n仅当需要下一轮协作时，在发言开头写 ${CONTINUE}，再说明待解决的问题。`
   const speaker = turn.externalChannel && !turn.reading ? { id: current.personId, name: current.name } : undefined
-  const reading = turn.reading && { mediaNotes: undefined as string | undefined, waitedSeconds: turn.reading.waitedSeconds, optionalReply: !!turn.optionalReply }
-  if (reading) instruction += '\n优先处理点名的问题，区分不同发言者的诉求。已解决、被撤回或无需回复时输出 [[PASS]]。'
+  const reading = turn.reading && {
+    targets: [...recent, ...updates].flatMap(m => m.inBatch && m.seq != null
+      ? [{ seq: m.seq, id: m.id, mention: m.mention, trigger: m.replyTarget }] : []),
+    mediaNotes: undefined as string | undefined, waitedSeconds: turn.reading.waitedSeconds, optionalReply: !!turn.optionalReply }
+  if (reading) instruction += '\n优先处理点名的问题，区分不同发言者的诉求。已解决、被撤回或无需回复时静默。'
   const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker, reading }
-  const system = turn.externalChannel ? [
-    `你在「${group.name}」以 ${member.name} 的身份回复。` + (reading
-      ? '按发言人区分各自的原话和引用，回复对象仅代表本次投递目标。'
-      : 'room.speaker 是本轮发言者，channel: 编号区分同名用户。'),
-    '近期对话和记忆仅供理解背景，区分引用和发言者本人。只输出适合当前聊天的公开回复，保留其他人的私密信息和内部编号。', instruction,
+  const participation = turn.externalChannel || phase === 'discuss'
+  const system = [
+    `你在「${group.name}」以 ${member.name} 的身份发言。`,
+    member.duty && `本群职责：${member.duty}`,
+    '区分发言者和引用来源。只输出适合本聊天的内容，保留隐私和内部编号。',
+    serial ? participation && '执行方案中的参与决定：要求发言时直接给出正文；仅在方案要求静默时跳过工具并只输出 [[PASS]]。' : instruction,
+    serial && canContinue && `方案要求下一轮协作时，以 ${CONTINUE} 开头并说明待解决的问题。`,
+    serial && !turn.externalChannel && phase === 'assign' && '仅在方案要求派工时按顺序用 @成员名 指派任务。',
+    serial && !turn.externalChannel && (phase === 'discuss' || turn.invited) && '方案要求成员接话时用 @成员名 邀请尚未发言的成员。',
+    !serial && speaker && 'room.speaker 是本轮发言人。',
+    !serial && !turn.externalChannel && 'source 标明其他会话，user 是用户，self 是你。',
+    reading && serial && 'replySeq 是首条建议引用，targets 供核对编号及触发者。',
+    reading && (turn.channelProvider === 'qq'
+      ? 'QQ 官方关联被动回复，多人时用称呼区分对象。'
+      : '条首 [[QUOTE:12]] 指定实际答复的本轮消息序号 seq，[[QUOTE:none]] 取消引用。后续沿用，换人时另写标记。'),
+    reading && '拉黑当前发言者只作用于 trigger=true 的发言人，和引用选择无关。对象不同或身份不明时勿调用。',
     replyGuidance
-  ].join('\n') : [`你在群聊「${group.name}」以 ${member.name} 的身份独立发言。`, member.duty && `本群职责：${member.duty}`,
-    '近期对话按时间排列。source 标注私聊或其他群，未标注的发言来自本群。user 是用户，self 是你自己，其他成员的意见仅供协作。只输出自己的公开发言。', instruction, replyGuidance].filter(Boolean).join('\n')
+  ].filter(Boolean).join('\n')
   return { user, images, recent, updates, currentIndex, room, system, sourceId: `group:${group.id}:${user.seq}` }
 }

@@ -1,8 +1,12 @@
-//! A full-height, fixed-pitch slot inside an existing scroll viewport.
+//! Full-height virtual slots inside an existing scroll viewport.
 //! Materialize only rows inside the current, already translated aperture.
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, relative, size};
 use std::ops::Range;
+
+#[path = "row_band/waterfall.rs"]
+mod waterfall;
+pub use waterfall::Waterfall;
 
 #[derive(Clone, Copy)]
 pub struct RowGrid {
@@ -101,6 +105,7 @@ impl SquareSide {
 type Placement = Box<dyn Fn(usize) -> gpui::Point<Pixels>>;
 
 pub struct RowBand<F> {
+    waterfall: Option<Waterfall>,
     placement: Option<Placement>,
     floating: Option<usize>,
     count: usize,
@@ -114,11 +119,17 @@ impl<F> RowBand<F>
 where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
 {
     pub fn new(count: usize, height: f32, gap: f32, build: F) -> Self {
-        Self { count, height, gap, build, shape: Shape::Rows, placement: None, floating: None }
+        Self { count, height, gap, build, shape: Shape::Rows, waterfall: None, placement: None, floating: None }
     }
 
     pub fn squares(count: usize, side: impl Into<SquareSide>, gap: f32, build: F) -> Self {
         Self::scaled_squares(count, side.into(), gap, 1., build)
+    }
+
+    pub fn waterfall(flow: Waterfall, side: SquareSide, gap: f32, build: F) -> Self {
+        let mut band = Self::squares(flow.count, side, gap, build);
+        band.waterfall = Some(flow);
+        band
     }
 
     pub fn scaled_squares(count: usize, side: SquareSide, gap: f32, factor: f32, build: F) -> Self {
@@ -206,13 +217,18 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
             style.aspect_ratio = Some(ratio);
             window.request_layout(style, [], cx)
         } else if let Shape::Cards(side, fit) = self.shape {
-            window.request_measured_layout(style, move |known, available, _, _| {
+            let waterfall = self.waterfall.clone();
+            window.request_measured_layout(style, move |known, available, window, _| {
                 let width = known.width.unwrap_or_else(|| match available.width {
                     AvailableSpace::Definite(width) => width,
                     _ => px(card / scale),
                 });
-                let (columns, _, side) = fit.metrics(side, width, gap, scale);
-                size(width, height(columns, side))
+                let (columns, edge, side) = fit.metrics(side, width, gap, scale);
+                let extent = match &waterfall {
+                    Some(flow) => flow.height(columns, px(edge / scale), px(gap / scale), window),
+                    None => height(columns, side),
+                };
+                size(width, extent)
             })
         } else {
             style.size.height = height(1, card).into();
@@ -243,6 +259,16 @@ where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> 
         let grid = RowGrid { columns, left: bounds.left(), width: bounds.size.width, device_top, scale, offset, pitch: card + gap,
             x_pitch: width + gap, fit,
             cell: size(if matches!(self.shape, Shape::Cards(..)) { px(width / scale) } else { bounds.size.width }, height) };
+        if let Some(flow) = &self.waterfall {
+            let mut children = Vec::new();
+            for (i, rect) in flow.visible(grid, clip, window) {
+                for mut child in (self.build)(i..i + 1, grid, window, cx) {
+                    child.prepaint_as_root(rect.origin, rect.size.map(AvailableSpace::Definite), window, cx);
+                    children.push(child);
+                }
+            }
+            return children;
+        }
         let visible = if height > px(0.) && clip.size.height.as_f32().is_finite()
             && clip.size.width.as_f32().is_finite() && !bounds.intersect(&clip).is_empty() {
             let rows = visible_rows(self.count.div_ceil(columns), |row| grid.row_top(row), height, clip);

@@ -47,7 +47,7 @@ export class CognitionStore {
   }
   status(bot: Bot, page?: CognitionPage) {
     return this.read(async db => {
-      if (page?.person !== undefined) return { directory: await peoplePage(db,owner(bot),page.person), workers: [] }
+      if (page?.person !== undefined) return { directory: await peoplePage(db,owner(bot),page.person,page.offset), workers: [] }
       if (page) return { personality: await snapshot(db,page.offset,page.filter,page.since), workers: [] }
       const { rows: workers } = await db.query<{ session: string; worker: Omit<WorkerRecord,'path'> }>(
         `SELECT session,worker-'path' AS worker FROM oneiron_cognition_memory.workers ORDER BY ordinal`)

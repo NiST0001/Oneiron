@@ -163,10 +163,15 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
     async (task, signal) => {
       stages.push(task.name)
       if (task.botStage) {
-        expect(JSON.parse(task.task).wakeIntent).toBe('check')
+        if (task.name === 'understanding') expect(JSON.parse(task.task).wakeIntent).toContain('check')
+        else expect(task.task).not.toMatch(/wakeIntent|recentDialogue/)
         return { name: task.name, status: 'completed', text: task.name === 'decision' ? '{"steps":[]}' : '{"dialogue":[]}' }
       }
       expect(task.botWakeup).toBe(true)
+      if (mode === 'cognition') {
+        expect(JSON.parse(task.task)).toHaveProperty('decision')
+        expect(task.task).not.toMatch(/wakeIntent|recentDialogue|previous|check/)
+      }
       if (result === 'cancel') {
         await runtime.wake('other', true)
         expect(signal.aborted).toBe(false)

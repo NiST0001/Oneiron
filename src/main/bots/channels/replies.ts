@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { DeliveryError, type IncomingText, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
 
-export const replyGuidance = '可一次写完整组回复，自主决定发一条或多条。分条时在两条正文之间单独写一行 [[NEXT:1.5]]，数字为发下一条前等待的秒数，可用小数或 0。普通换行保留在同一条内。按聊天节奏选择短暂停顿，完整段落、代码和链接保持连贯。'
+export const replyGuidance = '可自主分条，条间独占一行写 [[NEXT:1.5]]，数字为等待秒数，支持小数或 0。普通换行不分条，保持代码和链接完整。'
 
 // A fence closes only with the same character and at least the opening width.
 function replySyntax() {
@@ -82,21 +82,46 @@ export function replyLines(answer: string, interrupted = false): ReplyLine[] {
   return lines
 }
 
+// Read only leading group directives, including a marker adjacent to its body.
+export function groupReplyLines(answer: string, initial?: number | null) {
+  let quoteSeq = initial
+  const lines: ReplyLine[] = []
+  for (const line of replyLines(answer)) {
+    const directive = /^(?:[ \t]*\r?\n)* {0,3}\[\[QUOTE:([^\]\r\n]*)\]\](?:[ \t]*\r?\n|[ \t]*)/i
+    let header
+    while ((header = directive.exec(line.text))) {
+      const value = header[1]!.trim()
+      quoteSeq = /^\d+$/.test(value) ? Number(value) : null
+      line.text = line.text.slice(header[0].length)
+    }
+    if (!line.text.trim() || line.text.trim() === '[[PASS]]') continue
+    if (quoteSeq !== undefined) line.quoteSeq = quoteSeq
+    if (!lines.length) line.pause = 0
+    lines.push(line)
+  }
+  return lines
+}
+
 export async function pauseReply(ms: number, signal: AbortSignal, expires?: number) {
   const until = Math.min(Date.now() + ms, expires ?? Infinity)
   while (Date.now() < until) await delay(Math.min(until - Date.now(), 2_147_483_647), undefined, { signal })
 }
 
 export async function sendReplies(adapter: TextAdapter, message: IncomingText, lines: ReplyLine[],
-  signal: AbortSignal, active: () => boolean): ReturnType<TextAdapter['reply']> {
-  if (lines.length === 1) return adapter.reply(message, lines[0]!.text, signal, active)
+  signal: AbortSignal, active: () => boolean, resolveQuote?: (line: ReplyLine) => string | undefined): ReturnType<TextAdapter['reply']> {
+  const send = (line: ReplyLine) => {
+    const quote = resolveQuote?.(line)
+    return quote === undefined ? adapter.reply(message, line.text, signal, active)
+      : adapter.reply(message, line.text, signal, active, quote)
+  }
+  if (lines.length === 1) return send(lines[0]!)
   if (adapter.replyMany) return adapter.replyMany(message, lines, signal, active)
   const sent: string[] = [], parts: ReplyPart[] = []
   try {
     for (const line of lines) {
       if (line.pause) await pauseReply(line.pause, signal, message.expiresAt)
       if (!active()) throw new DeliveryError('cancelled')
-      const result = await adapter.reply(message, line.text, signal, active)
+      const result = await send(line)
       if (!active() && !result?.sent && !result?.parts?.length && !result?.messageId) throw new DeliveryError('cancelled')
       const text = result?.sent ?? line.text
       if (text) sent.push(text)

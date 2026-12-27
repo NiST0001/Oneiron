@@ -17,20 +17,23 @@ async function links(db: Client, where: string, args: unknown[]): Promise<Link[]
   const { rows } = await db.query(`SELECT detail FROM social.links WHERE ${where} ORDER BY ordinal`, args)
   return rows.map(r => r.detail)
 }
-async function events(db: Client, where: string, args: unknown[], limit: number): Promise<PersonEvent[]> {
-  const { rows } = await db.query(`SELECT o.at::float8,o.source,e.src,e.dst,e.detail FROM
-    (SELECT * FROM social.events WHERE ${where} ORDER BY id DESC LIMIT $${args.length + 1}) e
-    JOIN social.observations o ON o.id=e.observation ORDER BY e.id DESC`, [...args, limit])
-  return rows.map(({ at, source, src, dst, detail }) => ({ at, source, ids: dst ? [src,dst] : [src], text: detail }))
+async function events(db: Client, where: string, args: unknown[], limit: number, offset?: number): Promise<(PersonEvent & { id?: string })[]> {
+  const { rows } = await db.query(`SELECT e.id::text,o.at::float8,o.source,e.src,e.dst,e.detail FROM
+    (SELECT * FROM social.events WHERE ${where} ORDER BY id DESC LIMIT $${args.length + 1} OFFSET $${args.length + 2}) e
+    JOIN social.observations o ON o.id=e.observation ORDER BY e.id DESC`, [...args, limit, offset ?? 0])
+  return rows.map(({ id, at, source, src, dst, detail }) => ({
+    ...(offset !== undefined && { id }), at, source, ids: dst ? [src,dst] : [src], text: detail
+  }))
 }
 
-export async function peoplePage(db: Client, owner: PeopleOwner, person = '') {
+export async function peoplePage(db: Client, owner: PeopleOwner, person = '', offset = 0) {
   const selected = person ? (await persons(db, owner, [person]))[0] : undefined
   const index = await db.query<{id: string; name: string}>('SELECT id,name FROM social.people' + order)
   const people = index.rows.map(({ id, name }) => selected?.id === id ? selected : { id, name: displayName(owner,id,name) })
-  return { people,
-    links: await links(db, person ? 'src=$1 OR dst=$1' : 'TRUE', person ? [person] : []),
-    events: await events(db, person ? 'src=$1 OR dst=$1' : 'TRUE', person ? [person] : [], 20) }
+  const where = person ? 'src=$1 OR dst=$1' : 'TRUE', args = person ? [person] : []
+  const recent = await events(db, where, args, 21, offset)
+  return { people, links: await links(db, where, args),
+    offset, events: recent.slice(0, 20), hasMore: recent.length > 20 }
 }
 
 export async function peopleRelations(db: Client, ids: string[], network: boolean) {

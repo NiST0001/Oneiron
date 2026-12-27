@@ -8,7 +8,7 @@ import { DeliveryError, type ChannelEvents } from '../../../../src/main/bots/cha
 import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 import { Login } from '../../../../src/main/bots/channels/login'
 import { accountId } from '../../../../src/main/bots/channels/registry'
-import { replyLines, replyPreview, sendReplies } from '../../../../src/main/bots/channels/replies'
+import { groupReplyLines, replyLines, replyPreview, sendReplies } from '../../../../src/main/bots/channels/replies'
 import { ChannelScheduler } from '../../../../src/main/bots/channels/scheduler'
 
 it('streams the first bubble even when the separator crosses delta boundaries', () => {
@@ -50,6 +50,66 @@ it('sends a sequence in order, keeping ordinary line breaks and stopping during 
   expect(sent).toHaveLength(1)
 })
 
+it('keeps group quote directives out of code, private messages and visible control lines', () => {
+  expect(groupReplyLines('[[QUOTE:12]]正文\n[[NEXT]]\n[[QUOTE:none]] 大家好')).toEqual([
+    { text: '正文', pause: 0, quoteSeq: 12 }, { text: '大家好', pause: 0, quoteSeq: null }
+  ])
+  const code = '~~~\n[[QUOTE:2]]\n~~~'
+  expect(groupReplyLines(code + '\n[[NEXT:0.5]]\n[[QUOTE:none]]\n全群', 6)).toEqual([
+    { text: code, pause: 0, quoteSeq: 6 }, { text: '全群', pause: 500, quoteSeq: null }
+  ])
+  expect(replyLines('[[QUOTE:2]]\n私聊')[0]?.text).toBe('[[QUOTE:2]]\n私聊')
+  expect(groupReplyLines('    [[QUOTE:2]]\n正文')[0]?.text).toBe('    [[QUOTE:2]]\n正文')
+})
+
+it('quotes the chosen speaker twice, switches, then clears the quote without changing the delivery owner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-quote-'))
+  const journal = new ChannelJournal(root)
+  const account = { provider: 'milky', appId: '1', botId: 'a', secret: 'test',
+    settings: { mode: 'auto' as const, mergeSeconds: 5, mentionSeconds: 0 } }
+  const bot = { botId: 'a', name: 'A', settings: botSettings('direct') } as Bot
+  const sent: [string, string, string | undefined][] = []
+  const turns: GroupTurn[] = []
+  let events!: ChannelEvents
+  const login = new Login(account, {
+    async run(e) { events = e },
+    async reply(trigger, text, _, __, quoteId) {
+      sent.push([trigger.id, text, quoteId])
+      return { messageId: 'out-' + sent.length }
+    }
+  }, { open: async () => bot }, async (_, turn) => {
+    turns.push(turn)
+    if (turn.delivery) return { text: '' }
+    const [first, second] = turn.messages
+    return { replySeq: first!.seq, text: ['好啦', '欢迎回来', `[[QUOTE:${second!.seq}]]收到`,
+      '[[QUOTE:none]]\n大家好', '不引用', '[[QUOTE:9999]]\n编号失效'].join('\n[[NEXT]]\n'),
+      channelMemory: { independent: false, tasks: [], input: { id: turn.id, parentId: null, role: 'user', text: 'hello' } } }
+  }, journal, new ChannelScheduler(), () => {})
+  try {
+    events.receive({ kind: 'group', conversation: '9', sender: '42', nickname: '同名', id: '101', text: '热情一点', optionalReply: true })
+    events.receive({ kind: 'group', conversation: '9', sender: '43', nickname: '同名', id: '102', text: '插话' })
+    await vi.waitFor(() => expect(turns).toHaveLength(2))
+    expect(sent).toEqual([['102', '好啦', '101'], ['102', '欢迎回来', '101'], ['102', '收到', '102'],
+      ['102', '大家好', ''], ['102', '不引用', ''], ['102', '编号失效', '']])
+    expect(turns[1]?.delivery?.sent).toBe('好啦\n欢迎回来\n收到\n大家好\n不引用\n编号失效')
+    const id = accountId(account)
+    expect(journal.quote(id, '9', 'out-2', [])).toMatchObject({ answer: '欢迎回来', quoteId: '101' })
+    expect(journal.quote(id, '9', 'out-3', [])?.quoteId).toBe('102')
+    expect(journal.quote(id, '9', 'out-4', [])?.quoteId).toBeUndefined()
+    const attributed = turns[1]?.delivery?.attributed
+    expect(attributed).toContain('【回复 #2 channel:milky:1:42】欢迎回来')
+    expect(attributed).toContain('【回复 #4 channel:milky:1:43】收到')
+    expect(attributed).toContain('【无引用】大家好')
+    expect(journal.deliveryStatus('a', turns[0]!.id)).toMatchObject({ state: 'sent', receipt: 1 })
+    expect(journal.deliveryStatus('b', turns[0]!.id)).toBeUndefined()
+    expect(journal.recentQQ([id], bot)[0]?.messages.at(-1)?.text).toBe(attributed)
+  } finally {
+    await login.stop()
+    journal.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('settles only confirmed messages from a single group action and quotes each reply separately', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-many-'))
   const journal = new ChannelJournal(root)
@@ -74,8 +134,10 @@ it('settles only confirmed messages from a single group action and quotes each r
   try {
     events.receive({ kind: 'group', conversation: '9', sender: '42', id: 'm', text: 'hello' })
     await vi.waitFor(() => expect(turns).toHaveLength(2))
+    expect(journal.deliveryStatus('a', turns[0]!.id)).toMatchObject({ state: 'failed', hasAnswer: 1 })
     expect(sent).toEqual(['first', 'second', 'third'])
     expect(turns[1]?.delivery?.sent).toBe('first\nsecond')
+    expect(turns[1]?.delivery?.attributed).toBe('【回复 #2 channel:milky:1:42】first\n【回复 #2 channel:milky:1:42】second')
     expect(journal.quote(accountId(account), '9', '2', [])?.answer).toBe('second')
   } finally {
     await login.stop()

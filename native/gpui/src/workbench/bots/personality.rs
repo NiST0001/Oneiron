@@ -33,12 +33,9 @@ fn radar(items: &[Value], palette: NativePalette) -> Div {
 }
 
 impl BotPanel {
-    pub(super) fn mind_page(&mut self, offset: u64, filter: &str, cx: &mut Context<Self>) {
+    pub(super) fn mind_page(&mut self, filter: &str, cx: &mut Context<Self>) {
         let since = self.form["page"]["since"].as_u64().unwrap_or(0);
-        self.form = json!({"page":{"offset":offset,"filter":filter,"since":since}});
-        self.fields.clear();
-        self.scroll.set_offset(Default::default());
-        self.read_status(cx);
+        self.status_view(json!({"page":{"filter":filter,"since":since}}), cx);
     }
 
     fn begin_change(&mut self, edit: &str, item: &Value) {
@@ -64,7 +61,7 @@ impl BotPanel {
         let palette = self.palette;
         let mut body = style::settings_page(palette).child(style::settings_header(label(&self.selected["name"]), crate::i18n::tr("人格与成长"), palette)
             .child(self.action("mind-back", crate::i18n::tr("返回状态"), window, cx, |p,cx| {
-                p.show(Page::Status, Value::Null); p.read_status(cx);
+                p.status_view(Value::Null, cx);
             })));
         let edit = label(&self.form["change"]["edit"]);
         if !edit.is_empty() {
@@ -114,23 +111,17 @@ impl BotPanel {
             body = body.child(style::settings_card(&title, "", palette, cx).child(label(&t["summary"]).to_owned())
                 .child(crate::tr_format!("{}  {:+.2}  {} · 置信度 {:.0}% · 稳定性 {:.0}%", "{}  {:+.2}  {} · Confidence {:.0}% · Stability {:.0}%", label(&t["left"]), number("value"), label(&t["right"]),
                     number("confidence") * 100., number("stability") * 100.))
-                .child(actions.child(self.action(("trace",i), crate::i18n::tr("查看依据"), window, cx, move |p,cx| p.mind_page(0, &id, cx)))));
+                .child(actions.child(self.action(("trace",i), crate::i18n::tr("查看依据"), window, cx, move |p,cx| p.mind_page(&id, cx)))));
         }
-        let offset = data["offset"].as_u64().unwrap_or(0);
         let mut nav = style::actions();
         let recent = self.form["page"]["since"].as_u64().unwrap_or(0) > 0;
         let key = filter.to_owned();
         nav = nav.child(self.action("mind-period", if recent { crate::i18n::tr("全部时间") } else { crate::i18n::tr("最近 30 天") }, window, cx, move |p,cx| {
             let since = if recent { 0 } else { p.facts["now"].as_u64().unwrap_or(0).saturating_sub(30 * 86400000) };
             p.form["page"]["since"] = json!(since);
-            p.mind_page(0, &key, cx);
+            p.mind_page(&key, cx);
         }));
-        if !filter.is_empty() { nav = nav.child(self.action("mind-all", crate::i18n::tr("全部特征"), window, cx, |p,cx| p.mind_page(0,"",cx))); }
-        for (id, name, next) in [("mind-prev", crate::i18n::tr("较新"), offset.checked_sub(12)), ("mind-next", crate::i18n::tr("较早"),
-            (offset + 12 < data["total"].as_u64().unwrap_or(0)).then_some(offset + 12))] {
-            let key = filter.to_owned();
-            if let Some(n) = next { nav = nav.child(self.action(id, name, window, cx, move |p,cx| p.mind_page(n,&key,cx))); }
-        }
+        if !filter.is_empty() { nav = nav.child(self.action("mind-all", crate::i18n::tr("全部特征"), window, cx, |p,cx| p.mind_page("",cx))); }
         body = body.child(style::settings_card(crate::i18n::tr("成长时间线"), "", palette, cx).child(nav));
         for entry in rows(&data["history"]) {
             let before = &entry["before"];

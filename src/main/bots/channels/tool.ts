@@ -6,7 +6,7 @@ import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 export function blockSenderTool(call: BotChannel, current: () => string | undefined) {
   return defineTool({
     name: ONEIRON_TOOLS.blockSender, label: '拉黑当前发言者',
-    description: 'Block the sender of this message for this bot account when you judge their messages to be harassment, abuse or spam. This immediately stops this reply and ignores future messages from the sender. Other group members are unaffected. The owner can unblock them in Oneiron.',
+    description: 'In a group this only blocks the delivery trigger (trigger=true / replyTarget=true), never a chosen quote or another speaker. Only use when the intended person matches that trigger. Block this sender for this bot account when you judge their messages to be harassment, abuse or spam. This immediately stops this reply and ignores future messages from the sender. Other group members are unaffected. The owner can unblock them in Oneiron.',
     parameters: Type.Object({}),
     // Only the QQ action inherits the tool; omit it from the private chat prompt.
     prepareLoadout: () => ({ hiddenDeclarations: [ONEIRON_TOOLS.blockSender] }),

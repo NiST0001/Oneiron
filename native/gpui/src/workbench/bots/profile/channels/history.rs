@@ -60,13 +60,14 @@ impl BotPanel {
             let state = tr(match label(&event["state"]) {
                 "queued" => "已排队", "busy" => "等待智能体空闲", "running" => "正在回复", "sending" => "正在发送",
                 "observed" => "已记录", "merged" => "已合并",
-                "sent" => "已回复", "outbound" => "主动发送", "ignored" => "已忽略", "more" => "等待继续", "blocked" => "已拉黑", "expired" => "回复时限已过",
+                "outbound" => "主动发送",
+                "sent" | "ignored" | "more" | "blocked" | "expired" | "failed" => super::super::super::status::delivery_label(event),
                 "cancelled" => "已取消", "interrupted" => "已中断", "pending" => continue, _ => "失败",
             });
             let time = absolute(event["time"].as_f64().unwrap_or_default());
             let sender = peer_label(row, "user", label(&event["sender"]));
             let room = if event["kind"] == "group" { peer_label(row, "group", label(&event["room"])) } else { tr("私聊").to_owned() };
-            let detail = label(&event["detail"]);
+            let detail = if event["state"] == "ignored" || event["detail"] == "agent" { "" } else { label(&event["detail"]) };
             let mut line = format!("{time} · {room} · {sender} · {state} {detail}");
             if let Some(tokens) = event["tokens"].as_u64() { line.push_str(&format!(" · {tokens} Token")); }
             if let Some(cost) = event["cost"].as_f64() {

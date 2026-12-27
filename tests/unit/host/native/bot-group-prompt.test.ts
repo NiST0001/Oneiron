@@ -41,7 +41,7 @@ it('keeps the attributed channel transcript in perception and passes only the pr
     () => ({ getModel: () => model } as any), async task => {
       tasks.push(task)
       const text = task.name === 'understanding' ? '{"dialogue":["感知交接"],"memoryIds":["fact"]}'
-        : task.name === 'decision' ? '{"goal":"思考交接"}' : '收到'
+        : task.name === 'decision' ? '{"goal":"思考交接","replySeq":2}' : '收到'
       return { name: task.name, status: 'completed', text }
     }, root, [], () => true)
     await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
@@ -66,9 +66,20 @@ it('keeps the attributed channel transcript in perception and passes only the pr
     ])
     expect(tasks[0]!.botStage?.images).toHaveLength(1)
     expect(tasks[2]!.botGroup?.images).toBeUndefined()
+    expect(observation.outputFormat).toContain('消息序号 seq')
+    expect(plan.outputFormat).toContain('replySeq')
+    expect(plan.room.instruction).not.toMatch(/\[\[PASS\]\]|直接输出回复正文|跳过工具/)
+    expect(tasks[2]!.workerPrompt).toContain('仅在方案要求静默时')
+    expect(tasks[2]!.workerPrompt).toContain('[[QUOTE:none]]')
     expect(plan.understanding).toContain('感知交接')
     expect(plan.memorySearchResults[0].content).toBe('已选记忆')
     expect(action.decision).toContain('思考交接')
+    expect(result.replySeq).toBe(2)
+    expect(action.replySeq).toBe(2)
+    expect(action.targets).toEqual(plan.targets)
+    expect(plan.targets).toMatchObject([{ seq: 2, trigger: false }, { seq: 3, trigger: true }, { seq: 4, trigger: false }])
+    expect(tasks[2]!.workerPrompt).toContain('拉黑当前发言者只作用于 trigger=true')
+    expect(tasks[2]!.workerPrompt).not.toContain('自主决定是否参与')
     expect(tasks[2]!.task).not.toMatch(/感知交接|已选记忆/)
     for (const task of tasks.slice(1)) expect(task.task).not.toMatch(/recentDialogue|旧消息|原始点名|触发原文|补充原文/)
     expect(query).toMatch(/原始点名[\s\S]*触发原文[\s\S]*补充原文/)
@@ -77,7 +88,7 @@ it('keeps the attributed channel transcript in perception and passes only the pr
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-it.each(['direct', 'cognition'] as const)('sends one copy of each group input per stage and keeps the memory original (%s)', async mode => {
+it.each(['direct', 'cognition'] as const)('routes group originals to the first stage and keeps the memory original (%s)', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-prompt-'))
   try {
     await mkdir(join(root, 'runtime'))
@@ -114,21 +125,32 @@ it.each(['direct', 'cognition'] as const)('sends one copy of each group input pe
     expect(tasks.map(t => t.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])
     for (const task of tasks) {
       const payload = JSON.parse(task.task), prompt = (task.workerPrompt ?? task.botStage!.systemPrompt) + '\n' + task.task
+      if (mode === 'cognition' && task.name !== 'understanding') {
+        expect(prompt).not.toMatch(/本轮提问|被引原话|附件原文|recentDialogue/)
+        if (task.name === 'decision') {
+          expect(payload.understanding).toBe('对话：感知线索')
+          expect(payload.room.instruction).toContain('第 2 轮互评')
+          expect(payload.room.instruction).toContain('判断是否需要下一轮协作')
+          expect(payload.room.instruction).not.toMatch(/\[\[PASS\]\]|\[\[CONTINUE\]\]/)
+        } else {
+          expect(task.workerPrompt).toContain('自定行动')
+          expect(task.workerPrompt).toContain('[[CONTINUE]]')
+          expect(task.workerPrompt).toContain('[[PASS]]')
+          expect(payload).toMatchObject({ decision: '目标：核稿', outputFormat: '自定格式' })
+          expect(payload).not.toHaveProperty('understanding')
+        }
+        continue
+      }
       expect(payload.user).toBe(user.text)
       expect(payload.recentDialogue).toEqual(recent.with(2, { ...recent[2]!, text: expect.stringContaining('user') }))
-      for (const value of ['本轮提问', '被引原话', '附件原文'.repeat(1000), '第 2 轮互评', member.duty]) {
+      for (const value of ['本轮提问', '被引原话', '附件原文'.repeat(1000), member.duty]) {
         expect(prompt.split(value)).toHaveLength(2)
       }
-      if (task.name !== 'group') expect(payload.room).toEqual(room)
       if (task.name === 'understanding') continue
       for (const value of [bot.instructions, bot.rule, bot.projects[0]!]) expect(prompt.split(value)).toHaveLength(2)
       if (task.name !== 'group') continue
       expect(task.workerPrompt).toContain(room.instruction)
       expect(payload.room.roster).toMatchObject([{ id: 'self', name: member.name }, { id: 'bot:b', name: peer.name, host: true }])
-      if (mode === 'cognition') {
-        expect(task.workerPrompt).toContain('自定行动')
-        expect(payload).toMatchObject({ understanding: '对话：感知线索', decision: '目标：核稿', outputFormat: '自定格式' })
-      }
     }
   } finally { await rm(root, { recursive: true, force: true }) }
 })

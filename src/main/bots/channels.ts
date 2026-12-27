@@ -39,6 +39,8 @@ export class BotChannels extends JsonSettingsStore {
 
   providers() { return Object.keys(this.factories) }
 
+  deliveryStatus(botId: string, turn: string) { return this.journal.deliveryStatus(botId, turn) }
+
   recentQQ(bot: Pick<import('../../shared/bots').Bot, 'botId' | 'name' | 'settings'>) {
     if (bot.settings.qqIndependentContext) return []
     const accounts = this.bindings?.filter(a => a.botId === bot.botId && qqProvider(a.provider) && !a.detached)

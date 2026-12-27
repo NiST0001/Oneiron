@@ -3,8 +3,7 @@ use oneiron_native_dev::conversation_time::absolute;
 
 impl BotPanel {
     pub(super) fn open_person(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.show(Page::Status, json!({"page":{"person":id}}));
-        self.read_status(cx);
+        self.status_view(json!({"page":{"person":id}}), cx);
     }
 
     pub(super) fn people_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -24,7 +23,7 @@ impl BotPanel {
         };
         let mut body = style::settings_page(palette).child(style::settings_header(crate::i18n::tr("人物与关系"), label(&self.selected["name"]), palette)
             .child(self.action("people-back", crate::i18n::tr("返回状态"), window, cx, |p,cx| {
-                p.show(Page::Status, Value::Null); p.read_status(cx);
+                p.status_view(Value::Null, cx);
             })));
         if !directory.is_object() { return body; }
         let mut nav = style::actions().child(self.action("people-all", crate::i18n::tr("全部关系"), window, cx, |p,cx| p.open_person("",cx)));
@@ -69,7 +68,7 @@ impl BotPanel {
             }
         }
         body = body.child(graph);
-        let mut events = style::settings_card(crate::i18n::tr("近期经历"), crate::i18n::tr("按记录时间显示最近 20 项。"), palette, cx);
+        let mut events = style::settings_card(crate::i18n::tr("近期经历"), "", palette, cx);
         for event in rows(&directory["events"]) {
             let who = rows(&event["ids"]).iter().map(|id| name(label(id))).collect::<Vec<_>>().join(" → ");
             let source = &event["source"];

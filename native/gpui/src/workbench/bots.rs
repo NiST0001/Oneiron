@@ -45,6 +45,8 @@ pub(crate) struct BotPanel {
     selected: Value,
     form: Value,
     facts: Value,
+    memory_return: gpui::Pixels,
+    memory_cards: Rc<Vec<memories::Preview>>,
     memory_zoom: crate::controls::grid_zoom::Zoom,
     fields: BTreeMap<&'static str, Field>,
     picker: PanelPicker<&'static str>,
@@ -85,7 +87,7 @@ impl BotPanel {
             follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
             scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), channels: Default::default(), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
-            selected: Value::Null, form: Value::Null, facts: Value::Null, memory_zoom: Default::default(), fields: Default::default(),
+            selected: Value::Null, form: Value::Null, facts: Value::Null, memory_return: px(0.), memory_cards: Default::default(), memory_zoom: Default::default(), fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
     }
     pub fn set_palette(&mut self, palette: NativePalette, cx: &mut Context<Self>) { self.palette = palette; cx.notify(); }
@@ -128,7 +130,7 @@ impl BotPanel {
     fn refresh_pending(&mut self, cx: &mut Context<Self>) {
         if self.refresh && !self.wire.busy() {
             self.refresh = false;
-            if self.page == Page::Memories { self.read_page(self.offset(), cx); }
+            if self.page == Page::Memories { self.read_page(0, cx); }
             else if self.page == Page::Status { self.read_status(cx); }
             else if self.follow_page.is_none() { self.send("list", json!({}), cx); }
         }
@@ -154,7 +156,6 @@ impl BotPanel {
         }
         cx.notify();
     }
-    fn offset(&self) -> u64 { self.facts["offset"].as_u64().unwrap_or(0) }
     fn read_page(&mut self, offset: u64, cx: &mut Context<Self>) {
         self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"], "history":self.facts["history"] == true}), cx);
     }
@@ -187,8 +188,11 @@ impl BotPanel {
             self.init_embedding();
             self.saved_profile = self.form.clone();
         }
+        if page == Page::Fact { self.memory_return = self.scroll.offset().y; }
         self.memory_zoom.anchor.set(None);
         self.memory_zoom.measured = None;
+        self.memory_zoom.waterfall = None;
+        self.memory_cards = Default::default();
         self.page = page;
         self.error = None;
         self.scroll.set_offset(Default::default());
@@ -289,12 +293,13 @@ impl BotPanel {
                         }
                     }
                 }
-                "status" => self.facts = data,
+                "status" => self.apply_feed(data),
                 "mind.edit" => {
                     self.facts = data;
                     self.fields.clear();
                     self.form["change"] = Value::Null;
                 }
+                "memory" if data["offset"].as_u64().unwrap_or(0) > 0 => self.apply_feed(data),
                 "memory" | "update" | "remember" | "forget" => {
                     self.facts = data;
                     self.show(Page::Memories, Value::Null);
@@ -401,12 +406,18 @@ impl BotPanel {
             let value = field.value(cx);
             *dest = match *path {
                 "/port" => continue,
-                "/settings/contextTurns" | "/settings/contextTokens" => match value.trim().parse::<u32>() {
+                "/settings/contextTurns" | "/settings/contextTokens" | "/settings/reflectionSeedCount" => match value.trim().parse::<u32>() {
                     Ok(n) if n > 0 => json!(n),
+                    _ if *path == "/settings/reflectionSeedCount" => {
+                        self.error = Some(crate::i18n::tr("反思起点记忆条数请填写正整数。").into()); return;
+                    }
                     _ => { self.error = Some(crate::i18n::tr("近期对话轮数和 Token 预算请填写正整数。").into()); return; }
                 },
-                "/settings/stageMaxTurns" | "/settings/workerMaxTurns" => match value.trim().parse::<u32>() {
+                "/settings/stageMaxTurns" | "/settings/workerMaxTurns" | "/settings/reflectionFanout" => match value.trim().parse::<u32>() {
                     Ok(n) => json!(n),
+                    Err(_) if *path == "/settings/reflectionFanout" => {
+                        self.error = Some(crate::i18n::tr("发散记忆条数请填写非负整数。").into()); return;
+                    }
                     Err(_) => { self.error = Some(crate::i18n::tr("轮次上限请填写非负整数。").into()); return; }
                 },
                 "/weight" | "/confidence" => match value.trim().parse::<u32>() {
@@ -417,7 +428,7 @@ impl BotPanel {
         }
         if self.page == Page::Fact {
             data["botId"] = self.selected["botId"].clone();
-            data["offset"] = json!(self.offset());
+            data["offset"] = json!(0);
             data["query"] = self.facts["query"].clone();
             self.send(if data["id"].is_string() { "update" } else { "remember" }, data, cx);
         } else {
@@ -488,11 +499,11 @@ impl BotPanel {
             card = card.child(self.field("/weight", crate::i18n::tr("权重（0–100）"), false, window, cx))
                 .child(self.field("/confidence", crate::i18n::tr("置信度（0–100）"), false, window, cx));
         }
-        let mut actions = style::actions().child(self.action("back", crate::i18n::tr("返回"), window, cx, |p,_| p.show(Page::Memories,Value::Null)))
+        let mut actions = style::actions().child(self.action("back", crate::i18n::tr("返回"), window, cx, |p,_| p.back_to_memories()))
             .when(self.form["factType"] != "observation", |a| a.child(self.action("save-fact", crate::i18n::tr("保存"), window, cx, Self::submit)));
         if self.form["id"].is_string() {
             actions = actions.child(self.action("forget", crate::i18n::tr("遗忘"), window, cx, |p,cx| p.send("forget",
-                json!({"botId":p.selected["botId"],"id":p.form["id"],"etag":p.form["etag"],"offset":p.offset(),"query":p.facts["query"]}),cx)));
+                json!({"botId":p.selected["botId"],"id":p.form["id"],"etag":p.form["etag"],"offset":0,"query":p.facts["query"]}),cx)));
         }
         style::settings_page(self.palette).child(card.child(actions))
     }
@@ -506,6 +517,8 @@ pub(crate) use avatar::personal::{PersonalProfile, install_profile};
 mod groups;
 #[path = "bots/embeddings.rs"]
 mod embeddings;
+#[path = "bots/feed.rs"]
+mod feed;
 #[path = "bots/memories.rs"]
 mod memories;
 #[path = "bots/models.rs"]
@@ -534,15 +547,16 @@ impl Render for BotPanel {
         if self.page == Page::List { return body.into_any_element(); }
         style::notifications::sync("bot-notice", self.error.as_deref(), window, cx);
         let scroll = div().id(match self.page { Page::Status => "bot-status-scroll", Page::Memories | Page::Fact => "bot-memory-scroll", _ => "bot-profiles-scroll" }).size_full().flex().flex_col()
-            .smooth_y(window, cx, Some(&self.scroll)).child(style::scroll_body(px(0.), body));
+            .smooth_y(window, cx, Some(&self.scroll)).child(self.feed_body(body, cx));
         if self.page != Page::Profile { return scroll.into_any_element(); }
         use crate::controls::content_glass::{SurfaceLevel, scroll_marker};
         let level = SurfaceLevel::SidebarOverlay;
-        let layer: style::ButtonLayer = Rc::new(move |radius, lift| level.button(radius, lift).into_any_element());
+        let layer: style::ButtonLayer = Rc::new(move |_, lift| level.button(profile::ACTION_HEIGHT / 2., lift).into_any_element());
         let contrast = self.palette == NativePalette::Contrast;
         let mut action = |id: &'static str, title: &'static str, save: bool| {
             let enabled = self.ready() && !(save && self.avatar.loading);
             style::action_on(Some(&layer), id, crate::i18n::tr(title), enabled, self.wire.scope().epoch, self.palette, window, cx)
+                .w(px(144.)).min_w_0().h(px(profile::ACTION_HEIGHT)).text_size(px(21.))
                 .block_mouse_except_scroll().when(contrast, |b| b.bg(gpui::rgb(self.palette.colors().raised)))
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     if !panel.ready() || save && panel.avatar.loading { return; }
@@ -558,11 +572,11 @@ impl Render for BotPanel {
         let save = action("save-bot", label, true)
             .relative().child(crate::controls::selection_corners_on("save-bot".into(), dirty, self.palette, level))
             .when(dirty, |b| b.aria_description(crate::i18n::tr("有未保存的更改")))
-            .w(px(112.)).font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(gpui::rgb(self.palette.selection_ink()));
         let cover = Rc::new(Cell::new(None));
         let measured = cover.clone();
-        let actions = style::settings_page(self.palette).flex_row().justify_end().py_0().gap_2()
+        let actions = style::settings_page(self.palette).flex_row().justify_center().py_0().gap(px(16.))
             .on_children_prepainted(move |children, _, _| {
                 measured.set(children.iter().copied().reduce(|a, b| a.union(&b)));
             })

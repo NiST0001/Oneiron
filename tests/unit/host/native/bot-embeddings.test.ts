@@ -204,12 +204,25 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
     ] })
     await add('one')
     await add('two')
+    expect(bot.settings).toMatchObject({ reflectionSeedCount: 1, reflectionFanout: 3 })
+    bot.settings.reflectionFanout = 0
+    expect(await memory.execute(bot, { action: 'reflect' })).toHaveLength(1)
+    bot.settings.reflectionFanout = 3
     const sources = await memory.execute(bot, { action: 'reflect' }) as Fact[]
     expect(sources).toHaveLength(2)
     await memory.execute(bot, { action: 'note', sources, summary: 'test' })
     expect(fetch).toHaveBeenCalledTimes(2)
     const recall = () => memory.execute(bot, { action: 'recall', query: 'test' })
     expect(await recall()).toHaveLength(3)
+    for (const fact of ['three', 'four', 'five', 'six', 'seven']) await add(fact)
+    bot.settings.reflectionSeedCount = 3
+    bot.settings.reflectionFanout = 0
+    expect(await memory.execute(bot, { action: 'reflect' })).toHaveLength(3)
+    // All vectors are identical: the three seeds share the same two nearest non-seeds.
+    bot.settings.reflectionFanout = 2
+    const spread = await memory.execute(bot, { action: 'reflect' }) as Fact[]
+    expect(spread).toHaveLength(5)
+    expect(new Set(spread.map(f => f.id)).size).toBe(5)
     width = 2560
     expect(await recall()).toEqual([])
     await add('wide')
@@ -217,7 +230,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
     expect(await memory.execute({ ...bot, embedding: { ...encoder, modelRevision: 'v2' } }, { action: 'recall', query: 'test' })).toEqual([])
     expect(await repo.pg.use('oneiron_cognition', async db => (await db.query(
       'SELECT dimensions, oneiron_vector.vector_dims(embedding) AS actual FROM oneiron_cognition_memory.facts ORDER BY dimensions')).rows))
-      .toEqual([768, 768, 768, 2560].map(dimensions => ({ dimensions, actual: dimensions })))
+      .toEqual([...Array<number>(8).fill(768), 2560].map(dimensions => ({ dimensions, actual: dimensions })))
     expect(invokeHindsight).not.toHaveBeenCalled()
   } finally {
     await bots.shutdown()

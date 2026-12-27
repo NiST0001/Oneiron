@@ -7,7 +7,7 @@ import type { Bot, GroupHistory } from '../../../shared/bots'
 import type { GroupRunner, Message } from '../groups'
 import type { IncomingText, Peer, ReplyLine, ReplyPart } from './adapter'
 import type { QQGroup } from './qq-groups'
-import { GroupJournal } from './journal/groups'
+import { attributedReply, GroupJournal, type ReplyLink } from './journal/groups'
 import { channelPersonId, channelTopic } from './identity'
 
 export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
@@ -16,7 +16,8 @@ function dialogue(row: Record<string, unknown>, botId: string, name: string, per
   const seq = Number(row.seq) * 2, time = Number(row.time)
   if (row.state === 'outbound') return [{ seq, time, botId, name, text: String(row.answer), notice: 0, memberPost: true }]
   const messages: Message[] = [{ seq, time, botId: null, personId, name: String(row.name || row.sender), text: String(row.body), notice: 0 }]
-  if (row.answer) messages.push({ seq: seq + 1, time, botId, name, text: String(row.answer), notice: 0 })
+  if (row.answer) messages.push({ seq: seq + 1, time, botId, name,
+    text: attributedReply(String(row.answer), row.replyLinks ? JSON.parse(String(row.replyLinks)) : undefined), notice: 0 })
   return messages
 }
 
@@ -61,7 +62,7 @@ export class ChannelJournal extends GroupJournal {
         seq INTEGER PRIMARY KEY REFERENCES delivery(seq) ON DELETE CASCADE, tokens INTEGER, cost REAL, partial INTEGER);
       UPDATE delivery SET state=CASE WHEN state='queued' THEN 'pending' ELSE 'interrupted' END WHERE state IN (${active})`)
     const columns = db.prepare('PRAGMA table_info(delivery)').all()
-    for (const key of ['quoteId', 'replyId', 'messageIndex']) {
+    for (const key of ['quoteId', 'replyId', 'messageIndex', 'replyLinks', 'turnId']) {
       if (!columns.some(c => c.name === key)) db.exec(`ALTER TABLE delivery ADD COLUMN ${key} TEXT`)
     }
     for (const key of ['awaitMention', 'mergedInto']) {
@@ -70,7 +71,8 @@ export class ChannelJournal extends GroupJournal {
     if (!db.prepare('PRAGMA table_info(reply_part)').all().some(c => c.name === 'refIdx')) {
       db.exec('ALTER TABLE reply_part ADD COLUMN refIdx TEXT')
     }
-    db.exec(`CREATE INDEX IF NOT EXISTS reply_part_ref ON reply_part(refIdx,deliverySeq) WHERE refIdx IS NOT NULL;
+    db.exec(`CREATE INDEX IF NOT EXISTS channel_turn ON delivery(turnId) WHERE turnId IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS reply_part_ref ON reply_part(refIdx,deliverySeq) WHERE refIdx IS NOT NULL;
       CREATE INDEX IF NOT EXISTS merged_batch ON delivery(mergedInto,seq) WHERE mergedInto IS NOT NULL;
       CREATE INDEX IF NOT EXISTS group_message ON delivery(account,room,message) WHERE kind='group';
       CREATE INDEX IF NOT EXISTS group_message_index ON delivery(account,room,messageIndex) WHERE messageIndex IS NOT NULL;
@@ -128,14 +130,16 @@ export class ChannelJournal extends GroupJournal {
     return message
   }
 
-  mark(seq: number, delivery: Delivery | { mergedInto: number }, detail = '', answer = '', rest: string | ReplyLine[] = '', replyId?: string | ReplyPart[]) {
+  mark(seq: number, delivery: Delivery | { mergedInto: number }, detail = '', answer = '', rest: string | ReplyLine[] = '', replyId?: string | ReplyPart[],
+    links?: ReplyLink[], turnId?: string) {
     const state = typeof delivery === 'string' ? delivery : 'merged'
     const mergedInto = typeof delivery === 'string' ? null : delivery.mergedInto
     if (state !== 'pending' && state !== 'queued') this.statement('DELETE FROM pending_media WHERE seq=?').run(seq)
     // SQLite TEXT keeps legacy remainders; BLOB stores already parsed QQ lines, even mid-fence.
     const remainder = typeof rest === 'string' ? rest : Buffer.from(JSON.stringify(rest))
-    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=?, mergedInto=? WHERE seq=?')
-      .run(state, detail, answer, remainder, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, mergedInto, seq)
+    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=?, mergedInto=?, replyLinks=?, turnId=? WHERE seq=?')
+      .run(state, detail, answer, remainder, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, mergedInto,
+        links?.length ? JSON.stringify(links) : null, turnId ?? null, seq)
     if (Array.isArray(replyId)) {
       this.statement(`INSERT INTO reply_part(deliverySeq,partId,partText,refIdx)
         SELECT ?,value->>'id',value->>'text',value->>'refIdx' FROM json_each(?)`)
@@ -154,7 +158,7 @@ export class ChannelJournal extends GroupJournal {
   }
 
   history(account: string, m: IncomingText, turns: number, botId: string, name: string, before: number) {
-    const rows = this.statement(`SELECT seq,time,sender,name,body,answer,rest,state FROM delivery
+    const rows = this.statement(`SELECT seq,time,sender,name,body,answer,rest,state,replyLinks FROM delivery
       WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND (answer<>'' OR state='ignored') ORDER BY seq DESC LIMIT ?`)
       .all(account, m.kind, m.conversation, m.sender, before, turns)
     // Silent turns count towards context, but only a delivered answer supersedes its predecessor's remainder.
@@ -184,7 +188,7 @@ export class ChannelJournal extends GroupJournal {
       SELECT seq,time FROM delivery WHERE account IN (SELECT value FROM json_each(?))
         AND (answer<>'' OR state='ignored' OR (state='merged' AND mergedInto IS NULL))
       ORDER BY time DESC,seq DESC LIMIT ?)
-      SELECT r.seq AS anchor,d.account,d.seq,d.time,d.kind,d.room,d.sender,d.name,d.body,d.answer,d.state
+      SELECT r.seq AS anchor,d.account,d.seq,d.time,d.kind,d.room,d.sender,d.name,d.body,d.answer,d.state,d.replyLinks
       FROM recent r JOIN delivery d ON d.seq=r.seq OR d.mergedInto=r.seq
       ORDER BY r.time,r.seq,d.seq`).all(JSON.stringify(accounts), bot.settings.contextTurns)
     const history: GroupHistory[] = []
@@ -212,8 +216,14 @@ export class ChannelJournal extends GroupJournal {
     return history
   }
 
+  deliveryStatus(botId: string, turn: string) {
+    return this.statement(`SELECT state,detail,answer<>'' AS hasAnswer,replyId IS NOT NULL AS receipt
+      FROM delivery WHERE turnId=? AND json_extract(account,'$[0]')=?`).get(turn, botId)
+  }
+
   activity(account: string) {
-    return this.statement(`SELECT seq,time,kind,room,sender,name,state,detail,tokens,cost,partial FROM delivery
+    return this.statement(`SELECT seq,time,kind,room,sender,name,state,detail,tokens,cost,partial,
+      answer<>'' AS hasAnswer,replyId IS NOT NULL AS receipt FROM delivery
       LEFT JOIN channel_usage USING(seq) WHERE account=? ORDER BY seq DESC LIMIT 20`).all(account)
   }
 

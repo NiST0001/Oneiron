@@ -5,7 +5,7 @@ export type Stage = 'understanding' | 'decision' | 'action'
 export interface RoleProfile { model: BotModel | null; thinkingLevel: ThinkingLevel | null }
 export const defaultBotWindow = { contextTurns: 32, contextTokens: 128_000 }
 /** 0 leaves a child session unbounded. */
-export const defaultBotLimits = { stageMaxTurns: 0, workerMaxTurns: 0 }
+export const defaultBotLimits = { stageMaxTurns: 0, workerMaxTurns: 0, reflectionSeedCount: 1, reflectionFanout: 3 }
 export const childTurnLimit = (turns: number | undefined) => turns && turns > 0 ? turns : Number.MAX_SAFE_INTEGER
 export const toolMind = {
   memory: true, organize: true, strategy: true, preference: true, people: false, network: false,
@@ -39,6 +39,8 @@ export interface BotSettings {
   mainThinkingLevel: ThinkingLevel | null
   models: Record<Stage, BotModel | null>
   reflection?: 'quiet' | 'proactive'
+  reflectionSeedCount?: number
+  reflectionFanout?: number
   autoMemory?: boolean
   /** Older cognition profiles used autoMemory alone, with the two triggers mutually exclusive. */
   modelMemory?: boolean
@@ -90,6 +92,7 @@ export interface Fact {
 export type MemoryChange = { operation: 'remember' | 'update' | 'forget'; id?: string; content: string; weight: number; confidence: number }
 export interface BotTurnEntry { id: string; peers?: string[]; linkPeers?: string[]; parentId: string | null; role: 'user' | 'assistant'; text: string; error?: 'assistant-error' }
 export interface BotRun {
+  channelTurn?: string
   role: Stage | 'wakeup' | 'memory' | 'worker' | 'daily' | 'retain'
   model: BotModel | null
   thinkingLevel?: string | null

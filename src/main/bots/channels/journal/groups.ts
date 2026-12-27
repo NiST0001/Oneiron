@@ -1,7 +1,25 @@
 import type { StatementSync } from 'node:sqlite'
 import type { ChannelReadRequest } from '../../../../shared/desktop-protocol/bot-channels'
 
+export interface ReplyLink {
+  partId?: string
+  length: number
+  quote?: { seq: number; id: string; personId: string }
+}
+
+// Keep the delivered text literal. Only model-facing history and memory need attribution.
+export function attributedReply(text: string, links?: ReplyLink[]) {
+  if (!links?.length) return text
+  let start = 0
+  return links.map(({ length, quote }) => {
+    const body = text.slice(start, start + length)
+    start += length + 1
+    return (quote ? `【回复 #${quote.seq} ${quote.personId}】` : '【无引用】') + body
+  }).join('\n')
+}
+
 export interface GroupRow {
+  replyLinks?: ReplyLink[]
   seq: number
   time: number
   sender: string
@@ -13,7 +31,7 @@ export interface GroupRow {
   state: string
 }
 
-const fields = `seq,time,sender,name,body AS text,answer,state,quoteId,
+const fields = `seq,time,sender,name,body AS text,answer,state,quoteId,replyLinks,
   CASE WHEN state='outbound' THEN substr(message,5) ELSE message END AS id`
 const visible = `account=? AND kind='group' AND room=? AND state<>'blocked'
   AND sender NOT IN (SELECT value FROM json_each(?))`
@@ -21,6 +39,7 @@ const visible = `account=? AND kind='group' AND room=? AND state<>'blocked'
 function row(data: Record<string, unknown>): GroupRow {
   return { seq: Number(data.seq), time: Number(data.time), sender: String(data.sender), name: String(data.name),
     text: String(data.text), answer: String(data.answer), id: String(data.id), state: String(data.state),
+    ...(data.replyLinks ? { replyLinks: JSON.parse(String(data.replyLinks)) as ReplyLink[] } : {}),
     ...(data.quoteId ? { quoteId: String(data.quoteId) } : {}) }
 }
 
@@ -52,7 +71,9 @@ export abstract class GroupJournal {
     if (!data) return
     const original = row(data)
     if (data.replyId !== id && data.partId === null) return original
-    return { ...original, id: String(data.partId ?? id), quoteId: original.id, sender: '', name: '', text: '', state: 'outbound',
+    const part = String(data.partId ?? id)
+    const link = original.replyLinks?.find(item => item.partId === part)
+    return { ...original, id: part, quoteId: link ? link.quote?.id : original.id, sender: '', name: '', text: '', state: 'outbound',
       answer: String(data.partText ?? original.answer) }
   }
 

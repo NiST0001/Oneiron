@@ -74,6 +74,8 @@ export class BotRepository {
     data.settings.contextTokens ??= defaultBotWindow.contextTokens
     data.settings.stageMaxTurns ??= defaultBotLimits.stageMaxTurns
     data.settings.workerMaxTurns ??= defaultBotLimits.workerMaxTurns
+    data.settings.reflectionSeedCount ??= defaultBotLimits.reflectionSeedCount
+    data.settings.reflectionFanout ??= defaultBotLimits.reflectionFanout
     if (!direct) data.settings.autoMemory ??= true
     data.settings.mainThinkingLevel ??= null
     return { ...this.identity, ...data, cwd: this.paths.files, rule, soul, embedding }

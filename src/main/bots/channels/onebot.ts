@@ -25,9 +25,9 @@ export class OneBotAdapter extends QQBridge<OneBotSocket> implements TextAdapter
     return friends.map(friend => ({ id: String(friend.user_id), name: friend.user_remark || friend.user_displayname || friend.user_name || friend.user_id }))
   }
 
-  async reply(message: IncomingText, text: string, signal: AbortSignal, active = () => true) {
+  async reply(message: IncomingText, text: string, signal: AbortSignal, active = () => true, quoteId = message.id) {
     const peer: Peer = { kind: message.kind === 'group' ? 'group' : 'user', id: message.conversation }
-    return { messageId: await this.deliver(peer, { text }, signal, message.id, active) }
+    return { messageId: await this.deliver(peer, { text }, signal, quoteId, active) }
   }
 
   send(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean): Promise<string> {

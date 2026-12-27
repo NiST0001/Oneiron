@@ -5,6 +5,7 @@ import type { Account, IncomingText } from './adapter'
 import type { ChannelJournal } from './journal'
 import { channelPersonId } from './identity'
 import { groupSettings } from './settings'
+import { attributedReply } from './journal/groups'
 import { accountId, permitted } from './registry'
 
 export interface Entry { message: IncomingText; seq: number }
@@ -44,7 +45,7 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
       personId: channelPersonId(account, { kind: 'group', conversation: room, sender: row.sender }),
       text: row.text, notice: 0, quote: quote(row.quoteId, row.seq) })
     if (row.answer) history.push({ seq: row.seq * 2 + 1, time: row.time, botId: bot.botId, name: bot.name,
-      text: row.answer, notice: 0, memberPost: self })
+      text: attributedReply(row.answer, row.replyLinks), notice: 0, memberPost: self })
   }
   const visible = recentMessages([...history, ...updates, current], budget)
   const messages = [...visible.slice(0, -1 - updates.length), current]
