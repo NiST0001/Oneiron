@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.44',
+    changes: [
+      '绑定 Milky、OneBot 11、OneBot 12 或 Satori 时，留空机器人账号即可自动识别单个在线 QQ 号。多个账号在线或使用 env 时仍需填写目标账号。',
+      'Linux 消息渠道绑定失败时，分别提示缺少 secret-tool 或系统凭据服务不可用，并提供处理建议。'
+    ]
+  },
+  {
     version: '0.2.43',
     changes: [
       '素材库关系星图在同一画布展示全部直接关系，支持滚轮或捏合缩放、拖动平移，双击空白处可恢复全图。',

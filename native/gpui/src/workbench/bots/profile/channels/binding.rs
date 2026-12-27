@@ -66,7 +66,12 @@ impl BotPanel {
             if let Some(endpoint) = initialize && let Field::Line(state) = &self.fields["/channelEndpoint"] {
                 state.update(cx, |input, cx| input.set_value(endpoint, window, cx));
             }
-            (tr("机器人账号"), tr(token))
+            let account_hint = match provider.as_str() {
+                "milky" | "onebot11" => "当前模式无需填写机器人账号，绑定时自动识别已登录的 QQ 号。使用 env 时请填写 QQ 号。",
+                _ => "单个在线账号无需填写，绑定时自动识别。多个账号在线或使用 env 时请填写机器人 QQ 号。",
+            };
+            editor = editor.child(style::settings_hint(tr(account_hint), self.palette));
+            (tr("机器人账号（可留空）"), tr(token))
         } else { ("AppID", "AppSecret") };
         editor = editor.child(pair(self.field("/channelAppId", id, false, window, cx),
             self.field("/channelSecret", secret, false, window, cx)));

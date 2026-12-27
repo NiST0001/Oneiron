@@ -12,8 +12,11 @@ export interface Credentials {
 function command(file: string, args: string[], input = '') {
   return new Promise<string>((resolve, reject) => {
     const child = execFile(file, args, { windowsHide: true }, (error, out) => {
-      if (error) reject(new Error('系统凭据库不可用'))
-      else resolve(out.trim())
+      if (!error) return resolve(out.trim())
+      if (file !== 'secret-tool') return reject(new Error('系统凭据库不可用'))
+      reject(new Error(error.code === 'ENOENT'
+        ? '未找到 secret-tool，请安装后重试或使用 env。'
+        : '系统凭据库不可用，请启用并解锁 Secret Service 或使用 env。'))
     })
     child.stdin?.on('error', () => { /* execFile reports the process result */ }).end(input)
   })

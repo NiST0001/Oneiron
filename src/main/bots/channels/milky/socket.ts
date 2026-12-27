@@ -27,13 +27,17 @@ export class MilkySocket {
     return result.data
   }
 
+  async loginId(signal: AbortSignal) {
+    const login = await this.call<{ uin: number }>('get_login_info', {}, signal)
+    return String(login.uin)
+  }
+
   private authError = false
 
   async listen(signal: AbortSignal, ready: () => void, receive: (event: unknown) => void) {
     const { appId, secret } = this.account
     try {
-      const login = await this.call<{ uin: number }>('get_login_info', {}, signal)
-      if (String(login.uin) !== appId) return 'authError' as const
+      if (await this.loginId(signal) !== appId) return 'authError' as const
     } catch {
       return this.authError ? 'authError' as const : 'reconnecting' as const
     }

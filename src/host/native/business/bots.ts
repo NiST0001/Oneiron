@@ -133,7 +133,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
             : operation === 'channel.settings' ? { provider, appId, preferences: { room: input.room, settings: input.settings } }
             : operation === 'channel.alias' ? { provider, appId, alias: { kind, id, name } }
             : operation === 'channel.block' ? { provider, appId, block: { kind, id, enabled } }
-            : operation === 'channel.bind' ? { provider, appId, secret: secret ?? '', endpoint: input.endpoint, groupMode: input.groupMode } : { provider, appId }
+            : operation === 'channel.bind' ? { provider, appId: appId ?? '', secret: secret ?? '', endpoint: input.endpoint, groupMode: input.groupMode } : { provider, appId }
           return { providers: channels.providers(), channels: await channels.update(input.botId, change) }
         }
         const repo = await bots.get(input.botId)

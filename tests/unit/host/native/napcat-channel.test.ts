@@ -24,7 +24,7 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
       async contacts() { return [{ id: '42', name: 'B' }] } }) })
   try {
     for (const [provider, protocol] of [['milky', 'Milky'], ['llbot', 'Satori'], ['onebot11', 'WebSocket'], ['napcat', 'WebSocket']] as const) {
-      await expect(service.update('a', { provider, appId: '  ', secret: '' })).rejects.toThrow('请填写机器人账号')
+      await expect(service.update('a', { provider, appId: '  ', secret: 'env' })).rejects.toThrow('使用 env')
       await expect(service.update('a', { provider, appId: '123', secret: '', endpoint: 'invalid URL' })).rejects.toThrow(protocol)
     }
     const rows = await service.update('a', { ...key, secret: '', groupMode: 'auto' })
@@ -58,7 +58,18 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
     await expect(service.napcat('a', request)).rejects.toThrow('黑名单')
     const milky = { provider: 'milky', appId: key.appId } as const
     await expect(service.update('a', { ...milky, secret: '', endpoint: 'ws://127.0.0.1:3000' })).rejects.toThrow('Milky')
-    const rowsMilky = await service.update('a', { ...milky, secret: '' })
+    const fetchLogin = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ status: 'ok', retcode: 0, data: { uin: 123 } }))
+    const auto = { ...milky, appId: '  ', secret: '' }
+    const rowsMilky = await service.update('a', auto)
+    expect(fetchLogin.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3000/api/get_login_info')
+    await service.update('a', { ...milky, preferences: { room: '9', settings: { mode: 'silent' } } })
+    const again = await service.update('a', auto)
+    expect(again.filter(row => row.provider === 'milky')).toMatchObject([{ ...milky, rooms: { '9': { mode: 'silent' } } }])
+    await expect(service.update('b', auto)).rejects.toThrow('已绑定其他智能体')
+    fetchLogin.mockRejectedValueOnce(new Error('test-private-token'))
+    await expect(service.update('a', auto)).rejects.toThrow('未识别到在线账号')
+    fetchLogin.mockRestore()
     expect(rowsMilky.find(a => a.provider === 'milky')).toMatchObject({ endpoint: 'http://127.0.0.1:3000', groupMode: 'mention' })
     expect(await service.napcat('a', { ...request, ...milky })).toEqual({ messageId: '19' })
     expect(service.recentQQ(bot).at(-1)?.source).toContain('Milky')
@@ -68,6 +79,7 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
     await service.update('a', key)
     expect(await service.napcat('a', { operation: 'accounts' })).toEqual([])
   } finally {
+    vi.restoreAllMocks()
     await service.shutdown()
     await rm(root, { recursive: true, force: true })
   }

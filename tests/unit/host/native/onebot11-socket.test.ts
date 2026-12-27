@@ -1,7 +1,17 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
+import { identifyAccount } from '../../../../src/main/bots/channels/identify'
 import { OneBot11Adapter } from '../../../../src/main/bots/channels/onebot11'
+
+it('detects the online account when binding without a number', async () => {
+  vi.stubGlobal('WebSocket', Socket)
+  const probe = () => identifyAccount({ botId: 'a', provider: 'onebot11', appId: '', endpoint: 'ws://localhost:3001', secret: '' }, new AbortController().signal)
+  const task = probe()
+  await Socket.instances.at(-1)!.login(456)
+  expect(await task).toBe('456')
+  expect(Socket.instances.at(-1)!.readyState).toBe(3)
+})
 
 class Socket {
   static OPEN = 1

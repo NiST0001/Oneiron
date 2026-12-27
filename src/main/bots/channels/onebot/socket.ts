@@ -43,7 +43,7 @@ export class OneBotSocket {
     })
   }
 
-  listen(signal: AbortSignal, ready: () => void, receive: (data: unknown) => void) {
+  listen(signal: AbortSignal, ready: () => void, receive: (data: unknown) => void, identify?: (ids: string[]) => void) {
     const socket = this.socket
     return new Promise<'authError' | 'reconnecting'>(resolve => {
       let connected = false, online = false, authError = false
@@ -59,6 +59,10 @@ export class OneBotSocket {
         socket.onopen = async () => {
           const login = await this.call<{ user_id: number | string }>('get_login_info', {}, signal).catch(() => undefined)
           if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
+          if (identify && login) {
+            identify([String(login.user_id)])
+            return close()
+          }
           if (!login || String(login.user_id) !== this.self.user_id) {
             authError = true
             close()
@@ -70,6 +74,10 @@ export class OneBotSocket {
       }
       const status = (data: Status | undefined) => {
         if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
+        if (identify && data && Array.isArray(data.bots)) {
+          identify(data.bots.filter(b => b.online && b.self?.platform === 'qq').map(b => b.self.user_id))
+          return close()
+        }
         const bot = data && Array.isArray(data.bots) && data.bots.find(entry => this.matches(entry.self))
         // Subsequent status updates can contain just the accounts that changed.
         if (!bot && online) return
@@ -102,7 +110,7 @@ export class OneBotSocket {
           const snapshot = (data?: Status) => { if (!online) status(data) }
           void this.call<Status>('get_status', {}, signal).then(snapshot, () => snapshot())
         } else if (frame?.type === 'meta' && frame.detail_type === 'status_update') {
-          status(frame.status)
+          if (!identify) status(frame.status)
         } else if (online && this.matches(frame?.self)) receive(frame)
       }
       if (signal.aborted) close()

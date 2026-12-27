@@ -63,17 +63,19 @@ ONEIRON_BOT_RUNTIME_ROOT="$PWD/.oneiron-worktrees/Oneiron-feature-bot" ~/.local/
 
 参考：[全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) · [机器人群内状态](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html) · [主动消息与频控](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)
 
+**机器人账号（可留空）**：Milky、OneBot 11 在绑定时读取服务端登录的 QQ 号。OneBot 12、Satori 只有一个在线 QQ 账号时也会自动识别；多个在线时请填写目标 QQ 号。使用 `env` 时需要填写 QQ 号，以便查找对应的环境变量。手填账号会按该账号连接。官方机器人仍需 AppID 和 AppSecret。
+
 ### Milky
 
 1. Acidify 可用官方独立程序 [Yogurt](https://acidify.ntqqrev.org/docs/yogurt/start) 启动，按服务端说明配置签名 API。也可使用 Lagrange.Milky。先在服务端登录 QQ，启用 Milky 的 HTTP API 和 WebSocket 事件推送。
-2. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 Milky，在「机器人账号」填写已登录的 QQ 号。服务根地址默认 `http://127.0.0.1:3000`，按实际端口和路径前缀填写。例如填 `http://127.0.0.1:3000/milky`，Oneiron 会调用 `/milky/api/…` 并连接 `/milky/event`，无需手填这两个后缀。
+2. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 Milky，通常可留空「机器人账号」。服务根地址默认 `http://127.0.0.1:3000`，按实际端口和路径前缀填写。例如填 `http://127.0.0.1:3000/milky`，Oneiron 会调用 `/milky/api/…` 并连接 `/milky/event`，无需手填这两个后缀。
 3. Access Token 与服务端一致，未设时留空。也可填 `env`，在启动 Oneiron 前设置 `ONEIRON_MILKY_SECRET_<QQ号>`。点「绑定并连接」，Oneiron 会核对 `get_login_info` 返回的 `uin`。先测试好友私聊，再在群里 @ 机器人。
 
 自动回复引用原消息并发送文字。商城表情显示摘要。Lagrange.Milky 的部分版本缺少出站表情支持，建议只发文字或媒体。可查询好友和群列表，主动联系单个好友或群。图片、语音、视频和表情支持情况取决于服务端实现与版本；收到普通文件时仅提示文件名。
 
 ### OneBot 11
 
-在第三方服务端开启 **OneBot 11 正向 WebSocket（JSON）**。在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 OneBot 11，填写已登录的机器人账号、地址（默认 `ws://127.0.0.1:3001`）和 Access Token。服务端未设令牌时留空，填 `env` 则读取 `ONEIRON_ONEBOT11_SECRET_<账号>`。点「绑定并连接」后，Oneiron 会核对登录账号。
+在第三方服务端开启 **OneBot 11 正向 WebSocket（JSON）**。在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 OneBot 11，填写地址（默认 `ws://127.0.0.1:3001`）和 Access Token。服务端未设令牌时留空，填 `env` 则读取 `ONEIRON_ONEBOT11_SECRET_<账号>`。点「绑定并连接」后，Oneiron 会核对登录账号。
 
 支持数组消息和 CQ 码输入、私聊、群 @、引用、五种群模式及主动联系。发送使用数组消息段，文字中的 CQ 码按原文发送。请按服务端版本选择入口。两个版本分别保存绑定、历史、名单和群设置；同一账号接入多个推送源可能重复回复。
 
@@ -81,7 +83,7 @@ ONEIRON_BOT_RUNTIME_ROOT="$PWD/.oneiron-worktrees/Oneiron-feature-bot" ~/.local/
 
 在第三方服务端开启 **OneBot 12 正向 WebSocket（JSON）**。原绑定、令牌、名单和历史继续保留。若服务端使用 11，请另选 OneBot 11 入口绑定。
 
-1. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 OneBot 12。在「机器人账号」填服务端已登录的账号，再填服务地址（默认 `ws://127.0.0.1:3001`）。
+1. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 OneBot 12。填写服务地址（默认 `ws://127.0.0.1:3001`）。
 2. Access Token 与服务端一致，未设置时留空。也可填 `env` 并在启动前设置 `ONEIRON_NAPCAT_SECRET_123`（123 换成 QQ 号）。更新绑定时重新填写令牌，留空会清除旧值。
 3. 默认响应私聊和群内 @。可在「群消息设置」里调整账号默认值或单独设置某个群。先用私聊测试连接。
 
@@ -90,7 +92,7 @@ ONEIRON_BOT_RUNTIME_ROOT="$PWD/.oneiron-worktrees/Oneiron-feature-bot" ~/.local/
 ### Satori
 
 1. 在第三方服务端启用 Satori v1，确认已登录账号的平台为 `ntqq`。此入口仅处理该账号的 QQ 消息。
-2. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 Satori，填写「机器人账号」、服务根地址（默认 `http://127.0.0.1:5600`）和 Satori Token。地址省去 `/v1/events`，Token 与服务端一致。也可填 `env`，在启动前设置 `ONEIRON_LLBOT_SECRET_123`（123 换成 QQ 号）。
+2. 在「智能体 → 配置 → 消息渠道 → 添加或更新机器人」选择 Satori，填写服务根地址（默认 `http://127.0.0.1:5600`）和 Satori Token。地址省去 `/v1/events`，Token 与服务端一致。也可填 `env`，在启动前设置 `ONEIRON_LLBOT_SECRET_123`（123 换成 QQ 号）。
 3. 点「绑定并连接」，先检查私聊，再测试群 @。群策略与 OneBot 12 相同。自动回复引用原消息。同一机器人账号同时绑定两种协议时，可能各回复一次。
 
 **群消息设置**：在「智能体 → 配置 → 消息渠道」先展开账号，再点「群消息设置」。「回看范围」调整条数、分钟和 Token 预算，「自主参与时序」调整合并、最长等待和冷却。先选「账号默认」、已知群或手动输入群 ID，再保存。单群只保存与账号默认不同的值，点「恢复继承」清除本群覆盖。官方渠道的接收范围由 QQ 群设置决定。
@@ -140,7 +142,7 @@ Milky、OneBot 11、OneBot 12 与 Satori 用 QQ 号和群号管理名单，官�
 
 **管理历史**：在「收发记录」点「导出记录…」选择目录，生成独立 JSON，包含该账号的消息原文、公开回复、投递状态和已知用量。已解绑账号也可导出。点「清除历史…」并确认，清除已结束及待恢复的记录，保留正在处理的消息。已解绑账号清除后从列表移除。
 
-**密钥**：`bots/channels.json` 保存绑定、黑名单、备注与凭据引用。Linux 使用 Secret Service（需要 `secret-tool`），macOS 使用钥匙串，Windows 使用当前用户 DPAPI 密文。旧版明文下次启动自动转存，读回一致后再更新配置。迁移失败保留旧文件中的密钥，该账号暂停，修复凭据库后重启或重新绑定。也可在启动前设置环境变量，例如 AppID 为 123 时配置 `ONEIRON_QQ_SECRET_123`，在 AppSecret 栏填 `env`。环境变量按宿主环境继承，注意子进程的可见范围。
+**密钥**：`bots/channels.json` 保存绑定、黑名单、备注与凭据引用。Linux 使用 `secret-tool`，桌面会话还需启用并解锁提供 `org.freedesktop.secrets` 的服务（如 KDE 的 `ksecretd`），macOS 使用钥匙串，Windows 使用当前用户 DPAPI 密文。旧版明文下次启动自动转存，读回一致后再更新配置。迁移失败保留旧文件中的密钥，该账号暂停，修复凭据库后重启或重新绑定。也可在启动前设置环境变量，例如 AppID 为 123 时配置 `ONEIRON_QQ_SECRET_123`，在 AppSecret 栏填 `env`。环境变量按宿主环境继承，注意子进程的可见范围。
 
 普通交互启动自动连接；归档暂停、恢复重连，复制智能体跳过绑定。退出 Oneiron 后离线。
 

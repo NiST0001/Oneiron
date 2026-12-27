@@ -10,7 +10,7 @@ import { systemCredentials } from './channels/credentials'
 import { ChannelJournal } from './channels/journal'
 import { editSettings, groupSettings } from './channels/settings'
 import { Login } from './channels/login'
-import { milkyEndpoint } from './channels/milky/socket'
+import { bridgeEndpoint, identifyAccount } from './channels/identify'
 import { accountId, adapters, editPeer, samePeer, variable, type Binding } from './channels/registry'
 import { ChannelScheduler } from './channels/scheduler'
 
@@ -26,6 +26,8 @@ export class BotChannels extends JsonSettingsStore {
   private active = new Set<string>()
   private dirty = new Set<string>()
   private retired = false
+  private discovery = new AbortController()
+  private identifying = new Set<Promise<string>>()
   private bindings?: Binding[]
 
   constructor(root: string, private bots: Directory, private runner: GroupRunner, private factories = adapters,
@@ -223,7 +225,22 @@ export class BotChannels extends JsonSettingsStore {
     signal.throwIfAborted()
   }
 
-  update(botId: string, change?: Change | 'delete') {
+  async update(botId: string, change?: Change | 'delete') {
+    if (change && change !== 'delete' && change.secret !== undefined && qqBridge(change.provider)) {
+      const { provider } = change
+      const endpoint = bridgeEndpoint(provider, change.endpoint, change.appId.trim())
+      let appId = change.appId.trim()
+      if (!appId) {
+        const task = identifyAccount({ botId, provider, endpoint, appId, secret: change.secret.trim() }, this.discovery.signal)
+        this.identifying.add(task)
+        try { appId = await task } finally { this.identifying.delete(task) }
+      }
+      change = { ...change, endpoint, appId }
+    }
+    return this.applyChange(botId, change)
+  }
+
+  private applyChange(botId: string, change?: Change | 'delete') {
     return this.enqueue(async () => {
       let accounts = await this.accounts()
       if (!change) return this.rows(accounts, botId)
@@ -260,15 +277,7 @@ export class BotChannels extends JsonSettingsStore {
           const next: Binding = { botId, provider, appId, settings: existing?.settings, rooms: existing?.rooms,
             groupMode: change.groupMode ?? existing?.groupMode, blocked: existing?.blocked, aliases: existing?.aliases }
           if (bridge) {
-            const httpRoot = provider === 'milky' ? milkyEndpoint : provider === 'llbot' ? 'http://127.0.0.1:5600' : undefined
-            const endpoint = change.endpoint?.trim() || httpRoot || 'ws://127.0.0.1:3001'
-            const protocols = httpRoot ? ['http:', 'https:'] : ['ws:', 'wss:']
-            const url = URL.parse(endpoint)
-            if (!/^\d+$/.test(appId) || !url || !protocols.includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-              if (provider === 'milky') throw new Error('请填写机器人账号和 Milky 服务根地址，Token 单独填写')
-              throw new Error(httpRoot ? '请填写机器人账号和 Satori 服务根地址，Token 单独填写' : '请填写机器人账号和正向 WebSocket 地址，Access Token 单独填写')
-            }
-            next.endpoint = endpoint
+            next.endpoint = change.endpoint
             next.groupMode ??= 'mention'
           }
           if (secret.trim() === 'env') next.ref = 'env'
@@ -294,11 +303,13 @@ export class BotChannels extends JsonSettingsStore {
 
   retire() {
     this.retired = true
+    this.discovery.abort()
     for (const login of this.logins.values()) login.controller.abort()
   }
 
   override async shutdown() {
     this.retire()
+    await Promise.allSettled(this.identifying)
     await super.shutdown()
     await Promise.all([...this.logins.values()].map(login => login.stop()))
     this.logins.clear()

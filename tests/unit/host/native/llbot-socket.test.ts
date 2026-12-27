@@ -1,8 +1,23 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { identifyAccount } from '../../../../src/main/bots/channels/identify'
 import { LLBotAdapter } from '../../../../src/main/bots/channels/llbot'
 
 const login = { sn: 7, platform: 'ntqq', user: { id: '123' }, status: 1 }
 const official = { ...login, sn: 8, platform: 'qq' }
+
+it('detects the online account when binding without a number', async () => {
+  vi.stubGlobal('WebSocket', Socket)
+  const probe = () => identifyAccount({ botId: 'a', provider: 'llbot', appId: '', endpoint: 'http://localhost:5600', secret: '' }, new AbortController().signal)
+  const task = probe()
+  const socket = Socket.instances.at(-1)!
+  socket.onopen!()
+  socket.emit(4, { logins: [official, login, { ...login, status: 0, user: { id: '456' } }] })
+  expect(await task).toBe('123')
+  const multi = probe()
+  Socket.instances.at(-1)!.emit(4, { logins: [login, { ...login, user: { id: '456' } }] })
+  await expect(multi).rejects.toThrow('多个在线账号')
+  expect(Socket.instances.at(-1)!.readyState).toBe(3)
+})
 
 class Socket {
   static OPEN = 1

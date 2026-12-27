@@ -33,7 +33,7 @@ export class SatoriSocket {
     return await response.json() as T
   }
 
-  listen(signal: AbortSignal, ready: () => void, receive: (event: unknown) => void) {
+  listen(signal: AbortSignal, ready: () => void, receive: (event: unknown) => void, identify?: (ids: string[]) => void) {
     const socket = this.socket, { appId, secret } = this.account
     const matches = (login: Login) => login?.platform === 'ntqq' && login.user?.id === appId
     return new Promise<'authError' | 'reconnecting'>(resolve => {
@@ -66,6 +66,11 @@ export class SatoriSocket {
         const body = frame?.body
         if (frame?.op === PONG) awaitingPong = false
         if (frame?.op === READY) {
+          if (identify) {
+            const logins: Login[] = body?.logins ?? []
+            identify(logins.filter(l => l.platform === 'ntqq' && l.status === 1).map(l => l.user?.id))
+            return close()
+          }
           login = body?.logins?.find(matches)
           if (!login || login.status !== 1) {
             authError = !login

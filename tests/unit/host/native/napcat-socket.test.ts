@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { afterEach, expect, it, vi } from 'vitest'
+import { identifyAccount } from '../../../../src/main/bots/channels/identify'
 import { OneBotAdapter } from '../../../../src/main/bots/channels/onebot'
 
 const self = { platform: 'qq', user_id: '123' }
@@ -7,6 +8,21 @@ const other = { platform: 'qq', user_id: '456' }
 const bots = [{ self: other, online: true }, { self, online: true }]
 const frame = { id: 'event-1', time: 1712345678, type: 'message', detail_type: 'private', sub_type: '', self,
   message_id: 'm-8', user_id: '42', message: [{ type: 'text', data: { text: 'hello' } }], alt_message: 'hello' }
+
+it('detects the online account when binding without a number', async () => {
+  vi.stubGlobal('WebSocket', Socket)
+  const probe = () => identifyAccount({ botId: 'a', provider: 'napcat', appId: '', endpoint: 'ws://localhost:3001', secret: '' }, new AbortController().signal)
+  const task = probe()
+  const socket = Socket.instances.at(-1)!
+  socket.connect()
+  socket.update([bots[0]!])
+  socket.ack(0, { bots })
+  await expect(task).rejects.toThrow('多个在线账号')
+  const single = probe()
+  await Socket.instances.at(-1)!.login([{ self: other, online: false }, { self, online: true }])
+  expect(await single).toBe('123')
+  expect(Socket.instances.at(-1)!.readyState).toBe(3)
+})
 
 class Socket {
   static OPEN = 1
