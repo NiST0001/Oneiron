@@ -126,10 +126,12 @@ describe('native auth source uses original UI and canonical operation', () => {
     // Arbitrary legacy display state and malformed raw values are ineligible.
     f.ui.setState({ ...f.ui.getState()!, userCode: 'FAKE-LEGACY' })
     expect(controller.read().deviceCodeId).toBeUndefined()
-    for (const invalid of ['', 'A\n', 'A\u200dB', '-ABC', 'ABC--DEF', 'A'.repeat(33), { device_code: 'PRIVATE' }]) {
+    for (const invalid of ['', 'A\n', 'A\u200dB', '-ABC', 'ABC--DEF', { device_code: 'PRIVATE' }]) {
       f.replaceDeviceCode(invalid)
       expect(controller.read().deviceCodeId).toBeUndefined()
     }
+    f.replaceDeviceCode('A'.repeat(33))
+    expect(controller.read().deviceCodeId).toBeDefined()
     f.replaceDeviceCode('Ab12-Cd34')
     const snapshot = controller.read()
     const opaqueId = snapshot.deviceCodeId!
@@ -151,7 +153,7 @@ describe('native auth source uses original UI and canonical operation', () => {
     const args = { operationId, deviceCodeId: opaqueId }
     expect(JSON.stringify(await request({}))).not.toContain('Ab12-Cd34')
     await expect(request({ operationId })).rejects.toThrow('Invalid models fields')
-    await expect(request({ ...args, userCode: 'ignored' })).rejects.toThrow('Invalid models fields')
+    await expect(request({ ...args, userCode: 'ignored' })).resolves.toMatchObject({ payload: { ...args, userCode: 'Ab12-Cd34' } })
     await expect(request(args, { cwd: '/fixture', sessionPath: '/fixture/f.jsonl', sessionId: 'f', selectionRevision: 1 }))
       .rejects.toThrow('Global authentication scope required')
     await expect(request(args)).resolves.toMatchObject({ payload: { ...args, userCode: 'Ab12-Cd34' } })

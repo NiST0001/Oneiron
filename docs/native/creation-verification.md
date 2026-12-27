@@ -214,6 +214,40 @@ SDL2 队列按 48 kHz 双声道 s16le 输出，按已取走的样本和一个设
 
 **验证边界**：默认与基础版离线 `cargo check` 通过，保留未使用代码警告。定向 Rust 常规 32 项、本机 FFmpeg / 虚拟音频 12 项、CUDA 对照、3 项基准、6 项 wgpu 及着色器用例通过。TypeScript 定向检查覆盖 render、mix、retime 和 live 测试；Vitest 的 live、retime、mix、proxy-parity、thumbnails 共 27 项通过。未开业务窗口、未接实体音频。空格到运动画面、真实拖动到呈现的 P95、音画输出偏差及 Windows / macOS 实测待验。
 
+### 波纹联动、节目静帧与首帧暂停
+
+Linux 无窗口视频、停靠和图像页定向回归通过 160 项，忽略 17 项；同程序另跑本机 FFmpeg 和 SDL dummy 专项，通过 14 项。覆盖吸附后源边界、保存时合图命中、共用路径的像素预算、离开悬停恢复原件精确帧和静音时的候选帧唤醒时间。合成视频从第 7 帧起播，首帧前暂停，验证只发布第 7 帧并保留暂停。
+
+Node 剪辑相关定向回归通过 49 项，`trim.ts` 和 `timeline.test.ts` 定向严格类型检查通过。波纹尾裁用例修复前生成画面仍在第 48 帧，修复后画面和两条原声同步至第 43 帧，再延长至第 51 帧，锁定关联轨时整批回滚。副屏实际显示、静音解码器断供时的实窗交接延迟和 GPU 内存峰值待测。
+
+### 循环画质、裁边时钟与合图回收
+
+Linux 离线视频、停靠和图像页定向回归通过 153 项，忽略 16 项。另用同一测试程序、合成媒体、FFmpeg 与 SDL dummy 串行跑媒体专项，通过 13 项。新增循环用例从入点第 3 帧起播，在第 3–5 帧间循环，画面宽度由 32 切至 16，再请求带无效滤镜的 8，核对失败后按 16 继续循环。常规回归覆盖浏览帧重定位、源监看暂停、生成片段重排、待保存波形、合图共享引用和大小图调度。
+
+Vitest `tests/unit/creation/timeline/{thumbnails,live}.test.ts` 通过 12 项，缩略图定向严格类型检查通过。视频流延迟起始用例修复前缺首图，修复后与连续解码对照通过。合图回收验证限局部缓存引用；进程与 GPU 实际内存峰值、切换同一拍音频设备故障、实窗失焦与连续调档仍待实测。
+
+### 监看纠错、稀疏缩略图与拖动复用
+
+Linux 离线复用下节 Rust 命令，视频、停靠和图像页通过 146 项，忽略 15 项。覆盖浏览帧与机位、暂停副屏、恢复源帧、Ctrl 拖边、混选整秒边界、锁轨、跨轨投影、素材索引和波形回补、同屏缓存预算。基础版编译检查通过，保留既有警告。
+
+同程序另跑下节 FFmpeg、SDL dummy 专项，通过 12 项。暂停定位后续播，32×8 切到 16×8 后再次提交含无效滤镜的 8×8 配方，核对新配方被拒，继续交付 16×8 画面，PTS 递增且保留混音。旧解码器交接时断开接收端，原播放任务回收已退出的 worker，结束时收完剩余 worker。
+
+Vitest `tests/unit/creation/timeline/{thumbnails,live}.test.ts` 通过 11 项，缩略图实现和测试的定向严格 TypeScript 检查通过。合成片段按 0、12、26、39 秒分组定位，含换向的采样顺序和整段解码像素对照通过。尚未测量长片多输入解码的内存峰值、实窗拖动延迟、副屏显示和实体音画同步。
+
+### 视频页画质交接与增量重绘
+
+Linux 离线 `cargo test --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron -- creation::video:: creation::studio::dock creation::images:: --test-threads=2` 通过 136 项，忽略 15 项。覆盖原件续播、变速转折与裁边、波形区间峰值和列复用、密集总览、拖动换轨与回退、缩略图预算和回执、节目画面代际与机位。基础版 `cargo check --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron --no-default-features` 通过，仍有未使用导入和死代码警告。
+
+同一测试程序另以本机 FFmpeg、合成媒体和 SDL dummy 串行执行 `--ignored --test-threads=1 creation::video::playback::tests:: creation_monitor_local_`，12 项通过。新增用例从 20 fps 第 3 帧暂停定位后恢复，播放中从 32×8 换到 16×8，核对已发布画面时间戳递增、尺寸切换、混音状态及可得峰值。此处只验调度交接。换尺寸时临时并行准备一条视频解码流，按原音频时钟接续，短时资源峰值、实窗帧耗、副屏显示和实体音画同步待实测。波纹裁边沿完整序列投影；其余拖动仅回收已释放的预览。
+
+### 视频页缓存、剪辑辅助与独立监看
+
+Linux 当前工作树无窗口定向验证：`cargo test --offline --locked --manifest-path native/gpui/Cargo.toml --bin oneiron -- creation::video:: --test-threads=2` 通过 117 项，忽略 14 项。覆盖缩略图小数源相位、重叠前缀、连续同轨移动与原始投影对照、反向裁边源时钟、自动画质恢复和双声道峰值。另用合成媒体、系统 FFmpeg 和 SDL dummy 串行运行 `creation::video::playback::tests::`、`creation_monitor_local_` 的 11 项专项，均通过。两组范围有交集。
+
+Vitest 的 `collaboration/project-history`、`timeline/thumbnails` 和 `collaboration/video-actions` 共 6 项通过，含桌面历史查询和工程授权操作。定向严格 TypeScript 检查覆盖 `business/{creation,registry}.ts` 和工程历史测试。`git diff --check` 通过。
+
+播放时复用几何、波形与目录派生数据，仍由创作面板驱动重绘。跨轨、插轨、裁边沿原完整投影。同轨移动仅在上次投影已释放时回收。未测长时间线整页帧耗、鼠标定位延迟、实际画质切换停顿、独立窗口与副屏、实体电平及音画同步。
+
 ### 时间线快照与音画编排拆分
 
 - 同修订重绘沿同一 `Rc<Value>`，相同落点及松手复用预览。有效拖动位置变化时仍构造完整预览。测试夹具直接改写同一修订时显式清快照，业务切换取工程、修订和视频 ID。正式显示只走视频纹理，旧逐机位图片适配只供像素测试。

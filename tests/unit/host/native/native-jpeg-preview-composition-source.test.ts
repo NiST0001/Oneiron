@@ -10,7 +10,14 @@ describe('explicit native JPEG preview composition source contract', () => {
     expect(main).toContain('std::env::args_os().skip(1)')
     expect(main).toContain('args.iter().any(|arg| arg == "--jpeg-preview-worker")')
     expect(main).toContain('args.len() == 1 && oneiron_native_dev::jpeg_preview_worker::run_stdio().is_ok()')
-    expect(main.indexOf('std::process::exit(if success { 0 } else { 1 })')).toBeLessThan(main.indexOf('if let Err(error) = run()'))
+    const startup = main.indexOf('if let Err(error) = run(&args, started)')
+    for (const worker of ['--avatar-worker', '--jpeg-preview-worker']) {
+      const at = main.indexOf(worker)
+      expect(at).toBeGreaterThan(0)
+      const exit = main.indexOf('std::process::exit(if success { 0 } else { 1 })', at)
+      expect(exit).toBeGreaterThan(at)
+      expect(exit).toBeLessThan(startup)
+    }
   })
 
   it('keeps legacy root args and admits independent explicit interactive pairs', () => {

@@ -38,7 +38,10 @@ it('shares an attachment-only message as original image bytes, a text reference 
   expect(await readFile(attachments[2]!.path)).toEqual(Buffer.from([0, 255]))
   const message = { ...user, attachments }
   const context = await groupContext({ ...turn, messages: [message] })
-  expect(context.images).toEqual([{ type: 'image', mimeType: 'image/png', data: Buffer.from(png).toString('base64') }])
+  expect(context.images).toEqual([
+    { type: 'image', mimeType: 'image/png', data: Buffer.from(png).toString('base64') },
+    { type: 'image', mimeType: 'video/mp4', data: Buffer.from([0, 255]).toString('base64') }
+  ])
   await expect(deriveNativeAttachmentThumbnail(context.images[0]!, () => {})).resolves.toMatchObject({ width: 1, height: 1 })
   for (const a of attachments) expect(context.user.text).toContain(a.path)
   expect(splitReferenceBlocks(context.user.text).references).toMatchObject([

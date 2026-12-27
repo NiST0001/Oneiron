@@ -11,12 +11,30 @@ const PREVIEW_RADIUS: f32 = 9.;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Strip {
     slots: Arc<[(u64, Option<Arc<RenderImage>>)]>,
+    sizes: Arc<[Option<(u32, u32)>]>,
     omitted: u64,
 }
 
 impl Strip {
     pub(crate) fn new(slots: impl Iterator<Item = (u64, Option<Arc<RenderImage>>)>, omitted: u64) -> Self {
-        Self { slots: slots.collect(), omitted }
+        Self { slots: slots.collect(), sizes: Arc::default(), omitted }
+    }
+
+    pub(crate) fn placeholders(images: &oneiron_native_dev::history_projection::ProjectedUserImages) -> Self {
+        Self { slots: images.items.iter().map(|i| (i.part_index, None)).collect(),
+            sizes: images.items.iter().map(|i| i.size).collect(), omitted: images.omitted }
+    }
+
+    fn size(&self, index: usize) -> Option<(u32, u32)> {
+        self.slots[index].1.as_ref().map(|image| {
+            let size = image.size(0);
+            (size.width.0 as u32, size.height.0 as u32)
+        }).or_else(|| self.sizes.get(index).copied().flatten())
+    }
+
+    pub(super) fn same_layout(&self, other: &Self) -> bool {
+        self.omitted == other.omitted && self.slots.len() == other.slots.len()
+            && (0..self.slots.len()).all(|i| self.size(i) == other.size(i))
     }
 
     pub(super) fn images(&self) -> impl Iterator<Item = &Arc<RenderImage>> {
@@ -29,24 +47,23 @@ pub(super) fn render(key: Option<u64>, index: usize, strip: &Strip, foreground: 
     div().id(key.map_or(("send-image-strip", index as u64), |key| ("history-image-strip", key))).role(Role::Group).aria_label(crate::i18n::tr("消息中的图像"))
         .flex().flex_wrap().items_start().min_w(px(0.)).gap(px(7.))
         .children(strip.slots.iter().enumerate().map(|(index, (part, image))| {
-            tile(*part, index + 1, image.as_ref(), foreground, outline)
+            tile(*part, index + 1, image.as_ref(), strip.size(index), !strip.sizes.is_empty(), foreground, outline)
         }))
         .when(strip.omitted > 0, |d| d.child(div().w_full().text_size(px(12.)).line_height(px(16.))
             .text_color(foreground).child(crate::tr_format!("另有 {} 张图像未显示", "{} more images hidden", strip.omitted))))
 }
 
-fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, foreground: Rgba, outline: Option<Rgba>) -> impl gpui::IntoElement {
+fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, size: Option<(u32, u32)>, pending: bool, foreground: Rgba, outline: Option<Rgba>) -> impl gpui::IntoElement {
     let alt = crate::tr_format!("消息图像 {number}", "Message image {number}");
     let tile = preview_frame(outline).id(("history-image", part)).role(Role::Image).flex_none();
-    if let Some(image) = image {
-        // Size from the accepted preview before prepaint. The GPUI image
-        // paints inside that box and never contributes intrinsic layout later.
-        let size = image.size(0);
-        let (w, h) = (size.width.0.max(1) as f32, size.height.0.max(1) as f32);
+    if let Some((w, h)) = size {
+        let (w, h) = (w as f32, h as f32);
         let width = w.min(460.).min(340. * w / h);
         tile.aria_label(alt).w(px(width)).aspect_ratio(w / h)
-            .cursor_pointer().on_click(super::image_viewer::enlarge(image.clone()))
-            .child(preview_image(image))
+            .when_some(image, |tile, image| tile.cursor_pointer()
+                .on_click(super::image_viewer::enlarge(image.clone())).child(preview_image(image)))
+    } else if pending {
+        tile.aria_label(alt).w(px(134.)).h(px(42.))
     } else {
         let label = crate::tr_format!("{alt}不可用", "{alt} unavailable");
         tile.aria_label(label.clone()).w(px(134.)).h(px(42.))
@@ -147,6 +164,19 @@ mod tests {
     use crate::controls::content_glass::{Frame, collect};
     use gpui::{AnyWindowHandle, AppContext, Bounds, Context, Pixels, Render, Window, WindowOptions};
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn layout_slots_match_pixels_only_at_the_reserved_size() {
+        use oneiron_native_dev::history_projection::{ProjectedUserImage, ProjectedUserImages};
+        let slots = Strip::placeholders(&ProjectedUserImages { omitted: 0,
+            items: vec![ProjectedUserImage { part_index: 2, size: Some((512, 180)), thumbnail: None }] });
+        let loaded = |w, h| Strip::new(std::iter::once((2, Some(Arc::new(RenderImage::new([
+            image::Frame::new(image::RgbaImage::new(w, h))
+        ]))))), 0);
+        assert!(slots.same_layout(&loaded(512, 180)));
+        assert!(!slots.same_layout(&loaded(180, 512)));
+        assert!(slots.images().next().is_none());
+    }
 
     struct Preview { frame: Frame, forced: bool, tracked: bool, strip: ToolStrip, extent: Rc<Cell<Bounds<Pixels>>> }
 

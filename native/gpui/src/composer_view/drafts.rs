@@ -62,10 +62,12 @@ impl MainView {
                 })
             };
             let Some(selection) = selection else { return false; };
-            let image = expected.attachment_ids.iter().any(|v| v == id);
+            let media = &view.editor.media;
+            let images = media.image_ids();
+            let image = images.iter().any(|v| v == id);
             let plan = if image {
-                image_reference::insertion(&expected.text, selection, id, &expected.attachment_ids)
-            } else if let Some(item) = view.editor.media.references.iter().find(|item| item.id == id) {
+                image_reference::insertion(&expected.text, selection, id, &images)
+            } else if let Some(item) = media.attachments.iter().chain(&media.references).find(|item| item.id == id) {
                 let name = item.name.split_whitespace().collect::<Vec<_>>().join("_");
                 image_reference::replace_with(&expected.text, selection, &format!("@{name}"))
             } else { None };
@@ -159,8 +161,8 @@ impl MainView {
         self.composer.update(cx, |view, cx| {
             if view.blocked || view.editor_frozen() || view.active_backend_route() != Some(route) || view.picker.borrow().closing()
                 || view.editor.has_preedit(window, cx) || view.editor.receipt(cx) != *expected { return false; }
-            let ids = next.attachment_ids();
-            if ids != expected.attachment_ids && !view.editor.remap_image_tokens(&expected.text, &ids, next, window, cx) {
+            let ids = next.image_ids();
+            if ids != view.editor.media.image_ids() && !view.editor.remap_image_tokens(&expected.text, &ids, next, window, cx) {
                 return false;
             }
             let revision = next_revision(&view.revision_clock);

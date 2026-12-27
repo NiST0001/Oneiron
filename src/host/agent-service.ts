@@ -73,6 +73,7 @@ import { createNativeConversationService } from './native/conversation/conversat
 import { NativeReadingStore } from './native/conversation/reading-store'
 import { NativeDisplaySettingsStore, verifyNativeDisplayFavoriteTarget } from './native/system/display-settings'
 import { NativeAttachmentStore } from './native/media/attachments'
+import { prepareDesktopMedia } from '../main/multimodal/input'
 import { isNativeClipboardNonce } from '../shared/desktop-protocol/native-attachments'
 import { NativeReferenceService } from './native/media/references'
 import { NativeTextReferenceStore, rebindNativeInputScopes } from './native/media/text-references'
@@ -202,7 +203,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   } })
   const runtimeFactory = readOnly ? createReadOnlyAgentRuntime(paths.runtimeEntry)
     : createNodeAgentRuntime({ nodeExecutable: paths.nodeExecutable, cliPath: paths.runtimeEntry })
-  const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir)
+  const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir, settings)
   const resourcesChanged = () => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged() }
   const creation = bots && createCreationDomain({
     userData,
@@ -298,6 +299,12 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const references = new NativeReferenceService(owner)
   const textReferences = new NativeTextReferenceStore(owner)
   const jpegPreview = readOnly ? undefined : new NativeJpegPreviewWorker(owner, paths.previewExecutable)
+  if (bots && jpegPreview) bots.portrait = {
+    encode: (bytes, image) => jpegPreview.encode(owner, bytes, assertCurrent, image),
+    changed: (botId, avatar) => {
+      if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotAvatar, { botId, avatar })
+    }
+  }
   const remoteOperations = new Set<NativeRemoteResourceService>()
   const ordinaryOpener = hasSystemOpener ? new NativeSystemUrlOpener(paths.externalOpener, assertCurrent) : undefined
   const remoteOpen = new NativeRemoteResourceService(owner, { externalOpener: ordinaryOpener })
@@ -380,6 +387,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     consumeReferences: ids => textReferences.consume(owner, ids, () => owner.assertCurrent()),
     attachmentsAccepted: (ids, target) => { attachments.release(owner, { target, ids }, () => owner.assertCurrent()) },
     preparedTarget: (logical, actual, guard, ids) => rebindNativeInputScopes(attachments, textReferences, owner, logical, actual, guard, ids),
+    prepareMedia: (text, originals, target) => prepareDesktopMedia(userData, text, originals, target),
     resolveAttachments: (ids, logical, actual, guard, checkOnly) =>
       attachments.resolve(owner, ids, [logical, actual], guard, checkOnly)
   })
@@ -445,7 +453,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     }) as typeof nativeSessionSource.capture
   }
   const commandSource = createNativeP4CommandSource({ connection: owner, bridge, clipboardAvailable: !readOnly, currentSelection })
-  const commandDomain = createNativeP4CommandsDomain(commandSource)
+  const commandDomain = createNativeP4CommandsDomain({ ...commandSource, speechProfile: readOnly ? undefined : userData })
   const drafts = createNativeDraftService({ store: draftStore, attachments, textReferences, owner,
     selectedTarget: () => conversation.selectedTarget(), canonicalTarget: target => conversation.canonicalTarget(target),
     assertSelected: target => conversation.assertSelected(target) })
@@ -527,7 +535,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   }
   const sdkMetadataVersion = 'unknown'
   const preferencesDomain = createNativePreferencesDomain({ display: nativeDisplay, readOnly,
-        ...(!readOnly && { tools: new ExternalTools(userData) }),
+        ...(!readOnly && { tools: new ExternalTools(userData), openExternal: ordinaryOpener?.openExternal }),
         migration: readOnly ? undefined : process.env.ONEIRON_NATIVE_PROFILE_MIGRATION,
         setTheme: (themeId, guard) => nativeTheme.set(themeId, guard),
         readSessionName: async context => commandSource.sessionName?.('', context),
@@ -572,6 +580,8 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
         (...args) => bridge.groupBot(...args),
         event => {
           if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotGroup, event)
+        }, botId => {
+          if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotChannels, { botId })
         })] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
@@ -714,7 +724,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       nativeAuth = createNativeP4AuthController({ ...ports, changed: publishNativeAuth, openExternal: externalOpener?.openExternal, cancelExternal: () => externalOpener?.cancelCurrent() })
     }
     git.bind(events); verification.bind(events)
-    if (bots) void bots.startWakeups((cwd, path, id) => bridge.wakeBot(cwd, path, id))
+    if (bots) void bots.startWakeups((cwd, path, id, signal) => bridge.wakeBot(cwd, path, id, signal))
       .catch(error => console.warn('[oneiron] bot wakeup scheduler failed:', error))
     if (botReflection) void botReflection.start().catch(error => console.warn('[oneiron] bot reflection scheduler failed:', error))
   } catch (error) {

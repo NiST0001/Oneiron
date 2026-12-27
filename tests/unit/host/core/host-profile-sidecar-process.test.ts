@@ -1,12 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { ProfilePipePeer } from '../../support/profile-pipe-peer'
 
-it('runs the SDK-free entry over real child pipes with contention, persistent settings and actual close receipts', async () => {
+it('runs the SDK-free entry over real child pipes with concurrent readers, persistent settings and actual close receipts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-profile-process-'))
   type Fixture = { child: ChildProcessWithoutNullStreams; closed: Promise<number | null>; peer: ProfilePipePeer; stderr(): string }
   const processes: Fixture[] = []
@@ -30,6 +30,7 @@ it('runs the SDK-free entry over real child pipes with contention, persistent se
     const bundle = await readFile(entry, 'utf8')
     expect(bundle).not.toMatch(/(?:from\s*|import\s*\(|require\s*\()\s*["'](?:electron|@earendil-works\/pi-coding-agent)/)
     const profile = join(root, 'profile')
+    await mkdir(profile)
     const first = start(entry, profile)
     await first.peer.handshake()
     const auth = join(profile, 'auth.json')
@@ -38,8 +39,12 @@ it('runs the SDK-free entry over real child pipes with contention, persistent se
     expect(await first.peer.next()).toMatchObject({ ok: true, value: 'division-dark' })
     expect(await first.peer.next()).toMatchObject({ kind: 'event', sequence: 1 })
     const second = start(entry, profile)
-    await expect(second.peer.handshake()).rejects.toThrow()
-    expect(await second.closed).toBe(1)
+    await second.peer.handshake()
+    await second.peer.send({ kind: 'request', id: 1, method: 'theme.get', params: null })
+    expect(await second.peer.next()).toMatchObject({ ok: true, value: 'division-dark' })
+    await second.peer.send({ kind: 'shutdown' })
+    expect(await second.peer.next()).toEqual({ kind: 'stopped' })
+    expect(await second.closed).toBe(0)
     await first.peer.send({ kind: 'request', id: 2, method: 'control.status', params: null })
     expect(await first.peer.next()).toMatchObject({ ok: true, value: { agentEnabled: false } })
     await first.peer.send({ kind: 'shutdown' })

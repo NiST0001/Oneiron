@@ -159,6 +159,10 @@ it('serializes revision checks, rejects stale concurrent presets, and captures a
 
 it('validates JSON fields, IDs, revisions, booleans and both size budgets', async () => {
   const base = DEFAULT_CAPABILITY_PREFERENCES
+  const legacy = { 'tool:oneiron_napcat': false }
+  expect(validateCapabilityPreferences({ ...base, overrides: legacy }).overrides).toEqual({ 'tool:oneiron_outreach': false })
+  expect(validateCapabilityPreferences({ ...base, overrides: { 'tool:oneiron_outreach': true, ...legacy } }).overrides)
+    .toEqual({ 'tool:oneiron_outreach': true })
   for (const value of [
     null, [], { ...base, version: 2 }, { ...base, revision: -1 }, { ...base, revision: 0.5 },
     { ...base, revision: Number.MAX_SAFE_INTEGER + 1 }, { ...base, activePreset: 'minimal' },

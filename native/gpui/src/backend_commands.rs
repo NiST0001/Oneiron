@@ -52,6 +52,7 @@ pub enum CommandOutcome {
     Navigate(CommandNavigation),
     OpenPane(CommandPane),
     Desktop(&'static str, String),
+    SpeechFailure(String),
     Copied,
     NoReply,
     Exported(String),
@@ -81,7 +82,7 @@ impl CommandOutcome {
             Self::NoReply => crate::i18n::tr(NO_REPLY),
             Self::Compacted => crate::i18n::tr(COMPACTED),
             Self::BotMemory(message, _) => crate::i18n::tr(message),
-            Self::Desktop(..) | Self::Navigate(_) | Self::OpenPane(_) | Self::Name(_) | Self::Session(_) | Self::Debug(_) | Self::Hotkeys | Self::Changelog(_) | Self::Exported(_) => return None,
+            Self::Desktop(..) | Self::SpeechFailure(_) | Self::Navigate(_) | Self::OpenPane(_) | Self::Name(_) | Self::Session(_) | Self::Debug(_) | Self::Hotkeys | Self::Changelog(_) | Self::Exported(_) => return None,
         })
     }
 }
@@ -150,9 +151,11 @@ impl Command {
                 && arg.split_once('/').is_some_and(|(provider, id)| !provider.is_empty() && !id.is_empty())) => Self::Model(optional()),
             "thinking" if arg.is_empty() || crate::p4_models::THINKING_LEVELS.contains(&arg) => Self::Thinking(optional()),
             "fork" if arg.is_empty() => Self::Fork,
-            "tree" | "scoped-models" | "llama" | "bug" | "import" | "reload" | "share" => {
+            "stt" | "tts" | "tree" | "scoped-models" | "llama" | "bug" | "import" | "reload" | "share" => {
                 let verb = oneiron_native_dev::conversation_state::desktop_command_name(raw).ok_or(invalid)?;
                 match verb {
+                    "stt" if !std::path::Path::new(arg).is_absolute() => return Err(crate::i18n::tr("用法：/stt 音视频文件绝对路径")),
+                    "tts" if arg.is_empty() => return Err(crate::i18n::tr("用法：/tts 要朗读的文字")),
                     "reload" | "share" if !arg.is_empty() => return Err(invalid),
                     "tree" if arg.chars().any(slash_space) => return Err(crate::i18n::tr("用法：/tree [条目ID]")),
                     "import" if arg.is_empty() => return Err(crate::i18n::tr("用法：/import 文件.jsonl")),
@@ -203,6 +206,8 @@ impl Command {
 
     fn review(&self) -> Option<&'static str> {
         Some(match self {
+            Self::Desktop("stt", _) => crate::i18n::tr("按语音设置转写指定文件。使用兼容接口时会发送音频，可能产生费用。"),
+            Self::Desktop("tts", _) => crate::i18n::tr("按语音设置合成 WAV 文件。使用兼容接口时会发送文字，可能产生费用。"),
             Self::Desktop("share", _) => crate::i18n::tr("用 GitHub CLI 将当前分支 JSONL（含消息、附件、工具输出和路径）上传到 GitHub 非公开 Gist。持链接者可读取，内容可能含敏感信息。"),
             Self::Desktop("bug", _) => crate::i18n::tr("向 radius.pi.dev 发送问题描述、系统和终端信息、PI_ 环境变量名、会话 ID、消息计数与思考等级。省去聊天正文与日志。"),
             Self::Desktop("llama", _) => crate::i18n::tr("访问已配置的 llama.cpp 服务，执行输入框中的操作。下载会联网并占用磁盘，加载或卸载会改变服务状态。"),
@@ -455,7 +460,10 @@ impl BackendCommands {
                 return Some(match body {
                     Some(v) if v["status"] == "display" && v["text"].is_string() =>
                         CommandOutcome::Desktop(verb, v["text"].as_str().unwrap().to_owned()),
-                    Some(v) if v["status"] == "unavailable" => CommandOutcome::Unavailable,
+                    Some(v) if v["status"] == "unavailable" => match v["text"].as_str() {
+                        Some(text) if matches!(verb, "stt" | "tts") && !text.is_empty() => CommandOutcome::SpeechFailure(text.to_owned()),
+                        _ => CommandOutcome::Unavailable,
+                    },
                     _ => CommandOutcome::Unknown,
                 });
             } else if rejected(flight.ticket) { return (!flight.retired).then_some(CommandOutcome::NotSent); }
@@ -779,6 +787,28 @@ mod tests {
         assert!(commands.ticket_pending(11));
         assert!(Command::parse(&format!("/name {}", "x".repeat(17000))).is_ok());
         assert!(Command::parse(&format!("/export /{}", "x".repeat(5000))).is_ok());
+    }
+    #[test]
+    fn speech_errors_keep_their_reason_and_never_become_successful_readings() {
+        use oneiron_native_dev::agent_wire::Response;
+        for raw in ["/stt", "/stt audio.wav", "/tts"] { assert!(Command::parse(raw).is_err()); }
+        let path = if cfg!(windows) { "C:/audio file.wav" } else { "/audio file.wav" };
+        let selection = selection();
+        let owner = Rc::new(RefCell::new(ReadOnlyOwner::new_interactive(7)));
+        let mut commands = BackendCommands::new(owner, Rc::new(Cell::new(30)));
+        for raw in [format!("/stt {path}"), "/tts hello".into()] {
+            let command = Command::parse(&raw).unwrap().unwrap();
+            assert!(command.review().is_some());
+            commands.flights.push(Flight { request_id: 20, ticket: 20, selection: selection.clone(), command,
+                retired: false, preparing_copy: false, copy: None, result: None });
+            let value = json!({"target":selection.target.wire(3), "domain":"commands", "operation":"execute",
+                "intentRevision":20, "payload":{"status":"unavailable", "text":"HTTP 429"}});
+            let event = OwnerEvent::Response(Response { connection_epoch: 7, ticket: 20, id: 20,
+                method: AgentMethod::BusinessRequest, result: Ok(value) });
+            assert_eq!(commands.owner_event_with(&event, Some(&selection), true, |_, _, _| panic!()),
+                Some(CommandOutcome::SpeechFailure("HTTP 429".into())));
+            assert!(!commands.pending());
+        }
     }
     #[test]
     fn desktop_reviews_cover_external_actions_and_preserve_local_browsing() {

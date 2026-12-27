@@ -31,7 +31,7 @@ test('migration CLI rejects relative, aliased and root paths before loading any 
   for (const path of ['relative', '/source/../source', '/source/', '/', '/source\0tail']) {
     assert.throws(() => parseMigrationCliOptions([...flags, '--capture-source-profile', path, '--capture-sessions-root', '/sessions']))
   }
-  assert.throws(() => parseMigrationCliOptions(['--adapter-module', '/explicit/source.ts']))
+  assert.equal(parseMigrationCliOptions(['--adapter-module', '/explicit/source.ts']).adapterModule, '/explicit/source.ts')
 })
 
 test('migration CLI refuses equal or overlapping profile/session roots', () => {

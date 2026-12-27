@@ -28,6 +28,7 @@ export interface BotSettings {
   persona?: string
   userName?: string
   disabledCapabilities?: string[]
+  qqIndependentContext?: boolean
   contextTurns: number
   contextTokens: number
   /** Turn caps for the bot's own child sessions. Independent of subagent limits. */
@@ -52,7 +53,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, qqIndependentContext: false, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }
@@ -63,12 +64,12 @@ export type Embedding = {
 } & ({ port: number; provider?: never } | { provider: string; port?: never })
 export interface DailyCollection { enabled: boolean; localTime: string }
 export const dailyDefault: DailyCollection = { enabled: false, localTime: '03:00' }
-export interface WakePlan { id: string; at: number; intent: string }
-export interface WakeSettings { enabled: boolean; speak: boolean; quietStart: string; quietEnd: string }
+export interface WakePlan { id: string; at: number; intent: string; interrupted?: boolean }
+export interface WakeSettings { enabled: boolean; quietStart: string; quietEnd: string }
 export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel'; id?: string; seconds?: number; intent?: string }
 export interface BotDraft {
   avatar?: string | null
-  wakeup?: WakeSettings & { plans?: WakePlan[]; edit?: WakeEdit }
+  wakeup?: WakeSettings & { plans?: WakePlan[]; edit?: WakeEdit; next?: WakePlan }
   maintenance?: DailyCollection
   autoSoul?: boolean
   projects?: string[]
@@ -76,6 +77,8 @@ export interface BotDraft {
   settings: BotSettings; rule: string; soul?: string; embedding: Embedding | null; pluginIds?: string[]
 }
 export interface Bot extends BotDraft {
+  /** Private conversation only; resolved from the permanent session's model preference. */
+  conversationModel?: BotModel
   soul: string; botId: string; organizationId: string; workspaceBindingId: string; status: 'active' | 'archived'
   lastCollectionDay?: number | null
   cwd: string; sessionId: string | null; sessionPath: string | null
@@ -109,7 +112,14 @@ export interface PeopleUpdate {
     familiarity?: string; trust?: string; feeling?: string; event?: string }[]
 }
 export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
+export interface GroupHistory { id: string; name: string; source?: string; messages: import('./desktop-protocol/bot-groups').Message[] }
+export interface AvatarImage { path: string; x: number; y: number; zoom: number }
 export type BotOperation =
+  | { action: 'blockSender'; turnId: string }
+  | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
+  | { action: 'avatar'; image: AvatarImage | null }
+  | { action: 'recentGroups'; except?: string }
+  | { action: 'group'; request: import('./desktop-protocol/bot-groups').MemberRequest }
   | { action: 'wakeup'; edit: WakeEdit }
   | { action: 'wake.claim'; id: string }
   | { action: 'workers' }

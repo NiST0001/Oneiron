@@ -14,6 +14,21 @@ const REFERENCE_FIELDS: &[&str] = &["id", "name", "path", "mimeType", "byteLengt
 pub struct DraftMediaItem {
     pub id: String,
     pub name: String,
+    pub mime: String,
+    pub byte_length: u64,
+}
+
+impl DraftMediaItem {
+    pub fn is_image(&self) -> bool { self.mime.starts_with("image/") }
+
+    pub fn symbol(&self) -> &'static str {
+        match self.mime.split('/').next() {
+            Some("video") => "▶",
+            Some("audio") => "♫",
+            Some("image") => "▧",
+            _ => "▤",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,10 +38,27 @@ pub struct DraftMedia {
 }
 
 impl DraftMedia {
-    /// Reject a malformed receipt as a whole. Keep only opaque IDs and display names.
+    pub fn labelled_items(&self) -> impl Iterator<Item = (&DraftMediaItem, String)> {
+        let mut image_number = 0;
+        self.attachments.iter().chain(&self.references).map(move |item| {
+            let label = if item.is_image() {
+                image_number += 1;
+                crate::tr_format!("图像 {} · {}", "Image {} · {}", image_number, item.name)
+            } else { item.name.clone() };
+            (item, label)
+        })
+    }
+
+    pub fn image_ids(&self) -> Vec<String> {
+        self.attachments.iter().filter(|item| item.is_image()).map(|item| item.id.clone()).collect()
+    }
+
+    /// Reject a malformed receipt as a whole. Keep only opaque IDs and display metadata.
     pub fn parse(attachments: &Value, references: &Value) -> Option<Self> {
         let attachments = parse_items(attachments, "attachment-", ATTACHMENT_FIELDS, |item| {
-            if !oneiron_native_dev::image_attachment::is_image_attachment_mime(item["mimeType"].as_str()?) {
+            use oneiron_native_dev::image_attachment::{is_image_attachment_mime, MEDIA_ATTACHMENT_TYPES};
+            let mime = item["mimeType"].as_str()?;
+            if !is_image_attachment_mime(mime) && !MEDIA_ATTACHMENT_TYPES.iter().any(|(_, value)| *value == mime) {
                 return None;
             }
             let width = bounded_int(&item["width"], 0, MAX_SAFE_INTEGER)?;
@@ -93,7 +125,8 @@ fn parse_items(
             return None;
         }
         validate(item)?;
-        Some(DraftMediaItem { id: id.to_owned(), name: name.to_owned() })
+        Some(DraftMediaItem { id: id.to_owned(), name: name.to_owned(),
+            mime: item["mimeType"].as_str()?.to_owned(), byte_length: item["byteLength"].as_u64()? })
     }).collect()
 }
 
@@ -156,12 +189,15 @@ mod tests {
 
     #[test]
     fn projects_all_original_formats_with_undecoded_dimensions() {
-        for (_, mime) in oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES {
+        use oneiron_native_dev::image_attachment::{IMAGE_ATTACHMENT_TYPES, MEDIA_ATTACHMENT_TYPES};
+        for (_, mime) in IMAGE_ATTACHMENT_TYPES.iter().chain(MEDIA_ATTACHMENT_TYPES) {
             let mut item = image(1, 100);
             item["mimeType"] = json!(mime);
             item["width"] = json!(0);
             item["height"] = json!(0);
-            assert!(DraftMedia::parse(&json!([item]), &json!([])).is_some(), "{mime}");
+            let media = DraftMedia::parse(&json!([item]), &json!([])).unwrap();
+            assert_eq!(media.image_ids().len(), usize::from(mime.starts_with("image/")));
+            assert_eq!(media.attachment_ids().len(), 1);
         }
     }
 

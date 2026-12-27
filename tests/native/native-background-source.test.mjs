@@ -13,10 +13,10 @@ test('launcher delegates its sole window and holds both shutdown barriers', () =
   assert.doesNotMatch(main, /ReflectionQuality|reflection_quality|frost_sampling|screen_glass/)
   assert.match(main, /glass_window::run_with_preferences\(render_options, preferences,[\s\S]*?move \|\|\s*\{\s*close_owner\.borrow_mut\(\)\.request_shutdown\(\)/)
   assert.match(main, /business_owner\.borrow_mut\(\)\.request_shutdown\(\);\s*(?:\/\/[^\n]*\n\s*)*let diagnostic_close/)
-  assert.match(main, /let diagnostic_close = sidecar\.shutdown\(\);\s*let business_close = business_owner\.borrow_mut\(\)\.finish_blocking\(\);\s*diagnostic_close\?;/)
+  assert.match(main, /let diagnostic_close = sidecar\.as_mut\(\)\.map\(sidecar::Sidecar::shutdown\)\.transpose\(\);\s*let business_close = business_owner\.borrow_mut\(\)\.finish_blocking\(\);\s*diagnostic_close\?;/)
   assert.match(main, /business_close\.map_err[\s\S]*window_result/)
   assert.doesNotMatch(main, /gpui_platform|Background::new|\.open_window\(|\.connect\(/)
-  assert.ok(main.indexOf('--jpeg-preview-worker') < main.indexOf('if let Err(error) = run()'))
+  assert.ok(main.indexOf('--jpeg-preview-worker') < main.indexOf('if let Err(error) = run(&args, started)'))
   assert.match(main, /if probe \{ Preferences::default\(\) \} else \{ Preferences::from_env\(\)\? \}/)
   assert.match(main, /if !probe \{[\s\S]*wayland_preflight\(\)\?/)
   assert.match(main, /paths\.validate\(\)/)
@@ -49,8 +49,8 @@ test('window startup preserves the explicit forced-colors choice for both the ed
     assert.doesNotMatch(part, /\bpreferences\.forced_colors\s*=(?![=>])/)
   }
   assert.match(view, /MainView::new\([^)]*preferences\.forced_colors,/)
-  assert.match(frame, /if frame\.phase == FramePhase::Underlay && self\.renderer\.is_none\(\) && self\.error\.is_none\(\) \{\s*self\.build_first_underlay\(frame\)\?;/)
-  assert.match(startup, /if self\.preferences\.forced_colors \{\s*pollster::block_on\(Renderer::new_shared_forced_colors\([\s\S]*?\} else \{\s*pollster::block_on\(Renderer::new_shared_with_loss\(/)
+  assert.match(frame, /if frame\.phase == FramePhase::Underlay && self\.renderer\.is_none\(\) && self\.error\.is_none\(\) && self\.material_task\.is_none\(\) \{\s*self\.build_first_underlay\(frame, owner, app\)\?;/)
+  assert.match(startup, /self\.preferences\.forced_colors\);[\s\S]*?if forced \{\s*pollster::block_on\(Renderer::new_shared_forced_colors\([\s\S]*?\} else \{\s*pollster::block_on\(Renderer::new_shared_with_loss\(/)
   assert.match(frame, /if material && !state\.reported_frame \{[\s\S]*?frame\.after_present\(move \|\| startup::after_material_present\(/)
 })
 

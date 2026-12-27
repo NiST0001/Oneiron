@@ -85,8 +85,8 @@ describe('real SDK synthetic session snapshot read stages', () => {
       open.mockClear(); branch.mockClear(); context.mockClear()
       const revisit = await timed(() => h.getSessionHistorySnapshot(path))
       expect(open).not.toHaveBeenCalled() // parsed manager map survives A -> B -> A
-      expect(revisit.value).not.toBe(cold.value) // membership is a single-entry Bridge cache
-      expect(branch).toHaveBeenCalledTimes(1); expect(context).toHaveBeenCalledTimes(1)
+      expect(revisit.value).toBe(cold.value) // membership follows the cached manager
+      expect(branch).not.toHaveBeenCalled(); expect(context).not.toHaveBeenCalled()
       const concurrentBridge = bridge()
       open.mockClear(); branch.mockClear(); context.mockClear()
       const simultaneousCold = await timed(() => Promise.all(Array.from({ length: 3 }, () => concurrentBridge.getSessionHistorySnapshot(path))))

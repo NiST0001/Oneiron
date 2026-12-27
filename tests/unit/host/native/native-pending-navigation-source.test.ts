@@ -9,8 +9,8 @@ describe('native pending navigation source boundaries', () => {
     expect(source).toContain('ReadMethod::Questions')
     expect(source).toContain('value["cwd"]')
     expect(source).toContain('value["sessionPath"]')
-    expect(source).toContain('value["source"] == "provider-auth"')
-    expect(source).toContain('value["scope"] == "global"')
+    expect(source).toContain('filter(|s| valid_cwd(s))')
+    expect(source).toContain('let Some(session) = identity(item) else { continue; }')
     expect(source).not.toMatch(/getAuth|SessionManager|ReadMethod::Sessions|ReadMethod::History|read_to_string/)
   })
   it('keeps epoch, method and revision ownership for cached snapshots', () => {

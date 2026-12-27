@@ -31,7 +31,7 @@ it('checks both pinned RPC files without updating any SDK bytes', async () => {
 
     await checkUnchanged()
     const patchedJs = await readFile(js)
-    await exec('git', ['apply', '--reverse', '--', join(process.cwd(), 'patches/pi-coding-agent-1.4.0-node-executable.patch')], { cwd: root })
+    await exec('git', ['-c', 'core.autocrlf=false', 'apply', '--reverse', '--', join(process.cwd(), 'patches/pi-coding-agent-1.4.0-node-executable.patch')], { cwd: root })
     await checkUnchanged(/host patch is not applied/)
     await writeFile(js, patchedJs)
     await checkUnchanged(/SDK files are partially patched/)

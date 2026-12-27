@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeP4GitDomain, type NativeP4GitPorts } from '../../../../src/host/native/business/git'
 import { parseNativeP4GitArgs } from '../../../../src/shared/desktop-protocol/native-p4-git'
@@ -6,7 +7,7 @@ import type { NativeBusinessContext } from '../../../../src/host/native/business
 import type { GitFileDiff, GitWorkspaceSnapshot } from '../../../../src/shared/types'
 import type { GitCommitTreePage } from '../../../../src/shared/git-commit-tree'
 
-const cwd = '/isolated/project'
+const cwd = fixturePath('/isolated/project')
 function fixture() {
   const status: GitWorkspaceSnapshot = {
     root: cwd, snapshotId: 'snapshot-real', head: 'abc', branch: 'main', ahead: 0, behind: 0,

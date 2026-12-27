@@ -64,6 +64,35 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
   return { run: createSubagentRunner(() => parent, () => models, '/project', '/agent'), execute, before, after, dispose, active, parent, prepared, results, args }
 }
 
+it('shares avatar editing with the member action but keeps it out of delegated and external sessions', async () => {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_avatar'])
+  for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true } }, {}, { botWakeup: true }]) {
+    await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
+      new AbortController().signal, () => {})
+  }
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
+    ['write', 'oneiron_avatar'], ['write'], ['write'], ['write', 'oneiron_avatar']])
+})
+
+it('exposes blocking only to the QQ member action', async () => {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender'])
+  for (const mode of [{ botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
+    await h.run({ name: 'agent', task: 'reply', workerSession: SessionManager.inMemory('/project'), ...mode },
+      new AbortController().signal, () => {})
+  }
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
+    ['write', 'oneiron_block_sender'], ['write'], ['write'], ['write'], ['write']])
+})
+
+it('offers group posting to autonomous wakes but not group replies or workers', async () => {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_group', 'oneiron_outreach'])
+  for (const mode of [{ botWakeup: true }, { botGroup: {} }, {}]) {
+    await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
+      new AbortController().signal, () => {})
+  }
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([['write', 'oneiron_group', 'oneiron_outreach'], ['write'], ['write']])
+})
+
 it('exposes the active creation tool only in a managed bot work session, never a delegated coding child', async () => {
   const h = setup(false, 'off', undefined, ['write', 'oneiron_creation'])
   const task = { name: 'worker', task: 'edit' }

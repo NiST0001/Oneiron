@@ -18,6 +18,7 @@ pub(super) struct CompleteCache {
 /// Bounded display lane only. The original ChatState receipt and branch staging
 /// remain untouched until the same transfer reaches a real terminal chunk.
 pub(super) struct ContextPreview {
+    slots: BTreeMap<EntryId, ProjectedUserImages>,
     pub(super) chat: ChatState,
     pub(super) revision: String,
     pub(super) cursor: HistoryCursor,
@@ -204,6 +205,10 @@ impl HistoryBrowser {
         Ok(true)
     }
     #[doc(hidden)]
+    pub fn preview_slots(&self, id: &EntryId) -> Option<&ProjectedUserImages> {
+        self.context_preview.as_ref()?.slots.get(id)
+    }
+
     pub fn has_context_preview_from(&self, ticket: u64) -> bool {
         self.context_preview.as_ref().is_some_and(|preview|
             preview.root == ticket && preview.chat.scope() == self.chat.scope())
@@ -221,7 +226,7 @@ impl HistoryBrowser {
         chat.apply_history_summaries(page.thinking_summaries, true);
         chat.apply_history_costs(page.costs, true);
         chat.replace_history_errors(page.assistant_errors);
-        self.context_preview = Some(Arc::new(ContextPreview { chat, root: pending.request.ticket,
+        self.context_preview = Some(Arc::new(ContextPreview { chat, slots: page.user_images, root: pending.request.ticket,
             revision: page.source_revision, full_total: page.cursor.total, cursor: page.cursor,
             tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls }));
         Some(pending.request.params.clone())
@@ -318,7 +323,7 @@ impl HistoryBrowser {
             display.apply_history_summaries(page.thinking_summaries, true);
             display.apply_history_costs(page.costs, true);
             display.replace_history_errors(page.assistant_errors);
-            self.context_preview = Some(Arc::new(ContextPreview { chat: display, root: transfer.origin_wire_ticket,
+            self.context_preview = Some(Arc::new(ContextPreview { chat: display, slots: BTreeMap::new(), root: transfer.origin_wire_ticket,
                 revision: page.source_revision.clone(), cursor: page.cursor.clone(), full_total: total,
                 tool_calls: page.tool_calls, ambiguous_tool_calls: page.ambiguous_tool_calls }));
             transfer.snapshot = Some(snapshot.to_owned());

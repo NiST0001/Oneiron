@@ -56,6 +56,62 @@ async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChann
   return { root, store, questions, input, ownerStream, clientStream, owner, client, authorize, retireOwner: () => { current = false } }
 }
 
+it('routes member posts and quoted messages through the session Bot pipe', async () => {
+  const request = { operation: 'send' as const, groupId: 'room', quote: 17, text: '@编辑 核对' }
+  const bot = vi.fn(async () => ({ seq: 18, invited: ['编辑'] }))
+  const { client } = await fixture(undefined, bot)
+  expect(await client.channel.bot!({ action: 'group', request })).toEqual({ seq: 18, invited: ['编辑'] })
+  expect(bot).toHaveBeenCalledWith({ action: 'group', request })
+})
+
+it('delivers the final group reply after a void people update and keeps private requests connected', async () => {
+  const h = await fixture(async (_, progress) => {
+    progress?.({ text: '最终输出' })
+    await h.client.channel.bot!({ action: 'people', update: {}, source: { turn: 'group:room:1' } })
+    return '最终输出'
+  }, async op => op.action === 'profile' ? { name: '导演' } : undefined)
+  const progress = vi.fn()
+  await expect(h.owner.runDesktop({ name: 'bot-group', argument: '', sessionId: 's',
+    sessionPath: join(h.root, 's.jsonl'), leafId: null }, progress)).resolves.toBe('最终输出')
+  expect(progress).toHaveBeenCalledWith({ text: '最终输出' })
+  await expect(h.client.channel.bot!({ action: 'people', update: {}, source: { turn: 'private' } })).resolves.toBeNull()
+  await expect(h.client.channel.bot!({ action: 'profile' })).resolves.toEqual({ name: '导演' })
+})
+
+it('isolates model number errors from streamed group replies and later Bot calls', async () => {
+  const bot = vi.fn<NonNullable<Parameters<typeof attachPolicyOwnerPipe>[1]['bot']>>(async op => {
+    if (op.action === 'commit') throw new Error('Expected integer confidence')
+    return op.action === 'profile' ? { name: '导演' } : null
+  })
+  const h = await fixture(async (_, progress) => {
+    progress?.({ text: '正文' })
+    const update = JSON.parse('{"links":[{"from":"self","to":"user","label":"同事","status":"confirmed","trust":0.8,"feeling":-0.5}]}')
+    await h.client.channel.bot!({ action: 'people', update, source: { turn: 'group:g:1' } })
+    await expect(h.client.channel.bot!({ action: 'commit', changes: [
+      { operation: 'remember', content: '事实', weight: 80, confidence: 0.9 }
+    ] })).rejects.toThrow('Policy owner denied operation')
+    return '正文'
+  }, bot)
+  const progress = vi.fn()
+  await expect(h.owner.runDesktop({ name: 'bot-group', argument: '', sessionId: 's',
+    sessionPath: join(h.root, 's.jsonl'), leafId: null }, progress)).resolves.toBe('正文')
+  expect(progress).toHaveBeenCalledWith({ text: '正文' })
+  expect(bot.mock.calls[0]?.[0]).toMatchObject({ update: { links: [{ trust: 0.8, feeling: -0.5 }] } })
+  expect(bot.mock.calls[1]?.[0]).toMatchObject({ changes: [{ confidence: 0.9 }] })
+  await expect(h.client.channel.bot!({ action: 'profile' })).resolves.toEqual({ name: '导演' })
+})
+
+it('round-trips legacy reflection scores without dropping the next private request', async () => {
+  const facts = [{ id: 'f', content: '旧记录', weight: 80, confidence: -1, revision: 4 }]
+  const bot = vi.fn(async (op: import('../../../../src/shared/bots').BotOperation) =>
+    op.action === 'reflect' ? facts : op.action === 'profile' ? { name: '导演' } : null)
+  const { client } = await fixture(undefined, bot)
+  const evidence = await client.channel.bot!({ action: 'reflect' }) as typeof facts
+  await client.channel.bot!({ action: 'learn', revision: 2, insights: [], facts: evidence, merged: [] })
+  expect(bot).toHaveBeenLastCalledWith(expect.objectContaining({ facts }))
+  await expect(client.channel.bot!({ action: 'profile' })).resolves.toEqual({ name: '导演' })
+})
+
 it('keeps the Bot pipe usable after signed and fractional personality updates', async () => {
   const bot = vi.fn(async () => null)
   const { client } = await fixture(undefined, bot)

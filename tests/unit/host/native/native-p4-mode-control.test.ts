@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentBridge } from '../../../../src/main/agent/agent-bridge'
 import { BackendPool } from '../../../../src/main/agent/backend-pool'
@@ -11,9 +12,9 @@ function deferred<T>() {
 }
 function harness() {
   const pool = new BackendPool()
-  const target = { cwd: '/fixture/project', sessionPath: '/fixture/A.jsonl', sessionId: 'A', selectionRevision: 1 }
+  const target = { cwd: fixturePath('/fixture/project'), sessionPath: fixturePath('/fixture/A.jsonl'), sessionId: 'A', selectionRevision: 1 }
   const state = { sessionFile: target.sessionPath, sessionId: 'A', isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
-  const source = '/fixture/native-plan.ts'
+  const source = fixturePath('/fixture/native-plan.ts')
   const client = { getState: vi.fn(async () => state), getCommands: vi.fn(async () => [{ name: 'plan', source: 'extension', sourceInfo: { path: source, source: 'cli', scope: 'temporary', origin: 'top-level' } }]), prompt: vi.fn(async () => undefined) }
   const capability = { ...newBackendCapabilityState(1), state: 'applied', appliedRevision: 1, planCommandPath: source }
   const backend = { key: 'A', cwd: target.cwd, sessionPath: target.sessionPath, phase: 'running', client, capability,

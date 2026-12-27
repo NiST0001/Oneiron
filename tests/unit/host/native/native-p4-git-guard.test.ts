@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { GitService } from '../../../../src/main/git-service'
 import { withReadonlyGitRunner } from '../../../../src/main/git/process'
@@ -8,7 +9,7 @@ describe('GitService optional native pre-mutation guard', () => {
   for (const operation of ['stage', 'unstage', 'commit'] as const) {
     it(`rechecks captured native owner immediately before ${operation} dispatch`, async () => {
       const service = new GitService()
-      const snapshot: GitWorkspaceSnapshot = { root: '/isolated/project', snapshotId: 'snapshot', head: 'abc', branch: 'main',
+      const snapshot: GitWorkspaceSnapshot = { root: fixturePath('/isolated/project'), snapshotId: 'snapshot', head: 'abc', branch: 'main',
         ahead: 0, behind: 0, operation: 'none', capturedAt: 1, stagedCount: 1, unstagedCount: 1, conflictCount: 0,
         files: [{ path: 'a.ts', kind: 'modified', indexCode: 'M', worktreeCode: 'M', staged: true, unstaged: true, conflicted: false, binary: false }] }
       const internals = service as unknown as {

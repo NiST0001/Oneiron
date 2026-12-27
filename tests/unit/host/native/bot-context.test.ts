@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { emptyUsage, type SubagentTask } from '../../../../src/main/agent/subagents'
 import { memoryBatch } from '../../../../src/main/bots/memory-batch'
+import { extractionPage, trackExtraction } from '../../../../src/main/bots/memory-history'
+import { evidenceReader } from '../../../../src/main/bots/memory-evidence'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { observe } from '../../../../src/main/bots/cognition/social-store'
 import { cognitionContext } from '../../../../src/main/bots/cognition/store'
@@ -11,7 +13,7 @@ import type { Client } from 'pg'
 import { botSettings, toolMind, type BotOperation, type BotTurnEntry } from '../../../../src/shared/bots'
 import { ONEIRON_TOOLS } from '../../../../src/shared/capabilities'
 import { expect, it } from 'vitest'
-import { SettingsManager, type ContextEvent } from '@earendil-works/pi-coding-agent'
+import { SettingsManager, type ContextEvent, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import { botContext, botSessionSettings } from '../../../../src/main/bots/context'
 
 const user = (content: string) => ({ role: 'user' as const, content, timestamp: 1 })
@@ -46,6 +48,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
   options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
     perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
+    onReview?: (task: SubagentTask) => Promise<void>; onAction?: (index: number) => Promise<void>
     afterUser?: ContextEvent['messages'] } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
   try {
@@ -92,7 +95,10 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
-      if (task.name === 'memory') reviews.push(stages.memory)
+      if (task.name === 'memory') {
+        reviews.push(stages.memory)
+        await options.onReview?.(task)
+      }
       if (task.name === 'understanding') perception = task.botStage
       if (task.name === 'decision') thinking = task.botStage
       if (task.name === 'understanding' && search) {
@@ -125,11 +131,12 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       const prompt = options.people ? (i === 1 ? '呱呱！我要给你介绍一个新朋友哦，他的名字叫未央，怎么样' : '还记得未央吗？') : 'hello'
       const priorCalls = calls.length
       actionPrompt = (await hooks.before_agent_start!({ messageType: 'user', prompt }, ctx)).systemPrompt
-      // Preflight drains the previous turn's background extraction before reading this turn's profile.
+      // Preflight reads the new profile. A previous memory child can still publish activity.
       const profile = calls.findLastIndex(op => op.action === 'profile')
       expect(profile).toBeGreaterThanOrEqual(priorCalls)
-      expect(calls.slice(profile).some(op => op.action === 'recall' || op.action === 'activity')).toBe(false)
+      expect(calls.slice(profile).some(op => op.action === 'recall' || (op.action === 'activity' && op.run.role !== 'memory'))).toBe(false)
       await hooks.agent_start!({}, ctx)
+      await options.onAction?.(i)
       projected = hooks.context!({ messages: [...branch.map(entry => entry.message), user(prompt), ...options.afterUser ?? []] })
       if (options.request === true || (Array.isArray(options.request) && options.request.includes(i))) {
         await request!.execute('request', { task: '记下偏好' }, undefined, undefined, {} as any)
@@ -342,6 +349,106 @@ it('keeps the window on extraction failure or missing settings and skips already
   const done = await round('direct', false, { compact: true, interval: 1 })
   expect(done.calls.filter(op => op.action === 'retain')).toHaveLength(1)
   expect(done.result).toBe('没有待提炼的对话，近期窗口已重置。')
+})
+
+it('lets the next action run during a private review and keeps its recall out of perception', async () => {
+  let release!: () => void, entered!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { entered = resolve })
+  let finished = false
+  const result = await round('cognition', false, { interval: 1, count: 2, compact: true,
+    async onReview(task) {
+      if (JSON.parse(task.task).turn[0].id !== 'u1') return
+      await task.botStage!.readEvidence!('specific')
+      entered()
+      await gate
+      finished = true
+    },
+    async onAction(i) {
+      if (i !== 2) return
+      await started
+      expect(finished).toBe(false)
+      release()
+    }
+  })
+  expect(finished).toBe(true)
+  expect(result.reviews.map(review => review.turn.map(m => m.id))).toEqual([['u1', 'a1'], ['u2', 'a2']])
+  expect(result.stages.understanding.memorySearchResults.map((m: { id: string }) => m.id)).toEqual(['match'])
+})
+
+it('reads pending worker answers and SDK calls, results and original images by batch after restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'memory-evidence-'))
+  try {
+    const path = join(root, 'batch.json')
+    const image = { type: 'image' as const, mimeType: 'image/png', data: 'original' }
+    const base = { type: 'message' as const, parentId: null, timestamp: '' }
+    const branch: SessionEntry[] = [
+      { ...base, id: 'u', message: { ...user(''), content: [image] } },
+      { ...base, id: 'a', message: { role: 'assistant', api: 'openai-completions', provider: 'test',
+        model: 'test', usage: emptyUsage(), timestamp: 1, stopReason: 'toolUse', content: [
+          { type: 'thinking', thinking: 'private' }, { type: 'toolCall', name: 'read', id: 't', arguments: { path: 'photo' } }] } },
+      { ...base, id: 'r', message: { role: 'toolResult', toolName: 'read', toolCallId: 't', isError: false, timestamp: 2,
+        content: [{ type: 'text', text: 'result body' }, image], details: { internal: 'private' } } },
+      { ...base, id: 'other', message: user('unrelated') }
+    ]
+    await memoryBatch(path, true)('sid', branch, 0, 32, async () => { throw Error('early') },
+      [{ id: 'u', role: 'user', text: '', parentId: null }], 'auto', [], { ids: ['u', 'a', 'r'],
+        workers: [{ session: 'worker-1', status: 'completed', text: 'worker answer' }] })
+    const seen: string[] = []
+    await memoryBatch(path, true)('sid', branch, 0, 32, async (entries, _, items) => {
+      expect(entries.map(entry => entry.id)).toEqual(['u', 'a'])
+      expect(JSON.stringify(items)).not.toMatch(/private|unrelated/)
+      const { index, read } = evidenceReader(items, async () => { throw Error('unexpected recall') })
+      expect(JSON.stringify(index)).not.toMatch(/original|photo|result body|worker answer/)
+      for (const item of index) {
+        const part = (await read(item.query)).content[0]!
+        seen.push(part.type === 'image' ? part.data : part.text)
+      }
+    }, undefined, 'manual')
+    expect(seen).toEqual(['original', '{"path":"photo"}', 'result body', 'original', 'worker answer'])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('pages finished reviews newest first, including failures and empty changes, without copying source messages', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'memory-history-'))
+  try {
+    const turn = [{ id: 'input', role: 'user' as const, parentId: null, text: 'private input' }]
+    const warnings: unknown[] = []
+    const record = (run: Parameters<typeof trackExtraction>[2]) =>
+      trackExtraction(root, { provider: 'fixture', id: 'test' }, run, error => warnings.push(error))
+    expect(extractionPage(root, 0, 2).items).toEqual([])
+    await record(async () => [{ operation: 'remember', content: 'blue', weight: 50, confidence: 90 }])(turn, false, [], 'batch')
+    await record(async () => [])(turn, true, [], 'request')
+    await expect(record(async () => { throw Error('fixture failure') })(turn, false, [], 'manual')).rejects.toThrow('fixture failure')
+    expect(warnings).toEqual([])
+    expect(extractionPage(root, 0, 2)).toMatchObject({ history: true, hasMore: true, items: [
+      { trigger: 'manual', failure: 'fixture failure' }, { trigger: 'request', changes: [] }
+    ] })
+    const page = extractionPage(root, 2, 2)
+    expect(page).toMatchObject({ hasMore: false, items: [{ turns: 1, messages: 1, trigger: 'batch',
+      changes: [{ operation: 'remember', content: 'blue' }] }] })
+    expect(JSON.stringify(page)).not.toContain('private input')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('journals new turns during a slow review and removes only the completed batch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'memory-queue-'))
+  let release!: () => void, entered!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { entered = resolve })
+  try {
+    const path = join(root, 'progress.json'), batch = memoryBatch(path, true)
+    const branch = ['a', 'b'].map(id => ({ id, type: 'message' as const, parentId: null, timestamp: '', message: user(id) }))
+    const turn = (id: string) => [{ id, role: 'user' as const, parentId: null, text: id }]
+    const first = batch('sid', branch, 0, 3, async () => { entered(); await gate }, turn('a'), 'request')
+    await started
+    expect(await batch('sid', branch, 1, 3, async () => { throw Error('duplicate') }, turn('b'))).toBe(false)
+    release()
+    await first
+    const seen: string[] = []
+    await memoryBatch(path, true)('sid', branch, 0, 3, async entries => { seen.push(...entries.map(e => e.id)) }, undefined, 'manual')
+    expect(seen).toEqual(['b'])
+  } finally { release(); await rm(root, { recursive: true, force: true }) }
 })
 
 it('resumes pending SDK IDs across restarts and avoids counting an early prefix twice', async () => {

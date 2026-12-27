@@ -29,6 +29,8 @@ Linux 桌面使用 **Wayland**。[Windows（Vulkan／DX12）和 macOS（Metal）
 | Agent 智能体版 | — | ✓ |
 | Full 完整版 | ✓ | ✓ |
 
+**检查更新**：Oneiron 每次启动会向 GitHub 查询最新正式版。发现新版本时，窗口顶部会显示通知。进入「设置 → 关于」可重新检查，或打开 GitHub 发布页下载安装包。
+
 **Linux 系统包**：发布页提供系统包时，Debian／Ubuntu 选择 `.deb`，Fedora 选择 `.rpm`。四个版本任选其一，安装后运行 `/usr/bin/oneiron`。
 
 **从源码运行**：先安装 Node.js 22.19 或更高版本（推荐 24）和 Rust 工具链，按[开发说明](docs/development.md)提前下载离线构建所需的 Rust 依赖。然后在仓库根目录运行：

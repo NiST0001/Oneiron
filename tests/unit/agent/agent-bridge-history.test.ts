@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -36,10 +37,10 @@ function harness(entries: SessionEntry[], leafId: string) {
 
 describe('native existing session selection', () => {
   it('returns the original exact backend and rejects ambiguity before checking availability', () => {
-    const cwd = resolve('/fixture/project')
+    const cwd = resolve(fixturePath('/fixture/project'))
     const sessionPath = join(cwd, 'saved.jsonl')
     const backend = { cwd, sessionPath }
-    const other = { cwd: resolve('/fixture/other'), sessionPath }
+    const other = { cwd: resolve(fixturePath('/fixture/other')), sessionPath }
     const target = { cwd, sessionPath, sessionId: 'saved' }
     const candidates = vi.fn(() => [other, backend])
     const available = vi.fn(() => true)
@@ -56,7 +57,7 @@ describe('native existing session selection', () => {
 })
 
 describe('ordinary SDK history source', () => {
-  const path = '/fixture/old-format.jsonl'
+  const path = fixturePath('/fixture/old-format.jsonl')
   const stamp = { dev: 1n, ino: 2n, size: 3n, mtimeNs: 4n, ctimeNs: 5n }
   const makeBridge = () => Object.assign(Object.create(AgentBridge.prototype), {
     sessionManagers: new Map(), sessionManagerSignatures: new Map(), sessionSourceStats: new Map()

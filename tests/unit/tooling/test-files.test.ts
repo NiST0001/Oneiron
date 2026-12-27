@@ -27,7 +27,7 @@ describe('isolated coverage discovery', () => {
     expect(normal.test?.include).toEqual(TEST_FILE_PATTERNS)
     const files = discoverTestFiles()
     expect(normal.test?.environment).toBe('node')
-    expect(normal.test?.setupFiles).toBeUndefined()
+    expect(normal.test?.setupFiles).toEqual(['./tests/pi-agent-dir.ts'])
     const projects = coverage.test?.projects as Array<{ extends?: unknown; test: { name: string; include: string[]; pool: string; environment: string; setupFiles?: string[] } }>
     expect(projects.map(project => project.test.name)).toEqual(files)
     expect(new Set(projects.map(project => project.test.name)).size).toBe(files.length)
@@ -36,7 +36,7 @@ describe('isolated coverage discovery', () => {
       expect(project.test.include).toEqual([project.test.name])
       expect(project.test.pool).toBe('threads')
       expect(project.test.environment).toBe('node')
-      expect(project.test.setupFiles).toBeUndefined()
+      expect(project.test.setupFiles).toEqual(['./tests/pi-agent-dir.ts'])
     }
     expect(files).toContain('tests/unit/host/core/host-agent-service.test.ts')
   })

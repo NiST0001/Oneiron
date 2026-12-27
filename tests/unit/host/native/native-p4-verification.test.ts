@@ -1,9 +1,10 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeP4VerificationDomain, type NativeP4VerificationContext, type NativeP4VerificationPorts } from '../../../../src/host/native/business/verification'
 import { parseNativeP4VerificationArgs } from '../../../../src/shared/desktop-protocol/native-p4-verification'
 import type { VerificationRun } from '../../../../src/shared/operations'
 
-const cwd = '/isolated/project'
+const cwd = fixturePath('/isolated/project')
 const run: VerificationRun = { id: 'v1', cwd, state: 'failed', createdAt: 1, revision: 7, steps: [], selectedKinds: ['test'], repairAttempt: 0, error: 'original failure' }
 function setup() {
   const verification = {

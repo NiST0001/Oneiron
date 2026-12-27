@@ -8,6 +8,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.40',
+    changes: [
+      '智能体新增 QQ 官方机器人、OneBot 11 和 Satori 消息渠道，支持管理会话记录、黑名单和备注。第三方接入可能导致账号受限。',
+      '新增多模态输入和语音服务设置，可按模型能力处理音频、视频和 PDF。',
+      '完善创作工程收集、素材替换与实体整理，优化视频时间线拖动和缩略图缓存。',
+      '修复 Windows 会话启动、计划模式识别和草稿保存问题，改善 Git 工作树识别及改名文件的差异预览。',
+      '启动时检查 GitHub 正式版，也可在设置的关于页手动检查更新。'
+    ]
+  },
+  {
     version: '0.2.39',
     changes: [
       '创作工程的新备份保存在工程文件旁的 .backups 文件夹中，复制工程时跳过备份。',

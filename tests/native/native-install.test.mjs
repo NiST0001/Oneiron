@@ -231,7 +231,7 @@ test('installed interactive launcher preserves an explicit notification helper a
   const installed = await cli('install', { ...cfg, mode: 'interactive', notificationExecutable })
   const launcher = await fs.readFile(installed.launcher, 'utf8')
   assert.ok(launcher.includes("'--notification-executable' '/fixture/notify helper'"))
-  assert.ok(launcher.includes('DBUS_SESSION_BUS_ADDRESS'))
+  assert.doesNotMatch(launcher, /\/usr\/bin\/env -i /) // interactive launches inherit the session bus
   assert.ok(launcher.includes("'--catalog-coding-root'"))
   assert.ok(launcher.includes("'--catalog-ai-root'"))
 })
@@ -278,30 +278,43 @@ test('isolated CLI lifecycle removes only the chosen offline version and leaves 
   await missing(original.version)
 })
 
-test('uninstall checks manifest, inventory inode and receipt before deleting files', linuxOnly, async t => {
-  const { cfg, cli, receipt } = await isolatedFixture(t)
+test('uninstall preserves a changed manifest', linuxOnly, async t => {
+  const { cli } = await isolatedFixture(t)
   const installed = await cli('install')
   const manifestPath = join(installed.version, manifestName)
   const installedManifest = await fs.readFile(manifestPath, 'utf8')
   await fs.writeFile(manifestPath, installedManifest + '\n') // same semantics, different installed bytes
   await assert.rejects(cli('uninstall'))
-  await fs.writeFile(manifestPath, installedManifest)
+  assert.equal(await fs.readFile(manifestPath, 'utf8'), installedManifest + '\n')
+})
+
+test('uninstall preserves unlisted files', linuxOnly, async t => {
+  const { cli } = await isolatedFixture(t)
+  const installed = await cli('install')
   const unlisted = join(installed.version, 'user-data.txt')
   await put(unlisted, 'unowned bytes')
   await assert.rejects(cli('uninstall'))
   assert.equal(await fs.readFile(unlisted, 'utf8'), 'unowned bytes')
-  await fs.unlink(unlisted)
+})
+
+test('uninstall preserves an existing receipt', linuxOnly, async t => {
+  const { cli, receipt } = await isolatedFixture(t)
+  await cli('install')
   await put(receipt, 'unowned receipt')
   await assert.rejects(cli('uninstall'))
   assert.equal(await fs.readFile(receipt, 'utf8'), 'unowned receipt')
-  await fs.unlink(receipt)
+})
+
+test('uninstall rejects a replaced inode at the unlink boundary', linuxOnly, async t => {
+  const { cfg, cli, receipt } = await isolatedFixture(t)
+  const installed = await cli('install')
   const adapter = join(installed.version, migrationEntry)
   await fs.rename(adapter, adapter + '.original')
   await fs.copyFile(adapter + '.original', adapter, constants.COPYFILE_EXCL)
   await fs.unlink(adapter + '.original')
   await assert.rejects(cli('uninstall'))
   assert.equal(await fs.readFile(adapter, 'utf8'), migrationFixture)
-  assert.ok((await fs.stat(installed.launcher)).isFile())
+  await missing(installed.launcher)
   await missing(receipt)
   assert.ok((await fs.stat(join(cfg.prefix, 'inventory-v1.json'))).isFile())
 })

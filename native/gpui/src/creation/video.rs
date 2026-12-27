@@ -4,6 +4,8 @@ use super::*;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+mod cache;
+mod history;
 mod catalog;
 mod edit;
 mod inspector;
@@ -33,14 +35,6 @@ pub(super) use models::{model_details, model_title};
 pub(super) use playback::Playback as ResultPlayer;
 pub(in crate::creation) use playback::VideoPicture;
 
-#[derive(Clone, Default)]
-pub(super) struct ThumbEntry {
-    pub file: Option<String>,
-    pub order: Vec<usize>,
-    pub count: usize,
-    pub failed: bool,
-}
-
 #[derive(Default)]
 pub(super) struct VideoState {
     project: String,
@@ -58,6 +52,8 @@ pub(super) struct VideoState {
     switcher: String,
     preview_revision: Option<u64>,
     desk: layout::Desk,
+    pub(super) dock: studio::dock::Desk,
+    floating: bool,
     positions: BTreeMap<String, position::Project>,
     zoom: f64,
     scale: bool,
@@ -65,6 +61,12 @@ pub(super) struct VideoState {
     format: bool,
     drag: Option<timeline::Drag>,
     snapshot: Option<snapshot::Snapshot>,
+    library: cache::LibraryCache,
+    geometry: timeline::GeometryCache,
+    assist: timeline::Assist,
+    output: Option<gpui::WeakEntity<monitor::Output>>,
+    output_window: Option<gpui::AnyWindowHandle>,
+    thumbs: cache::Thumbnails,
     pub(super) pending_drop: Option<Rc<Value>>,
     menu: Option<timeline::Menu>,
     review: Option<review::Review>,
@@ -77,16 +79,24 @@ pub(super) struct VideoState {
     track_wheel: oneiron_native_dev::scroll::WheelAxis,
     lanes: Option<timeline::LaneViewport>,
     originals: BTreeMap<String, String>,
-    pub(super) thumbs: BTreeMap<String, ThumbEntry>,
-    pub(super) thumb_pending: BTreeSet<String>,
     save: inspector::Autosave,
 }
 
 impl VideoState {
+    pub(super) fn reset_project(&mut self, cx: &mut App) {
+        self.publish_program(None, cx);
+        *self = Self {
+            output: self.output.take(),
+            output_window: self.output_window.take(),
+            ..Default::default()
+        };
+    }
+
     pub(super) fn stop(&mut self) {
         self.menu = None;
         self.catalog = None;
         self.review = None;
+        self.dock.cancel();
         self.stop_motion();
     }
 
@@ -112,27 +122,9 @@ impl VideoState {
         self.desk.cancel();
         self.drag = None;
         self.preview_revision = None;
+        self.assist.preview = None;
         self.cursor = frame.max(0);
         self.playback.seek_still(self.cursor);
-    }
-
-    pub(super) fn thumb_cancel(&mut self, owner: &Value) {
-        if let Some(key) = owner["key"].as_str() { self.thumb_pending.remove(key); }
-    }
-
-    pub(super) fn thumb_reply(&mut self, owner: &Value, payload: &Value) {
-        let Some(key) = owner["key"].as_str() else { return; };
-        self.thumb_pending.remove(key);
-        let thumbs = &payload["thumbs"];
-        if let Some(file) = thumbs["file"].as_str() {
-            let order = rows(&thumbs["order"]).iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
-            let count = thumbs["count"].as_u64().unwrap_or(0) as usize;
-            self.thumbs.insert(key.to_owned(), ThumbEntry {
-                file: Some(file.to_owned()), order, count, failed: false,
-            });
-        } else {
-            self.thumbs.insert(key.to_owned(), ThumbEntry { failed: true, ..Default::default() });
-        }
     }
 
     pub(super) fn reset_library(&mut self) {
@@ -147,10 +139,11 @@ impl VideoState {
         self.playback.reset_preview();
         self.format = false;
         self.switcher.clear();
-        self.thumbs.clear();
-        self.thumb_pending.clear();
+        self.thumbs = Default::default();
+        self.library.take();
         self.lanes = None;
         self.snapshot = None;
+        self.assist.preview = None;
         self.pending_drop = None;
         std::mem::replace(&mut self.sequence, sequence.to_owned())
     }
@@ -279,13 +272,9 @@ impl CreationPanel {
             }
         }
         let owner = cx.weak_entity();
-        let items: Vec<_> = self.page_assets().map(|(i, _)| i).collect();
-        let folders: Vec<_> = rows(tree).iter().enumerate().filter_map(|(i, f)| (f["parent"] == current).then_some(i)).collect();
-        let counts = assets::folder_counts(rows(assets).iter());
-        let mut children = std::collections::BTreeMap::new();
-        for f in rows(tree) { *children.entry(label(&f["parent"]).to_owned()).or_default() += 1; }
+        let library = self.library_rows(&current);
         let focus = window.use_keyed_state("video-library-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        let count = folders.len() + items.len();
+        let count = library.folders.len() + library.items.len();
         let list = self.form["videoAssetList"] == true;
         let (surface, zoom) = if list { (assets::Surface::List, &self.asset_grid.list) }
             else { (assets::Surface::Video, &self.asset_grid.video) };
@@ -299,11 +288,11 @@ impl CreationPanel {
                 visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
                     let assets = rows(&view.data["project"]["assets"]);
                     let size = grid.bounds(i).size;
-                    if let Some(&index) = folders.get(i) {
+                    if let Some(&index) = library.folders.get(i) {
                         view.folder_card(&view.data["assetTree"][index], list, size.height.as_f32(), size.height.as_f32(),
-                            &counts, &children, &page_focus, Some(handle), window, cx)
+                            &library.counts, &library.children, &page_focus, Some(handle), window, cx)
                     } else {
-                        let asset = &assets[items[i - folders.len()]];
+                        let asset = &assets[library.items[i - library.folders.len()]];
                         if moved.is_some() { view.video.asset = id(asset).to_owned(); }
                         view.video_asset_card(asset, list, size, handle, window, cx)
                     }
@@ -422,6 +411,7 @@ impl CreationPanel {
 
     pub(super) fn video_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.sync_video_position();
+        self.video.thumbs.begin_frame(&self.data["project"], self.hover.thumbs.busy());
         if !self.ready() { self.video.menu = None; self.video.catalog = None; }
         // The window owner already revokes input on blur, hide or navigation.
         // Do not cancel an accepted transport click on the redraw that launches it.
@@ -442,8 +432,9 @@ impl CreationPanel {
         let sequence = self.video_snapshot();
         let mut root = div().relative().w_full().min_w_0().flex().flex_col().flex_grow(1.).flex_shrink_0().text_size(type_px(16.))
             .child(self.video_header(sequence.as_deref(), window, cx).mb_2());
-        let Some(seq) = sequence.filter(|_| !self.video.format) else { self.video.stop_motion(); return root };
+        let Some(seq) = sequence.filter(|_| !self.video.format) else { self.video.stop_motion(); self.video.publish_program(None, cx); return root };
 
+        self.assist_timeline(&seq,window,cx);
         let previous = self.video.cursor;
         self.advance_storyboard(&seq, window, cx);
         // Advance the monitor first; all controls read its playhead in this frame.
@@ -455,7 +446,7 @@ impl CreationPanel {
             if self.video.track != id(target) { self.video.track = id(target).to_owned(); }
         }
         let preview = self.video.drag.as_ref().and_then(|drag| drag.preview(&seq, &self.video));
-        let displayed = preview.as_deref().unwrap_or(&seq);
+        let displayed = preview.as_ref().unwrap_or(&seq);
         let monitor = self.video_monitor(displayed, window, cx);
         if previous != self.video.cursor { self.video.reveal_cursor(fps(displayed)); }
         let inspector = self.video.desk.inspector_visible().then(|| {

@@ -18,7 +18,7 @@ export function managedSessions(paths: BotPaths, call: BotChannel, profile: () =
   run: ReturnType<typeof createSubagentRunner>, preparePlugins: () => Promise<string>,
   start: (details: Omit<BotRun, 'started' | 'status'>) => ReturnType<typeof import('./runtime').trackRun>) {
   const active = new Map<string, Run>()
-  const results: { session: string; status: string; text: string }[] = []
+  const results: import('./memory-evidence').WorkerAnswer[] = []
   const latest = new Map<string, SubagentResult>()
   let saved: Record<string, WorkerRecord>
   let onUsage: (usage: { provider: string; model: string; usage: Usage }) => void
@@ -112,11 +112,14 @@ export function managedSessions(paths: BotPaths, call: BotChannel, profile: () =
       return result({ session: id, status: 'submitted', runId: worker.runId })
     }
   })
-  return { tool, results, beginTurn,
+  function abort() {
+    for (const entry of active.values()) entry.controller.abort()
+  }
+  return { tool, results, beginTurn, abort,
     setUsageSink(sink: typeof onUsage) { onUsage = sink },
     async close() {
       const runs = [...active.values()]
-      for (const entry of runs) entry.controller.abort()
+      abort()
       await Promise.allSettled(runs.map(entry => entry.work))
       await writing
     }

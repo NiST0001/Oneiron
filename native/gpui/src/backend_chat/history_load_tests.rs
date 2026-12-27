@@ -178,10 +178,14 @@ fn cold_window_publishes_before_receipts_and_reuses_wire_rows_on_reselection() {
     page["rowKeys"] = json!(["k99","k100"]);
     let mut enriched = page.clone();
     page["windowPreview"] = json!(true);
-    enriched["page"]["entries"] = json!([]);
+    page["rowKeys"][0] = Value::Null;
+    page["page"]["entries"][0]["message"]["_oneironUserImages"] = json!({
+        "version":1, "items":[{"partIndex":1,"width":512,"height":180,"thumbnail":null}], "omitted":0
+    });
+    enriched["page"]["entries"].as_array_mut().unwrap().pop();
     let cancel = Arc::new(AtomicBool::new(false));
     let mut driver = start_driver(&mut chat, response, &cancel, |params| {
-        assert_eq!(params["windowKeys"], json!(["k100","k99"]));
+        assert_eq!(params["windowKeys"], json!(["k100"]));
         assert!(params.get("windowPreview").is_none() && params.get("transfer").is_none());
         ready(Ok(HistoryReadResponse { connection_epoch: 1, id: 22, result: Ok(enriched.clone()) }))
     });
@@ -190,6 +194,9 @@ fn cold_window_publishes_before_receipts_and_reuses_wire_rows_on_reselection() {
     chat.advance_history_load();
     assert!(chat.history().unwrap().is_context_preview());
     assert_eq!(chat.history().unwrap().entries()[0].text, "row 99");
+    let id = &chat.history().unwrap().entries()[0].id;
+    assert_eq!(chat.history().unwrap().preview_slots(id).unwrap().items[0].size, Some((512, 180)));
+    assert!(chat.history().unwrap().history_user_images(id).is_none());
     assert_eq!(chat.history().unwrap().completed_read_ticket(), None);
     chat.advance_history_load();
     assert!(!chat.history().unwrap().is_context_preview());

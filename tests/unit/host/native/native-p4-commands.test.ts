@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeP4CommandsDomain, createNativeP4DesktopCommandExecutor, executeNativeP4ComposerCommand, type NativeP4CommandBridge, type NativeP4CommandLease } from '../../../../src/host/native/business/commands'
 import { parseNativeP4CommandArgs, parseNativeP4Slash, type NativeP4CommandScope } from '../../../../src/shared/desktop-protocol/native-p4-commands'
@@ -44,6 +47,19 @@ describe('native P4 command route', () => {
     await x.domain.execute('execute', { rawSlash: '/name a\nb', scope }, x.context)
     await x.domain.execute('execute', { rawSlash: '/session extra', scope }, x.context)
     expect(x.executeDesktopCommand).not.toHaveBeenCalled()
+  })
+  it('returns speech usage and engine failures as unavailable, without invoking the session', async () => {
+    const x = setup()
+    const speechProfile = await mkdtemp(join(tmpdir(), 'oneiron-command-'))
+    const domain = createNativeP4CommandsDomain({ speechProfile, captureExisting: x.captureExisting, executeDesktopCommand: x.executeDesktopCommand })
+    try {
+      const run = (rawSlash: string) => domain.execute('execute', { rawSlash, confirmed: true }, x.context)
+      await expect(run('/stt audio.wav')).resolves.toEqual({ status: 'unavailable', text: '用法：/stt 音视频文件绝对路径' })
+      await expect(run(`/stt ${join(speechProfile, 'audio file.wav')}`)).resolves.toEqual({ status: 'unavailable', text: '请在设置 → 通用 → 语音服务选择识别模型' })
+      await expect(run('/tts hello')).resolves.toEqual({ status: 'unavailable', text: '请填写朗读文本并配置合成模型' })
+      expect(x.captureExisting).not.toHaveBeenCalled()
+      expect(x.executeDesktopCommand).not.toHaveBeenCalled()
+    } finally { await rm(speechProfile, { recursive: true, force: true }) }
   })
   it('retains true pending across retirement and preserves the completed mutation', async () => {
     const x = setup()

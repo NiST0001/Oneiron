@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import type * as fs from 'node:fs/promises'
@@ -43,9 +44,9 @@ import { parseDisabledProviders } from '../../../../src/main/provider-visibility
 
 beforeEach(() => { state.files.clear(); state.writes.length = 0; state.afterCommit = undefined; vi.clearAllMocks() })
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
-const file = '/mock/display.json'
+const file = fixturePath('/mock/display.json')
 const document = () => projectRendererDisplay({ version: 1, origin: 'mock', entries: [] }).display
-const params = (runId: string) => JSON.stringify({ target: { cwd: '/mock', sessionPath: '/mock/session.jsonl', sessionId: 'session', selectionRevision: 1 },
+const params = (runId: string) => JSON.stringify({ target: { cwd: fixturePath('/mock'), sessionPath: fixturePath('/mock/session.jsonl'), sessionId: 'session', selectionRevision: 1 },
   queue: { backendId: 'backend', revision: 1, runId } })
 
 it('reads complete display JSON with ordinary readFile, preserves unknown fields and recovers after a bad source', async () => {
@@ -125,7 +126,7 @@ function client() {
   }
   return { request, requests, respond }
 }
-const remote = (url: string) => ({ target: { cwd: '/mock', sessionPath: null, sessionId: null, selectionRevision: 1 }, url })
+const remote = (url: string) => ({ target: { cwd: fixturePath('/mock'), sessionPath: null, sessionId: null, selectionRevision: 1 }, url })
 
 it('follows ordinary redirects after actual socket close and decodes compressed cookie-bearing responses', async () => {
   const pipe = client(), owner = {}, encoder = vi.fn(async () => Uint8Array.of(1)), service = new NativeRemoteResourceService(owner, { request: pipe.request, encoder })
@@ -153,11 +154,11 @@ it('keeps independent explicit remote requests and awaits their original failed 
 })
 
 it('registers SDK-compatible provider IDs, URLs and model fields without invoking authentication', async () => {
-  const store = new ProviderConfigStore('/mock/sdk')
+  const store = new ProviderConfigStore(fixturePath('/mock/sdk'))
   const providerId = ' Mixed Provider \0 ', baseUrl = 'http://user:pass@localhost/api?key=value#part'
   await store.addProvider({ providerId, baseUrl, api: 'openai-responses', apiKey: '', modelIds: ['model with spaces', ...Array.from({ length: 40 }, (_, i) => `模型${i}`)],
     contextWindow: 32, maxTokens: 1, reasoning: true, imageInput: false, authHeader: false })
-  const saved = JSON.parse(state.files.get('/mock/sdk/models.json')!)
+  const saved = JSON.parse(state.files.get(fixturePath('/mock/sdk/models.json'))!)
   expect(saved.providers[providerId].baseUrl).toBe(baseUrl)
   expect(saved.providers[providerId].models).toHaveLength(41)
   expect(parseDisabledProviders({ version: 1, disabledProviderIds: [providerId] }).has(providerId)).toBe(true)

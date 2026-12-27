@@ -1,0 +1,81 @@
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { Account } from '../../../../src/main/bots/channels/adapter'
+import { parseMessage, segments, withMedia } from '../../../../src/main/bots/channels/onebot/messages'
+
+const account: Account = { botId: 'bot', provider: 'napcat', appId: '123', secret: '' }
+const direct = { post_type: 'message', message_type: 'private', message_id: -9, time: 1234,
+  self_id: 123, user_id: 456, sender: { nickname: '小明' }, message: '你好👋' }
+const group = { ...direct, message_type: 'group', group_id: 789, sender: { nickname: '小明', card: '群名片' } }
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+it('maps private sender and event identity, excluding other logins, notices and echoes', () => {
+  expect(parseMessage(direct, { ...account, groupMode: 'off' })).toMatchObject({ kind: 'direct', id: '-9',
+    sender: '456', conversation: '456', nickname: '小明', text: '你好👋', timestamp: 1234000 })
+  for (const patch of [{ post_type: 'message_sent' }, { post_type: 'notice' }, { self_id: 111 }, { user_id: '123' }]) {
+    expect(parseMessage({ ...direct, ...patch }, account)).toBeUndefined()
+  }
+})
+
+it('distinguishes directed group messages from optional chatter and literal CQ-like text', () => {
+  const mention = { ...group, message: [{ type: 'at', data: { qq: 123 } }, { type: 'text', data: { text: ' 你好' } }] }
+  expect(parseMessage(mention, account)).toMatchObject({ kind: 'group', sender: '456', conversation: '789', nickname: '群名片', text: '你好' })
+  expect(parseMessage(mention, { ...account, groupMode: 'auto' })?.optionalReply).toBeFalsy()
+  expect(parseMessage(mention, { ...account, groupMode: 'off' })).toBeUndefined()
+  for (const message of ['你好', '[CQ:at,qq=all]你好', '[CQ:at,qq=321]你好', '&#91;CQ:at,qq=123&#93;',
+    [{ type: 'text', data: { text: '[CQ:at,qq=123]' } }]]) {
+    expect(parseMessage({ ...group, message }, account)).toBeUndefined()
+    expect(parseMessage({ ...group, message }, { ...account, groupMode: 'auto' })?.optionalReply).toBe(true)
+  }
+})
+
+it('decodes CQ parameters once and preserves reply, face and media order like array segments', () => {
+  const raw_message = '[CQ:reply,id=-4][CQ:at,qq=123]A&amp;B&#91;x&#93;&amp;#91;[CQ:face,id=0]'
+    + '[CQ:image,file=a.gif,url=https://cdn.invalid/a?x=a&#44;b&amp;y=z=1]'
+  const fromCQ = parseMessage({ ...group, message: undefined, raw_message }, account)
+  expect(fromCQ).toEqual(parseMessage({ ...group, message: [
+    { type: 'reply', data: { id: -4 } }, { type: 'at', data: { qq: '123' } },
+    { type: 'text', data: { text: 'A&B[x]&#91;' } }, { type: 'face', data: { id: 0 } },
+    { type: 'image', data: { file: 'a.gif', url: 'https://cdn.invalid/a?x=a,b&y=z=1' } }
+  ] }, account))
+  expect(fromCQ?.text).toBe('[引用消息 -4]A&B[x]&#91;[表情 0][GIF]')
+  expect(fromCQ?.media?.[0]?.mime).toBe('image/gif')
+})
+
+it('uses only remote media addresses and releases the temporary files after use', async () => {
+  const message = parseMessage({ ...direct, message: [
+    { type: 'image', data: { file: '/local/photo.png' } }, { type: 'record', data: { url: 'file:///local/audio.wav' } },
+    { type: 'image', data: { url: 'https://cdn.invalid/image', file: 'photo.png' } },
+    { type: 'mface', data: { url: 'https://cdn.invalid/sticker.gif' } },
+    { type: 'video', data: { url: 'https://cdn.invalid/video' } },
+    { type: 'record', data: { file: 'https://cdn.invalid/voice.amr' } }
+  ] }, account)!
+  expect(message.text).toBe('[图片][GIF][视频][语音]')
+  const fetch = vi.fn(async (url: string) => new Response(url))
+  vi.stubGlobal('fetch', fetch)
+  const files = await withMedia(message.media!, new AbortController().signal, async paths => {
+    expect(paths.map(path => extname(path))).toEqual(['.png', '.gif', '.mp4', '.amr'])
+    expect(await readFile(paths[0]!, 'utf8')).toBe('https://cdn.invalid/image')
+    return paths
+  })
+  expect(fetch).toHaveBeenCalledTimes(4)
+  await expect(access(files[0]!)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('keeps outgoing text literal and encodes only explicit local media as base64', async () => {
+  const text = '/help [CQ:at,qq=all][CQ:image,file=/local/photo.png]'
+  expect(await segments({ text, face: 0 })).toEqual([{ type: 'text', data: { text } }, { type: 'face', data: { id: '0' } }])
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-napcat-'))
+  try {
+    const file = join(dir, 'sample')
+    await writeFile(file, Buffer.from([0, 1, 255]))
+    for (const kind of ['image', 'video', 'record'] as const) {
+      expect(await segments({ file, kind })).toEqual([{ type: kind, data: { file: 'base64://AAH/' } }])
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

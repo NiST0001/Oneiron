@@ -4,6 +4,7 @@ const dimensions = /^\[Image: original \d+x\d+, displayed at \d+x\d+\. Multiply 
 export function userDisplayParts(parts: readonly unknown[]): readonly unknown[] {
   const first = parts[0]
   if (!first || typeof first !== 'object' || !('type' in first) || first.type !== 'text'
+    || ('redacted' in first && first.redacted === true)
     || !('text' in first) || typeof first.text !== 'string') return parts
   const at = first.text.lastIndexOf('\n\n[Image')
   if (at < 0 || !parts.some(part => part && typeof part === 'object' && 'type' in part && part.type === 'image')) return parts

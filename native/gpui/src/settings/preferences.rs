@@ -17,6 +17,8 @@ use std::{cell::Cell, rc::Rc};
 mod controls;
 #[path = "preferences/data.rs"]
 mod data;
+#[path = "preferences/multimodal.rs"]
+mod multimodal;
 #[path = "preferences/views.rs"]
 mod views;
 use data::{About, Diagnostics, Session};
@@ -97,6 +99,13 @@ pub struct AppearanceExtras {
 }
 
 const TOOL_START: usize = 3;
+const SPEECH_START: usize = TOOL_START + TOOLS.len();
+const SPEECH: [(&str, &str); 13] = [
+    ("recognition", "语音识别"), ("recognitionModel", "识别模型路径或 ID"), ("whisperCli", "whisper-cli"),
+    ("language", "语言代码"), ("device", "推理设备"), ("precision", "计算精度"),
+    ("recognitionUrl", "识别接口地址"), ("synthesis", "语音合成"), ("synthesisModel", "合成模型路径或 ID"),
+    ("piper", "Piper"), ("voice", "音色"), ("speed", "语速"), ("synthesisUrl", "合成接口地址"),
+];
 const TOOLS: [(&str, &str); 16] = [
     ("jimeng-novel", "即梦 CLI"), ("kling", "可灵 CLI"), ("vidu-cli", "Vidu CLI"),
     ("mmx", "MiniMax CLI"), ("bl", "百炼 CLI"), ("pixverse", "PixVerse CLI"), ("genmedia", "fal CLI"),
@@ -123,6 +132,8 @@ pub struct PreferencesPanel {
     display: Option<Metadata>,
     session: Option<Session>,
     about: Option<About>,
+    update: Option<Update>,
+    startup_check: bool,
     diagnostics: Option<Diagnostics>,
     error: Option<&'static str>,
     editors: Vec<Editor>,
@@ -130,6 +141,10 @@ pub struct PreferencesPanel {
     tool_results: [String; TOOLS.len()],
     tools_saved: bool,
     tools_open: bool,
+    speech: Value,
+    speech_open: bool,
+    speech_saved: bool,
+    multimodal: multimodal::Form,
     picker: PanelPicker<Picker>,
     focus: [FocusHandle; 4],
     emoji_license_open: bool,
@@ -141,6 +156,12 @@ pub struct PreferencesPanel {
     language_error: Option<String>,
     preview_about: Option<(String, String)>,
 }
+#[derive(serde::Deserialize)]
+struct Update {
+    latest: String,
+    available: bool,
+}
+
 impl EventEmitter<BusinessRequest> for PreferencesPanel {}
 impl EventEmitter<PreferencesEvent> for PreferencesPanel {}
 impl PreferencesPanel {
@@ -156,12 +177,12 @@ impl PreferencesPanel {
             crate::i18n::tr("历史导航最大条数，8 至 120"),
         ]
         .into_iter()
-        .chain(TOOLS.iter().map(|&(_, label)| label))
+        .chain(TOOLS.iter().chain(&SPEECH).chain(&multimodal::FIELDS).map(|&(_, label)| label))
         .enumerate()
         .map(|(index, label)| {
             let input = cx.new(|cx| {
                 let mut state = InputState::new(window, cx);
-                if index >= TOOL_START { state = state.placeholder(crate::i18n::placeholder("自动查找，或填写程序绝对路径", window, cx)); }
+                if (TOOL_START..SPEECH_START).contains(&index) { state = state.placeholder(crate::i18n::placeholder("自动查找，或填写程序绝对路径", window, cx)); }
                 state.set_accessibility(
                     InputAccessibility::new(Some(Role::TextInput)).with_label(Some(crate::i18n::tr(label).into())),
                 );
@@ -173,7 +194,9 @@ impl PreferencesPanel {
                     let value = input.read(cx).value();
                     let editor = &mut panel.editors[index];
                     editor.dirty = value.as_ref() != editor.baseline;
-                    if index >= TOOL_START {
+                    if index >= multimodal::START { panel.multimodal.saved = false; }
+                    else if index >= SPEECH_START { panel.speech_saved = false; }
+                    else if index >= TOOL_START {
                         panel.tool_results[index - TOOL_START].clear();
                         panel.tools_saved = false;
                     }
@@ -228,10 +251,14 @@ impl PreferencesPanel {
             display: None,
             session: None,
             about: None,
+            update: None,
+            startup_check: false,
             diagnostics: None,
             error: None,
             editors,
             tools: Value::Null, tool_results: Default::default(), tools_saved: false, tools_open: false,
+            speech: Value::Null, speech_open: false, speech_saved: false,
+            multimodal: Default::default(),
             picker: PanelPicker::default(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             emoji_license_open: false,
@@ -249,6 +276,20 @@ impl PreferencesPanel {
         cx.notify();
     }
     /// Static build metadata only. Preview remains inactive and never emits business reads/writes.
+    pub fn begin_startup_check(&mut self, cx: &mut Context<Self>) {
+        self.startup_check = true;
+        cx.notify();
+    }
+
+    pub fn finish_startup_check(&mut self, payload: Option<&Value>, cx: &mut Context<Self>) -> Option<String> {
+        self.startup_check = false;
+        self.update = payload.and_then(|value| serde::Deserialize::deserialize(value).ok());
+        cx.notify();
+        let latest = &self.update.as_ref().filter(|update| update.available)?.latest;
+        Some(crate::tr_format!("Oneiron {latest} 已发布，前往「设置 → 关于」查看更新。",
+            "Oneiron {latest} is available. See Settings → About for the update."))
+    }
+
     pub fn set_preview_about(&mut self, version: &str, license: &str, cx: &mut Context<Self>) {
         if version.is_empty() || license.is_empty() {
             return;
@@ -298,10 +339,14 @@ impl PreferencesPanel {
             if epoch_changed {
                 self.migration = None;
                 self.tools = Value::Null;
+                self.speech = Value::Null;
+                self.multimodal = Default::default();
+                self.speech_saved = false;
                 self.tool_results = Default::default();
                 self.tools_saved = false;
                 self.display = None;
                 self.about = None;
+                self.update = None;
                 self.navigation_patch.clear();
                 for editor in &mut self.editors[1..] { editor.dirty = false; }
             }
@@ -387,11 +432,15 @@ impl PreferencesPanel {
             && (plan
                 || matches!(
                     reply.operation.as_str(),
-                    "theme.set" | "display.set" | "session.set" | "migration.set" | "tools.set" | "tools.check"
+                    "theme.set" | "display.set" | "session.set" | "migration.set" | "tools.set" | "tools.check" | "speech.set" | "multimodal.set"
                 ))
         {
             if reply.error {
-                self.error = Some(crate::i18n::tr("操作失败，原有内容和编辑已保留；可重新操作。"));
+                self.error = Some(match reply.operation.as_str() {
+                    "update.check" => "检查更新失败，请稍后重试。",
+                    "update.open" => "无法打开 GitHub 发布页。",
+                    _ => "操作失败，原有内容和编辑已保留；可重新操作。",
+                });
             } else if reply.operation_completed() {
                 self.error = None;
             } else if !self.adopt(&reply.operation, reply.payload, pending.as_ref(), cx) {
@@ -412,6 +461,22 @@ impl PreferencesPanel {
         cx: &mut Context<Self>,
     ) -> bool {
         match operation {
+            "update.check" => {
+                self.update = serde_json::from_value(payload).ok();
+                self.update.is_some()
+            }
+            "update.open" => payload["opened"] == true,
+            "multimodal.set" => self.adopt_multimodal(payload, cx),
+            "speech.set" => {
+                if !payload.is_object() { return false; }
+                self.speech = payload;
+                for ((key, _), editor) in SPEECH.iter().zip(&mut self.editors[SPEECH_START..]) {
+                    editor.baseline = self.speech[*key].as_str().unwrap_or_default().to_owned();
+                    editor.dirty = editor.input.read(cx).value().trim() != editor.baseline;
+                }
+                self.speech_saved = true;
+                true
+            }
             "tools.check" => {
                 let Some(args) = pending.map(|p| &p.params["args"]) else { return false };
                 let Some(i) = TOOLS.iter().position(|(key, _)| args["tool"] == *key) else { return false };
@@ -453,6 +518,8 @@ impl PreferencesPanel {
                 }
                 if operation == "read" {
                     self.tools = payload["tools"].clone();
+                    self.speech = payload["speech"].clone();
+                    self.multimodal.config = payload["multimodal"].clone();
                     self.migration = payload["migration"].as_str().map(str::to_owned);
                 }
                 self.display = Some(metadata.clone());
@@ -536,6 +603,7 @@ impl PreferencesPanel {
         }
         if self.scope.epoch == epoch {
             self.scope.active = false;
+            self.startup_check = false;
             self.state.set_scope(self.wire_scope());
             self.reads.retire();
             self.picker.retire();
@@ -558,6 +626,7 @@ impl PreferencesPanel {
             return;
         }
         self.error = None;
+        if operation == "update.check" { self.update = None; }
         self.picker.retire();
         self.reads.push_front(operation, args);
         self.pump(cx);
@@ -602,7 +671,9 @@ impl PreferencesPanel {
         let preview = self.preview_about.is_some();
         if preview { values.fill(String::new()); }
         let paths = TOOLS.map(|(key, _)| self.tools["paths"][key].as_str().unwrap_or_default().to_owned());
-        for (editor, value) in self.editors.iter_mut().zip(values.into_iter().chain(paths)) {
+        let speech = SPEECH.map(|(key, _)| self.speech[key].as_str().unwrap_or_default().to_owned());
+        let multimodal = self.multimodal.values();
+        for (editor, value) in self.editors.iter_mut().zip(values.into_iter().chain(paths).chain(speech).chain(multimodal)) {
             editor.input.update(cx, |input, cx| input.set_disabled(preview, cx));
             if !editor.dirty
                 && (editor.baseline != value || editor.input.read(cx).value().as_ref() != value)

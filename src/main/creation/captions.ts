@@ -12,7 +12,7 @@ function milliseconds(code: string): number {
   return ((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000 + Number(fraction.padEnd(3, '0'))
 }
 
-function timecode(sequence: Sequence, frame: number, vtt: boolean): string {
+function timecode(sequence: Pick<Sequence, 'fps' | 'fpsDen'>, frame: number, vtt: boolean): string {
   // Keep the numerator integral until rounding (12 frames at 24000/1001 = 500.5 ms).
   const ms = Math.round(frame * sequence.fpsDen * 1000 / sequence.fps)
   const two = (value: number) => Math.floor(value).toString().padStart(2, '0')
@@ -27,7 +27,7 @@ function vttText(text: string): string {
     .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
 }
 
-function parseCaptions(sequence: Sequence, source: string, vtt: boolean): Caption[] {
+export function parseCaptions(sequence: Pick<Sequence, 'fps' | 'fpsDen'>, source: string, vtt: boolean): Caption[] {
   const captions: Caption[] = []
   const at = (ms: number) => Math.round(ms * sequence.fps / (1000 * sequence.fpsDen))
   const blocks = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
@@ -62,14 +62,18 @@ export async function captionFile(sequence: Sequence, op: 'captions.import' | 'c
     return
   }
   if (!sequence.captions?.length) throw new Error('视频中暂无字幕')
-  const cues = sequence.captions.toSorted((a, b) => a.start - b.start).map(({ start, duration, text }, index) => {
+  await writeFile(file, formatCaptions(sequence, sequence.captions, vtt), { flag: 'wx' })
+}
+
+export function formatCaptions(sequence: Pick<Sequence, 'fps' | 'fpsDen'>, captions: Caption[], vtt: boolean): string {
+  const cues = captions.toSorted((a, b) => a.start - b.start).map(({ start, duration, text }, index) => {
     const timing = `${timecode(sequence, start, vtt)} --> ${timecode(sequence, start + duration, vtt)}`
     // Prefix otherwise blank lines with one non-breaking space so they stay inside the cue.
     text = text.replace(/\r\n?/g, '\n').replace(/^[ \t\u00A0]*$/gm, '\u00A0$&')
     if (vtt) text = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     return `${vtt ? '' : `${index + 1}\n`}${timing}\n${text}\n`
   })
-  await writeFile(file, (vtt ? 'WEBVTT\n\n' : '') + cues.join('\n'), { flag: 'wx' })
+  return (vtt ? 'WEBVTT\n\n' : '') + cues.join('\n')
 }
 
 // Quote the literal for drawtext's option parser, then escape it for the enclosing filtergraph.

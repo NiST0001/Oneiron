@@ -1,5 +1,6 @@
+import { dirname } from 'node:path'
 import type { CreationCommand, CreationGuard, OpenProject } from '../../../shared/creation'
-import { importRendered, type ItemProgress } from '../assets'
+import { importRendered, withCopies, type ItemProgress } from '../assets'
 import { videoFolder } from '../folders'
 import { lanes, owner, subject } from '../lanes'
 import { applyTimelineEdit } from '../timeline'
@@ -14,6 +15,7 @@ function selectedSequence({ project }: OpenProject, id: unknown) {
 }
 
 interface VideoContext {
+  profile: string
   commit: Commit
   present: Present
   guard: CreationGuard
@@ -21,7 +23,7 @@ interface VideoContext {
 }
 
 export async function videoCommand({ op, args }: CreationCommand, open: OpenProject,
-  { commit, present, guard, progress }: VideoContext) {
+  { commit, present, guard, progress, profile }: VideoContext) {
   const { entry, project: { revision } } = open
   const { id } = entry
   switch (op) {
@@ -34,10 +36,20 @@ export async function videoCommand({ op, args }: CreationCommand, open: OpenProj
       })
       return present(updated, notice)
     }
+    case 'captions.synthesize': {
+      const sequence = selectedSequence(open, args.sequenceId)
+      const { voiceover } = await import('../transcribe')
+      return voiceover(profile, args, guard, async file => {
+        const updated = await withCopies(dirname(entry.file), copy => commit(async project => {
+          await importRendered({ entry, project }, file, videoFolder(sequence.id), sequence.name + ' · 配音', copy)
+        }))
+        return present(updated, '配音已加入视频素材库')
+      })
+    }
     case 'captions.transcribe': {
       const sequence = lanes(selectedSequence(open, args.sequenceId))
       const { transcribe } = await import('../transcribe')
-      const captions = await transcribe(open, sequence, args)
+      const captions = await transcribe(open, sequence, args, profile, guard)
       if (!captions.length) throw new Error('未识别到语音')
       guard()
       const prior = args.replace === true ? [] : sequence.captions ?? []
@@ -88,13 +100,13 @@ export async function videoCommand({ op, args }: CreationCommand, open: OpenProj
       if (track) editable(owner(sequence, track.id)!)
       const file = await renderPreview(open, sequenceId, frame)
       guard()
-      const next = await commit(async project => {
-        const still = await importRendered({ entry, project }, file, videoFolder(sequenceId), `${sequence.name} · 第 ${frame} 帧`)
+      const next = await withCopies(dirname(entry.file), copy => commit(async project => {
+        const still = await importRendered({ entry, project }, file, videoFolder(sequenceId), `${sequence.name} · 第 ${frame} 帧`, copy)
         if (track) {
           applyTimelineEdit(project, 'timeline.edit', { sequenceId, edits: [{ op: 'frame.set',
             args: { trackId: track.id, at: frame - track.start, assetId: still.id } }] })
         }
-      })
+      }))
       return present(next, '已将当前帧保存到素材库')
     }
     case 'video.inspect': {

@@ -8,7 +8,7 @@ use panel_style::{
 };
 
 impl PreferencesPanel {
-    fn action(
+    pub(super) fn action(
         &self,
         id: impl Into<ElementId>,
         label: impl Into<gpui::SharedString>,
@@ -248,6 +248,8 @@ impl PreferencesPanel {
             .child(language_card)
             .child(metrics)
             .child(history)
+            .when(!self.multimodal.config.is_null(), |view| view.child(self.multimodal_settings(window, cx)))
+            .when(!self.speech.is_null(), |view| view.child(self.speech_settings(window, cx)))
             .when(!self.tools.is_null(), |view| view.child(self.external_tools(window, cx)))
             .child(links)
             .when_some(self.migration.as_deref(), |view, status| {
@@ -286,6 +288,68 @@ impl PreferencesPanel {
                 view.child(section)
             })
     }
+    fn speech_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        use crate::i18n::tr;
+        let p = self.palette;
+        let title = format!("{}  {}", if self.speech_open { "▾" } else { "▸" }, tr("语音服务"));
+        let mut section = panel_style::settings_surface(p, cx).child(self.action(
+            "speech-toggle", title, true, self.speech_open, |panel, window, cx| {
+                if !panel.settings_composing(window, cx) { panel.speech_open = !panel.speech_open; cx.notify(); }
+            }, window, cx));
+        if !self.speech_open { return section; }
+        if self.speech["error"] == true { return section.child(hint(tr("请修复 oneiron-speech.json 后重试"), p)); }
+        let fields = &self.editors[SPEECH_START..multimodal::START];
+        let stt = fields[0].input.read(cx).value().to_string();
+        let tts = fields[7].input.read(cx).value().to_string();
+        for (i, &(key, title)) in SPEECH.iter().enumerate() {
+            let input = &fields[i].input;
+            let choices: &[&str] = match key {
+                "recognition" => &["ffmpeg", "whisper.cpp", "faster-whisper", "funasr", "openai"],
+                "synthesis" => &["piper", "openai"],
+                "whisperCli" if stt != "whisper.cpp" => continue,
+                "device" if !matches!(stt.as_str(), "whisper.cpp" | "faster-whisper" | "funasr") => continue,
+                "precision" if stt != "faster-whisper" => continue,
+                "recognitionUrl" if stt != "openai" => continue,
+                "synthesisUrl" if tts != "openai" => continue,
+                "piper" if tts != "piper" => continue,
+                _ => &[],
+            };
+            let detail = match key {
+                "recognitionUrl" => "https://…/v1 · ONEIRON_STT_API_KEY",
+                "synthesisUrl" => "https://…/v1 · ONEIRON_TTS_API_KEY",
+                "language" => "auto / zh / en", "precision" => "default / int8 / float16",
+                "device" => "cpu / cuda", _ => "",
+            };
+            let line = row(tr(title), detail, p);
+            if choices.is_empty() {
+                section = section.child(line).child(panel_style::input(input, p, cx));
+            } else {
+                let mut buttons = panel_style::actions();
+                for &name in choices {
+                    buttons = buttons.child(self.action(format!("speech-{key}-{name}"), name, self.enabled(),
+                        input.read(cx).value().as_ref() == name, move |panel, window, cx| {
+                            if panel.settings_composing(window, cx) { return; }
+                            panel.editors[SPEECH_START + i].input.update(cx, |state, cx| state.set_value(name, window, cx));
+                        }, window, cx));
+                }
+                section = section.child(line.child(buttons));
+            }
+        }
+        if stt == "openai" || tts == "openai" {
+            section = section.child(hint(tr("使用兼容接口会发送音频或文字，可能产生费用。密钥通过环境变量提供。"), p));
+        }
+        let dirty = fields.iter().any(|e| e.dirty);
+        panel_style::notifications::sync("speech-saved", (self.speech_saved && !dirty).then_some(tr("语音设置已保存")), window, cx);
+        section.child(self.action("save-speech", tr("保存语音设置"), self.enabled() && dirty, false, |panel, window, cx| {
+            if panel.settings_composing(window, cx) { return; }
+            let mut args = json!({});
+            for ((key, _), editor) in SPEECH.iter().zip(&panel.editors[SPEECH_START..]) {
+                args[*key] = json!(editor.input.read(cx).value().trim());
+            }
+            panel.submit("speech.set", args, cx);
+        }, window, cx))
+    }
+
     fn external_tools(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let arrow = if self.tools_open { "▾" } else { "▸" };
@@ -320,7 +384,7 @@ impl PreferencesPanel {
                 }, window, cx,
             ))).child(panel_style::input(input, p, cx));
         }
-        let dirty = self.editors[TOOL_START..].iter().any(|e| e.dirty);
+        let dirty = self.editors[TOOL_START..SPEECH_START].iter().any(|e| e.dirty);
         panel_style::notifications::sync("tools-saved", (self.tools_saved && !dirty).then_some(crate::i18n::tr("路径已保存，重启 Oneiron 后生效")), window, cx);
         let status = crate::i18n::tr("留空自动查找。Python 仅用于通用命令，智能体记忆沿用专用解释器。");
         section.child(row(crate::i18n::tr("工具路径"), status, p).child(self.action(
@@ -579,10 +643,18 @@ impl PreferencesPanel {
             return body;
         };
         let mut runtime = card(crate::i18n::tr("版本与本机路径"), "", p, cx);
-        for (label, value) in [
-            ("Oneiron", &about.version),
-        ] {
-            runtime = runtime.child(row(label, "", p).child(div().min_w_0().child(value.clone())));
+        runtime = runtime.child(row("Oneiron", &about.version, p)
+            .child(self.action("check-update", crate::i18n::tr("检查更新"), self.enabled() && !self.startup_check,
+                false, |panel, _, cx| panel.submit("update.check", json!({}), cx), window, cx)));
+        if let Some(Update { latest, available }) = &self.update {
+            if *available {
+                runtime = runtime.child(row(&crate::tr_format!("发现新版本 {latest}", "Version {latest} is available"), "", p)
+                    .child(self.action("open-release", crate::i18n::tr("查看 GitHub 发布页"), self.enabled(),
+                        false, |panel, _, cx| panel.submit("update.open", json!({}), cx), window, cx)));
+            } else {
+                runtime = runtime.child(hint(&crate::tr_format!("暂无更新 · GitHub 最新正式版 {latest}",
+                    "No updates available · Latest stable release: {latest}"), p));
+            }
         }
         for (label, value) in [
             ("Pi SDK", &about.sdk_version),

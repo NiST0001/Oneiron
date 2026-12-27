@@ -9,6 +9,7 @@ use crate::agent_wire::SAFE_INTEGER;
 #[derive(Debug)]
 pub struct ProjectedUserImage {
     pub part_index: u64,
+    pub size: Option<(u32, u32)>,
     pub thumbnail: Option<MediaPreview>,
 }
 
@@ -34,11 +35,15 @@ pub(crate) fn project_slots(descriptor: &Value) -> Option<ProjectedUserImages> {
         if part_index > SAFE_INTEGER || parts.last().is_some_and(|(last, _)| *last >= part_index) {
             return None;
         }
-        parts.push((part_index, item.get("thumbnail")?));
+        item.get("thumbnail")?;
+        parts.push((part_index, item));
     }
-    let items = parts.into_iter().map(|(part_index, thumbnail)| ProjectedUserImage {
+    let items = parts.into_iter().map(|(part_index, item)| ProjectedUserImage {
         part_index,
-        thumbnail: Thumbnail::parse(thumbnail).and_then(|preview| preview.decode()),
+        size: item["width"].as_u64().zip(item["height"].as_u64())
+            .filter(|(w, h)| (1..=512).contains(w) && (1..=512).contains(h))
+            .map(|(w, h)| (w as u32, h as u32)),
+        thumbnail: Thumbnail::parse(&item["thumbnail"]).and_then(|preview| preview.decode()),
     }).collect();
     Some(ProjectedUserImages { items, omitted })
 }

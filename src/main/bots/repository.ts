@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { sessionFileParts } from '../agent/agent-bridge/session-source'
 import { isDeepStrictEqual } from 'node:util'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { currentCapabilityId } from '../../shared/capabilities'
 import { botSettings, dailyDefault, defaultBotLimits, defaultBotWindow, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../atomic-json-file'
 import { PostgresRuntime, transaction } from '../postgres/runtime'
@@ -64,6 +65,10 @@ export class BotRepository {
       data.lastCollectionDay = progress?.day ?? null
       data.autoSoul = (await this.soulPolicy()).enabled
     }
+    if (data.settings.disabledCapabilities) {
+      data.settings.disabledCapabilities = [...new Set(data.settings.disabledCapabilities.map(currentCapabilityId))]
+    }
+    data.settings.qqIndependentContext ??= false
     data.settings.contextTurns ??= defaultBotWindow.contextTurns
     data.settings.contextTokens ??= defaultBotWindow.contextTokens
     data.settings.stageMaxTurns ??= defaultBotLimits.stageMaxTurns
@@ -93,13 +98,11 @@ export class BotRepository {
 
   // Configuration edits and the daily scan update separate fields in one file.
   private updateSettings(patch: Partial<MemorySettings>) {
-    const operation = this.settingsTail.then(async () => {
+    return this.editSettings(async () => {
       const current = await this.memorySettings(), next = { ...current, ...patch }
       if (!isDeepStrictEqual(current, next)) await writeAtomicJson(join(this.paths.root, 'memory-settings.json'), next)
       return next
     })
-    this.settingsTail = settleJsonQueue(operation)
-    return operation
   }
 
   saveProgress(progress: DailyProgress) {
@@ -111,8 +114,8 @@ export class BotRepository {
     const { paths } = this
     const direct = await this.pg.use('oneiron_core', db => transaction(db, async () => {
       const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM oneiron.bots WHERE id=$1`, [id])).rows[0].mode
-      const { contextTurns, contextTokens, mainThinkingLevel } = draft.settings
-      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
+      const { contextTurns, contextTokens, mainThinkingLevel, qqIndependentContext } = draft.settings
+      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
       const args = [id, org, draft.name, draft.description, draft.instructions, draft.model, JSON.stringify(draft.tools), settings]
       if (create) {
         const workspace = randomUUID()
@@ -168,12 +171,30 @@ export class BotRepository {
     return (await readJson<BotSummary | null>(this.paths.summary, null))?.avatar
   }
 
+  private editSettings<T>(edit: () => Promise<T>) {
+    const operation = this.settingsTail.then(edit)
+    this.settingsTail = settleJsonQueue(operation)
+    return operation
+  }
+
+  setAvatar(avatar: string | null) {
+    return this.editSettings(async () => {
+      const summary = await readJson<BotSummary | null>(this.paths.summary, null)
+      if (!summary) throw new Error('找不到智能体资料')
+      if (avatar) summary.avatar = avatar
+      else delete summary.avatar
+      await writeAtomicJson(this.paths.summary, summary)
+    })
+  }
+
   private async summary(avatar?: string | null) {
     const bot = await this.read()
     const summary: BotSummary = { ...this.identity, name: bot.name, status: bot.status, mode: bot.settings.mode }
-    const picture = avatar === undefined ? await this.avatar() : avatar
-    if (picture) summary.avatar = picture
-    await writeAtomicJson(this.paths.summary, summary)
+    await this.editSettings(async () => {
+      const picture = avatar === undefined ? await this.avatar() : avatar
+      if (picture) summary.avatar = picture
+      await writeAtomicJson(this.paths.summary, summary)
+    })
     return bot
   }
 

@@ -24,11 +24,16 @@ use std::{path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, We
 
 #[derive(Default)]
 struct Output {
+    peaks: Option<[f32;2]>,
+    replacement: Option<(Movie, u64)>,
+    adopted: Option<u64>,
+    rejected: bool,
     retained: Retained,
     preview: preview::Cache,
     frame: Option<(f64, FrameViews)>,
     muted: bool,
     paused: bool,
+    cached_start: bool,
     resume_waker: Option<std::task::Waker>,
     display_waker: Option<std::task::Waker>,
     dirty: bool,
@@ -211,8 +216,12 @@ pub(in crate::creation) struct Playback {
     stills: StillCache,
     preview: preview::Cache,
     play_source: Option<(u64, f64)>,
+    candidate: Option<Value>,
+    pub(super) picture_reply: Option<Result<Value, u64>>,
     parked: Option<Target>,
     stats: PlaybackStats,
+    pub(super) peaks: Option<[f32;2]>,
+    pub(super) result_pts: f64,
     pub(super) show_stats: bool,
     pub(super) safe_areas: bool,
     pub(super) thirds: bool,
@@ -230,11 +239,37 @@ impl Playback {
         }
     }
 
+    pub(super) fn running_live(&self) -> bool {
+        self.playing() && self.started && self.active.is_some()
+    }
+
+    pub(super) fn switching_picture(&self) -> bool { self.candidate.is_some() }
+
+    pub(super) fn resize_start(&self, cursor: i64) -> i64 {
+        match self.target {
+            Some(Target::Play { repeat: Some(range), .. }) => range.first,
+            _ => cursor,
+        }
+    }
+
+    pub(super) fn replace_picture(&mut self, source: Value) -> bool {
+        let Some(visit) = &self.active else { return false };
+        let Ok(movie @ Movie::Composite { .. }) = Movie::deserialize(&source) else { return false };
+        let mut slot = visit.lock().unwrap();
+        if slot.finished || slot.stop { return false; }
+        slot.replacement = Some((movie, source_key(&source)));
+        self.candidate = Some(source);
+        slot.wake_player();
+        true
+    }
+
     pub(super) fn needs_source(&self) -> bool { self.requested_start().is_some() }
 
     pub(super) fn statistics(&self) -> (Option<f64>, i64) { (self.stats.rate(), self.stats.dropped) }
 
     fn interrupt(&mut self) {
+        self.candidate = None;
+        self.picture_reply = None;
         self.parked = None;
         self.target = None;
         self.paused = false;
@@ -246,7 +281,9 @@ impl Playback {
     }
 
     pub(super) fn pause(&mut self) {
-        if let (Some(Target::Play { .. }), Some(visit)) = (self.target, &self.active) {
+        if let Some(Target::Play { first, .. }) = self.target && !self.started {
+            self.restart_still(first);
+        } else if let (Some(Target::Play { .. }), Some(visit)) = (self.target, &self.active) {
             self.paused = true;
             let mut slot = visit.lock().unwrap();
             if !slot.paused {
@@ -333,7 +370,7 @@ impl Playback {
         self.restart_still(frame);
     }
 
-    fn restart_still(&mut self, frame: i64) {
+    pub(super) fn restart_still(&mut self, frame: i64) {
         self.interrupt();
         self.started = false;
         self.paused = true;
@@ -361,7 +398,8 @@ impl Playback {
         }
         let retained = cx.default_global::<Jobs>().retained.clone();
         let recent = self.play_source.map(|(key, _)| (key, std::mem::take(&mut self.stills)));
-        let visit = Arc::new(Mutex::new(Output { retained, recent, preview: self.preview.clone(), muted: self.muted, paused: self.paused, ..Default::default() }));
+        let cached_start = matches!(self.target, Some(Target::Still(_))) && matches!(target, Target::Play { .. });
+        let visit = Arc::new(Mutex::new(Output { retained, recent, cached_start, preview: self.preview.clone(), muted: self.muted, paused: self.paused, ..Default::default() }));
         self.active = Some(visit.clone());
         let output = visit.clone();
         self.started = true;
@@ -407,6 +445,7 @@ impl Playback {
         let playing = self.target.filter(|_| !self.paused);
         let taken = if slot.stop { None } else {
             self.muted = slot.muted;
+            self.peaks = slot.peaks;
             if let Some(message) = slot.error.take() { *error = Some(message); }
             if slot.finished {
                 self.target = slot.next.take().filter(|_| self.parked.is_none());
@@ -415,6 +454,19 @@ impl Playback {
             slot.frame.take()
         };
         let finished = slot.finished;
+        // Both looping and continuous playback confirm a change with its first picture.
+        if slot.adopted.is_some() || slot.rejected || finished {
+            if let Some(source) = self.candidate.take() {
+                self.picture_reply = if slot.adopted.is_some() {
+                    Some(Ok(source))
+                } else { source["maxSide"].as_u64().map(Err) };
+            }
+            slot.rejected = false;
+        }
+        if let Some(key) = slot.adopted.take() && let Some((id, _)) = &mut self.play_source {
+            *id = key;
+            self.stills.clear();
+        }
         if let Some((key, rate)) = self.play_source {
             if let Some((pts, views)) = &taken {
                 let at = (pts * rate).round() as i64;
@@ -460,7 +512,7 @@ impl Playback {
     // A history take plays its own local original, independent of the timeline cursor and recipe.
     pub(in crate::creation) fn result_frame(&mut self, asset: &Value, path: &std::path::Path, error: &mut Option<String>,
         window: &mut Window, cx: &mut App) -> Option<VideoPicture> {
-        self.receive_frame(error);
+        if let Some(pts)=self.receive_frame(error) { self.result_pts=pts; }
         if let Some(target) = self.target && self.active.is_none() {
             self.launch(Source::result(asset, path), target, asset["fps"].as_f64().unwrap_or(30.), window, cx);
         }

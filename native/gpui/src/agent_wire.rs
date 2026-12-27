@@ -718,7 +718,7 @@ fn channel_allowed(channel: &str) -> bool {
         | "oneiron:agent-run-telemetry" | "oneiron:agent-state" | "oneiron:agent-sessions"
         | "oneiron:subagent-sessions" | "oneiron:agent-running-sessions" | "oneiron:agent-unread-sessions" | "oneiron:agent-tree"
         | "oneiron:tool-permission-requests" | "oneiron:extension-ui-requests" | "oneiron:git-snapshot"
-        | "oneiron:bot-group" | "oneiron:verification-runs" | "oneiron:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
+        | "oneiron:bot-group" | "oneiron:bot-avatar" | "oneiron:bot-channels" | "oneiron:verification-runs" | "oneiron:verification-log" | CREATION_PROJECT_CHANGED | CREATION_RENDER_PROGRESS
         | "oneiron:model-provider-auth-state" | "oneiron:native-clipboard"
         | "oneiron:display-invalidated")
 }

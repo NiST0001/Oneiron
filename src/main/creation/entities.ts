@@ -276,12 +276,14 @@ export function effectiveLook(entity: CreationEntity, variant?: CreationEntity['
   return merged
 }
 
+export function defaultVariant(entity: CreationEntity) {
+  if (entity.variantMode === 'only') return entity.variants.find(v => v.id === entity.displayVariantId) ?? entity.variants[0]
+}
+
 function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<string, Asset>) {
   const entity = project.entities.find(entity => entity.id === ref.entityId)
   if (!entity) throw new Error(`找不到实体：${ref.entityId}`)
-  const variant = entity.variants.find(variant => variant.id === ref.variantId)
-    ?? (ref.variantId === undefined && entity.variantMode === 'only'
-      ? entity.variants.find(v => v.id === entity.displayVariantId) ?? entity.variants[0] : undefined)
+  const variant = ref.variantId === undefined ? defaultVariant(entity) : entity.variants.find(v => v.id === ref.variantId)
   if (ref.variantId !== undefined && !variant) throw new Error(`「${entity.name}」没有该变体：${ref.variantId}`)
   const type = withCustomFields(entityType(project, entity.typeId), entity)
   const merged = effectiveLook(entity, variant)

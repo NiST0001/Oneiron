@@ -79,7 +79,9 @@ impl VideoState {
     pub(in crate::creation::video) fn reveal_cursor(&self, rate: f64) {
         let width = self.timeline.bounds().size.width.as_f32();
         let left = x_at(self.cursor, self.pixels_per_second() / rate);
-        if !(0.0..width).contains(&(left + self.timeline.offset().x.as_f32())) {
+        if self.assist.follow && self.playback.playing() {
+            self.pan(width*0.5-left);
+        } else if !(0.0..width).contains(&(left + self.timeline.offset().x.as_f32())) {
             self.timeline.set_offset(point(px((width * 0.5 - left).min(0.)), px(0.)));
         }
     }

@@ -1,13 +1,13 @@
 import { mkdtemp, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const faults = vi.hoisted(() => ({ unlink: vi.fn(), close: vi.fn(), sync: vi.fn(), changelog: Buffer.alloc(2 * 1024 * 1024 + 1, 'x') }))
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>()
   return { ...actual,
-    readFile: (path: string, ...args: unknown[]) => path === '/mock-sdk/CHANGELOG.md'
+    readFile: (path: string, ...args: unknown[]) => path === resolve('/mock-sdk/CHANGELOG.md')
       ? Promise.resolve(faults.changelog) : (actual.readFile as (...args: unknown[]) => unknown)(path, ...args),
     unlink: async (path: string) => { faults.unlink(); await actual.unlink(path) },
     open: async (...args: Parameters<typeof actual.open>) => {
@@ -20,7 +20,7 @@ vi.mock('node:fs/promises', async (original) => {
     }
   }
 })
-vi.mock('../../../src/main/pi-runtime', () => ({ piPackageDir: () => '/mock-sdk' }))
+vi.mock('../../../src/main/pi-runtime', () => ({ piPackageDir: () => resolve('/mock-sdk') }))
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   VERSION: 'fixture',
   SessionManager: { inMemory: (cwd: string, options: { id: string }, entries: Array<{ id: string; parentId: string | null }>) => ({

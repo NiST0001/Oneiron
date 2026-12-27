@@ -8,7 +8,7 @@ vi.mock('node:child_process', () => ({ execFile: mock.execFile }))
 vi.mock('../../../src/main/pi-runtime', () => ({ piCliPath: () => '/fixture/cli.js' }))
 import { PluginManager } from '../../../src/main/plugin-manager'
 
-const settings = { getNpmCommand: () => ['npm'] } as unknown as SettingsManager
+const settings = { drainErrors: () => [], getNpmCommand: () => ['npm'] } as unknown as SettingsManager
 const dependencies = {
   getAgentDir: () => resolve('fixture-agent'),
   createSettingsManager: () => settings
@@ -38,6 +38,6 @@ describe('plugin fixed Node executable', () => {
     await Promise.resolve()
     expect(settled).toBe(false)
     child.emit('close', 0, null)
-    await expect(operation).resolves.toMatchObject({ output: 'ok' })
+    await expect(operation).resolves.toMatchObject({ output: '插件命令已完成，请刷新实际已安装列表。' })
   })
 })

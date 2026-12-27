@@ -157,6 +157,13 @@ it('routes group attachments, quotes, live updates, retry, read cursors, relatio
     expect(await request('group.read', { groupId, after: next.messages[0]!.seq })).toMatchObject({
       messages: [{ botId: '1', text: '已读：作者' }]
     })
+    const receipt = bots.groups!.memberRequest('1', { operation: 'send', groupId, text: '通知已发布' })
+    const posted = await update()
+    expect(receipt).toMatchObject({ seq: posted.activity.last, invited: [] })
+    expect(posted.activity).toMatchObject({ running: false, unread: 2 })
+    expect(await request('group.read', { groupId, after: next.messages[0]!.seq, background: true })).toMatchObject({
+      messages: [{ botId: '1', text: '已读：作者' }, { botId: '1', name: '作者', text: '通知已发布' }]
+    })
     await peer.send({ kind: 'shutdown' })
     expect((await peer.next()).kind).toBe('stopped')
     await server

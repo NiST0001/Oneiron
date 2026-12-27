@@ -1,6 +1,8 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { groupMediaPrompt } from '../multimodal/runtime'
+import type { ImageContent } from '@earendil-works/pi-ai'
 import { DEFAULT_SUBAGENTS_ENABLED, DEFAULT_SUBAGENT_SETTINGS, validateSubagentSettings, validateSubagentModelSelection, type SubagentModelSelection, type SubagentSettings } from '../../shared/subagents'
 import { Type } from 'typebox'
 import type { SubagentSessionObserver, SubagentSessionPublisher } from './subagent-session-observer'
@@ -33,8 +35,9 @@ export interface SubagentTask {
   workerPlugins?: string
   workerPrompt?: string
   botWakeup?: boolean
-  botGroup?: { images?: import('@earendil-works/pi-ai').ImageContent[] }
-  botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: import('@earendil-works/pi-ai').ImageContent[] }
+  botGroup?: { externalChannel?: boolean; qq?: boolean; native?: ImageContent[]; images?: ImageContent[] }
+  botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]
+    readEvidence?: (query: string) => Promise<AgentToolResult<unknown>> }
 }
 function captureModel(value: unknown): SubagentModelSelection | null {
   const selection = validateSubagentModelSelection(value)
@@ -298,12 +301,17 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
     const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
     // Script calls hold their own lease; their nested writes take the sibling slot individually.
-    const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name)
+    // A worker result can wait for a sibling write. Leave its write slot free.
+    const wakeWorkers = (name: string) => !!task.botWakeup && name === ONEIRON_TOOLS.sessions
+    const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name) || wakeWorkers(name)
     const tools = parent.agent.state.tools.filter(({ name }) => stage
       ? memorySearch(name)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
-        ((task.botGroup && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest)) ||
-          (task.botWakeup && name === ONEIRON_TOOLS.wakeup) || name === ONEIRON_TOOLS.creation || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
+        ((task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
+          (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.avatar)) ||
+          (task.botWakeup && (name === ONEIRON_TOOLS.wakeup || wakeWorkers(name) || name === ONEIRON_TOOLS.memorySearch ||
+            name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.outreach || name === ONEIRON_TOOLS.avatar)) ||
+          name === ONEIRON_TOOLS.creation || name === ONEIRON_TOOLS.speech || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
           (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
     const active = new Set(parent.getActiveToolNames())
     const scripts = boundary ? nativeScriptExtensions().filter(entry =>
@@ -378,6 +386,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       tools: [...tools.map(tool => tool.name), ...[...active].filter(helper)],
       customTools: tools.map((tool) => ({ ...tool,
         exposure: info.get(tool.name)?.exposure, namespace: info.get(tool.name)?.namespace,
+        ...(stage?.readEvidence && memorySearch(tool.name) ? { description: '用 query 检索长期记忆，或传入本批目录中的 evidence:编号 读取执行记录或图片原件。' } : {}),
         ...(tool.name === ONEIRON_TOOLS.pluginTool && task.workerPlugins ? { description: task.workerPlugins } : {}),
         execute: async (id, args, toolSignal, update) => {
           const readOnly = immediate(tool.name)
@@ -397,6 +406,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
             const reason = blockedReason(tool.name, toolSignal)
             if (reason) throw new Error(reason)
             if (!readOnly) call!.state = 'executed'
+            if (stage?.readEvidence && memorySearch(tool.name)) return stage.readEvidence((args as { query: string }).query)
             return tool.execute(prefix + id, args, toolSignal, update)
           }
           if (readOnly) return execute()
@@ -445,7 +455,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const result: SubagentResult = { name: task.name, status: 'failed', text: '' }
     const meter = (sample: Usage) => {
       // The SDK accumulator starts at zero, so retain price coverage separately from its numeric totals.
-      if (stage || task.botGroup) {
+      if (stage || task.botGroup || task.botWakeup) {
         const coverage = Number.isFinite(sample.cost?.total) ? 'known' : 'unknown'
         result.costCoverage = result.costCoverage && result.costCoverage !== coverage ? 'partial' : coverage
       }
@@ -475,7 +485,8 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     try {
       if (signal.aborted) { abort(); throw new Error('子代理已中止') }
       observe((value) => value.running())
-      await session.prompt(task.task, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
+      const prompt = groupMediaPrompt(session, task.task, task.botGroup?.native)
+      await session.prompt(prompt, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
       const last = [...session.messages].reverse().find((message) => message.role === 'assistant')
       result.status = signal.aborted || limited || last?.stopReason === 'aborted' ? 'aborted'
         : last?.stopReason === 'error' ? 'failed' : 'completed'

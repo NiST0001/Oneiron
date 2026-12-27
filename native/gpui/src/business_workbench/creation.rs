@@ -162,7 +162,6 @@ impl BusinessWorkbench {
         } else {
             panes.iter().find(|(page, _)| Some(*page) == self.creation_dock.current).unwrap_or(&panes[0])
         };
-        if panel.read(cx).collaboration_busy() { return Err("目标窗格正在处理其他操作，请稍后重试".into()); }
         apply(panel, cx)
     }
 

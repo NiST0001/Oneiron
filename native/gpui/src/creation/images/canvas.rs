@@ -1,6 +1,7 @@
 //! Keep the current work visible while editing or browsing the contact sheet.
 use oneiron_native_dev::scroll::SmoothViewport;
 use super::*;
+use studio::dock::Pane;
 use gpui::{ObjectFit, StyledImage, img, linear_color_stop, linear_gradient, retain_all};
 use std::path::Path;
 
@@ -82,14 +83,14 @@ impl CreationPanel {
                 cx.stop_propagation();
             }));
         let header = style::actions().flex_none().justify_between()
-            .child(self.image_title(layout::Pane::Editor, window, cx))
+            .child(self.dock_title(Pane::First, crate::i18n::tr("图像创作"), window, cx))
             .child(studio::primary(generate, p).w(px(96.)));
         let editor = pane(p, cx).child(header).child(scroll("image-editor", window, cx).child(
             div().min_w_0().flex_none().flex().flex_col().gap_4()
                 .child(studio::caption(crate::i18n::tr("生成会发送描述和参考原图，可能消耗额度或产生费用。"), p))
                 .child(description).child(self.image_parameters(window, cx))));
         let (stage, gallery) = self.image_history(window, cx);
-        self.image_panels(editor, stage, gallery, window, cx)
+        self.dock_panels([editor, stage, gallery], window, cx)
     }
 
     pub(in crate::creation) fn image_preview(&self, asset: &Value, path: Option<&Path>, role: &str, height: Option<f32>, alpha: bool) -> Div {
@@ -120,7 +121,8 @@ impl CreationPanel {
         let assets = rows(&project["assets"]);
         let history: Vec<_> = self.gallery_images().map(|(i, _)| i).collect();
         let stage = pane(p, cx);
-        let header = style::actions().flex_none().justify_between().child(self.image_title(layout::Pane::Preview, window, cx));
+        let header = style::actions().flex_none().justify_between()
+            .child(self.dock_title(Pane::Second, crate::i18n::tr("画面预览"), window, cx));
         let pinned = history.iter().copied().find(|&i| assets[i]["id"] == self.form["compareImage"]);
         let index = image_index(project, &history, &self.selected);
         let count = history.len();
@@ -128,7 +130,8 @@ impl CreationPanel {
         let grid = self.folder_motion("gallery-navigation", &self.asset_folder().unwrap_or_default(), String::new(), grid, window, cx);
         let gallery = self.module_asset_menu(pane(p, cx), None, cx)
             .child(style::actions().flex_none().justify_between()
-                .child(div().flex_1().min_w_0().flex().items_center().gap_3().child(self.image_title(layout::Pane::Gallery, window, cx))
+                .child(div().flex_1().min_w_0().flex().items_center().gap_3()
+                    .child(self.dock_title(Pane::Third, crate::i18n::tr("图片画廊"), window, cx))
                     .child(studio::caption(&crate::tr_format!("{} 张 · 最新在前", "{} images · Newest first", count), p).truncate()))
                 .child(self.asset_import(window, cx)))
             .children(self.module_folders(window, cx))

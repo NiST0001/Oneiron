@@ -68,8 +68,8 @@ it.each([true, false])('passes images to perception and action only, meters each
     const image = join(root, 'a.png'), file = join(root, 'notes.md')
     await Promise.all([mkdir(join(root, 'runtime')), writeFile(image, 'image-bytes'), writeFile(file, 'file-body')])
     const model = { provider: 'fixture', id: 'one' }
-    const bot = { ...member, settings: botSettings('cognition'), model, cwd: root, tools: [], embedding: {} }
-    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [] } }
+    const bot = { ...member, settings: { ...botSettings('cognition'), contextTurns: 1 }, model, cwd: root, tools: [], embedding: {} }
+    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
     const session = () => ({ model, settingsManager: SettingsManager.inMemory(), getActiveToolNames: () => [],
       getAllTools: () => [], agent: { state: { tools: [] } }, extensionRunner: { createCommandContext: () => ctx } } as unknown as AgentSession)
     const models = () => ({ getModel: () => model, getAvailableSnapshot: () => [model] } as unknown as ModelRuntime)

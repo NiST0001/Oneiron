@@ -37,7 +37,7 @@ export class CreationWorkspace {
   private readonly projects: CreationProjects
   private readonly grantsFile: string
 
-  constructor(userData: string, private readonly watch?: (entry: ProjectEntry, job: GenerationJob) => void, backupLimit?: () => number) {
+  constructor(private readonly userData: string, private readonly watch?: (entry: ProjectEntry, job: GenerationJob) => void, backupLimit?: () => number) {
     this.projects = new CreationProjects(userData, backupLimit)
     this.grantsFile = join(userData, 'creation', 'grants.json')
   }
@@ -94,6 +94,9 @@ export class CreationWorkspace {
     const entry = resolveEntry(entries, args.projectId)
     const { id } = entry
     const caller = permission(id)
+    if (actor && args.remote === true && (op === 'captions.transcribe' || op === 'captions.synthesize') && !caller?.directGeneration) {
+      throw new Error('使用外部语音接口需工程直接生成授权')
+    }
     const origin = caller ? `${caller.kind === 'bot' ? '智能体' : '会话'} · ${caller.name}` : 'window'
     guard()
     if (op === 'text.read' && !actor) {
@@ -140,16 +143,17 @@ export class CreationWorkspace {
       })
       return { ...await present(result), createdFolder }
     }
-    if (op === 'entities.tags' && !actor) {
+    if (op === 'entities.tags') {
       return present(await commit(project => updateTags(project, args, true)))
     }
-    if ((op === 'entities.link' || op === 'entities.display') && !actor) {
+    if (op === 'entities.link' || op === 'entities.display' && !actor) {
       return present(await commit(project => applyEntityEdit(project, op, args)))
     }
     if (op === 'folders.edit') {
       return present(await commit(project => editFolder(project, args)))
     }
-    if (op === 'sequences.remove' && !actor) {
+    const query = libraryQuery(command, !!actor, guard)
+    if (op === 'sequences.remove' && !query) {
       const updated = await commit(project => {
         const index = project.sequences.findIndex(s => s.id === args.sequenceId)
         if (index < 0) throw new Error('找不到要删除的视频')
@@ -158,24 +162,27 @@ export class CreationWorkspace {
         if (parent) throw new Error(`请先在「${parent.name}」中移除此视频的机位引用`)
         project.sequences.splice(index, 1)
       })
-      return { ...await present(updated), ...await libraryHome(projects) }
+      return actor ? present(updated) : { ...await present(updated), ...await libraryHome(projects) }
     }
     if (op === 'nodes.edit') {
       return present(await commit(project => editNodes(project, args.edits)))
     }
     if (op === 'undo' || op === 'redo') return present(await projects[op](id, revision, guard))
     const entityEdit = op === 'entities.batch' || op === 'entities.variants' || op === 'entities.fromAssets'
-    if (entityEdit || op === 'entities.save' || op === 'batch') {
+    const analyze = op === 'entities.merge' || op === 'entities.extract'
+    if (entityEdit || analyze || op === 'entities.save' || op === 'batch') {
+      let report: unknown
       const imports = !actor && op === 'entities.save' && Array.isArray(args.imports) ? args.imports : []
-      const saved = await withCopies(dirname(entry.file), copy => commit(async (project, moves) => {
+      const saved = await withCopies(dirname(entry.file), copy => commit(async (project, moves, texts) => {
         const previous = new Set(project.entities)
         const draft = { entry, project }
-        if (entityEdit) await editEntities(draft, op, args)
+        if (analyze) report = await (await import('./entity-analysis')).entityAnalysis(draft, op, args, moves, texts)
+        else if (entityEdit) await editEntities(draft, op, args)
         else await edit(draft, command, moves, progress)
         const changed = project.entities.filter(entity => !previous.has(entity))
         if (changed.length) await ownEntityMedia(draft, changed, copy, imports)
       }, true))
-      return present(saved)
+      return { ...await present(saved), ...(analyze && { report }) }
     }
     const merge = localEdits.includes(op)
     if (merge || op === 'rename' || op === 'assets.import' || op === 'assets.relink') {
@@ -187,7 +194,23 @@ export class CreationWorkspace {
       return present(await commit(project =>
         renderNodeAudio({ entry, project }, args.nodeId, args.join === true, guard)), '音频已加入素材库')
     }
-    const query = libraryQuery(command, !!actor)
+    if (!query && ['assets.contactSheet', 'assets.convert', 'assets.extractAudio'].includes(op)) {
+      const { mediaTools } = await import('./media-tools')
+      let report: unknown
+      const saved = await withCopies(dirname(entry.file), copy => commit(async project => {
+        report = await mediaTools({ entry, project }, op, args, guard, copy)
+      }))
+      return { ...await present(saved), report }
+    }
+    if (!query && ['assets.autoTag', 'nodes.layout', 'nodes.duplicate', 'nodes.template'].includes(op)) {
+      let report: unknown
+      const saved = await commit(async project => {
+        const draft = { entry, project }
+        if (op.startsWith('nodes.')) report = (await import('./node-tools')).nodeTools(draft, op, args)
+        else report = await (await import('./asset-analysis')).assetAnalysis(draft, op, args)
+      })
+      return { ...await present(saved), report }
+    }
     const snapshot = query !== undefined || parallelSnapshot(op, !!actor)
     const open = snapshot ? await projects.readEntry(entry) : await projects.open(id)
     // Background delivery can publish between a window read and its turn in the queue.
@@ -221,12 +244,11 @@ export class CreationWorkspace {
         return preview ? result : present(await projects.checkpoint(open), result.notice)
       }
       case 'history.delete': {
-        if (actor) throw new Error('请在创作窗口删除历史')
         const notice = await deleteHistory(open, args)
         return present(await projects.checkpoint(open), notice)
       }
+      case 'assets.replace': return present(await projects.replaceMedia(open, args, origin, guard))
       case 'assets.delete': {
-        if (actor) throw new Error('请在创作窗口删除素材')
         const deleted = await projects.deleteMedia(open, args.ids, origin, guard)
         return present(deleted.open, deleted.notice)
       }
@@ -259,12 +281,13 @@ export class CreationWorkspace {
         return { ...await present(updated, '已重连素材'), proxies: await proxyAction(updated, 'proxies.list', {}) }
       }
       case 'generate.preview': {
-        if (actor) throw new Error('请在创作窗口预览')
         const { previewGeneration } = await import('./generation')
         return { generationPreview: await previewGeneration(open, args) }
       }
+      case 'nodes.run':
       case 'generate.submit': case 'generate.prepare': case 'generate.confirm': case 'generate.cancel': case 'generate.status': case 'generate.attach': {
-        return generate(command, open, { projects, origin, guard, present, caller,
+        const run = op === 'nodes.run' ? (await import('./workspace/node-run')).runNodes : generate
+        return run(command, open, { projects, origin, guard, present, caller,
           watch: actor ? job => this.watch?.(entry, job) : undefined })
       }
       case 'previews.rebuild': {
@@ -283,7 +306,7 @@ export class CreationWorkspace {
         if (snapshot) return { ...snapshot, notice: [notice, snapshot.notice].filter(Boolean).join('\n') }
         return schedule ? { notice } : present(open, notice)
       }
-      default: return videoCommand(command, open, { commit, present, guard, progress })
+      default: return videoCommand(command, open, { commit, present, guard, progress, profile: this.userData })
     }
   }
 }

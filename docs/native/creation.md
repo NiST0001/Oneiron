@@ -16,7 +16,7 @@
 
 - 用鼠标侧键或 Alt＋←／→ 前进、后退。切换网格、紧凑、列表、分栏时，卡片按新位置重排。从空白处拖动框选素材，Shift 加选，Ctrl 切换。拖到上下边缘自动滚动，拖着素材停在文件夹上约半秒即可进入。
 - 搜索框用空格组合条件，`|` 表示或，`-` 排除。例如 `类型:图片,视频 评分>=4 -路径:草稿`。点「搜索语法」看更多示例。搜索历史可重用或清空。排序可按名称、类型、标签、路径、评分、大小、分辨率、时长或更新时间切换升降序。
-- 鼠标在视频卡上左右移动查看对应帧。多选图片后打开对比，每页最多四张，同步缩放和平移。「素材详情」查看原件、路径和生成信息，「关系图谱」以选中项为中心，沿放射线展示关联节点。每页最多六个，任务和对应参考、结果共用图内编号，悬停查看详情，点击定位。选中实体后，「实体详情」按变体展示设定，星图显示参考素材、直接引用实体的任务及产物。
+- 鼠标在视频卡上左右移动查看对应帧。多选图片后打开对比，每页最多四张，同步缩放和平移。「素材详情」查看原件、路径和生成信息，「关系图谱」以选中项的圆形主图为中心，蓝色箭头指向中心表示来源，暖金色箭头向外表示使用去向。悬停节点时提亮对应连线，颜色跟随界面配色。每页最多六个，任务和对应参考、结果共用图内编号，悬停查看详情，点击定位。选中实体后，「实体详情」按变体展示设定，星图显示参考素材、直接引用实体的任务及产物。
 - 拖动详情或星图旁的分隔条调整宽度，窄窗改为上下调高度。双击恢复默认，聚焦分隔条后也可用方向键微调。
 - 素材库顶栏保留前进后退、路径、搜索及面板入口。「收藏」「筛选」「工具」点开一组，再点收起。「全部」、类型和标签在筛选中；视图、排序、搜索历史、多图对比、全选和批量整理在工具中。
 - 可批量评分、预览改名、组织版本组并指定代表图。文件夹默认拼合最多四张图片；选图后点「记住此图作封面」，再为自建目录指定封面。
@@ -35,6 +35,14 @@
 | 写作 | `text.create` 新建 Markdown；`text.read` 读在盘原文，`text.save` 保存全文，`text.replace` 精确替换。保存与替换的 `base` 取自读取结果的 `hash`；替换默认要求原文唯一，`all:true` 替换全部。`text.search` 跨文档按行查找，`text.outline` 和 `text.references` 查看大纲、统计与引用。 |
 | 实体 | `entities.fromAssets` 按参考图逐张建实体，`entities.batch` 批量改属性、目录、标签，`entities.variants` 复制、改名、排序、设展示项或合并为新变体，保留来源。`entities.inspect` 查重名、缺参考与未使用，`entities.relations` 查关联。 |
 | 工程 | `jobs.search` 按状态、服务、模型、提示词、素材或所属对象查任务；`project.missing` 检查原件和引用，`project.dependencies` 列出依赖，`project.history` 分页查看保留的撤销和重做记录。 |
+| 工程收集 | `project.validate` 检查缺件和引用，`project.collect {file}` 写入新工程包。默认全工程，传 `assetIds/entityIds/sequenceIds/nodeIds/canvasIds/jobIds` 可限定起点，连同依赖收集。本机音频产物追到生产节点与输入。校验检查当前工程，收集按实际包内容核对并统计，仅收录已完成任务。 |
+| 媒体处理 | `assets.metadata` 读取容器和流；`assets.contactSheet` 拼图，单视频按 frames 等距抽帧；`assets.convert` 转格式；`assets.extractAudio` 按 audioStream（从 0 开始）提取，默认 WAV。产物加入素材库，可指定 folderId、name。`assets.replace {id,path}` 保留素材 ID 和引用，可撤销。替换节点结果时，历史保留独立原件，删除旧结果只影响历史副本。 |
+| 图谱与标签 | `assets.graph {assetId,depth?,direction?}` 查多层来源与去向，默认双向四层。仅变体模式下，裸名称沿展示变体追踪。`assets.autoTag {ids,preview?,rules?}` 按类型、格式、画幅和生成服务建议或追加标签，返回依据。 |
+| 实体整理 | `entities.tags` 编辑标签，`entities.link` 增减目录链接。`entities.compare` 比较设定，`entities.consistency` 查重名、缺件与引用。`entities.extract` 按「角色：姓名：说明」等行或媒体文件名提取；`entities.merge {targetId,sourceIds}` 将来源设定并为目标变体，更新可解析引用，保留历史任务快照。标签和提取使用本地规则。 |
+| 节点画布 | `nodes.dependencies` 查依赖顺序，`nodes.layout` 自动排布，`nodes.duplicate` 复制，`nodes.template` 用 export 导出或 instantiate 实例化。`nodes.run` 需直接生成授权，可能上传参考文件并产生多笔费用。按依赖顺序复用已有输出，返回 pending 后用 `generate.status` 查询，采用最新修订再调用以接续。某一步失败时检查 steps 和 pending，先前提交仍有效，新增草案保留原待决编号。 |
+| 生成与剪辑 | `generate.preview` 查看本地编排，`generate.attach {id,path}` 为本地声音草案或结果未知、已就绪的任务关联原件。`clip.thumbnails` 返回普通片段的本机缩略图路径。 |
+| 删除 | `assets.delete {ids}`、`sequences.remove {sequenceId}`、`history.delete {id,assetId?}` 默认预览，核对清单后用同一修订和 `confirmed:true` 执行。素材和视频时间线可撤销。历史删除永久生效，普通任务保留输出，节点任务同时删除指定或全部输出原件与链接。 |
+| 窗格控制 | `ui.filter` 设置类型、标签和扁平显示，`ui.search` 写入搜索词，`ui.graph` 展示素材或实体星图，`ui.focus` 聚焦节点，`ui.play`、`ui.pause`、`ui.seek` 控制节目播放与定位。按可见窗格回执返回，播放状态反映窗口控制状态。单帧循环只定位并提示，生成或刷新期间仍可按播放器当前状态控制。 |
 | 操作窗口 | 同工程、同修订的可见创作窗格中，`ui.selection` 读取各窗格选区，`ui.navigate` 切页，`ui.select` 选择，`ui.locate` 定位目录、素材、实体、节点或视频帧，`ui.preview` 请求预览，`ui.compare` 打开多图对比。媒体预览的 `previewRequested` 表示已请求打开。 |
 
 例如：“找出评分至少四星的夜景，选中前三张打开对比。”或“先读剧本大纲，找出出现旧角色名的段落，列出替换方案。”
@@ -185,7 +193,7 @@
 | 精确定位 | 点击标尺，或点「片段与时间码定位」输入帧号、`HH:MM:SS.mmm` 或非丢帧 `HH:MM:SS:FF`。时间线聚焦时，左右键逐帧，Shift 加左右键约一秒，上下键跳到前后切点或标记，Home／End 到首末帧，`S` 切开 |
 | 时间线高度 | 拖动节目监视器和时间线之间的空隙，向上扩大时间线，向下扩大监视器。按 Esc 取消拖动，双击空隙恢复自动布局。用 Tab 聚焦分隔区后可按 ↑ / ↓ 微调。每个视频在当前窗口分别记住普通和放大模式的比例 |
 | 浏览多轨 | 滚轮纵向滚动轨道；`Shift+滚轮` 横移时间轴；`Ctrl+滚轮` 围绕指针平滑横向缩放（每档 0.125，约放大 9%）；`Alt+滚轮` 围绕指针纵向调轨高。Page Up／Down 翻页纵滚。`−` / `+` 缩放，`0` 适配整片。播放头越过可见边缘时自动翻页，手动横移后点「播放头」回到当前位置 |
-| 选择和裁减 | 点时间线后按 `V` 选择，左右拖动改时间，上下拖动换同类轨，斜拖同时换轨和移时。松手后片段保持在落点，保存失败时恢复原位。拖至行间、首行上方或末行下方，看到「＋ 视频轨」或「＋ 音频轨」插入线后松手，新建同类轨并移入片段。一次撤销同时还原两项操作。按 Esc、拖出落点范围或落在锁定轨、异类轨行内时取消。`C` 单击素材片段切分或在视频分镜中切镜，拖边裁减。按 `X` 后拖素材片段的前半或后半，波纹裁减对应一端。也可用 `A` 选择、`B` 裁减、`Ctrl+B` 在播放头切分。按 `N` 开关吸附，按住 `Alt` 拖动可暂停吸附 |
+| 选择和裁减 | 点时间线后按 `V` 选择，左右拖动改时间，上下拖动换同类轨，斜拖同时换轨和移时。松手后片段保持在落点，保存失败时恢复原位。拖至行间、首行上方或末行下方，看到「＋ 视频轨」或「＋ 音频轨」插入线后松手，新建同类轨并移入片段。一次撤销同时还原两项操作。按 Esc、拖出落点范围或落在锁定轨、异类轨行内时取消。`C` 单击素材片段切分或在视频分镜中切镜，拖边裁减。按 `X` 后拖素材片段的前半或后半，波纹裁减对应一端。裁边延伸到已知素材边界时停住；后续片段含生成视频的原声时，画面和配对声道一起移时。也可用 `A` 选择、`B` 裁减、`Ctrl+B` 在播放头切分。按 `N` 开关吸附，按住 `Alt` 拖动可暂停吸附 |
 | 删除和移动 | Ctrl 单击加选或取消。退格键（Backspace）删除并留空；Delete 波纹删除，按各轨移除的时长前移后续片段，保留原有间隔。画面换轨时，配对原声保留原混音轨，随画面同步移时。一次撤销整批。逗号／句号向左／右移动一帧 |
 | 精剪与工程 | 单选素材片段，`Q/W` 波纹、`E/R` 滚动、`Shift+Z/X` 滑移、`Shift+C/V` 滑动，每组为 −1 / +1 帧。`Ctrl+C/V` 复制／粘贴，`Ctrl+Z` 撤销，`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做，`Ctrl+S` 保存工程 |
 | 调整画面 | 在监视器拖动平移，Shift 上下缩放，Ctrl 左右旋转，Ctrl+Shift 上下调不透明度。松开提交，Esc 取消。已做动画的参数改对应关键帧 |
@@ -207,6 +215,16 @@
 
 「导出成片」可选完整视频或入点至出点、尺寸、帧率、H.264 / H.265 / MPEG-4 / ProRes 和默认色彩或 SDR · BT.709。界面包含所标出的末帧，命令用 `[start, end)`。BT.709 转换适用于标签完整的受支持 SDR 平面 YUV 源；未知标签和透明视频保留原路径，HDR 色调映射另行支持。请使用新文件路径并核对[本机编解码器](creation-build.md#媒体与服务)。
 
+## 视频页监看与剪辑
+
+- 在监看选项里开启「悬停浏览」，指针停留约 100 毫秒预览所在帧，机位、生成进度和分镜随浏览帧变化，移出后回到播放头。「居中跟随」让播放头尽量留在视口中央。拖片段靠近左右边缘可滚动，吸附时显示对齐线和帧差。拖动视频片段的裁边把手，停留约 110 毫秒查看裁后首尾源画面，标号使用序列帧率。源画面省略叠加、字幕及效果。变速图按分段速度绘制，单击定位。
+- 「自动」以监视器尺寸为上限，每两秒看一次播放器收到的帧率和跳帧。跳帧比例超过 8% 或收帧率低于目标的 82% 时降低实时预览尺寸，连续五次无跳帧且达到目标的 97% 后逐级恢复。连续实时播放换尺寸时，保留当前画面和混音，在新尺寸画面赶上播放时钟后交接。若新解码器在交接前失败，原画面流继续播放。循环区间在下一次回到入点时试用新画质，新帧成功显示后继续沿用。切换中暂停时，按当前可见帧和最新设置重新定位。手动画质、精确预览和导出独立。SDL2 播放时双条显示混音左右声道峰值，范围约 −60 至 0 dBFS；FFplay 路径省去表头。
+- 「自由布局」下拖动素材、节目、属性标题到另一面板中心交换，到边缘分栏。拖分隔条调整尺寸，「重置布局」还原。时间线固定在下方。图像和视频各自记住当窗布局。「独立监看」优先在另一显示器全屏打开，单屏时开普通窗口，Esc 关闭。独立窗口只在节目画面、机位或清屏状态变化时刷新，音频沿主播放器输出。首帧到达前暂停会显示起播帧。「精确预览」在主副屏显示同一张原件静帧，临时浏览结束后恢复。
+- 「双监看」中选择视频原件，用 ‹ / › 连续逐帧移动，I、O 按钮标记首帧和末帧，↺ 清除范围。首帧到达前暂停保留请求位置，暂停时已经送达的画面更新后，I、O 以显示帧为准。切回窗口时，源视频停在离开前的位置。选择可编辑视频轨后「插入选段」从播放头向后找可容纳的空隙。AI 可用 `timeline.edit` 的 `clip.add`，传入转换到序列帧率的 `offset` 和 `duration`。
+- Ctrl 拖动生成片段边缘可等比缩放段内标记，Ctrl 单击主体切换选择。普通片段和生成片段一起拖到时间线起点附近时，以可用的最近整秒对齐生成片段，保持相对位置。
+- 时间线总览按显示像素合并片段与标记。音频波形平移时复用重叠列，裁边和变速按原片段时钟重新取峰。视频缩略图按源时间采样，间隔超过 10 秒时分段定位。缓存优先保留同屏缩略图，大图放不下时继续加载能放下的小图。保存时保留已命中的图。相同路径共用一份局部图片缓存，最后一条引用淘汰后释放。合图解码后的 RGBA 按路径计一次，索引按条目分别估算，预算为 64 MiB，至多 512 项；磁盘缓存与 GPU 资源另计。
+- 「历史」按工程列出修订、来源和方向，每页 20 条。用「撤销」「重做」逐步恢复，涉及整个工程。AI 沿用 `project.history`、`undo`、`redo`，每次写入使用最新修订。
+
 ## 视频操作与 AI 协作
 
 - 按标记切分保留原声的链接或解绑状态。插入或替换素材时核对源偏移和时长。静音区间只取完整静音帧。启用母线归一化或限幅时，区间导出沿用整片的混音历史。
@@ -217,8 +235,10 @@
 - J／K／L：后退、暂停、前进，同方向重复加速至 8 倍。正向 1 倍沿原声，其余静音。M 在播放头建标记或编辑该处标记。拖空白处框选，Shift 加选；Ctrl+G 组合、Ctrl+Shift+G 解组。拖片段上角调淡化，拖音频线调音量。
 - 属性中可拖贝塞尔控制点、复制和移动关键帧，在节目画面拖动运动路径点。调色支持 RGB 曲线和六色段调整。跟踪后可应用平滑防抖、居中或椭圆／矩形蒙版。防抖按选区位移补偿，边缘留白需按画面调整缩放。
 - 仅在主动开启「Vulkan 多轨合成」后，具备共同重叠区间的固定图层可由 FFmpeg Vulkan 叠加。滤镜、缩放、上传和读回仍有开销，复杂动画、机位和导出保留原配方。后端失败并收口后由 CPU 接续。
-- 混音页检测节拍、静音及电平，可把节拍写成标记，或用两条声音估算对齐偏移。自动字幕读取时间线混音和指定的本机 Whisper 模型，默认追加；可拆分、合并、按字数断句，填写双语并设置累计高亮。
+- 混音页检测节拍、静音及电平，可把节拍写成标记，或用两条声音估算对齐偏移。自动字幕读取时间线混音，模型路径留空时沿用「设置 → 通用 → 语音服务」，填写路径则指定本机 FFmpeg Whisper，默认追加；可拆分、合并、按字数断句，填写双语并设置累计高亮。
 - 导出页可检查缺失原件、未交付片段和空白区间，查看素材引用和缓存占用。缓存所选区间在 `Cache/Monitor/Ranges/` 保存从零起算的 MP4，再次请求相同配方和原件状态时复用。导出列表按当前窗和工程保留。单项和批量导出先固定本次配方和输入文件，再在后台逐项执行，期间可继续编辑。失败停在当项，保留已交付文件。命名预设在当前窗口内保存，可同名覆盖、应用或移除。应用时保留输出路径、区间、列表和 WAV 轨道。WAV 可选轨道，透明输出选 ProRes 4444 或 PNG 序列；PNG 路径使用全新目录。
+
+转写语言留空沿用通用语音设置，指定本机 Whisper 路径时同样生效。填 `auto` 自动识别。字幕区的「合成配音并加入视频素材库」将文字合成为 WAV，加入当前视频素材目录。素材可拖入音轨。兼容接口需勾选允许发送，可能产生费用。助手使用 `captions.transcribe`（可选 `model` 绝对路径）和 `captions.synthesize`（`text`），均传工程、修订和 `sequenceId`。外部语音接口另需工程直接生成授权和 `remote:true`。
 
 ### 授权助手调用
 
@@ -258,9 +278,9 @@
 
 - `create {directory,name}` 在指定父目录创建工程子目录，`import {file}` 登记入口，`open` 进入工程，`rename {name}`、`copy {directory,name}`、`forgetRecent`、`relocate {file}`；`pack {file}`、`unpack {file,directory}`；`save`、`undo`、`redo`。`lastEdit` 记录原编辑来源、动作和修订；无编辑记录的窗口快照以 `null` 清除上一工程的显示。
 - `assets.import {paths}`；`assets.update {ids,name?,folder?,tags?}`；`assets.relink {id,path}`；`transfer {targetId,assetIds?,entityIds?,sequenceIds?,jobIds?}` 或 `transfer {targetId,sequenceId,trackId}`。授权通过 `people` 获取 `{people:CreationActor[]}`，`grants.set {grants:CreationGrant[]}`（对象可带 `directGeneration`，默认关闭） 由窗口管理。
-- `entities.save {entity}`（`folderId`、`tags` 和 `customFields` 按实体填写）、`entities.remove {id}`。创建时可省 ID 和更新时间。实体输入支持 `@名称·变体`。窗口的 `generate.preview {sequenceId,trackId,provider}` 只返回本地编排，`generate.confirm` 用相同参数和所见修订提交该视频片段。图像页用 `generate.confirm {image:GenerationInput}` 直接提交。协作工具的 `generate.prepare {inputs:GenerationInput[]}` 仍只生成本地草案；`generate.confirm {ids}`（提交或取回）、`generate.attach {id,path}` 和 `generate.cancel {ids}` 只来自用户操作，`generate.status {ids}` 查询原任务。
+- `entities.save {entity}`（`folderId`、`tags` 和 `customFields` 按实体填写）、`entities.remove {id}`。创建时可省 ID 和更新时间。实体输入支持 `@名称·变体`。`generate.preview {sequenceId,trackId,provider}` 只返回本地编排，`generate.confirm` 用相同参数和所见修订提交该视频片段。图像页用 `generate.confirm {image:GenerationInput}` 直接提交。协作工具的 `generate.prepare {inputs:GenerationInput[]}` 仍只生成本地草案；`generate.confirm {ids}`（提交或取回）和 `generate.cancel {ids}` 只来自用户操作，`generate.status {ids}` 查询原任务。
 - 窗口和助手共用 `nodes.edit {edits}` 按序提交 `canvas.add {id,name,from?}`（传来源画布 ID 即复制）、`canvas.rename {id,name}`、`canvas.remove {id}` 及 `add / move / set / connect / disconnect / remove`。画布列表保存在 `nodeCanvases`，添加节点和文件夹时用 `canvasId` 指定画布。调尺寸沿 `move {id,x,y,width,height}` 一次保存位置和大小，单位为画布坐标。每个节点在 `nodes` 中保存 `inputs` 上游 ID，`set {id,inputs}` 用完整上游列表重排连线。`set {id,assetId}` 固定输出，空串恢复自动。窗口和工具按 `nodeOutputs` 读取当前输出。图像或视频直接用 `generate.confirm {nodeId}`，本地音频编排用 `generate.prepare {nodeId}`，音频提取或混合用 `nodes.audio {nodeId,join}`（`join: true` 顺接）。
 - `sequences.save {sequence}` 以帧为单位整体提交一次编辑，新建时省略 `tracks` 得到视频、音频各一轨，传 `[]` 保留空时间线；`sequenceId` 标明视频。`timeline.edit {sequenceId,edits}` 批量提交结构化编辑。`render {sequenceId,file}` 输出本地成片。`track.add` 选择 `video` 或 `audio`，可用从 0 开始的 `index` 指定插入位置，默认追加；`generation.add {trackId,id,start,duration}` 将生成片段放进指定轨道。分镜、版本、生成任务和单段互导的 `trackId` 使用生成片段 ID。`clips.move {ids,trackId,delta}` 用目标轨道 ID 和帧位移一次移动素材及生成片段，`delta:0` 只换轨。
 
 - `playback.live {sequenceId,useProxies,compositionId?,start?}` 按起始帧（默认 0）向窗口返回本机合成配方。画面保留时间线帧号，混音按同一时间定位。`playback` 生成整片播放缓存。`frames.analyze {sequenceId,frame,scopes?,region?,end?}` 读合成帧直方图，可选亮度波形、矢量图和跟踪位移；`mix.analyze` 读响度。报告带工程、修订和视频身份。`proxies.list/build/clear` 管理缓存，`proxies.relink` 作为一次工程编辑。
-- `oneiron_creation` 只接受[工具操作清单](../../src/shared/capabilities.ts)。`batch` 在同一修订上合并实体、素材元数据及时间线编辑。窗口管理工程授权、录音、播放配方、草案确认和手动关联。单独开启「允许直接生成」后，助手可用 `generate.submit {input:GenerationInput}` 直接上传并提交图片或视频，可能立即扣费。详见[工具声明](../../src/main/agent/creation-tool.ts)与[功能约束](../feature-contracts.md#gpui-创作工作台)。
+- `oneiron_creation` 只接受[工具操作清单](../../src/shared/capabilities.ts)。`batch` 在同一修订上合并实体、素材元数据及时间线编辑。窗口管理工程授权、录音、播放配方和草案确认。单独开启「允许直接生成」后，助手可用 `generate.submit {input:GenerationInput}` 直接上传并提交图片或视频，可能立即扣费。详见[工具声明](../../src/main/agent/creation-tool.ts)与[功能约束](../feature-contracts.md#gpui-创作工作台)。

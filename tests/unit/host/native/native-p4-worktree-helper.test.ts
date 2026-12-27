@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { FileHandle } from 'node:fs/promises'
 import { createNativeWorktreeHelperScope, NativeWorktreeHookCloseUnknown, takeNativeWorktreeClosedFailure } from '../../../../src/host/native/business/worktree-helper'
@@ -9,11 +10,11 @@ vi.mock('node:fs/promises', () => ({
   realpath: vi.fn(async (path: string) => path)
 }))
 const sha = 'a'.repeat(40)
-const registry = `worktree /fixture/project\0HEAD ${sha}\0branch refs/heads/main\0\0`
+const registry = `worktree ${fixturePath('/fixture/project')}\0HEAD ${sha}\0branch refs/heads/main\0\0`
 function harness() {
   const runner = { run: vi.fn(async (_id, spec, chunk) => {
     const args = spec.args
-    if (args.includes('rev-parse')) chunk({ stream: 'stdout', text: args.includes('--verify') ? `${sha}\n` : '/fixture/project\n' })
+    if (args.includes('rev-parse')) chunk({ stream: 'stdout', text: args.includes('--verify') ? `${sha}\n` : fixturePath('/fixture/project') + '\n' })
     if (args.includes('list')) chunk({ stream: 'stdout', text: registry })
     return { exitCode: args.includes('config') ? 1 : 0, cancelled: false, timedOut: false, durationMs: 0,
       closeReceipt: { version: 1 as const, boundary: 'child-and-stdio-closed' as const } }
@@ -21,10 +22,10 @@ function harness() {
   const scope = createNativeWorktreeHelperScope({ runner, assertCurrent() {}, assertMutationReady: vi.fn(),
     withMutation: async (_cwd, operation) => operation() })
   const request: Parameters<NativeWorktreeLifecyclePort['run']>[0] = {
-    operation: 'createWorktree', args: { root: '/fixture/project', branch: 'new', cwd: null,
+    operation: 'createWorktree', args: { root: fixturePath('/fixture/project'), branch: 'new', cwd: null,
       confirmed: true, sideEffectsConfirmed: true }, ownerId: 1,
-    mainRoot: '/fixture/project', expectedHead: sha,
-    registry: [{ cwd: '/fixture/project', name: 'main', gitBranch: 'main', isMain: true }],
+    mainRoot: fixturePath('/fixture/project'), expectedHead: sha,
+    registry: [{ cwd: fixturePath('/fixture/project'), name: 'main', gitBranch: 'main', isMain: true }],
     beforeFirstWrite: vi.fn(async () => {}), assertCurrent() {}
   }
   return { runner, scope, request }
@@ -35,8 +36,8 @@ describe('native original worktree helper scope (source regression)', () => {
     const { scope, request, runner } = harness()
     const createBranch = vi.fn(async (_cwd: string, _name: string, hooks?: NativeWorktreeHooks) => {
       await hooks!.beforeFirstWrite(); await hooks!.beforeEachWrite()
-      await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', sha])
-      return { cwd: '/fixture/project/.oneiron-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
+      await runGit(request.args.root, ['worktree', 'add', '-b', 'new', fixturePath('/fixture/project/.oneiron-worktrees/new'), sha])
+      return { cwd: fixturePath('/fixture/project/.oneiron-worktrees/new'), name: 'new', gitBranch: 'new', isMain: false }
     })
     const result = await scope.run(request, { createBranch, deleteBranch: vi.fn() }, async () => {})
     expect(result.closeReceipt).toBe('fs-and-child-stdio-closed')
@@ -53,8 +54,8 @@ describe('native original worktree helper scope (source regression)', () => {
         await runGit(request.args.root, checkIgnore)
         await expect(runGit(request.args.root, [...checkIgnore.slice(0, -1), 'other/'])).rejects.toThrow('argv')
         await expect(runGit(request.args.root, ['check-ignore', '--quiet', '--', '.oneiron-worktrees/'])).rejects.toThrow('argv')
-        await runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', sha])
-        return { cwd: '/fixture/project/.oneiron-worktrees/new', name: 'new', gitBranch: 'new', isMain: false }
+        await runGit(request.args.root, ['worktree', 'add', '-b', 'new', fixturePath('/fixture/project/.oneiron-worktrees/new'), sha])
+        return { cwd: fixturePath('/fixture/project/.oneiron-worktrees/new'), name: 'new', gitBranch: 'new', isMain: false }
       }), deleteBranch: vi.fn()
     }, async () => {})
     const config = ['--no-lazy-fetch', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null']
@@ -78,7 +79,7 @@ describe('native original worktree helper scope (source regression)', () => {
     const { scope, request, runner } = harness()
     const createBranch = vi.fn(async () => {
       await expect(runGit(request.args.root, ['fetch', 'origin'])).rejects.toThrow('argv')
-      await expect(runGit(request.args.root, ['worktree', 'add', '-b', 'new', '/fixture/project/.oneiron-worktrees/new', 'HEAD'])).rejects.toThrow('argv')
+      await expect(runGit(request.args.root, ['worktree', 'add', '-b', 'new', fixturePath('/fixture/project/.oneiron-worktrees/new'), 'HEAD'])).rejects.toThrow('argv')
       throw new Error('stopped before writes')
     })
     await expect(scope.run(request, { createBranch, deleteBranch: vi.fn() }, async () => {})).rejects.toThrow('stopped before writes')

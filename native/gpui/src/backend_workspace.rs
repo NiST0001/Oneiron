@@ -133,7 +133,7 @@ impl Startup {
             workbench: WorkbenchHost::default(), workbench_navigation: WorkbenchNavigation::default(), clone_drawer: None,
             project_picker: Default::default(), published_catalog_revision: 0,
             pending_sidebar_open: None, home_prepared: None,
-            markdown_flight: None, markdown_notice: None,
+            markdown_flight: None, markdown_notice: None, update_notice: None,
             tool_output_intents: Default::default(),
             auth, auth_panel, auth_revision: 0, auth_notice: None, auth_surface: false, displayed_auth_text: None,
             media, thumbnails, rich_paste: None, references, reference_scope: None, reference_media: None, reference_generation: 0, reference_surface: false,
@@ -273,6 +273,7 @@ pub struct Workspace {
     display_metadata: Option<oneiron_native_dev::p7_display::Metadata>,
     display_preferences: oneiron_native_dev::p7_display::Preferences,
     tool_output_intents: tool_group_view::OutputIntents,
+    pub(crate) update_notice: Option<String>,
     markdown_flight: Option<markdown_links::Flight>,
     markdown_notice: Option<(crate::chat_view::MarkdownLinkScope, &'static str)>,
 }
@@ -421,8 +422,11 @@ impl Workspace {
                     let chat = &mut self.chat;
                     self.drafts.send(&s, draft, || chat.submit(route, draft.clone(), mode, *queue))
                 } else { Err("missing draft identity") };
-                if result.is_ok() {
+                if let Ok(ticket) = result {
                     if !queue && !draft.attachment_ids.is_empty() {
+                        if let Some(media) = content.read(cx).backend_media(route, cx) {
+                            self.chat.label_preview_files(ticket, &media);
+                        }
                         self.chat.fill_preview_images(|id| content.read(cx).draft_thumbnail(id));
                     }
                     if !queue && let Some(offer) = self.history_bottom_offer(content.read(cx)) {

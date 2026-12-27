@@ -109,9 +109,9 @@ fn draft_targets<'a>(text: &str, media: &'a DraftMedia) -> Vec<(std::ops::Range<
             (token.len(), token.to_owned(), false)
         };
         end = i + 1 + len;
-        let mut targets = media.attachments.iter().enumerate()
+        let mut targets = media.attachments.iter().filter(|item| item.is_image()).enumerate()
             .filter(|(n, _)| quoted && (name == format!("图像 {}", n + 1) || name == format!("Image {}", n + 1))).map(|(_, a)| a)
-            .chain(media.references.iter().filter(|a| if quoted { a.name == name }
+            .chain(media.attachments.iter().filter(|item| !item.is_image()).chain(&media.references).filter(|a| if quoted { a.name == name }
                 else { a.name.split_whitespace().collect::<Vec<_>>().join("_") == name }));
         if let Some(item) = targets.next() && targets.next().is_none() { hits.push((i..end, item)); }
     }
@@ -121,7 +121,8 @@ fn draft_targets<'a>(text: &str, media: &'a DraftMedia) -> Vec<(std::ops::Range<
 #[test]
 fn preview_resolves_only_current_draft_targets() {
     use crate::draft_media::DraftMediaItem;
-    let item = |id: &str, name: &str| DraftMediaItem { id: id.into(), name: name.into() };
+    let item = |id: &str, name: &str| DraftMediaItem { id: id.into(), name: name.into(),
+        mime: if name.ends_with(".png") { "image/png" } else { "text/plain" }.into(), byte_length: 1 };
     let mut media = DraftMedia { attachments: vec![item("a","x.png")], references: vec![item("b","a b.rs")] };
     let text = r#"😀 @"图像 1" @a_b.rs，@"src/a b.rs" @"图像 2" mail@a_b.rs"#;
     assert_eq!(draft_targets(text, &media).iter().map(|(r,a)| (&text[r.clone()], a.id.as_str())).collect::<Vec<_>>(),
@@ -166,7 +167,7 @@ impl MainView {
     pub(crate) fn missing_thumbnail(&self, cx: &App) -> Option<String> {
         let view = self.composer.read(cx);
         if view.model_search.is_some() || view.editor_backend().is_none() { return None; }
-        view.editor.media.attachments.iter().find(|a| !self.thumbnails.contains_key(&a.id)).map(|a| a.id.clone())
+        view.editor.media.attachments.iter().find(|a| a.is_image() && !self.thumbnails.contains_key(&a.id)).map(|a| a.id.clone())
     }
 
     pub(crate) fn adopt_thumbnail(&mut self, event: crate::backend_media::MediaEvent, cx: &mut Context<Self>) {
@@ -202,8 +203,7 @@ impl MainView {
         let palette = if forced { NativePalette::Contrast } else { NativePalette::DivisionDark };
         let mut strip = div().id("composer-files").w_full().min_w_0().h(px(HEIGHT)).flex_none()
             .flex().items_center().gap(px(10.)).px(px(22.)).smooth_x(window, cx, None);
-        for (i, item) in media.attachments.iter().chain(&media.references).enumerate() {
-            let label = if i < media.attachments.len() { crate::tr_format!("图像 {} · {}", "Image {} · {}", i + 1, item.name) } else { item.name.clone() };
+        for (item, label) in media.labelled_items() {
             let image = self.draft_thumbnail(&item.id);
             let chip_key = ElementId::NamedInteger(format!("draft-chip-{}", item.id).into(), epoch);
             let chip = div().id(chip_key.clone()).relative().h(px(52.)).flex_none().flex().items_center().rounded(px(13.)).px_1();
@@ -255,7 +255,7 @@ impl MainView {
                     chip.child(button.relative().child(crate::controls::media_thumbnail(thumbnail)
                         .absolute().left(px(-1.)).top(px(-2.))))
                 } else {
-                    chip.child(button.text_size(px(28.)).text_color(ink).child(if i < media.attachments.len() { "▧" } else { "▤" }))
+                    chip.child(button.text_size(px(28.)).text_color(ink).child(item.symbol()))
                 };
             }
             strip = strip.child(panel_style::Projected(chip).with_images());

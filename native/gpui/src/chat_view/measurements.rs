@@ -80,7 +80,16 @@ impl HistoryMeasurements {
             self.exact.resize(rows.len(), false);
             if !rows.is_empty() { self.gaps.insert(0); }
         } else {
-            let old = MergeRowIndex::new(&self.rows.base);
+            // A receipt-only refresh keeps the same ordered identities. Reuse the
+            // current lookup and prefix sums when only non-layout data changed.
+            let same_order = self.rows.len() == rows.len()
+                && self.rows.iter().zip(rows.iter()).all(|(a, b)| a.same_index(b));
+            if same_order && self.rows.iter().zip(rows.iter()).all(|(a, b)| a.same_layout(b)) {
+                self.rows = rows.clone();
+                return true;
+            }
+            let previous = (!same_order).then(|| MergeRowIndex::new(&self.rows.base));
+            let old = previous.as_ref().unwrap_or(index);
             // A prepend moves the slots. Only the same immutable message can
             // use byte positions from a previous Markdown parse.
             self.evicted = self.evicted.drain().filter_map(|(i, progress)| {
@@ -93,7 +102,7 @@ impl HistoryMeasurements {
                 // A live delta invalidates exactness, not the occupied height of
                 // the same row. Resetting a long reply to the cold estimate made
                 // the parent clamp the offset on every publication.
-                index.unique(key).is_some().then_some((self.heights[i], self.exact[i] && self.rows[i] == *row))
+                index.unique(key).is_some().then_some((self.heights[i], self.exact[i] && self.rows[i].same_layout(row)))
             }).unwrap_or((px(96.), false))).unzip();
             self.heights = heights;
             self.exact = exact;
@@ -621,7 +630,7 @@ impl BackendHistoryRows {
         if let Some((mut preload, anchor, visible, width)) = preload {
             let first = visible.start;
             let above = preload.following || anchor.is_some();
-            for i in measurements.preload_candidates(top, viewport.size.height, visible, above) {
+            for i in measurements.preload_candidates(top, viewport.size.height, visible.clone(), above) {
                 if measurements.exact[i] {
                     // Rebuild an evicted parse in the same four-row budget. Its
                     // measured height remains valid and needs no layout trial.
@@ -632,6 +641,22 @@ impl BackendHistoryRows {
                     batch.heights.iter().find_map(|&(j, height)| (j == i).then_some(height)))
                     .unwrap_or_else(|| self.measure_row(i, width, Some(&mut measurements), window, cx));
                 preload.heights.push((i, height));
+            }
+            // Only inspect already parsed neighbors on the side being approached.
+            // One speculative path per pane; no layout, paint or link activation.
+            if let Some(edge) = self.viewport.borrow().direction {
+                let band = measurements.buffered_rows(top, viewport.size.height);
+                let entities = self.entities.borrow();
+                let next = |i: usize| {
+                    let content = &entities.get(&self.rows[i].render_key?)?.read(cx).content;
+                    if content.index != i || content.dirty { return None; }
+                    content.markdown.images.paths(&self.image_root).into_iter().next()
+                };
+                let path = match edge {
+                    HistoryEdge::Top => (band.start..visible.start).rev().find_map(next),
+                    HistoryEdge::Bottom => (visible.end..band.end).find_map(next),
+                };
+                if let Some(path) = path { self.scroll.pictures.warm(path, window, cx); }
             }
             if let Some(row) = anchor && preload.heights.iter().any(|&(i, _)| i < first) {
                 preload.merge = Some(MergePlacement { gesture, rows: vec![row] });

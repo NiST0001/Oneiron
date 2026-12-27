@@ -3,15 +3,25 @@ import { basename, dirname } from 'node:path'
 import type { Asset, OpenProject } from '../../../shared/creation'
 import { assetDestination, assetDirectories, diskName, placeAsset } from '../folders'
 import { type ItemProgress, mediaBatch } from './common'
-import { withCopies } from './files'
+import { withCopies, type Copy } from './files'
 import { appendEntityCopies } from './entity-media'
 
-export async function stageMedia(open: OpenProject, paths: string[], previous?: Asset, folder?: ReturnType<typeof assetDestination>, progress?: ItemProgress, entityKind?: string, title?: string): Promise<Asset[]> {
+interface StageOptions {
+  previous?: Asset
+  folder?: ReturnType<typeof assetDestination>
+  progress?: ItemProgress
+  entityKind?: string
+  title?: string
+  transaction?: Copy
+}
+
+export async function stageMedia(open: OpenProject, paths: string[], options: StageOptions): Promise<Asset[]> {
+  const { previous, folder, progress, entityKind, title, transaction } = options
   const { describeMedia } = await import('../media')
   const root = dirname(open.entry.file)
   const destination = folder?.id ?? previous?.folderId ?? (previous?.folder ? `folder:${previous.folder}` : undefined)
   const directory = destination && assetDirectories(open.project).get(destination)
-  return withCopies(root, async copy => {
+  const stage = async (copy: Copy) => {
     const added: Asset[] = []
     for (const file of mediaBatch(paths, progress)) {
       const path = await copy(file, directory, title)
@@ -32,19 +42,21 @@ export async function stageMedia(open: OpenProject, paths: string[], previous?: 
       added.push(asset)
     }
     return added
-  })
+  }
+  return transaction ? stage(transaction) : withCopies(root, stage)
 }
 
-export async function importRendered(open: OpenProject, file: string, folderId: string, title: string) {
-  const [asset] = await stageMedia(open, [file], undefined, assetDestination(open.project, folderId),
-    undefined, undefined, diskName(title.replace(/[/\\]/g, '_')))
+export async function importRendered(open: OpenProject, file: string, folderId: string, title: string, copy?: Copy) {
+  const [asset] = await stageMedia(open, [file], {
+    folder: assetDestination(open.project, folderId), title: diskName(title.replace(/[/\\]/g, '_')), transaction: copy
+  })
   open.project.assets.push(asset)
   return asset
 }
 
 export async function importAssets(open: OpenProject, paths: string[], folderId?: string, progress?: ItemProgress, entityKind?: string): Promise<Asset[]> {
   const folder = folderId === undefined ? undefined : assetDestination(open.project, folderId)
-  const added = await stageMedia(open, paths, undefined, folder, progress, entityKind)
+  const added = await stageMedia(open, paths, { folder, progress, entityKind })
   open.project.assets.push(...added)
   if (folderId?.startsWith('entity:')) appendEntityCopies(open.project, folderId, added)
   return added

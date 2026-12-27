@@ -164,6 +164,8 @@ def fact_summary(raw, command):
     assert_visible(raw, command)
     value = _canonical(raw)
     result = {'id': value['id'], 'etag': fact_etag(raw), 'summary': _summary_prefix(value['content']), 'factType': value['factType']}
+    if raw.get('updated_at') is not None:
+        result['updatedAt'] = _timestamp(raw['updated_at'])
     if value['documentId'] is not None:
         result['documentId'] = identifier(value['documentId'])
     return result

@@ -31,7 +31,7 @@ it.each(['direct', 'cognition'] as const)('sends one copy of each group input pe
     settings.customStages.stages.action = { prompt: '自定行动', outputSchema: '自定格式' }
     const bot = { ...member, settings, model, cwd: root, tools: [], embedding: {}, projects: ['/fixture/project'],
       instructions: '个人指令', rule: '个人规则', soul: '个性说明' }
-    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [] } }
+    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
     const tasks: SubagentTask[] = []
     let remembered: BotTurnEntry[] = [], recalled = ''
     const runtime = await createBotRuntime(async op => {
@@ -52,7 +52,9 @@ it.each(['direct', 'cognition'] as const)('sends one copy of each group input pe
     const { user, recent, room } = await groupContext(turn)
     expect(room.instruction).toContain('[[CONTINUE]]')
     expect(recalled).toBe(user.text)
-    expect(remembered.map(m => m.text)).toEqual([`【群聊：剧组】${user.text}`, '答复'])
+    expect(remembered).toEqual([])
+    expect(await runtime.compact()).toContain('记忆提炼完成')
+    expect(remembered.map(m => m.text)).toEqual([`【群聊：剧组】${user.text}\n导演：同行发言`, '答复'])
     expect(tasks.map(t => t.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])
     for (const task of tasks) {
       const payload = JSON.parse(task.task), prompt = (task.workerPrompt ?? task.botStage!.systemPrompt) + '\n' + task.task

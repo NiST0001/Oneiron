@@ -43,21 +43,22 @@ it('composes secret-free provider metadata and global preferences without starti
     await expect(h.request('preferences', 'read')).resolves.toMatchObject({ payload: { display: { state: 'absent' } } })
     await h.request('models', 'addProvider', provider)
     expect(add).toHaveBeenCalledExactlyOnceWith({ ...provider, apiKey: '' })
-    await expect(h.request('models', 'addProvider', { ...provider, apiKey: 'secret' })).rejects.toThrow()
-    expect(add).toHaveBeenCalledTimes(1)
+    await expect(h.request('models', 'addProvider', { ...provider, apiKey: 'secret' })).resolves.toMatchObject({ domain: 'models' })
+    expect(add).toHaveBeenCalledTimes(2)
+    expect(add).toHaveBeenLastCalledWith({ ...provider, apiKey: '' })
     expect(start).not.toHaveBeenCalled()
     expect(ports.check).not.toHaveBeenCalled()
   } finally { await h.service.shutdown() }
 })
 
-it('reads about metadata only after the fixed package hash gate and reuses the verified version', async () => {
+it('reports unknown SDK metadata without loading the catalog when no version is bundled', async () => {
   const start = vi.spyOn(RpcClient.prototype, 'start').mockRejectedValue(new Error('Unexpected SDK start'))
   const h = await fixture()
   try {
     expect(ports.check).not.toHaveBeenCalled()
-    await expect(h.request('preferences', 'about')).resolves.toMatchObject({ payload: { sdkVersion: 'fixed-test-version' } })
+    await expect(h.request('preferences', 'about')).resolves.toMatchObject({ payload: { sdkVersion: 'unknown' } })
     await h.request('preferences', 'about.page', { offset: 0 })
-    expect(ports.check).toHaveBeenCalledExactlyOnceWith({ codingRoot: h.codingRoot, aiRoot: h.aiRoot }, 'fixed-test-version')
+    expect(ports.check).not.toHaveBeenCalled()
     expect(ports.read).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
   } finally { await h.service.shutdown() }

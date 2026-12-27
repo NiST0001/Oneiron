@@ -192,7 +192,9 @@ describe('native remote private pipe (fake only)', () => {
     expect(service.actualPending).toBe(true)
     pipe.close()
     const result = await pending
-    expect(jpegEncoder.encode).toHaveBeenCalledExactlyOnceWith(owner, Buffer.from(source), expect.any(Function))
+    expect(jpegEncoder.encode).toHaveBeenCalledExactlyOnceWith(owner, expect.any(Buffer), expect.any(Function))
+    const [, encoded] = vi.mocked(jpegEncoder.encode).mock.calls[0] as unknown as [object, Buffer]
+    expect(encoded.equals(source)).toBe(true)
     expect(Buffer.from(result.thumbnail.data, 'base64')).toEqual(Buffer.from(output))
     expect(pipe.request).toHaveBeenCalledTimes(1)
     await service.shutdown()

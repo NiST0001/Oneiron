@@ -11,22 +11,13 @@ fn overview_frame(x: Pixels, width: Pixels, length: i64) -> i64 {
 }
 
 impl CreationPanel {
-    pub(super) fn video_ruler(&self, seq: &Value, length: i64, scale: f64, cx: &Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn video_ruler(&self, seq: &Value, geometry: Rc<geometry::Geometry>, scale: f64, cx: &Context<Self>) -> impl IntoElement + use<> {
         let owner = cx.weak_entity();
         let pps = self.video.pixels_per_second();
         let clock = Clock::new(seq);
-        let range = self.marked_interval(length);
+        let range = self.marked_interval(geometry.length);
         let contrast = self.palette == NativePalette::Contrast;
-        let markers: Rc<Vec<_>> = Rc::new(rows(&seq["markers"]).iter().map(|m| {
-            let color = if contrast { crate::theme::WHITE } else {
-                crate::theme::label_rgb(label(&m["color"])).unwrap_or(self.palette.colors().accent)
-            };
-            (frame(&m["at"]), color, id(m).to_owned(), label(&m["name"]).to_owned())
-        }).collect());
-        let length = length.max(markers.iter().map(|m| m.0 + 1).max().unwrap_or(1));
-        let clips: Rc<Vec<_>> = Rc::new(rows(&seq["tracks"]).iter().flat_map(|lane| {
-            blocks(lane).map(move |clip| (start(clip), end(clip), audio(lane)))
-        }).collect());
+        let length = geometry.length.max(geometry.markers.last().map_or(1, |m| m.0 + 1));
         RowBand::new(1, RULER, 0., move |visible, grid, window, cx| {
             if visible.is_empty() { return vec![]; }
             let slot = grid.bounds(0);
@@ -66,9 +57,11 @@ impl CreationPanel {
                         .children([12., 8., 4.].map(|w| div().w(px(w)).h(px(3.)).bg(rgb(ink.accent))));
                     bar = bar.child(cap);
                 }
-                for (i, (frame, color, key, name)) in markers.iter().enumerate() {
+                let markers = &geometry.markers;
+                let first = markers.partition_point(|m| x(m.0) < px(0.));
+                for (i, (frame, color, key, name)) in markers.iter().enumerate().skip(first) {
                     let left = x(*frame);
-                    if left < px(0.) || left >= slot.size.width { continue; }
+                    if left >= slot.size.width { break; }
                     let key = key.clone();
                     let hint = format!("{} · {name}", clock.non_drop(*frame));
                     let flag = div().id(("video-marker", i)).absolute().left(left - px(5.)).top(px(OVERVIEW + 2.))
@@ -83,25 +76,28 @@ impl CreationPanel {
                     bar = bar.child(flag);
                 }
                 let cursor = view.video.cursor;
-                let (markers, clips) = (markers.clone(), clips.clone());
+                let geometry = geometry.clone();
                 let overview = div().absolute().top_0().w_full().h(px(OVERVIEW)).overflow_hidden().cursor_pointer()
                     .child(canvas(|_, _, _| (), move |bounds, _, window, _| {
-                        let ratio = bounds.size.width.as_f32() as f64 / length as f64;
-                        let x = |frame| px(x_at(frame, ratio));
+                        let width = bounds.size.width.as_f32();
+                        let summary = geometry.overview(width, window.scale_factor(), length);
+                        let ratio = width as f64 / length as f64;
                         let mut strip = |left, top, width, height, color| {
                             let rect = Bounds::new(bounds.origin + point(left, px(top)), size(width, px(height)));
                             window.paint_quad(fill(rect, color));
                         };
                         strip(px(0.), 0., bounds.size.width, OVERVIEW, rgb(ink.muted).opacity(0.18));
-                        for &(first, end, sound) in clips.iter() {
-                            strip(x(first), if sound { 8. } else { 2. }, (x(end - first) - px(1.)).max(px(1.)), 4., rgb(ink.text).opacity(0.56));
+                        for (lane, top) in summary.bars.iter().zip([2., 8.]) {
+                            for &(left, width, opacity) in lane {
+                                strip(px(left), top, px(width), 4., rgb(ink.text).opacity(opacity));
+                            }
                         }
                         let factor = (ratio / scale) as f32;
                         strip(-shift * factor, 0., (slot.size.width * factor).max(px(2.)), OVERVIEW, rgb(ink.accent).opacity(0.35));
-                        for (at, color, ..) in markers.iter() {
-                            strip(x(*at), 0., px(2.), OVERVIEW, rgb(*color).opacity(1.));
+                        for &(left, color) in &summary.flags {
+                            strip(px(left), 0., px(2.), OVERVIEW, rgb(color).opacity(1.));
                         }
-                        strip(x(cursor), 0., px(2.), OVERVIEW, rgb(ink.accent).opacity(1.));
+                        strip(px(x_at(cursor, ratio)), 0., px(2.), OVERVIEW, rgb(ink.accent).opacity(1.));
                     }).size_full())
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         window.prevent_default();

@@ -41,12 +41,14 @@ async function creationFixture(t) {
   await writeFile(join(root, 'node_modules/vite/dist/node/index.js'), `export { build } from ${JSON.stringify(vite)}`)
   await writeFile(join(root, 'package.json'), '{"version":"1.0.0"}')
   for (const file of ['shared/creation.ts', 'shared/capabilities.ts', 'host/native/business/creation.ts',
+    'host/native/business/creation-queue.ts', 'host/native/business/creation-ui.ts', 'main/creation/workspace/operations.ts',
     'main/atomic-json-file.ts', 'main/agent/creation-tool.ts']) {
     const dest = join(root, 'src', file)
     await mkdir(dirname(dest), { recursive: true })
     await copyFile(new URL(`../../src/${file}`, import.meta.url), dest)
   }
-  await mkdir(join(root, 'src/main/creation'))
+  await mkdir(join(root, 'src/main/creation'), { recursive: true })
+  await writeFile(join(root, 'src/host/native/business/registry.ts'), 'export const nativeBusinessLane = (domain: string) => domain')
   await writeFile(join(root, 'src/shared/events.ts'), 'export const events = []')
   await writeFile(join(root, 'src/main/creation/workspace.ts'), `import { events } from '../../shared/events'
     events.push('load workspace')

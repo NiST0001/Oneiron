@@ -16,7 +16,7 @@ fn provider_name(v: &Value) -> Option<&str> {
     }
 }
 
-fn model_name(v: &Value) -> String {
+pub(super) fn model_name(v: &Value) -> String {
     format!("{} / {}", provider_name(v).unwrap_or_default(), label(&v["id"]))
 }
 

@@ -12,7 +12,7 @@ it('applies the candidate to the locked SDK and passes the chosen executable dir
   const root = await mkdtemp(join(tmpdir(), 'oneiron-sdk-node-patch-'))
   try {
     const { target, version } = await preparePatchedRpcFixture(root)
-    expect(version).toMatchObject({ name: '@earendil-works/pi-coding-agent', version: expect.stringMatching(/^(1\.4\.0|1\.5\.2|1\.10\.0)$/u) })
+    expect(version).toMatchObject({ name: '@earendil-works/pi-coding-agent', version: expect.stringMatching(/^(1\.4\.0|1\.5\.2|1\.10\.0|1\.12\.0)$/u) })
 
     const source = await readFile(join(target, 'rpc-client.js'), 'utf8')
     const declaration = await readFile(join(target, 'rpc-client.d.ts'), 'utf8')
@@ -56,7 +56,7 @@ it('applies the candidate to the locked SDK and passes the chosen executable dir
     for (const [index, call] of calls.entries()) {
       expect(Array.from(call.args)).toEqual(['/fixture/entry.mjs', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--flag', 'value'])
       expect(call.options).toMatchObject({ cwd: '/fixture/work', env: { PATH: '/system/path', EXISTING: 'new', EXTRA: 'value' }, shell: false })
-      expect(Array.from(call.options.stdio as string[])).toEqual(index < 3 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe'])
+      expect(Array.from(call.options.stdio as string[])).toEqual(index < 3 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'overlapped'])
     }
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -72,7 +72,7 @@ it('preflights the pinned files, applies idempotently, and rejects mixed or unkn
     await copyFile(join(sdk, 'package.json'), join(packageDir, 'package.json'))
     // copyFile preserves a read-only SDK's mode; only this fresh private copy is mutable.
     await chmod(join(packageDir, 'package.json'), 0o600)
-    await promisify(execFile)('git', ['apply', '--reverse', '--', join(process.cwd(), 'patches/pi-coding-agent-1.4.0-node-executable.patch')], { cwd: root })
+    await promisify(execFile)('git', ['-c', 'core.autocrlf=false', 'apply', '--reverse', '--', join(process.cwd(), 'patches/pi-coding-agent-1.4.0-node-executable.patch')], { cwd: root })
     const pristineDeclaration = await readFile(join(target, 'rpc-client.d.ts'), 'utf8')
     const run = () => promisify(execFile)(process.execPath, [join(process.cwd(), 'scripts/apply-sdk-patches.mjs'), '--sdk-dir', packageDir])
     expect((await run()).stdout).toContain('Applied')

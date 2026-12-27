@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMigrationUsageCapture } from '../../../../src/host/native/migration/migration-usage'
 
+// The in-memory filesystem below models a POSIX volume, including '/' directory entries.
+vi.mock('node:path', async original => {
+  const { posix } = await original<typeof import('node:path')>()
+  return { ...posix, default: posix }
+})
+
 vi.mock('../../../../src/main/usage-ledger-store', async original => {
   const actual = await original<typeof import('../../../../src/main/usage-ledger-store')>()
   return { ...actual, UsageLedgerStore: class extends actual.UsageLedgerStore {

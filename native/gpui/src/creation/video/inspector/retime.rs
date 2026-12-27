@@ -66,7 +66,36 @@ impl CreationPanel {
         let cursor = self.video.cursor;
         let local = cursor - start(clip);
         let keys = rows(&self.form[&scope]["draft"]);
-        let i = keys.partition_point(|p| at(p) <= local) - 1;
+        let i = keys.partition_point(|p| at(p) <= local).saturating_sub(1);
+        let curve: Vec<_> = keys.iter().map(|k| {
+            let time=at(k);
+            let value=rate(&self.value(&format!("{scope}{time}"),cx)).unwrap_or_else(|_|k["speed"].as_f64().unwrap_or(1.));
+            (time,value)
+        }).collect();
+        let length=duration(clip).max(1);
+        let peak=curve.iter().fold(1_f64,|v,(_,s)|v.max(s.abs()));
+        let ink=self.palette.colors();
+        let bounds=Rc::new(Cell::new(gpui::Bounds::default()));
+        let slot=bounds.clone();
+        let origin=start(clip);
+        body=body.child(div().w_full().h(px(76.)).cursor_pointer().child(gpui::canvas(move |area,_,_|slot.set(area),
+            move |area,_,window,_|{
+                let x=|at:i64|area.left()+area.size.width*(at as f32/length as f32);
+                let y=area.center().y;
+                window.paint_quad(gpui::fill(gpui::Bounds::new(gpui::point(area.left(),y),gpui::size(area.size.width,px(1.))),rgb(ink.muted)));
+                for (j,&(t,v)) in curve.iter().enumerate(){
+                    let right=x(curve.get(j+1).map_or(length,|p|p.0));
+                    let top=y-px((v/peak*32.) as f32);
+                    let color=rgb(if j==i {ink.accent}else{ink.text});
+                    window.paint_quad(gpui::fill(gpui::Bounds::new(gpui::point(x(t),top),gpui::size((right-x(t)).max(px(1.)),px(2.))),color));
+                    let start=if j==0 {y}else{y-px((curve[j-1].1/peak*32.) as f32)};
+                    window.paint_quad(gpui::fill(gpui::Bounds::new(gpui::point(x(t),top.min(start)),gpui::size(px(2.),(top-start).abs())),color));
+                }
+            }).size_full()).on_mouse_down(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseDownEvent,_,cx|{
+                let b=bounds.get();
+                this.timeline_seek(origin+(((event.position.x-b.left())/b.size.width*length as f32) as i64).clamp(0,length-1));
+                cx.notify();
+            })));
         let first = at(&keys[i]);
         let field = format!("{scope}{first}");
         let initial = keys[i]["speed"].to_string();
@@ -107,11 +136,15 @@ mod tests {
     fn source_readout_follows_reverse_edges_turns_and_fractional_steps() {
         let clip = json!({"offset":1.5, "speed":-0.5, "speedKeys":[{"at":3,"speed":2}]});
         let spans = speed_spans(&clip, 6);
-        let pictures = (0..6).map(|at| spans.iter().rfind(|s| s.at <= at as f64).unwrap().picture(at));
+        let pictures = (0..6).map(|at| spans[SpeedSpan::index_at(&spans, at as f64)].picture(at));
         assert_eq!(pictures.collect::<Vec<_>>(), [2, 2, 1, 1, 3, 5]);
         assert_eq!(spans[1].source_at(3.), 1.5);
         let backwards = speed_spans(&json!({"speed":-0.1}), 21);
         assert_eq!(backwards[0].picture(11), 0);
+        let keyed = speed_spans(&json!({"speedKeys":[{"at":0,"speed":-0.1}]}), 21);
+        for at in -1..=21 {
+            assert_eq!(backwards[0].picture(at), keyed[0].picture(at));
+        }
     }
 
     #[test]

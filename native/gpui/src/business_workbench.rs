@@ -46,14 +46,14 @@ pub(crate) fn global_request(request: &BusinessRequest) -> bool {
         Some("usage" | "plugins" | "notifications" | "bots" | "creation") => true,
         Some("capabilities") => matches!(request.params["operation"].as_str(), Some("question.get" | "question.set"))
             || (matches!(request.params["operation"].as_str(), Some("snapshot" | "update")) && request.params["target"].is_null()),
-        Some("preferences") => matches!(request.params["operation"].as_str(), Some("read" | "theme.set" | "display.set" | "migration.set" | "tools.set" | "tools.check" | "about" | "about.page" | "diagnostics.read")),
+        Some("preferences") => matches!(request.params["operation"].as_str(), Some("read" | "theme.set" | "display.set" | "migration.set" | "tools.set" | "tools.check" | "speech.set" | "multimodal.set" | "update.check" | "update.open" | "about" | "about.page" | "diagnostics.read")),
         _ => false,
     }
 }
 pub(crate) fn settings_read(request: &BusinessRequest) -> bool {
     matches!((request.params["domain"].as_str(), request.params["operation"].as_str()),
         (Some("creation"), Some("settings"))
-        | (Some("bots"), Some("group.read" | "group.relations" | "list" | "banks" | "read" | "local" | "status" | "memory" | "detail"))
+        | (Some("bots"), Some("channel.list" | "group.read" | "group.relations" | "list" | "banks" | "read" | "local" | "status" | "memory" | "detail"))
         | (Some("models"), Some("snapshot" | "pageSnapshot" | "authState"))
         | (Some("preferences"), Some("read" | "session.read" | "about" | "about.page" | "diagnostics.read"))
         | (Some("capabilities"), Some("snapshot" | "policy.get" | "trust.get" | "question.get" | "mode.get"))
@@ -227,7 +227,7 @@ pub struct BusinessWorkbench {
     creation_scope: BusinessScope,
     creation_dock: CreationDock,
     plugins: Entity<PluginsPanel>,
-    preferences: Entity<PreferencesPanel>,
+    pub(crate) preferences: Entity<PreferencesPanel>,
     input_enabled: bool,
     asset_drag: bool,
     refresh_pending: bool,

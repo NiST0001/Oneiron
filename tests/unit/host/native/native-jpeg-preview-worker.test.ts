@@ -45,6 +45,16 @@ describe('NativeJpegPreviewWorker private process lifetime', () => {
     expect(() => new NativeJpegPreviewWorker(owner, '/native/oneiron').encode({}, source, guard)).toThrow('owner')
     expect(mock.spawn).not.toHaveBeenCalled()
   })
+  it('passes only the crop settings and image bytes to the avatar worker', async () => {
+    const fixture = childFixture(); mock.spawn.mockReturnValue(fixture.child)
+    const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/oneiron')
+    const operation = helper.encode(owner, source, guard, { path: '/local/avatar.png', x: 75, y: 50, zoom: 200 })
+    await Promise.resolve()
+    expect(mock.spawn).toHaveBeenLastCalledWith('/native/oneiron', ['--avatar-worker', '75', '50', '200'], expect.any(Object))
+    fixture.child.stdout.emit('data', receipt(source))
+    fixture.finishInput(); fixture.close()
+    expect((await operation).length).toBe(33)
+  })
   it('publishes only after actual child/stdio and all input callbacks close', async () => {
     const fixture = childFixture(); mock.spawn.mockReturnValue(fixture.child)
     const owner = {}, helper = new NativeJpegPreviewWorker(owner, '/native/oneiron')

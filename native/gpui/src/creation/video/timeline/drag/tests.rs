@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn successive_moves_reuse_owned_frames_but_keep_absolute_edits() {
+    let original=json!({"tracks":[{"id":"v","kind":"video","clips":[{"id":"a","link":"l","start":10,"duration":3}]},
+        {"id":"s","kind":"audio","clips":[{"id":"b","link":"l","start":10,"duration":3}]}]});
+    let ui=VideoState{track:"v".into(),..Default::default()};
+    let mut drag=Drag{ids:vec!["a".into()],..edge_drag(Some("a"),Edge::Body,3)};
+    let mut held=None;
+    for delta in [3,12,1,-8,6] {
+        drag.delta=delta;
+        drop(held.replace(check_frame(&drag, &original, &ui)));
+    }
+}
+
+// Compare a rendered frame and its release batch with a projection from the untouched source.
+fn check_frame(drag: &Drag, original: &Value, ui: &VideoState) -> Rc<Value> {
+    let frame = drag.preview(original, ui).unwrap();
+    let cached = drag.projection(original, ui);
+    let (seq, ops, cursor) = cached.result.as_ref().unwrap();
+    let (expected, edits, at) = drag.project(original, ui).unwrap();
+    assert!(Rc::ptr_eq(&frame, seq));
+    assert_eq!((&**seq, ops, *cursor), (&expected, &edits, at));
+    drag.preview.set(Some(cached));
+    frame
+}
+
+#[test]
+fn movement_restores_sort_ties_and_each_buffers_previous_destination() {
+    let original = json!({"tracks":[
+        {"id":"v","kind":"video","clips":[{"id":"a","link":"pair","start":10,"duration":5},
+            {"id":"stationary","start":20,"duration":4}]},
+        {"id":"s","kind":"audio","clips":[{"id":"b","link":"pair","start":10,"duration":5}]},
+        {"id":"dest","kind":"video","clips":[{"id":"c","start":12,"duration":3}]},
+        {"id":"locked","kind":"video","locked":true}
+    ]});
+    let ui = VideoState { track:"v".into(), ..Default::default() };
+    let mut drag = Drag { ids:vec!["a".into()], ..edge_drag(Some("a"), Edge::Body, 18) };
+    drop(check_frame(&drag, &original, &ui));
+    drag.delta = 10;
+    let mut held = check_frame(&drag, &original, &ui);
+    assert_eq!(id(&held["tracks"][0]["clips"][0]), "a");
+    let insert = |index| Destination::Insert { index, lane:json!({"id":"new","kind":"video","clips":[]}) };
+    for (delta, to) in [(0, Some(Destination::Lane("dest".into()))), (5, Some(insert(3))),
+        (-6, Some(insert(0))), (11, Some(Destination::Lane("dest".into()))), (2, None), (-20, None)] {
+        drag.delta = delta;
+        drag.destination = to;
+        let next = check_frame(&drag, &original, &ui);
+        assert!(!Rc::ptr_eq(&held, &next));
+        held = next;
+    }
+    drag.destination = Some(Destination::Lane("locked".into()));
+    assert!(drag.preview(&original, &ui).is_none());
+    drag.destination = None;
+    check_frame(&drag, &original, &ui);
+}
+
+#[test]
+fn trims_reuse_unrelated_lane_and_keep_original_offsets_through_reversals() {
+    let original = json!({"tracks":[
+        {"id":"v","kind":"video","clips":[{"id":"c","link":"l","start":20,"duration":40,"offset":6.5},
+            {"id":"fixed","start":30,"duration":4}]},
+        {"id":"s","kind":"audio","clips":[{"id":"sound","link":"l","start":20,"duration":40,"offset":6.5}]},
+        {"id":"unrelated","kind":"video","clips":[{"id":"other","start":10,"duration":1}]}
+    ]});
+    let ui = VideoState { track:"v".into(), ..Default::default() };
+    for edge in [Edge::Head, Edge::Tail] {
+        let mut drag = edge_drag(Some("c"), edge, 15);
+        let frame = check_frame(&drag, &original, &ui);
+        let untouched = rows(&frame["tracks"][2]["clips"]).as_ptr();
+        drop(frame);
+        for delta in [10, -19, 80, 3] {
+            drag.delta = delta;
+            let frame = check_frame(&drag, &original, &ui);
+            assert_eq!(rows(&frame["tracks"][2]["clips"]).as_ptr(), untouched);
+        }
+    }
+}
+
+#[test]
 fn snapping_keeps_stationary_keys_and_excludes_moving_linked_media() {
     let seq = json!({"markers":[{"at":50}],"captions":[{"start":48,"duration":7}],
         "compositions":[{"start":60,"duration":20,"cuts":[{"at":3}]}],
@@ -70,7 +147,12 @@ fn ai_head_fixes_the_end_and_restores_marks_and_the_edited_opening() {
         {"kind":"audio","id":"s","start":90,"duration":450,"clips":[{"link":"v","start":90,"duration":450,"offset":0}]}
     ]});
     let ui = VideoState { track: "v".into(), ..Default::default() };
-    let (mut preview, edit, cursor) = edge_drag(None, Edge::Head, 130).project(&seq, &ui).unwrap();
+    let mut drag = edge_drag(None, Edge::Head, 130);
+    for delta in [130, 305, -60, 130] {
+        drag.delta = delta;
+        check_frame(&drag, &seq, &ui);
+    }
+    let (mut preview, edit, cursor) = drag.project(&seq, &ui).unwrap();
     assert_eq!(edit, [command("v", "track.resize", json!({"head":true,"duration":300,"snap":false,"scale":false}))]);
     assert_eq!(cursor, 240);
     for t in rows(&preview["tracks"]) { assert_eq!((start(t), end(t)), (240, 540)); }
@@ -82,6 +164,85 @@ fn ai_head_fixes_the_end_and_restores_marks_and_the_edited_opening() {
     let mut expected = seq;
     expected["tracks"][0]["shots"][1]["prompt"] = json!("接续");
     assert_eq!(restored, expected);
+}
+
+#[test]
+fn nested_generation_trim_orders_the_lane_and_guides_the_projected_cut() {
+    for kind in ["aiVideo", "aiAudio"] {
+        let seq = json!({"fps":24,"fpsDen":1,"tracks":[{"id":"lane","start":48,"duration":96,
+            "generations":[{"id":"first","kind":kind,"start":48,"duration":24},
+                {"id":"g","kind":kind,"start":96,"duration":48}]}]});
+        let ui = VideoState { track:"g".into(), ..Default::default() };
+        let mut drag = Drag { edges:vec![96], ..edge_drag(None, Edge::Head, -68) };
+        let frame = check_frame(&drag, &seq, &ui);
+        let lane = &frame["tracks"][0];
+        assert_eq!(id(&lane["generations"][0]), "g");
+        assert_eq!((start(lane), end(lane)), (24, 144));
+        assert_eq!(drag.projected_delta(), Some(-72));
+        drag.delta = -4;
+        check_frame(&drag, &seq, &ui);
+        assert_eq!(drag.projected_delta(), None);
+    }
+}
+
+#[test]
+fn pending_retimed_trim_keeps_the_original_clock_for_linked_audio() {
+    let seq = json!({"id":"s","tracks":[
+        {"id":"v","kind":"video","clips":[{"id":"c","link":"l","start":20,"duration":40,"speed":-1}]},
+        {"id":"a","kind":"audio","clips":[{"id":"sound","link":"l","start":20,"duration":40,"speed":-1}]}]});
+    let mut panel = CreationPanel::new(Default::default());
+    panel.wire.set_scope(BusinessScope { epoch:1, active:true, target:None, selection:0 });
+    panel.data["project"] = json!({"id":"p","revision":1,"sequences":[seq]});
+    panel.video.sequence = "s".into();
+    panel.video.track = "v".into();
+    for pointer in [Pointer::Select, Pointer::Ripple] {
+        panel.video.desk.pointer = pointer;
+        for (edge, delta, offset) in [(Edge::Head, 5, 5), (Edge::Head, -5, -5), (Edge::Tail, -5, 0)] {
+            let (preview, edits, _) = edge_drag(Some("c"), edge, delta).projection(&seq, &panel.video).result.unwrap();
+            let req = panel.wire.request("timeline.edit", json!({"projectId":"p","revision":1,"sequenceId":"s","edits":edits})).unwrap();
+            panel.video.pending_drop = Some(preview.clone());
+            let clip = &preview["tracks"][1]["clips"][0];
+            assert_eq!(panel.trim_clock("a", clip), Some((&seq["tracks"][1]["clips"][0], offset)));
+            panel.wire.rejected(req.ticket);
+            assert_eq!(panel.trim_clock("a", clip), Some((clip, 0)));
+        }
+    }
+}
+
+#[test]
+fn control_reserves_generation_edges_for_scaling() {
+    for edge in [Edge::Head, Edge::Tail, Edge::Body] {
+        let generation = Target::Block { clip: None, edge };
+        assert_eq!(generation.toggle_selection(true, false), edge == Edge::Body);
+        let media = Target::Block { clip: Some("c".into()), edge };
+        assert!(media.toggle_selection(true, false));
+        assert!(!media.toggle_selection(true, true));
+        assert!(!media.toggle_selection(false, false));
+    }
+}
+
+#[test]
+fn mixed_move_keeps_one_legal_second_and_locked_pairs_block_the_preview() {
+    let mut seq = json!({"fps":30000,"fpsDen":1001,"tracks":[
+        {"id":"v","kind":"video","clips":[{"id":"c","start":46,"duration":3}],
+            "generations":[{"id":"g","kind":"aiVideo","start":90,"duration":30}]},
+        {"id":"a","kind":"audio","clips":[{"id":"s","link":"g","start":90,"duration":30}]}
+    ]});
+    let ui = VideoState { track:"v".into(), ..Default::default() };
+    let mut drag = Drag { ids:vec!["c".into(), "g".into()], ..edge_drag(Some("c"), Edge::Body, -200) };
+    for (delta, expected) in [(-200, -30), (21, 30), (-46, -30)] {
+        drag.delta = delta;
+        let frame = check_frame(&drag, &seq, &ui);
+        assert_eq!(drag.projected_delta(), Some(expected));
+        assert_eq!(start(&frame["tracks"][0]["clips"][0]), 46 + expected);
+        assert_eq!(start(&frame["tracks"][0]["generations"][0]), 90 + expected);
+        assert_eq!(start(&frame["tracks"][1]["clips"][0]), 90 + expected);
+        let (_, edits, cursor) = drag.project(&seq, &ui).unwrap();
+        assert_eq!(edits[0]["args"]["delta"], expected);
+        assert_eq!(cursor, 46 + expected);
+    }
+    seq["tracks"][1]["locked"] = json!(true);
+    assert!(drag.project(&seq, &ui).is_err());
 }
 
 #[test]
@@ -117,6 +278,62 @@ fn duration_steps_use_seconds_and_only_the_selected_model() {
     for t in [json!({"model":"m"}), json!({"model":"m","modelSpec":{"model":"old","durations":[5]}})] {
         assert_eq!(snap_track_duration(&seq, &t, 1350), 1349);
     }
+}
+
+#[test]
+fn media_edges_stop_at_source_boundaries_after_snapping_and_ripple_only_that_far() {
+    let asset = json!({"kind":"video","duration":1.,"fps":60});
+    let mut ui = VideoState { track:"v".into(), ..Default::default() };
+    for (mut clip, head, tail) in [
+        (json!({"offset":4.5}), 4, 15),
+        (json!({"offset":4,"speed":2}), 2, 3),
+        (json!({"offset":4,"speed":-2}), 3, 2),
+        // Source boundaries: 10 -> 4 -> 9 -> 8. Both ends can cross old turns.
+        (json!({"offset":4,"speed":-2,"speedKeys":[{"at":3,"speed":1},{"at":8,"speed":-0.5}]}), 10, 16),
+    ] {
+        clip["id"] = json!("c"); clip["start"] = json!(24); clip["duration"] = json!(10);
+        let seq = json!({"fps":30000,"fpsDen":1001,"tracks":[{"id":"v","kind":"video","clips":[clip,
+            {"id":"later","start":60,"duration":5,"offset":0}]}]});
+        for pointer in [Pointer::Select, Pointer::Ripple] {
+            ui.desk.pointer = pointer;
+            for (edge, at, change) in [(Edge::Head, 24, -head), (Edge::Tail, 34, tail)] {
+                let mut drag = edge_drag(Some("c"), edge, change);
+                drag.trim = TrimLimit::new(&seq, &seq["tracks"][0], &clip, &asset, edge == Edge::Head);
+                drag.edges = vec![at];
+                drag.points = vec![at + change + change.signum()];
+                drag.snap_delta(2.);
+                let preview = check_frame(&drag, &seq, &ui);
+                let clips = &preview["tracks"][0]["clips"];
+                let growth = change.abs();
+                assert_eq!(duration(&clips[0]), 10 + growth);
+                let (_, edits, _) = drag.projection(&seq, &ui).result.unwrap();
+                if pointer == Pointer::Ripple {
+                    assert_eq!(start(&clips[0]), 24);
+                    assert_eq!(start(&clips[1]), 60 + growth);
+                    assert_eq!(edits[0]["args"]["delta"], growth);
+                }
+                if pointer != Pointer::Ripple || edge == Edge::Head {
+                    assert_eq!(edits.last().unwrap()["args"]["duration"], 10 + growth);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn still_and_unknown_media_skip_the_out_point_but_reverse_keeps_source_zero() {
+    let seq = json!({"fps":24,"fpsDen":1});
+    let lane = json!({"kind":"video"});
+    let clip = json!({"duration":10,"offset":3});
+    let image = json!({"kind":"image","duration":0.1});
+    for head in [true, false] {
+        let limit = TrimLimit::new(&seq, &lane, &clip, &image, head);
+        assert!(limit.still && limit.extension.is_none());
+    }
+    assert_eq!(TrimLimit::new(&seq, &lane, &clip, &Value::Null, false).extension, None);
+    let reverse = json!({"duration":10,"offset":0.3,"speed":-0.1});
+    assert_eq!(TrimLimit::new(&seq, &lane, &reverse, &Value::Null, true).extension, None);
+    assert_eq!(TrimLimit::new(&seq, &lane, &reverse, &Value::Null, false).extension, Some(3));
 }
 
 #[test]

@@ -82,8 +82,9 @@ describe('native global provider authentication', () => {
   it('rejects replaced original challenge receipts despite an identical id', () => {
     const f = fixture()
     f.controller.begin('login', 'exact-provider', 'oauth')
+    const operationId = f.controller.read().operationId!
     f.snapshot().challenge!.receipt = {}
-    expect(() => f.controller.reply(f.controller.read().operationId!, 'original-request', 'private code')).toThrow('expired')
+    expect(() => f.controller.reply(operationId, 'original-request', 'private code')).toThrow('expired')
     expect(f.replies()).toBe(0)
   })
   it('does not project explicit sensitive replies into future state', () => {
@@ -161,6 +162,6 @@ describe('native global provider authentication', () => {
     expect(parseNativeP4ModelsArgs('login', { provider: 'exact-provider', authType: 'api_key' })).toEqual({ provider: 'exact-provider', authType: 'api_key' })
     expect(() => parseNativeP4ModelsArgs('login', { provider: 'exact-provider', authType: 'display-label' })).toThrow()
     expect(() => parseNativeP4ModelsArgs('cancelAuth', {})).toThrow()
-    expect(() => parseNativeP4ModelsArgs('openAuthUrl', { operationId: 'a', linkId: 'b', url: 'https://example.invalid' })).toThrow()
+    expect(parseNativeP4ModelsArgs('openAuthUrl', { operationId: 'a', linkId: 'b', url: 'https://example.invalid' })).toEqual({ operationId: 'a', linkId: 'b' })
   })
 })

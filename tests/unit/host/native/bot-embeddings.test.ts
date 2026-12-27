@@ -7,6 +7,7 @@ import { BotCollection } from '../../../../src/main/bots/collection'
 import { digest } from '../../../../src/main/bots/postgres-schema'
 import { embeddingOptions, providerEmbedding } from '../../../../src/main/memory/embeddings'
 import { invokeHindsight } from '../../../../src/main/memory/hindsight'
+import { BotMemory } from '../../../../src/main/memory/bot-memory'
 import { OrdinaryMemory } from '../../../../src/main/memory/ordinary'
 import type { PostgresRuntime } from '../../../../src/main/postgres/runtime'
 import { botSettings, type Bot, type Embedding, type Fact } from '../../../../src/shared/bots'
@@ -15,6 +16,23 @@ vi.mock('../../../../src/main/memory/hindsight', () => ({ invokeHindsight: vi.fn
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks() })
 const encoder: Embedding = { identifier: 'vendor/my-encoder', port: 2345, modelRevision: 'v1' }
 const response = (width: number) => Response.json({ data: [{ embedding: Array(width).fill(1) }] })
+
+it('stores integer scores for new, revised and forgotten memories in the same batch', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response(768))
+  const writes: unknown[][] = []
+  const db = { async query(sql: string, args?: unknown[]) {
+    if (args) writes.push(sql.startsWith('INSERT') || sql.includes('content=$5') ? args.slice(5, 7) : args.slice(4))
+  } }
+  const pg = { use: async (_db: string, run: (client: typeof db) => Promise<void>) => run(db) }
+  const memory = new BotMemory({ pg } as unknown as ConstructorParameters<typeof BotMemory>[0], '')
+  await memory.execute({ embedding: encoder } as Bot, { action: 'commit', changes: [
+    { operation: 'remember', content: '一', weight: 75.5, confidence: 0.9 },
+    { operation: 'update', id: 'a', content: '二', weight: 104, confidence: -1 },
+    { operation: 'forget', id: 'b', content: '', weight: 12.3, confidence: 0 },
+    { operation: 'forget', id: 'c', content: '', weight: -1, confidence: 0 }
+  ] })
+  expect(writes).toEqual([[76, 1], [100, 0], [12], [0]])
+})
 
 it('preserves old index identities and uses the Qwen instruction by family, not width', () => {
   const prefix = 'Instruct: Given a question, retrieve passages that answer the question\nQuery: '
@@ -130,7 +148,8 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
     await memory.execute(bot, { action: 'commit', changes: ['每周一上午九点开例会，地点在三楼', '周一九点例会', '周三休息'].map(content =>
       ({ operation: 'remember', content, weight: 60, confidence: 92 })) })
     const state = botState(repo.paths.runtime, async op => {
-      if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim') throw new Error(op.action)
+      if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim' || op.action === 'group' || op.action === 'recentGroups' || op.action === 'avatar'
+        || op.action === 'blockSender' || op.action === 'napcat') throw new Error(op.action)
       return memory.execute(bot, op)
     })
     const publish = vi.fn()
@@ -144,8 +163,15 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
     }, false, publish, () => true)
     await review()
     expect(fetch).toHaveBeenCalledTimes(4)
-    const page = await memory.manage('memory', {} as Parameters<typeof memory.manage>[1]) as { items: Fact[] }
+    const page = await memory.manage('memory', {} as Parameters<typeof memory.manage>[1])
+    if (!('items' in page) || !page.items) throw new Error('Expected a memory page')
     expect(page.items).toHaveLength(3)
+    const times = page.items.map(({ updatedAt }) => {
+      if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) throw new Error('Invalid memory timestamp')
+      return updatedAt
+    })
+    expect(times).toEqual([...times].sort((a, b) => b - a))
+    expect(page.items.at(-1)?.content).toBe('周三休息')
     expect(page.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ content: '每周一 9:00 三楼例会', weight: 60, confidence: 92 }),
       expect.objectContaining({ content: '周一九点例会', weight: 0 }),

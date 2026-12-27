@@ -46,7 +46,7 @@
              cwd: this.options.cwd,
              env: { ...process.env, ...this.options.env },
 -            stdio: ["pipe", "pipe", "pipe"],
-+            stdio: this.options.onHostPipe === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "pipe"],
++            stdio: this.options.onHostPipe === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "overlapped"],
 +            shell: false,
          });
          this.process = childProcess;

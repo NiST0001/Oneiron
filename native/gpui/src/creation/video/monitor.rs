@@ -1,21 +1,26 @@
 //! Playback and scrubbing share the current composition. A cached movie is optional.
 use super::*;
 use crate::controls::StatusHint;
-use gpui::{Bounds, DevicePixels, ObjectFit, StyledImage, canvas, fill, img, point, retain_all, size};
+use gpui::{AnyElement, Bounds, DevicePixels, ObjectFit, StyledImage, canvas, fill, img, point, retain_all, size};
 use std::path::Path;
 
 mod controls;
+mod output;
+pub(super) mod original;
+pub(super) use output::Output;
 mod range;
 mod source;
+mod quality;
 #[cfg(test)]
 mod tests;
 mod transform;
+mod trim;
 mod transport;
 
 pub(super) use controls::Controls;
 pub(super) use range::{Interval, Mark};
-use source::Mode;
-pub(super) use source::Quality;
+use quality::Mode;
+pub(super) use quality::Quality;
 
 fn program_resolution(seq: &Value) -> gpui::Size<DevicePixels> {
     size(DevicePixels::from(seq["width"].as_u64().unwrap_or(1)),
@@ -48,6 +53,51 @@ fn guides(seq: &Value, safe: bool, thirds: bool) -> impl IntoElement + use<> {
     }).absolute().inset_0().size_full()
 }
 
+impl VideoState {
+    pub(super) fn program_frame(&self) -> i64 {
+        self.assist.preview.unwrap_or(self.cursor)
+    }
+
+    fn program_picture(&self, data: &Value, angle: usize) -> Option<ProgramPicture> {
+        if let Some(path) = self.preview_file(data) {
+            return Some(ProgramPicture::Still(path.to_owned()));
+        }
+        self.playback.surface(angle).or_else(|| self.shuttle.as_ref()?.previous(angle)).map(ProgramPicture::Movie)
+    }
+
+    fn show_placement(&self, generating: bool, trimming: bool) -> bool {
+        !generating && !trimming && self.assist.preview.is_none()
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub(in crate::creation) enum ProgramPicture {
+    Movie(VideoPicture),
+    Still(String),
+}
+
+impl ProgramPicture {
+    fn draw(&self, screen: Div) -> Div {
+        match self {
+            Self::Movie(image) => screen.child(image.element()),
+            // Each window releases its local atlas entry when the still leaves the screen.
+            Self::Still(path) => screen.image_cache(retain_all(format!("video-monitor-{path}")))
+                .child(img(Path::new(path)).absolute().inset_0().size_full().object_fit(ObjectFit::Contain)
+                    .with_fallback(|| div().child(crate::i18n::tr("预览图读取失败")).into_any_element())),
+        }
+    }
+}
+
+struct Cover {
+    layer: AnyElement,
+    hint: Option<String>,
+    replaces_picture: bool,
+}
+
+fn show_program(generating: bool, cover: Option<&Cover>) -> bool {
+    !generating && !cover.is_some_and(|c| c.replaces_picture)
+}
+
 fn generating_at(seq: &Value, key: &str, frame: i64) -> bool {
     generation(seq, key).is_some_and(|(lane, clip)| {
         let flag = if audio(lane) { "muted" } else { "hidden" };
@@ -58,24 +108,30 @@ fn generating_at(seq: &Value, key: &str, frame: i64) -> bool {
 impl CreationPanel {
     pub(super) fn toggle_monitor(&mut self, cx: &mut Context<Self>) {
         if self.video.playback.playing() { self.video.playback.pause(); cx.notify(); return; }
+        if let Err(error) = self.start_monitor(cx) { self.error = Some(error); }
+    }
+
+    // A one-frame loop seeks to its still without starting playback.
+    pub(in crate::creation) fn start_monitor(&mut self, cx: &mut Context<Self>) -> Result<bool, String> {
         if self.properties_pending() { self.flush_properties(cx); }
-        let Some((first, repeat)) = self.playback_start() else {
-            self.error = Some(crate::i18n::tr("时间线为空，请先添加片段。").into());
-            return;
-        };
+        let (first, repeat) = self.playback_start().ok_or_else(|| crate::i18n::tr("时间线为空，请先添加片段。"))?;
         let resumed = first == self.video.cursor && !self.saving_properties()
             && self.video.movie(&self.data, self.form["useProxies"] == true).is_some()
             && self.video.playback.resume_matching(first, repeat);
-        if !resumed && repeat.is_some_and(|range| range.first == range.last) { self.timeline_seek(first); return; }
+        if !resumed && repeat.is_some_and(|range| range.first == range.last) {
+            self.timeline_seek(first);
+            return Ok(false);
+        }
         if self.video.cursor != first { self.timeline_seek(first); }
         self.video.playing = None;
         self.video.preview_revision = None;
         self.error = None;
-        if resumed { cx.notify(); return; }
+        if resumed { cx.notify(); return Ok(true); }
         self.video.playback.start(first, repeat);
         // Start the recipe read on the click itself. The render path also handles
         // seeks and a preview channel that was occupied at the time of the click.
         self.request_monitor_source(cx);
+        Ok(self.program_running())
     }
 
     pub(super) fn toggle_storyboard(&mut self, cx: &mut Context<Self>) {
@@ -103,24 +159,25 @@ impl CreationPanel {
     }
 
     fn storyboard_asset(&self, seq: &Value) -> Option<&Value> {
-        let at = self.video.cursor;
+        let at = self.video.program_frame();
         let selected = owner(seq, &self.video.track);
         let key = selected.and_then(|t| preview_asset(t, at))
             .or_else(|| rows(&seq["tracks"]).iter().find_map(|t| preview_asset(t, at)))?;
         find(&self.data["project"]["assets"], key)
     }
 
-    pub(super) fn video_monitor(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn video_monitor(&mut self, seq: &Rc<Value>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.advance_shuttle(seq, window, cx);
         self.apply_quality(seq);
         if !self.video.switcher.is_empty() && find(&seq["compositions"], &self.video.switcher).is_none() {
             self.video.switcher.clear();
         }
         let movie = if self.saving_properties() { None } else { self.video.movie(&self.data, self.form["useProxies"] == true) };
-        if movie.is_none() && self.video.playback.needs_source() && !self.hover.wire.busy() {
+        if (self.video.quality.pending.is_some() || movie.is_none() && self.video.playback.needs_source()) && !self.hover.wire.busy() {
             cx.defer_in(window, |this, _, cx| this.request_monitor_source(cx));
         }
         let has_audio = movie.is_some_and(|m| m["hasAudio"] == true);
+        let sound_enabled = self.video.shuttle.is_none() && (movie.is_none() || has_audio);
         let live = movie.is_some_and(|m| m["live"].is_object());
         if let Some(shuttle) = &mut self.video.shuttle {
             let mut error = None;
@@ -131,35 +188,37 @@ impl CreationPanel {
                 self.error = Some(error);
             }
         } else {
-            self.video.playback.update(movie, seq, &mut self.video.cursor, &mut self.error, window, cx);
+            let mut cursor = self.video.program_frame();
+            self.video.playback.update(movie, seq, &mut cursor, &mut self.error, window, cx);
+            if self.video.assist.preview.is_none() { self.video.cursor=cursor; }
         }
+        self.collect_quality();
         let angle = self.program_angle(seq);
-        let image = self.video.playback.surface(angle).or_else(|| self.video.shuttle.as_ref()?.previous(angle));
-        let frame = self.video.cursor;
+        let image = self.video.program_picture(&self.data, angle);
+        let frame = self.video.program_frame();
         let rate = fps(seq);
-        let length = extent(seq);
+        let length = self.geometry(seq).length;
         let marked = self.marked_interval(length);
-        let preview = self.video.preview_file(&self.data);
         let p = self.palette;
         let mut screen = studio::media_well().min_h_0().flex_1();
         if self.video.quality.mode == Mode::Auto { screen = screen.child(self.video.quality.measure(seq)); }
-        let showing_movie = image.is_some();
+        let showing_movie = matches!(image, Some(ProgramPicture::Movie(_)));
         // The decoder and mix above keep advancing underneath the visual placeholder.
         let dots = self.clip_generation(id(seq), |key| generating_at(seq, key, frame), cx);
-        let cover = if dots.is_some() { None } else {
-            self.positioned_cover(seq, showing_movie || preview.is_some(), window, cx)
-        };
+        let pair = self.trim_pair(seq, window, cx);
+        let cover = if self.video.show_placement(dots.is_some(), pair.is_some()) {
+            self.positioned_cover(seq, image.is_some(), window, cx)
+        } else { None };
+        // Editing handles and the trim comparison stay on the main monitor.
+        let program = image.as_ref().filter(|_| show_program(dots.is_some(), cover.as_ref()));
+        self.video.publish_program(program.cloned(), cx);
         let show_guides = dots.is_none() && length > 0;
-        if let Some(dots) = dots {
+        if let Some(pair) = pair {
+            screen = pair;
+        } else if let Some(dots) = dots {
             screen = screen.bg(gpui::transparent_black()).child(dots);
-        } else if let Some(image) = image {
-            screen = screen.child(image.element());
-        } else if let Some(path) = preview {
-            // GPUI decodes local paths on its background executor. Scope the cache to
-            // this still so changing frames or leaving the page releases its atlas image.
-            screen = screen.image_cache(retain_all(format!("video-monitor-{path}")))
-                .child(img(Path::new(path)).absolute().inset_0().size_full().object_fit(ObjectFit::Contain)
-                    .with_fallback(|| div().child(crate::i18n::tr("预览图读取失败")).into_any_element()));
+        } else if let Some(image) = &image {
+            screen = image.draw(screen);
         } else if cover.is_none() && let Some(asset) = self.storyboard_asset(seq) {
             let path = label(&asset["thumbnail"]);
             screen = if path.is_empty() { screen.child(label(&asset["name"]).to_owned()) }
@@ -170,8 +229,8 @@ impl CreationPanel {
                 .child(studio::caption(crate::i18n::tr("从素材栏插入片段，或在时间线添加轨道"), p));
         }
         let mut placement = None;
-        if let Some((cover, hint)) = cover {
-            screen = screen.child(cover);
+        if let Some(Cover { layer, hint, .. }) = cover {
+            screen = screen.child(layer);
             placement = hint;
         }
         let player = &self.video.playback;
@@ -179,15 +238,16 @@ impl CreationPanel {
             screen = screen.child(guides(seq, player.safe_areas, player.thirds));
         }
         let muted = player.muted;
-        let sound_enabled = self.video.shuttle.is_none() && (movie.is_none() || has_audio);
         let controls = self.monitor_controls(length, sound_enabled, window, cx);
-        let caption = placement.unwrap_or_else(|| if let Some(shuttle) = &self.video.shuttle {
+        let caption = placement.unwrap_or_else(|| if let Some(at)=self.video.assist.preview {
+            crate::tr_format!("浏览 · 第 {at} 帧","Skim · Frame {at}")
+        } else if let Some(shuttle) = &self.video.shuttle {
             format!("{:+}× · {}", shuttle.speed, crate::i18n::tr("已静音"))
         } else if showing_movie {
             let source = if !self.video.switcher.is_empty() { crate::i18n::tr("多机位切台") } else if live { crate::i18n::tr("直接合成") } else { crate::i18n::tr("预渲染") };
             let sound = if !has_audio { crate::i18n::tr("无音轨") } else if muted { crate::i18n::tr("已静音") } else { crate::i18n::tr("含混音") };
             format!("{source} · {sound}")
-        } else if preview.is_some() { crate::i18n::tr("精确预览").into() }
+        } else if image.is_some() { crate::i18n::tr("精确预览").into() }
         else if self.video.playing.is_some() { crate::i18n::tr("静音分镜预演").into() }
         else if length == 0 { String::new() } else { crate::i18n::tr("分镜 · 视频封面").into() });
         let spec = if player.show_stats && showing_movie {
@@ -198,6 +258,13 @@ impl CreationPanel {
         let head = div().w_full().flex().flex_none().gap_2().items_center()
             .child(studio::heading(crate::i18n::tr("节目")).text_size(type_px(16.)).line_height(px(21.)).flex_none())
             .child(studio::caption(&caption, p).flex_1().truncate())
+            .children(player.peaks.filter(|_|showing_movie && player.playing() && !muted && has_audio).map(|levels| {
+                div().w(px(76.)).flex_none().flex().flex_col().gap(px(2.)).children(levels.map(|v|{
+                    let level=(1.+v.max(0.001).log10()/3.).clamp(0.,1.);
+                    div().w_full().h(px(4.)).bg(rgb(p.colors().muted).opacity(0.35)).child(
+                        div().h_full().w(gpui::relative(level)).bg(rgb(if v>=0.98 {p.colors().accent}else{p.colors().text})))
+                }))
+            }))
             .child(studio::caption(&spec, p).truncate());
         let panel = pane(p, cx).items_center().gap_1().p(px(9.))
             .child(head).child(screen)

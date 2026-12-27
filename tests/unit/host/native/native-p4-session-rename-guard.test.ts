@@ -1,9 +1,10 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentBridge } from '../../../../src/main/agent/agent-bridge'
 
 function fixture() {
-  const path = '/sdk/session.jsonl'
-  const backend = { key: 'session', cwd: '/project', client: { setSessionName: vi.fn(async () => {}) },
+  const path = fixturePath('/sdk/session.jsonl')
+  const backend = { key: 'session', cwd: fixturePath('/project'), client: { setSessionName: vi.fn(async () => {}) },
     capability: { quarantined: false }, controlDispatchPromises: new Set<Promise<unknown>>() }
   const bridge = Object.assign(Object.create(AgentBridge.prototype), {
     backendPool: new Map([['session', backend]]), backendKeysBySessionPath: new Map([[path, 'session']]),
@@ -22,7 +23,7 @@ describe('native rename actual SDK invocation guard', () => {
     const { bridge, path, backend } = fixture()
     const target = { cwd: backend.cwd, sessionPath: path, sessionId: 'selected', selectionRevision: 2 }
     const other = { client: { setSessionName: vi.fn() } }
-    Object.assign(bridge, { win: { webContents: { id: 1 } }, activeSessionPath: '/sdk/other.jsonl', getActiveBackend: () => other })
+    Object.assign(bridge, { win: { webContents: { id: 1 } }, activeSessionPath: fixturePath('/sdk/other.jsonl'), getActiveBackend: () => other })
     Object.assign(backend, { sessionPath: path, phase: 'running', busy: true })
     const state = { sessionId: target.sessionId, sessionFile: path, isStreaming: true, pendingMessageCount: 1 }
     Object.assign(backend.client, { getState: async () => state })

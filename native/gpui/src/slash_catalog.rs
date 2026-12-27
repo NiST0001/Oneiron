@@ -42,7 +42,7 @@ impl Trigger {
     }
 }
 
-const COUNT: usize = 32;
+const COUNT: usize = 34;
 static CATALOG: [Command; COUNT] =
     parse_catalog(include_str!("../../../src/shared/slash-commands.ts").as_bytes());
 

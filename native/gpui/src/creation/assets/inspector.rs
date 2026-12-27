@@ -51,6 +51,14 @@ fn selected(form: &Value) -> Option<&str> {
 }
 
 impl CreationPanel {
+    pub(in crate::creation) fn graph_open(&self) -> bool {
+        self.asset_grid.inspector.tab == Some(Tab::Graph)
+    }
+
+    pub(in crate::creation) fn show_graph(&mut self, open: bool) {
+        if self.graph_open() != open { self.asset_grid.inspector.toggle(Tab::Graph); }
+    }
+
     fn details_title(&self) -> &'static str {
         if self.entity_target() { tr("实体详情") } else { tr("素材详情") }
     }

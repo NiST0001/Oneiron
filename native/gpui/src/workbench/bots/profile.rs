@@ -1,4 +1,6 @@
 use super::*;
+#[path = "profile/channels.rs"]
+pub(super) mod channels;
 use crate::system::file_picker::{self, Mode, PickerOutcome, WindowPicker};
 use gpui::EntityInputHandler;
 
@@ -171,16 +173,14 @@ impl BotPanel {
     fn wake_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use crate::i18n::tr;
         let enabled = self.form["wakeup"]["enabled"] == true;
-        let speak = self.form["wakeup"]["speak"] == true;
-        let mut buttons = style::actions().child(self.choice("wake-enable", tr("定时唤醒"), enabled, window, cx,
-            move |p| p.form["wakeup"]["enabled"] = json!(!enabled)));
+        let mut card = style::settings_card(tr("自主活动"), "", self.palette, cx)
+            .child(style::actions().child(self.choice("wake-enable", tr("允许自主活动"), enabled, window, cx,
+                move |p| p.form["wakeup"]["enabled"] = json!(!enabled))))
+            .child(tr("可自行唤醒、调用已授权工具、发送私聊和群消息，可能持续产生费用。开启时若无计划，约 1 分钟后唤醒一次，之后按计划执行。关闭后暂停计划，空闲反思保持独立。"));
         if enabled {
-            buttons = buttons.child(self.choice("wake-speak", tr("唤醒后允许发言"), speak, window, cx,
-                move |p| p.form["wakeup"]["speak"] = json!(!speak)));
-        }
-        let mut card = style::settings_card(tr("自主唤醒"), "", self.palette, cx)
-            .child(buttons).child(tr("到时独立执行计划，可调用已授权工具并产生费用。关闭后暂停计划，空闲反思照常运行。"));
-        if enabled {
+            if let Some(at) = self.form["wakeup"]["next"]["at"].as_f64() {
+                card = card.child(style::settings_row(tr("下次唤醒"), &oneiron_native_dev::conversation_time::absolute(at), self.palette));
+            }
             card = card.child(pair(
                 self.field("/wakeup/quietStart", tr("免打扰开始（HH:MM，可留空）"), false, window, cx),
                 self.field("/wakeup/quietEnd", tr("免打扰结束（HH:MM，可留空）"), false, window, cx)));
@@ -193,8 +193,11 @@ impl BotPanel {
         for (i, plan) in rows(&self.form["wakeup"]["plans"]).iter().enumerate() {
             let at = oneiron_native_dev::conversation_time::absolute(plan["at"].as_f64().unwrap_or_default());
             let mut row = style::settings_row(&at, "", self.palette).child(div().w_full().min_w_0().child(label(&plan["intent"]).to_owned()));
+            if plan["interrupted"] == true {
+                row = row.child(tr("上次执行未确认完成，请核对结果后重新安排或取消。"));
+            }
             if edit.is_null() {
-                let update = json!({"operation":"update","id":plan["id"],"intent":plan["intent"],"seconds":""});
+                let update = json!({"operation":"update","id":plan["id"],"intent":plan["intent"],"seconds":"","resume":plan["interrupted"] == true});
                 let cancel = json!({"operation":"cancel","id":plan["id"]});
                 row = row.child(style::actions()
                     .child(self.action(("wake-update", i), tr("修改"), window, cx, move |p,_| p.wake_edit(update.clone())))
@@ -206,7 +209,7 @@ impl BotPanel {
         }
         if edit.is_object() {
             if edit["operation"] != "cancel" {
-                let title = if edit["operation"] == "update" { tr("延后秒数（从保存起算，留空保留原时间）") } else { tr("多少秒后唤醒") };
+                let title = if edit["operation"] == "update" && edit["resume"] != true { tr("延后秒数（从保存起算，留空保留原时间）") } else { tr("多少秒后唤醒") };
                 card = card.child(self.field("/wakeup/edit/seconds", title, false, window, cx))
                     .child(self.field("/wakeup/edit/intent", tr("唤醒意图"), true, window, cx));
             }
@@ -324,6 +327,20 @@ impl BotPanel {
         }
     }
 
+    fn conversation_model_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let pending = self.form["conversationModel"].is_null();
+        let action = &self.form["settings"]["models"]["action"];
+        let default = if action.is_object() { action } else { &self.form["model"] };
+        let model = if pending { default } else { &self.form["conversationModel"] };
+        let title = if pending { crate::i18n::tr("保存后跟随默认模型") } else { crate::i18n::tr("私聊模型覆盖") };
+        style::settings_row(title, "", self.palette)
+            .child(div().min_w_0().text_color(gpui::rgb(self.palette.selection_ink())).child(models::model_name(model)))
+            .child(self.action("bot-model-reset", if pending { crate::i18n::tr("撤销") } else { crate::i18n::tr("恢复默认") },
+                window, cx, move |p, _| {
+                    p.form["conversationModel"] = if pending { p.saved_profile["conversationModel"].clone() } else { Value::Null };
+                }))
+    }
+
     pub(super) fn profile(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = self.palette;
         self.advance_folds(window, cx);
@@ -366,11 +383,21 @@ impl BotPanel {
                 self.field("/description", crate::i18n::tr("简介"), false, window, cx)))
             .when(new, |card| card.child(self.directory_row(window, cx)))
             .child(pair(
-                self.pick("/model", crate::i18n::tr("主模型"), true, window, cx),
+                self.pick("/model", crate::i18n::tr("默认模型"), true, window, cx),
                 self.pick("/settings/mainThinkingLevel", crate::i18n::tr("思考等级"), false, window, cx)))
+            .when(self.saved_profile["conversationModel"].is_object(), |card| card.child(self.conversation_model_row(window, cx)))
             .child(pair(
                 self.field("/settings/contextTurns", crate::i18n::tr("近期对话轮数（一问一答为一轮）"), false, window, cx),
                 self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx)));
+        let independent = self.form["settings"]["qqIndependentContext"] == true;
+        identity = identity.child(style::actions().child(self.choice("qq-independent-context",
+            crate::i18n::tr("QQ 独立上下文窗口（官方、OneBot 11、Satori）"), independent, window, cx,
+            move |p| p.form["settings"]["qqIndependentContext"] = json!(!independent))))
+            .child(style::settings_hint(crate::i18n::tr(if independent {
+                "QQ 按机器人、聊天和发言者分别保留近期对话。"
+            } else {
+                "QQ 与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
+            }), self.palette));
         let mut documents = style::actions();
         let mut editors = Vec::new();
         for (path, title) in [("/instructions", crate::i18n::tr("指令")), ("/rule", "RULE.md"), ("/soul", "SOUL.md")] {
@@ -391,6 +418,7 @@ impl BotPanel {
         }
         let mut body = style::settings_page(palette).child(identity).child(self.wake_card(window, cx));
         if !new {
+            body = body.child(self.channel_card(window, cx));
             let linked = rows(&self.form["projects"]);
             let mut projects = style::settings_card(crate::i18n::tr("外部代码项目"), crate::i18n::tr("保存后将所选路径提供给智能体。对话仍使用原文件空间，权限沿用项目设置。"), palette, cx)
                 .child(style::actions().child(self.action("bot-projects", crate::i18n::tr("选择项目与工作树"), window, cx,
@@ -727,6 +755,38 @@ fn creation_directory_belongs_to_the_original_form_and_only_the_create_request()
                 p.picked_directory(owner, selected());
                 assert!(p.create_directory.is_none());
             }));
+            cx.update(|cx| cx.quit());
+        }).detach();
+    });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn profile_save_keeps_the_default_separate_from_the_conversation_choice() {
+    gpui_platform::headless().run(|cx| {
+        let panel = cx.new(|_| BotPanel::new(Default::default(), false));
+        let sent = Rc::new(Cell::new(None));
+        let sink = sent.clone();
+        let sub = cx.subscribe(&panel, move |_, req: &BusinessRequest, _| sink.set(Some(req.clone())));
+        cx.to_async().spawn(async move |cx| {
+            let _sub = sub;
+            let choice = json!({"provider":"chat","id":"same"});
+            for reset in [false, true] {
+                cx.update(|cx| panel.update(cx, |p, cx| {
+                    p.wire.set_scope(BusinessScope { epoch: 1, target: None, selection: 1, active: true });
+                    p.show(Page::Profile, json!({"botId":"a","settings":{"mode":"direct"},
+                        "model":{"provider":"default","id":"same"},"conversationModel":choice}));
+                    if reset { p.form["conversationModel"] = Value::Null; }
+                    assert_eq!(p.profile_changed(), reset);
+                    p.submit(cx);
+                }));
+                let req = sent.take().unwrap();
+                let args = &req.params["args"];
+                assert_eq!(args["draft"]["model"]["provider"], "default");
+                assert!(args["draft"].get("conversationModel").is_none());
+                assert_eq!(args.get("resetConversationModel"), reset.then_some(&choice));
+                cx.update(|cx| panel.update(cx, |p, _| { p.wire.rejected(req.ticket); }));
+            }
             cx.update(|cx| cx.quit());
         }).detach();
     });

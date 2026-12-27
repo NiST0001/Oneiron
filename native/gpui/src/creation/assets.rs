@@ -1,7 +1,9 @@
 use oneiron_native_dev::{row_band::SquareSide, scroll::SmoothViewport};
 use super::*;
-use crate::controls::{RowBand, RowGrid, StatusHint, primary_activation};
-use gpui::{ExternalPaths, Pixels, ScrollDelta, ScrollEvent, canvas, fill, point, size};
+use crate::controls::{RowBand, RowGrid, StatusHint, grid_zoom::{Scale, Zoom}, primary_activation};
+use gpui::{ExternalPaths, Pixels, ScrollEvent, canvas, fill, point, size};
+#[cfg(test)]
+use gpui::ScrollDelta;
 use gpui_base::input::InputEvent;
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -30,8 +32,6 @@ pub(super) use folders::*;
 pub(super) use cards::{media_info, waveform, waveform_canvas};
 
 const GAP: f32 = 12.;
-const MIN_ZOOM: i32 = -2;
-const MAX_ZOOM: i32 = 4;
 
 #[derive(Clone, Copy, PartialEq)]
 enum LibraryTools { Favorites, Filters, Tools }
@@ -58,15 +58,6 @@ pub(super) struct Grid {
     pub(super) list: Zoom,
 }
 
-#[derive(Default)]
-pub(super) struct Zoom {
-    pub(super) scroll: ScrollHandle,
-    zoom: i32,
-    anchor: Cell<Option<(usize, f32)>>,
-    pixels: f32,
-    pub(super) measured: Option<(RowGrid, usize, Pixels)>,
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Surface { Library, Entities, EntityMedia, Gallery, References, Video, List }
 
@@ -79,13 +70,13 @@ impl Surface {
         }
     }
 
-    fn size(self, zoom: i32) -> f32 {
+    fn scale(self) -> Scale {
         let base = match self {
             Self::Entities | Self::EntityMedia => 170.,
             Self::Library => 204., Self::Gallery => 124., Self::References => 108.,
             Self::Video => 96., Self::List => 62.,
         };
-        base * 1.3_f32.powi(zoom)
+        Scale { key: ElementId::from(self as usize), base, gap: self.gap(), list: matches!(self, Self::List) }
     }
 
     pub(super) fn gap(self) -> f32 {
@@ -106,44 +97,7 @@ impl Surface {
 impl Zoom {
     pub(super) fn sample(&self, surface: Surface, scroll: &ScrollHandle, count: usize, palette: NativePalette,
         window: &mut Window, cx: &mut App) -> SquareSide {
-        let target = self.zoom as f32;
-        let timing = motion::timing(190, palette, window, cx).ease(|t| 1. - (1. - t).powi(3));
-        let level = gpui_base::motion::transition((ElementId::from(surface as usize), "asset-zoom"), target, timing, window, cx);
-        let lower = level.floor() as i32;
-        let side = SquareSide::between(surface.size(lower), surface.size(lower + 1), level - lower as f32);
-        // Correct only this frame's size change, keeping ordinary scrolling independent.
-        if let Some((index, fraction)) = self.anchor.get()
-            && let Some((grid, previous_count, offset)) = self.measured
-            && previous_count == count && scroll.offset().y == offset
-        {
-            let from = grid.bounds(index);
-            let dy = if matches!(surface, Surface::List) {
-                let scale = window.scale_factor();
-                let height = px((side.height() * scale - 0.5).ceil() / scale);
-                (from.size.height - height) * (index as f32 + fraction)
-            } else {
-                let to = grid.resized_squares(side, surface.gap()).bounds(index);
-                from.top() - to.top() + (from.size.height - to.size.height) * fraction
-            };
-            if dy != px(0.) { scroll.set_offset(point(px(0.), (offset + dy).min(px(0.)))); }
-        } else { self.anchor.set(None); }
-        if level == target { self.anchor.set(None); }
-        side
-    }
-
-    fn steps(&mut self, delta: ScrollDelta) -> i32 {
-        match delta {
-            ScrollDelta::Lines(lines) => {
-                self.pixels = 0.;
-                if lines.y == 0. { 0 } else { lines.y.signum() as i32 }
-            }
-            ScrollDelta::Pixels(delta) => {
-                self.pixels += delta.y.as_f32();
-                let steps = (self.pixels / 32.).trunc() as i32;
-                self.pixels %= 32.;
-                steps
-            }
-        }
+        self.sample_grid(surface.scale(), scroll, count, palette, window, cx)
     }
 }
 
@@ -231,7 +185,7 @@ impl CreationPanel {
         (self.field(key, title, "", window, cx), search.read(cx).value().trim().to_lowercase())
     }
 
-    fn reset_filter_selection(&mut self) {
+    pub(super) fn reset_filter_selection(&mut self) {
         self.form["assetIds"] = Value::Null;
         self.form["pickedFolder"] = Value::Null;
         self.form["assetAnchor"] = Value::Null;
@@ -420,34 +374,8 @@ impl CreationPanel {
     }
 
     fn asset_wheel(&mut self, surface: Surface, scroll: &ScrollHandle, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.modifiers != gpui::Modifiers::control() {
-            let state = surface.state(&mut self.asset_grid);
-            state.pixels = 0.;
-            state.anchor.set(None);
-            return;
-        }
-        window.prevent_default();
-        cx.stop_propagation();
-        if !self.enabled || self.asset_menu.is_some() { return; }
-        let state = surface.state(&mut self.asset_grid);
-        let Some((grid, count, offset)) = state.measured else { return };
-        let Some(index) = grid.nearest(event.position, count) else { return };
-        let steps = state.steps(event.delta);
-        if steps == 0 { return; }
-        let layout = |level| grid.resized_squares(surface.size(level), surface.gap());
-        let list = matches!(surface, Surface::List);
-        // Collapse levels that all fill a narrow pane, including after a resize.
-        let mut limit = MAX_ZOOM;
-        while !list && limit > MIN_ZOOM && layout(limit - 1).bounds(0).size == layout(limit).bounds(0).size {
-            limit -= 1;
-        }
-        let zoom = (state.zoom.min(limit) + steps).clamp(if list { 0 } else { MIN_ZOOM }, limit);
-        if zoom == state.zoom { return; }
-        state.zoom = zoom;
-        let from = grid.bounds(index);
-        state.anchor.set((event.position.y >= grid.bounds(0).top() && offset == scroll.offset().y).then(||
-            (index, ((event.position.y - from.top()) / from.size.height).clamp(0., 1.))));
-        cx.notify();
+        let enabled = self.enabled && self.asset_menu.is_none();
+        surface.state(&mut self.asset_grid).wheel(surface.scale(), scroll, event, enabled, window, cx);
     }
 
     pub(super) fn library_media(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {

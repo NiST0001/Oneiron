@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,8 +12,8 @@ import { parseNativeDraftListParams, type NativeDraftKey, type NativeDraftListPa
 import { nativeDisplayPayload } from '../../../../src/host/native/conversation/display-payload'
 import { makeStaticPng } from '../../../fixtures/static-png'
 
-const a: NativeConversationTarget = { cwd: '/project', sessionPath: '/sessions/a.jsonl', sessionId: 'a', selectionRevision: 1 }
-const b: NativeConversationTarget = { ...a, sessionPath: '/sessions/b.jsonl', sessionId: 'b', selectionRevision: 2 }
+const a: NativeConversationTarget = { cwd: fixturePath('/project'), sessionPath: fixturePath('/sessions/a.jsonl'), sessionId: 'a', selectionRevision: 1 }
+const b: NativeConversationTarget = { ...a, sessionPath: fixturePath('/sessions/b.jsonl'), sessionId: 'b', selectionRevision: 2 }
 const key = (t = a): NativeDraftKey => ({ cwd: t.cwd, sessionPath: t.sessionPath, sessionId: t.sessionId, localDraftId: t.sessionPath ? null : '11111111-1111-4111-8111-111111111111' })
 const raw = (value: unknown): string => JSON.stringify(value)
 const save = (t = a, k = key(t), expectedRevision = 0) => raw({ target: t, key: k, expectedRevision, text: 'saved', attachmentIds: [], referenceIds: [] })

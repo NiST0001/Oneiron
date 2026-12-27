@@ -5,6 +5,7 @@ pub(crate) mod content_glass;
 mod corner_lights;
 pub(crate) mod ember;
 mod glass_button;
+pub(crate) mod grid_zoom;
 mod icons;
 pub(crate) mod slider;
 

@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parseAgentRequest } from '../../../../src/shared/desktop-protocol/agent'
 import { nativeDisplayPayload } from '../../../../src/host/native/conversation/display-payload'
@@ -9,7 +10,7 @@ import { NATIVE_ATTACHMENT_IMAGE_TYPES, type NativeAttachmentReceipt } from '../
 import { QueuedMessageTargetError } from '../../../../src/shared/types'
 
 const params = (runId = 'run-1'): NativeQueueParameters => ({
-  target: { cwd: '/project', sessionPath: '/project/session.jsonl', sessionId: 'session-1', selectionRevision: 1 },
+  target: { cwd: fixturePath('/project'), sessionPath: fixturePath('/project/session.jsonl'), sessionId: 'session-1', selectionRevision: 1 },
   queue: { backendId: 'backend-1', revision: 3, runId }
 })
 const raw = (runId?: string) => JSON.stringify(params(runId))
@@ -75,7 +76,7 @@ describe('native queue attachment metadata', () => {
       })
       expect(h.invoke).toHaveBeenCalledTimes(1)
       expect(h.invoke).toHaveBeenCalledWith('queue.edit', {
-        cwd: '/project', sessionFile: '/project/session.jsonl', runId: 'run-1',
+        cwd: fixturePath('/project'), sessionFile: fixturePath('/project/session.jsonl'), runId: 'run-1',
         backendId: 'backend-1', queueRevision: 3
       })
       expect(h.service.operationPending).toBe(false)
@@ -122,7 +123,7 @@ describe('native queue identity adapter', () => {
     const h = harness()
     for (const [method, phase] of [['queue.remove', 'removed'], ['queue.send', 'accepted']] as const) {
       expect(await h.service.request(method, raw())).toMatchObject({ phase, target: params().target, runId: 'run-1' })
-      const request = { cwd: '/project', sessionFile: '/project/session.jsonl',
+      const request = { cwd: fixturePath('/project'), sessionFile: fixturePath('/project/session.jsonl'),
         runId: 'run-1', backendId: 'backend-1', queueRevision: 3 }
       if (method === 'queue.send') expect(h.invoke).toHaveBeenLastCalledWith(method, request,
         { sessionId: 'session-1', assertCurrent: expect.any(Function) })
@@ -165,7 +166,7 @@ describe('native queue identity adapter', () => {
       expect(await conversation.request('conversation.abort', JSON.stringify({ target }))).toMatchObject({ phase: 'accepted' })
       expect(invoke).toHaveBeenCalledExactlyOnceWith('agent.abort', { target })
     } else {
-      await select({ ...target, sessionPath: '/project/b.jsonl', sessionId: 'session-b', selectionRevision: 2 })
+      await select({ ...target, sessionPath: fixturePath('/project/b.jsonl'), sessionId: 'session-b', selectionRevision: 2 })
       await select({ ...target, selectionRevision: 3 })
     }
     expect(service.operationPending).toBe(true)
@@ -294,7 +295,7 @@ describe('native queue identity adapter', () => {
     expect(await recovered).toMatchObject({ phase: 'edited', runId: 'run-1',
       payload: { text: 'original', attachments: [] } })
     for (const call of h.invoke.mock.calls) expect(call).toEqual(['queue.edit', {
-      cwd: '/project', sessionFile: '/project/session.jsonl', runId: 'run-1',
+      cwd: fixturePath('/project'), sessionFile: fixturePath('/project/session.jsonl'), runId: 'run-1',
       backendId: 'backend-1', queueRevision: 3
     }])
     expect(await h.service.request('queue.remove', raw('other'))).toMatchObject({ phase: 'removed' })
@@ -329,7 +330,7 @@ describe('native queue identity adapter', () => {
     h.invoke.mockRejectedValueOnce(new Error('take response failed'))
     expect(await h.service.request('queue.edit', raw())).toMatchObject({ phase: 'unknown' })
     const other = params()
-    other.target = { ...other.target, sessionId: 'session-2', sessionPath: '/project/other.jsonl' }
+    other.target = { ...other.target, sessionId: 'session-2', sessionPath: fixturePath('/project/other.jsonl') }
     other.queue.backendId = 'backend-2'
     expect(await h.service.request('queue.send', JSON.stringify(other))).toMatchObject({ phase: 'accepted' })
     expect(await h.service.request('queue.remove', raw())).toMatchObject({ phase: 'removed' })

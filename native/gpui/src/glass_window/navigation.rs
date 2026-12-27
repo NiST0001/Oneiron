@@ -340,8 +340,11 @@ impl RootView {
             }
             if !allowed { backend.set_workbench_input_enabled(false, cx); }
             backend.sync_workbench(presented, cx);
-            if group_visible && let Some(view) = backend.workbench() {
-                view.read(cx).bots.clone().update(cx, |pane, cx| pane.refresh_group(cx));
+            if bots[0] && allowed && window.is_window_active() && let Some(view) = backend.workbench() {
+                view.read(cx).bots.clone().update(cx, |pane, cx| {
+                    if group_visible { pane.refresh_group(cx); }
+                    pane.refresh_channels(cx);
+                });
             }
             if bots[2] && allowed && let Some(view) = backend.workbench() {
                 view.read(cx).bot_status.clone().update(cx, |pane, cx| pane.refresh_status(Instant::now(), cx));

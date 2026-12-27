@@ -34,7 +34,7 @@ interface ToolPermissionFile {
 
 // Bind the same operation list in the application and the standalone extension.
 const creationReads = [
-  ...CREATION_LIBRARY_QUERIES, 'ui.selection', 'home', 'open', 'providers', 'proxies.list',
+  ...CREATION_LIBRARY_QUERIES, 'generate.preview', 'clip.thumbnails', 'ui.selection', 'home', 'open', 'providers', 'proxies.list',
   'assets.duplicates', 'assets.similar', 'assets.compare', 'frames.analyze', 'mix.analyze', 'video.inspect', 'compare'
 ]
 export const permissionExecutionCategories = executionCategories.bind(null, creationReads)
@@ -50,11 +50,29 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
   if (toolInfo?.sourceInfo?.source && !native && ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash', 'powershell'].includes(toolName)) {
     return ['read', 'write', 'shell', 'network', 'external']
   }
+  if (toolName === 'oneiron_avatar') return input.operation === 'remove' ? ['write', 'external'] : ['read', 'write', 'external']
+  if (toolName === 'oneiron_block_sender') return ['write']
+  if (toolName === 'oneiron_outreach') {
+    if (input.operation === 'accounts') return ['read']
+    if (input.operation !== 'send') return ['network', 'read', 'external']
+    return input.file ? ['network', 'write', 'read', 'external'] : ['network', 'write', 'external']
+  }
+  if (toolName === 'oneiron_group') return input.operation === 'send' ? ['write', 'external'] : ['read', 'external']
+  if (toolName === 'oneiron_speech') {
+    const categories: ToolPermissionCategory[] = ['read', 'external']
+    if (input.op === 'synthesize' || input.op === 'subtitles') categories.unshift('write')
+    if (input.remote === true) categories.unshift('network')
+    return categories
+  }
   if (toolName === 'oneiron_creation') {
+    const args = input.args as Record<string, unknown> | undefined
     if (reads.includes(input.op as string)
-      || input.op === 'assets.batchRename' && (input.args as { preview?: boolean } | undefined)?.preview === true) return ['read', 'external']
+      || (input.op === 'assets.batchRename' || input.op === 'assets.autoTag') && args?.preview === true
+      || input.op === 'nodes.template' && args?.action === 'export'
+      || ['assets.delete', 'history.delete', 'sequences.remove'].includes(String(input.op)) && (args?.confirmed !== true || args.preview === true)) return ['read', 'external']
+    if ((input.op === 'captions.transcribe' || input.op === 'captions.synthesize') && (input.args as { remote?: boolean })?.remote === true) return ['network', 'write', 'read', 'external']
     if (input.op === 'providers.models') return ['network', 'read', 'external']
-    if (input.op === 'generate.status' || input.op === 'generate.submit') return ['network', 'read', 'write', 'external']
+    if (input.op === 'nodes.run' || input.op === 'generate.status' || input.op === 'generate.submit') return ['network', 'read', 'write', 'external']
     return ['write', 'read', 'external']
   }
   if (['read', 'grep', 'find', 'ls'].includes(toolName)) return ['read']
@@ -598,6 +616,9 @@ function sdkToolPath(path, cwd, lookup) {
 }
 
 function toolPath(input, cwd, toolName) {
+  if (toolName === "oneiron_outreach") {
+    return input.operation === "send" && typeof input.file === "string" && input.file ? resolve(cwd, input.file) : undefined;
+  }
   const supplied = input && typeof input.path === "string" ? input.path : "";
   if (!supplied) return undefined;
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) return sdkToolPath(supplied, cwd, toolName !== "write");
@@ -630,17 +651,20 @@ function classify(event, ctx) {
 
   const root = canonical(ctx.cwd);
   const projectRoot = projectRootOf(ctx.cwd);
-  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) ? ctx.cwd : root;
+  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) || toolName === "oneiron_outreach" ? ctx.cwd : root;
   const path = privateInput ? undefined : toolPath(input, toolCwd, toolName);
   const risks = [];
   const paths = path ? [path] : [];
+  if (toolName === "oneiron_speech") {
+    for (const file of [input.file, input.output]) if (typeof file === "string") paths.push(resolve(root, file));
+  }
   if (toolName === "oneiron_creation") {
     const files = input.op === "assets.import" ? input.args?.paths
       : input.op === "proxies.relink" && Array.isArray(input.args?.links) ? input.args.links.map(link => link?.path)
-      : input.op === "assets.relink" ? [input.args?.path]
+      : ["assets.relink", "assets.replace", "generate.attach"].includes(input.op) ? [input.args?.path]
       : input.op === "render.batch" && Array.isArray(input.args?.outputs) ? input.args.outputs.map(output => output?.file)
       : input.op === "captions.transcribe" ? [input.args?.model]
-      : ["render", "pack", "captions.import", "captions.export", "exchange.import", "exchange.export"].includes(input.op) ? [input.args?.file] : [];
+      : ["render", "pack", "project.collect", "captions.import", "captions.export", "exchange.import", "exchange.export"].includes(input.op) ? [input.args?.file] : [];
     if (Array.isArray(files)) for (const file of files) if (typeof file === "string") paths.push(resolve(root, file));
   }
   for (const candidate of paths) {
@@ -661,6 +685,36 @@ function classify(event, ctx) {
         : "可读写文件、执行命令、联网和调用外部服务。权限规则仅检查调用，不隔离外部工具。";
     if (toolName === "codemode") detail += "\n脚本可上传输入，用已配置的凭据调用付费 classifier/image 模型，无需再次确认。失败或取消也可能计费。"
       + "\n可能保存临时文件，脚本失败后已执行的操作仍然生效。";
+  } else if (toolName === "oneiron_creation" && input.op === "nodes.run") {
+    detail = safeJson(input) + "\n按依赖顺序执行，可能上传参考文件并产生多笔生成费用。";
+  } else if (toolName === "oneiron_creation" && input.op === "history.delete" && input.args?.confirmed === true && input.args?.preview !== true) {
+    detail = safeJson(input) + "\n永久删除历史，节点结果的原件和链接将一并删除。";
+  } else if (toolName === "oneiron_creation" && input.args?.remote === true && ["captions.transcribe", "captions.synthesize"].includes(input.op)) {
+    summary = "创作语音服务 · " + input.op;
+    detail = safeJson(input) + "\\n向已配置的语音接口发送音频或文字，可能产生费用。";
+  } else if (toolName === "oneiron_speech") {
+    summary = "语音服务 · " + input.op;
+    detail = safeJson(input) + (input.remote === true ? "\\n向已配置的语音接口发送音频或文字，可能产生费用。" : "");
+  } else if (toolName === "oneiron_avatar") {
+    summary = input.operation === "remove" ? "恢复智能体默认头像" : "更换智能体自己的头像";
+    detail = safeJson(input);
+  } else if (toolName === "oneiron_outreach") {
+    const { operation, appId, kind, id, text, media, face } = input;
+    if (operation === "send") {
+      summary = (input.provider === "llbot" ? "Satori " : "OneBot 11 ") + "QQ " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
+      detail = (path ? "将读取并上传本机文件到 QQ，接收方可查看和保存。\n" : "")
+        + safeJson({ text, face, media, file: path });
+    } else {
+      summary = operation === "accounts" ? "查看本机已绑定的 QQ 框架账号"
+        : "读取 QQ " + appId + (operation === "friends" ? " 的好友列表" : " 的群列表");
+      detail = input.provider === "llbot" ? "Satori" : operation === "accounts" && !input.provider ? "OneBot 11 / Satori" : "OneBot 11";
+    }
+  } else if (toolName === "oneiron_block_sender") {
+    summary = "拉黑本轮 QQ 发言者";
+    detail = "仅加入当前 QQ 机器人账号的本机黑名单，后续消息将被忽略。QQ 平台设置保持原样。";
+  } else if (toolName === "oneiron_group" && input.operation === "send") {
+    summary = "向群聊发送消息 · " + input.groupId;
+    detail = safeJson(input) + "\n点名其他成员可能触发模型调用并产生费用。";
   } else if (command) {
     summary = command.replace(/\s+/g, " ").trim();
     detail = command;
@@ -678,7 +732,7 @@ function classify(event, ctx) {
 async function checkpointGate(event, ctx, request) {
   // Delegated tools re-enter this gate individually with the parent's context.
   if (event.toolName === "oneiron_subagents" || CHECKPOINT_READ_ONLY.has(event.toolName)) return;
-  if (event.toolName === "oneiron_creation" && !request.policyCategories.includes("write")) return;
+  if (["oneiron_creation", "oneiron_group", "oneiron_outreach", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
   // Native discovery loads schemas, not the discovered tools' side effects.
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;
   if (!ctx.hasUI) return;

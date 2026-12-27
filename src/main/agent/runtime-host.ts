@@ -1,5 +1,6 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
-import { basename, relative, resolve } from 'node:path'
+import { mediaExtension } from '../multimodal/runtime'
+import { basename, dirname, relative, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { nativeTaskExtensionSource } from './task-planning'
 import { createNativePlanModeFactory } from './plan-mode'
@@ -64,7 +65,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
   const options = parseRuntimeArgs(args, root)
   let compactBot: (() => Promise<string>) | undefined
   let groupBot: GroupCommand | undefined
-  let wakeBot: ((id: string) => Promise<string>) | undefined
+  let wakeBot: ((id: string, stop?: boolean) => Promise<string>) | undefined
   let reflectBot: (() => Promise<string>) | undefined
   let desktopRuntime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined
   const policy: PermissionRuntimeChannel | undefined =
@@ -92,6 +93,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
   let previousSubagentPublisher: SubagentSessionPublisher | undefined
   let previousNativeClose: ReturnType<typeof createOneironNativeMcpCloseBarrier> | undefined
   let previousCapabilityPolicy: ReturnType<typeof createCapabilityPolicy> | undefined
+  let previousSpeech: ReturnType<typeof import('../speech/tool').createSpeechRuntime> | undefined
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     // Each backend belongs to one project. Cross-project switches must go
     // through AgentBridge, which checks the target project's trust first.
@@ -99,6 +101,8 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     const epoch = policyEpoch = {}
     const assertPolicyEpoch = () => { if (policyEpoch !== epoch) throw new Error('Permission runtime retired') }
     previousTasks?.retire()
+    await previousSpeech?.shutdown()
+    previousSpeech = undefined
     await policy?.publishNativeTasks?.(null)
     await policy?.publishNativeMode?.(null)
     const scopedPolicy: PermissionRuntimeChannel | undefined = policy ? {
@@ -116,6 +120,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     // SDK swallows lifecycle-handler errors. Check the previous native MCP's
     // original close Promise BEFORE creating resource/model services for a replacement.
     await previousNativeClose?.assertClosed()
+    const speech = process.env.ONEIRON_SPEECH_SETTINGS_FILE
     const capabilityFile = process.env.ONEIRON_CAPABILITY_SETTINGS_FILE
     const profile = botChannel && options.sessionPath ? await readBotProfile(botChannel) : undefined
     const preferences = immutableCapabilityPreferences(await readCapabilityPreferences(capabilityFile), profile?.settings.disabledCapabilities)
@@ -199,6 +204,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
           ...(planFactory ? [{ name: 'oneiron-owned-plan-mode', factory: planFactory }] : []),
           ...(capabilityPolicy ? [capabilityPolicy.extension] : []), { name: 'oneiron-message-identities', factory: identities.extension },
           { name: 'oneiron-conversation-timing', factory: timing.extension },
+          ...(speech && policy ? [{ name: 'oneiron-media-input', factory: mediaExtension(dirname(speech)) }] : []),
           ...(bot ? [{ name: 'oneiron-bot', factory: bot.extension }] : []),
           ...(options.autoName && !options.sessionPath && !options.noExtensions
             ? [{ name: 'oneiron-session-auto-name', factory: autoNameSession }] : []),
@@ -218,6 +224,11 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     const selected = bot ? await bot.selection(services.modelRuntime) : fresh ? preferred ?? scope.scopedModels[0] : undefined
     const customTools: import('@earendil-works/pi-coding-agent').ToolDefinition[] = options.noExtensions ? [] : [createAskUserTool(scopedPolicy ? () => scopedPolicy.getQuestionSettings() : undefined), subagents.tool]
     if (bot) customTools.push(...bot.tools)
+    if (speech && scopedPolicy && !options.noExtensions) {
+      const { createSpeechRuntime } = await import('../speech/tool')
+      previousSpeech = createSpeechRuntime(speech, scopedPolicy)
+      customTools.push(previousSpeech.tool)
+    }
     // A capability refresh rebuilds this factory on the same FD3 connection.
     const creation = creationInstalled && !options.noExtensions ? policy?.creation : undefined
     if (creation && await creation.enabled()) {
@@ -246,7 +257,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     wakeBot = bot?.wake
     groupBot = bot?.group
     nativeTasks?.attach(parent)
-    if (scopedPolicy) boundary = installPermissionExecutionBoundary(parent, scopedPolicy, { cwd })
+    if (scopedPolicy) boundary = installPermissionExecutionBoundary(parent, previousSpeech?.policy ?? scopedPolicy, { cwd })
     models = services.modelRuntime
     identities.attach(parent)
     timing.attach(parent)
@@ -259,8 +270,10 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     desktopRuntime = undefined
     policyEpoch = {}
     previousTasks?.retire()
-    await dispose()
-    await policy?.shutdown()
+    try { await previousSpeech?.shutdown() } finally {
+      await dispose()
+      await policy?.shutdown()
+    }
   }
   return runtime
 }

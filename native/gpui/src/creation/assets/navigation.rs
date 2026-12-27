@@ -129,7 +129,7 @@ impl CreationPanel {
         self.asset_grid.navigation.current = Some(visit);
     }
 
-    pub(super) fn restore_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::creation) fn restore_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let project = studio::id(&self.data["project"]);
         let history = &mut self.asset_grid.navigation;
         if history.project != project {

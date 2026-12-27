@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const fs = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -55,6 +55,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 import { ToolPermissionStore } from '../../../src/main/tool-permissions'
 
+const project = resolve('/project')
 const root = join('/mock', 'profile')
 const source = join(root, 'oneiron-tool-permissions.json')
 const extension = join(root, 'runtime', 'oneiron-tool-permission-extension.ts')
@@ -91,16 +92,16 @@ describe('tool permission shutdown', () => {
     void stopping.then(() => { stopped = true })
     const opens = fs.opens
     await expect(store.load()).rejects.toThrow('已关闭')
-    await expect(store.getPolicy('/project')).rejects.toThrow('已关闭')
-    await expect(store.setPolicy('/project', null)).rejects.toThrow('已关闭')
-    await expect(store.allowProjectCategories('/project', ['read'])).rejects.toThrow('已关闭')
+    await expect(store.getPolicy(project)).rejects.toThrow('已关闭')
+    await expect(store.setPolicy(project, null)).rejects.toThrow('已关闭')
+    await expect(store.allowProjectCategories(project, ['read'])).rejects.toThrow('已关闭')
     await expect(store.ensureExtension()).rejects.toThrow('已关闭')
     expect(fs.opens).toBe(opens)
     expect(stopped).toBe(false)
     release.resolve()
     await loading
     await stopping
-    expect(Object.values(store.getPolicySnapshot('/project').rules)).toEqual(Array(5).fill('deny'))
+    expect(Object.values(store.getPolicySnapshot(project).rules)).toEqual(Array(5).fill('deny'))
   })
 
   it('waits for the actual readFile promise, including its internal close', async () => {
@@ -108,7 +109,7 @@ describe('tool permission shutdown', () => {
     const entered = deferred()
     const release = deferred()
     fs.onRead = async () => { entered.resolve(); await release.promise }
-    const reading = store.getPolicy('/project')
+    const reading = store.getPolicy(project)
     await entered.promise
     const stopping = store.shutdown()
     let stopped = false
@@ -126,8 +127,8 @@ describe('tool permission shutdown', () => {
     const release = deferred()
     let writes = 0
     fs.onWrite = async () => { if (++writes === 1) { entered.resolve(); await release.promise } }
-    const first = store.setPolicy('/project', { write: 'ask' })
-    const second = store.allowProjectCategories('/project', ['network'])
+    const first = store.setPolicy(project, { write: 'ask' })
+    const second = store.allowProjectCategories(project, ['network'])
     await entered.promise
     const stopping = store.shutdown()
     let stopped = false
@@ -138,7 +139,7 @@ describe('tool permission shutdown', () => {
     release.resolve()
     await Promise.all([first, second, stopping])
     expect(writes).toBe(2)
-    expect(JSON.parse(fs.files.get(source)!).projects['/project']).toMatchObject({ write: 'ask', network: 'allow' })
+    expect(JSON.parse(fs.files.get(source)!).projects[project]).toMatchObject({ write: 'ask', network: 'allow' })
   })
 
   it('waits for admitted extension writeFile materialization', async () => {
@@ -167,29 +168,26 @@ describe('tool permission shutdown', () => {
     if (failure === 'write') fs.onWrite = async () => { throw error }
     if (failure === 'close') fs.onClose = async (_path, mode) => { if (mode === 'wx') throw error }
     if (failure === 'rename') fs.onRename = () => { throw error }
-    await expect(store.setPolicy('/project', { write: 'ask' })).rejects.toBe(error)
+    await expect(store.setPolicy(project, { write: 'ask' })).rejects.toBe(error)
     expect(fs.files.get(source)).toBe(initial)
     expect([...fs.files.keys()].some(path => path.includes('.oneiron-tool-permissions.json.tmp-'))).toBe(failure === 'close')
     fs.onWrite = async () => {}
     fs.onClose = async () => {}
     fs.onRename = () => {}
-    await expect(store.setPolicy('/project', { write: 'ask' })).resolves.toMatchObject({ rules: { write: 'ask' } })
+    await expect(store.setPolicy(project, { write: 'ask' })).resolves.toMatchObject({ rules: { write: 'ask' } })
     await store.shutdown()
   })
 
-  it('latches explicit closeUnknown and waits for the real leases before rejecting shutdown with the same error', async () => {
+  it('returns explicit closeUnknown to its caller and drains live leases after recovery', async () => {
     const store = new ToolPermissionStore(() => root)
-    const first = await store.beginExecution('/project', ['read'], () => {})
-    const second = await store.beginExecution('/project', ['write'], () => {})
+    const first = await store.beginExecution(project, ['read'], () => {})
+    const second = await store.beginExecution(project, ['write'], () => {})
     const failure = Object.assign(new Error('staging close unknown'), { closeUnknown: true })
     fs.onClose = async (_path, mode) => { if (mode === 'wx') throw failure }
     try {
-      await expect(store.setPolicy('/project', { write: 'ask' })).rejects.toBe(failure)
+      await expect(store.setPolicy(project, { write: 'ask' })).rejects.toBe(failure)
       fs.onClose = async () => {}
-      const opens = fs.opens
-      await expect(store.getPolicy('/project')).rejects.toBe(failure)
-      await expect(store.setPolicy('/project', { write: 'ask' })).rejects.toBe(failure)
-      expect(fs.opens).toBe(opens)
+      await expect(store.getPolicy(project)).resolves.toMatchObject({ cwd: project })
       expect(fs.files.get(source)).toBe(initial)
 
       const stopping = store.shutdown()
@@ -201,7 +199,7 @@ describe('tool permission shutdown', () => {
       expect(settled).not.toHaveBeenCalled()
       second.release()
       await observed
-      await expect(stopping).rejects.toBe(failure)
+      await expect(stopping).resolves.toBeUndefined()
     } finally {
       first.release()
       second.release()
@@ -214,9 +212,9 @@ describe('tool permission shutdown', () => {
     fs.onClose = async (_path, mode) => {
       if (mode === 'wx') { entered.resolve(); await release.promise }
     }
-    const writing = store.setPolicy('/project', { write: 'ask' })
+    const writing = store.setPolicy(project, { write: 'ask' })
     await entered.promise
-    const queued = store.getPolicy('/project')
+    const queued = store.getPolicy(project)
     let stopped = false, read = false
     void queued.then(() => { read = true })
     const stopping = store.shutdown().then(() => { stopped = true })
@@ -224,7 +222,7 @@ describe('tool permission shutdown', () => {
     expect(stopped).toBe(false)
     expect(read).toBe(false)
     expect(fs.files.get(source)).toBe(initial)
-    await expect(store.beginExecution('/project', ['write'], () => {})).rejects.toThrow('已关闭')
+    await expect(store.beginExecution(project, ['write'], () => {})).rejects.toThrow('已关闭')
     release.resolve()
     await Promise.all([writing, queued, stopping])
   })

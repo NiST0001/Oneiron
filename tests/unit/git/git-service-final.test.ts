@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { access, lstat, readlink } from 'node:fs/promises'
 import { GitService } from '../../../src/main/git-service'
@@ -7,7 +8,7 @@ import type { GitWorkspaceSnapshot } from '../../../src/shared/operations'
 vi.mock('../../../src/main/git/process', () => ({ runGitBuffer: vi.fn(), runGitText: vi.fn() }))
 vi.mock('node:fs/promises', () => ({ access: vi.fn(), lstat: vi.fn(), readlink: vi.fn(), rm: vi.fn() }))
 
-const root = '/mock-repo'
+const root = fixturePath('/mock-repo')
 const status = ['# branch.oid abc', '# branch.head main',
   '1 MM N... 100644 100644 100644 abc abc target',
   '1 .M N... 100644 100644 100644 abc abc unrelated', ''].join('\0')
@@ -26,11 +27,11 @@ beforeEach(() => {
   revision = 1
   vi.mocked(access).mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
   vi.mocked(lstat).mockImplementation(async path => {
-    if (String(path).endsWith('/unrelated') && unrelatedFailed) throw new Error('unrelated unreadable')
+    if (String(path) === fixturePath(root, 'unrelated') && unrelatedFailed) throw new Error('unrelated unreadable')
     return { mode: 0o120777, size: 1, dev: 1, ino: 1, mtimeMs: revision, ctimeMs: revision,
       isSymbolicLink: () => true } as Awaited<ReturnType<typeof lstat>>
   })
-  vi.mocked(readlink).mockImplementation(async path => String(path).endsWith('/target') ? content : 'other')
+  vi.mocked(readlink).mockImplementation(async path => String(path) === fixturePath(root, 'target') ? content : 'other')
   vi.mocked(runGitText).mockImplementation(async (_cwd, args) => {
     if (args.includes('--show-toplevel')) return root
     if (args.includes('--git-path')) return `/mock-git/${args.at(-1)}`
@@ -68,7 +69,7 @@ describe('discard and commit displayed objects (all Git and filesystem operation
     })).resolves.toMatchObject({ root })
     expect(guard).toHaveBeenCalledOnce()
     expect(refresh).toHaveBeenCalledOnce()
-    expect(vi.mocked(lstat).mock.calls.map(([path]) => path)).toEqual([`${root}/target`])
+    expect(vi.mocked(lstat).mock.calls.map(([path]) => path)).toEqual([fixturePath(root, 'target')])
     expect(vi.mocked(runGitBuffer).mock.calls.map(([, args]) => args)).toEqual([
       ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--', 'target'],
       ['restore', '--worktree', '--', 'target']
@@ -82,7 +83,7 @@ describe('discard and commit displayed objects (all Git and filesystem operation
     vi.mocked(lstat).mockClear()
     failRefresh(service)
     await expect(service.discardPaths(root, diff.snapshotId, ['target'])).resolves.toMatchObject({ root })
-    expect(vi.mocked(lstat).mock.calls.map(([path]) => path)).toEqual([`${root}/target`])
+    expect(vi.mocked(lstat).mock.calls.map(([path]) => path)).toEqual([fixturePath(root, 'target')])
     expect(vi.mocked(runGitBuffer).mock.calls.some(([, args]) => args[0] === 'restore')).toBe(true)
   })
 

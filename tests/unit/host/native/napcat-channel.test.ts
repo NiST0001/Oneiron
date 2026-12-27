@@ -1,0 +1,53 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { BotChannels } from '../../../../src/main/bots/channels'
+import type { ChannelEvents } from '../../../../src/main/bots/channels/adapter'
+import { groupContext } from '../../../../src/main/bots/groups/context'
+import { botSettings, type Bot } from '../../../../src/shared/bots'
+
+it('scopes OneBot 11 contacts, silent decisions, proactive history and blocks to the bound bot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-napcat-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  const key = { provider: 'napcat', appId: '123' }
+  let events!: ChannelEvents
+  const reply = vi.fn(), send = vi.fn(async () => '17'), llSend = vi.fn(async () => '1|42|18')
+  const service = new BotChannels(root, { list: async () => [{ ...bot, avatar: bot.avatar ?? undefined, mode: 'direct' as const }], open: async () => bot },
+    async (_, turn) => {
+      const context = await groupContext(turn)
+      return { text: context.system.includes('[[PASS]]') ? '[[PASS]]' : 'hello' }
+    }, { llbot: () => ({ async run(e) { e.state('online') }, reply, send: llSend }),
+      napcat: () => ({ async run(e) { events = e; e.state('online') }, reply, send,
+      async contacts() { return [{ id: '42', name: 'B' }] } }) })
+  try {
+    const rows = await service.update('a', { ...key, secret: '', groupMode: 'auto' })
+    expect(rows[0]).toMatchObject({ ...key, endpoint: 'ws://127.0.0.1:3001', state: 'online' })
+    events.receive({ id: '1', sender: '42', kind: 'group', conversation: '9', optionalReply: true, text: 'hi' })
+    await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]?.state).toBe('ignored'))
+    expect(reply).not.toHaveBeenCalled()
+    const request = { operation: 'send', appId: '123', kind: 'user', id: '42', text: 'hello' } as const
+    await expect(service.napcat('b', request)).rejects.toThrow()
+    expect(await service.napcat('a', { operation: 'friends', appId: '123' })).toEqual([{ id: '42', name: 'B' }])
+    expect(await service.napcat('a', request)).toEqual({ messageId: '17' })
+    expect(service.recentQQ(bot)[0]?.source).toContain('OneBot 11')
+    expect(service.recentQQ(bot)[0]?.messages).toMatchObject([{ botId: 'a', text: 'hello' }])
+    await service.update('a', { ...key, block: { kind: 'user', id: '42', enabled: true } })
+    await expect(service.napcat('a', request)).rejects.toThrow('黑名单')
+    expect(send).toHaveBeenCalledOnce()
+    const ll = { provider: 'llbot', appId: '123' } as const
+    const both = await service.update('a', { ...ll, secret: '' })
+    expect(both.find(a => a.provider === 'llbot')).toMatchObject({ endpoint: 'http://127.0.0.1:5600', groupMode: 'mention' })
+    expect(await service.napcat('a', { operation: 'accounts' })).toMatchObject([key, ll])
+    expect(await service.napcat('a', { ...request, ...ll })).toEqual({ messageId: '1|42|18' })
+    expect(llSend).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
+    expect(service.recentQQ(bot).at(-1)?.source).toContain('Satori')
+    await service.update('a', ll)
+    await service.update('a', key)
+    expect(await service.napcat('a', { operation: 'accounts' })).toEqual([])
+  } finally {
+    await service.shutdown()
+    await rm(root, { recursive: true, force: true })
+  }
+})

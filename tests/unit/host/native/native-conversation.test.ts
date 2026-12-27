@@ -6,8 +6,10 @@ import { isAgentReadOnlyMethod } from '../../../../src/host/agent-read-only'
 import { DESKTOP_SLASH_COMMAND_NAMES } from '../../../../src/shared/slash-commands'
 import type { SessionInfo } from '../../../../src/shared/types'
 
+import { resolve } from 'node:path'
+
 const target = (selectionRevision = 1, cwd = '/project'): NativeConversationTarget =>
-  ({ cwd, sessionId: 'real-session', sessionPath: `${cwd}/session.jsonl`, selectionRevision })
+  ({ cwd: resolve(cwd), sessionId: 'real-session', sessionPath: resolve(cwd, 'session.jsonl'), selectionRevision })
 const raw = (v: unknown) => JSON.stringify(v)
 const deferred = () => {
   let resolve!: (value?: unknown) => void
@@ -384,9 +386,40 @@ describe('connection-scoped native conversation', () => {
     expect(await service.request('conversation.send', raw({ target: target(), message: '', kind: 'queue', mode: 'build',
       attachmentIds: ['attachment-00000000-0000-4000-8000-000000000001'], referenceIds: [referenceId] }))).toMatchObject({ phase: 'accepted' })
     expect(order.slice(0, 3)).toEqual(['check reference', 'check image', 'project.trust.get'])
-    expect(order.slice(-5)).toEqual(['resolve', 'images', 'rebind', 'agent.queue', 'consume'])
+    expect(order.slice(-5)).toEqual(['images', 'resolve', 'rebind', 'agent.queue', 'consume'])
     expect(h.invoke).toHaveBeenCalledWith('agent.queue', { message: '原文\n参考' }, expect.any(Function), expect.any(Function))
     expect(resolveReferences).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['send', 'queue'] as const)('converts mixed private snapshots only on explicit %s and preserves the reference suffix', async kind => {
+    const h = harness()
+    const originals = ['image/png', 'image/gif', 'video/mp4', 'application/pdf', 'audio/mpeg']
+      .map(mimeType => ({ type: 'image' as const, mimeType, data: `private-${mimeType}` }))
+    const images = [originals[0]!]
+    const prepareMedia = vi.fn(async () => ({ text: 'converted', images }))
+    const service = createNativeConversationService({ invoke: h.invoke, prepare: h.prepare, validateTarget: h.validateTarget,
+      assertCurrent: () => {}, prepareMedia, resolveAttachments: (_ids, _logical, _actual, _guard, check) => check ? [] : originals,
+      resolveReferences: (_ids, _logical, _actual, _guard, text) => `${text}\n\nreference` })
+    await service.request('conversation.select', raw({ target: target() }))
+    expect(prepareMedia).not.toHaveBeenCalled()
+    const result = await service.request('conversation.send', raw({ target: target(), message: 'draft', kind, mode: 'build',
+      attachmentIds: originals.map((_, i) => `attachment-00000000-0000-4000-8000-00000000000${i}`), referenceIds: [referenceId] }))
+    expect(result).toMatchObject({ phase: 'accepted' })
+    expect(prepareMedia).toHaveBeenCalledWith('draft', originals, expect.any(Object))
+    expect(h.invoke).toHaveBeenCalledWith(`agent.${kind}`, { message: 'converted\n\nreference', images }, expect.any(Function), expect.any(Function))
+    expect(JSON.stringify(result)).not.toContain('private-')
+  })
+
+  it('keeps the draft originals when media conversion fails before dispatch', async () => {
+    const h = harness(), attachmentsAccepted = vi.fn()
+    const service = createNativeConversationService({ invoke: h.invoke, prepare: h.prepare, validateTarget: h.validateTarget,
+      assertCurrent: () => {}, attachmentsAccepted, resolveAttachments: () => [{ type: 'image', mimeType: 'video/mp4', data: 'AA==' }],
+      prepareMedia: async () => { throw new Error('conversion failed') } })
+    await service.request('conversation.select', raw({ target: target() }))
+    expect(await service.request('conversation.send', raw({ target: target(), message: '', kind: 'send', mode: 'build',
+      attachmentIds: ['attachment-00000000-0000-4000-8000-000000000001'] }))).toMatchObject({ phase: 'not-sent' })
+    expect(attachmentsAccepted).not.toHaveBeenCalled()
+    expect(h.invoke.mock.calls.some(([method]) => method === 'agent.send')).toBe(false)
   })
 
   it('skips unselected images on reference-only sends', async () => {

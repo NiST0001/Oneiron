@@ -50,13 +50,13 @@ async function fixture() {
   const api = channel.creation!
   const tool = createCreationTool(api.call)
   let serial = 0
-  function begin(toolCallId: string, op: string) {
-    return channel.beginExecution({ cwd, toolCallId, toolName: tool.name, categories: permissionExecutionCategories(tool.name, { op }, cwd) })
+  function begin(toolCallId: string, op: string, args?: unknown) {
+    return channel.beginExecution({ cwd, toolCallId, toolName: tool.name, categories: permissionExecutionCategories(tool.name, { op, args }, cwd) })
   }
   async function run(args: JsonObject) {
     const id = `call-${++serial}`
     const input = validateToolArguments(tool, { type: 'toolCall', name: tool.name, id, arguments: args })
-    const { leaseId } = await begin(id, input.op)
+    const { leaseId } = await begin(id, input.op, input.args)
     try {
       const result = await tool.execute(id, input, undefined, undefined, {} as ExtensionToolContext)
       const part = result.content[0]
@@ -131,6 +131,27 @@ it('uses the granted project over FD3 for document edits, library previews, repo
     expect(revision).toBe(saved)
     await run('undo')
     expect((await run('text.read', { assetId })).report.content).toBe('# 秋天')
+    expect((await run('project.validate', { assetIds: [assetId] })).report.valid).toBe(true)
+    expect((await run('assets.graph', { assetId })).report.roots).toEqual(['asset:' + assetId])
+    const before = revision
+    expect((await run('assets.autoTag', { ids: [assetId], preview: true })).report.preview).toBe(true)
+    expect((await run('assets.delete', { ids: [assetId] })).report.assets[0].id).toBe(assetId)
+    expect(revision).toBe(before)
+    await run('assets.autoTag', { ids: [assetId] })
+    expect(revision).toBeGreaterThan(before)
+    const { created: [a, b] } = (await run('entities.extract', { text: '角色：甲：主角\n角色：乙：配角' })).report
+    const ids = [a.entityId, b.entityId]
+    await run('entities.tags', { ids, tagAction: 'add', tag: '主演' })
+    expect((await run('entities.compare', { ids })).report.looks).toHaveLength(2)
+    await run('entities.merge', { ids })
+    expect((await run('open')).entities).toHaveLength(1)
+    await run('undo')
+    expect((await run('open')).entities).toHaveLength(2)
+    await run('assets.delete', { ids: [assetId], confirmed: true })
+    expect((await run('open')).assets).toHaveLength(0)
+    await run('undo')
+    expect((await run('text.read', { assetId })).report.content).toBe('# 秋天')
+    await expect(run('nodes.run', { nodeIds: ['missing'] })).rejects.toThrow()
   } finally { await h.close() }
 })
 
@@ -288,7 +309,7 @@ it('enforces the live module switch, execution lease, owner identity, plan mode 
     await expect(h.api.call('missing', home)).rejects.toThrow()
     const lease = await h.begin('call', 'home')
     for (const op of ['configure', 'people', 'grants.set', 'create', 'import', 'relocate', 'unpack', 'live', 'pipeline', 'recording.take',
-      'generate.upload', 'generate.confirm', 'generate.cancel', 'generate.attach']) {
+      'generate.upload', 'generate.confirm', 'generate.cancel', 'folders.delete']) {
       await expect(h.run({ op })).rejects.toThrow()
       await expect(h.api.call('call', { op, args: {} })).rejects.toThrow()
       await expect(h.run({ op: 'batch', args: { projectId: 'p', revision: 4, edits: [{ op, args: {} }] } })).rejects.toThrow('批量编辑')
@@ -328,6 +349,11 @@ it('checks pack output like render and checkpoints local edits but not lookups i
       home: read, open: read, providers: read, compare: read, 'providers.models': ['network', ...read],
       'assets.duplicates': read, 'assets.similar': read, 'assets.compare': read, 'video.inspect': read,
       'assets.search': read, 'text.references': read, 'project.history': read, 'ui.selection': read,
+      'generate.preview': read, 'clip.thumbnails': read, 'generate.attach': write,
+      'assets.delete': read, 'history.delete': read, 'sequences.remove': read, 'entities.tags': write, 'entities.link': write,
+      'assets.graph': read, 'assets.metadata': read, 'assets.autoTag': write, 'assets.replace': write,
+      'project.validate': read, 'project.collect': write, 'nodes.dependencies': read, 'nodes.run': ['network', 'read', 'write', 'external'],
+      'entities.consistency': read, 'entities.compare': read, 'entities.merge': write, 'ui.play': write,
       'assets.batchRename': write, 'text.replace': write, 'ui.select': write,
       rename: write, pack: write, batch: write, render: write, 'generate.prepare': write, 'generate.submit': ['network', 'read', 'write', 'external'], 'generate.status': ['network', 'read', 'write', 'external']
     })) {
@@ -340,7 +366,7 @@ it('checks pack output like render and checkpoints local edits but not lookups i
       expect(titles.includes(RUN_CHECKPOINT_MARKER)).toBe(categories.includes('write'))
       const prompt = JSON.parse(titles.at(-1)!.slice(TOOL_PERMISSION_MARKER.length))
       expect(prompt.policyCategories).toEqual(categories)
-      if (op === 'pack' || op === 'render') expect(prompt).toMatchObject({ risks: ['outside-workspace'], canRemember: false })
+      if (op === 'pack' || op === 'render' || op === 'project.collect') expect(prompt).toMatchObject({ risks: ['outside-workspace'], canRemember: false })
     }
   } finally { await rm(root, { recursive: true, force: true }) }
 })

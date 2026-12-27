@@ -1,9 +1,10 @@
+import { resolve } from 'node:path'
 import { RpcClient } from '@earendil-works/pi-coding-agent'
 import { describe, expect, it, vi } from 'vitest'
 import { capabilityCommandFrom, setSdkThinkingLevel } from '../../../src/main/agent/capability-state'
 
 it('accepts the unique owned compiled Plan source and preserves the ordinary CLI source', () => {
-  const path = '/profile/runtime/oneiron-plan-mode-extension.ts'
+  const path = resolve('/profile/runtime/oneiron-plan-mode-extension.ts')
   const command = { name: 'plan', source: 'extension' as const,
     sourceInfo: { path: '<inline:oneiron-owned-plan-mode>', source: 'inline' as const, scope: 'temporary' as const, origin: 'top-level' as const } }
   expect(capabilityCommandFrom([command], 'plan', path)).toBe(true)

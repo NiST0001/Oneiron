@@ -9,6 +9,7 @@ import { collectDaily, type RetainStatus } from './maintenance'
 import { embeddingOptions } from './embeddings'
 import type { Meter } from './extract'
 import { OrdinaryMemory } from './ordinary'
+import { extractionPage } from '../bots/memory-history'
 import { distillSoul } from '../bots/soul'
 
 const table = 'oneiron_cognition_memory.facts'
@@ -16,6 +17,9 @@ const fields = 'id,content,weight,confidence,revision::integer AS revision'
 const scope = 'organization_id=$1 AND bot_id=$2 AND workspace_binding_id=$3'
 const params = (bot: Bot) => [bot.organizationId, bot.botId, bot.workspaceBindingId]
 const evidence = `${scope} AND model_binding=$4 AND weight>0 AND substr(id::text,15,1)<>'8'`
+
+// Model scores use the same 0–100 integer scale as the memory editor.
+const memoryScore = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : value
 
 // The same source set names a single derived note, even after it was removed.
 function noteId(key: (string | number)[], ids: string[]) {
@@ -48,26 +52,31 @@ async function vector(agentDir: string, bot: Bot, text: string, query = false) {
 export interface MemoryInput {
   id: string; offset: number; etag: string; content: string; weight: number; confidence: number
   query?: string
+  history?: boolean
 }
 
 export class BotMemory {
   readonly cognition: CognitionStore
   private readonly ordinary: OrdinaryMemory
-  private tail: Promise<void> = Promise.resolve()
+  private readonly tails = { facts: Promise.resolve(), mind: Promise.resolve() }
+  private readonly recalls = new Set<Promise<unknown>>()
   private dailyPaused = false
   constructor(private readonly repo: BotRepository, private readonly agentDir: string) {
     this.cognition = new CognitionStore(repo.pg)
     this.ordinary = new OrdinaryMemory(repo.pg, agentDir)
   }
-  private request<T>(work: () => Promise<T>) {
-    const pending = this.tail.then(work)
-    this.tail = pending.then(() => {}, () => {})
+  private request<T>(work: () => Promise<T>, lane: keyof typeof this.tails = 'facts') {
+    const pending = this.tails[lane].then(work)
+    this.tails[lane] = pending.then(() => {}, () => {})
     return pending
   }
   editMind(edit: MindEdit) {
-    return this.request(async () => this.cognition.edit(await this.repo.read(), edit))
+    return this.request(async () => this.cognition.edit(await this.repo.read(), edit), 'mind')
   }
-  drain() { this.dailyPaused = true; return this.tail }
+  async drain() {
+    this.dailyPaused = true
+    await Promise.allSettled([...Object.values(this.tails), ...this.recalls])
+  }
 
   private async recall(bot: Bot, text: string) {
     if (bot.settings.mode === 'direct') {
@@ -96,29 +105,39 @@ export class BotMemory {
       }
       for (const { change, binding, dimensions, encoded } of prepared) {
         const id = change.operation === 'remember' ? randomUUID() : change.id
-        const values = [...params(bot), id, change.content, change.weight, change.confidence, encoded, binding, dimensions]
+        const weight = memoryScore(change.weight)
+        const values = [...params(bot), id, change.content, weight, memoryScore(change.confidence), encoded, binding, dimensions]
         if (change.operation === 'remember') {
           await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions)
             VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10)`, values)
         } else if (change.operation === 'update') {
-          await db.query(`UPDATE ${table} SET revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::oneiron_vector.vector,
+          await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::oneiron_vector.vector,
             model_binding=$9,dimensions=$10 WHERE ${scope} AND id=$4`, values)
         } else if (change.operation === 'forget') {
-          await db.query(`UPDATE ${table} SET weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
-            [...values.slice(0, 4), change.weight ?? 0])
+          await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
+            [...values.slice(0, 4), weight ?? 0])
         }
       }
     }))
     return null
   }
 
-  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'wakeup' | 'wake.claim' }>) {
+  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'wakeup' | 'wake.claim' | 'group' | 'recentGroups' | 'avatar' | 'blockSender' | 'napcat' }>) {
     if (operation.action === 'pauseDaily') { this.dailyPaused = true; return Promise.resolve(null) }
     if (operation.action === 'daily') this.dailyPaused = false
+    // Separate PostgreSQL connections: foreground reads see committed facts
+    // while the previous turn is still preparing embeddings.
+    if (operation.action === 'recall' && bot.settings.mode === 'cognition') {
+      const pending = this.recall(bot, operation.query)
+      this.recalls.add(pending)
+      return pending.finally(() => this.recalls.delete(pending))
+    }
+    switch (operation.action) {
+      case 'workers': case 'worker.save': case 'cognition': case 'people': case 'learn':
+        return this.request(async () => this.cognition.execute(bot, operation), 'mind')
+    }
     return this.request(async () => {
       switch (operation.action) {
-        case 'workers': case 'worker.save': case 'cognition': case 'people': case 'learn':
-          return this.cognition.execute(bot, operation)
         case 'recall': return this.recall(bot, operation.query)
         case 'commit': return this.change(bot, operation.changes, operation.sources)
         case 'reflect': {
@@ -177,9 +196,11 @@ export class BotMemory {
     })
   }
 
-  manage(operation: string, input: MemoryInput) {
+  async manage(operation: string, input: MemoryInput) {
+    const offset = input.offset ?? 0, limit = 20
+    if (operation === 'memory' && input.history) return extractionPage(this.repo.paths.runtime, offset, limit)
     return this.request(async () => {
-      const bot = await this.repo.read(), offset = input.offset ?? 0, limit = 20
+      const bot = await this.repo.read()
       if (bot.settings.mode === 'direct') {
         if (!bot.embedding) throw new Error('请先配置 LM Studio 嵌入模型')
         const run = (command: Record<string, unknown>) => this.ordinary.run(bot, command)
@@ -190,7 +211,7 @@ export class BotMemory {
       }
       const target = [...params(bot), input.id]
       if (operation === 'forget') {
-        await this.repo.pg.use('oneiron_cognition', db => db.query(`UPDATE ${table} SET weight=0,revision=revision+1
+        await this.repo.pg.use('oneiron_cognition', db => db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),weight=0,revision=revision+1
           WHERE ${scope} AND id=$4 AND weight>0`, target))
       } else if (operation === 'remember' || operation === 'update') {
         if (!bot.embedding) throw new Error('请先配置 LM Studio 嵌入模型')
@@ -199,8 +220,9 @@ export class BotMemory {
       return this.repo.pg.use('oneiron_cognition', async db => {
         if (operation === 'detail') return { item: (await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND id=$4`, target)).rows[0] }
         const query = input.query?.trim() ?? ''
-        const { rows } = await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND strpos(lower(content),lower($4))>0
-          ORDER BY weight DESC,id LIMIT $5 OFFSET $6`, [...params(bot), query, limit + 1, offset])
+        const { rows } = await db.query(`SELECT ${fields}, extract(epoch FROM updated_at)::float8 * 1000 AS "updatedAt"
+          FROM ${table} WHERE ${scope} AND strpos(lower(content),lower($4))>0
+          ORDER BY updated_at DESC NULLS LAST,id LIMIT $5 OFFSET $6`, [...params(bot), query, limit + 1, offset])
         return { cognitive: true, query, items: rows.slice(0, limit), offset, hasMore: rows.length > limit }
       })
     })

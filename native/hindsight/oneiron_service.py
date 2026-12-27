@@ -207,7 +207,7 @@ class NativeMemoryOperations:
             limit=c['limit'];offset=c.get('offset',0)
             if type(limit)is not int or not 1<=limit<=100 or type(offset)is not int or not 0<=offset<=1000000:raise ValueError('native fact page budget')
             if not await self._exists(bank):return {'items':[],'offset':offset,'hasMore':False}
-            page=await self._engine.list_memory_units(bank,limit=limit,offset=offset,tags=scope_tags(c),tags_match='any_strict',request_context=ctx)
+            page=await self._engine.list_memory_units(bank,limit=limit,offset=offset,time_field='updated_at',tags=scope_tags(c),tags_match='any_strict',request_context=ctx)
             self._assert_current()
             if type(page)is not dict or type(page.get('items'))is not list or len(page['items'])>limit or type(page.get('total'))is not int or page['total']<0:
                 raise ValueError('invalid native fact page')

@@ -76,7 +76,7 @@ test('private staging preserves raw binary bytes and checks every JS/helper/hash
   await assert.rejects(checkNativeNodePty(options), /sha256\/size mismatch/)
 }))
 
-test('manifest denies traversal, multiple candidate fallbacks, case collisions and budgets', () => withRoot(async root => {
+test('manifest denies traversal, multiple candidate fallbacks, and case collisions while accepting large files', () => withRoot(async root => {
   const { data } = await fixture(root)
   const changed = file => ({ ...data, files: [...data.files, file] })
   const base = { size: 1, sha256: '0'.repeat(64), executable: false }
@@ -85,7 +85,7 @@ test('manifest denies traversal, multiple candidate fallbacks, case collisions a
   }
   assert.throws(() => validateNodePtyManifest(changed({ ...base, path: 'LIB/index.js' }), identity), /layout|colliding/)
   assert.throws(() => validateNodePtyManifest(changed({ ...base, path: 'lib/INDEX.js' }), identity), /colliding/)
-  assert.throws(() => validateNodePtyManifest(changed({ ...base, path: 'lib/x.js', size: 65 * 1024 * 1024 }), identity), /budget/)
+  assert.doesNotThrow(() => validateNodePtyManifest(changed({ ...base, path: 'lib/x.js', size: 65 * 1024 * 1024 }), identity))
   assert.throws(() => validateNodePtyManifest({ ...data, nativeDirectory: 'prebuilds/darwin-x64' }, identity), /target/)
   assert.throws(() => validateNodePtyManifest({ ...data, files: data.files.filter(file => !file.path.endsWith('spawn-helper')) }, identity), /Missing/)
   assert.throws(() => validateNodePtyManifest({ ...data, auth: 'secret' }, identity), /manifest/)

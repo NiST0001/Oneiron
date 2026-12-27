@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeP4SessionSource, type NativeP4SessionSelectionReceipt, type NativeP4SessionRetainedEffect } from '../../../../src/host/native/business/session-source'
 import { createNativeConversationService } from '../../../../src/host/native/conversation/conversation'
@@ -9,7 +10,7 @@ const takeover = (effect: NativeP4SessionEffect, revision = effect.adoptedTarget
   selectionEpoch: 19, selectionIntent: 1, draftRevision: 0
 })
 
-const target: NativeConversationTarget = { cwd: '/project', sessionPath: '/sessions/source.jsonl', sessionId: 'header-id', selectionRevision: 1 }
+const target: NativeConversationTarget = { cwd: fixturePath('/project'), sessionPath: fixturePath('/sessions/source.jsonl'), sessionId: 'header-id', selectionRevision: 1 }
 const args = { selectionEpoch: 19, selectionIntent: 1, confirmed: true as const, name: 'renamed' }
 function deferred() {
   let resolve!: () => void
@@ -41,7 +42,7 @@ async function harness(validateDestination?: (cwd: string, guard: () => void) =>
       hooks.committed()
       if (_operation === 'delete') hooks.newDraft!(target.cwd)
       else hooks.realTarget(
-        { cwd: _operation === 'migrate' ? _args.destinationCwd! : target.cwd, sessionPath: '/sessions/actual-child.jsonl', sessionId: 'actual-header-id' },
+        { cwd: _operation === 'migrate' ? _args.destinationCwd! : target.cwd, sessionPath: fixturePath('/sessions/actual-child.jsonl'), sessionId: 'actual-header-id' },
         'retained draft', [{ type: 'image', data: 'private-original-base64', mimeType: 'image/png' }])
       await afterWrite()
       hooks.completed()
@@ -77,7 +78,7 @@ describe('exact native session source leases', () => {
     const h = await harness()
     const result = await h.source.capture('delete', args, h.context, () => {}).invoke()
     expect(result).toMatchObject({ phase: 'accepted', effect: { kind: 'new-draft',
-      adoptedTarget: { cwd: '/project', sessionPath: null, sessionId: null, selectionRevision: 2 } } })
+      adoptedTarget: { cwd: fixturePath('/project'), sessionPath: null, sessionId: null, selectionRevision: 2 } } })
     h.source.takeEffect(takeover(result.effect!), () => {}, (sourceEffect, guard) => {
       expect(sourceEffect.kind).toBe('new-draft'); guard()
       // Wire null identity alone grants no adoption authority. Only the host's
@@ -95,17 +96,17 @@ describe('exact native session source leases', () => {
     expect(missing.source.mutations).not.toContain('migrate')
     let registered = true
     const validator = vi.fn(async (cwd: string, guard: () => void) => {
-      guard(); if (cwd !== '/registered') throw new Error('Unknown project')
+      guard(); if (cwd !== fixturePath('/registered')) throw new Error('Unknown project')
       return () => { if (!registered) throw new Error('Destination retired') }
     })
     const h = await harness(validator), entered = deferred(), release = deferred()
     h.beforeWrite.mockImplementation(async () => { entered.resolve(); await release.promise })
-    const work = h.source.capture('migrate', { ...args, destinationCwd: '/registered' }, h.context, () => {}).invoke()
+    const work = h.source.capture('migrate', { ...args, destinationCwd: fixturePath('/registered') }, h.context, () => {}).invoke()
     await entered.promise
     registered = false; release.resolve()
     expect(await work).toEqual({ phase: 'pre-mutation-rejected' })
     expect(h.write).not.toHaveBeenCalled()
-    expect(validator).toHaveBeenCalledWith('/registered', expect.any(Function))
+    expect(validator).toHaveBeenCalledWith(fixturePath('/registered'), expect.any(Function))
   })
 
   it('retains an accepted partial delete while allowing a later explicit intent', async () => {
@@ -129,14 +130,14 @@ describe('exact native session source leases', () => {
       rename: async () => {},
       mutate: async (_operation, _args, hooks) => {
         guard(); hooks.beforeMutation(); hooks.committed()
-        hooks.realTarget({ cwd: target.cwd, sessionPath: '/sessions/child.jsonl', sessionId: 'child' }, '', [])
+        hooks.realTarget({ cwd: target.cwd, sessionPath: fixturePath('/sessions/child.jsonl'), sessionId: 'child' }, '', [])
         hooks.warning?.('会话副本已创建，用量归档未完成')
         hooks.completed()
       }
     }))
     const result = await h.source.capture('copy', args, h.context, () => {}).invoke()
     expect(result).toMatchObject({ phase: 'accepted', warning: '会话副本已创建，用量归档未完成',
-      effect: { adoptedTarget: { sessionPath: '/sessions/child.jsonl' } } })
+      effect: { adoptedTarget: { sessionPath: fixturePath('/sessions/child.jsonl') } } })
     expect(result.partial).toBeUndefined()
     expect(h.source.availableMutations!(h.context, () => {})).toContain('copy')
     await expect(h.source.shutdown()).resolves.toBeUndefined()
@@ -252,7 +253,7 @@ describe('exact native session source leases', () => {
     const h = await harness()
     const result = await h.source.capture(operation, { ...args, entryId: 'real-user', expectedLeafId: 'real-leaf' }, h.context, () => {}).invoke()
     expect(result.phase).toBe('accepted')
-    expect(result.effect?.adoptedTarget).toEqual({ cwd: '/project', sessionPath: '/sessions/actual-child.jsonl', sessionId: 'actual-header-id', selectionRevision: 2 })
+    expect(result.effect?.adoptedTarget).toEqual({ cwd: fixturePath('/project'), sessionPath: fixturePath('/sessions/actual-child.jsonl'), sessionId: 'actual-header-id', selectionRevision: 2 })
     expect(JSON.stringify(result)).not.toContain('private-original-base64')
     expect(JSON.stringify(result)).not.toContain('retained draft')
     const payload = vi.fn()

@@ -48,14 +48,14 @@ for (const production of [false, true]) {
   })
 }
 
-test('real Vite development guard still rejects root JSON and other outside-src modules', async () => {
+test('real Vite development build uses explicit entries and ignores unrelated root modules', async () => {
   const { root, put } = await fixture()
   try {
-    await put('outside.ts', 'export const value = 1\n')
-    for (const path of ['package.json', 'outside.ts']) {
-      await put('src/host/agent-sidecar.ts', `import value from '../../${path}'\nconsole.log(value)\n`)
-      const stage = await mkdtemp(join(root, 'stage-'))
-      await assert.rejects(buildNativeNode(root, stage), /Unexpected module outside the native dev source boundary/)
+    await put('outside.ts', 'throw new Error("UNRELATED_ROOT_MODULE")\n')
+    const stage = await mkdtemp(join(root, 'stage-'))
+    const files = await buildNativeNode(root, stage)
+    for (const file of files) {
+      assert.doesNotMatch(await readFile(join(stage, 'main', file), 'utf8'), /UNRELATED_ROOT_MODULE/)
     }
   } finally { await rm(root, { recursive: true, force: true }) }
 })

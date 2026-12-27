@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ readFile: vi.fn(), write: vi.fn() }))
 vi.mock('node:fs/promises', () => ({ readFile: io.readFile }))
@@ -7,7 +8,7 @@ import { NativeReadingStore } from '../../../../src/host/native/conversation/rea
 import { createNativeP4GitDomain } from '../../../../src/host/native/business/git'
 import type { NativeBusinessContext } from '../../../../src/host/native/business/types'
 
-const target = { cwd: '/fixture/repo', sessionPath: '/fixture/session', selectionRevision: 1 }
+const target = { cwd: fixturePath('/fixture/repo'), sessionPath: fixturePath('/fixture/session'), selectionRevision: 1 }
 const get = JSON.stringify({ target })
 const position = { entryId: 'entry', offset: 1, follow: false }
 const set = JSON.stringify({ target, position })
@@ -15,16 +16,16 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 it('runtime settings read complete JSON and preserve explicit timeout beyond 300 minutes', async () => {
   vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
-  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/fixture/questions')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', fixturePath('/fixture/questions'))
   io.readFile.mockResolvedValueOnce(JSON.stringify({ timeoutMinutes: 301, extra: 'x'.repeat(5000) }))
   await expect(readRuntimeQuestionSettings()).resolves.toMatchObject({ timeoutMinutes: 301 })
-  expect(io.readFile).toHaveBeenCalledWith('/fixture/questions', 'utf8')
+  expect(io.readFile).toHaveBeenCalledWith(fixturePath('/fixture/questions'), 'utf8')
 })
 
 it('runtime settings hold actual pending beyond the old five-second timer', async () => {
   vi.useFakeTimers()
   vi.stubEnv('ONEIRON_POLICY_OWNER_REQUIRED', '0')
-  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', '/fixture/questions')
+  vi.stubEnv('ONEIRON_QUESTION_SETTINGS_FILE', fixturePath('/fixture/questions'))
   let release!: (value: string) => void
   io.readFile.mockReturnValueOnce(new Promise<string>(resolve => { release = resolve }))
   const pending = readRuntimeQuestionSettings()
@@ -41,8 +42,8 @@ it('runtime settings hold actual pending beyond the old five-second timer', asyn
 })
 
 it('reading loads full metadata over 1 MiB, preserves bad JSON and recovers on explicit get', async () => {
-  const store = new NativeReadingStore('/fixture/reading')
-  const large = JSON.stringify({ version: 1, records: [{ cwd: '/fixture/repo', sessionPath: '/fixture/session',
+  const store = new NativeReadingStore(fixturePath('/fixture/reading'))
+  const large = JSON.stringify({ version: 1, records: [{ cwd: fixturePath('/fixture/repo'), sessionPath: fixturePath('/fixture/session'),
     position: { ...position, entryId: 'x'.repeat(1024 * 1024 + 1) } }] })
   io.readFile.mockResolvedValueOnce(large)
   expect((await store.get(get, () => {})).position?.entryId?.length).toBeGreaterThan(1024 * 1024)
@@ -58,7 +59,7 @@ it('reading loads full metadata over 1 MiB, preserves bad JSON and recovers on e
 })
 
 it('reading shutdown retains actual I/O pending and settled write failure permits explicit retry', async () => {
-  const store = new NativeReadingStore('/fixture/reading')
+  const store = new NativeReadingStore(fixturePath('/fixture/reading'))
   let release!: (value: string) => void
   io.readFile.mockReturnValueOnce(new Promise<string>(resolve => { release = resolve }))
   const pending = store.get(get, () => {})
@@ -69,7 +70,7 @@ it('reading shutdown retains actual I/O pending and settled write failure permit
   expect(closed).toBe(false)
   release(JSON.stringify({ version: 1, records: [] }))
   await pending; await close
-  const writable = new NativeReadingStore('/fixture/reading')
+  const writable = new NativeReadingStore(fixturePath('/fixture/reading'))
   io.readFile.mockResolvedValue(JSON.stringify({ version: 1, records: [] }))
   io.write.mockRejectedValueOnce(new Error('closed write failure')).mockResolvedValueOnce(undefined)
   await expect(writable.set(set, () => {})).rejects.toThrow('closed write failure')

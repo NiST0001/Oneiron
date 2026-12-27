@@ -522,6 +522,68 @@ describe('SDK path permission semantics (mock)', () => {
 })
 
 describe('external SDK tools retain execution permissions (mock)', () => {
+  it.each(['allow', 'ask', 'deny'] as const)('uses only local write policy (%s) for blocking the current QQ sender', async write => {
+    const h = extensionRuntime({ [PROJECT]: { read: 'deny', write, shell: 'deny', network: 'deny', external: 'deny' } })
+    const event = { toolName: 'oneiron_block_sender', toolCallId: 'block-sender', input: {} }
+    expect(h.api.classify(event, h.ctx)).toMatchObject({ policyCategories: ['write'], detail: expect.stringContaining('本机黑名单') })
+    const result = await h.gate(event, h.ctx)
+    if (write === 'deny') expect(result).toMatchObject({ block: true })
+    else expect(result).toBeUndefined()
+    expect(h.select.mock.calls.some(([title]) => title.startsWith(TOOL_PERMISSION_MARKER))).toBe(write === 'ask')
+  })
+
+  it.each(['accounts', 'friends', 'groups'])('reads NapCat %s without a write checkpoint', async operation => {
+    const h = extensionRuntime({ [PROJECT]: {
+      read: 'allow', write: 'deny', shell: 'deny', network: 'allow', external: 'allow'
+    } })
+    const event = { toolName: 'oneiron_outreach', toolCallId: 'list', input: { operation, appId: '123' } }
+    expect(h.api.classify(event, h.ctx).policyCategories).toEqual(operation === 'accounts'
+      ? ['read'] : ['network', 'read', 'external'])
+    expect(await h.gate(event, h.ctx)).toBeUndefined()
+    expect(h.select).not.toHaveBeenCalled()
+  })
+
+  it.each(['network', 'write', 'external', 'read'] as const)('applies %s deny to NapCat uploads', async category => {
+    const h = extensionRuntime({ [PROJECT]: {
+      read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow', [category]: 'deny'
+    } })
+    const event = { toolName: 'oneiron_outreach', toolCallId: 'send', input: {
+      operation: 'send', appId: '123', kind: 'user', id: '456', text: '你好', face: 0
+    } }
+    expect(await h.gate(event, h.ctx)).toEqual(category === 'read' ? undefined : expect.objectContaining({ block: true }))
+    expect(await h.gate({ ...event, input: { ...event.input, file: 'photo.png', media: 'image' } }, h.ctx))
+      .toMatchObject({ block: true })
+  })
+
+  it('shows the NapCat sender, target and upload risk without connection credentials', () => {
+    const h = extensionRuntime({})
+    const request = h.api.classify({ toolName: 'oneiron_outreach', toolCallId: 'send', input: {
+      operation: 'send', appId: '123', kind: 'group', id: '456', file: '../.env', accessToken: 'PRIVATE_TOKEN'
+    } }, h.ctx)
+    expect(request.summary).toContain('OneBot 11 QQ 123 向群聊 456')
+    expect(request.detail).toContain('上传')
+    expect(request.detail).toContain('.env')
+    expect(request.risks).toEqual(['outside-workspace', 'sensitive-path'])
+    expect(JSON.stringify(request)).not.toContain('PRIVATE_TOKEN')
+  })
+
+  it.each(['read', 'write', 'external'] as const)('respects %s deny for avatar changes', async category => {
+    const h = extensionRuntime({ [PROJECT]: {
+      read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow', [category]: 'deny'
+    } })
+    expect(await h.gate({ toolName: 'oneiron_avatar', toolCallId: 'avatar-denied',
+      input: { operation: 'set', path: 'avatar.png' } }, h.ctx)).toMatchObject({ block: true })
+  })
+  it.each([['list', 'read'], ['read', 'read'], ['send', 'write'], ['send', 'external']] as const)(
+    'applies %s group policy when %s is denied', async (operation, category) => {
+      const h = extensionRuntime({ [PROJECT]: {
+        read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow', [category]: 'deny'
+      } })
+      expect(await h.gate({ toolName: 'oneiron_group', toolCallId: 'group-denied',
+        input: { operation, groupId: 'room', text: '@作者 核对' } }, h.ctx)).toMatchObject({ block: true })
+      expect(h.select).not.toHaveBeenCalled()
+    })
+
   it.each(['model-only', 'codemode-only'])('enforces deny for %s exposure without a provenance bypass', async exposure => {
     const h = extensionRuntime({ [PROJECT]: {
       read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'deny'

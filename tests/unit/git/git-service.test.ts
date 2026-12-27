@@ -383,7 +383,7 @@ describe('GitService workflow', () => {
     const run = vi.spyOn(gitProcess, 'runGitBuffer').mockResolvedValue(Buffer.from(patch, 'utf8'))
     try {
       const diff = await service.getDiff(root, path, scope)
-      expect(status).toHaveBeenCalledExactlyOnceWith(root, '', [path])
+      expect(status).toHaveBeenCalledExactlyOnceWith(root, '', [path], true)
       expect(run).toHaveBeenCalledExactlyOnceWith(root, [
         'diff', ...(scope === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv',
         '--binary', '--full-index', '--unified=3', '--', path
@@ -497,8 +497,9 @@ describe('GitService workflow', () => {
     expect(git(root, 'diff', '--cached')).toContain('+new')
     expect(git(root, 'diff', '--cached')).not.toContain('+B')
 
-    await expect(service.stagePaths(root, initial.snapshotId, ['file.txt']))
-      .rejects.toThrow('工作区已发生变化')
+    await expect(service.applySelection({
+      cwd: root, snapshotId: diff.snapshotId, path: 'file.txt', action: 'stage', lineIds: [newLine!.id]
+    })).rejects.toThrow('所选文件差异已变化')
 
     const stagedDiff = await service.getDiff(root, 'file.txt', 'staged')
     const unstaged = await service.applySelection({

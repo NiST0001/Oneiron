@@ -8,10 +8,25 @@ export const NATIVE_ATTACHMENT_IMAGE_TYPES = Object.freeze({
   svg: 'image/svg+xml', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp'
 } as const)
 export type NativeAttachmentMimeType = typeof NATIVE_ATTACHMENT_IMAGE_TYPES[keyof typeof NATIVE_ATTACHMENT_IMAGE_TYPES]
-export function nativeAttachmentMimeType(path: string): NativeAttachmentMimeType | null {
+/** Only the private desktop draft store accepts non-image originals. */
+export const DESKTOP_ATTACHMENT_TYPES = Object.freeze({
+  ...NATIVE_ATTACHMENT_IMAGE_TYPES, jfif: 'image/jpeg', apng: 'image/png', pdf: 'application/pdf',
+  silk: 'audio/silk', amr: 'audio/amr', wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4',
+  aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/opus', flac: 'audio/flac',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo'
+} as const)
+export type DesktopAttachmentMimeType = typeof DESKTOP_ATTACHMENT_TYPES[keyof typeof DESKTOP_ATTACHMENT_TYPES]
+export function desktopAttachmentMimeType(path: string): DesktopAttachmentMimeType | null {
   const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
-  return Object.hasOwn(NATIVE_ATTACHMENT_IMAGE_TYPES, extension)
-    ? NATIVE_ATTACHMENT_IMAGE_TYPES[extension as keyof typeof NATIVE_ATTACHMENT_IMAGE_TYPES] : null
+  return Object.hasOwn(DESKTOP_ATTACHMENT_TYPES, extension)
+    ? DESKTOP_ATTACHMENT_TYPES[extension as keyof typeof DESKTOP_ATTACHMENT_TYPES] : null
+}
+export function isDesktopAttachmentMimeType(value: unknown): value is DesktopAttachmentMimeType {
+  return typeof value === 'string' && Object.values(DESKTOP_ATTACHMENT_TYPES).some(mime => mime === value)
+}
+export function nativeAttachmentMimeType(path: string): NativeAttachmentMimeType | null {
+  const mime = desktopAttachmentMimeType(path)
+  return isNativeAttachmentMimeType(mime) ? mime : null
 }
 export function nativeAttachmentExtension(mime: NativeAttachmentMimeType): string {
   return Object.entries(NATIVE_ATTACHMENT_IMAGE_TYPES).find(([, value]) => value === mime)![0]
@@ -20,12 +35,12 @@ export function isNativeAttachmentMimeType(value: unknown): value is NativeAttac
   return typeof value === 'string' && Object.values(NATIVE_ATTACHMENT_IMAGE_TYPES).some(mime => mime === value)
 }
 /** HOST ONLY: original encoded bytes, including metadata. Never serialize to G1. */
-export interface NativeAttachmentSnapshot { name: string; mimeType: NativeAttachmentMimeType; bytes: Uint8Array }
+export interface NativeAttachmentSnapshot { name: string; mimeType: DesktopAttachmentMimeType; bytes: Uint8Array }
 
 export interface NativeAttachmentReceipt {
   id: string
   name: string
-  mimeType: NativeAttachmentMimeType
+  mimeType: DesktopAttachmentMimeType
   /** Zero means dimensions have not been decoded. Preview admission is separate. */
   width: number
   height: number
@@ -76,7 +91,7 @@ export function validateNativeAttachmentParams<M extends NativeAttachmentMethod>
   }
   if (key === 'path') {
     if (typeof record.path !== 'string' || record.path.length < 1
-      || record.path.includes('\0') || !nativeAttachmentMimeType(record.path)) throw new Error('Invalid native attachment path')
+      || record.path.includes('\0') || !desktopAttachmentMimeType(record.path)) throw new Error('Invalid native attachment path')
   } else if (key === 'transfer') {
     const transfer = record.transfer as Partial<NativeClipboardImageTransfer> | null
     if (!transfer || typeof transfer !== 'object' || Array.isArray(transfer)

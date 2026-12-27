@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { OpenProject, Sequence } from '../../../../src/shared/creation'
 import * as programs from '../../../../src/main/creation/programs'
 import { livePlan } from '../../../../src/main/creation/render'
+import { defaults, speechFile } from '../../../../src/main/speech/settings'
+import * as speech from '../../../../src/main/speech/service'
 import { transcribe } from '../../../../src/main/creation/transcribe'
 import { mediaRoot } from '../fixtures'
 
@@ -27,6 +29,17 @@ async function fixture() {
   return { open, sequence, model }
 }
 
+it('默认语音识别沿工程混音和真实帧率转换，外部接口需明确选择', async () => {
+  const { open, sequence } = await fixture()
+  const profile = join(open.entry.file, '..')
+  await writeFile(speechFile(profile), JSON.stringify({ ...defaults, recognition: 'openai', recognitionModel: 'whisper-1' }))
+  const recognize = vi.spyOn(speech, 'recognize').mockResolvedValue({ text: '一', segments: [{ startMs: 200, endMs: 1020, text: '一' }] })
+  await expect(transcribe(open, sequence, {}, profile)).rejects.toThrow('允许发送')
+  expect(recognize).not.toHaveBeenCalled()
+  await expect(transcribe(open, sequence, { remote: true }, profile)).resolves.toMatchObject([{ start: 6, duration: 25, text: '一' }])
+  expect(recognize.mock.calls[0][1]).toEqual(expect.objectContaining({ graph: livePlan(open, sequence.id).audio!.graph }))
+})
+
 it('本机 Whisper 使用时间线混音，将分段边界按工程帧率转换，保留原序列并清理临时文件', async () => {
   const { open, sequence, model } = await fixture()
   const audio = livePlan(open, sequence.id).audio!
@@ -34,7 +47,9 @@ it('本机 Whisper 使用时间线混音，将分段边界按工程帧率转换�
     await writeFile(join(cwd, 'speech.srt'), '1\n00:00:00,200 --> 00:00:01,020\n你好\n\n2\n00:00:01,020 --> 00:00:02,000\n世界\n')
     return { exitCode: 0, durationMs: 1, cancelled: false, timedOut: false }
   })
-  const captions = await transcribe(open, sequence, { model, language: 'zh' })
+  const profile = join(open.entry.file, '..')
+  await writeFile(speechFile(profile), JSON.stringify({ ...defaults, language: 'zh' }))
+  const captions = await transcribe(open, sequence, { model }, profile)
   expect(captions).toMatchObject([{ start: 6, duration: 25, text: '你好' }, { start: 31, duration: 29, text: '世界' }])
   expect(sequence.captions).toBeUndefined()
   expect(sequence.updatedAt).toBe(1)

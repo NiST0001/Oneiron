@@ -53,6 +53,7 @@ export interface NativeConversationDependencies {
   prepareResume?(target: NativeExistingConversationTarget, assertCurrent: () => void): Promise<SessionInfo>
   /** Source check for legacy Send ports without the combined switch/prepare path. */
   validateTarget?(target: NativeConversationTarget, assertCurrent: () => void): Promise<void>
+  prepareMedia?(text: string, originals: ImageContent[], target: SessionInfo): Promise<{ text: string; images: ImageContent[] }>
   resolveAttachments?(ids: string[], logical: NativeConversationTarget, actual: NativeConversationTarget, guard: () => void, checkOnly: boolean): ImageContent[]
   resolveReferences?(ids: string[], logical: NativeConversationTarget, actual: NativeConversationTarget, guard: () => void, message: string, checkOnly: boolean): string
   rebindReferences?(logical: NativeConversationTarget, actual: NativeConversationTarget, guard: () => void, ids: readonly string[]): void
@@ -84,7 +85,7 @@ const idle = (info: SessionInfo): boolean => {
 /** One service per private connection. Selection is pure intent; every SDK mutation
  * is explicit and retains its lane until the original Promise settles.
  * Lexical absolute paths are correlation, not filesystem/sandbox authority. */
-export function createNativeConversationService({ invoke, tracksSendInvocation = false, assertCurrent, selectionAccepted, prepare, captureSend, prepareNew, prepareResume, validateTarget, resolveAttachments, resolveReferences, rebindReferences, consumeReferences, preparedTarget, attachmentsAccepted, executeCommand }: NativeConversationDependencies) {
+export function createNativeConversationService({ invoke, tracksSendInvocation = false, assertCurrent, selectionAccepted, prepare, captureSend, prepareNew, prepareResume, validateTarget, resolveAttachments, prepareMedia, resolveReferences, rebindReferences, consumeReferences, preparedTarget, attachmentsAccepted, executeCommand }: NativeConversationDependencies) {
   let selected: Selection | undefined
   const selectionChecks = new WeakMap<Selection, { generation: number; check: () => void }>()
   let revision = 0
@@ -322,8 +323,8 @@ export function createNativeConversationService({ invoke, tracksSendInvocation =
       const assertPreparedCurrent = () => current(selection, generation)
       if ((ids.length && !resolveAttachments) || (referenceIds.length && !resolveReferences)) throw new Rejected('scope-unverified')
       // Check membership before startup. Resolve bytes only against the final dispatch scope.
-      const messageFor = (checkOnly: boolean) => referenceIds.length
-        ? resolveReferences!(referenceIds, selection.intent, actualTarget, assertPreparedCurrent, p.message, checkOnly) : p.message
+      const messageFor = (checkOnly: boolean, text = p.message) => referenceIds.length
+        ? resolveReferences!(referenceIds, selection.intent, actualTarget, assertPreparedCurrent, text, checkOnly) : text
       const imagesFor = (checkOnly: boolean) => ids.length
         ? resolveAttachments!(ids, selection.intent, actualTarget, assertPreparedCurrent, checkOnly) : []
       messageFor(true)
@@ -383,10 +384,9 @@ export function createNativeConversationService({ invoke, tracksSendInvocation =
       await trusted(selection, generation)
       const liveInfo = verify(sendLease?.info ?? await call(selection, generation, 'session.state', { target: actualTarget }), actualTarget, backendId)
       current(selection, generation)
-      const sendMessage = messageFor(false)
       // Bridge's scoped get_state projection populates all three own fields,
       // even when the SDK has no selected model. Slash commands may run without one.
-      if (liveInfo.isStreaming === false && liveInfo.isCompacting === false && !sendMessage.startsWith('/')
+      if (liveInfo.isStreaming === false && liveInfo.isCompacting === false && !p.message.startsWith('/')
         && (['provider', 'model', 'modelId'] as const).every(key => Object.hasOwn(liveInfo, key) && liveInfo[key] === undefined)) {
         current(selection, generation)
         if (!recovery && !selection.bound && selection.intent.sessionPath === null && selection.intent.sessionId === null && idle(liveInfo)) {
@@ -394,7 +394,12 @@ export function createNativeConversationService({ invoke, tracksSendInvocation =
         }
         throw new Rejected('model-unavailable')
       }
-      const images = imagesFor(false)
+      const originals = imagesFor(false)
+      const { text, images } = originals.length && prepareMedia
+        ? await prepareMedia(p.message, originals, liveInfo) : { text: p.message, images: originals }
+      current(selection, generation)
+      // Append private file references last so history recall can split the original block.
+      const sendMessage = messageFor(false, text)
       current(selection, generation)
       const explicitPreparation = recovery?.staged === true
       const bindMedia = () => {

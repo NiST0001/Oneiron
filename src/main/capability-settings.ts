@@ -1,5 +1,5 @@
 import { open, type FileHandle } from 'node:fs/promises'
-import { SUBAGENT_CAPABILITY_ID } from '../shared/capabilities'
+import { currentCapabilityId, SUBAGENT_CAPABILITY_ID } from '../shared/capabilities'
 import { JsonSettingsStore, writeAtomicJson } from './atomic-json-file'
 import {
   DEFAULT_CAPABILITY_PREFERENCES, PI_CORE_TOOL_NAMES,
@@ -51,7 +51,8 @@ export function validateCapabilityPreferences(value: unknown): CapabilityPrefere
   const overrides: Record<string, boolean> = Object.create(null)
   for (const [id, enabled] of Object.entries(source)) {
     if (!validId(id) || typeof enabled !== 'boolean') invalid()
-    overrides[id] = enabled
+    const current = currentCapabilityId(id)
+    if (current === id || !(current in source)) overrides[current] = enabled
   }
   const preferences: CapabilityPreferences = {
     version: 1, revision: root.revision,

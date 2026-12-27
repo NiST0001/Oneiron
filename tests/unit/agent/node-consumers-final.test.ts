@@ -10,10 +10,25 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
 import { createSubagentControl } from '../../../src/main/agent/subagents'
 import { DEFAULT_SUBAGENT_SETTINGS } from '../../../src/shared/subagents'
 
+async function enable(control: ReturnType<typeof createSubagentControl>) {
+  const handlers = new Map<string, (...args: any[]) => any>()
+  let active = ['read', 'bash']
+  control.extension({
+    on: (event: string, handler: (...args: any[]) => any) => handlers.set(event, handler),
+    getActiveTools: () => active, setActiveTools: (tools: string[]) => { active = tools },
+    registerCommand: (name: string, command: { handler: (args: string) => Promise<void> }) => handlers.set(name, command.handler), appendEntry: vi.fn()
+  } as unknown as ExtensionAPI)
+  handlers.get('session_start')!()
+  expect(control.isEnabled()).toBe(false)
+  await handlers.get('oneiron-subagents')!('on')
+  return handlers
+}
+
 it('executes the explicit user concurrency above the old cap with complete batch summaries', async () => {
   const text = '完整摘要'.repeat(700)
   const run = vi.fn(async (task: { name: string }) => ({ name: task.name, status: 'completed' as const, text }))
   const control = createSubagentControl(run, () => ({ ...DEFAULT_SUBAGENT_SETTINGS, maxParallel: 102 }))
+  await enable(control)
   const tasks = Array.from({ length: 102 }, (_, index) => ({ name: `worker-${index}`, task: 'mock work' }))
   const ctx = {} as ExtensionToolContext
   const result = await control.tool.execute('mock-batch', { tasks }, undefined, undefined, ctx)
@@ -29,14 +44,7 @@ it('executes the explicit user concurrency above the old cap with complete batch
 it('keeps the complete available model guidance without starting a child runtime', async () => {
   const catalog = Array.from({ length: 4100 }, (_, index) => ({ provider: 'fixture', id: `model-${index}` }))
   const control = createSubagentControl(vi.fn(), () => ({ ...DEFAULT_SUBAGENT_SETTINGS }), undefined, () => catalog)
-  const handlers = new Map<string, (...args: any[]) => any>()
-  let active = ['read', 'bash']
-  control.extension({
-    on: (event: string, handler: (...args: any[]) => any) => handlers.set(event, handler),
-    getActiveTools: () => active, setActiveTools: (tools: string[]) => { active = tools },
-    registerCommand: vi.fn(), appendEntry: vi.fn()
-  } as unknown as ExtensionAPI)
-  handlers.get('session_start')!()
+  const handlers = await enable(control)
   const result = await handlers.get('before_agent_start')!({ systemPrompt: 'fixture' }, { sessionManager: { getBranch: () => [] } })
   expect(result.systemPrompt).toContain(JSON.stringify(catalog.at(-1)))
   expect(result.systemPrompt).toContain('only for an explicit user choice')

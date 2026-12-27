@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentBridge } from '../../../../src/main/agent/agent-bridge'
 import { BackendPool } from '../../../../src/main/agent/backend-pool'
@@ -13,8 +14,8 @@ function deferred() {
   return { promise, resolve }
 }
 function harness(fresh = false) {
-  const cwd = '/fixture/project'
-  const sessionPath = '/fixture/agent/sessions/project/session.jsonl'
+  const cwd = fixturePath('/fixture/project')
+  const sessionPath = fixturePath('/fixture/agent/sessions/project/session.jsonl')
   const target = { cwd, sessionPath: fresh ? null : sessionPath, sessionId: fresh ? null : 'sdk-session' }
   const start = deferred()
   const pool = new BackendPool()
@@ -57,7 +58,7 @@ function savedSession(h: ReturnType<typeof harness>) {
 }
 
 function recoveryHarness(selectionAccepted?: NativeConversationDependencies['selectionAccepted']) {
-  const actual = { cwd: '/fixture/project', sessionPath: '/fixture/sessions/draft.jsonl', sessionId: 'sdk-session', selectionRevision: 1 }
+  const actual = { cwd: fixturePath('/fixture/project'), sessionPath: fixturePath('/fixture/sessions/draft.jsonl'), sessionId: 'sdk-session', selectionRevision: 1 }
   const draft = { ...actual, sessionPath: null, sessionId: null }
   const backendId = 'real-backend'
   let state: SessionInfo = { sessionId: actual.sessionId, sessionFile: actual.sessionPath,
@@ -193,7 +194,7 @@ describe('explicit draft runtime start', () => {
   it('lets a catalog click retire an unused prepared draft through its original cleanup', async () => {
     const h = recoveryHarness()
     await h.select(); await h.start()
-    const next = { ...h.actual, sessionPath: '/fixture/sessions/other.jsonl', sessionId: 'other', selectionRevision: 2 }
+    const next = { ...h.actual, sessionPath: fixturePath('/fixture/sessions/other.jsonl'), sessionId: 'other', selectionRevision: 2 }
     expect(await h.service.request('conversation.select', JSON.stringify({ target: next, viewEpoch: 1 })))
       .toMatchObject({ phase: 'accepted', target: next })
     await h.service.shutdownExternalMutations()

@@ -103,7 +103,10 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
       '--node', process.execPath, '--runtime-entry', join(root, 'p1-agent-runtime.mjs')], {
       stdio: ['pipe', 'pipe', 'pipe'], detached: true,
       // Both runs inherit no real HOME, provider keys, shell hooks or Node overrides.
-      cwd: project, env: { HOME: root, TMPDIR: root, PATH: '/usr/bin:/bin',
+      cwd: project, env: { HOME: root, TMPDIR: root, ...(process.platform === 'win32'
+          ? { USERPROFILE: root, TEMP: root, TMP: root, SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
+              ComSpec: process.env.ComSpec, ProgramFiles: process.env.ProgramFiles, PATHEXT: process.env.PATHEXT }
+          : { PATH: '/usr/bin:/bin' }),
         ONEIRON_BOT_RUNTIME_ROOT: process.env.ONEIRON_BOT_RUNTIME_ROOT }
     })
     let stderr = ''
@@ -356,7 +359,10 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
   } finally {
     // Each process is a dedicated fixture process group; await actual stdio close.
     for (const { child, isClosed } of children) if (!isClosed() && child.pid) {
-      try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
+      try {
+        if (process.platform === 'win32') child.kill('SIGKILL')
+        else process.kill(-child.pid, 'SIGKILL')
+      } catch { /* already gone */ }
     }
     await Promise.allSettled(children.map(item => item.closed))
     if (failed) {

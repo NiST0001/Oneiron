@@ -12,7 +12,7 @@ const specs = [
   { name: 'rpc-client.js', hash: '6cbb7d183db13468af61af733013a97ee6f5547ccd44edb1f85647f8bd6f218c', edits: [
     ['export class RpcClient {\n', 'export class RpcClient {\n    static oneironHostVersion = 1;\n'],
     ['const childProcess = spawn("node", [cliPath, ...args], {', 'const childProcess = spawn(this.options.nodeExecutable === undefined ? "node" : this.options.nodeExecutable, [cliPath, ...args], {'],
-    ['            stdio: ["pipe", "pipe", "pipe"],\n', '            stdio: this.options.onHostPipe === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "pipe"],\n            shell: false,\n'],
+    ['            stdio: ["pipe", "pipe", "pipe"],\n', '            stdio: this.options.onHostPipe === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "overlapped"],\n            shell: false,\n'],
     ['        // Set up strict JSONL reader for stdout.\n', '        if (this.options.onHostPipe !== undefined) {\n            const hostPipe = childProcess.stdio[3];\n            if (!hostPipe)\n                throw new Error("Agent host pipe missing");\n            this.options.onHostPipe(hostPipe);\n        }\n        // Set up strict JSONL reader for stdout.\n']
   ] },
   { name: 'rpc-client.d.ts', hash: '85ec53b3f019e0176bdbb8f843a213d8ae8aa0bba937dce40291e1315b762b1b', edits: [
@@ -36,7 +36,12 @@ async function inspectSdkPatch(sdkDir, expectedVersion, readBytes = readFile) {
   }))
   // Verify the pinned pristine hash, then compare the original bytes to both exact forms.
   const states = files.map((file) => {
-    let pristine = file.bytes.toString('utf8')
+    // On Unix both stdio modes create the same pipe. Accept the previous exact
+    // host patch there, while requiring asynchronous handles on Windows.
+    const bytes = process.platform !== 'win32' && file.name === 'rpc-client.js'
+      ? Buffer.from(file.bytes.toString('utf8').replace('["pipe", "pipe", "pipe", "pipe"]', '["pipe", "pipe", "pipe", "overlapped"]'))
+      : file.bytes
+    let pristine = bytes.toString('utf8')
     for (const [before, after] of file.edits) {
       if (pristine.split(after).length === 2) pristine = pristine.replace(after, before)
     }
@@ -47,7 +52,7 @@ async function inspectSdkPatch(sdkDir, expectedVersion, readBytes = readFile) {
       patched = patched.replace(before, after)
     }
     if (file.bytes.equals(Buffer.from(pristine))) return { file, state: 'pristine', patched }
-    if (file.bytes.equals(Buffer.from(patched))) return { file, state: 'patched', patched }
+    if (bytes.equals(Buffer.from(patched))) return { file, state: 'patched', patched }
     throw mixed(`Partially patched SDK file: ${file.name}`)
   })
   if (states.some((entry) => entry.state !== states[0].state)) throw mixed('SDK files are partially patched')

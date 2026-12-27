@@ -1,9 +1,10 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeConversationService, type NativeConversationDependencies } from '../../../../src/host/native/conversation/conversation'
 import type { NativeConversationTarget } from '../../../../src/shared/desktop-protocol/native-conversation'
 import type { NativeP4CommandResult } from '../../../../src/shared/desktop-protocol/native-p4-commands'
 
-const target: NativeConversationTarget = { cwd: '/project', sessionPath: '/project/session.jsonl', sessionId: 'session', selectionRevision: 1 }
+const target: NativeConversationTarget = { cwd: fixturePath('/project'), sessionPath: fixturePath('/project/session.jsonl'), sessionId: 'session', selectionRevision: 1 }
 function harness(executeCommand: NonNullable<NativeConversationDependencies['executeCommand']>, trusted = false) {
   const invoke = vi.fn(async () => ({ decision: trusted ? 'trusted' : 'ask' }))
   const prepare = vi.fn<NativeConversationDependencies['prepare']>()

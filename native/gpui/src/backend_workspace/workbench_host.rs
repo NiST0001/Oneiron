@@ -21,6 +21,7 @@ pub(super) struct WorkbenchHost {
     task_backend: Option<String>,
     presented: bool,
     flights: std::collections::BTreeSet<u64>,
+    startup_check: Option<u64>,
     auth_provider_hint: Option<String>,
     recovery: rewind_recovery::Recovery,
 }
@@ -327,12 +328,52 @@ impl Workspace {
             return;
         }
         let Some(view) = self.workbench().cloned() else { return; };
+        // Startup is independent of the visible settings page and its read queue.
+        match event {
+            OwnerEvent::Ready { epoch } if *epoch == self.chat.epoch() => {
+                if let Some(ticket) = self.workbench_ticket() {
+                    let params = json!({"domain":"preferences", "operation":"update.check",
+                        "target":null, "args":{}, "intentRevision":ticket});
+                    if self.owner.borrow_mut().request(Method::BusinessRequest, params, ticket).is_ok() {
+                        self.workbench.startup_check = Some(ticket);
+                        view.read(cx).preferences.clone().update(cx, |panel, cx| panel.begin_startup_check(cx));
+                    }
+                }
+            }
+            OwnerEvent::Response(response) if response.connection_epoch == self.chat.epoch()
+                && self.workbench.startup_check == Some(response.ticket) => {
+                self.workbench.startup_check = None;
+                let payload = response.result.as_ref().ok().and_then(|v| v.get("payload"));
+                self.update_notice = view.read(cx).preferences.clone().update(cx, |panel, cx|
+                    panel.finish_startup_check(payload, cx));
+                return;
+            }
+            OwnerEvent::Rejected { ticket } if self.workbench.startup_check == Some(*ticket) => {
+                self.workbench.startup_check = None;
+                view.read(cx).preferences.clone().update(cx, |panel, cx| panel.finish_startup_check(None, cx));
+                return;
+            }
+            _ => {}
+        }
         let (generation, exposed) = self.workbench_navigation_context(&view, cx);
         if let Some(event) = self.workbench_navigation_event(event, generation, exposed, content, window, cx) {
             view.update(cx, |view, cx| view.open_not_admitted(&event, cx));
         }
         self.recovery_owner_event(event, exposed, content, window, cx);
         match event {
+            OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:bot-channels" =>
+            {
+                view.read(cx).bots.clone().update(cx, |panel,cx| panel.channel_event(value,cx));
+            }
+            OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
+                if *connection_epoch == self.chat.epoch() && channel == "oneiron:bot-avatar" =>
+            {
+                view.read(cx).bots.clone().update(cx, |panel, cx| {
+                    panel.avatar_event(value);
+                    cx.notify();
+                });
+            }
             OwnerEvent::Domain(Incoming::Event { connection_epoch, channel, value, .. })
                 if *connection_epoch == self.chat.epoch() && channel == "oneiron:bot-group" =>
             {
@@ -412,6 +453,7 @@ impl Workspace {
                 view.update(cx, |workbench, cx| workbench.rejected(*ticket, cx));
             }
             OwnerEvent::Closed { epoch } if *epoch == self.chat.epoch() => {
+                self.workbench.startup_check = None;
                 self.workbench.flights.clear();
                 view.update(cx, |workbench, cx| workbench.owner_closed(*epoch, cx));
             }

@@ -99,6 +99,11 @@ export class PostgresRuntime {
         !!(await db.query("SELECT 1 FROM pg_database WHERE datname='oneiron_cognition'")).rowCount)
       if (cognitive) await this.use('oneiron_cognition', async db => {
         if (!(await db.query("SELECT to_regclass('personality.state') AS relation")).rows[0].relation) await initializeMind(db)
+        // Older facts have no recorded clock. Set the default only for future inserts.
+        if (!(await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema='oneiron_cognition_memory' AND table_name='facts' AND column_name='updated_at'")).rowCount) {
+          await db.query(`ALTER TABLE oneiron_cognition_memory.facts ADD COLUMN updated_at timestamptz;
+            ALTER TABLE oneiron_cognition_memory.facts ALTER COLUMN updated_at SET DEFAULT clock_timestamp()`)
+        }
       })
       return this
     } catch (error) { await this.shutdown(); throw error }

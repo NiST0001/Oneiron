@@ -1351,9 +1351,15 @@ fn returning_routes_keep_the_tail_or_the_first_visible_sdk_row_on_the_first_fram
                     scroll.handle.set_offset(point(px(0.), px(-1200.)));
                     chat.history_viewport.borrow_mut().enter_follow();
                 }
+                let warm = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(image::RgbaImage::new(2, 2))]));
+                chat.history_image_atlas.borrow_mut().insert(warm.id, warm.clone());
                 let mut cached_message = None;
                 for (route, revision, tail) in [("a", 3, true), ("b", 4, true), ("a", 5, false)] {
                     let scroll = select(&mut chat, route, revision, 21, cx);
+                    if revision == 3 {
+                        assert!(chat.recent_image_atlas.borrow().contains_key(&warm.id));
+                        assert!(!chat.history_image_atlas.borrow().contains_key(&warm.id));
+                    }
                     let mut history = fixture(chat.backend.as_ref().unwrap().rows.clone());
                     history.top_inset = inset;
                     history.scroll = scroll;
@@ -1393,6 +1399,7 @@ fn returning_routes_keep_the_tail_or_the_first_visible_sdk_row_on_the_first_fram
                         chat.history_image_atlas.borrow_mut().insert(image.id, image);
                         chat.retire_history_images(window);
                         assert!(chat.history_image_atlas.borrow().is_empty());
+                        assert!(chat.recent_image_atlas.borrow().is_empty());
                         assert!(history.entities.borrow().contains_key(&20));
                         state.begin_navigation(true);
                         let handle = &history.scroll.handle;

@@ -8,8 +8,8 @@ import { isDesktopInspection } from '../../../shared/slash-commands'
 import { NATIVE_P4_COMMAND_NAVIGATION, parseNativeP4Slash } from '../../../shared/desktop-protocol/native-p4-commands'
 
 const readOperations: Partial<Record<NativeBusinessDomainName, readonly string[]>> = {
-  bots: ['group.read', 'group.relations', 'list', 'banks', 'read', 'local', 'plugins', 'projects', 'status', 'memory', 'detail'],
-  creation: ['settings', 'home', 'people', 'preview', 'text.read', 'generate.preview', 'hover', 'providers', 'proxies.list', 'playback', 'playback.live', 'compare', 'mix.analyze', 'video.inspect', 'frames.analyze', 'assets.duplicates', 'assets.similar', 'assets.compare', 'providers.models'],
+  bots: ['channel.list', 'group.read', 'group.relations', 'list', 'banks', 'read', 'local', 'plugins', 'projects', 'status', 'memory', 'detail'],
+  creation: ['settings', 'home', 'people', 'preview', 'text.read', 'generate.preview', 'hover', 'providers', 'proxies.list', 'playback', 'playback.live', 'compare', 'mix.analyze', 'video.inspect', 'frames.analyze', 'project.history', 'assets.duplicates', 'assets.similar', 'assets.compare', 'providers.models'],
   models: ['snapshot', 'pageSnapshot', 'authState'],
   capabilities: ['snapshot', 'policy.get', 'question.get', 'mode.get', 'trust.get'],
   tasks: ['snapshot', 'history.read', 'run.detail', 'subagent.list', 'subagent.detail', 'subagent.sidebar'],
@@ -17,7 +17,7 @@ const readOperations: Partial<Record<NativeBusinessDomainName, readonly string[]
   workflows: ['verification.discover', 'verification.list', 'verification.detail', 'verification.policy.get'],
   sessions: ['snapshot', 'forkPoints', 'revert.status'],
   usage: ['overview', 'settings'],
-  preferences: ['read', 'session.read', 'about', 'about.page', 'diagnostics.read'],
+  preferences: ['read', 'session.read', 'about', 'about.page', 'update.check', 'diagnostics.read'],
   notifications: ['settings'],
   plugins: ['snapshot', 'catalog', 'installed', 'operation'],
   terminal: ['snapshot', 'read'],
@@ -70,7 +70,7 @@ export function registerNativeBusinessDomains(domains: readonly NativeBusinessDo
 
 /** Host-derived lanes only. Incremental reads and seen receipts share one lane across rooms. */
 export function nativeBusinessLane(domain: NativeBusinessDomainName, operation: string, target: NativeConversationTarget | null, args?: unknown): string {
-  if (domain === 'bots' && target === null && (operation === 'group.seen' || (operation === 'group.read'
+  if (domain === 'bots' && target === null && (operation === 'group.seen' || ((operation === 'group.read' || operation === 'channel.list')
     && args && typeof args === 'object' && 'background' in args && args.background === true))) return 'bots:group-background'
   if (domain === 'creation' && (operation === 'render' || operation === 'render.batch')) return 'creation:export'
   if (domain === 'sessions' && (operation === 'sidebar.patch' || operation === 'patch')) return 'sessions:organization'
@@ -96,6 +96,8 @@ export function nativeBusinessLane(domain: NativeBusinessDomainName, operation: 
     if (operation === 'theme.set') return 'preferences:theme'
     if (operation === 'display.set') return 'preferences:display'
     if (operation === 'tools.set' || operation === 'tools.check') return 'preferences:tools'
+    if (operation === 'speech.set') return 'preferences:speech'
+    if (operation === 'multimodal.set') return 'preferences:multimodal'
     if (operation === 'migration.set') return 'preferences:migration'
     if (operation === 'session.set') return 'preferences:session'
   }

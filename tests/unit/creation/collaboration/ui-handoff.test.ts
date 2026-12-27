@@ -46,12 +46,21 @@ it('创作界面请求按授权、修订和请求编号交接，等待回执时�
   expect(await first).toEqual({ ...target, report })
   expect(await reply(a.requestId, { report })).toEqual({ acknowledged: false })
 
+  for (const op of ['ui.filter', 'ui.search', 'ui.graph', 'ui.play', 'ui.pause', 'ui.seek', 'ui.focus']) {
+    const result = domain.call({ cwd }, { op, args: target })
+    await send('settings')
+    const request = requests.at(-1)!
+    expect(request.op).toBe(op)
+    await reply(request.requestId, { report: { op } })
+    expect(await result).toEqual({ ...target, report: { op } })
+  }
+
   const headless = createCreationDomain(options)
   onTestFinished(async () => { await headless.shutdown?.() })
   await expect(headless.call({ cwd }, command)).resolves.toMatchObject({ error: expect.any(String) })
   const pending = call()
   await send('settings')
-  expect(requests).toHaveLength(3)
+  expect(requests).toHaveLength(10)
   domain.windowClosed()
   await expect(pending).resolves.toMatchObject({ error: expect.any(String) })
 })

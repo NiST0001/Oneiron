@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentBridge } from '../../../../src/main/agent/agent-bridge'
 import { BackendPool } from '../../../../src/main/agent/backend-pool'
@@ -14,7 +15,7 @@ function deferred<T>() {
 function harness() {
   const pool = new BackendPool()
   const create = (name: string) => {
-    const target = { cwd: '/fixture/project', sessionPath: `/fixture/${name}.jsonl`, sessionId: `session-${name}` }
+    const target = { cwd: fixturePath('/fixture/project'), sessionPath: fixturePath(`/fixture/${name}.jsonl`), sessionId: `session-${name}` }
     const state = { sessionFile: target.sessionPath, sessionId: target.sessionId,
       isStreaming: false, isCompacting: false, messageCount: 1, pendingMessageCount: 0 }
     const client = { getState: vi.fn(async () => state), abort: vi.fn(async () => {}),
@@ -82,7 +83,7 @@ describe('native exact existing backend controls with another active backend', (
     if (change === 'client') h.a.backend.client = { ...h.a.client }
     if (change === 'owner') h.bridge.win = { ...h.bridge.win }
     if (change === 'pool') h.bridge.backendPool = new BackendPool()
-    if (change === 'path') h.a.backend.sessionPath = '/fixture/changed.jsonl'
+    if (change === 'path') h.a.backend.sessionPath = fixturePath('/fixture/changed.jsonl')
     if (change === 'producer') h.a.backend.liveState.backendId = 'replacement'
     wait.resolve(h.a.state)
     expect(await pending).toBeNull()

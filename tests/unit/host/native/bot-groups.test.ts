@@ -9,6 +9,8 @@ import { createNativeBusinessService } from '../../../../src/host/native/busines
 import { BotCollection } from '../../../../src/main/bots/collection'
 import { observe, peoplePage } from '../../../../src/main/bots/cognition/social-store'
 import { BotGroups, mentions, type Group, type GroupRunner, type GroupTurn } from '../../../../src/main/bots/groups'
+import { groupTool } from '../../../../src/main/bots/groups/tool'
+import { groupContext } from '../../../../src/main/bots/groups/context'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { botSettings, toolMind, type Bot, type BotOperation } from '../../../../src/shared/bots'
 
@@ -30,6 +32,115 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).runningMode).toBeUndefined(), { interval: 2 })
+
+it('routes tool calls as the permanent session member and reads only joined rooms without marking them seen', async () => {
+  const reply = vi.fn<GroupRunner>()
+  const { store, root } = await setup(reply)
+  const bots = new BotCollection(root, root)
+  bots.groups = store
+  const sessionPath = join(root, 'a.jsonl')
+  vi.spyOn(bots, 'get').mockResolvedValue({ identity: { botId: '0' }, paths: { sessions: root },
+    open: async () => ({ sessionPath, cwd: root }) } as any)
+  await bots.open('0')
+  const tool = groupTool(bots.channel(sessionPath)!)
+  expect(tool.name).toBe('oneiron_group')
+  const run = async (args: Parameters<typeof tool.execute>[1]) => {
+    const [result] = (await tool.execute('call', args, undefined, undefined, {} as any)).content
+    if (result?.type !== 'text') throw new Error('expected text')
+    return JSON.parse(result.text)
+  }
+  const joined = store.save({ ...room, avatarPng: [1, 2] }, directory)
+  const groupId = joined.id
+  const other = store.save({ ...room, members: members.slice(1) }, directory)
+  const groups = await run({ operation: 'list' })
+  expect(groups).toMatchObject([{ groupId, self: members[0], members }])
+  expect(groups[0]).not.toHaveProperty('avatar')
+  await expect(run({ operation: 'read', groupId: other.id })).rejects.toThrow('不在')
+  const receipt = await run({ operation: 'send', groupId, text: '第一幕开拍' })
+  expect(receipt).toMatchObject({ sender: '小白', invited: [] })
+  expect(reply).not.toHaveBeenCalled()
+  const page = await run({ operation: 'read', groupId })
+  expect(page.messages).toMatchObject([{ botId: '0', seq: receipt.seq, text: '第一幕开拍' }])
+  expect(store.activity(groupId).unread).toBe(1)
+  store.save({ ...joined, members: members.slice(1) }, directory)
+  await expect(run({ operation: 'send', groupId, text: '已退群' })).rejects.toThrow('不在')
+  expect(store.read(groupId).messages).toHaveLength(1)
+})
+
+it('uses a member post as the actual turn start, skips self and supports quotes and incremental reads', async () => {
+  const reply = vi.fn<GroupRunner>(async () => ({ text: '收到', usage: { tokens: 10, cost: 0.01 } }))
+  const { store } = await setup(reply)
+  const { id: groupId } = store.save(room, directory)
+  const send = (text: string, quote?: number) => store.memberRequest('0', { operation: 'send', groupId, text, quote })
+  expect(send('@全体 核对进度')).toMatchObject({ invited: ['小白兔', 'Editor'] })
+  expect(send('插话')).toHaveProperty('error')
+  await idle(store, groupId)
+  expect(reply).toHaveBeenCalledTimes(2)
+  const context = await groupContext(reply.mock.calls[0]![1])
+  expect(context.system).toContain('群成员点名')
+  expect(context.user.text).toContain('【群成员 小白】')
+  expect(context.recent[0]!.id).toBe('bot:0')
+  const [first, second, last] = store.read(groupId).messages
+  expect(store.read(groupId).usage).toMatchObject({ rounds: [{ userSeq: first!.seq, tokens: 20 }] })
+  expect(send('@小白兔 请补充', second!.seq)).toMatchObject({ invited: ['小白兔'] })
+  await idle(store, groupId)
+  expect(store.memberRequest('0', { operation: 'read', groupId, after: last!.seq })).toMatchObject({
+    messages: [{ botId: '0', quote: { name: '小白兔', text: '收到' } }, { botId: '1' }] })
+  expect(store.memberRequest('0', { operation: 'read', groupId, before: second!.seq })).toMatchObject({
+    messages: [{ seq: first!.seq }] })
+  expect(send('@不存在 你好')).toMatchObject({ invited: [], notice: expect.any(String) })
+  expect(reply).toHaveBeenCalledTimes(3)
+})
+
+it('keeps an invitation in charge while an attachment is still being copied', async () => {
+  const { store, root } = await setup(async (_, __, signal) => {
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()))
+    return { text: '' }
+  })
+  const { id: groupId } = store.save(room, directory)
+  const file = join(root, 'note.md')
+  await writeFile(file, '附件')
+  const copying = store.send(groupId, '@Editor', [file])
+  store.memberRequest('0', { operation: 'send', groupId, text: '@小白兔 先确认' })
+  await expect(copying).rejects.toThrow('还有成员在发言')
+  expect(store.read(groupId).messages).toMatchObject([{ botId: '0' }])
+  store.stop(groupId)
+})
+
+it('lets named speakers open free discussion and hands off before the parallel batch', async () => {
+  const turns: GroupTurn[] = []
+  const { store } = await setup(async (_, turn) => {
+    turns.push(turn)
+    const text = ({ 资产管理: '@导演 请确认', 导演: '＠编辑 核对', 编辑: '@导演 已核对' } as Record<string, string>)[turn.member.name]
+    return { text: text ?? '', continueDiscussion: true }
+  })
+  const roster = ['旁听', '编辑', '导演', '资产管理'].map((name, i) => ({ name, botId: String(i), duty: '', status: 'active' as const }))
+  const { id } = store.save({ ...room, mode: 'free', parallel: 4, rounds: 1, members: roster }, roster)
+  store.send(id, '@资产管理 开始做吧')
+  await idle(store, id)
+  expect(turns.map(t => [t.member.name, t.phase, t.invited, t.messages.at(-1)?.text])).toEqual([
+    ['资产管理', 'discuss', true, '@资产管理 开始做吧'],
+    ['导演', 'discuss', true, '@导演 请确认'],
+    ['编辑', 'discuss', true, '＠编辑 核对'],
+    ['旁听', 'discuss', false, '@导演 已核对']
+  ])
+  expect((await groupContext(turns[1]!)).system).toContain('请先回应点名内容')
+  expect((await groupContext(turns[3]!)).system).toContain('[[PASS]]')
+})
+
+it('shares only joined topics with actual participation, including later peers once', async () => {
+  const { store } = await setup(async (_, turn) => ({ text: turn.member.name }))
+  const group = store.save({ ...room, mode: 'mention' }, directory)
+  store.send(group.id, '@小白兔 单独处理')
+  await idle(store, group.id)
+  store.send(group.id, '@小白 @Editor 合作')
+  await idle(store, group.id)
+  expect(store.recentGroups('0', 32).map(t => t.messages.map(m => m.text)))
+    .toEqual([['@小白 @Editor 合作', '小白', 'Editor']])
+  expect(store.recentGroups('0', 32, group.id)).toEqual([])
+  store.save({ ...group, members: members.slice(1) }, directory)
+  expect(store.recentGroups('0', 32)).toEqual([])
+})
 
 it('keeps avatars on the directory only and resets each room YOLO on reopen', async () => {
   const { store, root } = await setup(vi.fn<GroupRunner>())
@@ -272,7 +383,11 @@ it('freezes the in-flight host round while switches affect the next message in t
   store.mode(id, 'free')
   store.send(id, '@Editor 先说 @小白 之后补充')
   await idle(store,id)
-  expect(turns.slice(4).map(t => t.member.botId)).toEqual(['2','0'])
+  expect(turns.slice(4).map(t => [t.member.botId, t.invited])).toEqual([['2',true],['0',true],['1',false]])
+  store.mode(id, 'mention')
+  store.send(id, '@Editor 复核')
+  await idle(store,id)
+  expect(turns.slice(7).map(t => [t.member.botId, t.phase])).toEqual([['2','direct']])
   expect(mentions('name@Editor.net @Editors', members)).toEqual([])
   expect(mentions('@everyone', members)).toEqual(members)
 })
@@ -281,7 +396,7 @@ it('lets a member pass or hand off, skips failed replies in context, and stops t
   const called: string[] = []
   const { store } = await setup(async (_, turn, signal) => {
     called.push(turn.member.botId)
-    if (turn.phase === 'direct') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    if (turn.messages.at(-1)?.text === '@everyone 继续') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
     if (turn.member.botId === '2') throw new Error('模型离线')
     if (turn.member.botId === '1') expect(turn.messages.map(m => m.text)).toEqual(['聊聊', '@Editor 怎么看？'])
     return { text: turn.member.botId === '0' ? '@Editor 怎么看？' : '' }
@@ -318,9 +433,10 @@ it('runs a cognitive group member on its own model, with social evidence and no 
   const model = { provider: 'fixture', id: 'one' }, calls: BotOperation[] = []
   const settings = botSettings('cognition')
   settings.mind = { ...toolMind, people: true, network: true, personality: true }
+  settings.contextTurns = 1
   settings.persona = '冷静'
   const bot = { ...directory[0], settings, model, cwd: root, instructions:'记录事实', tools: [], embedding: {} }
-  const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [] } }
+  const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
   let cancel = false
   const stages: string[] = []
   const runtime = await createBotRuntime(async op => {

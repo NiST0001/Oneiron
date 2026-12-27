@@ -18,13 +18,13 @@ describe('native Node projection and reference schema follow-up', () => {
     expect(Object.hasOwn(slots, 0)).toBe(false)
   })
 
-  it('continues to reject oversized arrays and forged display receipts including images', () => {
-    expect(() => nativeDisplayPayload(new Array(20000))).toThrow('budget exceeded')
+  it('preserves large sparse arrays and rejects forged display receipts including images', () => {
+    expect(nativeDisplayPayload(new Array(20000))).toEqual(Array(20000).fill(null))
     for (const type of ['image', 'text']) {
-      expect(() => nativeDisplayPayload({ type, [NATIVE_DISPLAY_TRUNCATION]: undefined })).toThrow('budget exceeded')
+      expect(() => nativeDisplayPayload({ type, [NATIVE_DISPLAY_TRUNCATION]: undefined })).toThrow('Invalid native display payload')
       expect(() => nativeDisplayPayload({ type, [NATIVE_DISPLAY_TRUNCATION]: {
         version: 1, displayOnly: true, truncated: true, fields: ['text']
-      } })).toThrow('budget exceeded')
+      } })).toThrow('Invalid native display payload')
     }
   })
 
@@ -34,9 +34,14 @@ describe('native Node projection and reference schema follow-up', () => {
       expect(isNativeTextReferencePath(path)).toBe(true)
       expect(parseNativeTextReferenceParams('references.prepare', JSON.stringify({ target, path }))).toEqual({ target, path })
     }
+    for (const path of ['.git/README', 'src/\u202eevil.ts', 'src/\u0085bad.ts',
+      'src/\ufffdbad.ts', 'src/\ud800bad.ts', `src/${'x'.repeat(1024)}.ts`]) {
+      expect(isNativeReferencePath(path)).toBe(true)
+      expect(isNativeTextReferencePath(path)).toBe(true)
+    }
+    expect(isNativeTextReferencePath('.git/config')).toBe(false)
     for (const path of [
-      '.git/config', 'a/.GIT/config', '.git/README', 'src/\u202eevil.ts', 'src/\u0085bad.ts',
-      'src/\ufffdbad.ts', 'src/\ud800bad.ts', `src/${'x'.repeat(1024)}.ts`, '/README', '../README'
+      'src/\0bad.ts', 'src//file.ts', '/README', '../README'
     ]) {
       expect(isNativeReferencePath(path)).toBe(false)
       expect(isNativeTextReferencePath(path)).toBe(false)

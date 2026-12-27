@@ -4,13 +4,52 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { createBotsDomain } from '../../../../src/host/native/business/bots'
 import { modelPairUnion } from '../../../../src/host/native/business/models'
-import { trackRun } from '../../../../src/main/bots/runtime'
+import { AppSettings } from '../../../../src/main/app-settings'
+import { createBotRuntime, trackRun } from '../../../../src/main/bots/runtime'
 import { emptyUsage } from '../../../../src/main/agent/subagents'
 import type { BotRun } from '../../../../src/shared/bots'
 import { BotCollection } from '../../../../src/main/bots/collection'
 import { localModels, localProvider } from '../../../../src/main/bots/local-models'
 import { ProviderVisibilityStore } from '../../../../src/main/provider-visibility'
 import { botSettings, botThinkingLevel } from '../../../../src/shared/bots'
+
+it('restores only the private session choice and returns to the latest default after reset', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-bot-choice-'))
+  const file = join(root, 'settings.json'), path = join(root, 'sessions', 'a.jsonl')
+  const choice = { provider: 'other', id: 'same' }
+  const original = new AppSettings(file)
+  const restored = new AppSettings(file)
+  try {
+    await original.setSessionModel(path, { provider: choice.provider, modelId: choice.id })
+    await restored.load()
+    const bots = new BotCollection(root, root, restored)
+    expect(bots.conversationModel(join(root, 'sessions', 'b.jsonl'))).toBeUndefined()
+    const settings = botSettings('direct')
+    const profile = { model: { provider: 'primary', id: 'same' }, settings, cwd: root, tools: [] }
+    const hooks: Record<string, (...args: any[]) => any> = {}
+    const session = { model: choice, getActiveToolNames: () => [] }
+    const models = { getModel: (provider: string, id: string) => ({ provider, id }) }
+    const runtime = await createBotRuntime(async () => ({ ...profile, conversationModel: bots.conversationModel(path) }),
+      path, () => session as any, () => models as any, vi.fn() as any, root, [], () => true)
+    expect((await runtime.selection(models as any)).model).toEqual(choice)
+    const setModel = vi.fn(async model => { session.model = model; return true })
+    await runtime.extension({ on: (event: string, fn: any) => { hooks[event] = fn },
+      getActiveTools: () => [], setActiveTools() {}, setModel } as any)
+    const turn = () => hooks.before_agent_start!({ messageType: 'user', prompt: 'test' },
+      { sessionManager: { getBranch: () => [], getLeafId: () => null } })
+    profile.model = { provider: 'primary', id: 'new-default' }
+    await turn()
+    expect(setModel).not.toHaveBeenCalled()
+    await bots.resetConversationModel(path, choice, () => {})
+    await turn()
+    expect(setModel).toHaveBeenCalledWith(profile.model)
+    expect(bots.conversationModel(path)).toBeUndefined()
+    await bots.shutdown()
+  } finally {
+    await Promise.all([original.shutdown(), restored.shutdown()])
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it('keeps tool steps and usage with the matching worker result', () => {
   const events: BotRun[] = []

@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GitService } from '../../../src/main/git-service'
 import { runGitBuffer, runGitText } from '../../../src/main/git/process'
@@ -9,7 +10,7 @@ vi.mock('node:fs/promises', () => ({
   readlink: vi.fn(async () => 'mock-target')
 }))
 
-const root = '/isolated-repository'
+const root = fixturePath('/isolated-repository')
 const patch = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-old\n+new\n'
 const status = ['# branch.oid abc', '# branch.head main', '1 MM N... 100644 100644 100644 abc abc file.txt', ''].join('\0')
 function display(service: GitService) {

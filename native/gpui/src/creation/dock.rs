@@ -53,6 +53,8 @@ impl CreationPanel {
     }
 
     fn copy_project(&mut self, source: &Value) {
+        #[cfg(feature = "creation")]
+        if source.get("project").is_some() { self.invalidate_video_previews(); }
         for key in ["project", "entry", "entries", "recent", "assetFolders", "assetTree", "folderFavorites", "assetDirectories", "nodeOutputs", "videoPosition",
             "grants", "canUndo", "canRedo", "lastEdit"] {
             if let Some(value) = source.get(key) { self.data[key] = value.clone(); }

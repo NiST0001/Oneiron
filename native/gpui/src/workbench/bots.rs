@@ -33,6 +33,7 @@ pub(crate) struct BotPanel {
     pulse_origin: std::time::Instant,
     avatar: avatar::Editor,
     models: models::ModelDirectory,
+    channels: profile::channels::ChannelUi,
     plugins: Vec<Value>,
     capabilities: Vec<Value>,
     projects: Vec<Value>,
@@ -44,6 +45,7 @@ pub(crate) struct BotPanel {
     selected: Value,
     form: Value,
     facts: Value,
+    memory_zoom: crate::controls::grid_zoom::Zoom,
     fields: BTreeMap<&'static str, Field>,
     picker: PanelPicker<&'static str>,
     focus: BTreeMap<&'static str, FocusHandle>,
@@ -81,9 +83,9 @@ impl BotPanel {
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), group_background: BusinessPanelState::new("bots", tickets.clone()),
             follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
-            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), plugins: vec![], capabilities: vec![], projects: vec![],
+            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), channels: Default::default(), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
-            selected: Value::Null, form: Value::Null, facts: Value::Null, fields: Default::default(),
+            selected: Value::Null, form: Value::Null, facts: Value::Null, memory_zoom: Default::default(), fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
     }
     pub fn set_palette(&mut self, palette: NativePalette, cx: &mut Context<Self>) { self.palette = palette; cx.notify(); }
@@ -109,8 +111,9 @@ impl BotPanel {
         if self.wire.scope() == &scope { return; }
         if self.wire.scope().epoch != scope.epoch { self.rooms.reset_streams(); self.bot_paths.clear(); }
         self.refresh = scope.active && self.page != Page::Fact;
+        if scope.active && self.page == Page::Profile { self.channels.dirty = true; }
         self.picker.retire();
-        self.group_background.set_scope(BusinessScope { active: scope.active && self.page == Page::Group, ..scope.clone() });
+        self.group_background.set_scope(BusinessScope { active: scope.active && matches!(self.page, Page::Group | Page::Profile), ..scope.clone() });
         self.wire.set_scope(scope);
         self.refresh_pending(cx);
         self.sync_local_models(cx);
@@ -140,20 +143,27 @@ impl BotPanel {
     fn finish_group_background(&mut self, reply: BusinessReply, params: Value, cx: &mut Context<Self>) {
         if reply.current {
             let success = !reply.error && !reply.payload["error"].is_string();
-            self.receive_group_background(&reply.operation, &params["args"], reply.payload, success, cx);
+            if reply.operation == "channel.list" {
+                if success && self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
+                    if self.wire.busy() { self.channels.dirty = true; }
+                    else if !self.channels.dirty { self.channels.rows = rows(&reply.payload["channels"]).to_vec(); }
+                }
+            } else {
+                self.receive_group_background(&reply.operation, &params["args"], reply.payload, success, cx);
+            }
         }
         cx.notify();
     }
     fn offset(&self) -> u64 { self.facts["offset"].as_u64().unwrap_or(0) }
     fn read_page(&mut self, offset: u64, cx: &mut Context<Self>) {
-        self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"]}), cx);
+        self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"], "history":self.facts["history"] == true}), cx);
     }
     fn show(&mut self, page: Page, form: Value) {
         // A direct room switch also retires the previous visit, retaining its wire slot.
-        if self.page == Page::Group {
+        if matches!(self.page, Page::Group | Page::Profile) {
             self.group_background.set_scope(BusinessScope { active: false, ..self.wire.scope().clone() });
         }
-        if page == Page::Group { self.group_background.set_scope(self.wire.scope().clone()); }
+        if matches!(page, Page::Group | Page::Profile) { self.group_background.set_scope(self.wire.scope().clone()); }
         self.picker.retire();
         self.delete_confirm = None;
         self.fields.clear();
@@ -161,6 +171,7 @@ impl BotPanel {
         let picture = if page == Page::GroupEdit { self.rooms.avatars.get(label(&form["id"])) }
             else { self.avatars.get(label(&form["botId"])) };
         self.avatar = avatar::Editor::new(picture.cloned());
+        self.channels = Default::default();
         self.plugins.clear();
         self.capabilities.clear();
         if self.page == Page::Profile {
@@ -176,6 +187,8 @@ impl BotPanel {
             self.init_embedding();
             self.saved_profile = self.form.clone();
         }
+        self.memory_zoom.anchor.set(None);
+        self.memory_zoom.measured = None;
         self.page = page;
         self.error = None;
         self.scroll.set_offset(Default::default());
@@ -255,7 +268,20 @@ impl BotPanel {
                     self.form["pluginIds"] = data["pluginIds"].take();
                     self.saved_profile["pluginIds"] = self.form["pluginIds"].clone();
                 }
-                "read" => self.edit_profile(data["bot"].take(), cx),
+                "read" => {
+                    self.edit_profile(data["bot"].take(), cx);
+                    self.channels.rows = rows(&data["channels"]).to_vec();
+                    self.channels.providers = rows(&data["providers"]).iter().filter_map(|p| p.as_str().map(str::to_owned)).collect();
+                }
+                op if op.starts_with("channel.") => {
+                    if self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
+                        self.channels.rows = rows(&data["channels"]).to_vec();
+                        self.channels.export = data["file"].as_str().map(str::to_owned);
+                        self.channels.clear = None;
+                        if self.group_background.busy() { self.channels.dirty = true; }
+                        if reply.operation == "channel.bind" { self.reset_binding(); }
+                    }
+                }
                 "status" => self.facts = data,
                 "mind.edit" => {
                     self.facts = data;
@@ -306,13 +332,26 @@ impl BotPanel {
     fn field(&mut self, path: &'static str, title: &str, body: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let profile = self.page == Page::Profile;
         let field = self.fields.entry(path).or_insert_with(|| {
-            let initial = field_text(&self.form, path);
+            let initial = match path {
+                "/channelEndpoint" => "ws://127.0.0.1:3001".to_owned(),
+                "/channelAppId" | "/channelSecret" => String::new(),
+                _ if path.starts_with("/channelPeer") => field_text(&self.channels.draft, path),
+                _ => field_text(&self.form, path),
+            };
             let field = if body {
                 let rows = if matches!(path, "/instructions" | "/rule" | "/soul") { (5, 16) } else { (2, 8) };
                 Field::Body(cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx)
                     .auto_grow(rows.0, rows.1).submit_on_enter(false).default_value(initial)))
-            } else { Field::Line(cx.new(|cx| InputState::new(window, cx).default_value(initial))) };
-            if profile && path != "/port" {
+            } else { Field::Line(cx.new(|cx| InputState::new(window, cx).masked(path == "/channelSecret").default_value(initial))) };
+            if matches!(path, "/channelAppId" | "/channelEndpoint") && let Field::Line(state) = &field {
+                cx.subscribe_in(state, window, |p, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::Change) && let Some(Field::Line(secret)) = p.fields.get("/channelSecret")
+                        && !secret.read(cx).value().is_empty() {
+                        secret.update(cx, |input,cx| input.set_value("", window, cx));
+                    }
+                }).detach();
+            }
+            if profile && path != "/port" && !path.starts_with("/channel") {
                 let changed = move |p: &mut Self, event: &InputEvent, cx: &mut Context<Self>| {
                     if !matches!(event, InputEvent::Change) { return; }
                     let dirty = p.fields.get(path).is_some_and(|f| f.value(cx) != field_text(&p.saved_profile, path));
@@ -336,6 +375,7 @@ impl BotPanel {
     fn submit(&mut self, cx: &mut Context<Self>) {
         let mut data = self.form.clone();
         for (path, field) in &self.fields {
+            if path.starts_with("/channel") { continue; }
             let Some(dest) = data.pointer_mut(path) else { continue; };
             let value = field.value(cx);
             *dest = match *path {
@@ -362,12 +402,14 @@ impl BotPanel {
         } else {
             if let Some(wake) = data["wakeup"].as_object_mut() {
                 wake.remove("plans");
+                wake.remove("next");
                 if let Some(edit) = wake.get_mut("edit").filter(|e| e["operation"] != "cancel") {
+                    let resume = edit.as_object_mut().unwrap().remove("resume") == Some(Value::Bool(true));
                     let seconds = label(&edit["seconds"]).trim();
                     if label(&edit["intent"]).trim().is_empty() {
                         self.error = Some(crate::i18n::tr("请填写唤醒意图。").into()); return;
                     }
-                    if seconds.is_empty() && edit["operation"] == "update" {
+                    if seconds.is_empty() && edit["operation"] == "update" && !resume {
                         edit.as_object_mut().unwrap().remove("seconds");
                     } else if let Some(n) = seconds.parse::<u32>().ok().filter(|n| *n > 0) {
                         edit["seconds"] = json!(n);
@@ -382,7 +424,11 @@ impl BotPanel {
                 if data["soul"] == self.form["soul"] { data.as_object_mut().unwrap().remove("soul"); }
                 if data["projects"] == self.saved_profile["projects"] { data.as_object_mut().unwrap().remove("projects"); }
             }
+            let reset = data.as_object_mut().unwrap().remove("conversationModel") == Some(Value::Null);
             let mut args = json!({"botId":data["botId"], "draft":data});
+            if reset && self.saved_profile["conversationModel"].is_object() {
+                args["resetConversationModel"] = self.saved_profile["conversationModel"].clone();
+            }
             if op == "create" && let Some(directory) = &self.create_directory {
                 args["directory"] = json!(directory);
             }
@@ -398,40 +444,8 @@ impl BotPanel {
             else { crate::i18n::tr("新建智能体，开始第一段对话") };
         body.child(style::settings_hint(hint, self.palette))
     }
-    fn memories(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let offset = self.offset();
-        let mut header = style::settings_header(label(&self.selected["name"]), crate::i18n::tr("长期记忆"), self.palette);
-        if self.facts["cognitive"] == true {
-            header = header.child(self.field("/query", crate::i18n::tr("记忆关键词"), false, window, cx))
-                .child(style::actions().child(self.action("search-facts", crate::i18n::tr("搜索"), window, cx, |p,cx| {
-                    let Some(Field::Line(query)) = p.fields.get("/query") else { return; };
-                    let query = query.read(cx).value().to_string();
-                    p.send("memory", json!({"botId": p.selected["botId"], "offset":0, "query":query}), cx);
-                })).child(self.action("all-facts", crate::i18n::tr("全部"), window, cx, |p,cx|
-                    p.send("memory", json!({"botId": p.selected["botId"], "offset":0}), cx))));
-        }
-        let mut actions = style::actions()
-            .child(self.action("refresh", crate::i18n::tr("刷新"), window, cx, |p,cx| p.read_page(p.offset(),cx)))
-            .when(self.facts["cognitive"] == true, |a| a.child(self.action("new-fact", crate::i18n::tr("新增记忆"), window, cx,
-                |p,_| p.show(Page::Fact, json!({"content":"","weight":50,"confidence":100})))));
-        if offset > 0 { actions = actions.child(self.action("prev", crate::i18n::tr("上一页"), window, cx, move |p,cx| p.read_page(offset.saturating_sub(20),cx))); }
-        let items = rows(&self.facts["items"]);
-        if self.facts["hasMore"] == true {
-            let next = offset + items.len() as u64;
-            actions = actions.child(self.action("next", crate::i18n::tr("下一页"), window, cx, move |p,cx| p.read_page(next,cx)));
-        }
-        let mut body = style::settings_page(self.palette).child(header.child(actions));
-        for (i, item) in items.iter().enumerate() {
-            let id = item["id"].clone();
-            let detail = if item["weight"].is_number() { crate::tr_format!("权重 {} · 置信度 {}", "Weight {} · Confidence {}",item["weight"],item["confidence"]) }
-                else { label(&item["factType"]).into() };
-            let text = item["content"].as_str().unwrap_or_else(|| label(&item["summary"]));
-            body = body.child(style::settings_surface(self.palette,cx).child(text.to_owned()).child(style::settings_row(&detail,"",self.palette)
-                .child(self.action(("fact",i), crate::i18n::tr("详情"), window, cx, move |p,cx| p.send("detail", json!({"botId":p.selected["botId"],"id":id}),cx)))));
-        }
-        body
-    }
     fn fact_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.facts["history"] == true { return self.extraction_detail(window, cx); }
         let mut card = style::settings_card(crate::i18n::tr("记忆"), "", self.palette, cx);
         if let Some(kind) = self.form["factType"].as_str() {
             let scope = &self.form["applicability"];
@@ -469,6 +483,8 @@ mod avatar;
 mod groups;
 #[path = "bots/embeddings.rs"]
 mod embeddings;
+#[path = "bots/memories.rs"]
+mod memories;
 #[path = "bots/models.rs"]
 mod models;
 #[path = "bots/profile.rs"]

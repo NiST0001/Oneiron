@@ -105,8 +105,8 @@ fn classify(path: &Path, cwd: &str) -> Result<Picked, MediaError> {
     let absolute = if cfg!(windows) { absolute.replace('/', "\\") } else { absolute.to_owned() };
     if !valid_cwd(&absolute) || absolute.chars().any(char::is_control) { return Err(failed); }
     let name = path.file_name().and_then(|name| name.to_str()).ok_or(failed)?;
-    // Node opens an absolute native image path. Only text references use slash-separated G1 paths.
-    if let Some(mime) = oneiron_native_dev::image_attachment::image_attachment_mime(name) {
+    // Node opens absolute attachment paths. Only text references use slash-separated G1 paths.
+    if let Some(mime) = oneiron_native_dev::image_attachment::desktop_attachment_mime(name) {
         return Ok(Picked { kind: MediaKind::Attachment, path: absolute, mime, clipboard: None });
     }
     if !valid_cwd(cwd) || !supported_reference(name) { return Err(failed); }
@@ -606,10 +606,12 @@ mod tests {
     }
 
     #[test]
-    fn picker_and_copied_files_share_all_desktop_image_formats() {
-        let paths: Vec<PathBuf> = oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES.iter()
+    fn picker_and_copied_files_share_all_desktop_attachment_formats() {
+        use oneiron_native_dev::image_attachment::{IMAGE_ATTACHMENT_TYPES, MEDIA_ATTACHMENT_TYPES};
+        let types = IMAGE_ATTACHMENT_TYPES.iter().chain(MEDIA_ATTACHMENT_TYPES);
+        let paths: Vec<PathBuf> = types.clone()
             .map(|(ext, _)| PathBuf::from(local(&format!("/outside/image.{}", ext.to_uppercase())))).collect();
-        for (path, (_, mime)) in paths.iter().zip(oneiron_native_dev::image_attachment::IMAGE_ATTACHMENT_TYPES) {
+        for (path, (_, mime)) in paths.iter().zip(types) {
             let picked = classify(path, &local("/work")).unwrap();
             assert_eq!(picked.kind, MediaKind::Attachment);
             assert_eq!(picked.mime, *mime);

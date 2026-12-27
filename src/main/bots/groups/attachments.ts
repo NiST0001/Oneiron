@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { constants, copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ImageContent } from '@earendil-works/pi-ai'
-import { nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
+import { desktopAttachmentMimeType, nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
 import { isNativeTextReferencePath } from '../../../shared/desktop-protocol/native-text-references'
 
 import type { GroupAttachment } from '../../../shared/desktop-protocol/bot-groups'
@@ -49,10 +49,12 @@ export function estimateGroupImages(attachments: GroupAttachment[] = []): ImageC
   return attachments.filter(a => a.kind === 'image').map(({ mimeType }) => ({ type: 'image', mimeType, data: '' }))
 }
 
-export async function groupImages(attachments: GroupAttachment[] = []): Promise<ImageContent[]> {
+export async function groupImages(attachments: GroupAttachment[] = [], mediaFiles: string[] = []): Promise<ImageContent[]> {
   const images: ImageContent[] = []
-  for (const a of attachments) {
-    if (a.kind === 'image') images.push({ type: 'image', mimeType: a.mimeType, data: await readFile(a.path, 'base64') })
+  const paths = attachments.filter(a => a.kind === 'image' || a.kind === 'file').map(a => a.path)
+  for (const file of paths.concat(mediaFiles)) {
+    const mimeType = desktopAttachmentMimeType(file)
+    if (mimeType) images.push({ type: 'image', mimeType, data: await readFile(file, 'base64') })
   }
   return images
 }

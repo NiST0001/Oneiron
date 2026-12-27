@@ -59,9 +59,9 @@ it('shares a snapshot within each batch, commits in roster order and feeds the n
   expect(store.recent(id, 1)).toHaveLength(1)
   release()
   await run.done
-  expect(windows.mock.calls.map(([rows]) => rows.length)).toEqual([1, 3, 5, 7])
+  expect(windows.mock.calls.map(([rows]) => rows.length)).toEqual([1, 3, 4, 5, 7])
   expect(turns.map(t => [t.round, t.member.name, t.messages.length])).toEqual([
-    [1, '甲', 1], [1, '乙', 1], [1, '丁', 3], [1, '丙', 3], [2, '甲', 5], [2, '乙', 5], [2, '丙', 7], [2, '丁', 7]
+    [1, '甲', 1], [1, '乙', 1], [1, '丁', 3], [1, '丙', 4], [2, '甲', 5], [2, '乙', 5], [2, '丙', 7], [2, '丁', 7]
   ])
   expect(turns[4]?.messages.map(m => m.text)).toEqual(['开始', '@丁', '乙', '丁', '丙'])
   expect(store.recent(id, 1).slice(1).map(m => m.round)).toEqual([1, 1, 1, 1, 2, 2, 2, 2])

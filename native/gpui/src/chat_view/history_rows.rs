@@ -37,6 +37,7 @@ impl Default for BackendScroll {
 
 impl BackendScroll {
     pub(super) fn park_position(&self, state: &HistoryViewport) {
+        self.pictures.park();
         self.smooth.set_animation_enabled(false);
         // The handle's old offset alone is ambiguous after the pane or
         // Composer changes size. Keep only intent, never an input receipt.
@@ -183,8 +184,10 @@ impl BackendRowContent {
             self.rows = rows.clone();
             return false;
         }
+        let unchanged = self.matches_text(&rows[index]);
         self.rows = rows.clone();
         self.index = index;
+        if unchanged { return false; }
         self.refresh();
         true
     }
@@ -546,7 +549,7 @@ mod tests {
         assert!(!content.update(&rows, 0));
         assert_eq!(shared.as_ptr(), content.user_text.as_ptr());
         let equal: TranscriptRows = rows.base.to_vec().into();
-        assert!(content.update(&equal, 0));
+        assert!(!content.update(&equal, 0));
         assert_eq!(shared.as_ptr(), content.user_text.as_ptr());
         assert!(content.update(&equal, 1));
         assert_eq!(content.user_text.as_ref(), "other");

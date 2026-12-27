@@ -44,6 +44,17 @@ fn settings_headless_preferences_last_read_and_confirmed_write_navigation() {
             macro_rules! step { ($body:expr) => { cx.update($body) }; }
             let scope = BusinessScope { target: None, epoch: 7, selection: 1, active: true };
             step!(|cx| panel.update(cx, |p, cx| { p.set_scope(scope.clone(), cx); p.set_page(PreferencesPage::General, cx); }));
+            step!(|cx| panel.update(cx, |p, cx| {
+                p.begin_startup_check(cx);
+                let release = json!({"latest":"1.2.3","available":true});
+                assert!(p.finish_startup_check(Some(&release), cx).unwrap().contains("1.2.3"));
+                assert!(!p.startup_check && p.update.as_ref().unwrap().available);
+                p.begin_startup_check(cx);
+                assert!(p.finish_startup_check(Some(&json!({"latest":"1.2.3","available":false})), cx).is_none());
+                p.begin_startup_check(cx);
+                assert!(p.finish_startup_check(None, cx).is_none());
+                assert!(!p.startup_check && p.update.is_none());
+            }));
             let first = requests.borrow().last().unwrap().clone();
             let input = step!(|cx| panel.read(cx).editors[1].input.clone());
             step!(|cx| panel.update(cx, |p, cx| { p.refresh(cx); p.refresh(cx); p.set_scope(scope.clone(), cx); }));

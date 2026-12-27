@@ -158,7 +158,7 @@ describe('private session publication facts', () => {
   it('selects the Windows boundary before mutation and gates POSIX directory sync without fallback', async () => {
     const code = await readFile(new URL('../../../src/main/agent/session-publication.ts', import.meta.url), 'utf8')
     expect(code.indexOf("const directorySync = process.platform !== 'win32'")).toBeLessThan(code.indexOf('options.beforeMutation()'))
-    expect(code).toContain('if (directorySync) {\n      fact.directory = await open(')
+    expect(code).toMatch(/if \(directorySync\) \{\s*fact\.directory = await open\(/)
     expect(code).toContain("fact.durability = directorySync ? 'file-and-directory-synced' : 'file-synced-path-verified'")
     expect(code).not.toContain("throw new Error('Session publication directory sync unsupported')")
     expect(code.indexOf("await close('source')")).toBeLessThan(code.indexOf('fact.durability ='))

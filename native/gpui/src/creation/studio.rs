@@ -1,5 +1,6 @@
 //! Shared presentation and project identities for the media editors.
 use super::*;
+pub(super) mod dock;
 use gpui::FontWeight;
 use std::sync::atomic::{AtomicU64, Ordering};
 

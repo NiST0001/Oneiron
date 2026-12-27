@@ -8,6 +8,9 @@ export interface NativeUserImages {
   items: Array<{
     /** Zero-based index in the original SDK content array, before text projection. */
     partIndex: number
+    /** First-paint dimensions in thumbnail pixels. */
+    width?: number
+    height?: number
     /** Independently generated PNG; null represents unavailable preview pixels. */
     thumbnail: NativeAttachmentPreviewResponse['thumbnail'] | null
   }>

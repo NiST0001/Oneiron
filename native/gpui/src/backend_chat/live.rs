@@ -179,6 +179,17 @@ impl BackendChat {
 
     pub(crate) fn send_previews(&self) -> &[SendPreview] { &self.send_previews.rows }
 
+    pub(crate) fn label_preview_files(&mut self, ticket: u64, media: &crate::draft_media::DraftMedia) {
+        let Some(row) = self.send_previews.rows.iter_mut().find(|row| row.ticket == ticket) else { return; };
+        let mut files = media.attachments.iter().filter(|item| !item.is_image()).peekable();
+        row.images.retain(|(id, _)| {
+            let Some(file) = files.next_if(|item| &item.id == id) else { return true; };
+            if !row.text.is_empty() { row.text.push('\n'); }
+            row.text.push_str(&file.name);
+            false
+        });
+    }
+
     pub(crate) fn fill_preview_images(&mut self, thumbnail: impl Fn(&str) -> Option<std::sync::Arc<gpui::RenderImage>>) {
         for row in &mut self.send_previews.rows {
             for (id, image) in &mut row.images {

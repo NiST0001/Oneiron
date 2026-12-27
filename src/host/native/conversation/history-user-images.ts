@@ -1,7 +1,7 @@
 import { userDisplayParts } from '../../../shared/user-image-hints'
 import { objectRecord as record } from './object-record'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import { NATIVE_ATTACHMENT_PREVIEW_MIME_TYPES } from '../../../shared/desktop-protocol/native-attachment-preview'
+import { NATIVE_ATTACHMENT_PREVIEW_LIMITS, NATIVE_ATTACHMENT_PREVIEW_MIME_TYPES } from '../../../shared/desktop-protocol/native-attachment-preview'
 import { isNativeAttachmentMimeType, nativeAttachmentExtension } from '../../../shared/desktop-protocol/native-attachments'
 import { NATIVE_USER_IMAGES, type NativeUserImages } from '../../../shared/desktop-protocol/native-user-images'
 import { NATIVE_TOOL_IMAGES } from '../../../shared/desktop-protocol/native-tool-images'
@@ -53,6 +53,35 @@ export function historyUserDraft(entry: SessionEntry): NativeDraftSnapshot | und
   if (text || attachments.length) return { ...splitReferenceBlocks(text), attachments }
 }
 
+// Read only the header for the first paint. The helper's oriented raster wins on delivery.
+function previewSize(image: ImageContent) {
+  const b = Buffer.from(image.data.slice(0, 65536), 'base64')
+  const scaled = (width: number, height: number) => {
+    if (!width || !height) return
+    const side = NATIVE_ATTACHMENT_PREVIEW_LIMITS.dimension
+    const largest = Math.max(width, height, side)
+    const scale = (value: number) => Math.max(1, Math.floor(value * side / largest))
+    return { width: scale(width), height: scale(height) }
+  }
+  if (b.length >= 24 && b.toString('hex', 0, 8) === '89504e470d0a1a0a') return scaled(b.readUInt32BE(16), b.readUInt32BE(20))
+  if (b.length >= 10 && b.toString('ascii', 0, 3) === 'GIF') return scaled(b.readUInt16LE(6), b.readUInt16LE(8))
+  if (b.length >= 30 && b.toString('ascii', 8, 12) === 'WEBP') {
+    switch (b.toString('ascii', 12, 16)) {
+      case 'VP8X': return scaled(1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3))
+      case 'VP8 ': return scaled(b.readUInt16LE(26) & 16383, b.readUInt16LE(28) & 16383)
+      case 'VP8L': return scaled(1 + (b.readUInt16LE(21) & 16383), 1 + ((b.readUIntLE(22, 3) >> 6) & 16383))
+    }
+  }
+  if (b[0] === 255 && b[1] === 216) {
+    for (let i = 2; i + 9 <= b.length && b[i] === 255;) {
+      const marker = b[i + 1]!
+      if (marker === 255) { i++; continue }
+      if (marker >= 192 && marker <= 195) return scaled(b.readUInt16BE(i + 7), b.readUInt16BE(i + 5))
+      i += 2 + b.readUInt16BE(i + 2)
+    }
+  }
+}
+
 type Candidate = { item: NativeUserImages['items'][number]; image: ImageContent }
 async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: HistoryJpegEncoder) {
   for (const { item, image } of candidates) {
@@ -74,7 +103,7 @@ async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: H
  * receipt stays with the row even when its pixels need several physical frames. */
 export async function historyImageField(entry: SessionEntry, slot: WireEntry, timing: TurnTiming | null | undefined,
   link: HistoryToolLink | undefined, edited: ReadonlySet<string>, check: () => void, jpeg?: HistoryJpegEncoder,
-  assistantPrivacy?: HistoryAssistantImagePrivacy, checkpoint?: HistoryCheckpoint, deferToolPixels = false): Promise<string | undefined> {
+  assistantPrivacy?: HistoryAssistantImagePrivacy, checkpoint?: HistoryCheckpoint, deferToolPixels = false, layoutOnly = false): Promise<string | undefined> {
   if (entry.type !== 'message' || slot.type === '_oneiron_omitted' || edited.has(entry.id)) return
   if (slot.message?.role === 'toolResult') {
     if (!link || !Object.is(entry.message, link.result) || edited.has(link.assistantEntryId)) return
@@ -92,12 +121,12 @@ export async function historyImageField(entry: SessionEntry, slot: WireEntry, ti
     const pause = checkpoint?.(); if (pause) await pause
     const image = userImage(part)
     if (!image) continue
-    const item = { partIndex, thumbnail: null }
+    const item = { partIndex, thumbnail: null, ...(layoutOnly ? previewSize(image) : undefined) }
     receipt.items.push(item)
     candidates.push({ item, image })
   }
   if (!candidates.length) return
-  await derivePixels(candidates, check, jpeg)
+  if (!layoutOnly) await derivePixels(candidates, check, jpeg)
   if (slot.message) return `,"${NATIVE_USER_IMAGES}":${JSON.stringify(receipt)}`
   // Image-only messages retain their real SDK position, identity and clock.
   return `,"message":${JSON.stringify({ role: 'user', content: [],

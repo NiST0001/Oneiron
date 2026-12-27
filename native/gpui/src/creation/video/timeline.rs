@@ -4,8 +4,12 @@ use crate::controls::{RowBand, RowGrid};
 use gpui::{Bounds, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, point};
 use std::ops::Range;
 
+mod assist;
+pub(super) use assist::Assist;
 mod clips;
 mod drag;
+mod geometry;
+pub(super) use geometry::GeometryCache;
 mod lanes;
 mod menu;
 pub(super) use menu::Menu;
@@ -72,7 +76,7 @@ pub(super) struct Drag {
     origin_y: Pixels,
     delta: i64,
     destination: Option<Destination>,
-    still: bool,
+    trim: drag::TrimLimit,
     snap: bool,
     scale_key: bool,
     points: Vec<i64>,
@@ -84,7 +88,7 @@ pub(super) struct Drag {
 
 #[cfg(test)]
 fn edge_drag(clip: Option<&str>, edge: Edge, delta: i64) -> Drag {
-    Drag { target: Target::Block { clip: clip.map(str::to_owned), edge }, anchor: 0, origin_y: px(0.), delta, destination: None, still: false,
+    Drag { target: Target::Block { clip: clip.map(str::to_owned), edge }, anchor: 0, origin_y: px(0.), delta, destination: None, trim: Default::default(),
         snap: true, scale_key: false, points: vec![], edges: vec![], ids: vec![], preview: Cell::default(), revision: json!(1) }
 }
 

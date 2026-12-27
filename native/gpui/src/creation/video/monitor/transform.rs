@@ -338,7 +338,7 @@ impl CreationPanel {
     }
 
     pub(super) fn positioned_cover(&self, seq: &Value, composite: bool, window: &mut Window,
-        cx: &mut Context<Self>) -> Option<(AnyElement, Option<String>)> {
+        cx: &mut Context<Self>) -> Option<Cover> {
         let (track, clip) = self.placement_target(seq)?;
         let enabled = track["locked"] != true && self.can_place(window);
         if composite && !enabled { return None; }
@@ -404,7 +404,8 @@ impl CreationPanel {
             }).absolute().inset_0().size_full()))
             .child(div().absolute().inset_0().size_full().opacity(pose.opacity as f32).child(cover))
             .children(motion);
-        if !enabled { return Some((layer.into_any_element(), hint)); }
+        let finish = |layer| Some(Cover { layer, hint, replaces_picture: local });
+        if !enabled { return finish(layer.into_any_element()); }
         let key = ElementId::from(format!("video-placement:{}:{}", self.video.track, id(clip)));
         let (mut layer, gain) = style::feedback(layer.id(key.clone()), key, self.wire.scope().epoch, true, self.palette, window, cx);
         let gain = if self.palette == NativePalette::Contrast || cx.reduce_motion() || mode.is_some() { 1. } else { gain };
@@ -424,7 +425,7 @@ impl CreationPanel {
             layer = layer.child(div().absolute().top(px(4.)).left(px(4.)).right(px(4.)).opacity(gain).text_size(type_px(13.))
                 .line_height(px(18.)).text_color(rgb(0xffffff)).child(text));
         }
-        Some((layer.into_any_element(), hint))
+        finish(layer.into_any_element())
     }
 }
 

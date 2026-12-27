@@ -107,10 +107,11 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       timer.unref()
     }
     function listen(path: string, recursive: boolean) {
-      const handle = watchPath(path, { recursive, persistent: false }, (_, name) => {
+      const handle = watchPath(path, { recursive, persistent: false }, (event, name) => {
         if (!handles.includes(handle)) return
         if (recursive) schedule(name ? ['assets/' + name.split(sep).join('/')] : undefined)
-        else if (!name || name === 'assets' || name === basename(root)) reconnect()
+        // Windows also reports descendant writes as a change on the parent directory.
+        else if (!name || (name === 'assets' && (event === 'rename' || process.platform !== 'win32')) || name === basename(root)) reconnect()
       })
       function reconnect(error?: Error) {
         if (!handles.includes(handle)) return
@@ -200,8 +201,8 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
   const tools: readonly string[] = CREATION_TOOL_OPERATIONS
   // The window and the agent have separate entry points, even for shared commands.
   const operations = ['settings', 'configure', 'people', 'grants.set', 'create', 'import', 'copy', 'unpack', 'relocate', 'ui.reply',
-    'forgetRecent', 'deletePreview', 'deleteProject', 'sequences.remove', 'entities.link', 'entities.display', 'entities.tags', 'folders.deletePreview', 'folders.delete', 'assets.delete', 'history.delete',
-    'text.read', 'generate.preview', 'generate.confirm', 'generate.cancel', 'generate.attach', 'preview', 'hover', 'playback', 'playback.live', 'clip.thumbnails', 'recording.take', 'save',
+    'forgetRecent', 'deletePreview', 'deleteProject', 'entities.display', 'folders.deletePreview', 'folders.delete',
+    'text.read', 'generate.confirm', 'generate.cancel', 'preview', 'hover', 'project.history', 'playback', 'playback.live', 'recording.take', 'save',
     ...CREATION_SHARED_OPERATIONS]
 
   async function execute({ op, args }: CreationCommand, guard: CreationGuard, actor?: CreationActor, ticket?: number, schedule?: ScheduleExport) {

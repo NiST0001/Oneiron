@@ -128,17 +128,21 @@ test('missing exit, signal and stream error fail only the closed process', async
   }
 })
 
-test('check failure, aliases into old roots, mismatched target and missing Wayland prevent spawning', async () => {
+test('check failure, aliases into old roots, and mismatched target prevent spawning', async () => {
   for (const override of [
     { checkCandidate: async () => { throw new Error('byte mismatch') } },
     { checkCandidate: async () => ({ status: 'pending' }) },
     { resolvePath: async value => value === roots.sdkAgentDir ? '/synthetic/legacy/sdk' : value },
-    { hostArch: 'arm64' }, { hostPlatform: 'darwin' }, { inheritedEnvironment: {} }
+    { hostArch: 'arm64' }, { hostPlatform: 'darwin' }
   ]) {
     const fake = dependencies()
     await assert.rejects(launchNativeCandidate(roots, { ...fake.options, ...override }))
     assert.ok(!fake.calls.some(call => call[0] === 'spawn'))
   }
+})
+
+test('display connection discovery is left to the native process', () => {
+  assert.deepEqual(nativeLaunchEnvironment({}), {})
 })
 
 test('installation/upgrade/uninstall remain immutable proposals with program ownership only', () => {

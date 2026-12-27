@@ -474,7 +474,7 @@ impl Workspace {
                     _ => {}
                 }
             }
-            if self.active && self.chat.route() == Some(route) && view.loaded() {
+            if self.active && self.chat.route() == Some(route) && (view.loaded() || view.is_context_preview()) {
                 // Attach the accepted page's slots at the same time as its text.
                 // The SDK ID proves ownership; the private key preserves the
                 // same bubble when a live row converges to that disk entry.
@@ -489,6 +489,8 @@ impl Workspace {
                     if let Some(images) = self.chat.history_user_images(&EntryId::Sdk(id.clone())) {
                         row.user_images = Some(history_image_strip::Strip::new(
                             images.items.iter().map(|item| (item.part_index, item.thumbnail.clone())), images.omitted));
+                    } else if let Some(slots) = view.preview_slots(&EntryId::Sdk(id.clone())) {
+                        row.user_images = Some(history_image_strip::Strip::placeholders(slots));
                     } else if let Some(strips) = &displayed {
                         row.user_images = strips.get(&(key, id.as_str())).copied().cloned();
                     }

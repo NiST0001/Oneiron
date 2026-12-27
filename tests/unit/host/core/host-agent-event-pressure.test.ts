@@ -108,7 +108,7 @@ it('holds one in-flight hint and coalesces all seven domain bits into one fixed-
     f.publish(IPC_EVENTS.AgentEvent, { type: 'message_end' })
     f.output.uncork()
     expect(await f.peer.next()).toEqual({ kind: 'event', sequence: 1, channel: NATIVE_DISPLAY_INVALIDATED, value: { domains: 1 } })
-    expect(await f.peer.next()).toEqual({ kind: 'event', sequence: 2, channel: NATIVE_DISPLAY_INVALIDATED, value: { domains: 254 } })
+    expect(await f.peer.next()).toEqual({ kind: 'event', sequence: 2, channel: NATIVE_DISPLAY_INVALIDATED, value: { domains: 190 } })
     expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 3, channel: 'oneiron:native-clipboard' })
     expect(await f.peer.next()).toMatchObject({ kind: 'event', sequence: 4, channel: IPC_EVENTS.AgentEvent })
     expect(f.service.request).not.toHaveBeenCalled()

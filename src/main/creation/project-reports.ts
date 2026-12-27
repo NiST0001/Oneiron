@@ -45,7 +45,7 @@ export async function unusedEntityIds(open: OpenProject): Promise<Set<string>> {
   return unused
 }
 
-async function missingReferences(open: OpenProject) {
+export async function missingReferences(open: OpenProject, archive = false) {
   const { project } = open
   const entities = new Map(project.entities.map(e => [e.id, new Set(e.variants.map(v => v.id))]))
   const sequences = sequenceIndex(project)
@@ -80,7 +80,11 @@ async function missingReferences(open: OpenProject) {
     } else if (sequenceId) {
       const sequence = sequences.get(sequenceId)
       if (!sequence || (trackId && !sequence.tracks.has(trackId))) candidates.push({ edge })
-    } else if (edge.token || (nodeId && !nodes.has(nodeId))) candidates.push({ edge })
+    } else if (edge.token || (nodeId && !nodes.has(nodeId))) {
+      // Finished prompts retain historical cast labels after a merge; media still needs its original.
+      if (archive && edge.from.jobId && edge.role === 'entityMention') return
+      candidates.push({ edge })
+    }
   })
   for (const { edge, item } of candidates) {
     if (!edge.assetId) missing.push(edge)

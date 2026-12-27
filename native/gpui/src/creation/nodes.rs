@@ -42,6 +42,7 @@ pub(super) struct Board {
     folder: String,
     group: BTreeSet<String>,
     frame_all: bool,
+    pub(super) frame_selection: bool,
     editor_scroll: ScrollHandle,
     drafts: BTreeMap<String, String>,
     saving: bool,
@@ -60,6 +61,7 @@ impl Board {
     pub(super) fn cancel(&mut self) {
         self.wheel.cancel();
         self.focus_target = None;
+        self.frame_selection = false;
         self.pending_generation = None;
         self.drag = None;
         self.menu = None;
@@ -139,6 +141,7 @@ impl CreationPanel {
     }
 
     fn select_node(&mut self, key: &str) {
+        self.board.frame_selection = false;
         self.board.group.clear();
         self.picker.retire();
         if self.selected != key {
@@ -209,7 +212,20 @@ impl CreationPanel {
         json!({"canvasId":self.board.canvas, "folderId":self.board.folder, "nodeIds":nodes, "nodeFolderIds":folders})
     }
 
-    pub(super) fn select_board_target(&mut self, canvas: Option<&str>, keys: Option<&[String]>, cx: &mut Context<Self>) -> Result<(), String> {
+    fn has_board_selection(&self, project: &Value, canvas: Option<&str>) -> bool {
+        if self.board.project != id(project) { return false; }
+        let target = canvas.unwrap_or(&self.board.canvas);
+        if target == self.board.canvas {
+            return self.page == CreationPage::Nodes && self.visible_items().any(|(_, item)| self.picked(id(item)));
+        }
+        self.board.views.get(target).is_some_and(|view| {
+            let folder = if find(&project["nodeFolders"], &view.folder).is_some() { &view.folder[..] } else { "" };
+            items(project, target, folder).any(|(_, item)| view.selection.contains(id(item)))
+        })
+    }
+
+    pub(super) fn select_board_target(&mut self, canvas: Option<&str>, keys: Option<&[String]>, focus: bool,
+        cx: &mut Context<Self>) -> Result<(), String> {
         let project = &self.data["project"];
         if let Some(first) = keys.and_then(|ids| ids.first()) {
             let node = find(&project["nodes"], first).ok_or("节点不存在")?;
@@ -225,10 +241,13 @@ impl CreationPanel {
             self.select_items(keys);
         } else {
             if let Some(key) = canvas && find(&project["nodeCanvases"], key).is_none() { return Err("画布不存在".into()); }
+            if focus && (keys.is_some() || !self.has_board_selection(project, canvas)) { return Err("请先选择节点".into()); }
             self.collaboration_show(CreationPage::Nodes, cx);
             if let Some(key) = canvas { self.choose_canvas(key, cx); }
             if keys.is_some() { self.select_node(""); }
         }
+        // A newly mounted board obtains its viewport in prepaint, just like fit-all.
+        if focus { self.board.frame_selection = true; }
         Ok(())
     }
 
@@ -318,7 +337,10 @@ impl CreationPanel {
 
     pub(super) fn nodes_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.board.attach(&self.data["project"]);
-        if self.board.frame_all && !self.board.saving && self.board.rect.get().size.width > px(0.) { self.fit_nodes(); }
+        if !self.board.saving && self.board.rect.get().size.width > px(0.) {
+            if std::mem::take(&mut self.board.frame_selection) { self.focus_nodes(); }
+            else if self.board.frame_all { self.fit_nodes(); }
+        }
         self.board.advance_camera(self.palette, window, cx);
         let p = self.palette;
         let name = find(&self.data["project"]["nodeCanvases"], &self.board.canvas)

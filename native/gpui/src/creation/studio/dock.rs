@@ -1,11 +1,13 @@
-//! The image desk has one outer split and one nested split.
+//! Three persistent panes, one outer split and one nested split per desk.
 use super::*;
+use crate::controls::StatusHint;
 use crate::{controls::slider::{SliderInput, capture_pointer}, dock_view, workspace_dock::{Axis, Divider, Edge, Rect}};
 use gpui::{Bounds, CursorStyle, MouseButton, MouseDownEvent, Pixels, Point};
-use Pane::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pane { Editor, Preview, Gallery }
+pub(in crate::creation) enum Pane { First, Second, Third }
+
+const PANES: [Pane; 3] = [Pane::First, Pane::Second, Pane::Third];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Layout {
@@ -18,7 +20,7 @@ struct Layout {
 
 impl Layout {
     fn initial(stacked: bool) -> Self {
-        Self { order: [Editor, Preview, Gallery], pair: 1,
+        Self { order: PANES, pair: 1,
             axes: [if stacked { Axis::Y } else { Axis::X }, Axis::Y],
             shares: [if stacked { 0.40 } else { 0.36 }, 0.68] }
     }
@@ -62,8 +64,7 @@ impl Layout {
     }
 
     fn frame(self, area: [f32; 2]) -> Frame {
-        let mut frame = Frame::default();
-        let mut split = |slot: Rect, index: usize, counts: [f32; 2]| {
+        let split = |slot: Rect, index: usize, counts: [f32; 2]| {
             let axis = self.axes[index];
             let (span, min) = match axis {
                 Axis::X => (area[0] * slot.w, MIN_WIDTH),
@@ -72,26 +73,25 @@ impl Layout {
             let limits = [min * counts[0] / span, 1. - min * counts[1] / span];
             let ratio = self.shares[index].max(limits[0]).min(limits[1]);
             let divider = Divider { path: index as u8, axis, rect: slot, ratio };
-            frame.cuts[index] = Some(Cut { divider, span, limits });
-            slot.split(axis, ratio)
+            (slot.split(axis, ratio), Cut { divider, span, limits })
         };
         let mut counts = [1.; 2];
         if self.axes[0] == self.axes[1] { counts[self.pair] = 2.; }
-        let outer = split(Rect::UNIT, 0, counts);
-        let pair = split(outer[self.pair], 1, [1.; 2]);
+        let (outer, outer_cut) = split(Rect::UNIT, 0, counts);
+        let (pair, inner_cut) = split(outer[self.pair], 1, [1.; 2]);
         let slots = if self.pair == 0 { [pair[0], pair[1], outer[1]] } else { [outer[0], pair[0], pair[1]] };
-        for (pane, rect) in self.order.into_iter().zip(slots) { frame.panes[pane as usize] = Some(rect); }
-        frame
+        let mut panes = [Rect::UNIT; 3];
+        for (pane, rect) in self.order.into_iter().zip(slots) { panes[pane as usize] = rect; }
+        Frame { panes, cuts: [outer_cut, inner_cut] }
     }
 }
 
 // Includes the reserved half strips on either edge of a middle pane.
 const MIN_WIDTH: f32 = 328.;
 
-#[derive(Default)]
 struct Frame {
-    panes: [Option<Rect>; 3],
-    cuts: [Option<Cut>; 2],
+    panes: [Rect; 3],
+    cuts: [Cut; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -146,8 +146,7 @@ impl Desk {
         let (x, y) = (local.x / bounds.size.width, local.y / bounds.size.height);
         let layout = self.layouts[self.stacked as usize];
         let frame = layout.frame(area);
-        for target in [Editor, Preview, Gallery] {
-            let Some(slot) = frame.panes[target as usize] else { continue };
+        for (target, slot) in PANES.into_iter().zip(frame.panes) {
             let r = slot.inset_to_pane(area);
             if target == source || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h { continue; }
             let edge = Edge::at((x - r.x) / r.w, (y - r.y) / r.h);
@@ -155,7 +154,7 @@ impl Desk {
             let columns = next.slots(Axis::X);
             if next == layout || columns > 1 && (self.stacked || area[0] < columns as f32 * MIN_WIDTH) { return None; }
             let size = [area[0], area[1].max(next.height())];
-            let result = next.frame(size).panes[source as usize]?;
+            let result = next.frame(size).panes[source as usize];
             return Some((next, result.inset_to_pane(size), edge));
         }
         None
@@ -182,10 +181,17 @@ impl Desk {
 }
 
 impl CreationPanel {
-    pub(super) fn image_title(&self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let title = match pane { Editor => crate::i18n::tr("图像创作"), Preview => crate::i18n::tr("画面预览"), Gallery => crate::i18n::tr("图片画廊") };
-        let active = matches!(self.image_desk.drag, Some(Drag::Move { source, .. }) if source == pane);
-        let key = ElementId::from(("image-title", pane as usize));
+    fn dock_state(&self) -> &Desk {
+        if self.page == CreationPage::Video { &self.video.dock } else { &self.image_desk }
+    }
+    fn dock_mut(&mut self) -> &mut Desk {
+        if self.page == CreationPage::Video { &mut self.video.dock } else { &mut self.image_desk }
+    }
+
+    pub(in crate::creation) fn dock_title(&self, pane: Pane, title: &'static str, window: &mut Window,
+        cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let active = matches!(self.dock_state().drag, Some(Drag::Move { source, .. }) if source == pane);
+        let key = ElementId::from(("studio-dock-title", pane as usize));
         let p = self.palette;
         let enabled = self.ready();
         let title_bar = div().id(key.clone()).flex_none().flex().items_center().gap_2().h(px(34.))
@@ -194,7 +200,7 @@ impl CreationPanel {
                     p == NativePalette::Contrast)).into())
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    this.image_desk.drag = Some(Drag::Move { source: pane, at: e.position });
+                    this.dock_mut().drag = Some(Drag::Move { source: pane, at: e.position });
                     cx.stop_propagation();
                     cx.notify();
                 })));
@@ -204,15 +210,15 @@ impl CreationPanel {
             .child(studio::heading(title).text_size(type_px(22.)).line_height(px(30.)).text_color(rgb(p.colors().text).blend(ink)))
     }
 
-    fn image_divider(&self, cut: Cut, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn dock_divider(&self, cut: Cut, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use studio::DividerInput::*;
         let d = cut.divider;
         let index = d.path as usize;
-        let id = ElementId::from(("image-divider", index));
+        let id = ElementId::from(("studio-dock-divider", index));
         let vertical = d.axis == Axis::X;
         let title = if vertical { crate::i18n::tr("左右调整面板宽度") } else { crate::i18n::tr("上下调整面板高度") };
         let bar = self.studio_divider(id.clone(), d.axis, title, move |this, input| {
-            let desk = &mut this.image_desk;
+            let desk = this.dock_mut();
             let layout = &mut desk.layouts[desk.stacked as usize];
             match input {
                 Grab { double: true, .. } => desk.reset(),
@@ -227,10 +233,10 @@ impl CreationPanel {
         dock_view::place(d.rect).child(dock_view::divider_strip(d).child(bar.flex().items_center().justify_center().child(grip)))
     }
 
-    pub(super) fn image_panels(&mut self, editor: Div, stage: Div, gallery: Div,
+    pub(in crate::creation) fn dock_panels(&mut self, bodies: [Div; 3],
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ready = self.ready();
-        let desk = &mut self.image_desk;
+        let desk = self.dock_mut();
         let measured = desk.bounds.clone();
         let size = measured.get().size;
         let width = if size.width > px(0.) { size.width.as_f32() } else { window.viewport_size().width.as_f32() - 36. };
@@ -242,14 +248,14 @@ impl CreationPanel {
         let area = [width, size.height.as_f32().max(height)];
         let frame = layout.frame(area);
         let owner = cx.weak_entity();
-        let focus = window.use_keyed_state("image-desk-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let focus = window.use_keyed_state("studio-dock-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let mut surface = div().track_focus(&focus).relative().w_full().min_w_0()
             .h(px(height)).flex_grow(1.).flex_shrink_0()
             .child(gpui::canvas(move |bounds, window, _| {
                 if measured.replace(bounds).size != bounds.size { window.request_animation_frame(); }
             }, move |_, _, window, _| {
                 capture_pointer(window, move |input, position, cx| owner.update(cx, |this, cx| {
-                    let changed = this.image_desk.input(input, position);
+                    let changed = this.dock_mut().input(input, position);
                     if changed { cx.notify(); }
                     changed
                 }).unwrap_or(false));
@@ -258,32 +264,30 @@ impl CreationPanel {
                 // A first drag needs Escape even when no control had focus. Keep an active editor focused.
                 if event.button == MouseButton::Left && ready && !focus.contains_focused(window, cx) {
                     window.focus(&focus, cx);
-                } else if event.button == MouseButton::Right && this.image_desk.cancel() {
+                } else if event.button == MouseButton::Right && this.dock_mut().cancel() {
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.image_desk.cancel() {
+                if event.keystroke.key == "escape" && this.dock_mut().cancel() {
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
                 }
             }));
-        // Stable mount order keeps the editor, image cache and scroll views with their pane.
-        for (slot, body) in frame.panes.into_iter().zip([editor, stage, gallery]) {
-            if let Some(rect) = slot {
-                let [[l, r], [t, b]] = rect.seam_insets();
-                surface = surface.child(dock_view::place(rect).child(body.absolute().w_auto()
-                    .left(px(l)).right(px(r)).top(px(t)).bottom(px(b)).overflow_hidden()));
-            }
+        // Stable mount order keeps editor, cache and scroll state with each pane.
+        for (rect, body) in frame.panes.into_iter().zip(bodies) {
+            let [[l, r], [t, b]] = rect.seam_insets();
+            surface = surface.child(dock_view::place(rect).child(body.absolute().w_auto()
+                .left(px(l)).right(px(r)).top(px(t)).bottom(px(b)).overflow_hidden()));
         }
-        for cut in frame.cuts.into_iter().flatten() {
-            surface = surface.child(self.image_divider(cut, window, cx));
+        for cut in frame.cuts {
+            surface = surface.child(self.dock_divider(cut, window, cx));
         }
-        if let Some(Drag::Move { source, at }) = self.image_desk.drag
-            && let Some((_, rect, edge)) = self.image_desk.target(source, at) {
+        if let Some(Drag::Move { source, at }) = self.dock_state().drag
+            && let Some((_, rect, edge)) = self.dock_state().target(source, at) {
             surface = surface.child(dock_view::preview(rect, edge, self.palette == NativePalette::Contrast));
         }
         surface

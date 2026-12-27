@@ -200,6 +200,13 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
             .or_else(|| media.references.iter().position(|i| &i.id == id).map(Row::Reference));
         let Some(row) = row else { return; };
         if self.open(snapshot, version, media, window, cx) {
+            if let Row::Image(index) = row && let Some(open) = &mut self.current {
+                let item = &open.media.attachments[index];
+                if !item.is_image() {
+                    open.text_preview = Some((row, format!("{} · {} B", item.mime, item.byte_length).into(), false));
+                    return;
+                }
+            }
             self.activate(Control::Preview(row), window, cx);
         }
     }
@@ -419,9 +426,9 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
             popup = popup.child(overlay_glass_layer(&self.glass, corner));
         }
         crate::p4_models::panel_style::notifications::sync("media-notice", open.error.as_deref(), window, cx);
-        let preview = open.preview.as_ref().and_then(|(r, image)| open.item(*r).map(|i| (row_label(*r, i), image.clone())));
+        let preview = open.preview.as_ref().and_then(|(r, image)| open.item(*r).map(|i| (row_label(&open.media, *r, i), image.clone())));
         let text_preview = open.text_preview.as_ref().and_then(|(r, text, truncated)|
-            open.item(*r).map(|i| (row_label(*r, i), text.clone(), *truncated)));
+            open.item(*r).map(|i| (row_label(&open.media, *r, i), text.clone(), *truncated)));
         let scroll = open.scroll.clone();
         let reading = open.reading.as_ref().map(|r| (r.title.clone(), r.text.clone(), r.truncated));
         let title = reading.as_ref().map_or_else(|| SharedString::from(crate::i18n::tr("附件预览")), |r| r.0.clone());
@@ -469,8 +476,12 @@ impl<S: Clone + Eq + 'static> MediaDialog<S> {
     }
 }
 
-fn row_label(row: Row, item: &DraftMediaItem) -> String {
-    let (kind, i) = match row { Row::Image(i) => (crate::i18n::tr("图像"), i), Row::Reference(i) => (crate::i18n::tr("引用"), i) };
+fn row_label(media: &DraftMedia, row: Row, item: &DraftMediaItem) -> String {
+    let (kind, i) = match row {
+        Row::Image(_) if !item.is_image() => return bounded(&item.name, 72),
+        Row::Image(i) => (crate::i18n::tr("图像"), media.attachments[..i].iter().filter(|a| a.is_image()).count()),
+        Row::Reference(i) => (crate::i18n::tr("引用"), i),
+    };
     format!("{kind} {} · {}", i + 1, bounded(&item.name, 72))
 }
 

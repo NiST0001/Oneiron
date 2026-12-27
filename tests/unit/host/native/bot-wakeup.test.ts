@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { WakeSchedule, wakeDefaults, wakeTime } from '../../../../src/main/bots/wakeup'
+import { historyPage } from '../../../../src/main/bots/operation-history'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { botSettings } from '../../../../src/shared/bots'
 
@@ -52,28 +53,162 @@ it('keeps edited intents across restart, waits for idle and consumes the exact p
   }
 })
 
-it.each([false, true])('publishes only with wake speech enabled (%s), without reflection or memory', async speak => {
-  const model = { provider: 'fixture', id: 'offline' }
-  const bot = { settings: botSettings('cognition'), wakeup: { ...wakeDefaults, enabled: true, speak },
-    model, tools: [], cwd: tmpdir(), embedding: null }
-  const messages: unknown[] = [], commands: string[] = [], entries: string[] = []
-  let idle = false
-  const ctx = { isIdle: () => idle, sessionManager: { getBranch: () => [] } }
-  const session = { model, agent: { state: { messages: [] } }, getActiveToolNames: () => [],
-    sessionManager: { appendMessage: (m: unknown) => messages.push(m) }, extensionRunner: { createCommandContext: () => ctx } }
-  const runtime = await createBotRuntime(async op => {
-    commands.push(op.action)
-    if (op.action === 'profile') return bot
-    if (op.action === 'wake.claim') return { intent: 'check', speak }
-  }, join(tmpdir(), 'sessions', 'bot.jsonl'), () => session as any, () => ({} as any),
-  async task => ({ name: task.name, status: 'completed', answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
-    text: JSON.stringify({ message: 'ready' }) }), tmpdir(), [], () => true)
-  await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {}, appendEntry: (name: string) => entries.push(name) } as any)
-  expect(await runtime.wake('plan')).toBe('busy')
-  expect(commands).not.toContain('wake.claim')
-  idle = true
-  expect(await runtime.wake('plan')).toBe('completed')
-  expect(commands).not.toContain('reflect')
-  expect(entries).toEqual(speak ? ['oneiron-bot-wakeup'] : [])
-  expect(messages).toHaveLength(speak ? 1 : 0)
+it('keeps legacy timed plans paused until autonomous activity is enabled', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-legacy-'))
+  const schedule = new WakeSchedule(home, async () => 'busy')
+  try {
+    const plans = [{ id: 'saved', intent: 'resume', at: Date.now() + 10_000 }]
+    await writeFile(join(home, 'wakeup.json'), JSON.stringify({ ...wakeDefaults, enabled: true, speak: false, plans }))
+    expect(await schedule.read()).toMatchObject({ enabled: false, plans })
+    const resumed = await schedule.update(undefined, { ...wakeDefaults, enabled: true })
+    expect(resumed.next).toEqual(plans[0])
+    expect(resumed).not.toHaveProperty('speak')
+  } finally {
+    await schedule.shutdown()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('wakes once on enable, then waits for explicit plans', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-idle-'))
+  vi.useFakeTimers()
+  const schedule = new WakeSchedule(home, async id => {
+    await schedule.claim(id)
+    return 'completed'
+  })
+  try {
+    schedule.activate(true)
+    const on = { ...wakeDefaults, enabled: true }
+    const first = await schedule.update(undefined, on)
+    expect(first.next?.at).toBe(Date.now() + 60_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await schedule.read()).next).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(7_200_000)
+    expect((await schedule.read()).next).toBeUndefined()
+    const plan = await schedule.update({ operation: 'schedule', seconds: 7200, intent: 'later' })
+    expect(plan.next?.intent).toBe('later')
+    expect((await schedule.update(undefined, wakeDefaults)).next).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(7200_000)
+    expect((await schedule.update(undefined, on)).next?.intent).toBe('later')
+  } finally {
+    await schedule.shutdown()
+    vi.useRealTimers()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('drops old idle deadlines, retries only before claim and keeps interrupted plans for manual recovery', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-resume-'))
+  const on = { ...wakeDefaults, enabled: true }
+  vi.useFakeTimers()
+  let calls = 0
+  const fire = async (id: string, signal: AbortSignal): Promise<string> => {
+    if (++calls === 1) return 'failed'
+    await schedule.claim(id)
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+    return 'aborted'
+  }
+  let schedule = new WakeSchedule(home, fire)
+  try {
+    await writeFile(join(home, 'wakeup.json'), JSON.stringify({ ...on, plans: [], idleAt: Date.now() }))
+    schedule.activate(true)
+    expect((await schedule.read()).next).toBeUndefined()
+    const { next } = await schedule.update({ operation: 'schedule', seconds: 1, intent: 'check' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await schedule.read()).next?.at).toBe(Date.now() + 60_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await schedule.read()).next).toBeUndefined()
+    expect(calls).toBe(2)
+    await schedule.update(undefined, wakeDefaults)
+    await schedule.shutdown()
+    schedule = new WakeSchedule(home, fire)
+    schedule.activate(true)
+    const paused = await schedule.update(undefined, on)
+    expect(paused.plans).toMatchObject([{ id: next!.id, intent: 'check', interrupted: true }])
+    expect(paused.next).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(7_200_000)
+    expect(calls).toBe(2)
+    const resumed = await schedule.update({ operation: 'update', id: next!.id, seconds: 90 }, on)
+    expect(resumed.next?.at).toBe(Date.now() + 90_000)
+    expect(resumed.next?.id).not.toBe(next!.id)
+  } finally {
+    await schedule.shutdown()
+    vi.useRealTimers()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it.each(['direct', 'cognition'] as const)('uses one grant for planning and messages in %s mode', async mode => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-awake-'))
+  try {
+    await mkdir(join(home, 'runtime'))
+    const model = { provider: 'fixture', id: 'offline' }
+    const bot = { settings: botSettings(mode), wakeup: { ...wakeDefaults }, name: 'test',
+      model, tools: [], projects: [], cwd: home, embedding: null }
+    const messages: unknown[] = [], commands: string[] = [], entries: string[] = [], stages: string[] = []
+    let idle = false, result = JSON.stringify({ summary: 'checked', message: 'ready' })
+    const ctx = { isIdle: () => idle, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
+    const session = { model, agent: { state: { messages: [] } }, getActiveToolNames: () => [],
+      sessionManager: { appendMessage: (m: unknown) => messages.push(m) }, extensionRunner: { createCommandContext: () => ctx } }
+    const runtime = await createBotRuntime(async op => {
+      commands.push(op.action)
+      if (op.action === 'profile') return bot
+      if (op.action === 'workers') return {}
+      if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
+      if (op.action === 'wake.claim') return { intent: 'check', at: Date.now() }
+    }, join(home, 'sessions', 'bot.jsonl'), () => session as any, () => ({ getModel: () => model } as any),
+    async (task, signal) => {
+      stages.push(task.name)
+      if (task.botStage) {
+        expect(JSON.parse(task.task).wakeIntent).toBe('check')
+        return { name: task.name, status: 'completed', text: task.name === 'decision' ? '{"steps":[]}' : '{"dialogue":[]}' }
+      }
+      expect(task.botWakeup).toBe(true)
+      if (result === 'cancel') {
+        await runtime.wake('other', true)
+        expect(signal.aborted).toBe(false)
+        await runtime.wake('cancel', true)
+        expect(signal.aborted).toBe(true)
+        return { name: task.name, status: 'aborted', text: '' }
+      }
+      const group = runtime.tools.find(t => t.name === 'oneiron_group')!
+      const send = () => group.execute('call', { operation: 'send', groupId: 'a', text: 'ready' } as never,
+        undefined, undefined, {} as any)
+      await send()
+      bot.wakeup.enabled = false
+      await expect(send()).rejects.toThrow('自主活动已关闭')
+      const qq = runtime.tools.find(t => t.name === 'oneiron_outreach')!
+      await expect(qq.execute('send', { operation: 'send', appId: '123', kind: 'user', id: '42', text: 'ready' } as never,
+        undefined, undefined, {} as any)).rejects.toThrow('自主活动已关闭')
+      bot.wakeup.enabled = true
+      return { name: task.name, status: 'completed', answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
+        text: result }
+    }, home, [], () => true)
+    await runtime.extension({ on() {}, getActiveTools: () => ['oneiron_wakeup'], setActiveTools() {},
+      appendEntry: (name: string) => entries.push(name) } as any)
+    expect(await runtime.wake('plan')).toBe('busy')
+    idle = true
+    expect(await runtime.wake('plan')).toBe('disabled')
+    expect(commands).not.toContain('wake.claim')
+    bot.wakeup.enabled = true
+    expect(await runtime.wake('plan')).toBe('completed')
+    expect(stages).toEqual(mode === 'direct' ? ['wakeup'] : ['understanding', 'decision', 'wakeup'])
+    expect(commands.filter(op => op === 'group')).toHaveLength(1)
+    expect(commands).not.toContain('reflect')
+    expect(entries).toEqual(['oneiron-bot-wakeup'])
+    expect(messages).toHaveLength(1)
+    expect(historyPage(join(home, 'runtime'), 'wakeup', 0, 10).items).toMatchObject([
+      { status: 'completed', summary: 'checked', message: 'ready', intent: 'check' }])
+    if (mode === 'direct') {
+      result = 'cancel'
+      expect(await runtime.wake('cancel')).toBe('aborted')
+      result = '{"message":"missing summary"}'
+      expect(await runtime.wake('invalid')).toBe('failed')
+      expect(messages).toHaveLength(1)
+      expect(historyPage(join(home, 'runtime'), 'wakeup', 0, 1).items[0]).toMatchObject({ status: 'failed' })
+      await writeFile(join(home, 'runtime', 'wakeup-history.sqlite'), 'invalid database')
+      result = '{"summary":"still running"}'
+      expect(await runtime.wake('damaged-history')).toBe('completed')
+    }
+  } finally { await rm(home, { recursive: true, force: true }) }
 })

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 const hooks = vi.hoisted(() => ({
   read: async (_path: string) => {},
@@ -41,7 +41,8 @@ function deferred() {
 const roots: string[] = []
 let root: string
 let file: string
-const project = '/repo/project'
+const repo = resolve('/repo')
+const project = join(repo, 'project')
 const initialRules = { read: 'deny', write: 'ask', shell: 'allow', network: 'ask', external: 'ask' }
 let initial: string
 const staging = (path: string) => basename(path).startsWith('.oneiron-tool-permissions.json.tmp-')
@@ -53,7 +54,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'oneiron-policy-transaction-'))
   roots.push(root)
   file = join(root, 'oneiron-tool-permissions.json')
-  initial = JSON.stringify({ version: 1, projects: { '/repo': initialRules } })
+  initial = JSON.stringify({ version: 1, projects: { [repo]: initialRules } })
   await writeFile(file, initial)
 })
 afterEach(async () => {
@@ -80,7 +81,7 @@ describe('policy owner transactions', () => {
     if (deny) await deny
     const persisted = JSON.parse(await readFile(file, 'utf8'))
     expect(persisted.projects[project]?.network).not.toBe('allow')
-    expect(persisted.projects['/repo']).toEqual(initialRules)
+    expect(persisted.projects[repo]).toEqual(initialRules)
     // A closed, positively retired staging file is cleaned by the shared helper.
     expect((await readdir(root)).some(staging)).toBe(false)
   })
@@ -99,7 +100,7 @@ describe('policy owner transactions', () => {
         })
         const outcome = writing.catch(error => error)
         await entered.promise
-        selection = { cwd: '/repo/other' }
+        selection = { cwd: join(repo, 'other') }
         if (aba) selection = { cwd: project }
         let drained = false
         const closing = store.shutdown().then(() => { drained = true })

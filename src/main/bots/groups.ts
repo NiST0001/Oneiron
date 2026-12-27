@@ -6,7 +6,7 @@ import { GroupStore } from './groups/store'
 import { withAttachments, removeAttachments } from './groups/attachments'
 import { GroupStream } from './groups/stream'
 import type { Group, GroupMember, GroupMode, GroupTurn, GroupProgress,
-  GroupAttachment, GroupEvent, GroupForm, GroupSnapshot, GroupUsagePage, Message } from '../../shared/desktop-protocol/bot-groups'
+  GroupAttachment, GroupEvent, GroupForm, GroupSnapshot, GroupUsagePage, MemberRequest, Message } from '../../shared/desktop-protocol/bot-groups'
 
 export { mentions } from './groups/mentions'
 export type { Group, GroupMember, GroupMode, GroupProgress, GroupTurn, Message } from '../../shared/desktop-protocol/bot-groups'
@@ -75,6 +75,31 @@ export class BotGroups {
     return group
   }
 
+  recentGroups(botId: string, turns: number, except?: string) {
+    return this.store.participated(botId, turns, except)
+  }
+
+  memberRequest(botId: string, request: MemberRequest) {
+    if (request.operation === 'list') {
+      return this.list().flatMap(({ id, name, mode, members }) => {
+        const self = members.find(m => m.botId === botId)
+        return self ? [{ groupId: id, name, mode, self, members, running: this.runs.has(id) }] : []
+      })
+    }
+    const id = request.groupId
+    const group = this.room(id)
+    const self = group.members.find(m => m.botId === botId)
+    if (!self) return { error: '你不在该群聊中，请用 list 核对群聊。' }
+    if (request.operation === 'send') return this.post(group, self, request)
+    const { messages, earlier, more } = this.store.page(id, request.after, request.before)
+    return { groupId: id, name: group.name, mode: group.mode, announcement: group.announcement, host: group.host,
+      members: group.members, self, running: this.runs.has(id), earlier, more,
+      messages: messages.map(({ seq, name, botId, time, text, notice, quote, attachments }) => ({
+        seq, name: name || (notice ? '系统' : '用户'), botId, time, text, notice, quote,
+        attachments: attachments?.map(({ name, kind }) => ({ name, kind }))
+      })) }
+  }
+
   setYolo(id: string, enabled: boolean) {
     this.store.room(id)
     if (enabled) this.yolo.add(id)
@@ -103,17 +128,39 @@ export class BotGroups {
       activity: this.activity(id), usage: this.store.usage().summary(id, details) }
   }
 
+  private quote(id: string, seq?: number) {
+    if (!seq) return
+    const quoted = this.store.message(id, seq)
+    if (quoted) return { seq, name: quoted.name, text: quoted.text || quoted.attachments?.map(a => a.name).join('、') || '' }
+  }
+
+  private post(group: Group, self: GroupMember, request: Extract<MemberRequest, { operation: 'send' }>) {
+    const { id } = group
+    const text = request.text.trim()
+    if (!text) return { error: '请输入消息' }
+    if (this.runs.has(id)) return { error: '本群还有成员在发言，消息未发送。' }
+    const quote = this.quote(id, request.quote)
+    if (request.quote && !quote) return { error: '找不到引用消息，消息未发送。' }
+    const { directed, targets } = parseMentions(text, group.members)
+    const invited = targets.filter(m => m.botId !== self.botId)
+    const seq = this.store.append(id, text, self, false, { memberPost: true, quote })
+    this.errors.delete(id)
+    if (invited.length) this.start(group, { direct: invited }, undefined, seq)
+    else this.stream(id).finish()
+    return { groupId: id, seq, sender: self.name, invited: invited.map(m => m.name),
+      ...(directed && !invited.length && { notice: '消息已发送，未点名到其他成员。' }) }
+  }
+
   send(id: string, raw: string, paths?: string[], quoteSeq?: number, current?: () => void) {
     const group = this.store.room(id), text = raw.trim()
     if (this.runs.has(id)) throw new Error('本群还有成员在发言')
     if (!text && !paths?.length) throw new Error('请输入消息')
-    const quoted = quoteSeq && this.store.message(id, quoteSeq)
-    if (quoteSeq && !quoted) throw new Error('找不到引用消息')
-    const quote = quoted ? { seq: quoted.seq, name: quoted.name,
-      text: quoted.text || quoted.attachments?.map(a => a.name).join('、') || '' } : undefined
+    const quote = this.quote(id, quoteSeq)
+    if (quoteSeq && !quote) throw new Error('找不到引用消息')
     const { targets, directed } = parseMentions(text, group.members)
     const append = (attachments?: GroupAttachment[]) => {
       current?.()
+      if (attachments && this.runs.has(id)) throw new Error('本群还有成员在发言')
       this.errors.delete(id)
       return this.store.append(id, text, undefined, false, attachments || quote ? { attachments, quote } : undefined)
     }
@@ -134,13 +181,18 @@ export class BotGroups {
     this.start(group, [], message)
   }
 
-  private start(group: Group, targets: GroupMember[], retry?: Message, userSeq?: number) {
-    const { id } = group
+  private stream(id: string) {
     let stream = this.streams.get(id)
     if (!stream) {
       stream = new GroupStream(id, () => this.live(id), () => this.activity(id), this.publish)
       this.streams.set(id, stream)
     }
+    return stream
+  }
+
+  private start(group: Group, targets: import('./groups/schedule').Targets, retry?: Message, userSeq?: number) {
+    const { id } = group
+    const stream = this.stream(id)
     const reply: GroupRunner = (bot, turn, signal, progress) =>
       this.reply(bot, turn, signal, progress, () => this.yolo.has(id))
     const run = startDiscussion(group, targets, this.store, this.open, reply, stream.changed.bind(stream), retry, userSeq)

@@ -113,6 +113,32 @@ describe('NativeHistoryReader ordinary Node source', () => {
     expect(encoded).not.toMatch(/drop-me|未选择|details/)
   })
 
+  it('publishes captioned and image-only slots before generating pixels', async () => {
+    const data = Buffer.from(await encodeNativePreviewPng({ width: 2, height: 1, rgba: new Uint8Array(8) })).toString('base64')
+    const photo = { type: 'image', mimeType: 'image/png', data }
+    const rows = [[photo], [{ type: 'text', text: 'caption' }, photo, photo]].map((content, i) => ({
+      type: 'message', id: 'id' + i, parentId: i ? 'id0' : null, timestamp: header.timestamp,
+      message: { role: 'user', content, timestamp: i }
+    })) as unknown as NativeHistorySourceSnapshot['branch']
+    const reader = new NativeHistoryReader('/unused', async () => ({ sessionId: header.id, entries: rows, branch: rows,
+      contextEntries: rows, leafId: 'id1', sourceRevision: 'photos', immutableEntries: true as const }))
+    readers.push(reader)
+    const target = { cwd: header.cwd, sessionPath: '/sdk/log', sessionId: header.id, selectionRevision: 1 }
+    const read = async (preview: boolean) => {
+      const page = requireHistoryPage(await reader.page({ target, windowed: true, before: null, limit: 80, sourceRevision: null,
+        windowKeys: [], ...(preview && { windowPreview: true as const }) }, () => {}, { assertSelected() {} }))
+      const encoded = encodedHistoryPages.get(page)!
+      return JSON.parse(encoded.withImages!).page.entries
+    }
+    const first = await read(true)
+    expect(JSON.stringify(first)).not.toContain(data)
+    const slot = (partIndex: number) => ({ partIndex, width: 2, height: 1, thumbnail: null })
+    expect(first[0].message._oneironUserImages.items).toEqual([slot(0)])
+    expect(first[1].message._oneironUserImages.items).toEqual([slot(1), slot(2)])
+    const full = await read(false)
+    expect(full[1].message._oneironUserImages.items[1].thumbnail).toMatchObject({ width: 2, height: 1 })
+  })
+
   it('defers full ancestry, tool output and tool pixels until their window or disclosure is requested', async () => {
     const image = Buffer.from(await encodeNativePreviewPng({ width: 1, height: 1, rgba: Uint8Array.of(7, 6, 5, 255) })).toString('base64')
     const output = 'tool-output-'.repeat(100000)
@@ -1037,11 +1063,16 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     memory.mockClear()
     await fs.appendFile(path, '\n') // Invalidate the byte cache to enter the read hook below.
     const moved = `${ancestor}-held`
+    // Windows holds the ancestor while the file is open. Present a different
+    // real directory identity through the final lstat instead of renaming it.
+    const simulateReplacement = process.platform === 'win32' && kind === 'replacement'
+    if (simulateReplacement) await fs.mkdir(moved)
     let finalPass = false
     const opened = new Set<FileHandle>()
     const closed = new Set<FileHandle>()
     vi.mocked(fs.lstat).mockImplementation(async (...args) => {
       if (kind === 'unreadable' && finalPass && String(args[0]) === ancestor) throw new Error('ancestor unavailable')
+      if (simulateReplacement && finalPass && String(args[0]) === ancestor) args[0] = moved
       return actualFs.lstat(...args)
     })
     vi.mocked(fs.open).mockImplementation(async (...args) => {
@@ -1052,7 +1083,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
           const result = await Reflect.apply(target.read, target, readArgs)
           if (!result.bytesRead && !finalPass) {
             finalPass = true
-            if (kind === 'replacement') {
+            if (kind === 'replacement' && !simulateReplacement) {
               await fs.rename(ancestor, moved)
               await fs.mkdir(ancestor)
             }
@@ -1068,7 +1099,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     expect(finalPass).toBe(true)
     expect(opened.size).toBeGreaterThan(0)
     expect(closed).toEqual(opened)
-    if (kind === 'replacement') {
+    if (kind === 'replacement' && !simulateReplacement) {
       await fs.rmdir(ancestor)
       await fs.rename(moved, ancestor)
     }
@@ -1273,7 +1304,7 @@ describe.skipIf(!['linux', 'darwin', 'win32'].includes(process.platform))('Nativ
     const wire = nativeDisplayPayload({ kind: 'response', id: 1, ok: true, value }, 'session.history.page') as { value: typeof value }
     expect(Buffer.byteLength(JSON.stringify(wire))).toBeGreaterThan(NATIVE_HISTORY_RESPONSE_BYTES)
     expect(wire.value.page.entries[0]!.message!.content).toMatchObject([{ type: 'text', text: body }])
-    expect(await fs.readFile(f.path)).toEqual(before)
+    expect((await fs.readFile(f.path)).equals(before)).toBe(true)
     expect(memory.mock.calls[0]![2][1].message.content).toBe(body)
     const index = requireHistoryIndex(await f.reader.index({ target: f.target, sourceRevision: value.sourceRevision }, () => {}))
     expect(index.index.landmarks[0]!.snippet).toBe('x'.repeat(160))

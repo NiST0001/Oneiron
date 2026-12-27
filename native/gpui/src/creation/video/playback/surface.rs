@@ -3,7 +3,7 @@ use super::*;
 use gpui::{Bounds, Corners, Pixels, RenderImage, canvas, point, px, size};
 
 #[derive(Clone, Copy, Default)]
-struct SurfaceGeometry { width: u32, height: u32, view_height: u32, views: u32 }
+struct SurfaceGeometry { width: u32, height: u32, view_height: u32, views: u32, generation: u64 }
 
 struct SurfaceInner {
     placeholder: Arc<RenderImage>,
@@ -17,7 +17,16 @@ pub(in crate::creation) struct VideoSurface(Arc<SurfaceInner>);
 #[derive(Clone)]
 pub(in crate::creation) struct VideoPicture {
     surface: VideoSurface,
+    // Snapshot at publication: both pictures can point at the same mutable texture.
+    generation: u64,
     angle: usize,
+}
+
+impl PartialEq for VideoPicture {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.surface.0, &other.surface.0)
+            && self.generation == other.generation && self.angle == other.angle
+    }
 }
 
 impl VideoSurface {
@@ -34,7 +43,9 @@ impl VideoSurface {
             v_offset: p.v_offset, v_stride: p.v_stride, info: p.info,
         });
         if !self.0.texture.update(frame.width, frame.height, frame.clone(), layout) { return; }
-        *self.0.geometry.lock().unwrap() = SurfaceGeometry {
+        let mut geometry = self.0.geometry.lock().unwrap();
+        *geometry = SurfaceGeometry {
+            generation: geometry.generation.wrapping_add(1),
             width: frame.width, height: frame.height,
             view_height: views.view_height, views: views.count,
         };
@@ -80,7 +91,9 @@ impl Playback {
     pub(in crate::creation) fn surface(&self, angle: usize) -> Option<VideoPicture> {
         let surface = self.surface.as_ref()?;
         let geometry = *surface.0.geometry.lock().unwrap();
-        (angle < geometry.views as usize).then(|| VideoPicture { surface: surface.clone(), angle })
+        (angle < geometry.views as usize).then(|| VideoPicture {
+            surface: surface.clone(), generation: geometry.generation, angle,
+        })
     }
 
     pub(super) fn present(&mut self, views: FrameViews) {
@@ -96,6 +109,28 @@ impl Playback {
             *surface.0.geometry.lock().unwrap() = SurfaceGeometry::default();
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn program_publication_tracks_surface_frame_angle_and_clear() {
+    let mut playback = Playback::default();
+    let frame = || frame_views(VideoFrame {
+        source: 1, sequence: 0, pts_seconds: 0., width: 2, height: 4,
+        rgba: vec![128; 2 * 4 * 4], yuv: None, recycle: None,
+    }, Some(2)).unwrap();
+    playback.present(frame());
+    let first = playback.surface(0);
+    assert!(first.is_some() && first == playback.surface(0));
+    assert!(playback.surface(1).is_some() && first != playback.surface(1));
+    playback.present(frame());
+    assert!(first != playback.surface(0));
+    playback.clear_surface();
+    let cleared = playback.surface(0);
+    assert!(cleared.is_none() && cleared == playback.surface(0));
+    playback.present(frame());
+    let reopened = playback.surface(0);
+    assert!(reopened.is_some() && reopened != first && reopened != cleared);
 }
 
 #[cfg(test)]

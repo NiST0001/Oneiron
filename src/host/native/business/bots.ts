@@ -1,3 +1,4 @@
+import { BotChannels } from '../../../main/bots/channels'
 import { checkWakeHours, wakeDefaults } from '../../../main/bots/wakeup'
 import { BotGroups, type GroupRunner } from '../../../main/bots/groups'
 import type { GroupEvent, GroupRequest } from '../../../shared/desktop-protocol/bot-groups'
@@ -17,8 +18,12 @@ import type { CognitionPage } from '../../../main/bots/cognition/store'
 import type { MindEdit } from '../../../main/bots/cognition/personality'
 
 interface Input extends MemoryInput {
+  provider: string; appId: string; secret: string; endpoint?: string; groupMode?: import('../../../shared/desktop-protocol/bot-channels').GroupReception
+  kind: 'user' | 'group'; enabled: boolean; name: string
   change: MindEdit; page?: CognitionPage
   avatarPng?: number[] | null
+  wakeOffset?: number
+  resetConversationModel?: BotModel
   port?: number; botId: string; draft: BotDraft; directory?: string; archived: boolean
 }
 
@@ -31,11 +36,21 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
   },
   changed?: () => void,
   stopSession?: (sessionPath: string) => Promise<void>, groupRunner?: GroupRunner,
-  progress?: (event: GroupEvent) => void): NativeBusinessDomain {
+  progress?: (event: GroupEvent) => void, channelChanged?: (botId: string) => void): NativeBusinessDomain {
   const groups = groupRunner && new BotGroups(bots.root, id => bots.open(id), groupRunner, progress)
+  const channels = groupRunner && new BotChannels(bots.root, bots, groupRunner, undefined, undefined, channelChanged)
+  void channels?.start().catch(() => console.warn('[oneiron] 智能体消息渠道读取失败'))
+  bots.channels = channels
+  bots.groups = groups
+  const retire = () => {
+    if (bots.channels === channels) bots.channels = undefined
+    if (bots.groups === groups) bots.groups = undefined
+    channels?.retire()
+    groups?.retire()
+  }
   return {
-    retire: () => groups?.retire(),
-    shutdown: async () => groups?.shutdown(),
+    retire,
+    shutdown: async () => { retire(); await Promise.all([channels?.shutdown(), groups?.shutdown()]) },
     domain: 'bots', operations: BOT_OPERATIONS,
     async execute(operation, args, context) {
       try {
@@ -81,9 +96,14 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           if (embedding?.provider) draft.embedding = providerEmbedding(embedding.provider, embedding.identifier, embedding.dimensions)
           const repo = operation === 'save' ? await bots.get(input.botId) : undefined
           const previous = (await repo?.read())?.settings.disabledCapabilities ?? []
+          const wakeEnabled = repo && (await bots.schedule(repo.identity.botId).read()).enabled
           const bot = repo ? await repo.save(draft) : await bots.create(draft, input.directory)
+          if (repo && bot.sessionPath && input.resetConversationModel) {
+            await bots.resetConversationModel(bot.sessionPath, input.resetConversationModel, context.assertCurrent)
+          }
           if (draft.wakeup) bot.wakeup = await bots.schedule(bot.botId).update(draft.wakeup.edit, draft.wakeup)
-          if (repo && bot.sessionPath && JSON.stringify(previous) !== JSON.stringify(draft.settings.disabledCapabilities ?? [])) {
+          if (repo && bot.sessionPath && ((draft.wakeup && draft.wakeup.enabled !== wakeEnabled) ||
+            JSON.stringify(previous) !== JSON.stringify(draft.settings.disabledCapabilities ?? []))) {
             capabilities?.changed(bot.sessionPath)
           }
           changed?.()
@@ -91,17 +111,36 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
         }
         if (operation === 'delete') {
           await bots.remove(input.botId, stopSession)
+          await channels?.update(input.botId, 'delete')
           const response = { items: await bots.list() }
           changed?.()
           return response
         }
+        if (operation.startsWith('channel.')) {
+          if (operation !== 'channel.list') await bots.get(input.botId)
+          if (!channels) throw new Error('消息渠道未启用')
+          if (['channel.retry', 'channel.export', 'channel.clear'].includes(operation)) {
+            return channels.history(input.botId, operation, args as import('../../../main/bots/channels').HistoryAction)
+          }
+          const { provider, appId, secret, kind, id, enabled, name } = input
+          const change = operation === 'channel.list' ? undefined
+            : operation === 'channel.alias' ? { provider, appId, alias: { kind, id, name } }
+            : operation === 'channel.block' ? { provider, appId, block: { kind, id, enabled } }
+            : operation === 'channel.bind' ? { provider, appId, secret: secret ?? '', endpoint: input.endpoint, groupMode: input.groupMode } : { provider, appId }
+          return { channels: await channels.update(input.botId, change) }
+        }
         const repo = await bots.get(input.botId)
         if (operation === 'mind.edit') await bots.memories(repo).editMind(input.change)
-        if (operation === 'status' || operation === 'mind.edit') return await bots.status(repo, input.page)
-        if (operation === 'read') return { bot: { ...await repo.read(), wakeup: await bots.schedule(input.botId).read() } }
+        if (operation === 'status' || operation === 'mind.edit') return await bots.status(repo, input.page, input.wakeOffset)
+        if (operation === 'read') {
+          const bot = await repo.read()
+          return { providers: channels?.providers(), channels: await channels?.update(input.botId), bot: { ...bot,
+            wakeup: await bots.schedule(input.botId).read(), conversationModel: bots.conversationModel(bot.sessionPath) } }
+        }
         if (operation === 'archive') {
           const bot = await repo.archive(input.archived)
           bots.schedule(input.botId).activate(!input.archived)
+          await channels?.start()
           const response = { bot, items: await bots.list() }
           changed?.()
           return response

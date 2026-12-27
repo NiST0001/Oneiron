@@ -34,6 +34,8 @@ export const DESKTOP_SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: 'verify', description: '打开项目自动验证面板', source: 'oneiron' },
   { name: 'stats', description: '查看所有会话的 Token 与费用使用总览', source: 'oneiron' },
   { name: 'queue', description: '展开或收起消息队列，Tab 加入队列', source: 'oneiron' },
+  { name: 'stt', description: '转写音视频：/stt 文件绝对路径', source: 'oneiron' },
+  { name: 'tts', description: '合成语音：/tts 要朗读的文字', source: 'oneiron' },
   { name: 'keyword', description: '搜索当前会话：/keyword 关键词，n 下一处，Shift+N 上一处', source: 'oneiron' }
 ]
 
@@ -52,7 +54,7 @@ export function isDesktopInspection(name: string, argument: string): boolean {
 }
 
 export function requiresDesktopConfirmation(name: string, argument: string): boolean {
-  return name === 'share' || name === 'bug' || name === 'llama' || name === 'reload' || name === 'import'
+  return name === 'stt' || name === 'tts' || name === 'share' || name === 'bug' || name === 'llama' || name === 'reload' || name === 'import'
     || (name === 'scoped-models' || name === 'tree') && !!argument
 }
 
@@ -60,7 +62,7 @@ export function requiresDesktopConfirmation(name: string, argument: string): boo
  * backend mutations as sendDisabled exceptions just because they are native. */
 export const PREPARATION_SLASH_COMMAND_NAMES: string[] = [
   'settings', 'resume', 'session', 'trust', 'hotkeys', 'changelog', 'debug',
-  'plan', 'yolo', 'verify', 'stats', 'queue', 'keyword',
+  'plan', 'yolo', 'verify', 'stats', 'queue', 'keyword', 'stt', 'tts',
   ...PENDING_PI_SLASH_COMMAND_NAMES
 ]
 

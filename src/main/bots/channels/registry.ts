@@ -1,0 +1,27 @@
+import type { Account, AdapterFactory, IncomingText, Peer } from './adapter'
+import { LLBotAdapter } from './llbot'
+import { OneBotAdapter } from './onebot'
+import { QQAdapter } from './qq'
+
+export const adapters: Record<string, AdapterFactory> = { qq: account => new QQAdapter(account), napcat: account => new OneBotAdapter(account), llbot: account => new LLBotAdapter(account) }
+export type Binding = Omit<Account, 'secret'> & { ref?: string; secret?: string; detached?: boolean }
+export type ChannelKey = Pick<Account, 'botId' | 'provider' | 'appId'>
+export const accountId = (a: ChannelKey) => JSON.stringify([a.botId, a.provider, a.appId])
+export const variable = (a: ChannelKey) => `ONEIRON_${a.provider.toUpperCase()}_SECRET_${a.appId}`
+export const samePeer = (a: Peer, b: Peer) => a.kind === b.kind && a.id === b.id
+export const permitted = (a: Binding, m: IncomingText) => !a.blocked?.some(peer => peer.kind === 'user'
+  ? peer.id === m.sender : m.kind === 'group' && peer.id === m.conversation)
+
+export function editPeer(binding: Binding, change: Peer & ({ enabled: boolean } | { name: string })): Binding {
+  const { kind } = change, id = change.id.trim()
+  if (!id || !['user', 'group'].includes(kind)) throw new Error('请选择用户或群')
+  if ('enabled' in change) {
+    const blocked = (binding.blocked ?? []).filter(p => !samePeer(p, { kind, id }))
+    if (change.enabled) blocked.push({ kind, id })
+    return { ...binding, blocked }
+  }
+  const aliases = { ...binding.aliases }, key = `${kind}:${id}`
+  if (change.name.trim()) aliases[key] = change.name.trim()
+  else delete aliases[key]
+  return { ...binding, aliases }
+}

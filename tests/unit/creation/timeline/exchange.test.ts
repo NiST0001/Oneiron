@@ -30,7 +30,7 @@ it('exports a standard OTIO stack and recovers fractional-rate gaps, cuts and au
   const before = structuredClone(seq)
   const notice = await exchange(open, 'exchange.export', args)
   expect(notice).toContain('素材路径')
-  expect(notice).not.toMatch(/字幕|转场|调色|AI|音画联动|变速|总线/)
+  expect(notice.replace(args.file, '')).not.toMatch(/字幕|转场|调色|AI|音画联动|变速|总线/)
   const otio = JSON.parse(await readFile(file, 'utf8'))
   const rate = 30000 / 1001
   expect(otio).toMatchObject({ OTIO_SCHEMA: 'Timeline.1', global_start_time: { OTIO_SCHEMA: 'RationalTime.1', value: 0, rate },

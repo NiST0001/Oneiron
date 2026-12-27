@@ -224,12 +224,19 @@ impl VideoSource {
         false
     }
 
-    pub fn finish_blocking(&mut self) -> Result<(), String> {
+    pub(crate) fn request_stop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
         // Disconnect before joining: a paused consumer may leave the
         // decoder asleep in send() with a full one-frame channel.
         self.frames = None;
         self.next = None;
+    }
+
+    #[cfg(feature = "creation")]
+    pub(crate) fn worker_finished(&self) -> bool { self.worker.as_ref().is_none_or(JoinHandle::is_finished) }
+
+    pub fn finish_blocking(&mut self) -> Result<(), String> {
+        self.request_stop();
         if let Some(worker) = self.worker.take() {
             worker.join().map_err(|_| "video worker panicked; original process resources retained".to_string())?;
         }

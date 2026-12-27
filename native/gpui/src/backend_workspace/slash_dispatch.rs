@@ -123,6 +123,10 @@ impl Workspace {
         }
         let reading_current = self.command_reading_visibility.take() == Some(self.media_dialog.read(cx).reading_generation());
         let outcome = match outcome {
+            CommandOutcome::SpeechFailure(reason) => {
+                self.command_notice = Some(crate::tr_format!("语音命令失败：{}。草稿已保留。", "Speech command failed: {}. Draft kept.", crate::i18n::message(&reason)));
+                return;
+            }
             outcome @ (CommandOutcome::Desktop(..) | CommandOutcome::Debug(_) | CommandOutcome::Hotkeys | CommandOutcome::Session(_)) => {
                 self.command_notice = None;
                 if let Some(intent) = original.filter(|_| reading_current) {
@@ -135,6 +139,7 @@ impl Workspace {
                             if verb == "tree" && intent.draft.text.split_whitespace().nth(1).is_some() {
                                 let _ = self.page_history(WorkspaceAction::RetryHistory, content, cx);
                             }
+                            let text = if verb == "tts" { crate::i18n::message(&text) } else { text };
                             (verb, text)
                         }
                         CommandOutcome::Debug(report) => (crate::i18n::tr("Oneiron 诊断"), self.command_diagnostics(&intent.selection, report.as_deref())),

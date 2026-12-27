@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSessionTokenSnapshot, SessionUsageReadError, type SessionTokenFileSystem } from '../../../src/main/agent/session-token-total'
 import { UsageLedger } from '../../../src/main/usage-ledger'
@@ -5,7 +6,10 @@ import { UsageLedgerError } from '../../../src/main/usage-ledger-store'
 
 const io = vi.hoisted(() => ({ open: vi.fn(), lstat: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), unlink: vi.fn(), rename: vi.fn() }))
 vi.mock('node:fs/promises', () => io)
-vi.mock('node:sqlite', () => ({ DatabaseSync: class { exec() {} close() {} } }))
+vi.mock('node:sqlite', async original => {
+  const { DatabaseSync } = await original<typeof import('node:sqlite')>()
+  return { DatabaseSync: class extends DatabaseSync { constructor() { super(':memory:') } } }
+})
 
 const owner = { id: 'session-id', cwd: '/project' }
 const bytes = Buffer.from(JSON.stringify({ type: 'session', version: 3, ...owner, timestamp: '2026-01-01T00:00:00Z' }) + '\n')
@@ -74,20 +78,20 @@ describe('session source explicit close uncertainty', () => {
     const failure = Object.assign(new Error('source close'), { closeUnknown: true })
     const handle = source(async () => { throw failure })
     io.mkdir.mockResolvedValue(undefined)
-    io.lstat.mockImplementation(async (path: string) => path === '/sessions/source.jsonl' ? stat : path.endsWith('.lock') ? { ...stat, size: 0n } : directory)
+    io.lstat.mockImplementation(async (path: string) => path === resolve('/sessions/source.jsonl') ? stat : path.endsWith('.lock') ? { ...stat, size: 0n } : directory)
     io.open.mockImplementation(async (path: string) => {
-      if (path === '/sessions/source.jsonl') return handle
+      if (path === resolve('/sessions/source.jsonl')) return handle
       throw missing
     })
-    const ledger = new UsageLedger({ ledgerPath: '/profile/ledger', sessionRoot: '/sessions' })
-    const error = await ledger.captureSession('/sessions/source.jsonl').catch(error => error)
+    const ledger = new UsageLedger({ ledgerPath: resolve('/profile/ledger'), sessionRoot: resolve('/sessions') })
+    const error = await ledger.captureSession(resolve('/sessions/source.jsonl')).catch(error => error)
     expect(error).toBeInstanceOf(UsageLedgerError)
     // The Store keeps ordinary failures retryable; the actual file reader
     // retains explicit resource uncertainty on its original source cause.
     expect(error.closeUnknown).toBeUndefined()
     expect(error.cause).toBeInstanceOf(SessionUsageReadError)
     expect(error.cause).toMatchObject({ closeUnknown: true, cause: failure })
-    await expect(ledger.captureSession('/sessions/source.jsonl')).rejects.toMatchObject({ cause: error.cause })
+    await expect(ledger.captureSession(resolve('/sessions/source.jsonl'))).rejects.toMatchObject({ cause: error.cause })
     expect(handle.close).toHaveBeenCalledTimes(1)
     expect(io.unlink).not.toHaveBeenCalled()
   })

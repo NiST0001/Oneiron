@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +31,7 @@ vi.mock('../../../../src/host/native/conversation/history-reader', () => ({ Nati
 
 const roots: string[] = []
 const services: AgentService[] = []
-const target = { cwd: '/exact/worktree', sessionPath: '/exact/sdk/sessions/session.jsonl', sessionId: 'real-session', selectionRevision: 7 }
+const target = { cwd: fixturePath('/exact/worktree'), sessionPath: fixturePath('/exact/sdk/sessions/session.jsonl'), sessionId: 'real-session', selectionRevision: 7 }
 const pageParams = { target, before: 4, limit: 2, sourceRevision: 'opaque-source' }
 const indexParams = { target, sourceRevision: null }
 const pinnedIndex = { target, sourceRevision: 'opaque-source', snapshotId: 'history-12345678-1234-1234-1234-123456789abc' }
@@ -363,7 +364,7 @@ it.each(['A → B → A', 'effect.take', 'document close'] as const)('rejects la
   const h = await frozenHistory()
   try {
     if (retirement === 'A → B → A') {
-      await expect(h.select({ ...target, sessionPath: '/exact/sdk/sessions/b.jsonl', sessionId: 'b',
+      await expect(h.select({ ...target, sessionPath: fixturePath('/exact/sdk/sessions/b.jsonl'), sessionId: 'b',
         selectionRevision: target.selectionRevision + 1 })).resolves.toMatchObject({ phase: 'accepted' })
       await expect(h.select({ ...target, selectionRevision: target.selectionRevision + 2 })).resolves.toMatchObject({ phase: 'accepted' })
     } else if (retirement === 'effect.take') {
@@ -471,7 +472,7 @@ it('keeps the original interactive read pending through selection and document r
   const getReader = await useActualReader()
   const { service } = await fixture(false)
   const a = target
-  const b = { ...a, sessionPath: '/exact/sdk/sessions/b.jsonl', sessionId: 'b', selectionRevision: a.selectionRevision + 1 }
+  const b = { ...a, sessionPath: fixturePath('/exact/sdk/sessions/b.jsonl'), sessionId: 'b', selectionRevision: a.selectionRevision + 1 }
   const sourceA = deferred<NativeHistorySourceSnapshot & { contextEntries: [] }>()
   const entered = deferred<void>()
   const snapshot = (sessionId: string): NativeHistorySourceSnapshot & { contextEntries: [] } => ({ sessionId, entries: [], branch: [], contextEntries: [],

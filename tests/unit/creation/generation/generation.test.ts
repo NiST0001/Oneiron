@@ -371,12 +371,11 @@ it('本地预演只做一次，一条多镜轨使用一个请求；原任务查�
   await expect(call('attach', attach)).rejects.toThrow('先查询')
   await call('status', args, 'session:one')
   open = await persisted()
-  await expect(call('attach', attach, 'bot:one')).rejects.toThrow('窗口')
   const wrong = join(root, 'wrong.wav')
   await writeFile(wrong, 'other task')
   await expect(call('attach', { ...attach, path: wrong })).rejects.toThrow('类型')
   expect((await persisted()).project.assets).toHaveLength(1)
-  const result = await call('attach', attach)
+  const result = await call('attach', attach, 'bot:one')
   const [track, audio] = result.sequences[0].tracks
   expect(result.jobs).toHaveLength(1)
   expect(result.jobs[0]).toMatchObject({ status: 'done', outputId: result.assets[1].id,
@@ -408,8 +407,7 @@ it('配音只关联对应的已确认音频，原件上轨后保留本地编排�
   const ready = await call('status', args)
   expect(ready.jobs[0].status).toBe('draft')
   expect(ready.jobs[0].outputId).toBeUndefined()
-  await expect(call('attach', attach, 'session:one')).rejects.toThrow('窗口')
-  await call('attach', attach)
+  await call('attach', attach, 'session:one')
   const { project } = await persisted()
   expect(project.jobs[0]).toMatchObject({ origin: 'session:one', status: 'done', outputId: project.assets[0].id,
     remote: { delivery: 'manual' } })

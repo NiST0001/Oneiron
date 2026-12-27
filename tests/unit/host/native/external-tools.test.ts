@@ -1,3 +1,7 @@
+vi.mock('node:os', async importOriginal => ({
+  ...await importOriginal<typeof import('node:os')>(),
+  homedir: () => process.env.HOME ?? process.env.APPDATA
+}))
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,7 +39,7 @@ it.runIf(process.platform === 'linux')('finds CLI installs outside desktop PATH 
   try {
     vi.stubEnv('HOME', root)
     vi.stubEnv('PATH', join(root, 'path'))
-    for (const key of ['PNPM_HOME', 'NVM_DIR', 'NVM_BIN', 'BUN_INSTALL', 'XDG_DATA_HOME', 'ONEIRON_CREATION_KLING']) vi.stubEnv(key, undefined)
+    for (const key of ['npm_config_prefix', 'NPM_CONFIG_PREFIX', 'PNPM_HOME', 'NVM_DIR', 'NVM_BIN', 'BUN_INSTALL', 'XDG_DATA_HOME', 'ONEIRON_CREATION_KLING']) vi.stubEnv(key, undefined)
     for (const [name, dir] of [['kling', '.npm-global/bin'], ['mmx', '.local/share/pnpm'], ['bl', '.bun/bin'],
       ['pixverse', '.nvm/versions/node/v22.10.0/bin']] as const) {
       const file = join(root, dir, name)

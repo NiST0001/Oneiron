@@ -9,12 +9,24 @@ export interface Group {
 export type GroupAttachment = { name: string; path: string } & (
   { kind: 'image'; mimeType: NativeAttachmentMimeType } | { kind: 'text'; reference?: string } | { kind: 'file' | 'directory' }
 )
+export type MemberRequest =
+  | { operation: 'list' }
+  | { operation: 'read'; groupId: string; before?: number; after?: number }
+  | { operation: 'send'; groupId: string; text: string; quote?: number }
+
 export interface Message {
+  memberPost?: boolean
   seq: number; botId: string | null; name: string; text: string; time: number; notice: number
   attachments?: GroupAttachment[]; quote?: Pick<Message, 'seq' | 'name' | 'text'>
-  retry?: { phase: GroupTurn['phase']; userSeq: number; through?: number }; round?: number; cwd?: string
+  retry?: { invited?: boolean; phase: GroupTurn['phase']; userSeq: number; through?: number }; round?: number; cwd?: string
 }
 export interface GroupTurn {
+  invited?: boolean
+  externalChannel?: boolean
+  optionalReply?: boolean
+  channelProvider?: string
+  mediaFiles?: string[]
+  expires?: number
   id: string; group: Group; member: GroupMember; messages: Message[]; round?: number
   phase: 'direct' | 'discuss' | 'assign' | 'work' | 'summary'
 }

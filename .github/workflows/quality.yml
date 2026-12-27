@@ -54,6 +54,10 @@ jobs:
       - run: npm run typecheck
       - name: Windows backend tests (headless)
         id: tests
+        # Avoid DOS short aliases when comparing temporary SDK paths to realpath.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run test:backend -- --reporter=default --reporter=json --reporter=./scripts/vitest-failure-reporter.mjs --outputFile.json=vitest-windows.json
       - name: Summarize Windows backend test failures
         if: always()

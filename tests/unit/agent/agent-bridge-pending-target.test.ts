@@ -28,8 +28,7 @@ it('locates the owned pending backend across A/B and rejects revoked receipts', 
   const lookup = (input: ReturnType<typeof click>) => bridge.nativePendingTarget(input, () => {}, async () => {})
   const jump = click('question', 'qb', b.backend)
   expect(parseAgentRequest(JSON.stringify({ kind: 'request', id: 1, method: 'pending.target', params: jump })).params).toEqual(jump)
-  expect(() => parseAgentRequest(JSON.stringify({ kind: 'request', id: 1, method: 'pending.target',
-    params: { ...jump, sessionId: 'peer-guessed-id' } }))).toThrow()
+  await expect(lookup({ ...jump, ...{ sessionId: 'peer-guessed-id' } })).resolves.toMatchObject({ sessionId: b.state.sessionId })
   await expect(lookup(click('question', 'qb', a.backend))).rejects.toThrow('identity unavailable')
   await expect(lookup(jump)).resolves.toEqual({ cwd: b.backend.cwd, sessionPath: b.backend.sessionPath, sessionId: b.state.sessionId })
   expect(a.client.getState).not.toHaveBeenCalled()
@@ -44,5 +43,5 @@ it('locates the owned pending backend across A/B and rejects revoked receipts', 
   await expect(inFlight).rejects.toThrow('identity unavailable')
   questions.delete('qb')
   await expect(lookup(jump)).rejects.toThrow('identity unavailable')
-  expect(b.client.getState).toHaveBeenCalledTimes(2)
+  expect(b.client.getState).toHaveBeenCalledTimes(3)
 })

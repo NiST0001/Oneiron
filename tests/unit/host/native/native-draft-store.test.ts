@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import * as fs from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,13 +9,13 @@ import { NativeAttachmentStore } from '../../../../src/host/native/media/attachm
 import { NativeTextReferenceStore } from '../../../../src/host/native/media/text-references'
 import { parseNativeDraftParams, type NativeDraftKey } from '../../../../src/shared/desktop-protocol/native-drafts'
 import { makeStaticPng } from '../../../fixtures/static-png'
-import { NATIVE_ATTACHMENT_IMAGE_TYPES } from '../../../../src/shared/desktop-protocol/native-attachments'
+import { DESKTOP_ATTACHMENT_TYPES } from '../../../../src/shared/desktop-protocol/native-attachments'
 const referenceFixtureBytes = 1024 * 1024 + 1
 
 let root: string
 beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), 'oneiron-drafts-')) })
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }) })
-const key: NativeDraftKey = { cwd: '/project', sessionPath: null, sessionId: null, localDraftId: '11111111-1111-4111-8111-111111111111' }
+const key: NativeDraftKey = { cwd: fixturePath('/project'), sessionPath: null, sessionId: null, localDraftId: '11111111-1111-4111-8111-111111111111' }
 const guard = (): void => undefined
 const raw = (value: unknown): string => JSON.stringify(value)
 const save = (expectedRevision = 0, text = 'draft') => ({ key, expectedRevision, text, attachmentIds: [], referenceIds: [] })
@@ -30,9 +31,9 @@ function gated() {
 }
 
 describe('private native draft journal', () => {
-  it('journals every desktop image input MIME without preview decoding', async () => {
+  it('journals every desktop attachment MIME without preview decoding', async () => {
     const owner = {}, scope = { cwd: key.cwd, sessionPath: null, sessionId: null, selectionRevision: 1 }
-    const originals = Object.entries(NATIVE_ATTACHMENT_IMAGE_TYPES).map(([extension, mimeType]) => ({
+    const originals = Object.entries(DESKTOP_ATTACHMENT_TYPES).map(([extension, mimeType]) => ({
       name: `original.${extension}`, mimeType, bytes: Uint8Array.from(Buffer.from(`private ${extension} bytes\0metadata`))
     }))
     const attachments = new NativeAttachmentStore(owner)
@@ -124,7 +125,9 @@ describe('private native draft journal', () => {
     expect(newAttachments.restore(newOwner, scope, loaded.attachments, guard)[0].id).not.toBe(image.id)
     expect(newRefs.restore(newOwner, scope, loaded.references, guard)[0].id).not.toBe(ref.id)
     for (const file of await fs.readdir(join(root, 'native-drafts'))) {
-      expect((await fs.stat(join(root, 'native-drafts', file))).mode & 0o777).toBe(0o600)
+      const mode = (await fs.stat(join(root, 'native-drafts', file))).mode
+      if (process.platform === 'win32') expect(mode & 0o600).toBe(0o600)
+      else expect(mode & 0o777).toBe(0o600)
     }
     expect(await fs.readFile(metadata(), 'utf8')).not.toContain('frozen private reference')
     await Promise.all([next.shutdown(), attachments.shutdown(), references.shutdown(), newAttachments.shutdown(), newRefs.shutdown()])
@@ -373,7 +376,7 @@ describe('private native draft journal', () => {
   })
 
   it('retains a missing rewind receipt across restarts and recovers only the matching backup into an empty CAS', async () => {
-    const session = { ...key, sessionPath: '/sessions/one.jsonl', sessionId: 'one', localDraftId: null }
+    const session = { ...key, sessionPath: fixturePath('/sessions/one.jsonl'), sessionId: 'one', localDraftId: null }
     const ticket = '22222222-2222-4222-8222-222222222222'
     const otherTicket = '33333333-3333-4333-8333-333333333333'
     const payload = { text: 'rewound text', references: [], attachments: [{ name: 'image.png', mimeType: 'image/png' as const, bytes: makeStaticPng() }] }
@@ -412,7 +415,7 @@ describe('private native draft journal', () => {
   })
 
   it('reports a verified rewind as accepted after restart and fails closed if the observed manifest cannot be read', async () => {
-    const session = { ...key, sessionPath: '/sessions/one.jsonl', sessionId: 'one', localDraftId: null }
+    const session = { ...key, sessionPath: fixturePath('/sessions/one.jsonl'), sessionId: 'one', localDraftId: null }
     const ticket = '22222222-2222-4222-8222-222222222222'
     const store = new NativeDraftStore(root)
     const accepted = { ticket, phase: 'accepted', leafId: 'leaf', draft: { key: session, revision: 1, present: true } }

@@ -32,6 +32,6 @@ it('rejects a modified schema input in a packaging snapshot before import', asyn
   const roots = await resolveNativeCatalogSdkPaths(import.meta.url)
   const { readFile } = await import('node:fs/promises')
   await expect(checkSdkCatalog(roots, '0.0.0')).rejects.toThrow('version unsupported or mismatched')
-  await expect(checkSdkCatalog(roots, undefined, path => path.endsWith('providers/model-schema.js')
+  await expect(checkSdkCatalog(roots, undefined, path => path.endsWith(join('providers', 'model-schema.js'))
     ? Promise.resolve(Buffer.from('changed schema bytes')) : readFile(path))).rejects.toThrow('source mismatch: providers/model-schema.js')
 })

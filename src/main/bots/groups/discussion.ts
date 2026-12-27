@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../../shared/bots'
 import type { Speaker } from '../../../shared/desktop-protocol/bot-groups'
 import type { Group, GroupMember, GroupProgress, GroupRunner, GroupTurn, Message } from '../groups'
-import { prepareMessages, recentMessages } from './context'
-import { scheduleDiscussion } from './schedule'
+import { prepareMessages, recentMessages, startsTurn } from './context'
+import { scheduleDiscussion, type Targets } from './schedule'
 import type { GroupStore } from './store'
 import { appendProgress } from './stream'
 
@@ -11,7 +11,7 @@ type Reply = Awaited<ReturnType<GroupRunner>>
 type BatchHistory = { rows: Promise<Message[]>; windows: Map<string, Message[]> }
 
 /** Only removals take effect mid-turn. Rejoining never revives an old assignment. */
-export function startDiscussion(group: Group, targets: GroupMember[], store: Pick<GroupStore, 'recent' | 'append' | 'usage'>,
+export function startDiscussion(group: Group, targets: Targets, store: Pick<GroupStore, 'recent' | 'append' | 'usage'>,
   open: (id: string) => Promise<Bot>, replyTo: GroupRunner, changed: (botId?: string, event?: GroupProgress) => void = () => {}, retry?: Message, userSeq?: number) {
   const { id, members, budget = 0 } = group
   const original = retry?.retry
@@ -36,7 +36,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
   }
 
   async function speak(member: GroupMember, phase: GroupTurn['phase'], round: number,
-    opened: PromiseSettledResult<Bot>, history: BatchHistory): Promise<Reply> {
+    opened: PromiseSettledResult<Bot>, history: BatchHistory, invited: boolean): Promise<Reply> {
     const { botId } = member
     const entry = visible.get(botId)
     if (!entry?.cancel) return { text: '' }
@@ -59,7 +59,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
         speaker.sessionPath = bot.sessionPath
         changed()
       }
-      reply = await replyTo(bot, { id: randomUUID(), group: { ...group, members: roster }, member, phase, round, messages },
+      reply = await replyTo(bot, { id: randomUUID(), group: { ...group, members: roster }, member, phase, round, messages, invited },
         signal, event => {
           if (visible.get(botId)?.cancel !== cancel) return
           appendProgress(speaker, event)
@@ -89,7 +89,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
   function batchRows(turns: number) {
     const rows = store.recent(id, turns, through)
     // Older retry notices could be written after a newer user message.
-    if (original && original.through === undefined && rows.findLast(m => !m.botId)?.seq !== original.userSeq) {
+    if (original && original.through === undefined && rows.findLast(startsTurn)?.seq !== original.userSeq) {
       return store.recent(id, turns, original.userSeq)
     }
     return rows
@@ -112,7 +112,7 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
       return result
     }
 
-    async function runBatch(batch: GroupMember[], phase: GroupTurn['phase'], round: number) {
+    async function runBatch(batch: GroupMember[], phase: GroupTurn['phase'], round: number, invited: boolean) {
       if (budget > 0 && spent >= budget) {
         limited = true
         store.append(id, '群聊费用已达到预算，已停止安排后续发言。', undefined, true)
@@ -128,11 +128,11 @@ export function startDiscussion(group: Group, targets: GroupMember[], store: Pic
         }
       }
       const rows = !turns && userSeq !== undefined ? [] : batchRows(turns || 1)
-      userSeq ??= rows.findLast(m => !m.botId)!.seq
+      userSeq ??= rows.findLast(startsTurn)!.seq
       // Keep the original snapshot boundary even when a retry fails on a later topic.
-      const assignment = { phase, userSeq, through: rows.at(-1)?.seq ?? through }
+      const assignment = { phase, userSeq, ...(invited && { invited }), through: rows.at(-1)?.seq ?? through }
       const history: BatchHistory = { rows: turns ? historyFor(rows) : Promise.resolve(rows), windows: new Map() }
-      const replies = await Promise.all(batch.map((m, i) => speak(m, phase, round, opened[i]!, history)))
+      const replies = await Promise.all(batch.map((m, i) => speak(m, phase, round, opened[i]!, history, invited)))
       for (const [index, reply] of replies.entries()) {
         const member = batch[index]!
         if (reply.usage) {

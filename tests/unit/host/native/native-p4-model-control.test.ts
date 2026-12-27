@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { RpcClient } from '@earendil-works/pi-coding-agent'
@@ -26,7 +27,7 @@ function deferred<T>() {
 function harness() {
   const pool = new BackendPool()
   const create = (key: string) => {
-    const target = { cwd: '/fixture/project', sessionPath: `/fixture/${key}.jsonl`, sessionId: key }
+    const target = { cwd: fixturePath('/fixture/project'), sessionPath: fixturePath(`/fixture/${key}.jsonl`), sessionId: key }
     const state = { sessionFile: target.sessionPath, sessionId: key, model: { ...model }, thinkingLevel: 'low', isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
     let emit!: (event: unknown) => void
     const client = { getState: vi.fn(async () => state), getAvailableModels: vi.fn(async () => [model]),
@@ -323,7 +324,7 @@ function modelBusiness(bridge: ReturnType<typeof harness>['bridge']) {
 }
 
 const fixturePaths = {
-  userData: '/fixture/unused', sdkAgentDir: '/fixture/unused', nodeExecutable: '/fixture/unused', runtimeEntry: '/fixture/unused'
+  userData: fixturePath('/fixture/unused'), sdkAgentDir: fixturePath('/fixture/unused'), nodeExecutable: fixturePath('/fixture/unused'), runtimeEntry: fixturePath('/fixture/unused')
 }
 async function readyAgentPeer(peer: ProfilePipePeer) {
   await peer.text(AGENT_HELLO)

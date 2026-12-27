@@ -19,6 +19,7 @@ export interface NativeP4CommandLease {
   compact(instructions: string | undefined, assertOperationCurrent?: () => void): Promise<void | string>
 }
 export interface NativeP4CommandsPorts {
+  speechProfile?: string
   captureExisting(context: NativeBusinessContext): NativeP4CommandLease | null
   /** Explicit existing-client metadata RPCs only; constructors/list stay cache-only. */
   prepareExisting?(context: NativeBusinessContext): Promise<NativeP4CommandLease | null>
@@ -49,7 +50,7 @@ function projectChangelog({ version, markdown }: PiChangelog): NativeCommandChan
   return { version, markdown: text, truncated: false }
 }
 const retiredCommand = (): NativeP4CommandResult => ({ status: 'unsupported', text: RETIRED_SLASH_COMMAND_NOTICE })
-const unavailable = (): NativeP4CommandResult => ({ status: 'unavailable', text: '当前已有后端或原选择未确认；未启动新后端。' })
+const unavailable = (text = '当前已有后端或原选择未确认；未启动新后端。'): NativeP4CommandResult => ({ status: 'unavailable', text })
 /** Composition adapter: there is currently no generic AgentBridge.executeDesktopCommand
  * API. Bind these actual public methods plus a private captured lease at the root. */
 export function createNativeP4DesktopCommandExecutor(bridge: NativeP4CommandBridge): NativeP4CommandsPorts['executeDesktopCommand'] {
@@ -155,7 +156,7 @@ export function createNativeP4CommandsDomain(ports: NativeP4CommandsPorts): Omit
       // The mounted transcript owns search and navigation. A direct directory
       // invocation can show usage, without inspecting a session or echoing the query.
       if (parsed.name === 'keyword') return display(entry.description)
-      if (isPiRuntimeCommand(parsed.name) || parsed.name === 'import' || parsed.name === 'name') {
+      if (isPiRuntimeCommand(parsed.name) || ['import', 'name', 'stt', 'tts'].includes(parsed.name)) {
         const { name, argument } = parsed
         if (['reload', 'share'].includes(name) && argument) return unavailable()
         if (requiresDesktopConfirmation(name, argument) && !args.confirmed) return unavailable()
@@ -169,6 +170,19 @@ export function createNativeP4CommandsDomain(ports: NativeP4CommandsPorts): Omit
             const title = await ports.sessionName(argument, owner)
             if (!argument) check()
             return display(argument ? '已提交会话名称。' : title ?? '会话名称未知')
+          }
+          if (name === 'stt' || name === 'tts') {
+            if (!ports.speechProfile) return unavailable('语音服务暂不可用')
+            const { speechCommand } = await import('../../../main/speech/command')
+            let text: string
+            try { text = await speechCommand(ports.speechProfile, name, argument, check) }
+            catch (error) {
+              check()
+              if (error instanceof SyntaxError) return unavailable('语音设置或服务返回的 JSON 格式错误')
+              return unavailable(error instanceof Error ? error.message : '语音处理失败')
+            }
+            check()
+            return display(text)
           }
           if (name === 'import') {
             if (!ports.importSession || !argument) return unavailable()

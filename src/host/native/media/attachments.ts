@@ -4,9 +4,9 @@ import { basename, isAbsolute, join, resolve } from 'node:path'
 import type { ImageContent } from '../../../shared/types'
 import { decodeImageBase64 } from '../../../shared/tool-images'
 import {
-  isNativeClipboardNonce, isNativeAttachmentMimeType, nativeAttachmentMimeType,
+  isNativeClipboardNonce, isNativeAttachmentMimeType, isDesktopAttachmentMimeType, desktopAttachmentMimeType,
   validateNativeAttachmentParams, validateNativeAttachmentIds,
-  type NativeAttachmentReceipt, type NativeAttachmentMimeType, type NativeAttachmentSnapshot
+  type NativeAttachmentReceipt, type DesktopAttachmentMimeType, type NativeAttachmentSnapshot
 } from '../../../shared/desktop-protocol/native-attachments'
 import { nativeConversationTarget, sameScope, type NativeConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
 import { readImageInputFile, type ImageInputFileSystem } from '../../../main/agent/image-inputs'
@@ -49,7 +49,7 @@ export class NativeAttachmentStore {
     void promise.then(() => this.pending.delete(promise), () => this.pending.delete(promise))
     return promise
   }
-  private entry(scope: NativeConversationTarget, name: string, mimeType: NativeAttachmentMimeType, bytes: Uint8Array): Entry {
+  private entry(scope: NativeConversationTarget, name: string, mimeType: DesktopAttachmentMimeType, bytes: Uint8Array): Entry {
     // Original delivery and journaling are byte-only. Decoding/resource checks
     // belong to the separate bounded preview, including SVG and AVIF/HEIC.
     const receipt: NativeAttachmentReceipt = { id: `attachment-${randomUUID()}`, name, mimeType, width: 0, height: 0, byteLength: bytes.byteLength }
@@ -68,7 +68,7 @@ export class NativeAttachmentStore {
       try {
         const bytes = await this.read(params.path)
         this.check(owner, guard)
-        const mimeType = nativeAttachmentMimeType(params.path)
+        const mimeType = desktopAttachmentMimeType(params.path)
         if (!mimeType) fail()
         const entry = this.entry(scope, basename(params.path), mimeType, bytes)
         this.check(owner, guard)
@@ -116,7 +116,7 @@ export class NativeAttachmentStore {
   }
   /** Candidates come only from the parent's positively prepared logical/actual
    * mapping. selectionRevision is UI correlation, never conversation identity.
-   * Return values stay inside Node and go straight to the original SDK path. */
+   * Mixed originals stay inside Node and enter media preparation before SDK dispatch. */
   resolve(owner: object, ids: unknown, candidateScopes: readonly NativeConversationTarget[], guard: NativeAttachmentGuard, checkOnly = false): ImageContent[] {
     this.check(owner, guard)
     const entries = selectMediaEntries(this.entries, validateNativeAttachmentIds(ids), candidateScopes, target, fail)
@@ -139,10 +139,11 @@ export class NativeAttachmentStore {
     if (existing) return existing.receipts.map(receipt => ({ ...receipt }))
     if (!Array.isArray(images)) fail()
     const entries = images.map((image, index) => {
-      if (!image || image.type !== 'image' || !isNativeAttachmentMimeType(image.mimeType)) fail()
+      if (!image || image.type !== 'image' || !isDesktopAttachmentMimeType(image.mimeType)) fail()
       const bytes = decodeImageBase64(image.data, bufferConstants.MAX_LENGTH)
       if (!bytes) fail()
-      return this.entry(scope, `Image ${index + 1}`, image.mimeType, bytes)
+      const label = isNativeAttachmentMimeType(image.mimeType) ? 'Image' : 'Media'
+      return this.entry(scope, `${label} ${index + 1}`, image.mimeType, bytes)
     })
     this.check(owner, guard)
     for (const entry of entries) this.entries.set(entry.receipt.id, entry)
@@ -185,7 +186,7 @@ export class NativeAttachmentStore {
     const entries = snapshots.map(snapshot => {
       if (!snapshot || typeof snapshot.name !== 'string' || snapshot.name.includes('\0')
         || !(snapshot.bytes instanceof Uint8Array) || snapshot.bytes.length < 1 || snapshot.bytes.length > bufferConstants.MAX_LENGTH
-        || !isNativeAttachmentMimeType(snapshot.mimeType)) fail()
+        || !isDesktopAttachmentMimeType(snapshot.mimeType)) fail()
       return this.entry(scope, snapshot.name, snapshot.mimeType, Uint8Array.from(snapshot.bytes))
     })
     this.check(owner, guard)

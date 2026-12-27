@@ -115,7 +115,9 @@ it('实际替换 assets 后继续接收新树下的文件事件', async () => {
   await vi.waitFor(() => expect(sync).toHaveBeenCalledWith(id, expect.any(Function), undefined), { timeout: 3000 })
   sync.mockClear()
   await writeFile(join(directory, '修改.png'), '测试')
-  await vi.waitFor(() => expect(sync).toHaveBeenCalledWith(id, expect.any(Function), new Set(['assets/图像/素材/修改.png'])), { timeout: 3000 })
+  // Windows may coalesce parent directory notifications with the file write.
+  await vi.waitFor(() => expect(sync.mock.calls.some(([project, , paths]) =>
+    project === id && paths?.has('assets/图像/素材/修改.png'))).toBe(true), { timeout: 3000 })
 })
 
 it('切换和关闭创作释放旧监听，退出等待在途同步并丢弃迟到通知和复查', async () => {

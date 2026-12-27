@@ -470,6 +470,29 @@ describe('创作时间线', () => {
     }
   })
 
+  it('普通音频尾端波纹按同轨后续原声带动生成画面及全部声道一次，尊重关联轨锁定', () => {
+    const { project, seq, edit } = fixture()
+    edit(ordinary, cmd('generation.add', { id: 'g', start: 48, duration: 48, snap: false }),
+      cmd('version.select', { trackId: 'g', assetId: 'film' }),
+      cmd('clip.add', { id: 'still', assetId: 'f0', start: 108, duration: 24 }))
+    const [, first, second] = seq().tracks
+    edit(cmd('clip.add', { trackId: first.id, id: 'intro', assetId: 'music', start: 0, duration: 36 }))
+    const ripple = (delta: number) => fine('ripple', 'intro', delta, first.id)
+    for (const [delta, start] of [[-5, 43], [8, 51]]) {
+      edit(ripple(delta))
+      const [picture, a, b] = seq().tracks
+      expect(picture.generations![0]).toMatchObject({ id: 'g', start, duration: 48 })
+      expect(picture.clips[0].start).toBe(108)
+      expect(a.clips.find(c => c.id === 'intro')!.duration).toBe(start - 12)
+      for (const sound of [a, b]) expect(sound.clips.find(c => c.link === 'g')).toMatchObject({ start, duration: 48 })
+    }
+    for (const trackId of ['v', second.id]) {
+      const before = structuredClone(project)
+      expect(() => edit(cmd('track.set', { trackId, locked: true }), ripple(-5))).toThrow('解锁')
+      expect(project).toEqual(before)
+    }
+  })
+
   it('精剪缺少相邻片段、源余量不足、非整帧和下游原声锁定时整批回滚', () => {
     const { project, edit, sounds } = cuts()
     const before = structuredClone(project)

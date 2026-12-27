@@ -265,7 +265,8 @@ fn input_history_swaps_whole_messages_and_restores_original_image_bindings() {
     use crate::draft_media::DraftMediaItem;
     with_backend_composer(|main, window, cx| {
         let route = "session:photos";
-        let item = |id: &str| DraftMediaItem { id: id.into(), name: id.into() };
+        let item = |id: &str| DraftMediaItem { id: id.into(), name: id.into(),
+            mime: oneiron_native_dev::image_attachment::desktop_attachment_mime(id).unwrap_or("text/plain").into(), byte_length: 1 };
         let original = DraftMedia { attachments: vec![item("draft.png")], references: vec![item("draft.txt")] };
         let recalled = DraftMedia { attachments: vec![item("first.png"), item("second.gif")], references: vec![] };
         let rows = [(1, "早一条"), (2, "")].map(|(key, text)| BackendRow {

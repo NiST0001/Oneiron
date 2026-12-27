@@ -17,7 +17,7 @@ async function relink(open: OpenProject, index: number, file: string) {
     if (error.code !== 'ENOENT') throw error
     return false
   })
-  const [replacement] = await stageMedia(open, [file], previous)
+  const [replacement] = await stageMedia(open, [file], { previous })
   const producer = jobs.find(job => job.status === 'done' && (job.outputId === id || job.outputIds?.includes(id) || (!job.outputId && job.id === previous.jobId)))
   if (!online) {
     // An explicit repair restores this original, not other snapshots sharing its logical ID.

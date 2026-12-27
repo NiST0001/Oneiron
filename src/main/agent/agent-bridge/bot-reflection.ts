@@ -11,19 +11,19 @@ export function reflectBot(bridge: BotReflectionPort, cwd: string, sessionPath: 
   return backgroundCommand(bridge, cwd, sessionPath, 'bot-reflect', '')
 }
 
-export function wakeBot(bridge: BotReflectionPort, cwd: string, sessionPath: string, id: string) {
-  return backgroundCommand(bridge, cwd, sessionPath, 'bot-wakeup', id)
+export function wakeBot(bridge: BotReflectionPort, cwd: string, sessionPath: string, id: string, signal: AbortSignal) {
+  return backgroundCommand(bridge, cwd, sessionPath, 'bot-wakeup', id, { id, signal })
 }
 
 export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal, progress, groupYolo]: Parameters<GroupRunner>) {
-  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress, groupYolo })
+  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress, groupYolo, wait: turn.externalChannel })
   if (raw === 'busy') throw new Error('智能体正在处理其他会话')
   return JSON.parse(raw) as Awaited<ReturnType<GroupRunner>>
 }
 
 async function backgroundCommand(bridge: BotReflectionPort, cwd: string, sessionPath: string,
   name: 'bot-reflect' | 'bot-wakeup' | 'bot-group', argument: string,
-  turn?: { id: string; signal: AbortSignal; progress?: GroupReporter; groupYolo?: () => boolean }): Promise<string> {
+  turn?: { id: string; wait?: boolean; signal: AbortSignal; progress?: GroupReporter; groupYolo?: () => boolean }): Promise<string> {
   bridge.assertHistoryAvailable()
   const key = bridge.backendKeysBySessionPath.get(sessionPath) ?? sessionPath
   let backend = bridge.backendPool.get(key)
@@ -37,10 +37,10 @@ async function backgroundCommand(bridge: BotReflectionPort, cwd: string, session
   const state = await backend.client.getState()
   if (!bridge.backendStillOwned(backend) || backend.phase !== 'running' || !state.sessionId
     || state.sessionFile !== sessionPath) throw new Error('智能体会话尚未就绪')
-  if (name !== 'bot-reflect' && (state.isStreaming || state.isCompacting || state.pendingMessageCount)) return 'busy'
+  if (!turn?.wait && name !== 'bot-reflect' && (state.isStreaming || state.isCompacting || state.pendingMessageCount)) return 'busy'
   const target = { sessionId: state.sessionId, sessionPath, leafId: null }
   turn?.signal.throwIfAborted()
-  const stop = () => { void pipe.runDesktop({ ...target, name: 'bot-group-stop', argument: turn!.id }).catch(() => {}) }
+  const stop = () => { void pipe.runDesktop({ ...target, name: name === 'bot-wakeup' ? 'bot-wakeup-stop' : 'bot-group-stop', argument: turn!.id }).catch(() => {}) }
   turn?.signal.addEventListener('abort', stop)
   try {
     const request = { name, argument, ...target }

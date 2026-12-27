@@ -39,7 +39,7 @@ impl CreationPanel {
         if self.enabled == enabled { return; }
         self.enabled = enabled;
         #[cfg(feature = "creation")]
-        if !enabled { self.mention = None; self.picker.retire(); self.audition.stop(); self.video.stop(); self.board.cancel(); self.image_desk.cancel(); }
+        if !enabled { self.mention = None; self.picker.retire(); self.audition.stop(); self.video.publish_program(None, cx); self.video.stop(); self.board.cancel(); self.image_desk.cancel(); }
         #[cfg(feature = "creation")]
         if enabled && !self.wire.busy() { self.resume(cx); }
         cx.notify();
@@ -66,7 +66,7 @@ impl CreationPanel {
         #[cfg(feature = "creation")] {
             self.clear_activity(_cx);
             self.video.stop();
-            self.video = Default::default();
+            self.video.reset_project(_cx);
             self.board = Default::default();
             self.image_desk.cancel();
             self.image_editor = None;
@@ -315,6 +315,11 @@ impl CreationPanel {
             } else {
                 self.error = Some(payload["error"].as_str().unwrap_or(crate::i18n::tr("创作操作失败，请刷新后再试")).to_owned());
             }
+        } else if op=="project.history" {
+            self.data["videoHistory"]=payload;
+            cx.notify();
+            self.resume(cx);
+            return false;
         } else if op == "assets.duplicates" {
             #[cfg(feature = "creation")]
             if payload["projectId"] == self.data["project"]["id"] && payload["revision"] == self.data["project"]["revision"] {
@@ -390,6 +395,7 @@ impl CreationPanel {
                 for (key, value) in fields { self.data[key] = value; }
                 #[cfg(feature = "creation")]
                 if project_changed {
+                    self.invalidate_video_previews();
                     if matches!(op, "assets.update" | "assets.move") && self.page == CreationPage::Assets
                         && let Some(folder) = self.form["assetFolder"].as_str()
                     {
@@ -413,6 +419,8 @@ impl CreationPanel {
             if let Some((CreationPage::Nodes, key)) = opening && !key.is_empty() { self.locate_node(&key, cx); }
             #[cfg(feature = "creation")]
             if entering && op == "home" { self.open_recent(cx); }
+            #[cfg(feature = "creation")]
+            if matches!(op,"undo"|"redo") && self.viewing_history() { self.send("project.history",json!({}),cx); }
         }
         self.resume(cx);
         success
@@ -563,7 +571,13 @@ impl CreationPanel {
 impl Render for CreationPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(feature = "creation")]
-        { self.keys.frame = self.keys.pending.take(); self.audition_frame(window, cx); }
+        {
+            self.keys.frame = self.keys.pending.take();
+            self.audition_frame(window, cx);
+            if self.page != CreationPage::Video || !self.available() || !self.has_project() || self.jobs_visible() {
+                self.video.publish_program(None, cx);
+            }
+        }
         #[cfg(feature = "creation")]
         let body = if self.page != CreationPage::Settings && self.available() { self.workspace_page(window, cx) }
             else { self.settings_page(window, cx) };

@@ -247,6 +247,64 @@ fn creation_monitor_local_seek_primes_one_decoder_and_sleeps_until_resume_or_sto
 
 #[test]
 #[ignore = "local FFmpeg and test-only SDL dummy output"]
+fn creation_monitor_local_resolution_switch_preserves_clock_and_mix() {
+    use std::cell::RefCell;
+    let recipe = |width, start| Movie::deserialize(json!({"live":{
+        "start":start, "width":width, "height":8,
+        "video":{"sources":[],"graph":format!("color=red:s={width}x8:r=20:d=2,settb=1/20,setpts=N,trim=start_frame={start},format=rgba")},
+        "audio":{"sources":[],"graph":"sine=f=550:r=48000:d=2,pan=stereo|c0=c0|c1=c0"}
+    }})).unwrap();
+    let visit = Visit::default();
+    let began = Instant::now();
+    let seen = RefCell::new(Vec::new());
+    let tried_bad_source = std::cell::Cell::new(false);
+    let movie = recipe(32, 3);
+    visit.lock().unwrap().paused = true;
+    let mut run = std::pin::pin!(play(&movie, Target::Still(3), 20., &visit, |_| {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        let mut slot = visit.lock().unwrap();
+        if let Some((pts, views)) = slot.frame.take() {
+            let at = (pts * 20.).round() as i64;
+            let mut frames = seen.borrow_mut();
+            if frames.len() == 2 { slot.replacement = Some((recipe(16, at), 88)); }
+            if views.frame.width == 16 && !tried_bad_source.replace(true) {
+                let mut bad = recipe(8, at);
+                if let Movie::Composite { live } = &mut bad {
+                    live.video.graph = "oneiron_missing_test_filter".into();
+                }
+                slot.replacement = Some((bad, 89));
+            }
+            frames.push((at, views.frame.width, slot.peaks));
+        }
+        drop(slot);
+        std::thread::sleep(Duration::from_millis(2));
+        std::future::ready(())
+    }));
+    // A paused seek keeps its decoder when Space resumes. The scheduler's
+    // original target remains Still even after the transport begins to play.
+    pollster::block_on(std::future::poll_fn(|cx| {
+        let result = run.as_mut().poll(cx);
+        let mut slot = visit.lock().unwrap();
+        if slot.paused && slot.frame.is_some() { slot.resume(); }
+        result
+    })).unwrap();
+    let frames = seen.borrow();
+    assert_eq!(frames[0].0, 3);
+    assert_eq!(frames[0].1, 32);
+    assert!(frames.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 >= w[1].1));
+    assert_eq!(frames.last().unwrap().1, 16);
+    let slot = visit.lock().unwrap();
+    assert_eq!(slot.adopted, Some(88));
+    assert!(slot.rejected);
+    assert!(frames.iter().filter(|f| f.1 == 16).count() > 1);
+    assert!(slot.error.is_none() && !slot.muted);
+    if frames.iter().any(|f| f.2.is_some()) {
+        assert!(frames.iter().any(|f| f.1 == 16 && f.2.is_some_and(|p| p[0] > 0.)));
+    }
+}
+
+#[test]
+#[ignore = "local FFmpeg and test-only SDL dummy output"]
 fn creation_monitor_local_direct_layers_loop_pause_and_silent_resume() {
     use std::cell::RefCell;
 
@@ -302,6 +360,46 @@ fn creation_monitor_local_direct_layers_loop_pause_and_silent_resume() {
     let last = *played.last().unwrap();
     let (resumed, _) = run(&at(data, last), Target::Play { first: last, repeat: None }, 6);
     assert_eq!(resumed, [5, 6, 7, 8, 9, 10]);
+}
+
+#[test]
+#[ignore = "local FFmpeg"]
+fn creation_monitor_local_loop_adopts_at_in_point_and_recovers_from_failed_change() {
+    use std::cell::RefCell;
+    let recipe = |width, broken| {
+        let graph = if broken { "oneiron_invalid_filter".to_owned() } else {
+            format!("color=red:s={width}x8:r=20:d=1,format=rgba,settb=1/20,setpts=N,trim=start_frame=3")
+        };
+        Movie::deserialize(json!({"live":{"start":3,"width":width,"height":8,"video":{"sources":[],"graph":graph}}})).unwrap()
+    };
+    let visit = Visit::default();
+    let seen = RefCell::new(Vec::new());
+    let began = Instant::now();
+    let target = Target::Play { first: 3, repeat: Some(Interval { first: 3, last: 5 }) };
+    pollster::block_on(play(&recipe(32, false), target, 20., &visit, |_| {
+        assert!(began.elapsed() < Duration::from_secs(8));
+        let mut slot = visit.lock().unwrap();
+        if let Some((pts, views)) = slot.frame.take() {
+            let mut seen = seen.borrow_mut();
+            seen.push(((pts * 20.).round() as i64, views.frame.width));
+            match seen.len() {
+                1 => slot.replacement = Some((recipe(16, false), 7)),
+                4 => {
+                    assert_eq!(slot.adopted.take(), Some(7));
+                    slot.replacement = Some((recipe(8, true), 8));
+                }
+                8 => {
+                    assert!(slot.rejected && slot.adopted.is_none());
+                    slot.stop = true;
+                }
+                _ => {}
+            }
+        }
+        drop(slot);
+        std::thread::sleep(Duration::from_millis(2));
+        std::future::ready(())
+    })).unwrap();
+    assert_eq!(seen.into_inner(), [(3,32),(4,32),(5,32),(3,16),(4,16),(5,16),(3,16),(4,16)]);
 }
 
 // Encode both the camera and its source frame in each channel. The monitor
@@ -547,6 +645,76 @@ fn still_cache_hits_recent_frames_and_respects_its_byte_budget() {
     cache.insert(11, 9, views, STILL_CACHE_BYTES + 1);
     assert_eq!(cache.bytes, STILL_CACHE_BYTES);
     assert!(cache.get(11, 9).is_none());
+}
+
+#[test]
+fn quality_waits_for_the_decoder_and_discards_interrupted_changes() {
+    let visit = Visit::default();
+    let mut player = Playback::default();
+    player.active = Some(visit.clone());
+    let source = json!({"maxSide":480, "live":{"start":0, "width":16, "height":8,
+        "video":{"sources":[], "graph":"color=red:s=16x8"}}});
+    assert!(player.replace_picture(source.clone()));
+    player.receive_frame(&mut None);
+    assert!(player.switching_picture() && player.picture_reply.is_none());
+    {
+        let mut slot = visit.lock().unwrap();
+        slot.replacement.take();
+        slot.rejected = true;
+    }
+    player.receive_frame(&mut None);
+    assert_eq!(player.picture_reply.take(), Some(Err(480)));
+    assert!(!player.switching_picture());
+    assert!(player.replace_picture(source.clone()));
+    visit.lock().unwrap().adopted = Some(source_key(&source));
+    player.receive_frame(&mut None);
+    assert_eq!(player.picture_reply.take(), Some(Ok(source.clone())));
+    player.target = Some(Target::Play { first: 9, repeat: Some(Interval { first: 4, last: 16 }) });
+    assert_eq!(player.resize_start(11), 4);
+    assert!(player.replace_picture(source));
+    player.stop();
+    assert!(!player.switching_picture() && player.picture_reply.is_none());
+}
+
+#[test]
+fn pause_during_recipe_read_retains_the_requested_frame() {
+    let mut player = Playback::default();
+    player.start(17, None);
+    player.pause();
+    assert_eq!(player.target, Some(Target::Still(17)));
+    assert_eq!(player.requested_start(), Some(17));
+    assert!(!player.playing());
+}
+
+#[test]
+#[ignore = "local FFmpeg"]
+fn creation_monitor_local_pause_before_first_picture_primes_only_the_start_frame() {
+    let movie = Movie::deserialize(json!({"live":{"width":16,"height":8,"start":7,
+        "video":{"sources":[], "graph":"testsrc=s=16x8:r=20:d=1,format=rgba,settb=1/20,setpts=N+7"}
+    }})).unwrap();
+    let visit = Visit::default();
+    let mut playback = Playback::default();
+    playback.start(7, None);
+    playback.started = true;
+    playback.active = Some(visit.clone());
+    playback.pause();
+    let mut run = std::pin::pin!(play(&movie, playback.target.unwrap(), 20., &visit, |_| std::future::ready(())));
+    let began = Instant::now();
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        assert!(run.as_mut().poll(&mut cx).is_pending());
+        if let Some(pts) = playback.receive_frame(&mut None) {
+            assert_eq!((pts * 20.).round(), 7.);
+            assert!(visit.lock().unwrap().paused);
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(run.as_mut().poll(&mut cx).is_pending());
+    assert!(playback.receive_frame(&mut None).is_none());
+    playback.stop();
+    pollster::block_on(run).unwrap();
 }
 
 #[test]

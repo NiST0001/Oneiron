@@ -39,13 +39,13 @@ fn symbol(action: Shuttle, color: u32) -> impl IntoElement {
 }
 
 impl CreationPanel {
-    pub(in crate::creation::video) fn toggle_program(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::creation) fn toggle_program(&mut self, cx: &mut Context<Self>) {
         if self.video.shuttle.is_some() { self.timeline_seek(self.video.cursor); }
         else if self.video.playing.is_some() { self.toggle_storyboard(cx); }
         else { self.toggle_monitor(cx); }
     }
 
-    fn program_running(&self) -> bool {
+    pub(in crate::creation) fn program_running(&self) -> bool {
         self.video.playback.playing() || self.video.playing.is_some() || self.video.shuttle.is_some()
     }
 

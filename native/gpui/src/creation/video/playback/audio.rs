@@ -1,6 +1,7 @@
 //! The monitor follows the device queue or ffplay's master while audible. Silent playback uses
 //! the host clock from the same position; neither clock accumulates rounded frames.
 use super::*;
+mod meter;
 mod output;
 use crate::background_video::{CompositeInput, read_pipe};
 #[cfg(unix)]
@@ -170,12 +171,16 @@ pub(super) struct Transport {
     previous: Duration,
     audible: bool,
     audio: Option<Audio>,
+    peaks: Option<meter::Peak>,
     retained: Retained,
 }
 
 impl Transport {
+    pub(super) fn peaks(&mut self) -> Option<[f32; 2]> {
+        self.peaks.take().map(meter::Peak::levels)
+    }
     pub(super) fn new(pts: f64, now: Duration, retained: Retained) -> Self {
-        Self { position: pts, previous: now, audible: false, audio: None, retained }
+        Self { position: pts, previous: now, audible: false, audio: None, peaks: None, retained }
     }
     pub(super) fn pause(&mut self, now: Duration) {
         if let Some(device) = self.audio.as_mut().and_then(|audio| audio.device.as_mut()) {
@@ -202,6 +207,7 @@ impl Transport {
         // Start only on the audible edge, including after an output failure.
         if sound != self.audible {
             self.audible = sound;
+            self.peaks = None;
             self.audio = if sound { Some(start(self.position, self.retained.clone())?) } else { None };
         }
         if let Some(mut audio) = self.audio.take() {
@@ -210,6 +216,9 @@ impl Transport {
             // Hold the first picture during device startup. ffplay reports the
             // play-out clock, including the latency of the output buffers.
             if let Some(pts) = audio.reports.position(now) { self.position = self.position.max(pts); }
+            if let Some(device) = &mut audio.device {
+                device.meter.collect(self.position, self.peaks.get_or_insert_default());
+            }
             if running { self.audio = Some(audio); }
         } else { self.silent(now); }
         Ok(self.position)
@@ -243,6 +252,20 @@ mod tests {
         assert_eq!(reports.position(Duration::from_millis(350)), Some(2.05));
         reports.receive(Duration::from_millis(400), b"   0.1 M-A: 0.000\r").unwrap();
         assert_eq!(reports.position(Duration::from_millis(420)), Some(2.12));
+    }
+
+    #[test]
+    fn frame_consumes_peaks_once_and_mute_discards_unpublished_audio() {
+        let mut bus = Transport::new(0., Duration::ZERO, Retained::default());
+        let mut meter = meter::Meter::default();
+        bus.audible = true;
+        for muted in [false, true] {
+            meter.queue(&[0, 128, 0, 64], 0, 4, |_| 0.);
+            meter.collect(0., bus.peaks.get_or_insert_default());
+            if muted { bus.tick("", Duration::ZERO, false, None).unwrap(); }
+            assert_eq!(bus.peaks(), (!muted).then_some([1., 0.5]));
+            assert_eq!(bus.peaks(), None);
+        }
     }
 
     #[test]

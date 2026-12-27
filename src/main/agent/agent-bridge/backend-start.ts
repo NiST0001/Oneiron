@@ -2,6 +2,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { subagentSettingsFilePath } from '../../subagent-settings'
+import { speechFile } from '../../speech/settings'
 import { questionSettingsFilePath } from '../../question-settings'
 import { newBackendCapabilityState } from '../capability-state'
 import { DEFAULT_SUBAGENTS_ENABLED } from '../../../shared/subagents'
@@ -129,6 +130,7 @@ export async function createBackend(
       ONEIRON_TOOL_PERMISSION_CONFIG: bridge.toolPermissionStore.filePath,
       ONEIRON_SUBAGENT_SETTINGS_FILE: subagentSettingsFilePath(bridge.hostUserData()),
       ONEIRON_SUBAGENT_VIEW_NONCE: subagentViewNonce,
+      ONEIRON_SPEECH_SETTINGS_FILE: speechFile(bridge.hostUserData()),
       ONEIRON_QUESTION_SETTINGS_FILE: questionSettingsFilePath(bridge.hostUserData()),
       ONEIRON_QUESTION_UI_NONCE: questionUiNonce,
       [NATIVE_USER_APPEND_ENV]: bridge.host?.nativeScopedEvents === true ? '1' : '0',

@@ -2,6 +2,10 @@
 use super::*;
 use studio::{find, id};
 
+mod controls;
+#[cfg(test)]
+mod control_tests;
+
 fn page_name(page: CreationPage) -> &'static str {
     use CreationPage::*;
     match page {
@@ -41,8 +45,6 @@ impl CreationPanel {
         self.available() && project["id"] == id && project["revision"] == revision
     }
 
-    pub(crate) fn collaboration_busy(&self) -> bool { self.wire.busy() }
-
     fn preview_target(&self, request: &Value) -> Result<(CreationPage, &Value), &'static str> {
         let key = request["assetId"].as_str().ok_or("缺少素材 ID")?;
         let asset = find(&self.data["project"]["assets"], key).ok_or("素材不存在")?;
@@ -52,6 +54,12 @@ impl CreationPanel {
 
     pub(crate) fn collaboration_target(&self, request: &Value) -> Option<CreationPage> {
         use CreationPage::*;
+        match label(&request["op"]) {
+            "ui.filter" | "ui.search" | "ui.graph" => return Some(Assets),
+            "ui.play" | "ui.pause" | "ui.seek" => return Some(Video),
+            "ui.focus" => return Some(Nodes),
+            _ => {}
+        }
         if request["op"] == "ui.navigate" {
             return match request["page"].as_str()? {
                 "home" => Some(Home), "assets" | "entities" => Some(Assets), "images" => Some(Images),
@@ -84,10 +92,18 @@ impl CreationPanel {
                 }
                 data["folderId"] = self.form["assetGroup"].as_str().map(|s| json!(s)).unwrap_or_else(|| json!(self.asset_folder()));
                 data["selectedFolderId"] = self.form["pickedFolder"].clone();
+                data["kinds"] = json!(rows(&self.form["assetKind"]));
+                data["tags"] = json!(rows(&self.form["assetTag"]));
+                data["flat"] = json!(self.flat_library());
+                data["graphOpen"] = json!(self.graph_open());
                 data
             }
             Nodes => self.node_selection(),
-            Video => self.timeline_selection(),
+            Video => {
+                let mut data = self.timeline_selection();
+                data["playing"] = json!(self.program_running());
+                data
+            },
             Images => {
                 let history: Vec<_> = self.gallery_images().map(|(i, _)| i).collect();
                 let current = images::image_index(project, &history, &self.selected).map(|i| id(&project["assets"][i]));
@@ -138,6 +154,9 @@ impl CreationPanel {
         use CreationPage::*;
         let op = label(&request["op"]);
         if op == "ui.selection" { return Ok(self.collaboration_selection(cx)); }
+        if self.wire.busy() && !(self.page == Video && matches!(op, "ui.play" | "ui.pause" | "ui.seek") && self.transport_ready()) {
+            return Err("目标窗格正在处理其他操作，请稍后重试".into());
+        }
         if op == "ui.preview" {
             let (page, asset) = self.preview_target(request)?;
             if page == Assets {
@@ -153,6 +172,10 @@ impl CreationPanel {
             return Err("请先完成当前编辑再切换".into());
         }
         match op {
+            "ui.search" | "ui.filter" => self.library_query(request, window, cx)?,
+            "ui.graph" => self.library_graph(request, cx)?,
+            "ui.play" | "ui.pause" | "ui.seek" => self.program_control(request, cx)?,
+            "ui.focus" => self.board_target(request, cx)?,
             "ui.navigate" => {
                 let page = self.collaboration_target(request).ok_or("未知创作页面")?;
                 self.collaboration_show(page, cx);
@@ -181,31 +204,26 @@ impl CreationPanel {
             }
             "ui.locate" | "ui.select" => match location(request).ok_or("缺少选择或定位目标")? {
                 Location::Item { key, entity } => {
-                    find(&self.data["project"][if entity { "entities" } else { "assets" }], key).ok_or("未找到对应的素材或实体")?;
-                    self.collaboration_show(Assets, cx);
-                    self.locate_library_item(key, entity);
+                    self.library_item(key, entity, cx)?;
                 }
                 Location::Folder(folder) => {
-                    if !matches!(folder, "" | "folder:" | "entity:") && find(&self.data["assetTree"], folder).is_none() {
-                        return Err("目录不存在".into());
-                    }
-                    self.collaboration_show(Assets, cx);
-                    self.visit_asset_folder(folder);
+                    self.library_folder(folder, cx)?;
                 }
                 Location::Nodes => {
-                    let keys = if let Some(key) = request["nodeId"].as_str() { Some(vec![key.to_owned()]) }
-                        else { request.get("nodeIds").map(ids).transpose()? };
-                    self.select_board_target(request["canvasId"].as_str(), keys.as_deref(), cx)?;
+                    self.board_target(request, cx)?;
                 }
                 Location::Video => {
-                    let frame = request.get("frame").map(|v| v.as_i64().filter(|n| *n >= 0).ok_or("帧号应为非负整数")).transpose()?;
-                    self.select_timeline_target(request["sequenceId"].as_str(), request["clipId"].as_str(), frame, cx)?;
+                    self.program_control(request, cx)?;
                 }
             },
             _ => return Err("未知创作窗口操作".into()),
         }
         cx.notify();
-        Ok(self.collaboration_selection(cx))
+        let mut report = self.collaboration_selection(cx);
+        if matches!(op, "ui.search" | "ui.filter") && request["query"].is_string() {
+            report["query"] = json!(self.value("asset-search", cx));
+        }
+        Ok(report)
     }
 }
 

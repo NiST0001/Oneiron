@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { RpcClient, VERSION } from '@earendil-works/pi-coding-agent'
 import {
   CAPABILITY_RUNTIME_COMMAND, CAPABILITY_RUNTIME_SOURCE,
@@ -146,7 +146,7 @@ function path(value: unknown): value is string {
 export function capabilityCommandFrom(commands: CapabilityCommands, name: string, sourcePath: string): boolean {
   // The native runtime replaces only the exact materialized first-party module.
   // Ordinary CLI composition keeps the original source path.
-  if (name === 'plan' && sourcePath.endsWith('/oneiron-plan-mode-extension.ts')
+  if (name === 'plan' && sourcePath.endsWith(`${sep}oneiron-plan-mode-extension.ts`)
     && commands.some(command => command.name === name && command.sourceInfo?.path === '<inline:oneiron-owned-plan-mode>')) {
     sourcePath = '<inline:oneiron-owned-plan-mode>'
   }

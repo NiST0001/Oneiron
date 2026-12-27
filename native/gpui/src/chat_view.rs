@@ -486,6 +486,7 @@ pub struct ChatView {
     views: HashMap<(bool, String), RouteView>,
     backend: Option<BackendChat>,
     history_image_atlas: HistoryImageAtlas,
+    recent_image_atlas: HistoryImageAtlas,
     tool_groups: tool_group_view::States,
     tool_serial: u64,
     tool_anchor: Option<f64>,
@@ -559,6 +560,9 @@ impl ChatView {
             self.markdown_links = None;
             let using_backend = self.backend.is_some();
             if let Some(mut document) = self.backend.take() {
+                // Keep the last pane's painted tiles hot for a quick return.
+                // The next prepaint prunes the older atlas by actual image ID.
+                std::mem::swap(&mut self.history_image_atlas, &mut self.recent_image_atlas);
                 document.reading = None;
                 document.status_label = SharedString::default();
                 document.busy = false;

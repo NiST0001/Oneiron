@@ -50,11 +50,12 @@ describe('profile settings assembly', () => {
     const first = createProfileSettings(root)
     const second = createProfileSettings(root)
     const rejects: ((error: Error) => void)[] = []
-    fs.open.mockImplementation(() => new Promise<never>((_, reject) => { rejects.push(reject) }))
+    fs.readFile.mockImplementation(() => new Promise<never>((_, reject) => { rejects.push(reject) }))
     const reads = [first.questionSettings.get(), first.questionSettings.get(), second.questionSettings.get()]
     // Each store admits its actual read through its own serial queue.
     await Promise.resolve()
-    expect(fs.open).toHaveBeenCalledTimes(2)
+    expect(fs.readFile).toHaveBeenCalledTimes(2)
+    fs.readFile.mockImplementation(async () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }) })
     for (const reject of rejects) reject(Object.assign(new Error('missing'), { code: 'ENOENT' }))
     await Promise.all(reads)
     await Promise.all([first.questionSettings.shutdown(), second.questionSettings.shutdown()])
@@ -81,11 +82,9 @@ describe('profile settings assembly', () => {
       expect(fs.readFile.mock.calls.slice(readStart).map(([path]) => path)).toEqual([
         ...(initial ? [join(profile, 'oneiron-settings.json')] : []),
         join(profile, 'oneiron-theme.json'), join(profile, 'oneiron-subagents.json'),
-        join(profile, 'oneiron-session-organization.json')
+        join(profile, 'oneiron-questions.json'), join(profile, 'oneiron-session-organization.json')
       ])
-      expect(fs.open.mock.calls.slice(openStart).map(([path]) => path)).toEqual([
-        join(profile, 'oneiron-questions.json')
-      ])
+      expect(fs.open.mock.calls.slice(openStart).map(([path]) => path)).toEqual([])
     }
     for (const mock of [fs.mkdir, fs.rename, fs.unlink, fs.writeFile]) expect(mock).not.toHaveBeenCalled()
   })

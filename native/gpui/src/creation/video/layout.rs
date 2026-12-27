@@ -34,7 +34,7 @@ const TRACK_SPARE: f32 = timeline::LANE * 0.5;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Tool {
     #[default] Edit,
-    Captions, Recording, Mix, Cameras, Scopes, Exchange, Export,
+    Captions, Recording, Mix, Cameras, Scopes, Exchange, Export, History,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +126,12 @@ pub(super) struct Desk {
 }
 
 impl Desk {
+    pub(super) fn enable_dock(&mut self) {
+        self.folded=[false;2];
+        self.tool=Tool::Edit;
+        self.large=false;
+    }
+
     fn select_layout(&mut self, preset: Preset) {
         self.cancel();
         if self.preset != preset {
@@ -259,13 +265,13 @@ impl CreationPanel {
         let mut bar = style::actions().gap_1().w(px(354.)).max_w_full().justify_end();
         for (preset, title) in [(Preset::Standard, crate::i18n::tr("标准")), (Preset::Dual, crate::i18n::tr("双监看")),
             (Preset::Tracks, crate::i18n::tr("多轨"))] {
-            let active = !large && desk.tool == Tool::Edit && desk.preset == preset;
+            let active = !self.video.floating && !large && desk.tool == Tool::Edit && desk.preset == preset;
             let button = self.action(("video-layout", preset as usize), title, window, cx,
-                move |this, _| this.video.desk.select_layout(preset))
+                move |this, _| { this.video.floating=false; this.video.dock.cancel(); this.video.desk.select_layout(preset); })
                 .px_2().text_size(type_px(15.)).on_any_mouse_down(|_, window, _| window.prevent_default());
             bar = bar.child(studio::active(button, active, self.palette, window, cx));
         }
-        if !large && desk.tool == Tool::Edit {
+        if !large && desk.tool == Tool::Edit && !self.video.floating {
             for (side, label) in [crate::i18n::tr("素材栏"), crate::i18n::tr("属性栏")].into_iter().enumerate() {
                 let folded = desk.folded[side];
                 let title = format!("{}{label}", if folded { crate::i18n::tr("展开") } else { crate::i18n::tr("收起") });
@@ -285,9 +291,23 @@ impl CreationPanel {
         bar.child(studio::active(toggle, large, self.palette, window, cx))
     }
 
-    pub(super) fn video_desk(&self, seq: &Value, monitor: Div, inspector: Option<Div>, tool: Option<Div>, window: &mut Window,
+    pub(super) fn video_desk(&mut self, seq: &Value, monitor: Div, inspector: Option<Div>, tool: Option<Div>, window: &mut Window,
         cx: &mut Context<Self>) -> (Div, Option<Div>, Heights) {
         let desk = &self.video.desk;
+        if self.video.floating && !desk.large && desk.tool == Tool::Edit {
+            use studio::dock::Pane;
+            let panels = [
+                (Pane::First, crate::i18n::tr("素材"), self.video_library(seq, window, cx)),
+                (Pane::Second, crate::i18n::tr("节目"), monitor),
+                (Pane::Third, crate::i18n::tr("属性"), inspector.unwrap_or_else(div)),
+            ].map(|(pane, title, content)| {
+                div().flex().flex_col().min_w_0().min_h_0()
+                    .child(self.dock_title(pane, title, window, cx))
+                    .child(content.flex_1().min_h_0())
+            });
+            let heights = desk.heights();
+            return (self.dock_panels(panels, window, cx), None, heights);
+        }
         let measured = desk.size.clone();
         let width = measured.get().width.as_f32();
         let width = if width > 0. { width } else { window.viewport_size().width.as_f32() - 24. };
@@ -361,17 +381,18 @@ impl CreationPanel {
         let mut modes = style::actions().relative().min_w_0().gap_1();
         let marker = motion::Marker::default();
         for (tool, title) in [(Edit, crate::i18n::tr("剪辑")), (Captions, crate::i18n::tr("字幕")), (Recording, crate::i18n::tr("录音")), (Mix, crate::i18n::tr("混音")),
-            (Cameras, crate::i18n::tr("多机位")), (Scopes, crate::i18n::tr("示波与跟踪")), (Exchange, crate::i18n::tr("交换与发送")), (Export, crate::i18n::tr("导出成片"))] {
+            (Cameras, crate::i18n::tr("多机位")), (Scopes, crate::i18n::tr("示波与跟踪")), (Exchange, crate::i18n::tr("交换与发送")), (Export, crate::i18n::tr("导出成片")), (History,crate::i18n::tr("历史"))] {
             let count = match tool {
                 Captions => rows(&seq["captions"]).len(),
                 Cameras => rows(&seq["compositions"]).len(),
                 _ => 0,
             };
             let name = if count > 0 { format!("{title} · {count}") } else { title.to_owned() };
-            let button = self.action(("video-tool", tool as usize), &name, window, cx, move |this, _| {
+            let button = self.action(("video-tool", tool as usize), &name, window, cx, move |this, cx| {
                 let desk = &mut this.video.desk;
                 desk.tool = if !desk.large && current == tool { Edit } else { tool };
                 desk.large = false;
+                if desk.tool==History { this.send("project.history",json!({}),cx); }
             }).px_2().text_size(type_px(15.)).h(px(30.));
             let selected = current == tool && !self.video.desk.large;
             let button = button.relative().when(selected, |b| b.child(marker.anchor()));
@@ -394,6 +415,7 @@ impl CreationPanel {
             Exchange => pane(self.palette, cx).child(self.exchange_controls(seq, window, cx))
                 .child(self.transfer_row(json!({"sequenceIds":[id(seq)]}), window, cx)),
             Export => self.export_controls(seq, window, cx),
+            History => self.video_history_panel(window,cx),
         };
         Some(div().min_w_0().min_h_0().flex().flex_col()
             .child(pane_scroll(("video-tool-scroll", current as usize), window, cx, None).w_full()

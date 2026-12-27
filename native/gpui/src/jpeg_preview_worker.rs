@@ -29,10 +29,31 @@ fn svg_image(bytes: &[u8]) -> Result<image::DynamicImage> {
 #[path = "heif_preview.rs"]
 mod heif;
 
-fn thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+fn source_image(bytes: &[u8]) -> Result<image::DynamicImage> {
     if bytes.is_empty() || bytes.len() > SOURCE_BYTES { return Err("input budget"); }
-    let image = if bytes.get(4..8) == Some(b"ftyp") { heif::decode(bytes)? } else { decode_still(bytes)? };
-    encode_thumbnail(image)
+    if bytes.get(4..8) == Some(b"ftyp") { heif::decode(bytes) } else { decode_still(bytes) }
+}
+
+fn thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    encode_thumbnail(source_image(bytes)?)
+}
+
+const AVATAR: u32 = 160;
+
+pub fn avatar_png(source: &image::DynamicImage, x: u32, y: u32, side: u32) -> Result<Vec<u8>> {
+    let square = source.crop_imm(x, y, side, side);
+    let mut png = std::io::Cursor::new(Vec::new());
+    square.resize_exact(AVATAR, AVATAR, image::imageops::FilterType::Triangle).into_rgba8()
+        .write_to(&mut png, image::ImageFormat::Png).map_err(|_| "PNG encode")?;
+    Ok(png.into_inner())
+}
+
+fn avatar(bytes: &[u8], [x, y, zoom]: [u32; 3]) -> Result<(u32, u32, Vec<u8>)> {
+    let source = source_image(bytes)?;
+    let side = (source.width().min(source.height()) as f32 * 100. / zoom as f32).round().max(1.) as u32;
+    let offset = |size: u32, at: u32| ((size - side) as f32 * at as f32 / 100.).round() as u32;
+    let png = avatar_png(&source, offset(source.width(), x), offset(source.height(), y), side)?;
+    Ok((AVATAR, AVATAR, png))
 }
 
 /// First frame shared by the picker and the bytes-only worker. Native HEIF stays in the worker.
@@ -78,7 +99,16 @@ fn encode_thumbnail(image: image::DynamicImage) -> Result<(u32, u32, Vec<u8>)> {
     Ok((w, h, png))
 }
 
-pub fn run_stdio() -> Result<()> {
+pub fn run_stdio() -> Result<()> { run(thumbnail) }
+
+pub fn run_avatar(args: &[std::ffi::OsString]) -> Result<()> {
+    let [x, y, zoom] = args else { return Err("avatar crop"); };
+    let number = |s: &std::ffi::OsString| s.to_string_lossy().parse::<u32>().map_err(|_| "avatar crop");
+    let crop = [number(x)?, number(y)?, number(zoom)?];
+    run(|bytes| avatar(bytes, crop))
+}
+
+fn run(render: impl FnOnce(&[u8]) -> Result<(u32, u32, Vec<u8>)>) -> Result<()> {
     let mut input = std::io::stdin().lock();
     let mut size = [0; 4];
     input.read_exact(&mut size).map_err(|_| "input length")?;
@@ -88,7 +118,7 @@ pub fn run_stdio() -> Result<()> {
     input.read_exact(&mut bytes).map_err(|_| "input")?;
     let mut suffix = [0];
     if input.read(&mut suffix).map_err(|_| "input EOF")? != 0 { return Err("input suffix"); }
-    let (width, height, png) = thumbnail(&bytes)?;
+    let (width, height, png) = render(&bytes)?;
     let mut output = std::io::stdout().lock();
     output.write_all(b"PJP1").map_err(|_| "output")?;
     for field in [size as u32, width, height, png.len() as u32] {
@@ -101,6 +131,19 @@ pub fn run_stdio() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avatar_worker_uses_the_editor_square_and_selected_edge() {
+        let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(12, 8, |x, y|
+            image::Rgba([x as u8, y as u8, 0, 255])));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        for (crop, rect) in [([50, 50, 100], (2, 0, 8)), ([100, 0, 200], (8, 0, 4))] {
+            let (w, h, png) = avatar(bytes.get_ref(), crop).unwrap();
+            assert_eq!((w, h), (160, 160));
+            assert_eq!(png, avatar_png(&image, rect.0, rect.1, rect.2).unwrap());
+        }
+    }
 
     #[test]
     fn standalone_svg_uses_existing_renderer_and_keeps_resources_private() {

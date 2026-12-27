@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { createNativeModelCatalog, projectNativeCatalogModel, type NativeCatalogSdk } from '../../../../src/host/native/business/model-catalog'
@@ -14,7 +15,7 @@ function fixture() {
     radiusProvider: vi.fn(() => { throw new Error('unexpected radius factory') })
   }
   const loadSdk = vi.fn().mockResolvedValue(sdk)
-  const catalog = createNativeModelCatalog({ agentDir: '/explicit/sdk-root', loadSdk })
+  const catalog = createNativeModelCatalog({ agentDir: fixturePath('/explicit/sdk-root'), loadSdk })
   return { sdk, configured, loadSdk, catalog }
 }
 describe('native fixed SDK cold model metadata', () => {
@@ -22,7 +23,7 @@ describe('native fixed SDK cold model metadata', () => {
     const h = fixture()
     expect(h.loadSdk).not.toHaveBeenCalled()
     const result = await h.catalog.read()
-    expect(h.sdk.loadConfig).toHaveBeenCalledWith('/explicit/sdk-root/models.json')
+    expect(h.sdk.loadConfig).toHaveBeenCalledWith(fixturePath('/explicit/sdk-root/models.json'))
     expect(result.models.map(item => [item.provider, item.id, item.api, item.transport])).toEqual([
       ['provider', 'exact', 'physical-api', 'physical-api'], ['configured', 'configured-id', 'physical-api', 'physical-api']
     ])

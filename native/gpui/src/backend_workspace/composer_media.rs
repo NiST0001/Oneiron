@@ -252,18 +252,13 @@ impl Workspace {
                 actions.push((Action::List, crate::i18n::tr("查找引用文件").into()));
             }
             if !self.references.pending()
-                && let Some((_, draft, trigger)) = &self.reference_scope
+                && let Some((_, _, trigger)) = &self.reference_scope
                 && let Some(media) = &self.reference_media
             {
                 let query = trigger.query.to_lowercase();
-                let rows = media.attachments.iter().enumerate().filter_map(|(i, item)| {
-                    let number = crate::tr_format!("图像 {}", "Image {}", i + 1);
-                    (item.name.to_lowercase().contains(&query) || number.contains(&query))
-                        .then(|| (Action::Choose(LOCAL_REFERENCE_ROWS, i), format!("{number} · {}", item.name).into()))
-                }).chain(media.references.iter().enumerate().filter_map(|(i, item)| {
-                    item.name.to_lowercase().contains(&query).then(||
-                        (Action::Choose(LOCAL_REFERENCE_ROWS, draft.attachment_ids.len() + i), item.name.clone().into()))
-                }));
+                let rows = media.labelled_items().enumerate().filter_map(|(i, (_, label))| {
+                    label.to_lowercase().contains(&query).then(|| (Action::Choose(LOCAL_REFERENCE_ROWS, i), label.into()))
+                });
                 actions.splice(0..0, rows);
             }
             let cancel_at = if matches!(actions.first(), Some((Action::List, _))) { 1 } else { 0 };

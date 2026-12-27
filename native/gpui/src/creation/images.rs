@@ -5,9 +5,7 @@ use crate::controls::StatusHint;
 use oneiron_native_dev::row_band::RowBand;
 
 mod canvas;
-mod layout;
 mod parameters;
-pub(super) use layout::Desk;
 use super::jobs::{confirmation, focused_job, is_job_result, job_page, redraft, requested};
 
 pub(super) fn toggle(list: &mut Value, item: &Value) {

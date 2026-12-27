@@ -1,0 +1,187 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import { DeliveryError, type Account, type ChannelEvents, type IncomingText, type TextAdapter } from './adapter'
+import { qqMedia, qqMediaLabel, withQQMedia, type QQAttachment } from './qq-media'
+
+const api = 'https://api.bot.qq.com'
+interface QQMessage {
+  id: string; content?: string; group_openid?: string; timestamp?: string
+  attachments?: QQAttachment[]
+  author?: { username?: string; nickname?: string; user_openid?: string; member_openid?: string; id?: string }
+}
+
+export function qqText(event: string, data: QQMessage): IncomingText | undefined {
+  const group = event === 'GROUP_AT_MESSAGE_CREATE'
+  if (!group && event !== 'C2C_MESSAGE_CREATE') return
+  const sender = (group ? data.author?.member_openid : data.author?.user_openid) || data.author?.id
+  const conversation = group ? data.group_openid : sender
+  const media = qqMedia(data.attachments ?? [])
+  const text = data.content?.trim() || media.map(qqMediaLabel).join(' ')
+  if (sender && conversation && text && data.id) {
+    const parsed = Date.parse(data.timestamp ?? '')
+    const timestamp = Number.isFinite(parsed) ? parsed : Date.now()
+    return { timestamp, expiresAt: timestamp + 3600000, nickname: data.author?.nickname || data.author?.username,
+      kind: group ? 'group' : 'direct', id: data.id, sender, conversation, text, ...(media.length ? { media } : {}) }
+  }
+}
+
+// Stay within a conservative UTF-8 text payload, preferably ending at a line break.
+export function qqParts(text: string, bytes = 4000) {
+  const parts: string[] = []
+  let part = '', size = 0
+  for (const char of text) {
+    const length = Buffer.byteLength(char)
+    if (size + length > bytes) {
+      const line = part.lastIndexOf('\n') + 1
+      const end = line > part.length / 2 ? line : part.length
+      parts.push(part.slice(0, end))
+      part = part.slice(end)
+      size = Buffer.byteLength(part)
+    }
+    part += char
+    size += length
+  }
+  if (part) parts.push(part)
+  return parts
+}
+
+export function qqReply(message: IncomingText, text: string, seq = 1) {
+  const target = message.kind === 'group' ? 'groups' : 'users'
+  return { path: `/v2/${target}/${encodeURIComponent(message.conversation)}/messages`,
+    body: { msg_type: 0, content: text, msg_id: message.id, msg_seq: seq } }
+}
+
+class AuthError extends Error {}
+class QQFailure extends DeliveryError {}
+
+export class QQAdapter implements TextAdapter {
+  withMedia = withQQMedia
+  private token = ''
+  private expires = 0
+  private refreshing?: Promise<string>
+  private session?: string
+  private seq: number | null = null
+
+  constructor(private account: Account) {}
+
+  expiresAt(message: IncomingText) { return (message.timestamp ?? Date.now()) + 3600000 }
+
+  private async refresh(signal: AbortSignal) {
+    const { appId, secret: clientSecret } = this.account
+    const response = await fetch(`${api}/app/getAppAccessToken`, { method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId, clientSecret }) })
+    const data = await response.json() as { access_token?: string; expires_in: string | number; err_code?: number; code?: number }
+    if (!response.ok || !data.access_token) throw new AuthError(`QQ Auth: ${data.err_code || data.code || response.status}`)
+    this.expires = Date.now() + (Number(data.expires_in) - 60) * 1000
+    return this.token = `QQBot ${data.access_token}`
+  }
+
+  private authorization(signal: AbortSignal) {
+    if (Date.now() < this.expires) return this.token
+    return this.refreshing ??= this.refresh(signal).finally(() => { this.refreshing = undefined })
+  }
+
+  private async request(path: string, signal: AbortSignal, body?: object, active?: () => boolean) {
+    const authorization = await this.authorization(signal)
+    if (active && !active()) throw new QQFailure('cancelled')
+    const response = await fetch(api + path, { signal, method: body ? 'POST' : 'GET',
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (response.status === 401) { this.expires = 0; throw new AuthError('QQ HTTP 401') }
+    const data = await response.json() as { code?: number; err_code?: number; url?: string }
+    const code = Number(data.err_code) || Number(data.code)
+    if (!response.ok || code) throw new QQFailure(`QQ HTTP ${response.status} / API ${code || 0}`)
+    return data
+  }
+
+  async reply(message: IncomingText, text: string, signal: AbortSignal, active = () => true) {
+    const limit = message.kind === 'direct' ? 4 : 5
+    const parts = qqParts(text)
+    const more = parts.length > limit
+    const batch = more ? [...parts.slice(0, limit - 1), '回复较长，请发送「继续」查看后续内容。'] : parts
+    let sent = ''
+    for (const [index, part] of batch.entries()) {
+      if (!active()) break
+      const { path, body } = qqReply(message, part, index + 1)
+      try { await this.request(path, signal, body, active) }
+      catch (error) {
+        const reason = error instanceof QQFailure || error instanceof AuthError ? error.message : 'QQ network error'
+        throw new QQFailure(`${reason} (${index + 1}/${batch.length})`, sent)
+      }
+      if (!more || index < limit - 1) sent += part
+    }
+    return { sent, rest: text.slice(sent.length) }
+  }
+
+  async run(events: ChannelEvents, signal: AbortSignal) {
+    let url: string | undefined
+    let retry = 1000
+    while (!signal.aborted) {
+      try {
+        url ??= (await this.request('/gateway', signal)).url
+        if (!url) throw new Error('Missing QQ gateway')
+        const token = await this.authorization(signal)
+        signal.throwIfAborted()
+        await this.connect(url, token, events, signal, () => { retry = 1000 })
+        if (!signal.aborted) events.state('reconnecting')
+      } catch (error) {
+        if (signal.aborted) return
+        if (retry >= 30000) url = undefined
+        events.state(error instanceof AuthError ? 'authError' : 'reconnecting',
+          error instanceof AuthError || error instanceof QQFailure ? error.message : 'QQ network error')
+      }
+      await delay(retry, undefined, { signal }).catch(() => {})
+      retry = Math.min(60000, retry * 2)
+    }
+  }
+
+  private connect(url: string, token: string, events: ChannelEvents, signal: AbortSignal, ready: () => void) {
+    return new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(url)
+      const close = () => socket.close()
+      const send = (op: number, d: unknown) => socket.send(JSON.stringify({ op, d }))
+      let heartbeat: NodeJS.Timeout | undefined
+      let awaitingAck = false
+      signal.addEventListener('abort', close, { once: true })
+      socket.onclose = ({ code }) => {
+        clearInterval(heartbeat)
+        signal.removeEventListener('abort', close)
+        if ([4004, 4006, 4007].includes(code)) { this.session = undefined; this.seq = null }
+        if (code === 4004) { this.expires = 0; reject(new AuthError('QQ WS 4004')) }
+        else if (code >= 1001) reject(new QQFailure(`QQ WS ${code}`))
+        else resolve()
+      }
+      socket.onmessage = event => {
+        if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
+        let frame
+        try { frame = JSON.parse(String(event.data)) } catch { close(); return }
+        const { op, d, s, t } = frame
+        switch (op) {
+          case 10:
+            if (this.session) send(6, { token, session_id: this.session, seq: this.seq })
+            else send(2, { token, intents: 1 << 25, shard: [0, 1], properties: {} })
+            heartbeat = setInterval(() => {
+              if (socket.readyState !== WebSocket.OPEN) return
+              if (awaitingAck) return close()
+              send(1, this.seq)
+              awaitingAck = true
+            }, d.heartbeat_interval)
+            break
+          case 11: awaitingAck = false; break
+          case 1: send(1, this.seq); break
+          case 9: this.session = undefined; this.seq = null; close(); break
+          case 7: close(); break
+          case 0: {
+            this.seq = s
+            if (t === 'READY' || t === 'RESUMED') {
+              if (t === 'READY') this.session = d.session_id
+              ready()
+              events.state('online')
+            } else {
+              const message = qqText(t, d)
+              if (message) events.receive(message)
+            }
+          }
+        }
+      }
+    })
+  }
+}

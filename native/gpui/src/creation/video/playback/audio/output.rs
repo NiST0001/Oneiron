@@ -51,6 +51,7 @@ pub(super) struct Device {
     paused: bool,
     eof: bool,
     written: u64,
+    pub(super) meter: meter::Meter,
     partial: usize,
     buffer: Box<[u8]>,
     drained: Option<Duration>,
@@ -72,7 +73,7 @@ impl Device {
             id
         };
         Some(Self { api, id, paused: true, eof: false, written: 0, partial: 0,
-            buffer: vec![0; BYTES / 10].into_boxed_slice(), drained: None })
+            meter: meter::Meter::default(), buffer: vec![0; BYTES / 10].into_boxed_slice(), drained: None })
     }
 
     pub(super) fn pause(&mut self) {
@@ -81,6 +82,7 @@ impl Device {
     }
 
     pub(super) fn poll(&mut self, mixer: &mut Child, now: Duration, reports: &mut Reports) -> Result<bool, String> {
+        let time = |bytes: u64| reports.origin + bytes as f64 / BYTES as f64;
         let mut queued = unsafe { (self.api.queued)(self.id) } as usize;
         while !self.eof && queued < self.buffer.len() {
             let Some(n) = read_pipe(mixer.stdout.as_mut().unwrap(), &mut self.buffer[self.partial..])? else { break };
@@ -93,6 +95,7 @@ impl Device {
             if unsafe { (self.api.queue)(self.id, self.buffer.as_ptr().cast(), bytes as u32) } != 0 {
                 return Err(crate::i18n::tr("ffplay 无法打开音频设备").into());
             }
+            self.meter.queue(&self.buffer[..bytes], self.written, BYTES / 100, time);
             self.buffer.copy_within(bytes..total, 0);
             self.written += bytes as u64;
             queued += bytes;
@@ -109,7 +112,6 @@ impl Device {
         // SDL takes complete periods. Interpolate only inside the period it
         // already took, so a near-due PTS doesn't spin on the same queue size.
         let earliest = if drained { consumed } else { consumed.saturating_sub(u64::from(PERIOD) * 4) };
-        let time = |bytes| reports.origin + bytes as f64 / BYTES as f64;
         let played = reports.position(now).unwrap_or(reports.origin).clamp(time(earliest), time(consumed));
         reports.anchor = Some((now, played));
         if drained && let Some(status) = mixer.try_wait().map_err(|e| e.to_string())? {
@@ -119,6 +121,7 @@ impl Device {
         Ok(true)
     }
 }
+
 impl Drop for Device {
     fn drop(&mut self) {
         let _guard = DEVICES.lock().unwrap();

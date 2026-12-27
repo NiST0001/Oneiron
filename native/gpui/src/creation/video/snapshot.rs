@@ -4,16 +4,31 @@ use super::*;
 pub(super) struct Snapshot {
     project: String,
     revision: Value,
-    sequence: Rc<Value>,
+    pub(super) sequence: Rc<Value>,
 }
 
 impl CreationPanel {
-    pub(super) fn pending_drop(&self) -> Option<&Rc<Value>> {
+    fn pending_projection(&self) -> Option<(&Rc<Value>, &Value)> {
         let seq = self.video.pending_drop.as_ref()?;
         let args = self.wire.pending_args("timeline.edit")?;
         let project = &self.data["project"];
         (args["projectId"] == project["id"] && args["revision"] == project["revision"]
-            && args["sequenceId"] == self.video.sequence && seq["id"] == args["sequenceId"]).then_some(seq)
+            && args["sequenceId"] == self.video.sequence && seq["id"] == args["sequenceId"]).then_some((seq, args))
+    }
+
+    pub(super) fn pending_drop(&self) -> Option<&Rc<Value>> {
+        self.pending_projection().map(|(seq, _)| seq)
+    }
+
+    pub(super) fn pending_trim_head(&self) -> Option<bool> {
+        let (_, args) = self.pending_projection()?;
+        let edits = rows(&args["edits"]);
+        if edits.iter().any(|e| e["op"] == "clip.ripple") { return Some(false); }
+        let trim = &edits.iter().find(|e| e["op"] == "clip.trim")?["args"];
+        // Ripple heads pair trim with a move in either order, keeping the displayed start fixed.
+        if edits.iter().any(|e| e["op"] == "clips.move") { return Some(true); }
+        let lane = find(&self.sequence()?["tracks"], trim["trackId"].as_str()?)?;
+        Some(start(trim) != start(find(&lane["clips"], id(trim))?))
     }
 
     pub(super) fn video_snapshot(&mut self) -> Option<Rc<Value>> {
@@ -27,6 +42,7 @@ impl CreationPanel {
             return Some(snapshot.sequence.clone());
         }
         let sequence = Rc::new(self.sequence()?.clone());
+        self.video.geometry.take();
         self.video.snapshot = Some(Snapshot {
             project: id(project).to_owned(), revision: project["revision"].clone(), sequence: sequence.clone(),
         });

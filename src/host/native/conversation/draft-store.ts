@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { AtomicJsonPrecommitError } from '../../../main/atomic-json-file'
-import { isNativeAttachmentMimeType, type NativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
+import { isDesktopAttachmentMimeType, type DesktopAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
 import { isNativeReferencePath } from '../../../shared/desktop-protocol/native-references'
 import {
   nativeDraftKeyId, sameDraftKey, validateNativeDraftKey,
@@ -27,7 +27,7 @@ export type NativeDraftFileSystem = Pick<typeof fs, 'open' | 'mkdir' | 'rename' 
 interface BlobReceipt { file: string; bytes: number; sha256: string }
 interface StoredSnapshot {
   text: string
-  attachments: Array<{ name: string; mimeType: NativeAttachmentMimeType; blob: BlobReceipt }>
+  attachments: Array<{ name: string; mimeType: DesktopAttachmentMimeType; blob: BlobReceipt }>
   references: Array<{ name: string; path: string; blob: BlobReceipt }>
 }
 interface RecordEntry { key: NativeDraftKey; revision: number; snapshot: StoredSnapshot | null }
@@ -55,7 +55,7 @@ export function validateNativeDraftSnapshot(value: NativeDraftSnapshot): void {
     || !Array.isArray(value.attachments) || !Array.isArray(value.references)) fail()
   for (const image of value.attachments) {
     if (!label(image.name) || !(image.bytes instanceof Uint8Array) || image.bytes.length < 1
-      || !isNativeAttachmentMimeType(image.mimeType)) fail()
+      || !isDesktopAttachmentMimeType(image.mimeType)) fail()
   }
   for (const ref of value.references) {
     if (!label(ref.name) || !isNativeReferencePath(ref.path) || typeof ref.content !== 'string') fail()
@@ -134,7 +134,7 @@ export class NativeDraftStore {
       if (!fields(s, ['text', 'attachments', 'references']) || !isDraftText(s.text)
         || !Array.isArray(s.attachments) || !Array.isArray(s.references)) fail()
       for (const a of s.attachments) {
-        if (!fields(a, ['name', 'mimeType', 'blob']) || !label(a.name) || !isNativeAttachmentMimeType(a.mimeType)) fail()
+        if (!fields(a, ['name', 'mimeType', 'blob']) || !label(a.name) || !isDesktopAttachmentMimeType(a.mimeType)) fail()
         blob(a.blob)
       }
       for (const r of s.references) {
@@ -239,7 +239,8 @@ export class NativeDraftStore {
       this.document = undefined
       throw error
     }
-    if (durability) {
+    // Windows syncs the staged file above; opening a directory for fsync is POSIX-only.
+    if (durability && process.platform !== 'win32') {
       try {
         await this.syncDirectory(this.directory)
         if (durability === 'stage') await this.syncDirectory(dirname(this.directory))

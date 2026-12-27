@@ -31,10 +31,25 @@ fn sources<'a>(sequences: &'a [Value], current: &'a str) -> Vec<&'a Value> {
     sequences.iter().filter(|seq| !excluded.contains(id(seq)) && extent(seq) > 0).collect()
 }
 
-fn current_angle(part: &Value, sheet: &Value, cursor: i64) -> usize {
-    let at = cursor - start(part);
-    rows(&sheet["cuts"]).iter().filter(|c| frame(&c["at"]) <= at).max_by_key(|c| frame(&c["at"]))
-        .and_then(|cut| rows(&part["angles"]).iter().position(|a| a["id"] == cut["angleId"])).unwrap_or_default()
+impl VideoState {
+    fn current_angle(&self, part: &Value, sheet: &Value) -> usize {
+        let at = self.program_frame() - start(part);
+        rows(&sheet["cuts"]).iter().filter(|c| frame(&c["at"]) <= at).max_by_key(|c| frame(&c["at"]))
+            .and_then(|cut| rows(&part["angles"]).iter().position(|a| a["id"] == cut["angleId"])).unwrap_or_default()
+    }
+}
+
+#[test]
+fn camera_highlight_follows_skim_across_draft_cut_without_retargeting_edits() {
+    let part = json!({"start":20,"duration":30,"angles":[{"id":"a"},{"id":"b"}]});
+    let draft = json!({"cuts":[{"at":5,"angleId":"b"}]});
+    let mut video = VideoState::default();
+    video.cursor = 24;
+    video.assist.preview = Some(25);
+    assert_eq!(video.current_angle(&part, &draft), 1);
+    assert_eq!(video.cursor - start(&part), 4);
+    video.assist.preview = None;
+    assert_eq!(video.current_angle(&part, &draft), 0);
 }
 
 fn cut(part: &mut Value, at: i64, angle: &str) {
@@ -137,7 +152,7 @@ impl CreationPanel {
         let scope = composition_scope(&self.video.project, seq);
         let take = Take::new(&format!("{scope}/{}", id(part)), &self.data["project"]);
         let sheet = take.draft(&self.form).unwrap_or(part);
-        current_angle(part, sheet, self.video.cursor)
+        self.video.current_angle(part, sheet)
     }
 
     fn camera_rolling(&self) -> bool {
@@ -152,7 +167,8 @@ impl CreationPanel {
         let cuts = rows(&draft.unwrap_or(part)["cuts"]);
         let local = self.video.cursor - start(part);
         let inside = contains(part, self.video.cursor);
-        let selected = current_angle(part, draft.unwrap_or(part), self.video.cursor);
+        let shown = self.video.program_frame();
+        let selected = self.video.current_angle(part, draft.unwrap_or(part));
         let switching = self.video.switcher == id(part);
         let mix = part["audioId"].as_str();
         let title = if !inside { crate::i18n::tr("播放头在段外") } else if rolling { crate::i18n::tr("点机位记切") }
@@ -188,7 +204,7 @@ impl CreationPanel {
             let key = id(part).to_owned();
             let camera = id(angle).to_owned();
             if inside {
-                let active = selected == i;
+                let active = contains(part, shown) && selected == i;
                 let (take, camera) = (take.clone(), camera.clone());
                 let item = find(items, &camera);
                 let short = crate::tr_format!("{} {} 号", "{} #{}", if active { "✓" } else { crate::i18n::tr("切至") }, i + 1);
@@ -237,7 +253,7 @@ impl CreationPanel {
             let number = angles.iter().position(|a| a["id"] == c["angleId"]).map(|n| n + 1).unwrap_or_default();
             let text = crate::tr_format!("{} 帧 · {} 号{}", "{} frames · #{} {}", at, number, if at < duration(part) { "" } else { crate::i18n::tr(" · 段外") });
             marks = marks.child(self.action(format!("{prefix}/jump/{at}"), &text, window, cx,
-                move |this, _| this.timeline_seek(head + at)).selected(at == local).px_2());
+                move |this, _| this.timeline_seek(head + at)).selected(head + at == shown).px_2());
         }
         if !rolling && cuts.iter().any(|c| frame(&c["at"]) == local) {
             marks = marks.child(self.action(format!("{prefix}/delete-cut"), crate::i18n::tr("移除此切点"), window, cx, move |this, cx| {

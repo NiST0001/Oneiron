@@ -287,6 +287,9 @@ impl CreationPanel {
     fn caption_transcription(&mut self, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let model = format!("{scope}/model");
         let language = format!("{scope}/language");
+        let voice = format!("{scope}/voice");
+        let cloud = format!("{scope}/remote");
+        let remote = self.form[&cloud] == true;
         let mode = format!("{scope}/overwrite");
         let replace = self.form[&mode] == true;
         let mut actions = style::actions();
@@ -298,20 +301,29 @@ impl CreationPanel {
         }
         let title = if replace { crate::i18n::tr("转写并覆盖全部字幕") } else { crate::i18n::tr("转写并追加字幕") };
         div().flex().flex_col().gap_2()
-            .child(self.field(&model, crate::i18n::tr("本机 Whisper 模型绝对路径"), "", window, cx))
-            .child(self.field(&language, crate::i18n::tr("语言代码（如 zh、en，留空自动识别）"), "", window, cx))
+            .child(self.field(&model, crate::i18n::tr("留空使用语音设置，或指定本机 Whisper 模型绝对路径"), "", window, cx))
+            .child(self.action(format!("{scope}/cloud"), crate::i18n::tr("允许向兼容接口发送音频或文字（可能收费）"), window, cx, move |this, _| {
+                this.form[&cloud] = json!(!remote);
+            }).selected(remote))
+            .child(self.field(&language, crate::i18n::tr("语言代码（留空沿用语音设置，auto 自动识别）"), "", window, cx))
             .child(actions.child(self.action(format!("{scope}/submit/{replace}"), title, window, cx, move |this, cx| {
                 let model = this.value(&model, cx);
                 let language = this.value(&language, cx);
-                if !std::path::Path::new(model.trim()).is_absolute() {
+                if !model.trim().is_empty() && !std::path::Path::new(model.trim()).is_absolute() {
                     this.error = Some(crate::i18n::tr("请填写本机 Whisper 模型的绝对路径").into());
                     return;
                 }
-                let mut args = json!({"sequenceId":this.video.sequence, "model":model.trim(), "replace":replace});
+                let mut args = json!({"sequenceId":this.video.sequence, "model":model.trim(), "replace":replace, "remote":remote && model.trim().is_empty()});
                 if !language.trim().is_empty() { args["language"] = json!(language.trim()); }
                 this.form[&mode] = Value::Null;
                 this.send("captions.transcribe", args, cx);
             })))
+            .child(self.body_field(&voice, crate::i18n::tr("配音文本"), "", window, cx))
+            .child(self.action(format!("{scope}/synthesize"), crate::i18n::tr("合成配音并加入视频素材库"), window, cx, move |this, cx| {
+                let text = this.value(&voice, cx);
+                if text.trim().is_empty() { this.error = Some(crate::i18n::tr("请填写配音文本").into()); return; }
+                this.send("captions.synthesize", json!({"sequenceId":this.video.sequence,"text":text,"remote":remote}), cx);
+            }))
     }
 
     fn caption_batch(&mut self, scope: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -491,9 +503,10 @@ impl CreationPanel {
         let transcription = format!("{scope}/transcription");
         let open = self.form[&transcription] == true;
         let toggle = transcription.clone();
-        bar = bar.child(self.action(format!("{scope}/toggle-transcription"), crate::i18n::tr("本机自动字幕"), window, cx, move |this, _| {
+        bar = bar.child(self.action(format!("{scope}/toggle-transcription"), crate::i18n::tr("语音转写与配音"), window, cx, move |this, _| {
             this.form[&toggle] = json!(!open);
             this.form[&format!("{toggle}/overwrite")] = Value::Null;
+            this.form[&format!("{toggle}/remote")] = Value::Null;
         }).selected(open));
         let batch = format!("{scope}/batch");
         let expanded = !cues.is_empty() && self.form[&batch] == true;

@@ -29,7 +29,7 @@ export async function generate({ op, args }: CreationCommand, open: OpenProject,
   return args.image && job?.outputId ? { ...view, imageOutputId: job.outputId } : view
 }
 
-export async function deleteHistory(open: OpenProject, args: CreationCommand['args']) {
+export function historySelection(open: OpenProject, args: CreationCommand['args']) {
   const { project } = open
   const job = project.jobs.find(j => j.id === args.id)
   const node = project.nodes?.find(n => n.id === (job?.nodeId ?? args.nodeId))
@@ -50,6 +50,12 @@ export async function deleteHistory(open: OpenProject, args: CreationCommand['ar
     ids.add(args.assetId)
   }
   const files = project.assets.filter(a => ids.has(a.id)).map(a => a.id)
+  return { files, job, node, ids, remaining }
+}
+
+export async function deleteHistory(open: OpenProject, args: CreationCommand['args']) {
+  const { project } = open
+  const { files, job, node, ids, remaining } = historySelection(open, args)
   const notice = files.length ? await deleteAssets(open, files) : undefined
   if (node?.assetId && ids.has(node.assetId) && !project.assets.some(a => a.id === node.assetId)) delete node.assetId
   if (!notice) {

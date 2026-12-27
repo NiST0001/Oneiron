@@ -58,10 +58,17 @@ function transport(stream: Duplex, receive: (value: Record<string, any>) => void
             if (envelope.kind === 'request' && envelope.method === 'creation.request') {
               return { number: (path, n) => path[0] === 'params' && path[1] === 'args' ? Number.isFinite(n) : undefined }
             }
-            // Reflection sends signed targets and fractional impact. IDs and revisions stay canonical.
-            if (envelope.kind === 'request' && envelope.method === 'bot.request' && envelope.params?.action === 'learn') {
-              return { number: (path, n) => path[0] === 'params' && path[1] === 'insights'
-                && (path[3] === 'target' || path[3] === 'impact') ? Number.isFinite(n) : undefined }
+            // Model output belongs to the operation. Keep request IDs, sources and revisions canonical.
+            if (envelope.kind === 'request' && envelope.method === 'bot.request') {
+              const action = envelope.params?.action
+              const field = action === 'people' ? 'update' : action === 'commit' ? 'changes' : action === 'learn' ? 'insights' : undefined
+              if (field) return { number: (path, n) => {
+                if (path[0] !== 'params') return
+                if (path[1] === field) return Number.isFinite(n)
+                // Reflection sends stored evidence back verbatim, including older signed scores.
+                if (action === 'learn' && path[1] === 'facts' && path[2] === '[]' && path.length === 4
+                  && (path[3] === 'weight' || path[3] === 'confidence')) return Number.isFinite(n)
+              } }
             }
             if (envelope.kind === 'response' && numericReply?.(envelope.id)) {
               return { number: (path, n) => path[0] === 'value' ? Number.isFinite(n) : undefined }
@@ -106,7 +113,7 @@ function transport(stream: Duplex, receive: (value: Record<string, any>) => void
 
 export interface DesktopRuntimeRequest {
   name: import('../shared/slash-commands').PiRuntimeCommand | 'session-leaf'
-    | 'fork-points' | 'rewind-entry' | 'rewind-mode' | 'task-edit' | 'bot-compact' | 'bot-reflect' | 'bot-wakeup' | 'bot-group' | 'bot-group-stop'
+    | 'fork-points' | 'rewind-entry' | 'rewind-mode' | 'task-edit' | 'bot-compact' | 'bot-reflect' | 'bot-wakeup' | 'bot-wakeup-stop' | 'bot-group' | 'bot-group-stop'
   task?: import('../shared/desktop-protocol/native-p4-tasks').TaskEdit
   argument: string
   sessionId: string
@@ -193,7 +200,8 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
         return null
       }
       assertCurrent()
-      if (message.method === 'bot.request' && options.bot) return options.bot(message.params)
+      // JSON omits undefined, but every successful reply must carry a value.
+      if (message.method === 'bot.request' && options.bot) return (await options.bot(message.params)) ?? null
       if (message.method === 'creation.enabled') return options.creation?.enabled() ?? false
       if (message.method === 'creation.request') {
         const p = record(message.params); exact(p, ['toolCallId', 'op', 'args'])

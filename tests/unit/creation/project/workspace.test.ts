@@ -1226,11 +1226,11 @@ it.each(['image', 'video'] as const)('%s 模型目录在途时仍可修改和预
       id: 's', fps: 24, tracks: [{ id: 't', kind: 'aiVideo', start: 0, duration: 120, model: 'fixture', director: { prompt: '微光' } }]
     } })
     const clip = { ...target(project), sequenceId: 's', trackId: 't', provider: 'jimeng-novel' }
-    for (const op of ['generate.preview', 'generate.confirm']) {
-      await expect(send(op, clip, 'session')).rejects.toThrow('请在创作窗口操作')
-    }
+    await expect(send('generate.confirm', clip, 'session')).rejects.toThrow('请在创作窗口操作')
     const before = vi.mocked(runVisual).mock.calls.length
-    expect(await send('generate.preview', clip)).toMatchObject({ generationPreview: { submissionPrompt: expect.stringContaining('微光') } })
+    const preview = await send('generate.preview', clip)
+    expect(preview).toMatchObject({ generationPreview: { submissionPrompt: expect.stringContaining('微光') } })
+    expect(await send('generate.preview', clip, 'session')).toEqual(preview)
     expect(runVisual).toHaveBeenCalledTimes(before)
     vi.mocked(runVisual).mockResolvedValueOnce({ status: 'draft', error: '请先登录' })
     const confirmed = await send<OpenProject>('generate.confirm', clip)
@@ -1422,6 +1422,7 @@ it('A 创建并整批编辑双造型角色和道具，迁移后恢复历史；B 
   expect(JSON.parse(await readFile(saved.entry.file, 'utf8'))).toEqual(project)
   await expect(A.send('save', target(imported))).rejects.toThrow('版本已更新')
   const { entry } = await A.send<OpenProject>('open', target(project))
+  await A.restart() // Release the project watcher before moving the directory on Windows.
   const moved = join(B.root, '迁入'), file = await moveProject(entry.file, moved)
   expect(await A.send('home')).toMatchObject({ removedProjects: [project.id] })
   expect(await A.send('home')).not.toHaveProperty('removedProjects')

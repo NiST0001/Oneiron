@@ -4,6 +4,12 @@ import { createNativeDataMigration, type NativeDataMigrationPorts } from '../../
 import type { MigrationConfigFile, MigrationExportIntent, MigrationImportIntent } from '../../../../src/shared/native-data-migration'
 import { defaultDockLayout, normalizeDockLayout, leaf } from '../../../../src/shared/native-layout-migration'
 
+// The in-memory filesystem below models a POSIX volume, including '/' directory entries.
+vi.mock('node:path', async original => {
+  const { posix } = await original<typeof import('node:path')>()
+  return { ...posix, default: posix }
+})
+
 /** Entirely in-memory IO. No real directories, profiles, CLI, SDK, network, or timer. */
 function fixture() {
   type Node = { ino: bigint; data: Buffer; directory: boolean; links: bigint; modified: bigint }

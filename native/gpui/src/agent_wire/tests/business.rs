@@ -139,6 +139,13 @@ fn rewind_recovery_wire_requires_saved_target_and_exact_interactive_args() {
 fn bot_edits_and_group_operations_reach_the_interactive_business_wire() {
     let mut session = ready();
     for (op, args) in [
+        ("channel.list", json!({"botId":"member"})),
+        ("channel.bind", json!({"botId":"member","provider":"qq","appId":"123","secret":"example"})),
+        ("channel.block", json!({"botId":"member","provider":"qq","appId":"123","kind":"group","id":"room","enabled":true})),
+        ("channel.retry", json!({"botId":"member","provider":"qq","appId":"123","seq":1})),
+        ("channel.export", json!({"botId":"member","provider":"qq","appId":"123","directory":"/tmp"})),
+        ("channel.clear", json!({"botId":"member","provider":"qq","appId":"123"})),
+        ("channel.unbind", json!({"botId":"member","provider":"qq","appId":"123"})),
         ("mind.edit", json!({"botId":"member","change":{"edit":"update","id":"trait","value":-0.25,"revision":1}})),
         ("group.save", json!({"group":{"name":"编辑部","announcement":"","mode":"free","host":"","members":[]}})),
         ("group.read", json!({"groupId":"room"})),

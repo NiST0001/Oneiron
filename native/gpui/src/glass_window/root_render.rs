@@ -401,6 +401,11 @@ impl Render for RootView {
         let workbench = self.backend.as_ref().and_then(|backend| backend.workbench()).cloned();
         let palette = if forced { crate::theme::NativePalette::Contrast } else { Default::default() };
         let notifications = crate::p4_models::panel_style::notifications::mount(palette, reserve.as_f32(), window, cx);
+        if opening.is_none() && window.is_visible() && window.is_window_active()
+            && let Some(message) = self.backend.as_mut().and_then(|backend| backend.update_notice.take())
+        {
+            crate::p4_models::panel_style::notifications::show(&message, window, cx);
+        }
         crate::p4_models::panel_style::notifications::sync("project-notice", self.backend.as_ref().and_then(|b| b.project_picker.notice), window, cx);
         let recents = if home { self.oneiron_recent_panel(!blocked, reduced, forced, window, cx) }
             else { self.oneiron_recents = Default::default(); None };

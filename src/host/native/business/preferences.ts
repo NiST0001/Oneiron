@@ -1,3 +1,6 @@
+import { checkForUpdate, releasePage } from './updates'
+import { MultimodalStore } from '../../../main/multimodal/settings'
+import { SpeechStore } from '../../../main/speech/settings'
 import { join } from 'node:path'
 import { writeAtomicJson } from '../../../main/atomic-json-file'
 import type { NativeConversationTarget } from '../../../shared/desktop-protocol/native-conversation'
@@ -27,6 +30,7 @@ export interface NativeSessionPreferencesLease {
   set(patch: NativeSessionPreferencesPatch): Promise<void>
 }
 interface PreferencesPorts {
+  openExternal?: ((url: string, guard: () => void) => Promise<void>) | undefined
   tools?: import('./external-tools').ExternalTools
   display: Pick<NativeDisplaySettingsStore, 'read' | 'patchPreferences'>
   setTheme(themeId: ThemeId, guard: () => void): Promise<unknown>
@@ -38,7 +42,7 @@ interface PreferencesPorts {
   migration?: string | undefined
   readOnly?: boolean
 }
-const operations = ['read', 'theme.set', 'display.set', 'migration.set', 'tools.set', 'tools.check', 'session.read', 'session.set', 'about', 'about.page', 'diagnostics.read'] as const
+const operations = ['read', 'theme.set', 'display.set', 'migration.set', 'tools.set', 'tools.check', 'speech.set', 'multimodal.set', 'session.read', 'session.set', 'about', 'about.page', 'update.check', 'update.open', 'diagnostics.read'] as const
 const object = (raw: unknown): Record<string, unknown> => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid preferences arguments')
   return raw as Record<string, unknown>
@@ -55,10 +59,12 @@ export function parseNativeSessionPreferencesPatch(raw: unknown): NativeSessionP
   return { [key]: value }
 }
 export function createNativePreferencesDomain(ports: PreferencesPorts): NativeBusinessDomain {
+  const speech = new SpeechStore(ports.about.profileDir)
+  const multimodal = new MultimodalStore(ports.about.profileDir)
   let migration = ports.migration
   return {
     domain: 'preferences', operations,
-    async shutdown() { await ports.tools?.shutdown() },
+    async shutdown() { await Promise.all([ports.tools?.shutdown(), speech.shutdown(), multimodal.shutdown()]) },
     async execute(operation, raw, context) {
       context.assertCurrent()
       if (ports.readOnly && operation.endsWith('.set')) throw new Error('Read-only preferences')
@@ -72,6 +78,8 @@ export function createNativePreferencesDomain(ports: PreferencesPorts): NativeBu
         if (operation === 'tools.check') return ports.tools.check(args.tool, args.path, context.assertCurrent)
         return ports.tools.save(args.paths, context.assertCurrent)
       }
+      if (operation === 'speech.set') return speech.save(args, context.assertCurrent)
+      if (operation === 'multimodal.set') return multimodal.save(args, context.assertCurrent)
       if (operation === 'migration.set') {
         if (count !== 1 || args.confirmed !== true || (migration !== 'ready' && migration !== 'failed')) {
           throw new Error('Profile migration requires confirmation and the default profile')
@@ -94,8 +102,12 @@ export function createNativePreferencesDomain(ports: PreferencesPorts): NativeBu
           ? await ports.display.patchPreferences(args.patch, context.assertCurrent)
           : await ports.display.read({}, context.assertCurrent)
         const tools = operation === 'read' && ports.tools ? await ports.tools.read() : undefined
+        const [voice, media] = operation === 'read' && !ports.readOnly ? await Promise.all([
+          speech.read().catch(() => ({ error: true })),
+          multimodal.read().catch(() => ({ error: true }))
+        ]) : []
         if (operation === 'read') context.assertCurrent()
-        return { display, ...(tools && { tools }), ...(operation === 'read' && migration ? { migration } : {}) }
+        return { display, ...(voice && { speech: voice }), ...(media && { multimodal: media }), ...(tools && { tools }), ...(operation === 'read' && migration ? { migration } : {}) }
       }
       if (session) {
         if (operation === 'session.set' && (count !== 2 || typeof args.expectedBackendId !== 'string' || !args.expectedBackendId)) throw new Error('Invalid session owner')
@@ -118,6 +130,13 @@ export function createNativePreferencesDomain(ports: PreferencesPorts): NativeBu
         }
         const result = await lease.read(); context.assertCurrent(); lease.assertCurrent()
         return result
+      }
+      if (operation === 'update.check' || operation === 'update.open') {
+        if (ports.readOnly) throw new Error('Read-only preferences')
+        if (operation === 'update.check') return checkForUpdate(ports.about.version)
+        if (!ports.openExternal) throw new Error('External URL unavailable')
+        await ports.openExternal(releasePage, context.assertCurrent)
+        return { opened: true }
       }
       if (operation === 'about' || operation === 'about.page') {
         const offset = operation === 'about.page' ? args.offset : 0

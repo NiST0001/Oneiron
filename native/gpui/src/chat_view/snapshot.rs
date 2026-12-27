@@ -128,6 +128,24 @@ impl BackendRow {
         self.user == other.user && self.text == other.text && self.tool_group == other.tool_group
     }
 
+    pub(super) fn same_layout(&self, other: &Self) -> bool {
+        if !self.user || !other.user { return self == other; }
+        self.same_body(other) && match (&self.user_images, &other.user_images) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_layout(b),
+            _ => false,
+        }
+    }
+
+    pub(super) fn same_index(&self, other: &Self) -> bool {
+        self.render_key == other.render_key && self.sdk_id == other.sdk_id && self.user == other.user
+            && self.turn_break() == other.turn_break()
+    }
+
+    fn turn_break(&self) -> bool {
+        self.user || (self.tool_group.is_none() && !self.latest_page && self.sdk_id.is_none())
+    }
+
     pub(super) fn merge_key(&self) -> Option<MergeRowKey> {
         self.render_key.map(MergeRowKey::Message)
     }
@@ -157,7 +175,7 @@ impl MergeRowIndex {
                 index.sdk.entry(id.clone()).and_modify(|slot| *slot = None).or_insert(Some(i));
             }
             if row.user { index.users.push(i); }
-            if row.user || (row.tool_group.is_none() && !row.latest_page && row.sdk_id.is_none()) {
+            if row.turn_break() {
                 index.turn_breaks.push(i);
             }
         }

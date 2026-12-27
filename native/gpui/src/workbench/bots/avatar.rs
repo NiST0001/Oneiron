@@ -5,7 +5,7 @@ use crop::Crop;
 use crate::system::file_picker::{Mode, PickerOutcome};
 use gpui::{Image, ImageFormat, ObjectFit, img};
 use oneiron_native_dev::{jpeg_preview_worker::decode_still, private_preview::base64};
-use std::{io::Cursor, sync::Arc};
+use std::sync::Arc;
 
 pub(super) type Picture = Arc<Image>;
 
@@ -84,6 +84,17 @@ impl BotPanel {
         }).absolute().inset_0().size_full())
     }
 
+    pub(crate) fn avatar_event(&mut self, data: &Value) {
+        let id = label(&data["botId"]);
+        let next = data["avatar"].as_str().and_then(base64).map(picture);
+        if self.page == Page::Profile && self.form["botId"] == id {
+            if !self.avatar.changed() { self.avatar.current = next.clone(); }
+            self.avatar.saved = next.clone();
+        }
+        if let Some(image) = next { self.avatars.insert(id.to_owned(), image); }
+        else { self.avatars.remove(id); }
+    }
+
     pub(super) fn set_directory(&mut self, items: Value) {
         let Value::Array(mut rows) = items else { return; };
         self.avatars = pictures(&mut rows, "botId");
@@ -138,6 +149,24 @@ impl BotPanel {
             });
         }).detach();
     }
+}
+
+#[test]
+fn avatar_event_updates_the_member_and_preserves_local_edits_and_room_icon() {
+    let mut panel = BotPanel::new(Default::default(), false);
+    panel.set_directory(json!([{"botId":"a","avatar":"AQID"}, {"botId":"b","avatar":"BAUG"}]));
+    panel.rooms.set_list(json!([{"id":"a","avatar":"BAUG"}]));
+    panel.show(Page::Profile, json!({"botId":"a"}));
+    panel.avatar_event(&json!({"botId":"a","avatar":"BwgJ"}));
+    assert_eq!(panel.avatar.current.as_ref().unwrap().bytes(), &[7, 8, 9]);
+    assert!(!panel.avatar.changed());
+    panel.avatar.current = Some(picture(vec![2, 3]));
+    panel.avatar_event(&json!({"botId":"a","avatar":null}));
+    assert!(!panel.avatars.contains_key("a"));
+    assert_eq!(panel.avatars["b"].bytes(), &[4, 5, 6]);
+    assert_eq!(panel.rooms.avatars["a"].bytes(), &[4, 5, 6]);
+    assert_eq!(panel.avatar.current.as_ref().unwrap().bytes(), &[2, 3]);
+    assert!(panel.avatar.changed());
 }
 
 #[test]

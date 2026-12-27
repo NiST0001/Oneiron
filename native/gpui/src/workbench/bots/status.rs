@@ -20,7 +20,7 @@ impl BotPanel {
 
     pub(super) fn read_status(&mut self, cx: &mut Context<Self>) {
         self.status_read = Some(Instant::now());
-        self.send("status", json!({"botId": self.selected["botId"], "page": self.form["page"]}), cx);
+        self.send("status", json!({"botId": self.selected["botId"], "page": self.form["page"], "wakeOffset": self.form["wakeOffset"]}), cx);
     }
 
     pub(crate) fn refresh_status(&mut self, now: Instant, cx: &mut Context<Self>) {
@@ -119,13 +119,72 @@ impl BotPanel {
         if self.fold_frame.is_some() { window.request_animation_frame(); }
     }
 
+    fn wake_page(&mut self, offset: Option<u64>, cx: &mut Context<Self>) {
+        self.form = json!({"wakeOffset": offset});
+        self.scroll.set_offset(Default::default());
+        self.read_status(cx);
+    }
+
+    fn wake_history(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        use crate::i18n::tr;
+        let page = &self.facts["wakeup"]["history"];
+        let offset = page["offset"].as_u64().unwrap_or_default();
+        let mut actions = style::actions().child(self.action("wake-back", tr("返回"), window, cx,
+            |p, cx| p.wake_page(None, cx)));
+        if offset > 0 {
+            actions = actions.child(self.action("wake-prev", tr("上一页"), window, cx,
+                move |p, cx| p.wake_page(Some(offset.saturating_sub(10)), cx)));
+        }
+        if page["hasMore"] == true {
+            actions = actions.child(self.action("wake-next", tr("下一页"), window, cx,
+                move |p, cx| p.wake_page(Some(offset + 10), cx)));
+        }
+        let mut body = style::settings_page(self.palette).child(actions);
+        if page.is_object() && rows(&page["items"]).is_empty() {
+            body = body.child(tr("暂无唤醒记录"));
+        }
+        for item in rows(&page["items"]) {
+            let start = item["started"].as_f64().unwrap_or_default();
+            let end = item["at"].as_f64().unwrap_or(start);
+            let mut card = style::settings_card(state(&Value::Null, item), "", self.palette, cx)
+                .child(format!("{} · {} · {}", absolute(start), duration_label(end - start), label(&item["model"]["id"])))
+                .child(style::settings_row(tr("计划时间"), &absolute(item["scheduled"].as_f64().unwrap_or_default()), self.palette));
+            for (key, title) in [("intent", "唤醒意图"), ("summary", "执行结果"), ("message", "私聊消息"), ("error", "错误")] {
+                if let Some(text) = item[key].as_str().filter(|t| !t.is_empty()) {
+                    let value = if key == "intent" && ["idle:", "initial:"].iter().any(|prefix| label(&item["planId"]).starts_with(*prefix)) {
+                        tr("根据目标和记忆安排下一步")
+                    } else { text };
+                    card = card.child(style::settings_hint(tr(title), self.palette)).child(value.to_owned());
+                }
+            }
+            body = body.child(card);
+        }
+        body
+    }
+
     pub(super) fn status(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.advance_folds(window, cx);
+        if self.form["wakeOffset"].is_u64() { return self.wake_history(window, cx); }
         if self.form["page"]["person"].is_string() { return self.people_page(window, cx); }
         if self.form["page"].is_object() { return self.personality_page(window, cx); }
         let (s, palette) = (&self.facts, self.palette);
         let mut body = style::settings_page(palette).child(style::settings_header(label(&self.selected["name"]), crate::i18n::tr("智能体状态"), palette)
             .child(self.action("refresh-status", crate::i18n::tr("刷新"), window, cx, Self::read_status)));
+        let wake = &s["wakeup"];
+        if wake.is_object() {
+            let next = &wake["next"];
+            let time = next["at"].as_f64().map(absolute).unwrap_or_else(|| {
+                crate::i18n::tr(if wake["enabled"] == true { "暂无唤醒计划" } else { "已暂停" }).to_owned()
+            });
+            let mut card = style::settings_card(crate::i18n::tr("下次唤醒"), "", palette, cx).child(time);
+            if label(&next["id"]).starts_with("initial:") {
+                card = card.child(crate::i18n::tr("根据目标和记忆安排下一步"));
+            } else if let Some(intent) = next["intent"].as_str() {
+                card = card.child(intent.to_owned());
+            }
+            body = body.child(card.child(style::actions().child(self.action("wake-history", crate::i18n::tr("唤醒历史"), window, cx,
+                |p, cx| p.wake_page(Some(0), cx)))));
+        }
         let cognitive = s["cognitive"] == true;
         if cognitive {
             body = body.child(style::actions().child(self.action("mind-page", crate::i18n::tr("人格与成长"), window, cx,

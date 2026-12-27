@@ -50,32 +50,83 @@ pub(super) fn pick(seq: &Value, block: &Value, mut selected: Vec<String>) -> Vec
     selected
 }
 
-// Project the same explicit picks and implicit audio links as editGroup.
-// Collect first, then append: dragging down must not move a cut twice.
-pub(super) fn move_preview(seq: &mut Value, ids: &[String], delta: i64, target: Option<&str>) -> Result<(), String> {
-    let links: BTreeSet<_> = members(seq, ids).filter_map(|(_, c)| link(c).map(str::to_owned)).collect();
-    let dest = target.and_then(|key| find(&seq["tracks"], key));
-    if let Some(t) = dest {
-        editable(t)?;
-        if members(seq, ids).any(|(lane, c)| audio(lane) != audio(t) && !(audio(lane) && c["link"].is_string())) {
-            return Err(crate::i18n::tr("片段和目标轨道类型不匹配").into());
+// Resolve implicit picture/sound pairs once against the untouched revision.
+pub(super) struct MovePlan {
+    pub(super) lanes: Vec<usize>,
+    picks: BTreeSet<String>,
+    links: BTreeSet<String>,
+    first: Option<i64>,
+    first_ai: Option<i64>,
+}
+
+impl MovePlan {
+    pub(super) fn new(seq: &Value, ids: &[String]) -> Self {
+        let picks: BTreeSet<_> = ids.iter().cloned().collect();
+        let tracks = rows(&seq["tracks"]);
+        let links: BTreeSet<_> = tracks.iter().flat_map(blocks).filter(|c| picks.contains(id(c)))
+            .filter_map(link).map(str::to_owned).collect();
+        let mut lanes = Vec::new();
+        let mut first = None;
+        let mut first_ai = None;
+        for (i, lane) in tracks.iter().enumerate() {
+            for c in blocks(lane) {
+                if !picks.contains(id(c)) && !link(c).is_some_and(|key| links.contains(key)) { continue; }
+                if lanes.last() != Some(&i) { lanes.push(i); }
+                let at = start(c);
+                first = Some(at.min(first.unwrap_or(at)));
+                if ai(c) { first_ai = Some(at.min(first_ai.unwrap_or(at))); }
+            }
         }
+        Self { lanes, picks, links, first, first_ai }
     }
-    let ids: BTreeSet<_> = ids.iter().map(String::as_str).collect();
-    let sound = dest.map(audio);
+
+    // Clamp on the AI grid, not on the earlier media clip's arbitrary frame.
+    pub(super) fn aligned_delta(&self, seq: &Value, delta: i64, nudge: bool) -> i64 {
+        if delta == 0 { return 0; }
+        let first = self.first.unwrap_or_default();
+        let Some(at) = self.first_ai else { return delta.max(-first) };
+        let target = if nudge {
+            seconds_to_frames(seq, ((at as f64 / fps(seq)).round() + delta as f64).max(0.))
+        } else { second_at(seq, at + delta) };
+        let floor = at - first;
+        if target >= floor { return target - at; }
+        let seconds = (floor as f64 / fps(seq)).round();
+        let nearest = seconds_to_frames(seq, seconds);
+        let legal = if nearest < floor { seconds_to_frames(seq, seconds + 1.) } else { nearest };
+        legal - at
+    }
+}
+
+pub(super) fn move_preview(seq: &mut Value, ids: &[String], delta: i64, target: Option<&str>) -> Result<(), String> {
+    let plan = MovePlan::new(seq, ids);
+    apply_move(seq, &plan, delta, target)
+}
+
+// Collect first, then append: dragging down must not move a cut twice.
+pub(super) fn apply_move(seq: &mut Value, plan: &MovePlan, delta: i64, target: Option<&str>) -> Result<(), String> {
+    let tracks = list(seq, "tracks");
+    let destination = if let Some(key) = target {
+        let index = tracks.iter().position(|t| id(t) == key).ok_or(crate::i18n::tr("请选择目标轨道"))?;
+        editable(&tracks[index])?;
+        Some(index)
+    } else { None };
+    let sound = destination.map(|i| audio(&tracks[i]));
     let mut moved = Vec::new();
-    for track in list(seq, "tracks") {
-        let mut changed = false;
+    for &index in &plan.lanes {
+        let track = &mut tracks[index];
+        editable(track)?;
         let soundtrack = audio(track);
         let same_kind = sound == Some(soundtrack);
-        let change_lane = target.is_some_and(|dest| id(track) != dest);
+        if sound.is_some() && !same_kind && blocks(track).any(|c| plan.picks.contains(id(c)) && !(soundtrack && c["link"].is_string())) {
+            return Err(crate::i18n::tr("片段和目标轨道类型不匹配").into());
+        }
+        let change_lane = destination.is_some_and(|dest| index != dest);
         for group in ["clips", "generations"] {
             let Some(items) = track.get_mut(group).and_then(Value::as_array_mut) else { continue };
             items.retain_mut(|block| {
-                let explicit = ids.contains(id(block));
-                if !explicit && !link(block).is_some_and(|key| links.contains(key)) { return true; }
+                let explicit = plan.picks.contains(id(block));
+                if !explicit && !link(block).is_some_and(|key| plan.links.contains(key)) { return true; }
                 block["start"] = json!(start(block) + delta);
-                changed = true;
                 if change_lane && same_kind && (explicit || !soundtrack) {
                     moved.push((group, block.take()));
                     return false;
@@ -83,13 +134,10 @@ pub(super) fn move_preview(seq: &mut Value, ids: &[String], delta: i64, target: 
                 true
             });
         }
-        if changed {
-            editable(track)?;
-            refresh_extent(track);
-        }
+        if destination != Some(index) { refresh_extent(track); }
     }
-    if let Some(key) = target {
-        let to = list(seq, "tracks").iter_mut().find(|t| id(t) == key).ok_or(crate::i18n::tr("请选择目标轨道"))?;
+    if let Some(i) = destination {
+        let to = &mut tracks[i];
         for (group, block) in moved { list(to, group).push(block); }
         refresh_extent(to);
     }
@@ -108,17 +156,6 @@ pub(super) fn edit(op: &str, ids: &[String], delta: Option<i64>, track: Option<&
     json!({"op":op, "args":args})
 }
 
-// One group delta preserves relative offsets and linked sound. Only an AI block sets the grid.
-pub(super) fn aligned_delta(seq: &Value, ids: &[String], delta: i64, first: i64, nudge: bool) -> i64 {
-    let Some(at) = members(seq, ids).filter(|(_, block)| ai(block)).map(|(_, block)| start(block)).min()
-        else { return delta };
-    if delta == 0 { return 0; }
-    let target = if nudge {
-        seconds_to_frames(seq, ((at as f64 / fps(seq)).round() + delta as f64).max(0.))
-    } else { second_at(seq, at + delta) };
-    (target - at).max(-first)
-}
-
 fn command_at(action: Action, seq: &Value, ids: &[String], playhead: i64, track: &str) -> Option<Value> {
     let op = match action {
         Action::Remove | Action::RippleRemove => return Some(edit("clips.remove", ids, None, None)),
@@ -128,9 +165,9 @@ fn command_at(action: Action, seq: &Value, ids: &[String], playhead: i64, track:
         Action::Move => "clips.move",
         Action::Copy => return None,
     };
-    let first = members(seq, ids).map(|(_, c)| start(c)).min()?;
-    let delta = if let Action::Nudge(step) = action { step } else { playhead - first };
-    let delta = aligned_delta(seq, ids, delta, first, matches!(action, Action::Nudge(_)));
+    let plan = MovePlan::new(seq, ids);
+    let delta = if let Action::Nudge(step) = action { step } else { playhead - plan.first? };
+    let delta = plan.aligned_delta(seq, delta, matches!(action, Action::Nudge(_)));
     Some(edit(op, ids, Some(delta), (action == Action::PasteHere).then_some(track)))
 }
 
@@ -333,6 +370,23 @@ fn generation_edits_share_whole_seconds_on_both_lanes() {
         let (preview, commands, _) = trim.project(&seq, &ui).unwrap();
         assert_eq!(duration(subject(&preview, &key).unwrap()), 120);
         assert_eq!(commands[0]["args"]["duration"], 120);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mixed_paste_and_nudge_use_the_first_reachable_fractional_rate_second() {
+    let seq = json!({"fps":30000,"fpsDen":1001,"tracks":[
+        {"kind":"video","clips":[{"id":"c","start":46}],
+         "generations":[{"id":"g","kind":"aiVideo","start":539}]},
+        {"kind":"audio","clips":[{"id":"s","link":"g","start":539}]}
+    ]});
+    for selected in ["g", "s"] {
+        let ids = ["c".to_owned(), selected.to_owned()];
+        for action in [Action::Paste, Action::Move, Action::Nudge(-1)] {
+            let edit = command_at(action, &seq, &ids, 0, "").unwrap();
+            assert_eq!(edit["args"]["delta"], -30);
+        }
     }
 }
 

@@ -23,7 +23,7 @@ impl Lane {
 }
 
 impl CreationPanel {
-    fn video_block(&mut self, row: &Value, block: &Value, lane: Lane,
+    fn video_block(&mut self, geometry: &geometry::Geometry, row: &Value, block: &Value, lane: Lane,
         window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let track = if ai(block) { block } else { row };
         let clip = (!ai(block)).then_some(block);
@@ -45,16 +45,17 @@ impl CreationPanel {
             None if audio(track) && track["preview"] != true => track["selectedId"].as_str(),
             None => None,
         };
-        let asset = source.and_then(|key| find(&self.data["project"]["assets"], key)).cloned();
-        let thumb = asset.as_ref().and_then(|a| self.clip_thumb(track, block, a, width, height, window, cx));
-        let wave = asset.as_ref().and_then(|a| self.audio_waveform(track, clip, a, lane.rate, height, color));
+        let asset_index = source.and_then(|key| geometry.asset(key));
+        let asset = asset_index.map(|i| &self.data["project"]["assets"][i]);
+        let wave = asset.and_then(|a| self.audio_waveform(geometry, track, clip, a, lane.rate, height, color));
+        let name = clip_name(block, asset, row).to_owned();
+        let has_asset = asset.is_some();
         let title_height = if ai(track) && wave.is_some() { 18. } else { 20. };
         let title_left = left.max(lane.clip.left().as_f32());
         let title_width = (left + width).min(lane.clip.right().as_f32()) - title_left;
-        let name = clip_name(block, asset.as_ref(), row);
         let paired = audio(row) && self.generated_sound(block);
         let link = if paired { crate::i18n::tr("AI 原声 · ") } else if block["link"].is_string() { crate::i18n::tr("联 · ") }
-            else if ai(block) && asset.is_some() { "AI · " } else { "" };
+            else if ai(block) && has_asset { "AI · " } else { "" };
         let adjusting = self.video.drag.as_ref().and_then(|drag| match &drag.target {
             Target::Mark(field, clip) if clip == key && drag.target.clip_handle() => Some(*field),
             _ => None,
@@ -76,30 +77,33 @@ impl CreationPanel {
         let face = ElementId::from(format!("video-block-{}-{key}", id(track)));
         let enabled = self.ready() && row["locked"] != true && !row["linkedTrackId"].is_string();
         let mut content = div().relative().w_full().h(px(height)).flex().flex_col().justify_center().overflow_hidden();
-        if self.palette != NativePalette::Contrast
-            && let Some(entry) = thumb
-            && let Some(file) = entry.file.as_deref()
-            && entry.count > 0 && !entry.order.is_empty() {
-            let tile_h = height;
-            let tile_w = (tile_h * 16. / 9.).max(1.);
-            let tiles = ((width / tile_w).ceil() as usize).max(1);
+        let tile_w = (height * 16. / 9.).max(1.);
+        let tiles = ((width / tile_w).ceil() as usize).max(1);
+        if self.palette != NativePalette::Contrast && !audio(track)
+            && let Some(index) = asset_index
+            && let Some(entry) = self.clip_thumb(track, block, index, tiles.min(24), lane.rate) {
+            let cache = self.video.thumbs.picture(&entry.file, cx);
             let sheet_width = tile_w * entry.count as f32;
             let mut strip = div().absolute().inset_0().flex().overflow_hidden().opacity(0.52);
-            for i in 0..tiles {
-                let tile = entry.order.get(i % entry.order.len()).copied().unwrap_or(0);
+            let first = ((title_left - left) / tile_w).floor() as usize;
+            let stop = (((title_left + title_width - left) / tile_w).ceil() as usize).min(tiles);
+            strip = strip.pl(px(first as f32 * tile_w));
+            for i in first..stop {
+                let tile = entry.order[i * entry.order.len() / tiles];
                 strip = strip.child(div().relative().h(px(height)).w(px(tile_w)).flex_none().overflow_hidden()
-                    .child(img(std::path::Path::new(file)).absolute().top_0().left(px(-(tile as f32) * tile_w))
-                        .h(px(tile_h)).w(px(sheet_width))));
+                    .child(img(std::path::Path::new(&entry.file)).image_cache(&cache).absolute().top_0().left(px(-(tile as f32) * tile_w))
+                        .h(px(height)).w(px(sheet_width))));
             }
             content = content.child(strip);
         }
         if ai(track) {
             if !audio(track) && rows(&track["frames"]).is_empty() && track["preview"] != true
-                && let Some(asset) = find(&self.data["project"]["assets"], label(&track["selectedId"])) {
+                && let Some(index) = geometry.asset(label(&track["selectedId"])) {
+                let asset = &self.data["project"]["assets"][index];
                 let (w, h) = frame_preview_size(lane.height);
-                content = content.child(self.thumb(label(&asset["thumbnail"]), w.min(width), h).absolute().left_0().top(px(2.)));
+                content = content.child(self.lane_thumb(asset, w.min(width), h, cx).absolute().left_0().top(px(2.)));
             }
-            content = self.video_marks(content, track, lane, enabled, window, cx);
+            content = self.video_marks(geometry, content, track, lane, enabled, window, cx);
         }
         let body = self.time_grab(content,
             id(track), target(Edge::Body), cx).id(face.clone()).rounded(px(7.))
@@ -179,38 +183,12 @@ impl CreationPanel {
         Some(element)
     }
 
-    fn clip_thumb(&mut self, track: &Value, block: &Value, asset: &Value, width: f32, height: f32,
-        window: &mut Window, cx: &mut Context<Self>) -> Option<ThumbEntry> {
-        if ai(track) || audio(track) || !self.ready() { return None; }
-        if label(&asset["kind"]) == "image" {
-            let file = asset["thumbnail"].as_str().filter(|path| !path.is_empty())?;
-            return Some(ThumbEntry { file: Some(file.to_owned()), order: vec![0], count: 1, failed: false });
-        }
-        if label(&asset["kind"]) != "video" { return None; }
-        let tile_h = height.max(1.);
-        let tile_w = (tile_h * 16. / 9.).max(1.);
-        let count = ((width / tile_w).ceil() as usize).clamp(1, 24);
-        let (width_px, height_px) = (128u32, 72u32);
-        let key = format!("{}:{}:{}:{}:{}:{}:{}x{}", id(asset), asset["updatedAt"], frame(&block["offset"]),
-            duration(block), block["speed"], block["speedKeys"], count, width_px);
-        if let Some(entry) = self.video.thumbs.get(&key) {
-            return (!entry.failed).then(|| entry.clone());
-        }
-        if self.video.thumb_pending.contains(&key) { return None; }
-        let project = &self.data["project"];
-        if project["id"] != self.video.project || project["revision"].as_u64().is_none() { return None; }
-        let owner = json!({"projectId": project["id"], "revision": project["revision"],
-            "sequenceId": self.video.sequence, "trackId": id(track), "clipId": id(block),
-            "count": count, "width": width_px, "height": height_px, "key": key.clone()});
-        self.video.thumb_pending.insert(key.clone());
-        cx.defer_in(window, move |this, _, cx| {
-            if !this.video.thumb_pending.contains(&key) { return; }
-            if !this.request_thumbnail(owner.clone(), cx) { this.video.thumb_pending.remove(&key); }
-        });
-        None
+    fn lane_thumb(&self, asset: &Value, width: f32, height: f32, cx: &mut Context<Self>) -> Div {
+        let file = label(&asset["thumbnail"]);
+        self.thumb(file, width, height).when(!file.is_empty(), |d| d.image_cache(self.video.thumbs.picture(file, cx)))
     }
 
-    fn video_marks(&self, mut lane: Div, t: &Value, view: Lane, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn video_marks(&self, geometry: &geometry::Geometry, mut lane: Div, t: &Value, view: Lane, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let scale = view.scale;
         for group in ["frames", "shots", "cues"] {
@@ -231,8 +209,9 @@ impl CreationPanel {
                 let next = marks.get(i + 1).map_or(duration(t), |m| frame(&m[pos])).min(duration(t));
                 let width = x_at(next - at, scale).clamp(2., max_width);
                 if !view.intersects(left, 3., width, view.height - 7.) { continue; }
-                if frame_mark && let Some(asset) = find(&self.data["project"]["assets"], label(&mark["assetId"])) {
-                    lane = lane.child(self.thumb(label(&asset["thumbnail"]), width, preview_height)
+                if frame_mark && let Some(index) = geometry.asset(label(&mark["assetId"])) {
+                    let asset = &self.data["project"]["assets"][index];
+                    lane = lane.child(self.lane_thumb(asset, width, preview_height, cx)
                         .absolute().top(px(2.)).left(px(x_at(at, scale)))
                         .when(mark["submit"] == false, |d| d.opacity(0.5)));
                 }
@@ -296,17 +275,17 @@ impl CreationPanel {
             }))
     }
 
-    fn video_lane(&mut self, track: &Value, view: Lane, landing: Option<(i64, Placement)>,
+    fn video_lane(&mut self, geometry: &geometry::Geometry, row: usize, track: &Value, view: Lane, landing: Option<(i64, Placement)>,
         window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = self.palette.colors();
         let mut lane = div().relative().size_full().cursor(gpui::CursorStyle::Crosshair)
             .child(div().absolute().bottom_0().w_full().h(px(1.)).bg(rgb(colors.border)));
         // Both sorted lists use the same row, time origin and visible bounds.
-        for group in ["clips", "generations"] {
+        for (index,group) in ["clips", "generations"].into_iter().enumerate() {
             let items = rows(&track[group]);
-            let stop = items.partition_point(|c| x_at(start(c), view.scale) < view.clip.right().as_f32());
-            lane = lane.children(items[..stop].iter().filter_map(|c|
-                self.video_block(track, c, view, window, cx)));
+            let visible = geometry.visible(row, index, view.scale, view.clip);
+            lane = lane.children(items[visible].iter().filter_map(|c|
+                self.video_block(geometry,track, c, view, window, cx)));
         }
         if let Some((at, action)) = landing {
             let title = match action { Placement::Clip => crate::i18n::tr("插入片段"), Placement::Frame => crate::i18n::tr("放入本镜头"), Placement::CutFrame => crate::i18n::tr("切镜放图") };
@@ -323,9 +302,10 @@ impl CreationPanel {
         let scale = pps / rate;
         let rate_label = if frame(&seq["fpsDen"]) > 1 { format!("{}/{} fps", seq["fps"], seq["fpsDen"]) }
             else { format!("{rate} fps") };
-        let length = extent(&seq);
+        let geometry = self.geometry(&seq);
+        let length = geometry.length;
         let width = self.video.width(length, rate);
-        let ruler = self.video_ruler(&seq, length, scale, cx);
+        let ruler = self.video_ruler(&seq, geometry.clone(), scale, cx);
         // Project the new lane as an insertion line, keeping all hit rows stationary.
         let insertion = self.video.drag.as_ref().and_then(|drag| {
             let Destination::Insert { index, lane } = drag.destination.as_ref()? else { return None };
@@ -370,12 +350,12 @@ impl CreationPanel {
                 view.video.lanes = Some(LaneViewport { visible: visible.clone(), grid, clip });
                 let landing = view.asset_drop(&seq, window.mouse_position());
                 let last = visible.end;
-                visible.map(|i| {
+                let lanes = visible.map(|i| {
                     let row = grid.bounds(i);
                     let clip = Bounds::new(clip.origin - row.origin, clip.size);
                     let lane = Lane { clip, height: row.size.height.as_f32(), rate, scale };
                     let drop = landing.filter(|&(row, _, _)| row == i).map(|(_, at, action)| (at, action));
-                    let mut body = view.video_lane(&seq["tracks"][source_row(i)], lane, drop, window, cx);
+                    let mut body = view.video_lane(&geometry, source_row(i), &seq["tracks"][source_row(i)], lane, drop, window, cx);
                     if let Some(at) = insertion && (at == i || (at == last && i + 1 == last)) {
                         let track = &seq["tracks"][at];
                         let top = if at == i { clip.top().max(px(0.)) }
@@ -389,7 +369,9 @@ impl CreationPanel {
                                 .child(crate::tr_format!("＋ {}轨 · 第 {} 帧", "＋ {} track · Frame {}", track_name(kind(track)), start(track)))));
                     }
                     body.into_any_element()
-                }).collect()
+                }).collect();
+                view.request_visible_thumb(window, cx);
+                lanes
             }).unwrap_or_default()
         });
         let timeline = focus.clone();
@@ -411,7 +393,14 @@ impl CreationPanel {
         let key_focus = focus.clone();
         let lines = div().id("video-scroll-x").min_w_0().flex_1().overflow_x_scroll()
             .restrict_scroll_to_axis().track_scroll(&self.video.timeline)
-            .child(lanes.child(needle).children(marquee));
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
+                if this.video.assist.skim { cx.notify(); }
+            }))
+            .on_hover(cx.listener(|this, over:&bool, _, cx| {
+                if !over && this.video.assist.skim { cx.notify(); }
+            }))
+            .child(lanes.child(needle).children(marquee).children(self.video.drag.as_ref().and_then(|drag|
+                drag.guide(scale,p.colors().accent,-self.video.timeline.offset().x))));
         let tracks = div().id("video-scroll-y").w_full().flex_1().min_h_0().flex().flex_col()
             .overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&self.video.desk.tracks)
             .child(div().w_full().min_h(gpui::relative(1.)).flex_shrink_0().flex().gap_2()

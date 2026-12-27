@@ -227,7 +227,7 @@ export class GitService {
   }
 
   private async getDiffInternal(cwd: string, path: string, scope: GitDiffScope): Promise<GitFileDiff> {
-    const snapshot = await this.targetSnapshot(cwd, '', [path])
+    const snapshot = await this.targetSnapshot(cwd, '', [path], true)
     const statusId = this.statusCache.get(snapshot.root)?.snapshotId
     const file = snapshot.files.find((candidate) => candidate.path === path)
     if (!file) throw new Error('文件已不在 Git 变更列表中')
@@ -482,9 +482,14 @@ export class GitService {
     return this.changedSnapshot(snapshot.root)
   }
 
-  private async targetSnapshot(cwd: string, snapshotId: string, paths: string[]): Promise<GitWorkspaceSnapshot> {
+  private async targetSnapshot(cwd: string, snapshotId: string, paths: string[], includeRenameSource = false): Promise<GitWorkspaceSnapshot> {
     const root = resolve(await runGitText(resolve(cwd), ['rev-parse', '--show-toplevel']))
     const selected = [...new Set(paths)]
+    // Git can only detect a rename when the pathspec includes both sides.
+    if (includeRenameSource) {
+      const oldPath = this.statusCache.get(root)?.files.find(file => file.path === paths[0])?.oldPath
+      if (oldPath) selected.push(oldPath)
+    }
     if (!selected.length) throw new Error('请选择文件')
     for (const path of selected) safeRepoPath(root, path)
     const parsed = parsePorcelainV2((await runGitBuffer(root, [

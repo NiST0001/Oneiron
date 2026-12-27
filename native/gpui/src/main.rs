@@ -387,6 +387,10 @@ fn main() {
     if args.len() == 1 && args[0] == "--git-fs-worker" {
         git_fs::main();
     }
+    if args.first().is_some_and(|arg| arg == "--avatar-worker") {
+        let success = oneiron_native_dev::jpeg_preview_worker::run_avatar(&args[1..]).is_ok();
+        std::process::exit(if success { 0 } else { 1 });
+    }
     if args.iter().any(|arg| arg == "--jpeg-preview-worker") {
         let success = args.len() == 1 && oneiron_native_dev::jpeg_preview_worker::run_stdio().is_ok();
         std::process::exit(if success { 0 } else { 1 });

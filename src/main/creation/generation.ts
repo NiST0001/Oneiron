@@ -277,7 +277,7 @@ export async function runGeneration(projects: CreationProjects, open: OpenProjec
     return projects.checkpoint(open)
   }
   const assistant = op === 'generate.submit'
-  if (!assistant && op !== 'generate.status' && origin !== 'window') throw new Error('请在创作窗口确认、取消任务或关联原件')
+  if (!assistant && op !== 'generate.status' && op !== 'generate.attach' && origin !== 'window') throw new Error('请在创作窗口确认或取消任务')
   if (op === 'generate.attach') {
     const index = project.jobs.findIndex(job => job.id === args.id)
     const original = project.jobs[index]

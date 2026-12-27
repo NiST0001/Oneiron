@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GitSelectionRequest, GitWorkspaceSnapshot } from '../../../src/shared/operations'
 
@@ -23,7 +24,7 @@ const empty = () => Buffer.alloc(0)
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.text.mockImplementation(async (_cwd: string, args: string[]) =>
-    args.includes('--show-toplevel') ? '/project' : '/project/.git/marker')
+    args.includes('--show-toplevel') ? resolve('/project') : resolve('/project/.git/marker'))
   mocks.buffer.mockResolvedValue(empty())
   mocks.access.mockRejectedValue(missing())
 })
@@ -33,17 +34,17 @@ describe('GitService shutdown', () => {
     const tree = deferred<never>()
     mocks.tree.mockReturnValue(tree.promise)
     const service = new GitService()
-    const request = service.getCommitTree('/project')
+    const request = service.getCommitTree(resolve('/project'))
     const shutdown = service.shutdown()
     expect(service.shutdown()).toBe(shutdown)
     const calls = [
-      () => service.getCommitTree('/project'), () => service.getStatus('/project'),
-      () => service.getDiff('/project', 'a', 'unstaged'),
-      () => service.stagePaths('/project', 'id', ['a']), () => service.unstagePaths('/project', 'id', ['a']),
-      () => service.discardPaths('/project', 'id', ['a']),
-      () => service.applySelection({} as GitSelectionRequest), () => service.commit('/project', 'id', 'x'),
-      () => service.readConflict('/project', 'a'), () => service.resolveConflict('/project', 'id', 'a', 'ours'),
-      () => service.continueOperation('/project', 'id'), () => service.abortOperation('/project', 'id')
+      () => service.getCommitTree(resolve('/project')), () => service.getStatus(resolve('/project')),
+      () => service.getDiff(resolve('/project'), 'a', 'unstaged'),
+      () => service.stagePaths(resolve('/project'), 'id', ['a']), () => service.unstagePaths(resolve('/project'), 'id', ['a']),
+      () => service.discardPaths(resolve('/project'), 'id', ['a']),
+      () => service.applySelection({} as GitSelectionRequest), () => service.commit(resolve('/project'), 'id', 'x'),
+      () => service.readConflict(resolve('/project'), 'a'), () => service.resolveConflict(resolve('/project'), 'id', 'a', 'ours'),
+      () => service.continueOperation(resolve('/project'), 'id'), () => service.abortOperation(resolve('/project'), 'id')
     ]
     for (const call of calls) await expect(call()).rejects.toThrow('关闭')
     let done = false
@@ -62,14 +63,15 @@ describe('GitService shutdown', () => {
     const writeStarted = deferred<void>()
     const changed = deferred<GitWorkspaceSnapshot>()
     const snapshot = {
-      root: '/project', snapshotId: 'id', files: [{ path: 'a', unstaged: true }]
+      root: resolve('/project'), snapshotId: 'id', files: [{ path: 'a', unstaged: true }]
     } as GitWorkspaceSnapshot
     const internals = service as unknown as { getStatusInternal(cwd: string): Promise<GitWorkspaceSnapshot> }
-    const status = vi.spyOn(internals, 'getStatusInternal').mockResolvedValueOnce(snapshot).mockReturnValueOnce(changed.promise)
+    vi.spyOn(service as unknown as { targetSnapshot(): Promise<GitWorkspaceSnapshot> }, 'targetSnapshot').mockResolvedValueOnce(snapshot)
+    const status = vi.spyOn(internals, 'getStatusInternal').mockReturnValueOnce(changed.promise)
     mocks.buffer.mockImplementation(() => { writeStarted.resolve(); return write.promise })
     const sink = { isAlive: vi.fn(() => true), send: vi.fn() }
     service.bind(sink)
-    const operation = service.stagePaths('/project', 'id', ['a'])
+    const operation = service.stagePaths(resolve('/project'), 'id', ['a'])
     await writeStarted.promise
     const shutdown = service.shutdown()
     service.bind(sink)
@@ -82,7 +84,7 @@ describe('GitService shutdown', () => {
     changed.resolve(snapshot)
     await expect(operation).resolves.toBe(snapshot)
     await shutdown
-    expect(status).toHaveBeenCalledTimes(2)
+    expect(status).toHaveBeenCalledTimes(1)
     expect(sink.send).not.toHaveBeenCalled()
   })
 
@@ -96,9 +98,9 @@ describe('GitService shutdown', () => {
     })
     const marker = deferred<string>()
     mocks.text.mockImplementation((_cwd: string, args: string[]) =>
-      args.includes('--show-toplevel') ? Promise.resolve('/project') : marker.promise)
+      args.includes('--show-toplevel') ? Promise.resolve(resolve('/project')) : marker.promise)
     const service = new GitService()
-    const request = service.getStatus('/project')
+    const request = service.getStatus(resolve('/project'))
     await started.promise
     const shutdown = service.shutdown()
     let done = false
@@ -107,7 +109,7 @@ describe('GitService shutdown', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(done).toBe(false)
-    marker.resolve('/project/.git/marker')
+    marker.resolve(resolve('/project/.git/marker'))
     await expect(request).rejects.toBe(error)
     await expect(shutdown).rejects.toThrow('请求失败')
     expect(done).toBe(true)
@@ -116,8 +118,8 @@ describe('GitService shutdown', () => {
   it('propagates marker probe errors rather than reporting a clean operation', async () => {
     const error = new Error('git failed')
     mocks.text.mockImplementation((_cwd: string, args: string[]) =>
-      args.includes('--show-toplevel') ? Promise.resolve('/project') : Promise.reject(error))
+      args.includes('--show-toplevel') ? Promise.resolve(resolve('/project')) : Promise.reject(error))
     const service = new GitService()
-    await expect(service.getStatus('/project')).rejects.toBe(error)
+    await expect(service.getStatus(resolve('/project'))).rejects.toBe(error)
   })
 })

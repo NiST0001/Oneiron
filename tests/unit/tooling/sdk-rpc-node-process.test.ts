@@ -1,5 +1,5 @@
 import type { RpcClient } from '@earendil-works/pi-coding-agent'
-import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, symlink, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import type { Duplex } from 'node:stream'
 import { join } from 'node:path'
@@ -14,10 +14,10 @@ it('uses the explicit Node executable for an isolated fixture and awaits process
   let releaseVerified = true
   try {
     const { target, version } = await preparePatchedRpcFixture(root)
-    expect(version).toMatchObject({ name: '@earendil-works/pi-coding-agent', version: expect.stringMatching(/^(1\.4\.0|1\.5\.2|1\.10\.0)$/u) })
+    expect(version).toMatchObject({ name: '@earendil-works/pi-coding-agent', version: expect.stringMatching(/^(1\.4\.0|1\.5\.2|1\.10\.0|1\.12\.0)$/u) })
     const executable = join(root, process.platform === 'win32' ? 'node fixture.exe' : 'node fixture')
-    await copyFile(process.execPath, executable)
-    await chmod(executable, 0o700)
+    if (process.platform === 'win32') await copyFile(process.execPath, executable)
+    else await symlink(process.execPath, executable)
     const receipt = join(root, 'child-receipt.json')
     const entry = join(root, 'fixture-entry.mjs')
     await writeFile(entry, `import { writeFileSync } from 'node:fs';\nimport { Socket } from 'node:net';\nconst pipe = new Socket({ fd: 3, readable: true, writable: true });\npipe.on('data', () => pipe.write('pong'));\nwriteFileSync(process.env.ONEIRON_FIXTURE_RECEIPT, JSON.stringify({ executable: process.execPath, cwd: process.cwd(), args: process.argv.slice(2) }));\nprocess.stdin.resume();\n`)
@@ -41,7 +41,7 @@ it('uses the explicit Node executable for an isolated fixture and awaits process
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
     }
-    expect(observed).toEqual({ executable, cwd: root, args: ['--mode', 'rpc', '--fixture'] })
+    expect(observed).toEqual({ executable: process.platform === 'win32' ? executable : process.execPath, cwd: root, args: ['--mode', 'rpc', '--fixture'] })
     expect(hostPipe).toBeDefined()
     const reply = new Promise<string>((resolve, reject) => {
       hostPipe!.once('data', (data: Buffer) => resolve(data.toString()))

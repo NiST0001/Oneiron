@@ -129,11 +129,12 @@ export function trim(seq: Sequence, selected: Member, op: string, args: Trim, ch
         if (isImage(clip)) throw new Error('静态图片没有可滑动的源入点')
         changes.set(key(clip), { start, duration, offset: offset + delta })
         break
-      case 'clip.ripple':
+      case 'clip.ripple': {
         changes.set(key(clip), tail(clip, delta))
-        for (const block of track.generations ?? []) if (block.start >= end) block.start += delta
-        for (const c of track.clips) if (c.start >= end) changes.set(key(c), shift(c, delta))
+        const later = [...track.clips, ...track.generations ?? []].filter(c => c.start >= end)
+        if (later.length) editGroup(seq, later, 'clips.move', delta)
         break
+      }
       case 'clip.roll': case 'clip.slide': {
         const right = track.clips.find(c => c.start === end)
         if (!right) throw new Error('右侧需要紧邻的片段')

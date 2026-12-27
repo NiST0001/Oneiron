@@ -9,6 +9,7 @@ impl ChatView {
 
     pub(crate) fn retire_history_images(&mut self, window: &mut Window) {
         let mut images = self.history_image_atlas.take();
+        images.extend(self.recent_image_atlas.take());
         images.extend(self.activity_image_atlas.take());
         // Atlas allocations belong to the visible pane. Parsed rows belong to the session.
         for (_, image) in images { let _ = window.drop_image(image); }
@@ -92,7 +93,9 @@ impl ChatView {
             body.len() == rows.len() && body.iter().eq(&rows)) {
             (body.clone(), index.clone())
         } else {
-            let merge_index = Rc::new(MergeRowIndex::new(&rows));
+            let merge_index = previous.filter(|(body, _)| body.len() == rows.len()
+                && body.iter().zip(&rows).all(|(old, new)| old.same_index(new)))
+                .map_or_else(|| Rc::new(MergeRowIndex::new(&rows)), |(_, index)| index.clone());
             // Bound spare row storage retained by the route's measurements.
             if rows.capacity() - rows.len() > 256 { rows.shrink_to_fit(); }
             (TranscriptRows::from(rows), merge_index)

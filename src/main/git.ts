@@ -93,7 +93,8 @@ export function parseGitWorktrees(output: string, includeStale = false): GitWork
   for (const line of output.includes('\0') ? output.split('\0') : output.split(/\r?\n/)) {
     if (line.startsWith('worktree ')) {
       if (current) records.push(current)
-      current = { path: line.slice('worktree '.length) }
+      const path = line.slice('worktree '.length)
+      current = { path: process.platform === 'win32' ? path.replaceAll('/', '\\') : path }
     } else if (current && line.startsWith('branch ')) {
       current.branch = line.slice('branch '.length).replace(/^refs\/heads\//, '')
     } else if (current && /^prunable(?: |$)/.test(line)) {

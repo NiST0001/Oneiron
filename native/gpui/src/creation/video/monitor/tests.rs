@@ -1,6 +1,40 @@
 use super::*;
 
 #[test]
+fn editing_handles_keep_the_program_visible_and_trim_has_no_placement_layer() {
+    let mut cover = Cover { layer: div().into_any_element(), hint: None, replaces_picture: false };
+    assert!(show_program(false, Some(&cover)));
+    cover.replaces_picture = true;
+    assert!(!show_program(false, Some(&cover)));
+    assert!(!show_program(true, None));
+    let video = VideoState::default();
+    assert!(video.show_placement(false, false));
+    assert!(!video.show_placement(false, true));
+}
+
+#[test]
+fn skim_uses_one_frame_for_generations_switcher_and_storyboard_without_moving_the_cursor() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.data = json!({"project":{"assets":[{"id":"a"},{"id":"b"}]}});
+    panel.video.switcher = "take".into();
+    panel.video.track = "t".into();
+    let seq = json!({"id":"s","compositions":[{"id":"take","start":0,
+        "angles":[{"id":"left"},{"id":"right"}],"cuts":[{"at":10,"angleId":"right"}]}],
+        "tracks":[{"id":"t","kind":"video","clips":[{"assetId":"a","start":0,"duration":10}],
+        "generations":[{"id":"g","kind":"aiVideo","start":10,"duration":10,"selectedId":"b"}]}]});
+    panel.video.cursor = 3;
+    panel.video.assist.preview = Some(10);
+    assert!(!panel.video.show_placement(false, false));
+    assert!(generating_at(&seq, "g", panel.video.program_frame()));
+    assert_eq!(panel.program_angle(&seq), 1);
+    assert_eq!(id(panel.storyboard_asset(&seq).unwrap()), "b");
+    panel.video.assist.preview = None;
+    assert_eq!(panel.video.program_frame(), 3);
+    assert_eq!(panel.program_angle(&seq), 0);
+    assert_eq!(id(panel.storyboard_asset(&seq).unwrap()), "a");
+}
+
+#[test]
 fn generation_screen_uses_the_visible_clip_and_an_exclusive_end() {
     let mut seq = json!({"tracks":[{"id":"lane","kind":"video","generations":[
         {"id":"a","kind":"aiVideo","start":30,"duration":60},
@@ -88,6 +122,17 @@ fn live_recipe_follows_the_latest_seek_and_is_shared_with_play_at_that_frame() {
 }
 
 #[test]
+fn quality_reissues_the_browsed_frame_without_moving_the_edit_cursor() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.video.cursor = 10;
+    panel.video.assist.preview = Some(80);
+    panel.video.gpu_composite = true;
+    panel.apply_quality(&json!({"tracks":[{"clips":[{"start":0,"duration":100}]}]}));
+    assert_eq!(panel.video.playback.requested_start(), Some(80));
+    assert_eq!(panel.video.cursor, 10);
+}
+
+#[test]
 fn movie_survives_scrubbing_only_on_its_own_project_revision_and_sequence() {
     let mut state = VideoState { project: "p".into(), sequence: "s".into(), ..Default::default() };
     let data = json!({"project":{"id":"p","revision":3},
@@ -102,6 +147,30 @@ fn movie_survives_scrubbing_only_on_its_own_project_revision_and_sequence() {
     }
     state.switch("other");
     assert!(state.movie(&data, false).is_none());
+}
+
+#[test]
+fn leaving_skim_restores_the_exact_program_without_requesting_a_proxy() {
+    let mut video = VideoState { project: "p".into(), sequence: "s".into(), cursor: 7, preview_revision: Some(3), ..Default::default() };
+    let mut data = json!({"project":{"id":"p","revision":3},
+        "preview":{"projectId":"p","revision":3,"sequenceId":"s","frame":7,"file":"still.png"}});
+    let original = video.program_picture(&data, 0);
+    assert!(original == Some(ProgramPicture::Still("still.png".into())));
+    video.assist.preview = Some(18);
+    video.playback.seek_still(18);
+    assert!(video.program_picture(&data, 0).is_none());
+    video.finish_skim(&data);
+    assert_eq!(video.playback.requested_start(), None);
+    assert!(video.program_picture(&data, 0) == original);
+    data["preview"]["file"] = json!("new.png");
+    assert!(video.program_picture(&data, 0) != original);
+
+    video.assist.preview = Some(18);
+    video.playback.seek_still(18);
+    data["project"]["revision"] = json!(4);
+    video.finish_skim(&data);
+    assert_eq!(video.playback.requested_start(), Some(7));
+    assert!(video.program_picture(&data, 0).is_none());
 }
 
 #[test]

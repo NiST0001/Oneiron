@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, realpath, rm, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
-import { botThinkingLevel, type Bot, type BotChannel, type BotDraft, type BotRun } from '../../shared/bots'
+import { mkdir, readFile, readdir, realpath, rm, unlink } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { botThinkingLevel, type AvatarImage, type Bot, type BotChannel, type BotDraft, type BotRun } from '../../shared/bots'
 import { writeAtomicJson } from '../atomic-json-file'
+import type { SessionModelPreferenceStore } from '../app-settings'
 import { PostgresRuntime } from '../postgres/runtime'
 import { BotRepository, readJson, type BotSummary, type Identity } from './repository'
 import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-layout'
@@ -10,6 +11,7 @@ import type { CognitionPage } from './cognition/store'
 import { mindOf } from '../../shared/bots'
 import { readMood, reviews } from './reflection'
 import { WakeSchedule } from './wakeup'
+import { historyPage } from './operation-history'
 import { BotMemory } from '../memory/bot-memory'
 
 type Entry = { paths: BotPaths; identity: Identity; location?: string }
@@ -17,6 +19,12 @@ const locationSuffix = '.location.json'
 
 export class BotCollection {
   readonly root: string
+  portrait?: {
+    encode(bytes: Uint8Array, image: AvatarImage): Promise<Uint8Array>
+    changed(botId: string, avatar: string | null): void
+  }
+  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'blockSender' | 'napcat'>
+  groups?: Pick<import('./groups').BotGroups, 'memberRequest' | 'recentGroups'>
   private readonly entries = new Map<string, Entry>()
   private readonly opened = new Map<string, Promise<BotRepository>>()
   private readonly deleting = new Set<string>()
@@ -24,7 +32,23 @@ export class BotCollection {
   private readonly directories = new Map<string, string>()
   private readonly memory = new Map<BotRepository, BotMemory>()
 
-  constructor(userData: string, private readonly agentDir: string) { this.root = join(userData, 'bots') }
+  constructor(userData: string, private readonly agentDir: string,
+    private readonly preferences?: SessionModelPreferenceStore) { this.root = join(userData, 'bots') }
+
+  conversationModel(path: string | null) {
+    const selected = path && this.preferences?.getSessionModel(path)
+    return selected ? { provider: selected.provider, id: selected.modelId } : undefined
+  }
+
+  async resetConversationModel(path: string, expected: Bot['model'], current: () => void) {
+    await this.preferences?.deleteSessionModel(path, () => {
+      current()
+      const choice = this.conversationModel(path)
+      if (choice && (choice.provider !== expected.provider || choice.id !== expected.id)) {
+        throw new Error('对话模型已更改，请重新打开配置。')
+      }
+    })
+  }
 
   // External homes have one profile-local pointer each. Never scan their siblings.
   async list() {
@@ -59,14 +83,15 @@ export class BotCollection {
   }
 
   private readonly schedules = new Map<string, WakeSchedule>()
-  private wake?: (cwd: string, path: string, id: string) => Promise<string>
+  private wake?: (cwd: string, path: string, id: string, signal: AbortSignal) => Promise<string>
 
   schedule(id: string) {
     let schedule = this.schedules.get(id)
     if (!schedule) {
-      schedule = new WakeSchedule(this.entries.get(id)!.paths.runtime, async plan => {
+      schedule = new WakeSchedule(this.entries.get(id)!.paths.runtime, async (plan, signal) => {
         const bot = await this.open(id)
-        return this.wake?.(bot.cwd, bot.sessionPath!, plan) ?? 'retired'
+        signal.throwIfAborted()
+        return this.wake?.(bot.cwd, bot.sessionPath!, plan, signal) ?? 'retired'
       })
       this.schedules.set(id, schedule)
     }
@@ -178,16 +203,19 @@ export class BotCollection {
 
   private readonly activity = new Map<BotRepository, Map<string, BotRun>>()
 
-  async status(repo: BotRepository, page?: CognitionPage) {
+  async status(repo: BotRepository, page?: CognitionPage, wakeOffset?: number) {
     const bot = await repo.read(), settings = bot.settings
     const meta = (name: string) => readJson(join(repo.paths.runtime, name + '.json'), null)
     const cognitive = settings.mode === 'cognition'
     const roles = cognitive ? ['understanding', 'decision', 'action', 'memory'] as const : ['action'] as const
     const runs = this.activity.get(repo)
-    const agents = roles.map(role => ({ role, model: (role === 'memory' ? settings.memoryProfile.model : settings.models[role]) ?? bot.model,
+    const agents = roles.map(role => ({ role, model: (role === 'action' ? this.conversationModel(bot.sessionPath) : undefined)
+      ?? (role === 'memory' ? settings.memoryProfile.model : settings.models[role]) ?? bot.model,
       thinkingLevel: botThinkingLevel(settings, role), run: runs?.get(role) }))
     const wake = runs?.get('wakeup')
-    const common = { cognitive, agents: wake ? [...agents, { role: 'wakeup', run: wake }] : agents, lastError: await meta('last-error'), now: Date.now() }
+    const { enabled, next } = await this.schedule(bot.botId).read()
+    const wakeup = { enabled, next, history: wakeOffset == null ? undefined : historyPage(repo.paths.runtime, 'wakeup', wakeOffset, 10) }
+    const common = { cognitive, wakeup, agents: wake ? [...agents, { role: 'wakeup', run: wake }] : agents, lastError: await meta('last-error'), now: Date.now() }
     if (!cognitive) {
       const { enabled, state, lastDay } = await repo.soulPolicy()
       return { ...common, daily: (await repo.memorySettings()).progress, soul: { enabled, state, lastDay },
@@ -217,6 +245,28 @@ export class BotCollection {
         runs.set(run.session ?? run.role, run)
         return null
       }
+      if (operation.action === 'avatar') {
+        if (!this.portrait) throw new Error('头像服务未启用')
+        const { image } = operation
+        const avatar = image ? Buffer.from(await this.portrait.encode(
+          await readFile(resolve(repo.paths.files, image.path.replace(/^@/, ''))), image)).toString('base64') : null
+        await repo.setAvatar(avatar)
+        this.portrait.changed(repo.identity.botId, avatar)
+        return null
+      }
+      if (operation.action === 'blockSender' || operation.action === 'napcat') {
+        if (!this.channels) throw new Error('消息渠道未启用')
+        return operation.action === 'napcat' ? this.channels.napcat(repo.identity.botId, operation.request)
+          : this.channels.blockSender(repo.identity.botId, operation.turnId)
+      }
+      if (operation.action === 'recentGroups') {
+        const topics = this.groups?.recentGroups(repo.identity.botId, profile.settings.contextTurns, operation.except) ?? []
+        return topics.concat(this.channels?.recentQQ(profile) ?? [])
+      }
+      if (operation.action === 'group') {
+        if (!this.groups) throw new Error('群聊服务未启用')
+        return this.groups.memberRequest(repo.identity.botId, operation.request)
+      }
       if (operation.action === 'wakeup') return this.schedule(repo.identity.botId).update(operation.edit)
       if (operation.action === 'wake.claim') return this.schedule(repo.identity.botId).claim(operation.id)
       if (operation.action === 'profile') {
@@ -224,7 +274,7 @@ export class BotCollection {
         if (profile.status !== 'active') throw new Error('智能体已归档')
         profile.pluginIds = await repo.plugins()
         profile.wakeup = await this.schedule(repo.identity.botId).read()
-        return profile
+        return { ...profile, conversationModel: this.conversationModel(profile.sessionPath) }
       }
       return this.memories(repo).execute(profile, operation)
     }

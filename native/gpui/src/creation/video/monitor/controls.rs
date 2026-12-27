@@ -81,6 +81,12 @@ impl CreationPanel {
                 this.capture_program_frame(true, cx);
             })));
         }
+        composite=composite.child(compact(self.open_output(window,cx)))
+            .child(compact(self.action("video-dock",&crate::tr_format!("自由布局","Free layout"),window,cx,|this,_|{
+                this.video.floating=!this.video.floating;
+                this.video.desk.enable_dock();
+                this.video.dock.cancel();
+            }))).child(compact(self.action("video-dock-reset",&crate::tr_format!("重置布局","Reset layout"),window,cx,|this,_|this.video.dock.reset())));
         let player = &self.video.playback;
         for (key, title, selected) in [
             ("stats", crate::i18n::tr("播放统计"), player.show_stats),
@@ -96,6 +102,13 @@ impl CreationPanel {
                 }
             });
             composite = composite.child(studio::active(compact(button), selected, p, window, cx));
+        }
+        for (key, title, active) in [("skim",crate::tr_format!("悬停浏览","Skim"),self.video.assist.skim),
+            ("follow",crate::tr_format!("居中跟随","Follow"),self.video.assist.follow)] {
+            let button=self.action(format!("monitor-{key}"),&title,window,cx,move|this,_|{
+                if key=="skim" { this.video.assist.skim=!active; } else { this.video.assist.follow=!active; }
+            });
+            composite=composite.child(studio::active(compact(button),active,p,window,cx));
         }
         composite = composite.child(studio::caption(crate::i18n::tr("分辨率"), p));
         for (key, title, mode) in [

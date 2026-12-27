@@ -1,3 +1,4 @@
+import { resolve as fixturePath } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function fixture(verified = true, key = 'A', root = '/fixture') {
+function fixture(verified = true, key = 'A', root = fixturePath('/fixture')) {
   const target = { cwd: join(root, 'project'), sessionPath: join(root, `${key}.jsonl`), sessionId: key, selectionRevision: 1 }
   const model = { provider: 'fixture', id: 'model', api: 'sdk-api', name: 'Fixture model', reasoning: true,
     thinkingLevelMap: { minimal: null, xhigh: 'xhigh' } }

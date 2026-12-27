@@ -14,7 +14,7 @@ afterEach(async () => {
 function operation(overrides: Partial<RunOperation> = {}): RunOperation {
   return {
     id: 'run-1',
-    cwd: '/tmp/project',
+    cwd: resolve('/tmp/project'),
     kind: 'prompt',
     state: 'dispatching',
     createdAt: 100,
@@ -29,7 +29,7 @@ function operation(overrides: Partial<RunOperation> = {}): RunOperation {
 }
 
 describe('RunStore standalone SDK usage', () => {
-  const source = { cwd: '/tmp/project', sessionPath: '/tmp/session.jsonl', backendId: 'backend-1' }
+  const source = { cwd: resolve('/tmp/project'), sessionPath: resolve('/tmp/session.jsonl'), backendId: 'backend-1' }
   const event = (id: string, at = 200) => ({ type: 'entry_appended', entry: {
     type: 'usage', kind: 'cache_warm', id, timestamp: new Date(at).toISOString(),
     provider: 'provider', model: 'model', usage: { input: 2, cacheRead: 8, totalTokens: 10, cost: { total: 0.25 } }
@@ -109,7 +109,7 @@ describe('RunStore standalone SDK usage', () => {
     expect(store.recordUsageEntry(source, event('new', 350))?.id).toBe('new')
     expect(store.recordUsageEntry({ ...source, backendId: 'backend-2' }, event('late-backend', 350))?.id).toBe('other-backend')
     expect(store.recordUsageEntry(source, event('before', 50))).toBeNull()
-    expect(store.recordUsageEntry({ ...source, sessionPath: '/tmp/other.jsonl' }, event('other'))).toBeNull()
+    expect(store.recordUsageEntry({ ...source, sessionPath: resolve('/tmp/other.jsonl') }, event('other'))).toBeNull()
     const mismatch = event('model'); mismatch.entry.model = 'different'; mismatch.entry.kind = 'other'
     expect(store.recordUsageEntry(source, mismatch)).toBeNull()
     const warmedAlias = event('warming-alias', 350); warmedAlias.entry.model = 'model-dated-server-alias'
@@ -310,8 +310,8 @@ describe('RunStore', () => {
 
     const parsed = JSON.parse(await readFile(file, 'utf8')) as { runs: RunOperation[] }
     expect(parsed.runs[0]).toMatchObject({ id: 'run-1', state: 'completed' })
-    expect(store.list({ cwd: '/tmp/project' })[0].usage.total).toBe(42)
-    expect(store.list({ cwd: '/tmp/other' })).toEqual([])
+    expect(store.list({ cwd: resolve('/tmp/project') })[0].usage.total).toBe(42)
+    expect(store.list({ cwd: resolve('/tmp/other') })).toEqual([])
     const restored = new RunStore(file)
     await restored.load()
     expect(restored.get('run-1')?.contextUsagePending).toBe(true)

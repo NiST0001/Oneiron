@@ -9,7 +9,8 @@ use url::Url;
 // Row elements disappear on scroll. Keep the GPUI decoder and its in-flight
 // request with the route instead; only check file changes on a fresh mount.
 #[derive(Clone, Default)]
-pub(super) struct Cache(Rc<RefCell<HashMap<PathBuf, Rc<Picture>>>>);
+pub(super) struct Cache(Rc<RefCell<HashMap<PathBuf, Rc<Picture>>>>,
+    Rc<RefCell<Option<(PathBuf, Rc<Picture>)>>>);
 
 struct Picture {
     pixels: Entity<RetainAllImageCache>,
@@ -18,11 +19,26 @@ struct Picture {
 }
 
 impl Cache {
+    fn create(cx: &mut App) -> Rc<Picture> {
+        Rc::new(Picture {
+            pixels: RetainAllImageCache::new(cx), stamp: Cell::new(None), checking: Cell::new(false),
+        })
+    }
+
+    pub(super) fn park(&self) { self.1.borrow_mut().take(); }
+
+    // Speculative decodes stay outside the route cache until actually mounted.
+    pub(super) fn warm(&self, path: PathBuf, window: &mut Window, cx: &mut App) {
+        if self.0.borrow().contains_key(&path) || self.1.borrow().as_ref().is_some_and(|(p, _)| p == &path) { return; }
+        let picture = Self::create(cx);
+        picture.pixels.update(cx, |cache, cx| { let _ = cache.load(&path.clone().into(), window, cx); });
+        *self.1.borrow_mut() = Some((path, picture));
+    }
+
     fn picture(&self, path: &Path, cx: &mut App) -> Rc<Picture> {
         if let Some(hit) = self.0.borrow().get(path) { return hit.clone(); }
-        let picture = Rc::new(Picture {
-            pixels: RetainAllImageCache::new(cx), stamp: Cell::new(None), checking: Cell::new(false),
-        });
+        let picture = self.1.borrow_mut().take_if(|(p, _)| p == path)
+            .map_or_else(|| Self::create(cx), |(_, picture)| picture);
         self.0.borrow_mut().insert(path.to_owned(), picture.clone());
         picture
     }
@@ -124,7 +140,7 @@ impl Images {
         }))
     }
 
-    fn paths(&self, cwd: &str) -> Vec<PathBuf> {
+    pub(super) fn paths(&self, cwd: &str) -> Vec<PathBuf> {
         if self.0.is_empty() { return Vec::new(); }
         let base = Url::from_directory_path(cwd).ok();
         let mut paths = Vec::new();
@@ -158,9 +174,14 @@ mod tests {
     #[test]
     fn reply_image_cache_survives_unmount_and_is_scoped_to_the_route() {
         use super::*;
-        struct Probe(Option<Cache>);
+        struct Probe(Option<Cache>, Option<Cache>);
         impl gpui::Render for Probe {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                if let Some(cache) = self.1.take() {
+                    return div().child(gpui::canvas(move |_, window, cx| {
+                        cache.warm(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/lily.png").into(), window, cx);
+                    }, |_, _, _, _| {}).size_full());
+                }
                 let Some(cache) = &self.0 else { return div(); };
                 Images(vec![concat!(env!("CARGO_MANIFEST_DIR"), "/icons/lily.png").into()])
                     .append(div(), "/", false, cache)
@@ -170,14 +191,19 @@ mod tests {
             gpui_base::init(cx);
             let route = Cache::default();
             let other = Cache::default();
-            let win = cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(None))).unwrap();
+            let win = cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(None, Some(route.clone())))).unwrap();
             let draw = |cache, cx: &mut App| win.update(cx, |view, window, _| {
                 view.0 = cache;
                 window.refresh();
             }).and_then(|_| gpui::AnyWindowHandle::from(win).update(cx, |_, w, cx| w.draw(cx).clear(cx))).unwrap();
             let id = |cache: &Cache| cache.0.borrow().values().next().unwrap().pixels.entity_id();
+            draw(None, cx);
+            assert!(route.0.borrow().is_empty());
+            let warm = route.1.borrow().as_ref().unwrap().1.pixels.entity_id();
             draw(Some(route.clone()), cx);
             let first = id(&route);
+            assert_eq!(first, warm);
+            assert!(route.1.borrow().is_none());
             draw(None, cx);
             draw(Some(other.clone()), cx);
             assert_ne!(id(&other), first);

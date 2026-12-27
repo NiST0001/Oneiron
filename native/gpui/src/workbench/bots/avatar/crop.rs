@@ -31,12 +31,8 @@ impl Frame {
         self.pan(delta * x, delta * y);
     }
     fn thumbnail(&self, source: &image::DynamicImage) -> Option<Picture> {
-        let side = self.side();
-        let square = source.crop_imm(self.x.round() as u32, self.y.round() as u32, side, side);
-        let mut png = Cursor::new(Vec::new());
-        square.resize_exact(160, 160, image::imageops::FilterType::Triangle).into_rgba8()
-            .write_to(&mut png, image::ImageFormat::Png).ok()?;
-        Some(picture(png.into_inner()))
+        oneiron_native_dev::jpeg_preview_worker::avatar_png(source, self.x.round() as u32,
+            self.y.round() as u32, self.side()).ok().map(picture)
     }
 }
 
@@ -160,7 +156,7 @@ impl BotPanel {
 fn crop_preview_tracks_drag_and_cancel_preserves_the_profile() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let mut source = Cursor::new(Vec::new());
+        let mut source = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(600, 300).write_to(&mut source, image::ImageFormat::Png).unwrap();
         let panel = cx.new(|cx| {
             let mut p = BotPanel::new(Default::default(), false);

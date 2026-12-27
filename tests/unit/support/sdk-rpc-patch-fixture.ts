@@ -16,7 +16,8 @@ export async function preparePatchedRpcFixture(root: string): Promise<{ target: 
   await mkdir(target, { recursive: true })
   await writeFile(join(target, '../../../package.json'), '{"type":"module"}\n')
   for (const file of ['rpc-client.js', 'rpc-client.d.ts', 'jsonl.js']) {
-    await writeFile(join(target, file), await readFile(join(sdkDist, 'modes/rpc', file)))
+    const source = await readFile(join(sdkDist, 'modes/rpc', file), 'utf8')
+    await writeFile(join(target, file), source.replace('["pipe", "pipe", "pipe", "pipe"]', '["pipe", "pipe", "pipe", "overlapped"]'))
   }
   const options = {
     cwd: root,
@@ -27,8 +28,8 @@ export async function preparePatchedRpcFixture(root: string): Promise<{ target: 
     }
   }
   // postinstall may already have patched the installed SDK; normalize only the copy.
-  const alreadyPatched = await execFileAsync('git', ['apply', '--reverse', '--check', '--', patch], options).then(() => true, () => false)
-  if (alreadyPatched) await execFileAsync('git', ['apply', '--reverse', '--', patch], options)
-  await execFileAsync('git', ['apply', '--', patch], options)
+  const alreadyPatched = await execFileAsync('git', ['-c', 'core.autocrlf=false', 'apply', '--reverse', '--check', '--', patch], options).then(() => true, () => false)
+  if (alreadyPatched) await execFileAsync('git', ['-c', 'core.autocrlf=false', 'apply', '--reverse', '--', patch], options)
+  await execFileAsync('git', ['-c', 'core.autocrlf=false', 'apply', '--', patch], options)
   return { target, version }
 }

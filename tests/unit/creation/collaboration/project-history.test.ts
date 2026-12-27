@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { libraryQuery } from '../../../../src/main/creation/workspace/query'
 import { CreationProjects } from '../../../../src/main/creation/projects'
 import { applyTextEdit } from '../../../../src/main/creation/texts'
 
@@ -22,6 +23,8 @@ it('只读分页返回现存撤销和重做步骤，跳过检查点及已舍弃�
   const reader = new CreationProjects(profile, () => 0)
   const current = await reader.open(id)
   const page = await reader.editHistory(current, { limit: 1 })
+  const desktop = libraryQuery({ op: 'project.history', args: { limit: 1 } }, false, () => {})
+  expect(await desktop!(current, reader)).toEqual({ report: page })
   expect(page).toEqual({ offset: 0, nextOffset: 1, items: [
     { direction: 'undo', action: 'edit', origin: 'window', revision: first.project.revision, updatedAt: first.project.updatedAt }
   ] })

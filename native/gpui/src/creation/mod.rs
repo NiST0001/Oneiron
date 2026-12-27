@@ -81,7 +81,7 @@ pub(crate) struct CreationPanel {
     #[cfg(feature = "creation")] text: text::Desk,
     #[cfg(feature = "creation")] board: nodes::Board,
     #[cfg(feature = "creation")] audition: audition::Audition,
-    #[cfg(feature = "creation")] image_desk: images::Desk,
+    #[cfg(feature = "creation")] image_desk: studio::dock::Desk,
     #[cfg(feature = "creation")] image_editor: Option<ImageEditor>,
     #[cfg(feature = "creation")] library_location: Rc<Cell<Option<(String, bool)>>>,
     #[cfg(feature = "creation")] hover: hover::Hover,

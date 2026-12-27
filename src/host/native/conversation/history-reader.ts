@@ -502,11 +502,12 @@ export class NativeHistoryReader {
       const encoded = encodeHistoryRow(row, summary)
       const content = entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'toolResult' && !!link)
         ? entry.message.content : undefined
-      encoded.media = !!images && !!derived && !derived.imageSource.has(entry.id)
+      encoded.media = !!images && (derived ? !derived.imageSource.has(entry.id) : preview && entry === raw)
         && Array.isArray(content) && content.some(part => record(part) && part.type === 'image')
       return encoded
     }
-    const checkImages = derived && images && historyGuard(historyGuard(publicationCheck, transfer?.assertCurrent), images.assertSelected)
+    const checkImages = (derived || preview) && images
+      ? historyGuard(historyGuard(publicationCheck, transfer?.assertCurrent), images.assertSelected) : undefined
     let projectionLost = false
     const prepared = new Map<number, EncodedHistoryRow>()
     // Keep the entire requested interval on jumps and overlaps: trimming
@@ -539,13 +540,14 @@ export class NativeHistoryReader {
         if (row.row.message?.role === 'user' || row.row.message?.role === 'assistant') needsMessage = false
         // Derive pixels once, after admitting the text. Charge this complete
         // row before adding another; a large final row uses response chunks.
-        if (row.media && derived && checkImages) {
+        if (row.media && checkImages) {
           const entry = branch[index]!
           try {
             checkImages()
-            row.imageField = await historyImageField(entry, row.row, derived.timings.get(entry.id),
-              derived.tools.get(entry.id), derived.imageSource, check, images?.jpeg, transfer?.assistantImagePrivacy, checkpoint,
-              windowed && p.toolResult === undefined)
+            const edited = derived?.imageSource ?? (await this.ancestry(snapshot, check, checkpoint)).edited
+            row.imageField = await historyImageField(entry, row.row, derived?.timings.get(entry.id),
+              derived?.tools.get(entry.id), edited, check, images?.jpeg, transfer?.assistantImagePrivacy, checkpoint,
+              windowed && p.toolResult === undefined, preview)
           } catch { check(); projectionLost = true }
           row.media = false
         }

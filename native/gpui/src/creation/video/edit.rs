@@ -58,6 +58,11 @@ pub(super) fn snap_track_duration(seq: &Value, track: &Value, length: i64) -> i6
 pub(super) struct SpeedSpan { pub at: f64, source: f64, pub speed: f64 }
 
 impl SpeedSpan {
+    // Outside the original clip, retimeRange extends the first or last rate.
+    pub fn index_at(spans: &[Self], local: f64) -> usize {
+        spans.partition_point(|s| s.at <= local).saturating_sub(1)
+    }
+
     pub fn source_at(&self, local: f64) -> f64 { self.source + (local - self.at) * self.speed }
 
     pub fn picture(&self, local: i64) -> i64 {
@@ -76,6 +81,12 @@ pub(super) fn speed_points(clip: &Value) -> BTreeMap<i64, f64> {
 }
 
 pub(super) fn speed_spans(timing: &Value, length: i64) -> Vec<SpeedSpan> {
+    let offset = timing["offset"].as_f64().unwrap_or_default();
+    if length > 0 && rows(&timing["speedKeys"]).is_empty() {
+        let speed = timing["speed"].as_f64().unwrap_or(1.);
+        let source = offset - speed.min(0.) * length as f64;
+        return vec![SpeedSpan { at: 0., source, speed }];
+    }
     let mut keys = speed_points(timing);
     keys.retain(|at, _| *at < length);
     // Offset names the lowest source boundary, which may occur after a turn.
@@ -88,9 +99,23 @@ pub(super) fn speed_spans(timing: &Value, length: i64) -> Vec<SpeedSpan> {
         source += (end - at) as f64 * speed;
         low = low.min(source);
     }
-    let offset = timing["offset"].as_f64().unwrap_or_default();
     for span in &mut spans { span.source = offset + (span.source - low); }
     spans
+}
+
+impl CreationPanel {
+    // A live trim changes only the visible aperture. Read the original speed keys and
+    // source minimum until Node rebases them, including for linked audio and ripple heads.
+    pub(super) fn trim_clock<'a>(&'a self, lane: &str, clip: &'a Value) -> Option<(&'a Value, i64)> {
+        let Some(head) = self.video.drag.as_ref().and_then(|drag| drag.trimming()).map(|(_, head)| head)
+            .or_else(|| self.pending_trim_head()) else {
+            return Some((clip, 0));
+        };
+        let track = find(&self.sequence()?["tracks"], lane)?;
+        let original = find(&track["clips"], id(clip))?;
+        let local = if head { duration(original) - duration(clip) } else { 0 };
+        Some((original, local))
+    }
 }
 
 pub(super) fn start(v: &Value) -> i64 { frame(&v["start"]) }

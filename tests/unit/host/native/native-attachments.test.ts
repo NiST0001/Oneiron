@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { NativeAttachmentStore } from '../../../../src/host/native/media/attachments'
-import { NATIVE_ATTACHMENT_IMAGE_TYPES, parseNativeAttachmentParams } from '../../../../src/shared/desktop-protocol/native-attachments'
+import { DESKTOP_ATTACHMENT_TYPES, parseNativeAttachmentParams } from '../../../../src/shared/desktop-protocol/native-attachments'
 import type { ImageInputFileStat, ImageInputFileSystem } from '../../../../src/main/agent/image-inputs'
 import { makeStaticPng } from '../../../fixtures/static-png'
 
@@ -38,7 +38,7 @@ function deferred() {
 }
 
 describe('Node-private native attachment receipts', () => {
-  it.each(Object.entries(NATIVE_ATTACHMENT_IMAGE_TYPES))('preserves %s originals through selection, snapshot, restore and queue import', async (extension, mimeType) => {
+  it.each(Object.entries(DESKTOP_ATTACHMENT_TYPES))('preserves %s originals through selection, snapshot, restore and queue editing', async (extension, mimeType) => {
     // Byte transport fixture, deliberately independent of preview decoders.
     const original = Buffer.from(extension === 'svg'
       ? '<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///private.png"/></svg>'
@@ -53,6 +53,7 @@ describe('Node-private native attachment receipts', () => {
     const restored = store.restore(owner, target, snapshots, guard)
     const image = { type: 'image' as const, mimeType, data: original.toString('base64') }
     expect(store.resolve(owner, restored.map(r => r.id), [target], guard)).toEqual([image])
+    expect(JSON.stringify(prepared)).not.toContain(image.data)
     const imported = store.importImages(owner, target, 'format-queue', [image], guard)
     expect(store.resolve(owner, imported.map(r => r.id), [target], guard)).toEqual([image])
     await store.shutdown()
