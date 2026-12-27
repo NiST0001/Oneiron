@@ -36,6 +36,22 @@ async function setup(download?: Promise<void>) {
     async close() { await service.shutdown(); await rm(root, { recursive: true, force: true }) } }
 }
 
+it('keeps a direct quote in the prompt without bringing later journal messages into that turn', async () => {
+  const { service, emit, close, turns, reply, bot } = await setup()
+  try {
+    const direct = { kind: 'direct', conversation: '42', optionalReply: false } as const
+    emit('first', direct)
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+    emit('second', { ...direct, quoteId: 'reply-1' })
+    emit('later', direct)
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(3))
+    const turn = turns[1]!, context = await groupContext(turn)
+    expect(context.user.text).toContain('Bot：response')
+    const window = sharedWindow([], 0, 0, bot.settings, service.recentQQ(bot), 'a', undefined, { turn, context })
+    expect(window.recent.map(m => m.text)).toEqual(['first', 'response'])
+  } finally { await close() }
+})
+
 it('reads a whole room without inference, resolves a quote and replaces shared duplicates', async () => {
   const { service, change, emit, close, turns, reply, bot } = await setup()
   try {

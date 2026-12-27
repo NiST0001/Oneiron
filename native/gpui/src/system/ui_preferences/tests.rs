@@ -205,6 +205,22 @@ fn ui_colors_follow_accent_and_keep_explicit_black_and_other_preferences() {
 }
 
 #[test]
+fn personal_profile_survives_reopen_and_removal() {
+    let path = path();
+    let mut store = Store::open(Some(path.clone()));
+    assert_eq!(store.personal_profile(), (String::new(), None));
+    store.save_personal_profile("  星月 🌙  ", Some(&[0, 2, 255])).unwrap();
+    store.save_composer_rows(10).unwrap();
+    let mut store = Store::open(Some(path.clone()));
+    assert_eq!(store.personal_profile(), ("星月 🌙".into(), Some(vec![0, 2, 255])));
+    store.save_personal_profile("", None).unwrap();
+    let saved = Store::open(Some(path.clone()));
+    assert_eq!(saved.personal_profile(), (String::new(), None));
+    assert_eq!(saved.composer_rows(), 10);
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn shortcut_bindings_survive_reopen_and_reset() {
     let p = path();
     let mut store = Store::open(Some(p.clone()));
@@ -745,7 +761,7 @@ fn sidebar_layout_roundtrips_alongside_existing_topbar_preferences() {
     let p = path();
     let mut store = Store::open(Some(p.clone()));
     let layout = json!({"projects":{"/b":0,"/a":1},"branches":{"/a":{"/linked":0,"/a":1}},
-        "closed_projects":["/b"],"closed_branches":["/a"],"favorites_closed":true});
+        "closed_projects":["/b"],"closed_branches":["/a"],"favorites_closed":true,"sort":"most_tokens"});
     store.save_sidebar_layout(&serde_json::from_value(layout.clone()).unwrap()).unwrap();
     let order = CommittedOrder::parse(&["memory", "status", "chat"]).unwrap();
     store.save_topbar_order(order).unwrap();

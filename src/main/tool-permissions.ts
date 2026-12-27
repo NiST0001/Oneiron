@@ -12,6 +12,7 @@ import type {
 
 import { CREATION_LIBRARY_QUERIES } from '../shared/capabilities'
 import { TOOL_PERMISSION_CATEGORIES as CATEGORIES } from '../shared/types'
+import { channelNames } from '../shared/desktop-protocol/bot-channels'
 import type { NativeP4PolicySnapshot } from '../shared/desktop-protocol/native-p4-capabilities'
 
 export const TOOL_PERMISSION_MARKER = '__ONEIRON_TOOL_PERMISSION__:'
@@ -701,14 +702,16 @@ function classify(event, ctx) {
     detail = safeJson(input);
   } else if (toolName === "oneiron_outreach") {
     const { operation, appId, kind, id, text, media, face } = input;
+    const names = ${JSON.stringify(channelNames)};
+    const channel = names[input.provider ?? "napcat"];
     if (operation === "send") {
-      summary = (input.provider === "llbot" ? "Satori " : "OneBot 12 ") + "账号 " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
+      summary = channel + " 账号 " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
       detail = (path ? "将读取本机文件并上传到所选渠道，接收方可查看和保存。\n" : "")
         + safeJson({ text, face, media, file: path });
     } else {
-      summary = operation === "accounts" ? "查看本机已绑定的第三方渠道账号"
+      summary = operation === "accounts" ? "查看本机已绑定的渠道账号"
         : "读取账号 " + appId + (operation === "friends" ? " 的好友列表" : " 的群列表");
-      detail = input.provider === "llbot" ? "Satori" : operation === "accounts" && !input.provider ? "OneBot 12 / Satori" : "OneBot 12";
+      detail = operation === "accounts" && !input.provider ? Object.values(names).join(" / ") : channel;
     }
   } else if (toolName === "oneiron_channel_read") {
     summary = "读取本机外部群聊记录 · " + input.operation;

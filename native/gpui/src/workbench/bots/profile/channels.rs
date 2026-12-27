@@ -28,7 +28,14 @@ pub(in crate::bots) struct ChannelUi {
 }
 
 fn uses_qq_number(provider: &str) -> bool {
-    matches!(provider, "napcat" | "llbot")
+    matches!(provider, "onebot11" | "napcat" | "llbot" | "milky")
+}
+
+fn channel_detail(row: &Value) -> Option<&str> {
+    match (label(&row["state"]), row["detail"].as_str()?) {
+        (_, "") | ("authError", "Login failed") | ("reconnecting", "Disconnected") => None,
+        (_, detail) => Some(detail),
+    }
 }
 
 fn peer_label(row: &Value, kind: &str, id: &str) -> String {
@@ -90,6 +97,7 @@ impl BotPanel {
             let state = tr(match label(&row["state"]) {
                 "detached" => "已解绑", "online" => "已连接",
                 "authError" if provider == "llbot" => "认证失败，请检查机器人账号和 Satori Token",
+                "authError" if provider == "milky" => "认证失败，请检查机器人账号和 Milky Token",
                 "authError" if numeric => "认证失败，请检查机器人账号和 Access Token",
                 "authError" => "认证失败，请检查 AppID 和 AppSecret",
                 "reconnecting" => "正在重连", "paused" => "已暂停", "migration" => "密钥迁移失败，已保留原配置",
@@ -103,7 +111,7 @@ impl BotPanel {
             if row["state"] != "detached" && let Some(mode) = binding::mode_name(label(&row["settings"]["mode"])) {
                 summary = summary.child(style::settings_hint(mode, self.palette));
             }
-            if let Some(detail) = row["detail"].as_str().filter(|v| !v.is_empty()) { summary = summary.child(detail.to_owned()); }
+            if let Some(detail) = channel_detail(row) { summary = summary.child(detail.to_owned()); }
             if let Some(problem) = row["problem"].as_str() {
                 summary = summary.child(tr(match problem { "agent" => "上次智能体回复失败", "journal" => "渠道记录读写失败", _ => "上次消息发送失败" }));
             }
@@ -149,6 +157,24 @@ impl BotPanel {
         }
         if let Some(path) = &self.channels.export { list = list.child(path.clone()); }
         card.child(self.reveal("bot-channels", list))
+    }
+}
+
+#[test]
+fn channel_summary_skips_only_redundant_status_details() {
+    for (state, detail) in [("authError", "Login failed"), ("reconnecting", "Disconnected")] {
+        assert_eq!(channel_detail(&json!({"state":state,"detail":detail})), None);
+        assert_eq!(channel_detail(&json!({"state":state,"detail":"HTTP 403"})), Some("HTTP 403"));
+    }
+}
+
+#[test]
+fn channel_protocols_keep_separate_account_controls() {
+    let mut keys = std::collections::HashSet::new();
+    for (provider, title) in [("onebot11", "OneBot 11"), ("napcat", "OneBot 12"), ("llbot", "Satori"), ("milky", "Milky"), ("qq", tr("QQ 官方机器人"))] {
+        assert_eq!(binding::provider_name(provider), title);
+        assert_eq!(uses_qq_number(provider), provider != "qq");
+        assert!(keys.insert(settings::settings_key(&json!({"provider":provider,"appId":"123"}))));
     }
 }
 

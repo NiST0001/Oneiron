@@ -257,6 +257,7 @@ pub(super) struct BackendHistoryRows {
     pub(super) markdown_receipts: PaintReceipts,
     pub(super) links: Option<Rc<MarkdownLinkScope>>,
     pub(super) image_root: SharedString,
+    pub(super) personal: bool,
     pub(super) row_actions: bool,
     pub(super) oneiron: bool,
     pub(super) clearance: Option<Rc<Cell<Pixels>>>,
@@ -377,6 +378,11 @@ impl BackendHistoryRows {
             if !row.has_body() { detail.into_any_element() }
             else { div().min_w_0().flex().flex_col().gap(px(4.)).child(body).child(detail).into_any_element() }
         } else { body };
+        if row.user && self.personal {
+            let profile = crate::bots::PersonalProfile::current(cx);
+            return div().w_full().min_w_0().flex().flex_col()
+                .child(profile.heading(self.forced)).child(body).into_any_element();
+        }
         body
     }
 }

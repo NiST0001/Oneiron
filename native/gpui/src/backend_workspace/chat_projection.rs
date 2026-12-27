@@ -439,6 +439,18 @@ impl Workspace {
             let has_newer = view.can_newer();
             // Local folds follow the document, while input and RPCs use the current selection.
             let selection = view.document_selection;
+            let original = |entry: &str| {
+                let target = view.target();
+                Some(history_image_strip::Original {
+                    port: self.owner.borrow().history_read_port()?, epoch: self.chat.epoch(),
+                    params: std::sync::Arc::new(serde_json::json!({
+                        "target": { "cwd":target.cwd, "sessionPath":target.session_path,
+                            "sessionId":target.session_id, "selectionRevision":self.chat.selection_revision() },
+                        "windowed":true, "before":null, "limit":1, "sourceRevision":view.source_revision()?,
+                        "imageEntry":entry
+                    })),
+                })
+            };
             let tools = project_tool_groups(self.chat.tool_activity_groups(), tool_group_view::Scope {
                 epoch: self.chat.epoch(), selection,
                 source: view.source_revision().map(Rc::<str>::from),
@@ -447,7 +459,9 @@ impl Workspace {
                 if !self.active || !self.chat.interactive() || self.chat.route() != Some(route) { return None; }
                 if let (EntryId::Sdk(assistant), Some(result), Some(images)) = (&group.assistant_id,
                     call.result_entry_id.as_deref(), self.chat.history_tool_images(group, call)) {
-                    return history_image_strip::ToolStrip::inline(assistant, result, images);
+                    let mut strip = history_image_strip::ToolStrip::inline(assistant, result, images)?;
+                    strip.original = original(result);
+                    return Some(strip);
                 }
                 None
             });
@@ -487,8 +501,10 @@ impl Workspace {
                     let (Some(key), Some(id)) = (row.render_key, row.sdk_id.as_ref()) else { continue; };
                     if key_counts[&key] != 1 { continue; }
                     if let Some(images) = self.chat.history_user_images(&EntryId::Sdk(id.clone())) {
-                        row.user_images = Some(history_image_strip::Strip::new(
-                            images.items.iter().map(|item| (item.part_index, item.thumbnail.clone())), images.omitted));
+                        let mut strip = history_image_strip::Strip::new(
+                            images.items.iter().map(|item| (item.part_index, item.thumbnail.clone())), images.omitted);
+                        strip.original = original(id);
+                        row.user_images = Some(strip);
                     } else if let Some(slots) = view.preview_slots(&EntryId::Sdk(id.clone())) {
                         row.user_images = Some(history_image_strip::Strip::placeholders(slots));
                     } else if let Some(strips) = &displayed {

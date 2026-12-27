@@ -139,9 +139,11 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
   // Reverse requests have their own IDs, separate from runtime permission calls.
   let desktopId = 0
   const desktop = new Map<number, { resolve(text: string): void; reject(error: Error): void; progress?: GroupReporter; groupYolo?: () => boolean }>()
+  const outreach = new Map<number, AbortController>()
   const retire = () => {
     if (retired) return
     retired = true
+    for (const controller of outreach.values()) controller.abort()
     for (const flight of desktop.values()) flight.reject(new Error('Desktop runtime retired'))
     desktop.clear()
     nativeTasks = undefined
@@ -167,9 +169,10 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
       void io.write({ kind: 'policy-ready', version: 1 }).then(readyResolve, readyReject)
       return
     }
-    if (message.kind === 'cancel-approval') {
+    if (message.kind === 'cancel-approval' || message.kind === 'cancel-outreach') {
       exact(message, ['kind', 'id'])
-      approvals.get(message.id)?.abort()
+      const requests = message.kind === 'cancel-outreach' ? outreach : approvals
+      requests.get(message.id)?.abort()
       return
     }
     if (message.kind === 'desktop-progress') {
@@ -192,6 +195,9 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
     const approval = message.method === 'execution.begin' && message.params?.permission?.subagent === true
       ? new AbortController() : undefined
     if (approval) approvals.set(message.id, approval)
+    const contact = message.method === 'bot.request' && message.params?.action === 'napcat'
+      ? new AbortController() : undefined
+    if (contact) outreach.set(message.id, contact)
     const operation = Promise.resolve().then(async () => {
       if (message.method === 'execution.end') {
         const p = record(message.params); exact(p, ['leaseId'])
@@ -201,7 +207,10 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
       }
       assertCurrent()
       // JSON omits undefined, but every successful reply must carry a value.
-      if (message.method === 'bot.request' && options.bot) return (await options.bot(message.params)) ?? null
+      if (message.method === 'bot.request' && options.bot) {
+        contact?.signal.throwIfAborted()
+        return (await (contact ? options.bot(message.params, contact.signal) : options.bot(message.params))) ?? null
+      }
       if (message.method === 'creation.enabled') return options.creation?.enabled() ?? false
       if (message.method === 'creation.request') {
         const p = record(message.params); exact(p, ['toolCallId', 'op', 'args'])
@@ -276,7 +285,10 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
       // execute end, or its verified process exit, owns release.
       leases.set(lease.leaseId, p.toolName === CREATION_TOOL_NAME ? { ...lease, creationCall: p.toolCallId } : lease)
       return { leaseId: lease.leaseId }
-    }).finally(() => { if (approval) approvals.delete(message.id) })
+    }).finally(() => {
+      if (approval) approvals.delete(message.id)
+      if (contact) outreach.delete(message.id)
+    })
     // Keep the slot through the actual response write callback, including failure.
     // Waiting on the already-settled operation here would spin while a write stalls.
     const response = operation.then(
@@ -375,8 +387,9 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
       pending.get(requestId)?.reject(error); pending.delete(requestId)
     })
     if (!signal) return result
-    // Cancel just the pending decision. The original reply still owns any lease.
-    const cancel = () => { void io.write({ kind: 'cancel-approval', id: requestId }).catch(io.fail) }
+    // Cancellation is advisory. Only the original reply settles the request.
+    const kind = method === 'bot.request' ? 'cancel-outreach' : 'cancel-approval'
+    const cancel = () => { void io.write({ kind, id: requestId }).catch(io.fail) }
     signal.addEventListener('abort', cancel, { once: true })
     try { return await result } finally { signal.removeEventListener('abort', cancel) }
   }
@@ -398,7 +411,7 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
       const reply = await request('questions.get', null)
       try { return validateQuestionSettings(reply) } catch (error) { io.fail(); throw error }
     },
-    bot: operation => request('bot.request', operation),
+    bot: (operation, signal) => request('bot.request', operation, false, signal),
     creation: {
       enabled: () => request('creation.enabled', null),
       call: (toolCallId, { op, args }) => request('creation.request', { toolCallId, op, args })

@@ -21,10 +21,12 @@ export interface ChannelReadRequest {
   seq?: number
   limit?: number
 }
-export const qqBridge = (name?: string) => name === 'napcat' || name === 'llbot'
+export const channelNames = { qq: 'QQ 官方机器人', onebot11: 'OneBot 11', napcat: 'OneBot 12', llbot: 'Satori', milky: 'Milky' } as const
+export const channelName = (provider: string) => channelNames[provider as keyof typeof channelNames] ?? provider
+export const qqBridge = (name?: string) => name === 'onebot11' || name === 'napcat' || name === 'llbot' || name === 'milky'
 export const qqProvider = (name?: string) => name === 'qq' || qqBridge(name)
 
-export type QQOutreachRequest = { provider?: 'napcat' | 'llbot' } & (
+export type QQOutreachRequest = { provider?: keyof typeof channelNames } & (
   | { operation: 'accounts' }
   | { operation: 'friends' | 'groups'; appId: string }
   | { operation: 'send'; appId: string; kind: 'user' | 'group'; id: string; text?: string; face?: number

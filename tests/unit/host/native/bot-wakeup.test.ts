@@ -150,8 +150,10 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
     const ctx = { isIdle: () => idle, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
     const session = { model, agent: { state: { messages: [] } }, getActiveToolNames: () => [],
       sessionManager: { appendMessage: (m: unknown) => messages.push(m) }, extensionRunner: { createCommandContext: () => ctx } }
-    const runtime = await createBotRuntime(async op => {
+    let outreachSignal: AbortSignal | undefined
+    const runtime = await createBotRuntime(async (op, signal) => {
       commands.push(op.action)
+      if (op.action === 'napcat') outreachSignal = signal
       if (op.action === 'profile') return bot
       if (op.action === 'workers') return {}
       if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
@@ -184,7 +186,12 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       const qq = runtime.tools.find(t => t.name === 'oneiron_outreach')!
       await expect(qq.execute('send', { operation: 'send', appId: '123', kind: 'user', id: '42', text: 'ready' } as never,
         undefined, undefined, {} as any)).rejects.toThrow('自主活动已关闭')
+      const official = { operation: 'send', provider: 'qq', appId: '123', kind: 'group', id: 'GROUP_OPENID', text: 'hi' }
+      await expect(qq.execute('send', official as never, signal, undefined, {} as any)).rejects.toThrow('自主活动已关闭')
       bot.wakeup.enabled = true
+      await qq.execute('send', official as never, signal, undefined, {} as any)
+      expect(commands.at(-1)).toBe('napcat')
+      expect(outreachSignal).toBe(signal)
       return { name: task.name, status: 'completed', answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
         text: result }
     }, home, [], () => true)

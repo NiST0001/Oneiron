@@ -10,7 +10,7 @@ fn oneiron_recent_rows_keep_exact_routes_and_actual_time_order() {
         ("new".into(), None, Some(2.), None),
         ("tied".into(), None, Some(2.), None),
     ]);
-    tree.sort = SessionSort::Oldest;
+    tree.set_sort(SessionSort::Oldest);
     tree.merge_backend_local_drafts(&["local-draft:temporary".to_owned()]);
     let recent = tree.recent();
     let routes: Vec<_> = recent.iter().map(|row| match &row.key {
@@ -74,6 +74,9 @@ fn backend_list_modes_keep_unknown_distinct_and_preserve_selection() {
         (SessionSort::Manual, ["Unknown", "Idle", "Running"]),
     ] {
         tree.set_sort(sort);
+        let saved = serde_json::to_value(&tree.layout).unwrap();
+        tree.restore_layout(serde_json::from_value(saved).unwrap());
+        assert!(tree.sort() == sort);
         assert_eq!(names(&tree, ""), expected.map(str::to_owned).to_vec());
     }
     tree.set_filter(SessionFilter::Idle);

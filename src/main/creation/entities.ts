@@ -235,6 +235,15 @@ export function applyEntityEdit(project: CreationProject, op: string, args: Reco
   if (display && ids.has(display)) entity.displayVariantId = display
   const folder = source.folderId ?? previous?.folderId
   if (folder) setEntityFolder(project, entity, folder)
+  const relations = source.relations ?? previous?.relations
+  if (relations?.length) {
+    const targets = new Set(project.entities.map(e => e.id))
+    entity.relations = relations.map(ref => {
+      if (ref.entityId === entity.id || !targets.has(ref.entityId)) throw new Error('请选择工程中的其他实体')
+      const note = ref.note?.trim()
+      return { entityId: ref.entityId, label: required(ref.label, '关系名称'), ...(note && { note }) }
+    })
+  }
   const tags = source.tags ?? previous?.tags
   if (tags) entity.tags = [...new Set(tags.map(tag => required(tag, '标签名称')))]
   if (customFields.length) entity.customFields = type.fields.slice(shared.fields.length)

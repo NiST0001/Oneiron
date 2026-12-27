@@ -11,7 +11,7 @@ export class OneBotSocket {
   private next = 0
   private pending = new Map<string, (error?: unknown, data?: unknown) => void>()
 
-  constructor(endpoint: string, token: string, appId: string) {
+  constructor(endpoint: string, token: string, appId: string, private version: 11 | 12 = 12) {
     const url = new URL(endpoint)
     if (token) url.searchParams.set('access_token', token)
     this.self = { platform: 'qq', user_id: appId }
@@ -26,7 +26,7 @@ export class OneBotSocket {
   call<T>(action: string, params: object, signal: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       signal.throwIfAborted()
-      if (this.socket.readyState !== WebSocket.OPEN) throw new DeliveryError('OneBot 12 offline')
+      if (this.socket.readyState !== WebSocket.OPEN) throw new DeliveryError(`OneBot ${this.version} offline`)
       const echo = String(++this.next)
       const cancel = () => finish(signal.reason)
       const finish = (error?: unknown, data?: unknown) => {
@@ -37,9 +37,9 @@ export class OneBotSocket {
       }
       this.pending.set(echo, finish)
       signal.addEventListener('abort', cancel, { once: true })
-      const self = metaActions.has(action) ? undefined : this.self
+      const self = this.version === 12 && !metaActions.has(action) ? this.self : undefined
       try { this.socket.send(JSON.stringify({ action, params, echo, self })) }
-      catch { finish(new DeliveryError('OneBot 12 send failed')) }
+      catch { finish(new DeliveryError(`OneBot ${this.version} send failed`)) }
     })
   }
 
@@ -52,8 +52,21 @@ export class OneBotSocket {
       socket.onerror = close
       socket.onclose = () => {
         signal.removeEventListener('abort', close)
-        for (const finish of this.pending.values()) finish(new DeliveryError('OneBot 12 disconnected'))
+        for (const finish of this.pending.values()) finish(new DeliveryError(`OneBot ${this.version} disconnected`))
         resolve(authError ? 'authError' : 'reconnecting')
+      }
+      if (this.version === 11) {
+        socket.onopen = async () => {
+          const login = await this.call<{ user_id: number | string }>('get_login_info', {}, signal).catch(() => undefined)
+          if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
+          if (!login || String(login.user_id) !== this.self.user_id) {
+            authError = true
+            close()
+            return
+          }
+          online = true
+          ready()
+        }
       }
       const status = (data: Status | undefined) => {
         if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
@@ -72,10 +85,12 @@ export class OneBotSocket {
         if (signal.aborted || socket.readyState !== WebSocket.OPEN) return
         let frame
         try { frame = JSON.parse(String(event.data)) } catch { return }
-        if (typeof frame?.echo === 'string') {
-          const finish = this.pending.get(frame.echo)
+        if (typeof frame?.echo === 'string' || (this.version === 11 && frame?.echo != null)) {
+          const finish = this.pending.get(String(frame.echo))
           if (frame.status === 'ok' && frame.retcode === 0) finish?.(undefined, frame.data)
-          else finish?.(new DeliveryError(`OneBot 12 API ${Number(frame.retcode)}`))
+          else finish?.(new DeliveryError(`OneBot ${this.version} API ${Number(frame.retcode)}`))
+        } else if (this.version === 11) {
+          if (online) receive(frame)
         } else if (!connected) {
           if (frame?.type !== 'meta' || frame.detail_type !== 'connect' || frame.version?.onebot_version !== '12') {
             authError = true

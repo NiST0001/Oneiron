@@ -600,7 +600,7 @@ impl SidebarView {
             for (index, (value, text)) in SORTS.into_iter().enumerate() {
                 let text = crate::i18n::tr(text);
                 sorts = sorts.child(option(self.project_button(("session-sort", index), text, enabled, cx,
-                    move |this, _, _| this.tree.set_sort(value)), sort == value).child(text).in_scroll_clip());
+                    move |this, _, cx| this.choose_sort(value, cx)), sort == value).child(text).in_scroll_clip());
             }
             controls = controls.child(note(crate::i18n::tr("按运行状态筛选"))).child(filters)
                 .child(note(crate::i18n::tr("排列当前分组内的会话"))).child(sorts)

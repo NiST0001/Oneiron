@@ -26,7 +26,7 @@ export class NativeJpegPreviewWorker implements NativeAttachmentJpegPreviewEncod
     guard()
     if (this.retired) throw new Error('JPEG preview owner retired')
   }
-  encode(owner: object, bytes: Uint8Array, guard: () => void, avatar?: import('../../../shared/bots').AvatarImage): Promise<Uint8Array> {
+  encode(owner: object, bytes: Uint8Array, guard: () => void, avatar?: import('../../../shared/bots').AvatarImage | 'full'): Promise<Uint8Array> {
     this.check(owner, guard)
     if (!this.executablePath) throw new Error('Native attachment preview unsupported: JPEG helper unavailable')
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > 0xffffffff) throw new Error('Invalid JPEG preview source budget')
@@ -38,7 +38,8 @@ export class NativeJpegPreviewWorker implements NativeAttachmentJpegPreviewEncod
     const operation = ready.then(() => {
       this.check(owner, guard)
       return new Promise<Uint8Array>((resolve, reject) => {
-        const args = avatar ? ['--avatar-worker', String(avatar.x), String(avatar.y), String(avatar.zoom)] : ['--jpeg-preview-worker']
+        const args = avatar === 'full' ? ['--image-viewer-worker'] : avatar
+          ? ['--avatar-worker', String(avatar.x), String(avatar.y), String(avatar.zoom)] : ['--jpeg-preview-worker']
         const child = spawn(executable, args, {
           stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
           // Helper never needs app/user roots, auth, proxy or loader injection.

@@ -245,6 +245,7 @@ impl PreferencesPanel {
             .flex()
             .flex_col()
             .gap_4()
+            .when_some(cx.try_global::<PersonalCard>(), |view, card| view.child(card.0.clone()))
             .child(language_card)
             .child(metrics)
             .child(history)

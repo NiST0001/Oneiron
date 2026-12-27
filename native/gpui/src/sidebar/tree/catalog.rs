@@ -319,7 +319,7 @@ impl Tree {
                 entry.facts = next;
             }
         }
-        if changed && (self.status_filter_active() || self.sort != super::SessionSort::Manual) { self.invalidate_rows(); }
+        if changed && (self.status_filter_active() || self.sort() != super::SessionSort::Manual) { self.invalidate_rows(); }
         changed
     }
 

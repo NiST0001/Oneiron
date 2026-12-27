@@ -8,7 +8,7 @@ import { NATIVE_TOOL_IMAGES } from '../../../shared/desktop-protocol/native-tool
 import type { ImageContent, WireEntry } from '../../../shared/types'
 import type { TurnTiming } from '../../../shared/conversation-timing'
 import { deriveNativeAttachmentThumbnail } from '../media/attachment-preview'
-import { encodeNativePreviewPng } from '../media/attachment-preview-codec'
+import { decodeNativePreviewPng, encodeNativePreviewPng } from '../media/attachment-preview-codec'
 import type { HistoryToolLink } from './history-tools'
 import { historyToolImageCandidates, type HistoryAssistantImagePrivacy } from './history-tool-images'
 import { historyRedacted } from './history-branch'
@@ -83,17 +83,27 @@ function previewSize(image: ImageContent) {
 }
 
 type Candidate = { item: NativeUserImages['items'][number]; image: ImageContent }
-async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: HistoryJpegEncoder) {
+async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: HistoryJpegEncoder, full = false) {
   for (const { item, image } of candidates) {
     if (!(NATIVE_ATTACHMENT_PREVIEW_MIME_TYPES as readonly string[]).includes(image.mimeType)
       || (image.mimeType !== 'image/png' && !jpeg)) continue
     check()
     try {
+      const encode = full && !jpeg && image.mimeType === 'image/png'
+        ? async (bytes: Uint8Array) => encodeNativePreviewPng(await decodeNativePreviewPng(bytes)) : jpeg
       const thumbnail = await deriveNativeAttachmentThumbnail(image, check, async raster => {
         const ordinary = await encodeNativePreviewPng(raster)
         // A canonical PNG still needs a distinct derivative, never its original bytes.
         return Buffer.from(ordinary).toString('base64') === image.data ? encodeNativePreviewPng(raster, 1) : ordinary
-      }, jpeg)
+      }, encode)
+      if (full && image.mimeType === 'image/png' && thumbnail.data === image.data) {
+        const raster = await decodeNativePreviewPng(Buffer.from(image.data, 'base64'))
+        for (const level of [1, 0]) {
+          thumbnail.data = Buffer.from(await encodeNativePreviewPng(raster, level)).toString('base64')
+          if (thumbnail.data !== image.data) break
+        }
+        check()
+      }
       if (image.mimeType !== 'image/png' || thumbnail.data !== image.data) item.thumbnail = thumbnail
     } catch { check() } // Keep the exact slot when the codec is unavailable.
   }
@@ -103,13 +113,14 @@ async function derivePixels(candidates: Candidate[], check: () => void, jpeg?: H
  * receipt stays with the row even when its pixels need several physical frames. */
 export async function historyImageField(entry: SessionEntry, slot: WireEntry, timing: TurnTiming | null | undefined,
   link: HistoryToolLink | undefined, edited: ReadonlySet<string>, check: () => void, jpeg?: HistoryJpegEncoder,
-  assistantPrivacy?: HistoryAssistantImagePrivacy, checkpoint?: HistoryCheckpoint, deferToolPixels = false, layoutOnly = false): Promise<string | undefined> {
+  assistantPrivacy?: HistoryAssistantImagePrivacy, checkpoint?: HistoryCheckpoint, deferToolPixels = false, layoutOnly = false, imagePart?: number): Promise<string | undefined> {
   if (entry.type !== 'message' || slot.type === '_oneiron_omitted' || edited.has(entry.id)) return
   if (slot.message?.role === 'toolResult') {
     if (!link || !Object.is(entry.message, link.result) || edited.has(link.assistantEntryId)) return
     const tool = historyToolImageCandidates(link, assistantPrivacy)
     if (!tool) return
-    if (!deferToolPixels) await derivePixels(tool.candidates, check, jpeg)
+    if (!deferToolPixels) await derivePixels(imagePart === undefined ? tool.candidates
+      : tool.candidates.filter(({ item }) => item.partIndex === imagePart), check, jpeg, imagePart !== undefined)
     return `,"${NATIVE_TOOL_IMAGES}":${JSON.stringify(tool.receipt)}`
   }
   const original = entry.message
@@ -119,6 +130,7 @@ export async function historyImageField(entry: SessionEntry, slot: WireEntry, ti
   const candidates: Candidate[] = []
   for (const [partIndex, part] of content.entries()) {
     const pause = checkpoint?.(); if (pause) await pause
+    if (imagePart !== undefined && imagePart !== partIndex) continue
     const image = userImage(part)
     if (!image) continue
     const item = { partIndex, thumbnail: null, ...(layoutOnly ? previewSize(image) : undefined) }
@@ -126,7 +138,7 @@ export async function historyImageField(entry: SessionEntry, slot: WireEntry, ti
     candidates.push({ item, image })
   }
   if (!candidates.length) return
-  if (!layoutOnly) await derivePixels(candidates, check, jpeg)
+  if (!layoutOnly) await derivePixels(candidates, check, jpeg, imagePart !== undefined)
   if (slot.message) return `,"${NATIVE_USER_IMAGES}":${JSON.stringify(receipt)}`
   // Image-only messages retain their real SDK position, identity and clock.
   return `,"message":${JSON.stringify({ role: 'user', content: [],

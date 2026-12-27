@@ -816,6 +816,11 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
             window.on_window_should_close(cx, move |_, cx| { wm_close(cx); false });
             graphics_frame::register(window, cx, &window_state, &app_registration, startup_probe);
             cx.set_global(crate::system::file_picker::WindowPicker(picker.clone()));
+            let profile = window_state.borrow().ui_store.personal_profile();
+            let profile_store = Rc::downgrade(&window_state);
+            crate::bots::install_profile(profile, preferences.forced_colors, window, cx, move |name, png| {
+                profile_store.upgrade().unwrap().borrow_mut().ui_store.save_personal_profile(name, png)
+            });
             let content = cx.new(|cx| MainView::new(window, cx, bounds, attachment, picker, preferences.forced_colors, chat_frame));
             window_state.borrow_mut().history_preview_glass = content.read(cx).history_preview_glass();
             window_state.borrow_mut().deferred_glass.requests = content.read(cx).requests.clone();

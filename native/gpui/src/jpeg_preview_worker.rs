@@ -93,13 +93,24 @@ fn encode_thumbnail(image: image::DynamicImage) -> Result<(u32, u32, Vec<u8>)> {
         let offset = ((y * w + x) * 4) as usize;
         rgba[offset..offset + 4].copy_from_slice(&source.get_pixel(sx, sy).0);
     } }
+    encode_rgba(&rgba, w, h)
+}
+
+fn encode_rgba(rgba: &[u8], w: u32, h: u32) -> Result<(u32, u32, Vec<u8>)> {
     let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png).write_image(&rgba, w, h, image::ExtendedColorType::Rgba8)
+    image::codecs::png::PngEncoder::new(&mut png).write_image(rgba, w, h, image::ExtendedColorType::Rgba8)
         .map_err(|_| "PNG encode")?;
     Ok((w, h, png))
 }
 
 pub fn run_stdio() -> Result<()> { run(thumbnail) }
+
+fn viewer_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    let pixels = source_image(bytes)?.into_rgba8();
+    encode_rgba(&pixels, pixels.width(), pixels.height())
+}
+
+pub fn run_viewer() -> Result<()> { run(viewer_png) }
 
 pub fn run_avatar(args: &[std::ffi::OsString]) -> Result<()> {
     let [x, y, zoom] = args else { return Err("avatar crop"); };
@@ -177,6 +188,16 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{format:?} derived PNG decode: {err}"));
             assert_eq!((decoded.width(), decoded.height()), (width, height), "{format:?} derived PNG dimensions");
         }
+    }
+
+    #[test]
+    fn fullscreen_preserves_pixels_beyond_the_thumbnail_edge() {
+        let pixels = image::RgbaImage::from_fn(1280, 6, |x, _| image::Rgba([(x % 2) as u8 * 255, 80, 20, 255]));
+        let (_, _, source) = encode_rgba(&pixels, 1280, 6).unwrap();
+        assert_eq!(thumbnail(&source).unwrap().0, SIDE);
+        let (w, h, png) = viewer_png(&source).unwrap();
+        assert_eq!((w, h), (1280, 6));
+        assert_eq!(image::load_from_memory(&png).unwrap().into_rgba8(), pixels);
     }
 
     #[test]

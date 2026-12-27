@@ -20,6 +20,22 @@ pub(super) fn settings_key(row: &Value) -> String {
     format!("settings-{}-{}", label(&row["provider"]), label(&row["appId"]))
 }
 
+fn qq_permissions(state: &Value) -> String {
+    if state["joined"] == false { return tr("机器人已退出该群").to_owned(); }
+    let scope = match label(&state["scope"]) {
+        "only_mention" => "仅接收 @",
+        "mention_and_context" => "@ 及上下文",
+        "all" => "全部群消息",
+        _ => "接收范围未知",
+    };
+    let proactive = match state["proactive"].as_bool() {
+        Some(true) => "允许主动发言",
+        Some(false) => "主动发言已关闭",
+        None => "主动发言权限未知",
+    };
+    format!("{} · {}", tr(scope), tr(proactive))
+}
+
 fn effective(row: &Value, room: &str) -> Value {
     let mut settings = row["settings"].clone();
     if let Some(overrides) = row["rooms"][room].as_object() {
@@ -74,7 +90,7 @@ impl BotPanel {
         div().flex().flex_col().gap_1()
             .child(style::settings_row(tr("群消息模式"), "", self.palette).child(modes))
             .when(selected == "auto", |d| d.child(style::settings_hint(tr("自主参与时，模型判断是否回复也可能产生费用。"), self.palette)))
-            .when(provider == "qq", |d| d.child(style::settings_hint(tr("官方机器人仅能读取平台已推送的消息，通常为私聊和群 @。"), self.palette)))
+            .when(provider == "qq", |d| d.child(style::settings_hint(tr("全量阅读需在手机 QQ 群内将机器人接收范围设为全部消息。主动发言需单独授权。"), self.palette)))
     }
 
     fn channel_room_picker(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -122,6 +138,14 @@ impl BotPanel {
         let mut args = self.channel_args(row);
         args["room"] = json!(room);
         let account = room.is_empty();
+        if !account && row["provider"] == "qq" {
+            let state = &row["qqGroups"][room];
+            let refresh = args.clone();
+            let status = style::settings_row(tr("QQ 群权限（最近确认）"), &qq_permissions(state), self.palette)
+                .when(row["state"] == "online", |d| d.child(self.action("qq-group-state", tr("刷新群权限"), window, cx,
+                    move |p,cx| p.send("channel.groupState", refresh.clone(), cx))));
+            panel = panel.child(status);
+        }
         panel = panel.child(self.channel_modes(label(&row["provider"]), false, window, cx));
         let mut toggles = style::actions();
         for (key, title) in [("images", "读取图片"), ("audio", "读取语音"), ("proactiveRead", "允许主动查阅群消息")] {
@@ -199,6 +223,14 @@ mod tests {
             });
             cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
         });
+    }
+
+    #[test]
+    fn official_group_permissions_distinguish_unknown_from_disabled() {
+        let known = json!({"scope":"all","proactive":false});
+        assert_ne!(qq_permissions(&known), qq_permissions(&json!({"scope":"all"})));
+        assert_ne!(qq_permissions(&known), qq_permissions(&json!({"scope":"only_mention","proactive":false})));
+        assert_eq!(qq_permissions(&json!({"joined":false})), tr("机器人已退出该群"));
     }
 
     #[test]

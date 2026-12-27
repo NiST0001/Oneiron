@@ -126,7 +126,8 @@ pub(super) struct DisplayRow {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum SessionFilter { #[default] All, Running, Idle }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum SessionSort { #[default] Manual, Recent, Oldest, RunningFirst, MostTokens, FewestTokens }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -195,7 +196,6 @@ pub struct Tree {
     favorites: HashSet<SessionKey>,
     archived: HashSet<SessionKey>,
     filter: SessionFilter,
-    sort: SessionSort,
     running_paths: Option<Rc<std::collections::BTreeSet<String>>>,
     // One display snapshot; catalog edits invalidate it, while scroll and paint do not.
     row_plan: RefCell<Option<(String, f32, Rc<RowPlan>)>>,
@@ -223,7 +223,7 @@ impl Tree {
             new_session_position: Default::default(), draft_slots: HashMap::new(),
             child_labels: Rc::default(), children: HashMap::new(), selected_child: None,
             backend_interactive: true, disclosures, selected: None, multi: HashSet::new(), next_draft: 0,
-            favorites: HashSet::new(), archived: HashSet::new(), filter: Default::default(), sort: Default::default(), running_paths: None,
+            favorites: HashSet::new(), archived: HashSet::new(), filter: Default::default(), running_paths: None,
             row_plan: Default::default() }
     }
 
@@ -281,7 +281,7 @@ impl Tree {
     pub(super) fn set_running_paths(&mut self, paths: Option<Rc<std::collections::BTreeSet<String>>>) -> bool {
         if self.running_paths == paths { return false; }
         self.running_paths = paths;
-        if self.status_filter_active() || self.sort == SessionSort::RunningFirst { self.invalidate_rows(); }
+        if self.status_filter_active() || self.layout.sort == SessionSort::RunningFirst { self.invalidate_rows(); }
         true
     }
 
@@ -305,23 +305,23 @@ impl Tree {
 
     fn compare_sessions(&self, a: &Session, b: &Session) -> Ordering {
         let (a, b) = (self.facts(&a.key), self.facts(&b.key));
-        match self.sort {
+        match self.layout.sort {
             SessionSort::Manual => Ordering::Equal,
-            SessionSort::Recent | SessionSort::Oldest => compare_known(a.updated, b.updated, self.sort == SessionSort::Oldest),
+            SessionSort::Recent | SessionSort::Oldest => compare_known(a.updated, b.updated, self.layout.sort == SessionSort::Oldest),
             SessionSort::RunningFirst => compare_known(a.running, b.running, false),
-            SessionSort::MostTokens | SessionSort::FewestTokens => compare_known(a.tokens, b.tokens, self.sort == SessionSort::FewestTokens),
+            SessionSort::MostTokens | SessionSort::FewestTokens => compare_known(a.tokens, b.tokens, self.layout.sort == SessionSort::FewestTokens),
         }
     }
 
     pub(super) fn filter(&self) -> SessionFilter { self.filter }
-    pub(super) fn sort(&self) -> SessionSort { self.sort }
+    pub(super) fn sort(&self) -> SessionSort { self.layout.sort }
 
     pub(super) fn set_filter(&mut self, value: SessionFilter) {
         if self.filter != value { self.filter = value; self.invalidate_rows(); }
     }
 
     pub(super) fn set_sort(&mut self, value: SessionSort) {
-        if self.sort != value { self.sort = value; self.invalidate_rows(); }
+        if self.layout.sort != value { self.layout.sort = value; self.invalidate_rows(); }
     }
 
     pub(super) fn status_filter_active(&self) -> bool { self.filter != SessionFilter::All }

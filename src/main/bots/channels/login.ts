@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import type { QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
+import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { GroupRunner } from '../groups'
 import { recentMessages } from '../groups/context'
-import { DeliveryError, type Account, type ConnectionState, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
+import { QQGroups } from './qq-groups'
 import { GroupBatches } from './group-batch'
 import { groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
@@ -13,9 +14,12 @@ import type { ChannelScheduler } from './scheduler'
 
 export class Login {
   readonly controller = new AbortController()
+  readonly groups?: QQGroups
+  private checked = new Set<string>()
   private running: Promise<void>
   private pending = new Map<Promise<void>, { refresh: () => void; cancel: AbortController }>()
   private outgoing = new Set<Promise<unknown>>()
+  private sends = new Set<(revokedRoom?: string) => void>()
   private id: string
   private replied = new Map<string, number>()
   private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries))
@@ -29,20 +33,60 @@ export class Login {
     private runner: GroupRunner, private journal: ChannelJournal, private scheduler: ChannelScheduler,
     private changed: () => void) {
     this.id = accountId(account)
+    if (account.provider === 'qq') this.groups = new QQGroups(journal, this.id, revokedRoom => {
+      if (revokedRoom) for (const refresh of this.sends) refresh(revokedRoom)
+      changed()
+    })
     this.controller.signal.addEventListener('abort', () => {
       this.batches.remove(({ seq }) => { this.journal.mark(seq, 'pending'); return true })
       for (const job of this.pending.values()) job.cancel.abort()
     })
-    this.running = adapter.run({
-      state: (state, detail) => { this.state = state; this.detail = detail; changed() },
+    const events: ChannelEvents = {
+      state: (state, detail) => {
+        if (state === 'online') this.checked.clear()
+        this.state = state; this.detail = detail; changed()
+      },
+      group: (room, state, reset) => {
+        if (this.controller.signal.aborted) return
+        try {
+          if (!this.groups?.update(room, state, reset)) return
+          if (!state.joined) this.checked.add(room)
+          else if (reset) {
+            this.checked.delete(room)
+            this.discover(room)
+          }
+          this.refresh()
+        } catch { this.problem = 'journal'; changed() }
+      },
       receive: message => {
         if (this.controller.signal.aborted || !permitted(account, message)) return
         try {
+          if (message.kind === 'group' && this.groups) {
+            const info = this.groups.rooms.get(message.conversation)
+            if (info?.joined === false) {
+              // A reconnect may have missed GROUP_ADD_ROBOT. Keep the triggering messages
+              // in order behind the shared lookup; a live departure invalidates it.
+              const room = message.conversation
+              if (!this.checked.has(room)) void this.checkGroup(room).then(state => {
+                if (!state.joined || this.groups?.rooms.get(room) !== state) return
+                this.checked.add(room)
+                events.receive(message)
+              }).catch(() => {})
+              return
+            }
+            if (info?.member === message.sender) return
+            if (!info) this.groups.update(message.conversation, { joined: true })
+            this.discover(message.conversation)
+          }
           const settings = message.kind === 'group' ? groupSettings(account, message.conversation) : undefined
           if (settings?.mode === 'off' || (settings?.mode === 'mention' && message.optionalReply)) return
           const observe = !this.responds(message) || this.cooling(message)
-          const seq = journal.receive(this.id, message, observe)
-          if (seq === undefined) return
+          const official = !!this.groups && !!settings
+          const seq = journal.receive(this.id, message, observe, official && settings.mode !== 'silent')
+          if (seq === undefined) {
+            if (official && !observe && !message.optionalReply) this.batches.mention(message)
+            return
+          }
           if (!observe) {
             if (settings) this.batches.push({ message, seq })
             else this.schedule([{ message, seq }])
@@ -50,7 +94,8 @@ export class Login {
           changed()
         } catch { this.problem = 'journal'; changed() }
       }
-    }, this.controller.signal)
+    }
+    this.running = adapter.run(events, this.controller.signal)
   }
 
   configure(next: Pick<Account, 'settings' | 'rooms' | 'groupMode'>) {
@@ -72,6 +117,7 @@ export class Login {
   }
 
   private refresh() {
+    for (const refresh of this.sends) refresh()
     this.batches.remove(({ message, seq }) => {
       const state = this.skipped(message)
       if (!state) return false
@@ -83,6 +129,7 @@ export class Login {
 
   private responds(message: IncomingText) {
     if (message.kind === 'direct') return true
+    if (this.groups?.rooms.get(message.conversation)?.joined === false) return false
     const { mode } = groupSettings(this.account, message.conversation)
     return mode === 'auto' || (!message.optionalReply && (mode === 'read' || mode === 'mention'))
   }
@@ -93,10 +140,43 @@ export class Login {
     this.refresh()
   }
 
-  async outreach(request: Exclude<QQOutreachRequest, { operation: 'accounts' }>) {
+  private discover(room: string) {
+    if (this.checked.has(room) || !this.adapter.groupState) return
+    this.checked.add(room)
+    // Discovery is best-effort; the settings panel can explicitly refresh the same room.
+    void this.checkGroup(room).catch(() => {})
+  }
+
+  async checkGroup(room: string) {
     const { signal } = this.controller
+    if (!room || !this.groups || !this.adapter.groupState) throw new Error('请选择官方机器人和群')
+    signal.throwIfAborted()
+    const task = this.groups.lookup(room, async () => {
+      const result = await this.adapter.groupState!(room, signal)
+      signal.throwIfAborted()
+      return result
+    })
+    this.outgoing.add(task)
+    try { return await task } finally { this.outgoing.delete(task) }
+  }
+
+  async outreach(request: Exclude<QQOutreachRequest, { operation: 'accounts' }>, toolSignal?: AbortSignal) {
+    const cancel = new AbortController()
+    const signal = AbortSignal.any([this.controller.signal, cancel.signal, ...(toolSignal ? [toolSignal] : [])])
+    let refresh: ((revokedRoom?: string) => void) | undefined
     signal.throwIfAborted()
     const run = async () => {
+      if (this.groups && request.operation !== 'send') {
+        if (request.operation !== 'groups') throw new Error('QQ 官方机器人仅提供本机已知群')
+        const ids = new Set([...this.groups.rooms.keys(), ...this.journal.groupIds(this.id), ...Object.keys(this.account.rooms ?? {})])
+        return [...ids].filter(id => this.groups!.rooms.get(id)?.joined !== false &&
+          !this.account.blocked?.some(p => p.kind === 'group' && p.id === id))
+          .map(id => {
+            const info = this.groups!.rooms.get(id)
+            return { id, name: this.account.aliases?.['group:' + id] || id, scope: info?.scope,
+              proactive: info?.proactive, mode: groupSettings(this.account, id).mode }
+          })
+      }
       if (request.operation !== 'send') return this.adapter.contacts!(request.operation === 'groups' ? 'group' : 'user', signal)
       const { id, kind, text, face, file, media } = request
       const peer = { id, kind }
@@ -104,18 +184,34 @@ export class Login {
       const active = () => !muted() && !this.account.blocked?.some(p => samePeer(p, peer))
       if (muted()) throw new Error('此群已关闭发言')
       if (!active()) throw new Error('目标已加入此账号的黑名单')
-      const messageId = await this.adapter.send!(peer, { text, face, file, kind: media }, signal, active)
+      refresh = revokedRoom => {
+        if (!active() || (kind === 'group' && revokedRoom === id)) cancel.abort()
+      }
+      this.sends.add(refresh)
+      if (this.groups) {
+        if (kind !== 'group' || face != null) throw new Error('QQ 官方渠道支持主动发送群文字、图片、语音或视频')
+        if (this.groups.rooms.get(id)?.joined === false && this.checked.has(id)) throw new Error('机器人已退出该群，请重新核对群权限')
+        const state = await this.checkGroup(id)
+        if (!state.joined || !state.proactive) throw new Error('请在 QQ 群中开启机器人主动发言权限')
+      }
+      const allowed = () => active() && !signal.aborted && (!this.groups || this.groups.rooms.get(id)?.proactive === true)
+      if (!allowed()) throw new Error('已取消群消息发送')
+      const receipt = await this.adapter.send!(peer, { text, face, file, kind: media }, signal, allowed)
+      const { id: messageId, refIdx } = typeof receipt === 'string' ? { id: receipt, refIdx: undefined } : receipt
       const summary = [text, face != null && '[表情 ' + face + ']', media && '[' + media + ']'].filter(Boolean).join(' ')
       try {
         if (kind === 'group') this.replied.set(id, Date.now())
-        this.journal.outgoing(this.id, peer, messageId, summary)
+        this.journal.outgoing(this.id, peer, messageId, summary, refIdx)
         this.changed()
       } catch { this.problem = 'journal'; this.changed() }
       return { messageId }
     }
     const task = run()
     this.outgoing.add(task)
-    try { return await task } finally { this.outgoing.delete(task) }
+    try { return await task } finally {
+      if (refresh) this.sends.delete(refresh)
+      this.outgoing.delete(task)
+    }
   }
 
   retry(seq: number) {
@@ -172,7 +268,7 @@ export class Login {
       if (stopped()) return
       const bot = await this.bots.open(this.account.botId)
       if (stopped()) return
-      const previous = this.journal.history(this.id, m, grouped ? 1 : bot.settings.contextTurns, bot.botId, bot.name)
+      const previous = this.journal.history(this.id, m, grouped ? 1 : bot.settings.contextTurns, bot.botId, bot.name, seq)
       let answer = !m.media?.length && m.text === '继续' ? previous.rest : ''
       if (!answer) {
         const member = { botId: bot.botId, name: bot.name, duty: '' }
@@ -190,10 +286,11 @@ export class Login {
             if (media.length !== old.length || media.some((item, i) => item !== old[i])) return 'refresh' as const
           }
           const name = grouped ? this.account.aliases?.['group:' + m.conversation] || m.conversation : m.kind
-          const provider = this.account.provider === 'napcat' ? 'OneBot 12' : this.account.provider === 'llbot' ? 'Satori' : this.account.provider
-          const group = { id: chat, name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
+          const provider = channelName(this.account.provider)
+          const topic = grouped ? chat : JSON.stringify([this.account.provider, this.account.appId, m.kind, m.conversation, m.sender])
+          const group = { id: topic, name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
           const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, name: m.nickname || m.sender,
-            text: m.text, time: m.timestamp ?? Date.now(), notice: 0 }], bot.settings)
+            text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
           const turn = { id: randomUUID(), group, member, messages, phase: 'direct' as const, externalChannel: true, channelRoom: room?.channelRoom, channelProvider: this.account.provider, optionalReply: m.optionalReply, expires }
           mark('running')
           this.current = { id: turn.id, sender: m.sender, signal }

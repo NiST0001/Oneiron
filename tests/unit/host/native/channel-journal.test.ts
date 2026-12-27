@@ -7,6 +7,28 @@ import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 const account = JSON.stringify(['a', 'napcat', '1'])
 const group = { kind: 'group' as const, conversation: 'room', sender: 'x', nickname: '小明', timestamp: 10, id: '1', text: 'hello' }
 
+it('restores direct quotes and excludes later answers and continuations on retry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-journal-'))
+  const journal = new ChannelJournal(root)
+  try {
+    const direct = { ...group, kind: 'direct' as const, conversation: 'x' }
+    const first = journal.receive(account, direct)!
+    journal.mark(first, 'sent', '', 'original answer', '', '2')
+    journal.outgoing(account, { kind: 'user', id: 'x' }, '3', 'post')
+    journal.receive(account, { ...group, conversation: 'x', text: 'group' }, true)
+    const seq = journal.receive(account, { ...direct, id: '4', quoteId: '2' })!
+    journal.mark(seq, 'pending')
+    journal.mark(journal.receive(account, { ...direct, id: '5' })!, 'more', '', 'later', 'later rest', '6')
+    const restored = journal.retry(account, seq)
+    const read = (quoteId = restored.quoteId) => journal.history(account, { ...restored, quoteId }, 8, 'a', 'Bot', seq)
+    expect(read()).toMatchObject({ quote: { seq: first * 2 + 1, name: 'Bot', text: 'original answer' }, rest: '' })
+    expect(read().messages.map(m => m.text)).toEqual(['hello', 'original answer', 'post'])
+    expect(read('1').quote).toMatchObject({ name: '小明', text: 'hello' })
+    expect(read('3').quote).toMatchObject({ name: 'Bot', text: 'post', seq: read().messages.at(-1)!.seq })
+    expect(read('6').quote).toBeUndefined()
+  } finally { journal.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 it('keeps observations out of recovery and resolves group quotes without exposing pending attachments', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-journal-'))
   let journal = new ChannelJournal(root)
@@ -73,6 +95,35 @@ it('resolves each delivered QQ segment after reopening without adding turns or e
     journal.clear(account)
     journal.receive(account, group, true)
     expect(journal.quote(account, 'room', 'b', [])).toBeUndefined()
+  } finally { journal.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+it('resolves QQ ref_idx for single, split, partially sent and proactive group messages after reopening', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-journal-'))
+  const qq = JSON.stringify(['a', 'qq', '1'])
+  let journal = new ChannelJournal(root)
+  try {
+    const single = journal.receive(qq, { ...group, messageIndex: 'input==' })!
+    journal.mark(single, 'sent', '', '单条', '', [{ id: 'a', text: '单条', refIdx: 'a==' }])
+    const split = journal.receive(qq, { ...group, id: '2' })!
+    journal.mark(split, 'sent', '', '首段后段', '', [
+      { id: 'b', text: '首段', refIdx: 'b==' }, { id: 'c', text: '后段', refIdx: 'c==' }
+    ])
+    const partial = journal.receive(qq, { ...group, id: '3' })!
+    journal.mark(partial, 'failed', '', '已发送', '', [{ id: 'd', text: '已发送', refIdx: 'd==' }])
+    journal.outgoing(qq, { kind: 'group', id: 'room' }, 'e', '主动', 'e==')
+    journal.close()
+    journal = new ChannelJournal(root)
+    expect(journal.quote(qq, 'room', 'input==', [])).toMatchObject({ id: '1', sender: 'x', text: 'hello' })
+    for (const [id, answer] of Object.entries({ a: '单条', b: '首段', c: '后段', d: '已发送', e: '主动' })) {
+      const ref = id + '=='
+      expect(journal.quote(qq, 'room', ref, [])).toMatchObject({ id, answer, sender: '', state: 'outbound' })
+      expect(journal.quote(qq, 'room', ref, [])).toEqual(journal.quote(qq, 'room', id, []))
+      expect(journal.quote(account, 'room', ref, [])).toBeUndefined()
+      expect(journal.quote(qq, 'other', ref, [])).toBeUndefined()
+    }
+    expect(journal.quote(qq, 'room', 'c==', ['x'])).toBeUndefined()
+    expect(journal.quote(qq, 'room', 'd==', [], partial)).toBeUndefined()
   } finally { journal.close(); await rm(root, { recursive: true, force: true }) }
 })
 

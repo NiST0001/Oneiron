@@ -48,12 +48,12 @@ async function graph(open: OpenProject, args: Args) {
     if (list) list.push(edge)
     else map.set(key, [edge])
   }
-  await visitDependencies(open, ({ from: location, role, ...ref }) => {
-    if (ref.entityId && !ref.variantId) ref.variantId = defaults.get(ref.entityId)
+  await visitDependencies(open, ({ from: location, role, label, note, ...ref }) => {
+    if (role !== 'relation' && ref.entityId && !ref.variantId) ref.variantId = defaults.get(ref.entityId)
     const owner = identity(location), dependency = identity(ref)
     if (!owner || !dependency) return
-    const forward = location.jobId && (role === 'output' || role === 'target') || location.nodeId && role === 'audioOutput'
-    const edge = { from: forward ? owner : dependency, to: forward ? dependency : owner, role, location }
+    const forward = role === 'relation' || location.jobId && (role === 'output' || role === 'target') || location.nodeId && role === 'audioOutput'
+    const edge = { from: forward ? owner : dependency, to: forward ? dependency : owner, role, label, note, location }
     index(incoming, edge.to, edge)
     index(outgoing, edge.from, edge)
   })

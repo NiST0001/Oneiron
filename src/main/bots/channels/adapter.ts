@@ -1,3 +1,4 @@
+import type { QQGroup } from './qq-groups'
 import type { ChannelSettings, GroupReception } from '../../../shared/desktop-protocol/bot-channels'
 
 export interface Outgoing { text?: string; file?: string; kind?: 'image' | 'video' | 'record'; face?: number }
@@ -22,6 +23,7 @@ export interface IncomingText {
   media?: ChannelMedia[]
   channelId?: string
   quoteId?: string
+  messageIndex?: string
   optionalReply?: boolean
   id: string
   kind: 'direct' | 'group'
@@ -33,7 +35,7 @@ export interface IncomingText {
   text: string
 }
 
-export interface ReplyPart { id: string; text: string }
+export interface ReplyPart { id: string; text: string; refIdx?: string }
 
 export class DeliveryError extends Error {
   constructor(message: string, readonly sent = '', readonly parts?: ReplyPart[]) { super(message) }
@@ -42,13 +44,15 @@ export class DeliveryError extends Error {
 export type ConnectionState = 'connecting' | 'online' | 'reconnecting' | 'authError'
 export interface ChannelEvents {
   state(value: ConnectionState, detail?: string): void
+  group?(room: string, state: QQGroup, reset: boolean): void
   receive(message: IncomingText): void
 }
 
 // Each instance owns one platform login. run settles after its socket has closed.
 export interface TextAdapter {
+  groupState?(room: string, signal: AbortSignal): Promise<QQGroup>
   withMedia?<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[]) => Promise<T>): Promise<T>
-  send?(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean): Promise<string>
+  send?(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean): Promise<string | { id: string; refIdx: string }>
   contacts?(kind: Peer['kind'], signal: AbortSignal): Promise<{ id: string; name: string }[]>
   expiresAt?(message: IncomingText): number | undefined
   run(events: ChannelEvents, signal: AbortSignal): Promise<void>

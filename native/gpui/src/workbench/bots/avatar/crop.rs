@@ -91,36 +91,37 @@ impl Crop {
     }
 }
 
-impl BotPanel {
-    pub(in crate::bots) fn crop_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let crop = self.avatar.crop.as_ref()?;
+impl<T: AvatarHost> CropPage for T {}
+pub(in crate::bots) trait CropPage: AvatarHost {
+    fn crop_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let crop = self.editor().crop.as_ref()?;
         let owner = cx.weak_entity();
         let bounds = crop.bounds.clone();
         let photo = crop.photo().id("bot-photo-crop").w_full().h_auto().aspect_ratio(1.).flex_none()
             .cursor(if crop.drag.is_some() { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .child(gpui::canvas(move |b, _, _| bounds.set(b), move |_, _, window, _| {
                 capture_pointer(window, move |input, position, cx| owner.update(cx, |panel, cx| {
-                    let changed = panel.avatar.crop.as_mut().is_some_and(|c| c.input(input, position));
+                    let changed = panel.editor_mut().crop.as_mut().is_some_and(|c| c.input(input, position));
                     if changed { cx.notify(); }
                     changed
                 }).unwrap_or(false));
             }).absolute().inset_0().size_full())
             .on_mouse_down(MouseButton::Left, cx.listener(|p, e: &MouseDownEvent, _, cx| {
-                if let Some(c) = &mut p.avatar.crop { c.drag = Some(Drag::Photo(e.position)); }
+                if let Some(c) = &mut p.editor_mut().crop { c.drag = Some(Drag::Photo(e.position)); }
                 cx.stop_propagation(); cx.notify();
             }))
             .on_scroll(cx.listener(|p, e: &ScrollEvent, w, cx| {
                 let delta = e.delta.pixel_delta(w.line_height()).y.as_f32();
-                if let Some(c) = &mut p.avatar.crop { c.zoom_at(e.position, (delta * 0.003).exp()); }
+                if let Some(c) = &mut p.editor_mut().crop { c.zoom_at(e.position, (delta * 0.003).exp()); }
                 cx.stop_propagation(); cx.notify();
             }))
             .on_pinch(cx.listener(|p, e: &PinchEvent, _, cx| {
-                if let Some(c) = &mut p.avatar.crop { c.zoom_at(e.position, 1. + e.delta); }
+                if let Some(c) = &mut p.editor_mut().crop { c.zoom_at(e.position, 1. + e.delta); }
                 cx.stop_propagation(); cx.notify();
             }));
-        let bar = crop.rail.render(crate::i18n::tr("缩放"), crop.frame.zoom, self.palette, self.ready(), true,
-            |p: &Self| p.avatar.crop.as_ref().map(|c| c.frame.zoom), |p, edit, cx| {
-                let Some(c) = &mut p.avatar.crop else { return; };
+        let bar = crop.rail.render(crate::i18n::tr("缩放"), crop.frame.zoom, self.palette(), self.ready(), true,
+            |p: &Self| p.editor().crop.as_ref().map(|c| c.frame.zoom), |p, edit, cx| {
+                let Some(c) = &mut p.editor_mut().crop else { return; };
                 match edit {
                     Edit::Begin(b, x) => { c.drag = Some(Drag::Zoom(b)); c.input(SliderInput::Preview(x), point(x, b.top())); }
                     Edit::Set(value) => c.frame.zoom_to(value, 0.5, 0.5),
@@ -128,23 +129,22 @@ impl BotPanel {
                 }
                 cx.notify();
             }, window, cx);
-        let content = style::settings_page(self.palette).max_w(px(466.)).pb(px(12.))
-            .child(style::settings_header(crate::i18n::tr("裁剪头像"), "", self.palette)
+        let content = style::settings_page(self.palette()).max_w(px(466.)).pb(px(12.))
+            .child(style::settings_header(crate::i18n::tr("裁剪头像"), "", self.palette())
                 .child(div().size(px(56.)).flex_none().rounded(px(14.)).overflow_hidden().child(crop.photo())))
-            .child(style::settings_hint(crate::i18n::tr("拖动图片调整位置，滚轮或双指缩放。"), self.palette))
+            .child(style::settings_hint(crate::i18n::tr("拖动图片调整位置，滚轮或双指缩放。"), self.palette()))
             .child(photo)
             .child(div().flex().items_center().gap_3().child(div().flex_1().min_w_0().child(bar)).child(format!("{:.0}%", crop.frame.zoom * 100.)));
         let actions = style::actions().flex_none().justify_center().py_3()
             .child(self.action("crop-reset", crate::i18n::tr("重置"), window, cx, |p, _| {
-                if let Some(c) = &mut p.avatar.crop { c.frame = Frame::centered(c.frame.width, c.frame.height); }
+                if let Some(c) = &mut p.editor_mut().crop { c.frame = Frame::centered(c.frame.width, c.frame.height); }
             }))
-            .child(self.action("crop-cancel", crate::i18n::tr("取消"), window, cx, |p, _| p.avatar.crop = None))
+            .child(self.action("crop-cancel", crate::i18n::tr("取消"), window, cx, |p, _| p.editor_mut().crop = None))
             .child(self.action("crop-apply", crate::i18n::tr("完成"), window, cx, |p, cx| {
-                let Some(crop) = p.avatar.crop.take() else { return; };
-                let Some(Field::Line(name)) = p.fields.get("/name") else { return; };
-                let owner = name.entity_id();
+                let Some(crop) = p.editor_mut().crop.take() else { return; };
+                let Some(owner) = p.owner() else { return; };
                 p.avatar_job(owner, move || crop.frame.thumbnail(&crop.source), |editor, image, _| editor.current = Some(image), cx);
-            }).text_color(gpui::rgb(self.palette.selection_ink())));
+            }).text_color(gpui::rgb(self.palette().selection_ink())));
         Some(div().size_full().flex().flex_col()
             .child(div().id("crop-scroll").flex_1().min_h_0().flex().flex_col().smooth_y(window, cx, None)
                 .child(style::scroll_body(px(0.), content))).child(actions).into_any_element())

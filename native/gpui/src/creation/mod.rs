@@ -130,6 +130,9 @@ impl CreationPanel {
         let field = self.bodies.entry(key.to_owned()).or_insert_with(|| {
             let input = cx.new(|cx| {
                 let mut state = oneiron_native_dev::scroll::textarea(window, cx).submit_on_enter(false).default_value(initial.to_owned());
+                if key == mentions::RELATION {
+                    return state.auto_grow(1, 1).placeholder(crate::i18n::textarea_placeholder("输入 @ 搜索实体", window, cx));
+                }
                 if !node && key != "image.prompt" { return state.auto_grow(2, 8); }
                 state.set_editor_style(gpui_base::input::InputEditorStyle {
                     foreground: rgb(colors.text).into(), muted_foreground: rgb(colors.muted).into(),

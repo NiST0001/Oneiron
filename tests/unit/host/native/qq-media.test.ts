@@ -21,6 +21,21 @@ it('keeps QQ text, emoji and face markup alongside image and sticker attachments
   expect(qqText('C2C_MESSAGE_CREATE', { ...source, attachments: [{ filename: 'absent.png' }] })).toBeUndefined()
 })
 
+it('keeps nested QQ mentions, mixed text and images without repeating envelope copies', () => {
+  const event = { ...source, content: '开头', attachments: [image], msg_elements: [
+    { content: '开头', attachments: [image] },
+    { msg_elements: [{ content: '<@bot>看看', mentions: [{ member_openid: 'bot', is_you: true }] },
+      { attachments: [gif] }, { ark_data: { prompt: '卡片' } }] }
+  ] }
+  const message = qqText('GROUP_MESSAGE_CREATE', event)
+  expect(message?.text).toBe('开头 看看 卡片 [图片] [GIF]')
+  expect(message?.media?.map(m => m.mime)).toEqual(['image/png', 'image/gif'])
+  expect(qqText('C2C_MESSAGE_CREATE', event)?.text).toBe('开头 <@bot>看看 卡片')
+  expect(qqText('GROUP_AT_MESSAGE_CREATE', { ...source, content: '拼起来', msg_elements: [
+    { content: '拼' }, { content: '起来' }
+  ] })?.text).toBe('拼起来')
+})
+
 it('accepts a bare group mention with its reference unless the room is disabled', () => {
   const event = { ...source, content: ' ', message_reference: { message_id: 'previous' } }
   expect(qqText('GROUP_AT_MESSAGE_CREATE', event)).toMatchObject({ text: '[提及机器人]', quoteId: 'previous' })

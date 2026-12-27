@@ -1,4 +1,6 @@
 use super::*;
+mod relations;
+pub(super) use relations::connections;
 use gpui_base::input::InputEvent;
 #[derive(Clone)]
 struct EntityDrag { project: Value, revision: Value, id: Value, name: String }
@@ -550,6 +552,7 @@ impl CreationPanel {
             .child(details);
         let mut page = page.child(header)
             .child(tabs).child(summary)
+            .child(self.relation_editor(&entity, window, cx))
             .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "image", window, cx)))
             .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "audio", window, cx)))
             .child(style::settings_surface(p, cx).child(self.entity_media(look, "", "video", window, cx)));
@@ -856,6 +859,7 @@ impl CreationPanel {
             entity["baseName"] = json!(name);
         }
         for variant in entity["variants"].as_array_mut().into_iter().flatten() { read(variant, false)?; }
+        self.read_relations(&mut entity, cx)?;
         Ok(entity)
     }
 }

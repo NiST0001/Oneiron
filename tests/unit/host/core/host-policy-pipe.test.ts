@@ -64,6 +64,35 @@ it('routes member posts and quoted messages through the session Bot pipe', async
   expect(bot).toHaveBeenCalledWith({ action: 'group', request })
 })
 
+it('cancels only the matching outreach request and waits for its actual reply', async () => {
+  const started = deferred<void>(), cancelled = deferred<void>(), finish = deferred<void>()
+  const signals: AbortSignal[] = []
+  const { client } = await fixture(undefined, async (_, signal) => {
+    signals.push(signal!)
+    signal!.addEventListener('abort', () => cancelled.resolve())
+    if (signals.length === 2) started.resolve()
+    await finish.promise
+    signal!.throwIfAborted()
+    return 'accepted'
+  })
+  const request = { operation: 'send', provider: 'qq', appId: '123', kind: 'group', id: 'room', media: 'image', file: '/photo' } as const
+  const send = (signal: AbortSignal) => client.channel.bot!({ action: 'napcat', request }, signal)
+  const controller = new AbortController()
+  const first = send(new AbortController().signal)
+  const settled = vi.fn()
+  const second = send(controller.signal).finally(settled)
+  const rejected = expect(second).rejects.toThrow('Policy owner denied operation')
+  await started.promise
+  controller.abort()
+  await cancelled.promise
+  await tick()
+  expect(signals.map(signal => signal.aborted)).toEqual([false, true])
+  expect(settled).not.toHaveBeenCalled()
+  finish.resolve()
+  await rejected
+  await expect(first).resolves.toBe('accepted')
+})
+
 it('delivers the final group reply after a void people update and keeps private requests connected', async () => {
   const h = await fixture(async (_, progress) => {
     progress?.({ text: '最终输出' })

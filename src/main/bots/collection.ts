@@ -239,7 +239,7 @@ export class BotCollection {
     pipe?.once('close', () => {
       for (const run of runs.values()) if (run.status === 'running') run.status = 'disconnected'
     })
-    return async operation => {
+    return async (operation, signal) => {
       if (operation.action === 'activity') {
         const { run } = operation
         runs.set(run.session ?? run.role, run)
@@ -257,7 +257,7 @@ export class BotCollection {
       if (operation.action === 'blockSender' || operation.action === 'napcat' || operation.action === 'channelRead') {
         if (!this.channels) throw new Error('消息渠道未启用')
         if (operation.action === 'channelRead') return this.channels.readGroup(repo.identity.botId, operation.request)
-        return operation.action === 'napcat' ? this.channels.napcat(repo.identity.botId, operation.request)
+        return operation.action === 'napcat' ? this.channels.napcat(repo.identity.botId, operation.request, signal)
           : this.channels.blockSender(repo.identity.botId, operation.turnId)
       }
       if (operation.action === 'recentGroups') {

@@ -29,6 +29,9 @@ export interface NativeHistoryPageParams {
   windowPreview?: true
   /** Single selected result disclosure, pinned to the page source. */
   toolResult?: string
+  /** Explicit fullscreen read of one admitted SDK image part. */
+  imageEntry?: string
+  imagePart?: number
   /** First current-context preview; only valid on a fresh complete-transfer root. */
   context?: true
   liveProbes?: string[]
@@ -161,6 +164,11 @@ export function validateNativeHistoryParams<M extends NativeHistoryMethod>(metho
   if (p.windowed !== undefined && (p.windowed !== true || p.transfer !== undefined || p.snapshotId !== undefined)) {
     throw new Error('Invalid native history window')
   }
+  if (p.imageEntry !== undefined || p.imagePart !== undefined) {
+    if (!page || !p.windowed || !text(p.imageEntry) || !unsigned(p.imagePart) || !p.sourceRevision
+      || p.limit !== 1 || p.before !== null || p.toolResult !== undefined || p.windowKeys !== undefined
+      || p.transfer !== undefined) throw new Error('Invalid native history image')
+  }
   if ((p.cachedRevision !== undefined || p.windowKeys !== undefined || p.windowPreview !== undefined || p.toolResult !== undefined
     || p.tailFromEntryId !== undefined || p.throughEntryId !== undefined)
     && (!page || !p.windowed
@@ -208,7 +216,7 @@ export function validateNativeHistoryParams<M extends NativeHistoryMethod>(metho
   const { cwd, sessionPath, sessionId, selectionRevision } = p.target
   const result: Record<string, unknown> = { target: { cwd, sessionPath, sessionId, selectionRevision }, sourceRevision: p.sourceRevision }
   if (p.windowed) result.windowed = true
-  const keys = page ? ['before', 'limit', 'context', 'liveProbes', 'anchorEntryId', 'throughEntryId', 'tailFromEntryId', 'cachedRevision', 'windowPreview', 'windowKeys', 'toolResult'] : ['cursor', 'limit', 'snapshotId']
+  const keys = page ? ['before', 'limit', 'context', 'liveProbes', 'anchorEntryId', 'throughEntryId', 'tailFromEntryId', 'cachedRevision', 'windowPreview', 'windowKeys', 'toolResult', 'imageEntry', 'imagePart'] : ['cursor', 'limit', 'snapshotId']
   for (const key of keys) if (p[key] !== undefined) result[key] = p[key]
   if (p.transfer !== undefined) {
     const { snapshotId, offset, baseRevision } = p.transfer as NonNullable<NativeHistoryPageParams['transfer']>

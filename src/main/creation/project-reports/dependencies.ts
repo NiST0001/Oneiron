@@ -9,7 +9,7 @@ type Location = {
   sequenceId?: string; trackId?: string; clipId?: string; markId?: string; template?: string; compositionId?: string
   assetId?: string; entityId?: string; variantId?: string; jobId?: string; nodeId?: string; folderId?: string; groupId?: string
 }
-export type Relation = { from: Location; role: string; assetId?: string; entityId?: string; variantId?: string; nodeId?: string; sequenceId?: string; trackId?: string; token?: string }
+export type Relation = { from: Location; role: string; label?: string; note?: string; assetId?: string; entityId?: string; variantId?: string; nodeId?: string; sequenceId?: string; trackId?: string; token?: string }
 type Visit = (edge: Relation, snapshot?: Asset) => void
 
 export const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')
@@ -69,6 +69,7 @@ export async function visitDependencies(open: OpenProject, visit: Visit) {
   }
   const types = firstById(project.types)
   for (const entity of project.entities) {
+    for (const relation of entity.relations ?? []) visit({ from: { entityId: entity.id }, role: 'relation', ...relation })
     const type = withCustomFields(types.get(entity.typeId) ?? localType, entity)
     for (const look of [entity, ...entity.variants]) {
       const from = { entityId: entity.id, variantId: look === entity ? undefined : look.id }

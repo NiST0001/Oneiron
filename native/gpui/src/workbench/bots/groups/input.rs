@@ -40,7 +40,8 @@ impl BotPanel {
         let msg = self.rooms.messages.binary_search_by_key(&Some(seq), |m| m.seq)
             .ok().map(|index| &self.rooms.messages[index]);
         let preview = msg.map_or_else(|| format!("#{seq}"), |m| {
-            let name = if m.bot_id.is_none() { tr("我") } else { m.name.as_str() };
+            let profile = crate::bots::PersonalProfile::current(cx);
+            let name = if m.bot_id.is_none() { profile.name() } else { m.name.as_str() };
             let text = m.text.trim_start().lines().next()
                 .or_else(|| m.attachments.first().map(|a| a.name.as_str())).unwrap_or_default();
             format!("{name} · {}", text.chars().take(160).collect::<String>())

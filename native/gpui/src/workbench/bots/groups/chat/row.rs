@@ -26,12 +26,13 @@ impl BotPanel {
         let live = stored.is_none();
         let bot = msg.bot_id.as_deref().unwrap_or_default();
         let notice = msg.notice == 1;
+        let profile = crate::bots::PersonalProfile::current(cx);
         let author = if live {
             member_name(group, bot).unwrap_or(bot)
-        } else if bot.is_empty() && !notice { tr("我") } else { msg.name.as_str() };
+        } else if bot.is_empty() && !notice { profile.name() } else { msg.name.as_str() };
         let mine = bot.is_empty() && !notice;
         let mut heading = style::actions().when(mine, |bar| bar.justify_end());
-        if !author.is_empty() { heading = heading.child(div().text_color(rgb(p.selection_ink())).child(author.to_owned())); }
+        if !author.is_empty() { heading = heading.child(div().min_w_0().truncate().text_color(rgb(p.selection_ink())).child(author.to_owned())); }
         if notice { heading = heading.child(tr("提示")); }
         if let Some(n) = msg.round {
             heading = heading.child(style::settings_hint(&crate::tr_format!("第 {n} 轮", "Round {n}"), p));
@@ -65,7 +66,7 @@ impl BotPanel {
         };
         let mut card = style::settings_surface(p, cx).w_auto().max_w_full().p_3().gap_1();
         if let Some(quote) = &msg.quote && let Some(seq) = quote.seq {
-            let author = if quote.name.is_empty() { tr("我") } else { quote.name.as_str() };
+            let author = if quote.name.is_empty() { profile.name() } else { quote.name.as_str() };
             card = card.child(style::settings_hint(&format!("↪ #{seq} {author} · {}", quote.text), p).truncate());
         }
         if !msg.thinking.is_empty() {
@@ -92,7 +93,7 @@ impl BotPanel {
             .child(heading).child(card);
         shell.id(key).flex_row().items_start().gap_3().pb_4()
             .when(mine, |row| row.flex_row_reverse())
-            .child(self.badge(author, self.avatars.get(bot), 40., live && msg.stage != "done"))
+            .child(self.badge(author, if mine { profile.image.as_ref() } else { self.avatars.get(bot) }, 40., live && msg.stage != "done"))
             .child(column).into_any_element()
     }
 }

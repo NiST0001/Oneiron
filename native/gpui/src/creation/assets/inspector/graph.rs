@@ -104,11 +104,22 @@ impl CreationPanel {
         }).w_full().px_2().h(px(34.)).text_size(type_px(15.)).accessibility_label(title.clone()))
     }
 
-    pub(super) fn entity_details(&self, entity: &Value, cx: &Context<Self>) -> Div {
+    pub(super) fn entity_details(&self, entity: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_2()
             .child(studio::heading(label(&entity["name"])).text_color(rgb(self.palette.selection_ink())));
         let tags = rows(&entity["tags"]).iter().filter_map(Value::as_str).collect::<Vec<_>>();
         if !tags.is_empty() { body = body.child(studio::caption(&tags.join(" · "), self.palette)); }
+        for (i, (other, edge, incoming)) in entities::connections(&self.data["project"], entity).enumerate() {
+            if i == 0 { body = body.child(studio::heading(tr("关系"))); }
+            let arrow = if incoming { "←" } else { "→" };
+            let title = format!("{arrow}  @{}  ·  {}", label(&other["name"]), label(&edge["label"]));
+            let target = studio::id(other).to_owned();
+            let button = self.action(("related-entity", i), &title, window, cx,
+                move |this, _| this.locate_library_item(&target, true));
+            body = body.child(button.w_full().truncate().text_size(type_px(16.)).accessibility_label(title));
+            let note = label(&edge["note"]);
+            if !note.is_empty() { body = body.child(studio::caption(note, self.palette)); }
+        }
         for look in entities::looks(entity) {
             let variant = (!std::ptr::eq(entity, look)).then_some(look);
             body = body.child(self.look_summary(entity, variant, entities::look_name(entity, look), cx));

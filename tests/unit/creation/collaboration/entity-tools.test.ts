@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
+import { transferAssets } from '../../../../src/main/creation/assets/transfer'
+import { projectCollect } from '../../../../src/main/creation/project-collect'
+import { projectReport } from '../../../../src/main/creation/project-reports'
 import { inspectEntities } from '../../../../src/main/creation/entity-tools'
 import { CreationWorkspace } from '../../../../src/main/creation/workspace'
 import type { CreationActor, OpenProject } from '../../../../src/shared/creation'
@@ -24,6 +27,31 @@ async function fixture() {
   }
   return { open, directory, run }
 }
+
+it('实体关系按 ID 保存，改名、合并、删除与撤销同步两端', async () => {
+  const { open, run } = await fixture()
+  for (const id of ['a', 'b', 'c']) await run('entities.save', { entity: { id, name: id } })
+  const relations = [{ entityId: 'b', label: '师父', note: '旧相识' }]
+  await run('entities.save', { entity: { id: 'a', name: 'a', relations } })
+  const renamed = await run('entities.save', { entity: { id: 'b', name: '老师', relations: [{ entityId: 'a', label: '学生' }] } })
+  expect(renamed.entities[0].relations).toEqual(relations)
+  await expect(projectReport(open, 'entities.relations', { entityId: 'b' })).resolves.toMatchObject({
+    relations: [{ from: { entityId: 'a' }, ...relations[0] }, { from: { entityId: 'b' }, entityId: 'a' }]
+  })
+  await expect(projectCollect(open, 'project.validate', { entityId: 'a' }, () => {})).resolves.toMatchObject({ valid: true, counts: { entities: 2 } })
+  const target = (await fixture()).open
+  await transferAssets(open, target, { entityIds: ['a'] })
+  const [a, b] = target.project.entities
+  expect(a.id).not.toBe('a')
+  expect(a.relations).toEqual([{ ...relations[0], entityId: b.id }])
+  expect(b.relations?.[0].entityId).toBe(a.id)
+  const merged = await run('entities.merge', { targetId: 'c', sourceIds: ['b'] })
+  expect(merged.entities.map(e => e.relations)).toEqual([[{ ...relations[0], entityId: 'c' }], [{ entityId: 'a', label: '学生' }]])
+  const removed = await run('entities.remove', { id: 'c' })
+  expect(removed.entities[0].relations).toBeUndefined()
+  expect((await run('undo', {})).entities[0].relations?.[0].entityId).toBe('c')
+  expect((await run('entities.save', { entity: { id: 'a', name: 'a', relations: [] } })).entities[0].relations).toBeUndefined()
+})
 
 it('批量归类、编辑、合并变体和排序保留旧身份，检查覆盖重名、空参考和未使用实体', async () => {
   const { open, run } = await fixture()

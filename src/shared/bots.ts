@@ -137,4 +137,4 @@ export type BotOperation =
   | { action: 'daily' }
   | { action: 'pauseDaily' }
   | { action: 'commit'; changes: MemoryChange[]; sources?: Pick<Fact, 'id' | 'revision'>[] }
-export type BotChannel = (operation: BotOperation) => Promise<unknown>
+export type BotChannel = (operation: BotOperation, signal?: AbortSignal) => Promise<unknown>

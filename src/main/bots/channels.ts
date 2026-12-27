@@ -10,6 +10,7 @@ import { systemCredentials } from './channels/credentials'
 import { ChannelJournal } from './channels/journal'
 import { editSettings, groupSettings } from './channels/settings'
 import { Login } from './channels/login'
+import { milkyEndpoint } from './channels/milky/socket'
 import { accountId, adapters, editPeer, samePeer, variable, type Binding } from './channels/registry'
 import { ChannelScheduler } from './channels/scheduler'
 
@@ -124,6 +125,8 @@ export class BotChannels extends JsonSettingsStore {
   private snapshot(a: Binding) {
     const id = accountId(a), login = this.logins.get(id)
     const activity = this.journal.activity(id)
+    const groups = a.provider === 'qq' ? login?.groups?.rooms ?? this.journal.qqGroups(id) : undefined
+    const groupIds = [...new Set([...this.journal.groupIds(id), ...(groups?.keys() ?? [])])]
     const recent: Peer[] = []
     const add = (peer: Peer) => {
       if (recent.length < 20 && !recent.some(p => samePeer(p, peer))) recent.push(peer)
@@ -133,7 +136,7 @@ export class BotChannels extends JsonSettingsStore {
       if (row.kind === 'group') add({ kind: 'group', id: String(row.room) })
     }
     return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, groupMode: groupSettings(a).mode,
-      settings: groupSettings(a), rooms: a.rooms, groupIds: this.journal.groupIds(id), blocked: a.blocked, aliases: a.aliases, recent, activity,
+      settings: groupSettings(a), rooms: a.rooms, groupIds, qqGroups: groups && Object.fromEntries(groups), blocked: a.blocked, aliases: a.aliases, recent, activity,
       pending: this.journal.pending(id), state: login?.state ?? (a.detached ? 'detached' : a.secret ? 'migration'
         : this.active.has(a.botId) ? 'credential' : 'paused'), detail: login?.detail, problem: login?.problem }
   }
@@ -155,7 +158,7 @@ export class BotChannels extends JsonSettingsStore {
         if (!login || login.state !== 'online') throw new Error('请先连接机器人')
         login.retry(args.seq)
       } else if (operation === 'channel.clear') {
-        this.journal.clear(id)
+        this.journal.clear(id, !!binding.detached)
         if (binding.detached) await this.commit(accounts.filter(a => a !== binding))
       }
       return { channels: this.rows(await this.accounts(), botId), file }
@@ -184,15 +187,21 @@ export class BotChannels extends JsonSettingsStore {
     return this.journal.readGroup(accountId(a), request, a.blocked?.filter(p => p.kind === 'user').map(p => p.id) ?? [])
   }
 
-  async napcat(botId: string, request: QQOutreachRequest) {
+  async checkGroup(botId: string, appId: string, room: string) {
+    const login = this.logins.get(accountId({ botId, provider: 'qq', appId }))
+    if (!login || login.state !== 'online') throw new Error('请先连接官方机器人')
+    await login.checkGroup(room)
+  }
+
+  async napcat(botId: string, request: QQOutreachRequest, signal?: AbortSignal) {
     const provider = request.provider ?? 'napcat'
     if (request.operation === 'accounts') {
-      return (this.bindings ?? []).filter(a => a.botId === botId && qqBridge(a.provider) && (!request.provider || a.provider === provider) && !a.detached)
+      return (this.bindings ?? []).filter(a => a.botId === botId && qqProvider(a.provider) && (!request.provider || a.provider === provider) && !a.detached)
         .map(a => ({ provider: a.provider, appId: a.appId, groupMode: a.groupMode, state: this.logins.get(accountId(a))?.state ?? 'offline' }))
     }
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
     if (!login || login.state !== 'online') throw new Error('请先连接对应的渠道账号')
-    return login.outreach(request)
+    return login.outreach(request, signal)
   }
 
   async blockSender(botId: string, turnId: string) {
@@ -226,8 +235,9 @@ export class BotChannels extends JsonSettingsStore {
         accounts = accounts.filter(a => a.botId !== botId)
       } else {
         const { provider, secret } = change, appId = change.appId.trim()
-        if (!Object.hasOwn(this.factories, provider) || !appId || (!qqBridge(provider) && secret !== undefined && !secret.trim())) {
-          throw new Error('请填写 AppID 和 AppSecret')
+        const bridge = qqBridge(provider)
+        if (!Object.hasOwn(this.factories, provider) || !appId || (!bridge && secret !== undefined && !secret.trim())) {
+          throw new Error(bridge ? '请填写机器人账号' : '请填写 AppID 和 AppSecret')
         }
         if (change.preferences) {
           if (!existing || existing.detached) throw new Error('请选择已绑定账号')
@@ -249,13 +259,14 @@ export class BotChannels extends JsonSettingsStore {
           }
           const next: Binding = { botId, provider, appId, settings: existing?.settings, rooms: existing?.rooms,
             groupMode: change.groupMode ?? existing?.groupMode, blocked: existing?.blocked, aliases: existing?.aliases }
-          if (qqBridge(provider)) {
-            const satori = provider === 'llbot'
-            const endpoint = change.endpoint?.trim() || (satori ? 'http://127.0.0.1:5600' : 'ws://127.0.0.1:3001')
-            const protocols = satori ? ['http:', 'https:'] : ['ws:', 'wss:']
-            const url = new URL(endpoint)
-            if (!/^\d+$/.test(appId) || !protocols.includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-              throw new Error(satori ? '请填写机器人账号和 Satori 服务根地址，Token 单独填写' : '请填写机器人账号和正向 WebSocket 地址，Access Token 单独填写')
+          if (bridge) {
+            const httpRoot = provider === 'milky' ? milkyEndpoint : provider === 'llbot' ? 'http://127.0.0.1:5600' : undefined
+            const endpoint = change.endpoint?.trim() || httpRoot || 'ws://127.0.0.1:3001'
+            const protocols = httpRoot ? ['http:', 'https:'] : ['ws:', 'wss:']
+            const url = URL.parse(endpoint)
+            if (!/^\d+$/.test(appId) || !url || !protocols.includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+              if (provider === 'milky') throw new Error('请填写机器人账号和 Milky 服务根地址，Token 单独填写')
+              throw new Error(httpRoot ? '请填写机器人账号和 Satori 服务根地址，Token 单独填写' : '请填写机器人账号和正向 WebSocket 地址，Access Token 单独填写')
             }
             next.endpoint = endpoint
             next.groupMode ??= 'mention'
@@ -273,7 +284,7 @@ export class BotChannels extends JsonSettingsStore {
         const id = accountId(a)
         await this.logins.get(id)?.stop()
         this.logins.delete(id)
-        if (change === 'delete') this.journal.clear(id)
+        if (change === 'delete') this.journal.clear(id, true)
         await this.release(a.ref)
       }
       await this.sync(accounts)

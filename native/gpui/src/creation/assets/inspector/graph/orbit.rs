@@ -5,7 +5,7 @@ mod sky;
 const PAGE: usize = 6;
 
 #[derive(Clone, Copy)]
-enum Target { Original, Job, Page(CreationPage), Missing }
+enum Target { Original, Entity, Job, Page(CreationPage), Missing }
 
 pub(in crate::creation::assets::inspector) struct Star {
     target: Target,
@@ -41,6 +41,15 @@ impl Index {
         };
         let edges = self.edges.get(id);
         if entity {
+            for (other, edge, incoming) in entities::connections(project, item) {
+                let mut star = Star::new(Target::Entity, studio::id(other), label(&other["name"]),
+                    label(&edge["label"]), label(&edge["note"]));
+                star.incoming = incoming;
+                if let Some(image) = entities::featured_image(&project["assets"], other, entities::display_look(other)) {
+                    star.thumbnail = label(&image["thumbnail"]).to_owned();
+                }
+                stars.push(star);
+            }
             for look in entities::looks(item) {
                 let base = if item["variantMode"].is_string() { look } else { item };
                 let refs = rows(look.get("assetIds").unwrap_or(&base["assetIds"]));
@@ -91,6 +100,23 @@ impl Index {
 }
 
 #[test]
+fn orbit_entity_edges_keep_direction_labels_notes_and_portraits() {
+    let project = json!({"id":"p","revision":1,"entities":[
+        {"id":"a","name":"春","relations":[{"entityId":"b","label":"师徒","note":"山门"}]},
+        {"id":"b","name":"夏","coverId":"pic","relations":[{"entityId":"a","label":"旧友"}]}],
+        "assets":[{"id":"pic","kind":"image","thumbnail":"summer.png"}]});
+    let mut index = Index::default();
+    index.sync(&project);
+    let stars = index.stars(&project, &project["entities"][0], true);
+    assert_eq!(stars.len(), 2);
+    assert_eq!((&*stars[0].role, &*stars[0].hint, &*stars[0].thumbnail), ("师徒", "山门", "summer.png"));
+    assert!(!stars[0].incoming && stars[1].incoming);
+    assert_eq!(stars[1].role, "旧友");
+    let reverse = index.stars(&project, &project["entities"][1], true);
+    assert!(reverse.iter().any(|s| s.incoming && s.role == "师徒" && s.id == "a"));
+}
+
+#[test]
 fn orbit_keeps_references_and_job_outputs_distinct() {
     let project = json!({"id":"p","revision":1,"assets":[{"id":"a"},{"id":"b"}],
         "jobs":[{"id":"job","input":{"entities":[{"entityId":"e"}],"assetIds":["a"]},"outputIds":["b"]}]});
@@ -138,7 +164,7 @@ impl CreationPanel {
             use crate::theme::Role;
             let glyph = match star.target {
                 Target::Job => "✧", Target::Missing => "?", Target::Original => "◇",
-                Target::Page(CreationPage::Entities) => "♙", Target::Page(CreationPage::Video) => "▷",
+                Target::Entity | Target::Page(CreationPage::Entities) => "♙", Target::Page(CreationPage::Video) => "▷",
                 Target::Page(_) => "⌘",
             };
             let color = if p == NativePalette::Contrast { rgb(p.colors().text) }
@@ -162,6 +188,10 @@ impl CreationPanel {
             let node = node.child(button).on_click(cx.listener(move |this, event, _, cx| {
                 if !enabled || !primary_activation(event) { return; }
                 match target {
+                    Target::Entity => {
+                        this.locate_library_item(&id, true);
+                        this.show_graph(true);
+                    }
                     Target::Original => this.locate_library_item(&id, false),
                     Target::Job => this.open_graph_job(&id, cx),
                     Target::Page(page) => this.open_project(&studio::id(&this.data["project"]).to_owned(), page, &id, cx),

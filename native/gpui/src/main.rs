@@ -391,6 +391,10 @@ fn main() {
         let success = oneiron_native_dev::jpeg_preview_worker::run_avatar(&args[1..]).is_ok();
         std::process::exit(if success { 0 } else { 1 });
     }
+    if args.first().is_some_and(|arg| arg == "--image-viewer-worker") {
+        let success = oneiron_native_dev::jpeg_preview_worker::run_viewer().is_ok();
+        std::process::exit(if success { 0 } else { 1 });
+    }
     if args.iter().any(|arg| arg == "--jpeg-preview-worker") {
         let success = args.len() == 1 && oneiron_native_dev::jpeg_preview_worker::run_stdio().is_ok();
         std::process::exit(if success { 0 } else { 1 });

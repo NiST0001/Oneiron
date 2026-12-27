@@ -500,6 +500,8 @@ impl BotPanel {
 
 #[path = "bots/avatar.rs"]
 mod avatar;
+use avatar::{AvatarHost, CropPage};
+pub(crate) use avatar::personal::{PersonalProfile, install_profile};
 #[path = "bots/groups.rs"]
 mod groups;
 #[path = "bots/embeddings.rs"]

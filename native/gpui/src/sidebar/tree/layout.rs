@@ -15,6 +15,7 @@ pub(crate) struct SidebarLayout {
     closed_projects: BTreeSet<String>,
     closed_branches: BTreeSet<String>,
     favorites_closed: bool,
+    pub(super) sort: super::SessionSort,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::sidebar) bots: BTreeMap<String, BTreeMap<String, usize>>,
 }
@@ -167,6 +168,12 @@ impl Tree {
 }
 
 impl SidebarView {
+    pub(in crate::sidebar) fn choose_sort(&mut self, sort: super::SessionSort, cx: &mut Context<Self>) {
+        if self.tree.sort() == sort { return; }
+        self.tree.set_sort(sort);
+        self.save_sidebar_layout(cx);
+    }
+
     pub(crate) fn restore_layout(&mut self, layout: SidebarLayout) {
         self.project.favorites_open = !layout.favorites_closed;
         self.tree.restore_layout(layout);

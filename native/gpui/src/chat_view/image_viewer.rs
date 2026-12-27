@@ -3,6 +3,47 @@ use gpui::{App, Bounds, ClickEvent, Context, FocusHandle, ImageSource, KeyDownEv
     Render, StyledImage, Window, WindowBounds, WindowOptions, div, img, prelude::*, retain_all, rgb};
 use crate::controls::{media_viewport::MediaViewport, primary_activation};
 
+use oneiron_native_dev::{agent_client::HistoryReadPort, private_preview::decode_thumbnail};
+use serde_json::Value;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct Original {
+    pub port: HistoryReadPort,
+    pub epoch: u64,
+    pub params: Arc<Value>,
+}
+
+impl std::fmt::Debug for Original {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("History image") }
+}
+impl PartialEq for Original {
+    fn eq(&self, other: &Self) -> bool { self.epoch == other.epoch && self.params == other.params }
+}
+impl Eq for Original {}
+
+impl Original {
+    async fn read(self, part: u64) -> Option<Arc<gpui::RenderImage>> {
+        let mut params = (*self.params).clone();
+        params["imagePart"] = part.into();
+        let response = self.port.read_page(params).await.ok()?;
+        let page = response.result.ok()?;
+        if response.connection_epoch != self.epoch || page["target"] != self.params["target"]
+            || page["sourceRevision"] != self.params["sourceRevision"] { return None; }
+        let entry = &page["page"]["entries"][0];
+        if entry["id"] != self.params["imageEntry"] { return None; }
+        let message = &entry["message"];
+        let field = match message["role"].as_str()? {
+            "user" => "_oneironUserImages",
+            "toolResult" => "_oneironToolImages",
+            _ => return None,
+        };
+        let item = message[field]["items"].as_array()?.iter().find(|item| item["partIndex"] == part)?;
+        let pixels = decode_thumbnail(&item["thumbnail"])?.into_bgra()?;
+        Some(Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)])))
+    }
+}
+
 struct Viewer {
     viewport: MediaViewport,
     source: ImageSource,
@@ -10,16 +51,21 @@ struct Viewer {
 }
 
 pub(super) fn enlarge(source: impl Into<ImageSource>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    enlarge_part(source, None, 0)
+}
+
+pub(super) fn enlarge_part(source: impl Into<ImageSource>, original: Option<Original>, part: u64)
+    -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     let source = source.into();
     move |event, window, cx| {
         if event.click_count() == 2 && primary_activation(event) {
             cx.stop_propagation();
-            open(source.clone(), window, cx);
+            open(source.clone(), original.clone().map(|read| (read, part)), window, cx);
         }
     }
 }
 
-fn open(source: ImageSource, window: &mut Window, cx: &mut App) {
+fn open(source: ImageSource, original: Option<(Original, u64)>, window: &mut Window, cx: &mut App) {
     let display_id = window.display(cx).map(|d| d.id());
     let bounds = Bounds::centered(display_id, window.viewport_size(), cx);
     let options = WindowOptions { display_id, window_bounds: Some(WindowBounds::Fullscreen(bounds)),
@@ -34,6 +80,17 @@ fn open(source: ImageSource, window: &mut Window, cx: &mut App) {
                 cx.on_release(move |_: &mut Viewer, cx| {
                     let _ = parent.update(cx, |_, w, _| w.activate_window());
                 }).detach();
+                if let Some((read, part)) = original {
+                    cx.spawn(async move |viewer, cx| {
+                        let full = cx.background_executor().spawn(read.read(part)).await;
+                        let _ = viewer.update(cx, |viewer: &mut Viewer, cx| {
+                            if let Some(full) = full {
+                                viewer.source = full.into();
+                                cx.notify();
+                            }
+                        });
+                    }).detach();
+                }
                 Viewer { source, focus, viewport: Default::default() }
             })
         }) {
@@ -75,7 +132,7 @@ fn chat_image_viewer_closes_only_the_preview() {
         cx.to_async().spawn(async move |cx| {
             cx.update(|cx| parent.update(cx, |_, w, cx| {
                 let image = RenderImage::new([image::Frame::new(image::RgbaImage::new(3, 5))]);
-                open(std::sync::Arc::new(image).into(), w, cx);
+                open(std::sync::Arc::new(image).into(), None, w, cx);
             }).unwrap());
             cx.update(|cx| {
                 let child = cx.windows().into_iter().find(|w| *w != parent).unwrap();

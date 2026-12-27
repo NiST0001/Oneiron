@@ -86,7 +86,7 @@ impl Hold {
 
 impl SidebarView {
     pub(super) fn set_sorting(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if enabled { self.tree.set_sort(super::tree::SessionSort::Manual); }
+        if enabled { self.choose_sort(super::tree::SessionSort::Manual, cx); }
         self.sorting = Sorting { enabled, ..Default::default() };
         self.cancel_row_hold(cx);
         cx.notify();

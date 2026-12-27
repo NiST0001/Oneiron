@@ -20,7 +20,9 @@ export interface EntityLook {
   description: string; values: Record<string, string | number>; assetIds: string[]; coverId?: string; voice?: string
 }
 export interface Variant extends Partial<EntityLook> { id: string; name: string }
+export interface EntityRelation { entityId: string; label: string; note?: string }
 export interface CreationEntity extends EntityLook {
+  relations?: EntityRelation[]
   id: string; name: string; folderId?: string; tags?: string[]; displayVariantId?: string; variantMode?: 'independent' | 'only'; baseName?: string; customFields?: EntityField[]; typeId: string; variants: Variant[]; updatedAt: number; links?: string[]
 }
 export interface EntityRef { entityId: string; variantId?: string }

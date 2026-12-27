@@ -1,9 +1,17 @@
 import type { Account, AdapterFactory, IncomingText, Peer } from './adapter'
 import { LLBotAdapter } from './llbot'
+import { MilkyAdapter } from './milky'
 import { OneBotAdapter } from './onebot'
+import { OneBot11Adapter } from './onebot11'
 import { QQAdapter } from './qq'
 
-export const adapters: Record<string, AdapterFactory> = { qq: account => new QQAdapter(account), napcat: account => new OneBotAdapter(account), llbot: account => new LLBotAdapter(account) }
+export const adapters: Record<string, AdapterFactory> = {
+  qq: account => new QQAdapter(account),
+  onebot11: account => new OneBot11Adapter(account),
+  napcat: account => new OneBotAdapter(account),
+  llbot: account => new LLBotAdapter(account),
+  milky: account => new MilkyAdapter(account)
+}
 export type Binding = Omit<Account, 'secret'> & { ref?: string; secret?: string; detached?: boolean }
 export type ChannelKey = Pick<Account, 'botId' | 'provider' | 'appId'>
 export const accountId = (a: ChannelKey) => JSON.stringify([a.botId, a.provider, a.appId])

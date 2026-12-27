@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { writeAtomicJson } from '../../atomic-json-file'
+import { channelName } from '../../../shared/desktop-protocol/bot-channels'
 import type { Bot, GroupHistory } from '../../../shared/bots'
 import type { GroupRunner, Message } from '../groups'
 import type { IncomingText, Peer, ReplyPart } from './adapter'
+import type { QQGroup } from './qq-groups'
 import { GroupJournal } from './journal/groups'
 
 export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
@@ -34,8 +36,9 @@ export class ChannelJournal extends GroupJournal {
       seq INTEGER PRIMARY KEY, account TEXT, kind TEXT, room TEXT, sender TEXT, message TEXT,
       time INTEGER, name TEXT, body TEXT, answer TEXT DEFAULT '', rest TEXT DEFAULT '',
       state TEXT, detail TEXT DEFAULT '', quoteId TEXT, replyId TEXT, UNIQUE(account, kind, room, sender, message));
+      CREATE TABLE IF NOT EXISTS qq_group (account TEXT, room TEXT, state TEXT, PRIMARY KEY(account, room));
       CREATE TABLE IF NOT EXISTS reply_part (
-        deliverySeq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, partId TEXT, partText TEXT,
+        deliverySeq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, partId TEXT, partText TEXT, refIdx TEXT,
         PRIMARY KEY(deliverySeq,partId));
       CREATE INDEX IF NOT EXISTS reply_part_id ON reply_part(partId,deliverySeq);
       CREATE TABLE IF NOT EXISTS group_read (
@@ -58,10 +61,16 @@ export class ChannelJournal extends GroupJournal {
         seq INTEGER PRIMARY KEY REFERENCES delivery(seq) ON DELETE CASCADE, tokens INTEGER, cost REAL, partial INTEGER);
       UPDATE delivery SET state=CASE WHEN state='queued' THEN 'pending' ELSE 'interrupted' END WHERE state IN (${active})`)
     const columns = db.prepare('PRAGMA table_info(delivery)').all()
-    for (const key of ['quoteId', 'replyId']) {
+    for (const key of ['quoteId', 'replyId', 'messageIndex']) {
       if (!columns.some(c => c.name === key)) db.exec(`ALTER TABLE delivery ADD COLUMN ${key} TEXT`)
     }
-    db.exec(`CREATE INDEX IF NOT EXISTS group_message ON delivery(account,room,message) WHERE kind='group';
+    if (!columns.some(c => c.name === 'awaitMention')) db.exec('ALTER TABLE delivery ADD COLUMN awaitMention INTEGER')
+    if (!db.prepare('PRAGMA table_info(reply_part)').all().some(c => c.name === 'refIdx')) {
+      db.exec('ALTER TABLE reply_part ADD COLUMN refIdx TEXT')
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS reply_part_ref ON reply_part(refIdx,deliverySeq) WHERE refIdx IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS group_message ON delivery(account,room,message) WHERE kind='group';
+      CREATE INDEX IF NOT EXISTS group_message_index ON delivery(account,room,messageIndex) WHERE messageIndex IS NOT NULL;
       CREATE INDEX IF NOT EXISTS group_reply ON delivery(account,room,replyId) WHERE kind='group' AND replyId IS NOT NULL`)
     this.db = db
     return db
@@ -73,23 +82,30 @@ export class ChannelJournal extends GroupJournal {
     return query
   }
 
-  receive(account: string, m: IncomingText, observed = false) {
-    const result = this.statement(`INSERT OR IGNORE INTO delivery(account,kind,room,sender,message,time,name,body,state,quoteId)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(account, m.kind, m.conversation, m.sender, m.id,
-        m.timestamp ?? Date.now(), m.nickname ?? '', m.text, observed ? 'observed' : 'queued', m.quoteId ?? null)
-    if (!result.changes) return
-    const seq = Number(result.lastInsertRowid)
+  receive(account: string, m: IncomingText, observed = false, official = false) {
+    // A full-stream observation can precede the explicit @ for the same message.
+    const row = this.statement(`INSERT INTO delivery(account,kind,room,sender,message,time,name,body,state,quoteId,messageIndex,awaitMention)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(account,kind,room,sender,message) DO UPDATE SET state='queued',awaitMention=NULL,
+        body=excluded.body,quoteId=coalesce(excluded.quoteId,delivery.quoteId),messageIndex=coalesce(excluded.messageIndex,delivery.messageIndex)
+      WHERE delivery.state='observed' AND delivery.awaitMention=1 AND ?
+      RETURNING seq,quoteId`).get(account, m.kind, m.conversation, m.sender, m.id,
+        m.timestamp ?? Date.now(), m.nickname ?? '', m.text, observed ? 'observed' : 'queued', m.quoteId ?? null, m.messageIndex ?? null,
+        official && observed && m.optionalReply ? 1 : null, Number(official && !observed && !m.optionalReply))
+    if (!row) return
+    if (row.quoteId) m.quoteId = String(row.quoteId)
+    const seq = Number(row.seq)
     if (!observed && (m.media?.length || m.optionalReply || m.channelId)) {
       this.statement('INSERT INTO pending_media VALUES(?,?)').run(seq, JSON.stringify({ media: m.media, optionalReply: m.optionalReply, channelId: m.channelId }))
     }
     return seq
   }
 
-  outgoing(account: string, peer: Peer, messageId: string, text: string) {
+  outgoing(account: string, peer: Peer, messageId: string, text: string, refIdx?: string) {
     const group = peer.kind === 'group'
-    this.statement(`INSERT INTO delivery(account,kind,room,sender,message,time,name,body,state,answer)
-      VALUES(?,?,?,?,?,?,'','','outbound',?)`).run(account, group ? 'group' : 'direct', peer.id,
-        group ? '' : peer.id, 'out:' + messageId, Date.now(), text)
+    this.statement(`INSERT INTO delivery(account,kind,room,sender,message,time,name,body,state,answer,messageIndex)
+      VALUES(?,?,?,?,?,?,'','','outbound',?,?)`).run(account, group ? 'group' : 'direct', peer.id,
+        group ? '' : peer.id, 'out:' + messageId, Date.now(), text, refIdx ?? null)
   }
 
   retry(account: string, seq: number) {
@@ -114,7 +130,8 @@ export class ChannelJournal extends GroupJournal {
     this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=? WHERE seq=?')
       .run(state, detail, answer, rest, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, seq)
     if (Array.isArray(replyId)) {
-      this.statement(`INSERT INTO reply_part SELECT ?,value->>'id',value->>'text' FROM json_each(?)`)
+      this.statement(`INSERT INTO reply_part(deliverySeq,partId,partText,refIdx)
+        SELECT ?,value->>'id',value->>'text',value->>'refIdx' FROM json_each(?)`)
         .run(seq, JSON.stringify(replyId))
     }
   }
@@ -123,12 +140,20 @@ export class ChannelJournal extends GroupJournal {
     if (usage) this.statement('INSERT INTO channel_usage VALUES(?,?,?,?)').run(seq, usage.tokens, usage.cost ?? null, Number(!!usage.partial))
   }
 
-  history(account: string, m: IncomingText, turns: number, botId: string, name: string) {
+  history(account: string, m: IncomingText, turns: number, botId: string, name: string, before: number) {
     const rows = this.statement(`SELECT seq,time,sender,name,body,answer,rest,state FROM delivery
-      WHERE account=? AND kind=? AND room=? AND sender=? AND answer<>'' ORDER BY seq DESC LIMIT ?`)
-      .all(account, m.kind, m.conversation, m.sender, turns)
+      WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND answer<>'' ORDER BY seq DESC LIMIT ?`)
+      .all(account, m.kind, m.conversation, m.sender, before, turns)
     const rest = String(rows[0]?.rest ?? '')
-    return { messages: rows.reverse().flatMap(row => dialogue(row, botId, name)), rest }
+    const messages = rows.reverse().flatMap(row => dialogue(row, botId, name))
+    if (m.kind !== 'direct' || !m.quoteId) return { messages, rest }
+    const row = this.quote(account, m.conversation, m.quoteId, [], before, m.sender)
+    if (!row) return { messages, rest }
+    const self = row.state === 'outbound'
+    // Replies occupy the second slot of a dialogue; proactive posts have only one.
+    const quote = { seq: row.seq * 2 + Number(self && row.sender === ''), name: self ? name : row.name || row.sender,
+      text: self ? row.answer : row.text }
+    return { messages, rest, quote }
   }
 
   recentQQ(accounts: string[], bot: Pick<Bot, 'botId' | 'name' | 'settings'>): GroupHistory[] {
@@ -137,7 +162,7 @@ export class ChannelJournal extends GroupJournal {
       .all(JSON.stringify(accounts), bot.settings.contextTurns)
     return rows.reverse().map(row => {
       const [, provider, appId] = JSON.parse(String(row.account))
-      const name = provider !== 'qq' ? (provider === 'llbot' ? 'Satori ' : 'OneBot 12 ') + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
+      const name = provider !== 'qq' ? channelName(provider) + ' ' + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
         : row.kind === 'group' ? 'QQ 群聊' : 'QQ 私聊'
       const id = JSON.stringify([provider, appId, row.kind, row.room, row.sender])
       return { id, name, source: name, messages: dialogue(row, bot.botId, bot.name) }
@@ -160,7 +185,17 @@ export class ChannelJournal extends GroupJournal {
     return file
   }
 
-  clear(account: string) {
+  qqGroups(account: string) {
+    return new Map(this.statement('SELECT room,state FROM qq_group WHERE account=?').all(account)
+      .map(row => [String(row.room), JSON.parse(String(row.state)) as QQGroup] as const))
+  }
+
+  saveQQGroup(account: string, room: string, state: QQGroup) {
+    this.statement('INSERT OR REPLACE INTO qq_group VALUES(?,?,?)').run(account, room, JSON.stringify(state))
+  }
+
+  clear(account: string, forgetGroups = false) {
+    if (forgetGroups) this.statement('DELETE FROM qq_group WHERE account=?').run(account)
     return this.statement(`DELETE FROM delivery WHERE account=? AND state NOT IN (${active})`).run(account).changes
   }
 

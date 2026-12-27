@@ -8,6 +8,7 @@ use studio::{id, kind};
 
 const HEIGHT: f32 = 196.;
 const GAP: f32 = 12.;
+pub(super) const RELATION: &str = "entity.relation";
 pub(super) const PATH: &str = "mention-directory";
 
 fn normalized(value: &str) -> String {
@@ -79,6 +80,7 @@ pub(super) struct Picker {
     revision: Value,
     paths_open: bool,
     cell: usize,
+    relation_owner: Option<String>,
     images_only: bool,
     cast: bool,
     choices: Rc<Vec<Choice>>,
@@ -90,7 +92,9 @@ pub(super) struct Picker {
 impl Picker {
     fn refresh(&mut self, data: &Value) {
         self.revision = data["project"]["revision"].clone();
-        self.choices = Rc::new(scoped(data, &self.filter, self.images_only, self.cast, self.folder.as_deref(), self.flat));
+        self.choices = Rc::new(if let Some(owner) = &self.relation_owner {
+            related_choices(data, owner, &self.filter, self.folder.as_deref(), self.flat)
+        } else { scoped(data, &self.filter, self.images_only, self.cast, self.folder.as_deref(), self.flat) });
         self.active = 0;
         self.cell = 0;
         self.scroll.set_offset(Default::default());
@@ -127,7 +131,7 @@ fn replace_trigger(input: &Entity<TextareaState>, range: std::ops::Range<usize>,
 }
 
 fn mention_field(key: &str) -> Option<bool> {
-    let cast = key == "image.prompt" || key == "text.editor" || key.starts_with("node:") || key.starts_with("video:[");
+    let cast = key == RELATION || key == "image.prompt" || key == "text.editor" || key.starts_with("node:") || key.starts_with("video:[");
     (cast || key.ends_with(":description") || key.contains(":value:")).then_some(cast)
 }
 
@@ -198,24 +202,39 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
         let title = links::marker_title(assets::file_name(asset));
         items.push(Choice { directory: None, entity: None, start: None, token: format!("@【{title}#{short}】"), title, detail, cover: Some(i) });
     }
-    if cast {
-        let mut linked = Vec::new();
-        for entity in rows(&project["entities"]) {
-            let name = label(&entity["name"]);
-            let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
-            if folder.is_some_and(|key| !local && entity["folderId"].as_str().unwrap_or("entity:") != key) { continue; }
-            if !matches(name) && !rows(&entity["tags"]).iter().any(|t| matches(label(t)))
-                && !entities::looks(entity).any(|v| matches(&format!("{name}·{}", entities::look_name(entity,v)))) { continue; }
-            let cover = entities::featured_image(&project["assets"], entity, entities::display_look(entity))
-                .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
-            let count = entities::looks(entity).count();
-            let detail = crate::tr_format!("实体 · {count} 个变体", "Entity · {count} variants");
-            let list = if local { &mut linked } else { &mut items };
-            list.push(Choice { directory: None, entity: Some(id(entity).to_owned()), start: None, token: String::new(), title: name.into(), detail, cover });
-        }
-        items.splice(..0, linked);
-    }
+    if cast { entity_choices(project, &query, folder, &mut items); }
     items
+}
+
+fn related_choices(data: &Value, owner: &str, query: &str, folder: Option<&str>, flat: bool) -> Vec<Choice> {
+    let mut items = Vec::new();
+    if folder.is_none() {
+        entity_choices(&data["project"], &query.to_lowercase(), None, &mut items);
+    } else {
+        items = scoped(data, query, false, true, folder, flat);
+    }
+    items.retain(|c| c.directory.is_some() || c.entity.as_deref().is_some_and(|id| id != owner));
+    items
+}
+
+fn entity_choices(project: &Value, query: &str, folder: Option<&str>, items: &mut Vec<Choice>) {
+    let assets = rows(&project["assets"]);
+    let matches = |s: &str| s.to_lowercase().contains(query);
+    let mut linked = Vec::new();
+    for entity in rows(&project["entities"]) {
+        let name = label(&entity["name"]);
+        let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
+        if folder.is_some_and(|key| !local && entity["folderId"].as_str().unwrap_or("entity:") != key) { continue; }
+        if !matches(name) && !rows(&entity["tags"]).iter().any(|t| matches(label(t)))
+            && !entities::looks(entity).any(|v| matches(&format!("{name}·{}", entities::look_name(entity,v)))) { continue; }
+        let cover = entities::featured_image(&project["assets"], entity, entities::display_look(entity))
+            .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
+        let count = entities::looks(entity).count();
+        let detail = crate::tr_format!("实体 · {count} 个变体", "Entity · {count} variants");
+        let list = if local { &mut linked } else { &mut *items };
+        list.push(Choice { directory: None, entity: Some(id(entity).to_owned()), start: None, token: String::new(), title: name.into(), detail, cover });
+    }
+    items.splice(..0, linked);
 }
 
 #[cfg(test)]
@@ -227,6 +246,15 @@ fn variant_media_only_appears_inside_the_variant_or_in_flat_view() {
     assert_eq!(list("group:entity:e", false).len(), 1);
     assert_eq!(list("look", false)[0].cover, Some(0));
     assert_eq!(list("group:entity:e", true)[0].cover, Some(0));
+}
+
+#[test]
+fn relation_mentions_skip_self_and_media_and_resolve_variant_search_to_owner() {
+    let data = json!({"project":{"assets":[{"id":"pic","kind":"image","name":"雪"}],
+        "entities":[{"id":"a","name":"雪"},{"id":"b","name":"山","variants":[{"id":"v","name":"雪"}]}]}});
+    let list = related_choices(&data, "a", "雪", None, false);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].entity.as_deref(), Some("b"));
 }
 
 #[test]
@@ -453,7 +481,7 @@ impl CreationPanel {
     }
 
     pub(super) fn mention_drop(&self, body: Div, key: &str, input: Entity<TextareaState>, cx: &Context<Self>) -> Div {
-        if mention_field(key).is_none() { return body; }
+        if key == RELATION || mention_field(key).is_none() { return body; }
         let key = key.to_owned();
         self.receive_assets(body, cx, move |this, ids, _, window, cx| {
             if this.bodies.get(&key) != Some(&input) { return; }
@@ -482,7 +510,7 @@ impl CreationPanel {
                 let project = &this.data["project"];
                 let images_only = images_only(project, &key);
                 // A pasted full project ID is an explicit reference, even outside the picker directory.
-                if previous.as_ref().is_some_and(|m| &m.input == input && m.range.start == range.start && m.query.is_empty())
+                if key != RELATION && previous.as_ref().is_some_and(|m| &m.input == input && m.range.start == range.start && m.query.is_empty())
                     && !query.is_empty() && input.focus_handle(cx).is_focused(window)
                     && let Some(token) = pasted_asset(project, &query, images_only)
                     && input.update(cx, |e,cx| e.marked_text_range(window,cx).is_none()) {
@@ -491,10 +519,10 @@ impl CreationPanel {
                     return;
                 }
                 let folder = previous.as_ref().filter(|m| &m.input == input && m.range.start == range.start)
-                    .map_or_else(|| if !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
+                    .map_or_else(|| if key == RELATION || !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
                         else if this.page == CreationPage::Text { None } else { this.asset_folder() }, |m| m.folder.clone());
                 let flat = previous.as_ref().is_some_and(|m| m.input == *input && m.range.start == range.start && m.flat);
-                let choices = Rc::new(scoped(&this.data, &query, images_only, cast, folder.as_deref(), flat));
+                let relation_owner = (key == RELATION).then(|| id(&this.form["entity"]).to_owned());
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {
                     if window.window_handle() == host {
@@ -502,7 +530,8 @@ impl CreationPanel {
                     }
                 });
                 this.mention = Some(Picker { _keys: keys, key: key.clone(), input: input.clone(), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), paths_open: false, cell: 0,
-                    images_only, cast, choices, columns: 1, active: 0, scroll: Default::default() });
+                    relation_owner, images_only, cast, choices: Rc::default(), columns: 1, active: 0, scroll: Default::default() });
+                this.mention.as_mut().unwrap().refresh(&this.data);
             }
             if previous.is_some() || this.mention.is_some() { cx.notify(); }
         }).detach();
@@ -533,6 +562,10 @@ impl CreationPanel {
         }
         if let Some(id) = &item.entity {
             let Some(entity) = studio::find(&self.data["project"]["entities"], id) else { return };
+            if m.key == RELATION {
+                self.insert_token(id.clone(), window, cx);
+                return;
+            }
             if entities::looks(entity).next().is_none() {
                 self.insert_token(format!("@{}", label(&entity["name"])), window, cx);
                 return;
@@ -565,9 +598,19 @@ impl CreationPanel {
         cx.notify();
         if self.bodies.get(&picker.key) != Some(&picker.input) { return; }
         let editor = picker.input.read(cx);
+        let len = editor.value().len();
         if trigger(&editor.value(), editor.selected_range()) != Some((picker.range.clone(), picker.query))
             || picker.input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
-        replace_trigger(&picker.input, picker.range, &format!("{token} "), window, cx);
+        if picker.key == RELATION {
+            replace_trigger(&picker.input, 0..len, "", window, cx);
+            self.add_relation(&token, window, cx);
+        } else { replace_trigger(&picker.input, picker.range, &format!("{token} "), window, cx); }
+    }
+
+    pub(super) fn open_relation_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.bodies.get(RELATION) else { return };
+        let len = input.read(cx).value().len();
+        replace_trigger(input, 0..len, "@", window, cx);
     }
 
     fn mention_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -669,7 +712,7 @@ impl CreationPanel {
         let height = (viewport.height.as_f32() - 166. - extra).clamp(1., (HEIGHT + GAP) * count.div_ceil(cols).clamp(1, 3) as f32 - GAP);
         let p = self.palette;
         let (shell, layer) = studio::floating("creation-mentions", p, window, cx);
-        let heading = if m.cast {
+        let heading = if m.key == RELATION { crate::i18n::tr("关联实体") } else if m.cast {
             crate::i18n::tr("引用实体或素材")
         } else { crate::i18n::tr("引用素材") };
         let title = format!("{heading} · {count}");

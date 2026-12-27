@@ -165,6 +165,12 @@ export async function mergeEntities(open: OpenProject, args: Record<string, unkn
     folders.set('group:entity:' + source.id, 'group:entity:' + target.id)
   }
   const textIds = await rewrite(open, target, mapped, texts)
+  const outgoing = [target, ...sources].flatMap(e => e.relations ?? [])
+  if (outgoing.length) target.relations = outgoing.filter(r => r.entityId !== target.id && !ids.has(r.entityId))
+  for (const entity of project.entities) {
+    if (entity.id === target.id || ids.has(entity.id) || !entity.relations?.some(r => ids.has(r.entityId))) continue
+    entity.relations = entity.relations.map(r => ids.has(r.entityId) ? { ...r, entityId: target.id } : r)
+  }
   applyEntityEdit(project, 'entities.save', { entity: target })
   for (const id of ids) applyEntityEdit(project, 'entities.remove', { id })
   remapFolders(project, folders)

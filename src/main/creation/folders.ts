@@ -255,12 +255,15 @@ export function placeAsset(asset: Asset, { id, path }: { id: string; path: strin
 export function reconcileFolders(project: CreationProject) {
   const folders = assetFolders(project)
   if (project.folderLinks) project.folderLinks = project.folderLinks.filter(l => (l.parent === 'entity:' || folders.has(l.parent)) && folders.has(l.id))
+  const entities = new Set(project.entities.map(entity => entity.id))
   project.entities = project.entities.map(entity => {
-    if (!entity.links) return entity
-    const links = entity.links.filter(key => folders.has(key))
-    if (links.length === entity.links.length) return entity
+    const relations = entity.relations?.filter(ref => entities.has(ref.entityId) && ref.entityId !== entity.id)
+    const links = entity.links?.filter(key => folders.has(key))
+    if (links?.length === entity.links?.length && relations?.length === entity.relations?.length) return entity
     const copy = { ...entity }
-    if (links.length) copy.links = links
+    if (relations?.length) copy.relations = relations
+    else delete copy.relations
+    if (links?.length) copy.links = links
     else delete copy.links
     return copy
   })

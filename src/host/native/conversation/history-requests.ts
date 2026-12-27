@@ -53,7 +53,7 @@ export function createHistoryRequests({
     // A verified draft binding can become visible before Send settles.
     if (assertSelected && (params.windowed || params.transfer?.snapshotId === null)) reader.selectSdkSource(params.target)
     return reader.page(params, selectedHistory && assertSelected ? assertSelected : assertCurrent, assertSelected && {
-      assertSelected, jpeg: jpegPreview && ((bytes, guard) => jpegPreview.encode(owner, bytes, guard))
+      assertSelected, jpeg: jpegPreview && ((bytes, guard) => jpegPreview.encode(owner, bytes, guard, params.imageEntry ? 'full' : undefined))
     })
   }
 }

@@ -37,17 +37,18 @@ export abstract class GroupJournal {
       ORDER BY seq DESC LIMIT ?`).all(account, room, JSON.stringify(blocked), before, since, limit).reverse().map(row)
   }
 
-  quote(account: string, room: string, id: string, blocked: string[], before = Number.MAX_SAFE_INTEGER): GroupRow | undefined {
-    const data = this.statement(`WITH parts AS (SELECT deliverySeq,partText FROM reply_part WHERE partId=?)
-      SELECT ${fields},replyId,(SELECT partText FROM parts WHERE deliverySeq=seq) AS part FROM delivery
-      WHERE ${visible} AND seq<? AND ((state<>'outbound' AND message=?) OR (state='outbound' AND message=?)
-        OR replyId=? OR seq IN (SELECT deliverySeq FROM parts)) ORDER BY seq DESC LIMIT 1`)
-      .get(id, account, room, JSON.stringify(blocked), before, id, 'out:' + id, id)
+  quote(account: string, room: string, id: string, blocked: string[], before = Number.MAX_SAFE_INTEGER, directSender?: string): GroupRow | undefined {
+    const scope = directSender === undefined ? visible : "account=? AND kind='direct' AND room=? AND sender=? AND state<>'blocked'"
+    const data = this.statement(`WITH parts AS (SELECT deliverySeq,partId,partText FROM reply_part WHERE partId=? OR refIdx=?)
+      SELECT ${fields},replyId,partId,partText FROM delivery LEFT JOIN parts ON deliverySeq=seq
+      WHERE ${scope} AND seq<? AND ((state<>'outbound' AND message=?) OR (state='outbound' AND message=?)
+        OR messageIndex=? OR replyId=? OR partId IS NOT NULL) ORDER BY seq DESC LIMIT 1`)
+      .get(id, id, account, room, directSender ?? JSON.stringify(blocked), before, id, 'out:' + id, id, id)
     if (!data) return
     const original = row(data)
-    if (data.replyId !== id && data.part === null) return original
-    return { ...original, id, quoteId: original.id, sender: '', name: '', text: '', state: 'outbound',
-      answer: String(data.part ?? original.answer) }
+    if (data.replyId !== id && data.partId === null) return original
+    return { ...original, id: String(data.partId ?? id), quoteId: original.id, sender: '', name: '', text: '', state: 'outbound',
+      answer: String(data.partText ?? original.answer) }
   }
 
   readGroup(account: string, request: ChannelReadRequest, blocked: string[]) {

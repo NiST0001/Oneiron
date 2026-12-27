@@ -92,7 +92,7 @@ export function parseMessage(event: any, account: Account): IncomingText | undef
   return { id, channelId, kind: group ? 'group' : 'direct', conversation: group ? channelId : sender, sender, text,
     nickname: member?.nick?.trim() || user.nick || user.name || undefined,
     timestamp: event.timestamp ?? message.created_at ?? Date.now(),
-    ...(group && quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
+    ...(quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
 }
 
 export async function content(input: Outgoing, replyId?: string): Promise<string> {

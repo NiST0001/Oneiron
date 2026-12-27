@@ -338,7 +338,7 @@ export class NativeHistoryReader {
         return { target: p.target, sourceRevision: snapshot.sourceRevision,
           retainedWindow: { total, leafId: snapshot.leafId }, ...(liveMatches && { liveMatches }) }
       }
-      const wanted = p.toolResult ?? p.anchorEntryId
+      const wanted = p.imageEntry ?? p.toolResult ?? p.anchorEntryId
       const anchor = wanted === undefined ? undefined
         : (await this.ancestry(snapshot, current, historyCheckpoint(current))).firstPosition(wanted)
       current()
@@ -346,7 +346,7 @@ export class NativeHistoryReader {
       if (p.limit === null) return fail() // The protocol allows null only with transfer.
       const end = anchor === undefined ? p.before ?? total : Math.min(total, anchor + p.limit)
       if (end > total) return fail()
-      if (p.toolResult !== undefined) {
+      if (p.toolResult !== undefined || p.imageEntry !== undefined) {
         return (await this.projectRange(snapshot, p, end - 1, end, current, images)).response
       }
       return (await this.projectRange(snapshot, p, Math.max(0, end - p.limit), end, current, images, undefined, anchor)).response
@@ -547,7 +547,7 @@ export class NativeHistoryReader {
             const edited = derived?.imageSource ?? (await this.ancestry(snapshot, check, checkpoint)).edited
             row.imageField = await historyImageField(entry, row.row, derived?.timings.get(entry.id),
               derived?.tools.get(entry.id), edited, check, images?.jpeg, transfer?.assistantImagePrivacy, checkpoint,
-              windowed && p.toolResult === undefined, preview)
+              windowed && p.toolResult === undefined && p.imageEntry === undefined, preview, p.imagePart)
           } catch { check(); projectionLost = true }
           row.media = false
         }

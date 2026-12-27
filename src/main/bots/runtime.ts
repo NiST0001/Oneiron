@@ -126,12 +126,13 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   let bot = initial ?? await profile()
   let qqTurn: string | undefined
   let wakeActive = false
-  const social: BotChannel = async operation => {
+  const social: BotChannel = async (operation, signal) => {
     if (wakeActive && (operation.action === 'group' || operation.action === 'napcat') && operation.request.operation === 'send') {
       const { wakeup } = await profile()
       if (!wakeup?.enabled) throw new Error('自主活动已关闭')
     }
-    return call(operation)
+    signal?.throwIfAborted()
+    return call(operation, signal)
   }
   const cognitive = bot.settings.mode === 'cognition'
   const canReview = () => cognitive && bot.settings.reflection && bot.embedding &&

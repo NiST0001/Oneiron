@@ -8,6 +8,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.42',
+    changes: [
+      '消息渠道新增 Milky，恢复 OneBot 11，支持与 OneBot 12 分别绑定。QQ 官方机器人可管理群消息范围与主动发言授权。',
+      '设置 → 通用可设置个人昵称和头像，也可选择将新会话放在工作树顶部或底部。',
+      '双击会话中的用户图片或工具图片，可查看会话保存的全尺寸首帧。',
+      '创作工作台支持为实体添加有方向的关系和备注，在详情和星图中查看双方关联。'
+    ]
+  },
+  {
     version: '0.2.41',
     changes: [
       '消息渠道切换至 OneBot 12，保留已有绑定、名单和历史。仅支持 OneBot 11 的服务需先升级。',

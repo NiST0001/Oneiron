@@ -17,6 +17,21 @@ export class GroupBatches {
     this.arm(room, batch)
   }
 
+  mention(message: Entry['message']) {
+    const room = message.conversation
+    const batch = this.rooms.get(room)
+    if (!batch) return
+    const index = batch.entries.findIndex(e => e.message.id === message.id && e.message.sender === message.sender)
+    if (index < 0) return
+    const ready = batch.entries.splice(0, index + 1)
+    const last = ready.at(-1)!
+    last.message = { ...last.message, ...message, optionalReply: false }
+    clearTimeout(batch.timer)
+    if (!batch.entries.length) this.rooms.delete(room)
+    this.flush(ready)
+    if (batch.entries.length) this.arm(room, batch)
+  }
+
   private arm(room: string, batch: Batch) {
     clearTimeout(batch.timer)
     const settings = this.settings(room), last = batch.entries.at(-1)!

@@ -31,6 +31,8 @@ export function sharedWindow(branch: SessionEntry[], from: number, afterTime: nu
     if (roomPrefix && id.startsWith(roomPrefix)) continue
     const first = messages[0]!
     if (first.time <= afterTime) continue
+    // A manually resumed direct message can predate later replies in the same journal.
+    if (current?.turn.externalChannel && !room && id === current.turn.group.id && first.seq >= current.context.user.seq) continue
     const lines = messages.map(m => ({ source: source ?? '群聊：' + name, groupId: id,
       id: m.botId ? m.botId === botId ? 'self' : 'bot:' + m.botId : 'user',
       name: m.name || '用户', text: messageText(m, false), time: m.time }))

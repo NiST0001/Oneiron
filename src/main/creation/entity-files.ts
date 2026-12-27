@@ -60,6 +60,8 @@ function validEntityFile(value: EntityFile) {
     || entity.baseName !== undefined && typeof entity.baseName !== 'string'
     || entity.tags !== undefined && !strings(entity.tags)
     || entity.links !== undefined && !strings(entity.links)
+    || entity.relations !== undefined && (!Array.isArray(entity.relations) || !entity.relations.every(ref =>
+      named(ref?.entityId) && named(ref.label) && (ref.note === undefined || typeof ref.note === 'string')))
     || entity.customFields !== undefined && (!Array.isArray(entity.customFields) || !entity.customFields.every(validField))) return false
   const definitions = [...type.fields, ...entity.customFields ?? []]
   const fields = new Map(definitions.map(field => [field.name, field]))

@@ -17,10 +17,16 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
     async (_, turn) => {
       const context = await groupContext(turn)
       return { text: context.system.includes('[[PASS]]') ? '[[PASS]]' : 'hello' }
-    }, { llbot: () => ({ async run(e) { e.state('online') }, reply, send: llSend }),
+    }, { onebot11: () => ({ async run(e) { e.state('online') }, reply, async send() { return 'v11' } }),
+      milky: () => ({ async run(e) { e.state('online') }, reply, async send() { return '19' } }),
+      llbot: () => ({ async run(e) { e.state('online') }, reply, send: llSend }),
       napcat: () => ({ async run(e) { events = e; e.state('online') }, reply, send,
       async contacts() { return [{ id: '42', name: 'B' }] } }) })
   try {
+    for (const [provider, protocol] of [['milky', 'Milky'], ['llbot', 'Satori'], ['onebot11', 'WebSocket'], ['napcat', 'WebSocket']] as const) {
+      await expect(service.update('a', { provider, appId: '  ', secret: '' })).rejects.toThrow('请填写机器人账号')
+      await expect(service.update('a', { provider, appId: '123', secret: '', endpoint: 'invalid URL' })).rejects.toThrow(protocol)
+    }
     const rows = await service.update('a', { ...key, secret: '', groupMode: 'auto' })
     expect(rows[0]).toMatchObject({ ...key, endpoint: 'ws://127.0.0.1:3001', state: 'online' })
     await service.update('a', { ...key, preferences: { room: '9', settings: { mergeSeconds: 0 } } })
@@ -44,6 +50,20 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
     expect(llSend).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledOnce()
     expect(service.recentQQ(bot).at(-1)?.source).toContain('Satori')
+    const v11 = { provider: 'onebot11', appId: key.appId } as const
+    const rows11 = await service.update('a', { ...v11, secret: '' })
+    expect(rows11.find(a => a.provider === 'onebot11')).toMatchObject({ endpoint: 'ws://127.0.0.1:3001', state: 'online' })
+    expect(await service.napcat('a', { ...request, ...v11 })).toEqual({ messageId: 'v11' })
+    expect(service.recentQQ(bot).at(-1)?.source).toContain('OneBot 11')
+    await expect(service.napcat('a', request)).rejects.toThrow('黑名单')
+    const milky = { provider: 'milky', appId: key.appId } as const
+    await expect(service.update('a', { ...milky, secret: '', endpoint: 'ws://127.0.0.1:3000' })).rejects.toThrow('Milky')
+    const rowsMilky = await service.update('a', { ...milky, secret: '' })
+    expect(rowsMilky.find(a => a.provider === 'milky')).toMatchObject({ endpoint: 'http://127.0.0.1:3000', groupMode: 'mention' })
+    expect(await service.napcat('a', { ...request, ...milky })).toEqual({ messageId: '19' })
+    expect(service.recentQQ(bot).at(-1)?.source).toContain('Milky')
+    await service.update('a', milky)
+    await service.update('a', v11)
     await service.update('a', ll)
     await service.update('a', key)
     expect(await service.napcat('a', { operation: 'accounts' })).toEqual([])

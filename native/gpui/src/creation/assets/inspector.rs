@@ -139,7 +139,7 @@ impl CreationPanel {
                 .h(px(32.)).px_2().text_size(type_px(14.)));
         let body = match (tab, item) {
             (_, None) => studio::caption(if entity { tr("请选择实体") } else { tr("请选择素材") }, p).self_center().py_4(),
-            (Tab::Details, Some(item)) if entity => self.entity_details(item, cx),
+            (Tab::Details, Some(item)) if entity => self.entity_details(item, window, cx),
             (Tab::Details, Some(asset)) => self.original_details(asset, window, cx),
             (Tab::Graph, Some(asset)) => self.relation_graph(asset, entity, window, cx),
         };

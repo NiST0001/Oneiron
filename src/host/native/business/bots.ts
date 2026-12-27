@@ -125,6 +125,10 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
             return channels.history(input.botId, operation, args as import('../../../main/bots/channels').HistoryAction)
           }
           const { provider, appId, secret, kind, id, enabled, name } = input
+          if (operation === 'channel.groupState') {
+            await channels.checkGroup(input.botId, appId, input.room)
+            return { channels: await channels.update(input.botId) }
+          }
           const change = operation === 'channel.list' ? undefined
             : operation === 'channel.settings' ? { provider, appId, preferences: { room: input.room, settings: input.settings } }
             : operation === 'channel.alias' ? { provider, appId, alias: { kind, id, name } }

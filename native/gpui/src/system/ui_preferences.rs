@@ -112,6 +112,24 @@ impl Store {
         doc["ui_colors"] = Value::Object(fields);
         self.save_document(doc)
     }
+    pub(crate) fn personal_profile(&self) -> (String, Option<Vec<u8>>) {
+        let profile = &self.document["personal_profile"];
+        let name = profile["nickname"].as_str().unwrap_or_default().to_owned();
+        let png = profile["png"].as_str().and_then(|s| s.as_bytes().chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()).collect());
+        (name, png)
+    }
+    pub(crate) fn save_personal_profile(&mut self, name: &str, png: Option<&[u8]>) -> Result<(), String> {
+        use std::fmt::Write;
+        let mut profile = self.document["personal_profile"].clone();
+        profile["nickname"] = json!(name.trim());
+        profile["png"] = json!(png.map(|data| {
+            let mut hex = String::with_capacity(data.len() * 2);
+            for byte in data { write!(hex, "{byte:02x}").unwrap(); }
+            hex
+        }));
+        self.save_editor_setting("personal_profile", profile)
+    }
     pub(crate) fn composer_rows(&self) -> usize {
         self.document.get("composer_rows").and_then(Value::as_u64)
             .filter(|rows| *rows > 0).unwrap_or(20) as usize

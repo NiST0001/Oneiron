@@ -365,6 +365,11 @@ fn browser_history_index_and_anchor_refresh_fixtures_reach_wire_encoding() {
 fn history_optional_fields_follow_shared_schema_and_reject_illegal_combinations() {
     let target = json!({"cwd":"/fixture","sessionPath":"/private/session.jsonl",
         "sessionId":"actual-id","selectionRevision":2});
+    let mut image = json!({"target":target,"sourceRevision":"r1","windowed":true,"before":null,
+        "limit":1,"imageEntry":"u","imagePart":0});
+    assert!(history_params(ReadMethod::HistoryPage, &image));
+    image["imagePart"] = json!(-1);
+    assert!(!history_params(ReadMethod::HistoryPage, &image));
     let index = json!({"target":target,"sourceRevision":null,"cursor":0,"limit":4096});
     let refresh = json!({"target":target,"sourceRevision":null,"before":null,"limit":80,
         "anchorEntryId":"user-entry","liveProbes":["sdk:user-entry","input:pending-input"]});

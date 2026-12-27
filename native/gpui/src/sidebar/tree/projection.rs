@@ -144,7 +144,7 @@ impl Tree {
         let slots = self.draft_slots.get(cwd);
         let layout = self.display_organizers.get(cwd.as_ref()).map(|p| &p.layout);
         if slots.is_none() && layout.is_none_or(|l| l.folders.is_empty() && l.placements.is_empty()) {
-            if self.sort == SessionSort::Manual {
+            if self.sort() == SessionSort::Manual {
                 self.append_sessions(rows, sessions, depth, in_target, query);
             } else {
                 let (mut saved, drafts): (Vec<_>, Vec<_>) = sessions.partition(|session| self.saved_session(&session.key));
@@ -176,7 +176,7 @@ impl Tree {
         }
         for siblings in groups.values_mut() {
             siblings.sort_by_key(|(order, _)| *order);
-            if self.sort == SessionSort::Manual { continue; }
+            if self.sort() == SessionSort::Manual { continue; }
             // Sort saved siblings into their existing session slots. Folder and
             // draft placement, including mixed rank layouts, stays untouched.
             let mut saved: Vec<_> = siblings.iter().filter_map(|(_, child)| match child {

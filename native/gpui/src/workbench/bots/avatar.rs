@@ -1,7 +1,10 @@
 use super::*;
 #[path = "avatar/crop.rs"]
 mod crop;
+#[path = "avatar/personal.rs"]
+pub(crate) mod personal;
 use crop::Crop;
+pub(super) use crop::CropPage;
 use crate::system::file_picker::{Mode, PickerOutcome};
 use gpui::{Image, ImageFormat, ObjectFit, img};
 use oneiron_native_dev::{jpeg_preview_worker::decode_still, private_preview::base64};
@@ -122,10 +125,37 @@ impl BotPanel {
                 .child(self.action("bot-avatar-remove", crate::i18n::tr("移除头像"), window, cx, |p, _| p.avatar.current = None)))
     }
 
-    pub(super) fn pick_avatar(&mut self, owner: gpui::EntityId, outcome: PickerOutcome, cx: &mut Context<Self>) {
+}
+
+impl AvatarHost for BotPanel {
+    fn editor(&self) -> &Editor { &self.avatar }
+    fn editor_mut(&mut self) -> &mut Editor { &mut self.avatar }
+    fn owner(&self) -> Option<gpui::EntityId> {
+        match self.fields.get("/name") { Some(Field::Line(name)) => Some(name.entity_id()), _ => None }
+    }
+    fn error(&mut self) -> &mut Option<String> { &mut self.error }
+    fn palette(&self) -> NativePalette { self.palette }
+    fn ready(&self) -> bool { self.ready() }
+    fn action(&self, id: &'static str, title: &'static str, window: &mut Window, cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button> {
+        self.action(id, title, window, cx, f)
+    }
+}
+
+pub(super) trait AvatarHost: Sized + 'static {
+    fn editor(&self) -> &Editor;
+    fn editor_mut(&mut self) -> &mut Editor;
+    fn owner(&self) -> Option<gpui::EntityId>;
+    fn error(&mut self) -> &mut Option<String>;
+    fn palette(&self) -> NativePalette;
+    fn ready(&self) -> bool;
+    fn action(&self, id: &'static str, title: &'static str, window: &mut Window, cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button>;
+
+    fn pick_avatar(&mut self, owner: gpui::EntityId, outcome: PickerOutcome, cx: &mut Context<Self>) {
         let path = match outcome {
             PickerOutcome::Selected(paths) => match paths.into_iter().next() { Some(path) => path, None => return },
-            PickerOutcome::Unknown(message) => { self.error = Some(message); return; }
+            PickerOutcome::Unknown(message) => { *self.error() = Some(message); return; }
             PickerOutcome::Cancelled => return,
         };
         self.avatar_job(owner, move || std::fs::read(path).ok().and_then(|bytes| Crop::load(&bytes)),
@@ -135,16 +165,16 @@ impl BotPanel {
     fn avatar_job<T: Send + 'static>(&mut self, owner: gpui::EntityId,
         work: impl FnOnce() -> Option<T> + Send + 'static,
         apply: impl FnOnce(&mut Editor, T, &mut gpui::App) + 'static, cx: &mut Context<Self>) {
-        self.avatar.loading = true;
+        self.editor_mut().loading = true;
         cx.spawn(async move |panel, cx| {
             let result = cx.background_executor().spawn(async move { work() }).await;
             let _ = panel.update(cx, |panel, cx| {
-                if !matches!(panel.fields.get("/name"), Some(Field::Line(input)) if input.entity_id() == owner) { return; }
-                panel.avatar.loading = false;
+                if panel.owner() != Some(owner) { return; }
+                panel.editor_mut().loading = false;
                 if let Some(image) = result {
-                    apply(&mut panel.avatar, image, cx);
-                    panel.error = None;
-                } else { panel.error = Some(crate::i18n::tr("请选择图片文件").into()); }
+                    apply(panel.editor_mut(), image, cx);
+                    *panel.error() = None;
+                } else { *panel.error() = Some(crate::i18n::tr("请选择图片文件").into()); }
                 cx.notify();
             });
         }).detach();

@@ -63,7 +63,7 @@ export function parseMessage(event: any, account: Account): IncomingText | undef
   return { id, kind: group ? 'group' : 'direct', conversation, sender, text,
     nickname: event['qq.sender']?.card?.trim() || event['qq.card']?.trim() || event['qq.sender']?.nickname || event['qq.nickname'] || undefined,
     timestamp: Number.isFinite(event.time) ? Math.trunc(event.time * 1000) : Date.now(),
-    ...(group && quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
+    ...(quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
 }
 
 export async function segments(input: Outgoing, upload: (file: string) => Promise<string>): Promise<Segment[]> {

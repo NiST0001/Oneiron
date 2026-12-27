@@ -114,6 +114,9 @@ const TOOLS: [(&str, &str); 16] = [
     ("ffplay", "FFplay"), ("git", "Git"), ("python", "Python"),
 ];
 
+pub struct PersonalCard(pub gpui::AnyView);
+impl gpui::Global for PersonalCard {}
+
 pub struct PreferencesPanel {
     pub(crate) shortcut_focus: FocusHandle,
     pub(crate) shortcut_error: Option<(&'static str, String)>,

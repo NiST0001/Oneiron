@@ -30,8 +30,8 @@ it('identifies with QQ, resumes the same session and delivers the reply through 
   vi.stubGlobal('fetch', http)
   const controller = new AbortController()
   const adapter = new QQAdapter({ botId: 'a', appId: '1', provider: 'qq', secret: 'private' })
-  const receive = vi.fn()
-  const run = adapter.run({ state: vi.fn(), receive }, controller.signal)
+  const receive = vi.fn(), onGroup = vi.fn()
+  const run = adapter.run({ state: vi.fn(), receive, group: onGroup }, controller.signal)
   try {
     await vi.waitFor(() => expect(sockets.length).toBe(1))
     const hello = { op: 10, d: { heartbeat_interval: 30000 } }
@@ -45,6 +45,10 @@ it('identifies with QQ, resumes the same session and delivers the reply through 
     sockets[1]!.emit({ op: 0, t: 'RESUMED', s: 2 })
     sockets[1]!.emit({ op: 0, t: 'GROUP_AT_MESSAGE_CREATE', s: 3, d: data })
     expect(receive).toHaveBeenCalledWith(group)
+    sockets[1]!.emit({ op: 0, t: 'GROUP_BOT_RECV_SCOPE_CHANGE', s: 4, d: { group_openid: 'room', recv_msg_setting: 'all' } })
+    expect(onGroup).toHaveBeenCalledWith('room', expect.objectContaining({ scope: 'all' }), false)
+    sockets[1]!.emit({ op: 0, t: 'GROUP_MESSAGE_CREATE', s: 5, d: { ...data, id: 'all', mentions: [{ is_you: true }] } })
+    expect(receive).toHaveBeenLastCalledWith({ ...group, id: 'all' })
     await adapter.reply(group, 'ok', controller.signal)
     expect(http).toHaveBeenLastCalledWith('https://api.bot.qq.com/v2/groups/room/messages', expect.objectContaining({
       method: 'POST', body: JSON.stringify(qqReply(group, 'ok').body)
@@ -54,6 +58,32 @@ it('identifies with QQ, resumes the same session and delivers the reply through 
     await run
     vi.unstubAllGlobals()
   }
+})
+
+it('shares QQ login refresh across cancellation and preserves outgoing quote indexes', async () => {
+  const adapter = new QQAdapter({ botId: 'a', appId: '1', provider: 'qq', secret: 'private' })
+  const cancelled = new AbortController(), live = new AbortController()
+  const token = Promise.withResolvers<Response>()
+  const http = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith('getAppAccessToken')) {
+      options.signal?.addEventListener('abort', () => token.reject(options.signal?.reason))
+      return token.promise
+    }
+    return Response.json({ id: 'sent', ext_info: { ref_idx: 'idx==' } })
+  })
+  vi.stubGlobal('fetch', http)
+  try {
+    const first = adapter.reply(group, 'cancel', cancelled.signal)
+    const second = adapter.reply(group, 'ok', live.signal)
+    cancelled.abort()
+    token.resolve(Response.json({ access_token: 'token', expires_in: 7200 }))
+    await expect(first).rejects.toThrow()
+    await expect(second).resolves.toEqual({ sent: 'ok', rest: '', messageId: 'sent',
+      parts: [{ id: 'sent', text: 'ok', refIdx: 'idx==' }] })
+    await expect(adapter.send({ kind: 'group', id: 'room' }, { text: 'hi' }, live.signal))
+      .resolves.toEqual({ id: 'sent', refIdx: 'idx==' })
+    expect(http).toHaveBeenCalledTimes(3)
+  } finally { vi.unstubAllGlobals() }
 })
 
 it('keeps the delivered prefix on QQ business errors and offers continuation at the reply limit', async () => {

@@ -6,10 +6,13 @@ use gpui::{AnyElement, Div, InteractiveElement, IntoElement, ObjectFit, ParentEl
 
 use crate::controls::content_glass::{SurfaceLevel, surface};
 
+pub(crate) use super::image_viewer::Original;
+
 const PREVIEW_RADIUS: f32 = 9.;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Strip {
+    pub(crate) original: Option<Original>,
     slots: Arc<[(u64, Option<Arc<RenderImage>>)]>,
     sizes: Arc<[Option<(u32, u32)>]>,
     omitted: u64,
@@ -17,11 +20,11 @@ pub(crate) struct Strip {
 
 impl Strip {
     pub(crate) fn new(slots: impl Iterator<Item = (u64, Option<Arc<RenderImage>>)>, omitted: u64) -> Self {
-        Self { slots: slots.collect(), sizes: Arc::default(), omitted }
+        Self { original: None, slots: slots.collect(), sizes: Arc::default(), omitted }
     }
 
     pub(crate) fn placeholders(images: &oneiron_native_dev::history_projection::ProjectedUserImages) -> Self {
-        Self { slots: images.items.iter().map(|i| (i.part_index, None)).collect(),
+        Self { original: None, slots: images.items.iter().map(|i| (i.part_index, None)).collect(),
             sizes: images.items.iter().map(|i| i.size).collect(), omitted: images.omitted }
     }
 
@@ -47,13 +50,13 @@ pub(super) fn render(key: Option<u64>, index: usize, strip: &Strip, foreground: 
     div().id(key.map_or(("send-image-strip", index as u64), |key| ("history-image-strip", key))).role(Role::Group).aria_label(crate::i18n::tr("消息中的图像"))
         .flex().flex_wrap().items_start().min_w(px(0.)).gap(px(7.))
         .children(strip.slots.iter().enumerate().map(|(index, (part, image))| {
-            tile(*part, index + 1, image.as_ref(), strip.size(index), !strip.sizes.is_empty(), foreground, outline)
+            tile(*part, index + 1, image.as_ref(), strip.size(index), strip.original.clone(), !strip.sizes.is_empty(), foreground, outline)
         }))
         .when(strip.omitted > 0, |d| d.child(div().w_full().text_size(px(12.)).line_height(px(16.))
             .text_color(foreground).child(crate::tr_format!("另有 {} 张图像未显示", "{} more images hidden", strip.omitted))))
 }
 
-fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, size: Option<(u32, u32)>, pending: bool, foreground: Rgba, outline: Option<Rgba>) -> impl gpui::IntoElement {
+fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, size: Option<(u32, u32)>, original: Option<Original>, pending: bool, foreground: Rgba, outline: Option<Rgba>) -> impl gpui::IntoElement {
     let alt = crate::tr_format!("消息图像 {number}", "Message image {number}");
     let tile = preview_frame(outline).id(("history-image", part)).role(Role::Image).flex_none();
     if let Some((w, h)) = size {
@@ -61,7 +64,7 @@ fn tile(part: u64, number: usize, image: Option<&Arc<RenderImage>>, size: Option
         let width = w.min(460.).min(340. * w / h);
         tile.aria_label(alt).w(px(width)).aspect_ratio(w / h)
             .when_some(image, |tile, image| tile.cursor_pointer()
-                .on_click(super::image_viewer::enlarge(image.clone())).child(preview_image(image)))
+                .on_click(super::image_viewer::enlarge_part(image.clone(), original, part)).child(preview_image(image)))
     } else if pending {
         tile.aria_label(alt).w(px(134.)).h(px(42.))
     } else {
@@ -92,6 +95,7 @@ pub(crate) struct ToolSlot {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ToolStrip {
+    pub(crate) original: Option<Original>,
     slots: Arc<[ToolSlot]>,
     notice: Option<SharedString>,
     inline_result: Option<(String, String)>,
@@ -101,7 +105,7 @@ impl ToolStrip {
     pub(crate) fn new(slots: impl Iterator<Item = ToolSlot>, notice: Option<String>) -> Option<Self> {
         let slots: Arc<[_]> = slots.collect();
         let notice = notice.filter(|s| !s.is_empty()).map(SharedString::from);
-        (!slots.is_empty() || notice.is_some()).then_some(Self { slots, notice, inline_result: None })
+        (!slots.is_empty() || notice.is_some()).then_some(Self { original: None, slots, notice, inline_result: None })
     }
 
     pub(crate) fn inline(assistant: &str, result: &str, images: &crate::backend_chat::HistoryUserImages) -> Option<Self> {
@@ -132,7 +136,7 @@ impl ToolStrip {
             let frame = if let Some(image) = &slot.thumbnail {
                 track(image);
                 frame.role(Role::Image).aria_label(alt).cursor_pointer()
-                    .on_click(super::image_viewer::enlarge(image.clone())).child(preview_image(image))
+                    .on_click(super::image_viewer::enlarge_part(image.clone(), self.original.clone(), slot.part_index)).child(preview_image(image))
             } else if slot.pending && self.inline_result.is_none() {
                 frame.role(Role::Image).aria_label(alt)
             } else {

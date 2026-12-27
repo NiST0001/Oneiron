@@ -137,6 +137,19 @@ describe('NativeHistoryReader ordinary Node source', () => {
     expect(first[1].message._oneironUserImages.items).toEqual([slot(1), slot(2)])
     const full = await read(false)
     expect(full[1].message._oneironUserImages.items[1].thumbnail).toMatchObject({ width: 2, height: 1 })
+    const jpeg = vi.fn(async () => encodeNativePreviewPng({ width: 1024, height: 3, rgba: new Uint8Array(1024 * 3 * 4) }))
+    const request = { target, windowed: true as const, before: null, limit: 1, sourceRevision: 'photos', imageEntry: 'id1', imagePart: 2 }
+    const single = requireHistoryPage(await reader.page(request, () => {}, { assertSelected() {}, jpeg }))
+    const entries = JSON.parse(encodedHistoryPages.get(single)!.withImages!).page.entries
+    expect(entries).toHaveLength(1)
+    expect(entries[0].message._oneironUserImages.items).toMatchObject([{ partIndex: 2, thumbnail: { width: 1024, height: 3 } }])
+    expect(await reader.page({ ...request, sourceRevision: 'old' }, () => {}, { assertSelected() {}, jpeg }))
+      .toMatchObject({ sourceInvalidated: true })
+    expect(jpeg).toHaveBeenCalledTimes(1)
+    const original = requireHistoryPage(await reader.page(request, () => {}, { assertSelected() {} }))
+    const png = JSON.parse(encodedHistoryPages.get(original)!.withImages!).page.entries[0].message._oneironUserImages.items[0].thumbnail
+    expect(png.data).not.toBe(data)
+    expect(png.width).toBe(2)
   })
 
   it('defers full ancestry, tool output and tool pixels until their window or disclosure is requested', async () => {
@@ -184,6 +197,8 @@ describe('NativeHistoryReader ordinary Node source', () => {
       expect(text[0].message._oneironToolOutput.text).toBe(output)
       const pixels = await read({ ...detail, toolResult: 'id3' })
       expect(pixels[0].message._oneironToolImages.items[0].thumbnail.width).toBe(1)
+      const viewer = await read({ ...detail, imageEntry: 'id3', imagePart: 0 })
+      expect(viewer[0].message._oneironToolImages.items[0].thumbnail.width).toBe(1)
       expect(tools).toHaveBeenCalledTimes(1)
     } finally { tools.mockRestore(); ancestry.mockRestore() }
   })

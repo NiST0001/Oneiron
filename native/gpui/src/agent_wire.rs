@@ -242,6 +242,13 @@ fn history_params(method: ReadMethod, params: &Value) -> bool {
                     || !params["sourceRevision"].is_null() { return false; }
                 keys.push("windowPreview");
             }
+            if let Some(entry) = params.get("imageEntry") {
+                if !text(entry) || !text(&params["sourceRevision"]) || params["limit"] != 1
+                    || !params["before"].is_null() || params.get("windowKeys").is_some()
+                    || params.get("toolResult").is_some() || params.get("transfer").is_some()
+                    || !params["imagePart"].as_u64().is_some_and(|i| i <= SAFE_INTEGER) { return false; }
+                keys.extend(["imageEntry", "imagePart"]);
+            }
             if let Some(result) = params.get("toolResult") {
                 if !text(result) || !text(&params["sourceRevision"]) || params["limit"] != 1
                     || !params["before"].is_null() || params.get("windowKeys").is_some() { return false; }

@@ -565,12 +565,12 @@ describe('external SDK tools retain execution permissions (mock)', () => {
       .toMatchObject({ block: true })
   })
 
-  it('shows the NapCat sender, target and upload risk without connection credentials', () => {
+  it.each([[undefined, 'OneBot 12'], ['onebot11', 'OneBot 11']] as const)('shows the %s sender, target and upload risk without credentials', (provider, name) => {
     const h = extensionRuntime({})
     const request = h.api.classify({ toolName: 'oneiron_outreach', toolCallId: 'send', input: {
-      operation: 'send', appId: '123', kind: 'group', id: '456', file: '../.env', accessToken: 'PRIVATE_TOKEN'
+      operation: 'send', provider, appId: '123', kind: 'group', id: '456', file: '../.env', accessToken: 'PRIVATE_TOKEN'
     } }, h.ctx)
-    expect(request.summary).toContain('OneBot 12 账号 123 向群聊 456')
+    expect(request.summary).toContain(name + ' 账号 123 向群聊 456')
     expect(request.detail).toContain('上传')
     expect(request.detail).toContain('.env')
     expect(request.risks).toEqual(['outside-workspace', 'sensitive-path'])

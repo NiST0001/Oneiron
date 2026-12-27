@@ -99,6 +99,7 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
   const typeIds = new Map<string, string>()
   const entityFolders = new Map<string, string>()
   const entities = collect(project.entities, entity => {
+    for (const ref of entity.relations ?? []) ref.entityId = entities.ref(ref.entityId)
     delete entity.links
     delete entity.folderId
     const type = types.get(entity.typeId)
