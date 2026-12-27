@@ -7,7 +7,7 @@ import type { ChannelEvents } from '../../../../src/main/bots/channels/adapter'
 import { groupContext } from '../../../../src/main/bots/groups/context'
 import { botSettings, type Bot } from '../../../../src/shared/bots'
 
-it('scopes OneBot 11 contacts, silent decisions, proactive history and blocks to the bound bot', async () => {
+it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to the bound bot', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-napcat-'))
   const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
   const key = { provider: 'napcat', appId: '123' }
@@ -23,6 +23,7 @@ it('scopes OneBot 11 contacts, silent decisions, proactive history and blocks to
   try {
     const rows = await service.update('a', { ...key, secret: '', groupMode: 'auto' })
     expect(rows[0]).toMatchObject({ ...key, endpoint: 'ws://127.0.0.1:3001', state: 'online' })
+    await service.update('a', { ...key, preferences: { room: '9', settings: { mergeSeconds: 0 } } })
     events.receive({ id: '1', sender: '42', kind: 'group', conversation: '9', optionalReply: true, text: 'hi' })
     await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]?.state).toBe('ignored'))
     expect(reply).not.toHaveBeenCalled()
@@ -30,7 +31,7 @@ it('scopes OneBot 11 contacts, silent decisions, proactive history and blocks to
     await expect(service.napcat('b', request)).rejects.toThrow()
     expect(await service.napcat('a', { operation: 'friends', appId: '123' })).toEqual([{ id: '42', name: 'B' }])
     expect(await service.napcat('a', request)).toEqual({ messageId: '17' })
-    expect(service.recentQQ(bot)[0]?.source).toContain('OneBot 11')
+    expect(service.recentQQ(bot)[0]?.source).toContain('OneBot 12')
     expect(service.recentQQ(bot)[0]?.messages).toMatchObject([{ botId: 'a', text: 'hello' }])
     await service.update('a', { ...key, block: { kind: 'user', id: '42', enabled: true } })
     await expect(service.napcat('a', request)).rejects.toThrow('黑名单')

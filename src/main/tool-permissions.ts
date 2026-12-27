@@ -51,6 +51,7 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
     return ['read', 'write', 'shell', 'network', 'external']
   }
   if (toolName === 'oneiron_avatar') return input.operation === 'remove' ? ['write', 'external'] : ['read', 'write', 'external']
+  if (toolName === 'oneiron_channel_read') return ['read']
   if (toolName === 'oneiron_block_sender') return ['write']
   if (toolName === 'oneiron_outreach') {
     if (input.operation === 'accounts') return ['read']
@@ -512,7 +513,7 @@ import { fileURLToPath } from "node:url";
 
 const MARKER = "__ONEIRON_TOOL_PERMISSION__:";
 const CHECKPOINT_MARKER = "__ONEIRON_RUN_CHECKPOINT__";
-const CHECKPOINT_READ_ONLY = new Set(["read", "grep", "find", "ls", "oneiron_task", "oneiron_ask_user"]);
+const CHECKPOINT_READ_ONLY = new Set(["read", "grep", "find", "ls", "oneiron_task", "oneiron_ask_user", "oneiron_channel_read"]);
 const DEFAULTS = ${JSON.stringify(DEFAULT_TOOL_PERMISSION_RULES)};
 const DENIED = ${JSON.stringify(DENIED_TOOL_PERMISSION_RULES)};
 const parsePermissionFile = ${parsePermissionFile.toString()};
@@ -701,14 +702,17 @@ function classify(event, ctx) {
   } else if (toolName === "oneiron_outreach") {
     const { operation, appId, kind, id, text, media, face } = input;
     if (operation === "send") {
-      summary = (input.provider === "llbot" ? "Satori " : "OneBot 11 ") + "账号 " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
+      summary = (input.provider === "llbot" ? "Satori " : "OneBot 12 ") + "账号 " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
       detail = (path ? "将读取本机文件并上传到所选渠道，接收方可查看和保存。\n" : "")
         + safeJson({ text, face, media, file: path });
     } else {
       summary = operation === "accounts" ? "查看本机已绑定的第三方渠道账号"
         : "读取账号 " + appId + (operation === "friends" ? " 的好友列表" : " 的群列表");
-      detail = input.provider === "llbot" ? "Satori" : operation === "accounts" && !input.provider ? "OneBot 11 / Satori" : "OneBot 11";
+      detail = input.provider === "llbot" ? "Satori" : operation === "accounts" && !input.provider ? "OneBot 12 / Satori" : "OneBot 12";
     }
+  } else if (toolName === "oneiron_channel_read") {
+    summary = "读取本机外部群聊记录 · " + input.operation;
+    detail = safeJson(input) + (input.operation === "unread" ? "\n从最早未读开始，推进本机阅读位置。" : "");
   } else if (toolName === "oneiron_block_sender") {
     summary = "拉黑本轮发言者";
     detail = "仅加入当前机器人账号的本机黑名单，后续消息将被忽略。平台设置保持原样。";

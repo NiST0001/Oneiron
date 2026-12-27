@@ -9,8 +9,8 @@ export const outreachGuidance = '需要主动联系好友或群时，用 oneiron
 
 export function outreachTool(call: BotChannel) {
   return defineTool({
-    name: ONEIRON_TOOLS.outreach, label: 'OneBot 11 / Satori 查询好友、群聊与主动发送',
-    description: 'Contact friends or groups through OneBot 11 or Satori. accounts lists bound account IDs and providers. Pass the exact provider from accounts for all other operations (llbot for Satori, default napcat for OneBot 11). friends/groups require appId. send targets one recipient and requires appId, kind (user/group), id and text, face (numeric emoji ID), or a local file with media (image/record/video). Text is literal. Sends immediately, including during scheduled wakes. A message ID means accepted, not read. Do not repeat an uncertain send.',
+    name: ONEIRON_TOOLS.outreach, label: 'OneBot 12 / Satori 查询好友、群聊与主动发送',
+    description: 'Contact friends or groups through OneBot 12 or Satori. accounts lists bound account IDs and providers. Pass the exact provider from accounts for all other operations (llbot for Satori, default napcat for OneBot 12). friends/groups require appId. send targets one recipient and requires appId, kind (user/group), id and text, face (numeric emoji ID, requires qq.face on OneBot 12), or a local file with media (image/record/video). Text is literal. Sends immediately, including during scheduled wakes. A message ID means accepted, not read. Do not repeat an uncertain send.',
     parameters: Type.Object({
       operation: Type.Union(['accounts', 'friends', 'groups', 'send'].map(op => Type.Literal(op))),
       provider: Type.Optional(Type.Union([Type.Literal('napcat'), Type.Literal('llbot')])),

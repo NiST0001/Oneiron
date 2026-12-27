@@ -1,4 +1,4 @@
-import { qqBridge, qqProvider, type QQOutreachRequest } from '../../shared/desktop-protocol/bot-channels'
+import { qqBridge, qqProvider, type ChannelReadRequest, type ChannelSettings, type QQOutreachRequest } from '../../shared/desktop-protocol/bot-channels'
 import { aborted } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,12 +8,13 @@ import type { GroupRunner } from './groups'
 import type { Peer } from './channels/adapter'
 import { systemCredentials } from './channels/credentials'
 import { ChannelJournal } from './channels/journal'
+import { editSettings, groupSettings } from './channels/settings'
 import { Login } from './channels/login'
 import { accountId, adapters, editPeer, samePeer, variable, type Binding } from './channels/registry'
 import { ChannelScheduler } from './channels/scheduler'
 
 type Directory = Pick<BotCollection, 'list' | 'open'>
-type Change = Pick<Binding, 'provider' | 'appId' | 'secret' | 'endpoint' | 'groupMode'> & { block?: Peer & { enabled: boolean }; alias?: Peer & { name: string } }
+type Change = Pick<Binding, 'provider' | 'appId' | 'secret' | 'endpoint' | 'groupMode'> & { preferences?: { room: string; settings: Partial<ChannelSettings> | null }; block?: Peer & { enabled: boolean }; alias?: Peer & { name: string } }
 export type HistoryAction = { provider: string; appId: string; seq: number; directory: string }
 
 export class BotChannels extends JsonSettingsStore {
@@ -131,7 +132,8 @@ export class BotChannels extends JsonSettingsStore {
       if (row.sender) add({ kind: 'user', id: String(row.sender) })
       if (row.kind === 'group') add({ kind: 'group', id: String(row.room) })
     }
-    return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, groupMode: a.groupMode, blocked: a.blocked, aliases: a.aliases, recent, activity,
+    return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, groupMode: groupSettings(a).mode,
+      settings: groupSettings(a), rooms: a.rooms, groupIds: this.journal.groupIds(id), blocked: a.blocked, aliases: a.aliases, recent, activity,
       pending: this.journal.pending(id), state: login?.state ?? (a.detached ? 'detached' : a.secret ? 'migration'
         : this.active.has(a.botId) ? 'credential' : 'paused'), detail: login?.detail, problem: login?.problem }
   }
@@ -163,8 +165,23 @@ export class BotChannels extends JsonSettingsStore {
   private async savePeer(accounts: Binding[], existing: Binding, edit: Parameters<typeof editPeer>[1]) {
     const next = editPeer(existing, edit)
     const saved = await this.commit(accounts.map(a => a === existing ? next : a))
-    this.logins.get(accountId(existing))?.apply(next.blocked)
+    this.logins.get(accountId(existing))?.apply(next.blocked, next.aliases)
     return saved
+  }
+
+  readGroup(botId: string, request: ChannelReadRequest) {
+    const accounts = (this.bindings ?? []).filter(a => a.botId === botId && !a.detached &&
+      (!request.provider || request.provider === a.provider) && (!request.appId || request.appId === a.appId))
+    const readable = (a: Binding, room: string) => {
+      const settings = groupSettings(a, room)
+      return settings.mode !== 'off' && settings.proactiveRead && !a.blocked?.some(p => p.kind === 'group' && p.id === room)
+    }
+    if (request.operation === 'list') return accounts.flatMap(a => this.journal.groupIds(accountId(a))
+      .filter(room => readable(a, room))
+      .map(room => ({ provider: a.provider, appId: a.appId, room, name: a.aliases?.['group:' + room] })))
+    const [a] = accounts
+    if (!a || !request.provider || !request.appId || !request.room || !readable(a, request.room)) throw new Error('该群未开放主动阅读')
+    return this.journal.readGroup(accountId(a), request, a.blocked?.filter(p => p.kind === 'user').map(p => p.id) ?? [])
   }
 
   async napcat(botId: string, request: QQOutreachRequest) {
@@ -212,6 +229,14 @@ export class BotChannels extends JsonSettingsStore {
         if (!Object.hasOwn(this.factories, provider) || !appId || (!qqBridge(provider) && secret !== undefined && !secret.trim())) {
           throw new Error('请填写 AppID 和 AppSecret')
         }
+        if (change.preferences) {
+          if (!existing || existing.detached) throw new Error('请选择已绑定账号')
+          const { room, settings } = change.preferences
+          const next = editSettings(existing, room, settings)
+          accounts = await this.commit(accounts.map(a => a === existing ? next : a))
+          this.logins.get(accountId(existing))?.configure(next)
+          return this.rows(accounts, botId)
+        }
         const edit = change.block ?? change.alias
         if (edit) {
           if (!existing) throw new Error('请选择用户或群')
@@ -222,7 +247,8 @@ export class BotChannels extends JsonSettingsStore {
           if (accounts.some(a => !a.detached && a.provider === provider && a.appId === appId && a.botId !== botId)) {
             throw new Error('该机器人已绑定其他智能体')
           }
-          const next: Binding = { botId, provider, appId, blocked: existing?.blocked, aliases: existing?.aliases }
+          const next: Binding = { botId, provider, appId, settings: existing?.settings, rooms: existing?.rooms,
+            groupMode: change.groupMode ?? existing?.groupMode, blocked: existing?.blocked, aliases: existing?.aliases }
           if (qqBridge(provider)) {
             const satori = provider === 'llbot'
             const endpoint = change.endpoint?.trim() || (satori ? 'http://127.0.0.1:5600' : 'ws://127.0.0.1:3001')
@@ -232,14 +258,14 @@ export class BotChannels extends JsonSettingsStore {
               throw new Error(satori ? '请填写机器人账号和 Satori 服务根地址，Token 单独填写' : '请填写机器人账号和正向 WebSocket 地址，Access Token 单独填写')
             }
             next.endpoint = endpoint
-            next.groupMode = change.groupMode ?? 'mention'
+            next.groupMode ??= 'mention'
           }
           if (secret.trim() === 'env') next.ref = 'env'
           else if (secret.trim()) next.secret = secret.trim()
           accounts = existing ? accounts.map(a => a === existing ? next : a) : [...accounts, next]
         } else if (existing) {
           accounts = accounts.map(a => a === existing ? { botId, provider, appId, detached: true,
-            blocked: existing.blocked, aliases: existing.aliases } : a)
+            groupMode: existing.groupMode, settings: existing.settings, rooms: existing.rooms, blocked: existing.blocked, aliases: existing.aliases } : a)
         }
       }
       accounts = await this.commit(accounts)

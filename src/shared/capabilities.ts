@@ -11,6 +11,7 @@ export const ONEIRON_TOOLS = {
   sessions: 'oneiron_sessions',
   wakeup: 'oneiron_wakeup',
   group: 'oneiron_group',
+  channelRead: 'oneiron_channel_read',
   blockSender: 'oneiron_block_sender',
   outreach: 'oneiron_outreach',
   avatar: 'oneiron_avatar',

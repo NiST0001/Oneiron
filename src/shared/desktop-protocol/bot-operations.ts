@@ -2,6 +2,6 @@
 export const BOT_OPERATIONS: readonly string[] = `
   group.read group.save group.mode group.yolo group.send group.stop group.delete group.retry group.relations group.seen
   list banks local plugins projects read create save copy archive delete open status mind.edit
-  channel.list channel.bind channel.unbind channel.block channel.alias channel.retry channel.export channel.clear
+  channel.list channel.bind channel.unbind channel.settings channel.block channel.alias channel.retry channel.export channel.clear
   memory detail remember update forget
 `.trim().split(/\s+/)

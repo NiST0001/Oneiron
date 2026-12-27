@@ -122,7 +122,7 @@ export class BotMemory {
     return null
   }
 
-  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'wakeup' | 'wake.claim' | 'group' | 'recentGroups' | 'avatar' | 'blockSender' | 'napcat' }>) {
+  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'wakeup' | 'wake.claim' | 'group' | 'recentGroups' | 'avatar' | 'channelRead' | 'blockSender' | 'napcat' }>) {
     if (operation.action === 'pauseDaily') { this.dailyPaused = true; return Promise.resolve(null) }
     if (operation.action === 'daily') this.dailyPaused = false
     // Separate PostgreSQL connections: foreground reads see committed facts

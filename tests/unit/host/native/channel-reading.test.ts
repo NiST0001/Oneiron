@@ -1,0 +1,166 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { botSettings, type Bot } from '../../../../src/shared/bots'
+import type { ChannelSettings } from '../../../../src/shared/desktop-protocol/bot-channels'
+import { BotChannels } from '../../../../src/main/bots/channels'
+import type { ChannelEvents, IncomingText } from '../../../../src/main/bots/channels/adapter'
+import { groupContext } from '../../../../src/main/bots/groups/context'
+import { sharedWindow } from '../../../../src/main/bots/shared-window'
+import type { GroupTurn } from '../../../../src/main/bots/groups'
+
+const key = { provider: 'napcat', appId: '123' }
+const target = { ...key, room: '9' }
+async function setup(download?: Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), 'channel-reading-'))
+  const bot = { botId: 'a', name: 'Bot', status: 'active', settings: botSettings('direct') } as Bot
+  const turns: GroupTurn[] = []
+  const downloads: string[] = []
+  const reply = vi.fn(async (_message: IncomingText) => ({ messageId: 'reply-' + turns.length }))
+  let events!: ChannelEvents
+  const service = new BotChannels(root, { list: async () => [{ ...bot, mode: 'direct' as const }], open: async () => bot },
+    async (_, turn) => { turns.push(turn); return { text: 'response' } },
+    { napcat: () => ({ async run(e) { events = e; e.state('online') }, reply,
+      async withMedia(items, _, use) {
+        const names = items.map(m => m.name)
+        downloads.push(...names)
+        await download
+        return use(names)
+      } }) })
+  await service.update('a', { ...key, secret: '' })
+  return { service, turns, reply, bot, downloads,
+    change: (settings: Partial<ChannelSettings> | null, room = '9') => service.update('a', { ...key, preferences: { room, settings } }),
+    emit: (id: string, patch: Partial<IncomingText> = {}) => events.receive({ kind: 'group', sender: '42', nickname: 'Lee',
+      conversation: '9', text: id, id, optionalReply: true, ...patch }),
+    async close() { await service.shutdown(); await rm(root, { recursive: true, force: true }) } }
+}
+
+it('reads a whole room without inference, resolves a quote and replaces shared duplicates', async () => {
+  const { service, change, emit, close, turns, reply, bot } = await setup()
+  try {
+    await change({ mode: 'read' })
+    emit('original')
+    emit('another', { sender: '43', nickname: 'Kim' })
+    emit('not-here', { conversation: '10' })
+    expect(turns).toHaveLength(0)
+    expect(service.readGroup('a', { operation: 'list' })).toMatchObject([target])
+    expect(service.readGroup('b', { operation: 'list' })).toEqual([])
+    emit('question', { optionalReply: false, quoteId: 'original' })
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+    const turn = turns[0]!
+    expect(turn.messages.map(m => m.text)).toEqual(['original', 'another', 'question'])
+    expect(turn.messages[1]?.name).toBe('Kim (43)')
+    expect(turn.messages.at(-1)?.quote?.text).toBe('original')
+    emit('again', { optionalReply: false, quoteId: 'reply-1' })
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(2))
+    const second = turns[1]!
+    expect(second.messages.at(-1)?.quote).toMatchObject({ text: 'response', seq: second.messages.at(-2)?.seq })
+    const context = await groupContext(second)
+    const window = sharedWindow([], 0, 0, bot.settings, service.recentQQ(bot), 'a', undefined, { turn: second, context })
+    expect(window.recent.filter(m => m.text === 'response')).toHaveLength(1)
+    expect(window.recent.some(m => m.text === 'another')).toBe(true)
+    await change({ mode: 'silent' })
+    emit('silent', { optionalReply: false })
+    expect(service.readGroup('a', { ...target, operation: 'search', query: 'silent' })).toMatchObject({ messages: [{ state: 'observed' }] })
+    await change({ proactiveRead: false })
+    expect(() => service.readGroup('a', { ...target, operation: 'recent' })).toThrow()
+    expect(reply).toHaveBeenCalledTimes(2)
+    await change(null)
+    emit('mention-only')
+    expect(service.readGroup('a', { ...target, operation: 'search', query: 'mention-only' })).toMatchObject({ messages: [] })
+  } finally { await close() }
+})
+
+it('limits automatic participation to one batch and filters attachments before downloading', async () => {
+  const { change, emit, close, turns, reply, downloads } = await setup()
+  try {
+    const media = ['image/png', 'audio/wav'].map(mime => ({ mime, name: mime, url: '' }))
+    await change({ mode: 'read' })
+    emit('look', { media })
+    await change({ mode: 'auto', audio: false, mergeSeconds: 1, maxSeconds: 2 })
+    vi.useFakeTimers()
+    emit('first', { media })
+    await vi.advanceTimersByTimeAsync(800)
+    emit('second')
+    await vi.advanceTimersByTimeAsync(800)
+    emit('last')
+    await vi.advanceTimersByTimeAsync(399)
+    expect(turns).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(downloads).toEqual(['image/png'])
+    expect(reply).toHaveBeenCalledOnce()
+    emit('cancel')
+    vi.useRealTimers()
+    await change({ mode: 'silent' })
+    expect(turns).toHaveLength(1)
+  } finally { vi.useRealTimers(); await close() }
+})
+
+it('records cooldown arrivals immediately even when the merge delay outlasts cooldown', async () => {
+  const { change, emit, close, turns, downloads, service } = await setup()
+  try {
+    await change({ mode: 'auto', cooldownSeconds: 1, mergeSeconds: 3 })
+    vi.useFakeTimers()
+    emit('mention', { optionalReply: false })
+    await vi.advanceTimersByTimeAsync(0)
+    emit('quiet', { media: [{ mime: 'image/png', name: 'quiet.png', url: '' }] })
+    expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
+      messages: [{ state: 'sent' }, { state: 'observed' }] })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(turns).toHaveLength(1)
+    expect(downloads).toEqual([])
+  } finally { vi.useRealTimers(); await close() }
+})
+
+it('applies a shorter merge delay to an already waiting room', async () => {
+  const { change, emit, close, reply } = await setup()
+  try {
+    await change({ mode: 'auto', mergeSeconds: 30, maxSeconds: 30 })
+    emit('queued')
+    await change({ mergeSeconds: 0 })
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+  } finally { await close() }
+})
+
+it('refreshes merged speakers, quotes and media after a block or settings change during download', async () => {
+  let release!: () => void
+  const { change, emit, close, service, downloads, turns, reply } = await setup(new Promise<void>(resolve => { release = resolve }))
+  try {
+    await change({ mode: 'auto' })
+    emit('hidden', { media: [{ mime: 'image/png', name: 'hidden.png', url: '' }] })
+    emit('question', { optionalReply: false, sender: '43', quoteId: 'hidden',
+      media: [{ mime: 'audio/wav', name: 'question.wav', url: '' }] })
+    await vi.waitFor(() => expect(downloads).toEqual(['hidden.png', 'question.wav']))
+    await service.update('a', { ...key, block: { kind: 'user', id: '42', enabled: true } })
+    await change({ audio: false })
+    release()
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+    expect(turns[0]?.messages.map(m => m.text)).toEqual(['question'])
+    expect(turns[0]?.messages[0]?.quote).toBeUndefined()
+    expect(turns[0]?.mediaFiles).toBeUndefined()
+  } finally { release(); await close() }
+})
+
+it('merges different speakers, prioritizes a mention, and leaves queued work recoverable', async () => {
+  const { change, emit, close, turns, reply, service } = await setup()
+  try {
+    await change({ mode: 'auto', cooldownSeconds: 30 })
+    emit('one')
+    emit('two', { sender: '43' })
+    emit('three', { optionalReply: false, sender: '44' })
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+    expect(turns[0]?.messages.map(m => m.text)).toEqual(['one', 'two', 'three'])
+    expect(reply.mock.calls[0]?.[0]).toMatchObject({ sender: '44', id: 'three' })
+    expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
+      messages: [{ state: 'merged' }, { state: 'merged' }, { state: 'sent' }] })
+    await change({ mergeSeconds: 0 })
+    emit('cooldown')
+    await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]?.state).toBe('observed'))
+    expect(turns).toHaveLength(1)
+    await change({ mergeSeconds: 3, cooldownSeconds: 0 })
+    emit('queued')
+    const [row] = await service.update('a', key)
+    expect(row?.pending).toHaveLength(1)
+  } finally { await close() }
+})

@@ -23,7 +23,7 @@ export class BotCollection {
     encode(bytes: Uint8Array, image: AvatarImage): Promise<Uint8Array>
     changed(botId: string, avatar: string | null): void
   }
-  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'blockSender' | 'napcat'>
+  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'readGroup' | 'blockSender' | 'napcat'>
   groups?: Pick<import('./groups').BotGroups, 'memberRequest' | 'recentGroups'>
   private readonly entries = new Map<string, Entry>()
   private readonly opened = new Map<string, Promise<BotRepository>>()
@@ -254,8 +254,9 @@ export class BotCollection {
         this.portrait.changed(repo.identity.botId, avatar)
         return null
       }
-      if (operation.action === 'blockSender' || operation.action === 'napcat') {
+      if (operation.action === 'blockSender' || operation.action === 'napcat' || operation.action === 'channelRead') {
         if (!this.channels) throw new Error('消息渠道未启用')
+        if (operation.action === 'channelRead') return this.channels.readGroup(repo.identity.botId, operation.request)
         return operation.action === 'napcat' ? this.channels.napcat(repo.identity.botId, operation.request)
           : this.channels.blockSender(repo.identity.botId, operation.turnId)
       }

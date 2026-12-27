@@ -64,7 +64,7 @@ it('keeps the delivered prefix on QQ business errors and offers continuation at 
   vi.stubGlobal('fetch', async (url: string, options: { body: string }) => {
     if (url.endsWith('getAppAccessToken')) return Response.json({ access_token: 'token', expires_in: 7200 })
     payloads.push(JSON.parse(options.body))
-    return Response.json(fail && payloads.length === 2 ? { err_code: 40034005 } : { id: 'sent' })
+    return Response.json(fail && payloads.length === 2 ? { err_code: 40034005 } : { id: `sent-${payloads.length}` })
   })
   try {
     const text = 'a'.repeat(21000)
@@ -72,12 +72,21 @@ it('keeps the delivered prefix on QQ business errors and offers continuation at 
       sent: text.slice(0, 4000), message: expect.stringContaining('40034005')
     })
     expect(payloads.map(p => p.msg_seq)).toEqual([1, 2])
+    payloads.length = 0
+    await expect(adapter.reply(group, text, controller.signal)).rejects.toMatchObject({
+      parts: [{ id: 'sent-1', text: text.slice(0, 4000) }]
+    })
     fail = false
     payloads.length = 0
     const result = await adapter.reply(direct, text, controller.signal)
     expect(payloads.map(p => p.msg_seq)).toEqual([1, 2, 3, 4])
     expect(payloads.at(-1)?.content).toContain('继续')
     expect(result.sent + result.rest).toBe(text)
+    payloads.length = 0
+    const long = await adapter.reply(group, text, controller.signal)
+    expect(long.parts).toEqual(payloads.map(p => ({ id: `sent-${p.msg_seq}`, text: p.content })))
+    expect(long.parts?.[4]?.text).toContain('继续')
+    expect(long.sent + long.rest).toBe(text)
   } finally { vi.unstubAllGlobals() }
 })
 
@@ -302,7 +311,7 @@ it('isolates account and conversation windows, restores logins and never returns
     await service.update('a', { ...account, block: { ...room, enabled: false } })
     events.get('1')!.receive({ ...group, id: 'other', sender: 'someone' })
     await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(6))
-    expect(windows.at(-1)).toEqual(['hello'])
+    expect(windows.at(-1)).toEqual(['hello', 'ok', 'hello'])
     expect(windows).toHaveLength(6)
     const detached = await service.update('a', account)
     expect(detached[0]?.state).toBe('detached')

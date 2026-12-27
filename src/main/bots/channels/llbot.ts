@@ -26,7 +26,8 @@ export class LLBotAdapter extends QQBridge<SatoriSocket> implements TextAdapter 
   }
 
   async reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean) {
-    await this.deliver(this.connection(signal), message.channelId, { text }, signal, active, message.id)
+    const messageId = await this.deliver(this.connection(signal), message.channelId, { text }, signal, active, message.id)
+    return { messageId }
   }
 
   async send(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean) {

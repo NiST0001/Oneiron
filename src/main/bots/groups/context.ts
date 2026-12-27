@@ -62,7 +62,7 @@ export async function groupContext(turn: GroupTurn) {
   const recent = messages.map(m => ({ id: m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : 'user',
     name: m.name || '用户', text: m === current ? user.text : messageText(m, false), time: m.time }))
   const task = turn.optionalReply
-    ? '这是一条没有 @ 你的 QQ 群消息。自主决定是否参与，有明确贡献时才发言，否则只输出 [[PASS]]，跳过工具。'
+    ? '本轮群消息没有 @ 你。自主决定是否参与，有明确贡献时才发言，否则只输出 [[PASS]]，跳过工具。'
     : turn.invited
     ? '本轮有人明确 @ 你。请先回应点名内容，结合职责和前面的发言给出答复。需要其他成员接手时可 @ 尚未发言的成员。'
     : guidance[phase]

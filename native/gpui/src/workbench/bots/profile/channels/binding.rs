@@ -1,14 +1,16 @@
 use super::*;
 
-const GROUP_MODES: [(&str, &str); 3] = [
+pub(super) const GROUP_MODES: [(&str, &str); 5] = [
     ("mention", "群内仅回应 @"),
-    ("auto", "群内自主回复"),
+    ("read", "持续阅读，仅 @ 时回复"),
+    ("auto", "自主参与"),
+    ("silent", "静默观察"),
     ("off", "仅私聊"),
 ];
 
 pub(super) fn provider_name(provider: &str) -> &str {
     match provider {
-        "napcat" => "OneBot 11",
+        "napcat" => "OneBot 12",
         "llbot" => "Satori",
         "qq" => tr("QQ 官方机器人"),
         other => other,
@@ -48,7 +50,7 @@ impl BotPanel {
                 ("请自行部署 Satori v1 服务。仅支持当前已适配的账号。第三方接入有账号受限风险。",
                     "Satori 根地址（HTTP 或 HTTPS）", "Satori Token（可留空）")
             } else {
-                ("请自行部署 OneBot 11 正向 WebSocket 服务。第三方接入有账号受限风险。",
+                ("请自行部署支持 OneBot 12 的正向 WebSocket 服务（JSON）。仅支持 12，不回退到 11。第三方接入有账号受限风险。",
                     "正向 WebSocket 地址", "Access Token（可留空）")
             };
             let initialize = satori && !self.fields.contains_key("/channelEndpoint");
@@ -61,27 +63,20 @@ impl BotPanel {
         editor = editor.child(pair(self.field("/channelAppId", id, false, window, cx),
             self.field("/channelSecret", secret, false, window, cx)));
         if third_party {
-            let mut modes = style::actions();
-            for (index, (_, title)) in GROUP_MODES.into_iter().enumerate() {
-                modes = modes.child(self.choice(("channel-mode", index), tr(title), self.channels.group_mode == index,
-                    window, cx, move |p| p.channels.group_mode = index));
-            }
             editor = editor.child(tr(if satori { "填 env 使用环境变量 ONEIRON_LLBOT_SECRET_加上机器人账号。" }
-                else { "填 env 使用环境变量 ONEIRON_NAPCAT_SECRET_加上机器人账号。" }))
-                .child(modes)
-                .child(tr("群内自主回复会将全部群消息交给模型判断是否回复，即使未回复也可能产生额外费用。"))
-                .child(tr("智能体可调用已授权工具。群回复全群可见。"));
+                else { "填 env 使用环境变量 ONEIRON_NAPCAT_SECRET_加上机器人账号。" }));
         } else if provider == "qq" {
-            editor = editor.child(tr("绑定后接收 QQ 后台允许的私聊和群 @，可调用工具并产生费用。群回复全群可见。"))
-                .child(tr("密钥存入系统凭据库。填 env 使用环境变量 ONEIRON_QQ_SECRET_加上 AppID。"));
+            editor = editor.child(tr("密钥存入系统凭据库。填 env 使用环境变量 ONEIRON_QQ_SECRET_加上 AppID。"));
         }
+        editor = editor.child(self.channel_modes(&provider, true, window, cx))
+            .child(tr("智能体可调用已授权工具。群回复全群可见。"));
         editor.child(style::actions().child(self.action("channel-bind", tr("绑定并连接"), window, cx, move |p,cx| {
             let mut args = json!({"botId":p.form["botId"], "provider":provider,
-                "appId":p.fields["/channelAppId"].value(cx), "secret":p.fields["/channelSecret"].value(cx)});
+                "appId":p.fields["/channelAppId"].value(cx).trim(), "secret":p.fields["/channelSecret"].value(cx)});
             if third_party {
                 args["endpoint"] = json!(p.fields["/channelEndpoint"].value(cx));
-                args["groupMode"] = json!(GROUP_MODES[p.channels.group_mode].0);
             }
+            args["groupMode"] = json!(GROUP_MODES[p.channels.group_mode].0);
             p.send("channel.bind", args, cx);
         })))
     }

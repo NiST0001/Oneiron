@@ -4,9 +4,10 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { writeAtomicJson } from '../../atomic-json-file'
 import type { Bot, GroupHistory } from '../../../shared/bots'
 import type { GroupRunner, Message } from '../groups'
-import type { IncomingText, Peer } from './adapter'
+import type { IncomingText, Peer, ReplyPart } from './adapter'
+import { GroupJournal } from './journal/groups'
 
-export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
+export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
 type Usage = Awaited<ReturnType<GroupRunner>>['usage']
 function dialogue(row: Record<string, unknown>, botId: string, name: string): Message[] {
   const seq = Number(row.seq) * 2, time = Number(row.time)
@@ -21,10 +22,10 @@ const active = "'queued','busy','running','sending'"
 
 // Commit the incoming identity before dispatch. Only queued rows are known to
 // have never crossed the runtime boundary; other interrupted work is read-only.
-export class ChannelJournal {
+export class ChannelJournal extends GroupJournal {
   private db?: DatabaseSync
   private statements = new Map<string, StatementSync>()
-  constructor(private root: string) {}
+  constructor(private root: string) { super() }
 
   private open() {
     if (this.db) return this.db
@@ -32,7 +33,21 @@ export class ChannelJournal {
     db.exec(`CREATE TABLE IF NOT EXISTS delivery (
       seq INTEGER PRIMARY KEY, account TEXT, kind TEXT, room TEXT, sender TEXT, message TEXT,
       time INTEGER, name TEXT, body TEXT, answer TEXT DEFAULT '', rest TEXT DEFAULT '',
-      state TEXT, detail TEXT DEFAULT '', UNIQUE(account, kind, room, sender, message));
+      state TEXT, detail TEXT DEFAULT '', quoteId TEXT, replyId TEXT, UNIQUE(account, kind, room, sender, message));
+      CREATE TABLE IF NOT EXISTS reply_part (
+        deliverySeq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, partId TEXT, partText TEXT,
+        PRIMARY KEY(deliverySeq,partId));
+      CREATE INDEX IF NOT EXISTS reply_part_id ON reply_part(partId,deliverySeq);
+      CREATE TABLE IF NOT EXISTS group_read (
+        account TEXT, room TEXT, seq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, PRIMARY KEY(account,room));
+      CREATE INDEX IF NOT EXISTS group_history ON delivery(account,room,seq) WHERE kind='group';
+      CREATE TRIGGER IF NOT EXISTS retain_group_read BEFORE DELETE ON delivery
+        WHEN OLD.kind='group' AND EXISTS (SELECT 1 FROM group_read WHERE account=OLD.account AND room=OLD.room AND seq=OLD.seq)
+        BEGIN
+          UPDATE group_read SET seq=coalesce((SELECT max(seq) FROM delivery WHERE account=OLD.account
+            AND kind='group' AND room=OLD.room AND seq<OLD.seq AND state IN (${active})), OLD.seq)
+            WHERE account=OLD.account AND room=OLD.room;
+        END;
       CREATE INDEX IF NOT EXISTS conversation ON delivery(account,kind,room,sender,seq);
       CREATE INDEX IF NOT EXISTS activity ON delivery(account,seq);
       CREATE INDEX IF NOT EXISTS delivered_time ON delivery(account,time DESC,seq DESC) WHERE answer<>'';
@@ -42,23 +57,29 @@ export class ChannelJournal {
       CREATE TABLE IF NOT EXISTS channel_usage (
         seq INTEGER PRIMARY KEY REFERENCES delivery(seq) ON DELETE CASCADE, tokens INTEGER, cost REAL, partial INTEGER);
       UPDATE delivery SET state=CASE WHEN state='queued' THEN 'pending' ELSE 'interrupted' END WHERE state IN (${active})`)
+    const columns = db.prepare('PRAGMA table_info(delivery)').all()
+    for (const key of ['quoteId', 'replyId']) {
+      if (!columns.some(c => c.name === key)) db.exec(`ALTER TABLE delivery ADD COLUMN ${key} TEXT`)
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS group_message ON delivery(account,room,message) WHERE kind='group';
+      CREATE INDEX IF NOT EXISTS group_reply ON delivery(account,room,replyId) WHERE kind='group' AND replyId IS NOT NULL`)
     this.db = db
     return db
   }
 
-  private statement(sql: string) {
+  protected statement(sql: string) {
     let query = this.statements.get(sql)
     if (!query) { query = this.open().prepare(sql); this.statements.set(sql, query) }
     return query
   }
 
-  receive(account: string, m: IncomingText) {
-    const result = this.statement(`INSERT OR IGNORE INTO delivery(account,kind,room,sender,message,time,name,body,state)
-      VALUES(?,?,?,?,?,?,?,?,'queued')`).run(account, m.kind, m.conversation, m.sender, m.id,
-        m.timestamp ?? Date.now(), m.nickname ?? '', m.text)
+  receive(account: string, m: IncomingText, observed = false) {
+    const result = this.statement(`INSERT OR IGNORE INTO delivery(account,kind,room,sender,message,time,name,body,state,quoteId)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(account, m.kind, m.conversation, m.sender, m.id,
+        m.timestamp ?? Date.now(), m.nickname ?? '', m.text, observed ? 'observed' : 'queued', m.quoteId ?? null)
     if (!result.changes) return
     const seq = Number(result.lastInsertRowid)
-    if (m.media?.length || m.optionalReply || m.channelId) {
+    if (!observed && (m.media?.length || m.optionalReply || m.channelId)) {
       this.statement('INSERT INTO pending_media VALUES(?,?)').run(seq, JSON.stringify({ media: m.media, optionalReply: m.optionalReply, channelId: m.channelId }))
     }
     return seq
@@ -73,10 +94,12 @@ export class ChannelJournal {
 
   retry(account: string, seq: number) {
     const row = this.statement(`UPDATE delivery SET state='queued' WHERE account=? AND seq=? AND state='pending'
-      RETURNING message AS id,kind,room AS conversation,sender,time AS timestamp,body AS text`).get(account, seq)
+      RETURNING message AS id,kind,room AS conversation,sender,time AS timestamp,body AS text,name AS nickname,quoteId`).get(account, seq)
     if (!row) throw new Error('消息已处理')
     const pending = this.statement('SELECT media FROM pending_media WHERE seq=?').get(seq)
     const message = row as unknown as IncomingText
+    if (!message.quoteId) delete message.quoteId
+    if (!message.nickname) delete message.nickname
     if (pending) {
       const data = JSON.parse(String(pending.media))
       message.media = Array.isArray(data) ? data : data.media
@@ -86,9 +109,14 @@ export class ChannelJournal {
     return message
   }
 
-  mark(seq: number, state: Delivery, detail = '', answer = '', rest = '') {
+  mark(seq: number, state: Delivery, detail = '', answer = '', rest = '', replyId?: string | ReplyPart[]) {
     if (state !== 'pending' && state !== 'queued') this.statement('DELETE FROM pending_media WHERE seq=?').run(seq)
-    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=? WHERE seq=?').run(state, detail, answer, rest, seq)
+    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=? WHERE seq=?')
+      .run(state, detail, answer, rest, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, seq)
+    if (Array.isArray(replyId)) {
+      this.statement(`INSERT INTO reply_part SELECT ?,value->>'id',value->>'text' FROM json_each(?)`)
+        .run(seq, JSON.stringify(replyId))
+    }
   }
 
   record(seq: number, usage: Usage) {
@@ -109,7 +137,7 @@ export class ChannelJournal {
       .all(JSON.stringify(accounts), bot.settings.contextTurns)
     return rows.reverse().map(row => {
       const [, provider, appId] = JSON.parse(String(row.account))
-      const name = provider !== 'qq' ? (provider === 'llbot' ? 'Satori ' : 'OneBot 11 ') + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
+      const name = provider !== 'qq' ? (provider === 'llbot' ? 'Satori ' : 'OneBot 12 ') + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
         : row.kind === 'group' ? 'QQ 群聊' : 'QQ 私聊'
       const id = JSON.stringify([provider, appId, row.kind, row.room, row.sender])
       return { id, name, source: name, messages: dialogue(row, bot.botId, bot.name) }

@@ -149,7 +149,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
       ({ operation: 'remember', content, weight: 60, confidence: 92 })) })
     const state = botState(repo.paths.runtime, async op => {
       if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim' || op.action === 'group' || op.action === 'recentGroups' || op.action === 'avatar'
-        || op.action === 'blockSender' || op.action === 'napcat') throw new Error(op.action)
+        || op.action === 'channelRead' || op.action === 'blockSender' || op.action === 'napcat') throw new Error(op.action)
       return memory.execute(bot, op)
     })
     const publish = vi.fn()

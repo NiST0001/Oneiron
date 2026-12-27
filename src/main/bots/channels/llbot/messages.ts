@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { desktopAttachmentMimeType } from '../../../../shared/desktop-protocol/native-attachments'
 import type { Account, ChannelMedia, IncomingText, Outgoing } from '../adapter'
 import { qqMedia, qqMediaLabel } from '../qq-media'
+import { groupSettings } from '../settings'
 
 function escape(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -20,6 +21,7 @@ const mediaTypes = new Map(Object.entries({ img: 'image', audio: 'voice', video:
 
 function parseContent(source: string, self: string) {
   const media: ChannelMedia[] = []
+  let quoteId: string | undefined
   let text = '', mentioned = false, skip = 0, start = 0
   // Tokenize before unescaping so literal markup stays text. Ignore the contents of
   // quotes, forwarded messages and element fallbacks, including embedded mentions.
@@ -41,10 +43,15 @@ function parseContent(source: string, self: string) {
     switch (tag) {
       case 'at':
         if (attrs.type === 'all') text += '@全体成员'
+        else if (attrs.type === 'here') text += '@在线成员'
+        else if (attrs.role) text += `@${attrs.name || attrs.role}`
         else if (attrs.id === self) mentioned = true
         else if (attrs.id || attrs.name) text += `@${attrs.id || attrs.name}`
         break
-      case 'quote': text += attrs.id ? `[引用消息 ${attrs.id}]` : '[引用消息]'; break
+      case 'quote':
+        if (attrs.id) quoteId ??= attrs.id
+        text += attrs.id ? `[引用消息 ${attrs.id}]` : '[引用消息]'
+        break
       case 'message': text += '[转发消息]'; break
       case 'face': text += attrs.id ? `[表情 ${attrs.id}]` : '[表情]'; break
       case 'br': text += '\n'; break
@@ -64,7 +71,7 @@ function parseContent(source: string, self: string) {
     if (paired) skip = 1
   }
   if (!skip) text += decode(source.slice(start))
-  return { text: text.trim(), mentioned, media }
+  return { text: text.trim(), mentioned, media, quoteId }
 }
 
 export function parseMessage(event: any, account: Account): IncomingText | undefined {
@@ -72,17 +79,20 @@ export function parseMessage(event: any, account: Account): IncomingText | undef
     || String(event.login?.user?.id ?? event.self_id) !== account.appId) return
   const { channel, message, member } = event
   const group = channel?.type === 0
-  if (group ? account.groupMode === 'off' : channel?.type !== 1) return
+  if (!group && channel?.type !== 1) return
   const user = event.user ?? member?.user ?? message?.user
   const sender = String(user?.id ?? ''), id = String(message?.id ?? ''), channelId = String(channel.id ?? '')
   if (!sender || sender === account.appId || !id || !channelId || typeof message.content !== 'string') return
-  const { text, mentioned, media } = parseContent(message.content, account.appId)
+  const mode = group ? groupSettings(account, channelId).mode : undefined
+  if (mode === 'off') return
+  const { text: body, mentioned, media, quoteId } = parseContent(message.content, account.appId)
   const optionalReply = group && !mentioned
-  if (!text || (optionalReply && account.groupMode !== 'auto')) return
+  const text = body || (group && mentioned ? '[提及机器人]' : '')
+  if (!text || (optionalReply && mode === 'mention')) return
   return { id, channelId, kind: group ? 'group' : 'direct', conversation: group ? channelId : sender, sender, text,
     nickname: member?.nick?.trim() || user.nick || user.name || undefined,
     timestamp: event.timestamp ?? message.created_at ?? Date.now(),
-    ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
+    ...(group && quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
 }
 
 export async function content(input: Outgoing, replyId?: string): Promise<string> {

@@ -7,18 +7,24 @@ mod binding;
 mod peers;
 #[path = "channels/history.rs"]
 mod history;
+#[path = "channels/settings.rs"]
+mod settings;
 
 #[derive(Default)]
 pub(in crate::bots) struct ChannelUi {
     pub(in crate::bots) rows: Vec<Value>,
     pub(in crate::bots) providers: Vec<String>,
     pub(in crate::bots) dirty: bool,
+    pub(in crate::bots) superseded: bool,
     pub(in crate::bots) draft: Value,
     pub(in crate::bots) clear: Option<String>,
     pub(in crate::bots) export: Option<String>,
     editor: Option<String>,
     selected: Option<String>,
     group_mode: usize,
+    settings_key: String,
+    room: Option<String>,
+    pub(in crate::bots) settings: Value,
 }
 
 fn uses_qq_number(provider: &str) -> bool {
@@ -45,6 +51,7 @@ impl BotPanel {
         if !self.channels.dirty || self.page != Page::Profile || !self.form["botId"].is_string()
             || !self.ready() || self.group_background.busy() { return; }
         self.channels.dirty = false;
+        self.channels.superseded = false;
         self.send_group_background("channel.list", json!({"botId":self.form["botId"]}), cx);
     }
 
@@ -53,7 +60,29 @@ impl BotPanel {
     }
 
     pub(super) fn channel_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut card = style::settings_card(tr("消息渠道"), "", self.palette, cx);
+        let bound = self.channels.rows.iter().filter(|row| row["state"] != "detached").count();
+        let online = self.channels.rows.iter().filter(|row| row["state"] == "online").count();
+        let title = if bound == 0 { tr("消息渠道").to_owned() }
+            else { format!("{}  {online}/{bound} {}", tr("消息渠道"), tr("已连接")) };
+        let mut card = style::settings_surface(self.palette, cx);
+        let mut header = style::actions().child(self.fold_button("bot-channels", &title, window, cx));
+        let expanded = self.showing("bot-channels");
+        if expanded {
+            header = header.child(self.fold_button("channel-bind-form", tr("添加或更新机器人"), window, cx))
+                .child(self.action("channel-list", tr("刷新状态"), window, cx, |p,cx| {
+                    p.send("channel.list", json!({"botId":p.form["botId"]}), cx);
+                }));
+        }
+        card = card.child(header);
+        if !expanded { return card; }
+        let mut list = div().flex().flex_col().gap_3();
+        if self.form["settings"]["qqIndependentContext"] != true && !self.showing("bot-context") {
+            list = list.child(style::settings_hint(tr("外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"), self.palette));
+        }
+        if self.showing("channel-bind-form") {
+            let editor = self.channel_binding(window, cx);
+            list = list.child(self.reveal("channel-bind-form", editor));
+        }
         for i in 0..self.channels.rows.len() {
             let row = &self.channels.rows[i];
             let provider = label(&row["provider"]).to_owned();
@@ -67,27 +96,43 @@ impl BotPanel {
                 "credential" => "请检查系统凭据库或环境变量", _ => "连接中",
             });
             let app = label(&row["appId"]).to_owned();
-            let mut line = style::actions().items_center().child(format!("{} · {app} · {state} {}", binding::provider_name(&provider), label(&row["detail"])));
-            if numeric {
-                if let Some(endpoint) = row["endpoint"].as_str() { line = line.child(endpoint.to_owned()); }
-                if let Some(mode) = binding::mode_name(label(&row["groupMode"])) { line = line.child(mode); }
+            let account = format!("account-{provider}-{app}");
+            let title = format!("{} · {app}", binding::provider_name(&provider));
+            let mut summary = style::actions().items_center()
+                .child(self.fold_button(&account, &title, window, cx)).child(state);
+            if row["state"] != "detached" && let Some(mode) = binding::mode_name(label(&row["settings"]["mode"])) {
+                summary = summary.child(style::settings_hint(mode, self.palette));
             }
+            if let Some(detail) = row["detail"].as_str().filter(|v| !v.is_empty()) { summary = summary.child(detail.to_owned()); }
             if let Some(problem) = row["problem"].as_str() {
-                line = line.child(tr(match problem { "agent" => "上次智能体回复失败", "journal" => "渠道记录读写失败", _ => "上次消息发送失败" }));
+                summary = summary.child(tr(match problem { "agent" => "上次智能体回复失败", "journal" => "渠道记录读写失败", _ => "上次消息发送失败" }));
             }
+            if !rows(&row["pending"]).is_empty() { summary = summary.child(tr("有未派发消息")); }
+            list = list.child(summary);
+            if !self.showing(&account) { continue; }
+            let mut section = div().flex().flex_col().gap_2().pl_3();
+            if let Some(endpoint) = row["endpoint"].as_str() { section = section.child(style::settings_hint(endpoint, self.palette)); }
+            let mut line = style::actions();
             let key = format!("blocked-{provider}-{app}");
             let logs = format!("activity-{provider}-{app}");
-            for (target, title) in [(key.clone(), "黑名单"), (logs.clone(), "收发记录")] {
-                line = line.child(self.action(target.clone(), tr(title), window, cx, move |p,cx| p.toggle_fold(target.clone(), cx)));
+            for (target, title) in [(&key, "黑名单与备注"), (&logs, "收发记录")] {
+                line = line.child(self.fold_button(target, tr(title), window, cx));
             }
+            let settings = settings::settings_key(row);
             if row["state"] != "detached" {
+                let target = settings.clone();
+                line = line.child(self.action(settings.clone(), tr("群消息设置"), window, cx,
+                    move |p,cx| p.toggle_channel_settings(&target, cx)));
                 let unlink = self.channel_args(row);
                 line = line.child(self.action(format!("unlink-{key}"), tr("解绑"), window, cx,
                     move |p,cx| p.send("channel.unbind", unlink.clone(), cx)));
             }
-            if !rows(&row["pending"]).is_empty() { line = line.child(tr("有未派发消息")); }
-            card = card.child(line);
-            if self.showing(&logs) { card = card.child(self.reveal(&logs, self.channel_history(&logs, row, window, cx))); }
+            section = section.child(line);
+            if self.showing(&logs) { section = section.child(self.reveal(&logs, self.channel_history(&logs, row, window, cx))); }
+            if row["state"] != "detached" && self.channels.settings_key == settings && self.showing(&settings) {
+                let panel = self.channel_settings(i, window, cx);
+                section = section.child(self.reveal(&settings, panel));
+            }
             if self.showing(&key) {
                 let target = key.clone();
                 let mut panel = div().flex().flex_col().gap_2()
@@ -98,19 +143,35 @@ impl BotPanel {
                     panel = panel.child(self.peer_editor(&key, &app, &provider, window, cx));
                 }
                 panel = panel.child(self.peers(&key, &self.channels.rows[i], window, cx));
-                card = card.child(self.reveal(&key, panel));
+                section = section.child(self.reveal(&key, panel));
             }
+            list = list.child(self.reveal(&account, section));
         }
-        if let Some(path) = &self.channels.export { card = card.child(path.clone()); }
-        card = card.child(style::actions()
-            .child(self.fold_button("channel-bind-form", tr("添加或更新机器人"), window, cx))
-            .child(self.action("channel-list", tr("刷新状态"), window, cx, |p,cx| {
-                p.send("channel.list", json!({"botId":p.form["botId"]}), cx);
-            })));
-        if self.showing("channel-bind-form") {
-            let editor = self.channel_binding(window, cx);
-            card = card.child(self.reveal("channel-bind-form", editor));
-        }
-        card
+        if let Some(path) = &self.channels.export { list = list.child(path.clone()); }
+        card.child(self.reveal("bot-channels", list))
     }
+}
+
+#[test]
+fn channel_refresh_keeps_progress_during_events_and_skips_pre_edit_snapshots() {
+    gpui_platform::headless().run(|cx| {
+        let panel = cx.new(|_| BotPanel::new(Default::default(), false));
+        panel.update(cx, |p, cx| {
+            p.show(Page::Profile, json!({"botId":"a"}));
+            let apply = |p: &mut BotPanel, state: &str, cx: &mut Context<BotPanel>| {
+                p.finish_group_background(BusinessReply {
+                    operation: "channel.list".into(), current: true, error: false,
+                    payload: json!({"channels":[{"state":state}]}),
+                }, json!({"args":{"botId":"a"}}), cx);
+            };
+            p.channel_event(&json!({"botId":"a"}), cx);
+            apply(p, "online", cx);
+            assert!(p.channels.dirty);
+            assert_eq!(p.channels.rows[0]["state"], "online");
+            p.channels.superseded = true;
+            apply(p, "paused", cx);
+            assert_eq!(p.channels.rows[0]["state"], "online");
+        });
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
 }

@@ -1,9 +1,9 @@
 import { createWriteStream } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { DESKTOP_ATTACHMENT_TYPES } from '../../../shared/desktop-protocol/native-attachments'
+import { DESKTOP_ATTACHMENT_TYPES, desktopAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
 import type { ChannelMedia } from './adapter'
 
 export interface QQAttachment {
@@ -53,13 +53,23 @@ export function qqMediaLabel({ mime }: ChannelMedia) {
   return mime.startsWith('video/') ? '[视频]' : '[PDF]'
 }
 
-export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[]) => Promise<T>): Promise<T> {
+export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[]) => Promise<T>,
+  getFile?: (id: string) => Promise<{ name: string; data: string }>): Promise<T> {
   signal.throwIfAborted()
   if (!media.length) return use([])
   const dir = await mkdtemp(join(tmpdir(), 'oneiron-qq-'))
   try {
     const files: string[] = []
     for (const item of media) {
+      if (item.fileId && getFile) {
+        const { name, data } = await getFile(item.fileId)
+        const ext = extensions.get(desktopAttachmentMimeType(name) ?? item.mime)
+        if (!ext) continue
+        const file = join(dir, `${files.length + 1}.${ext}`)
+        await writeFile(file, data, { encoding: 'base64', signal })
+        files.push(file)
+        continue
+      }
       const response = await fetch(item.url, { signal })
       if (!response.ok || !response.body) {
         await response.body?.cancel()

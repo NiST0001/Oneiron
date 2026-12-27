@@ -50,6 +50,22 @@ it('requires a live mention unless the group uses optional replies', () => {
   }
 })
 
+it.each([['<at type="here"/>', '@在线成员'], ['<at role="123"/>', '@123']])(
+  'retains non-user mentions in group history without directing a reply: %s', (markup, text) => {
+    expect(parseMessage(group(markup), account)).toBeUndefined()
+    expect(parseMessage(group(markup), { ...account, groupMode: 'read' })).toMatchObject({ text, optionalReply: true })
+  })
+
+it.each(['read', 'auto', 'silent'] as const)('uses %s for the selected room and ignores nested mentions', mode => {
+  const bound: Account = { ...account, groupMode: 'off', rooms: { '789': { mode } } }
+  const quote = group('<quote id="a&amp;b"><at id="123"/></quote>')
+  expect(parseMessage(quote, bound)).toMatchObject({ quoteId: 'a&b', optionalReply: true, text: '[引用消息 a&b]' })
+  const ping = parseMessage(group('<at id="123"/>'), bound)
+  expect(ping?.text).toBe('[提及机器人]')
+  expect(ping?.optionalReply).toBeFalsy()
+  expect(parseMessage(group('<message forward><quote id="hidden"/></message>'), bound)?.quoteId).toBeUndefined()
+})
+
 it('keeps the quote id, face and remote media in order and decodes XML only once', () => {
   const event = group('<quote id="2|789|40"><img src="https://cdn.invalid/quoted.png"/></quote><at id="123"/>'
     + '<b>A&amp;B&amp;lt;&#x1f600;</b><face id="0" platform="ntqq"/>'
@@ -57,6 +73,7 @@ it('keeps the quote id, face and remote media in order and decodes XML only once
     + '<img src="file:///local.png"/><img src="https://cdn.invalid/photo" title="a.png"/>'
     + '<audio src="https://cdn.invalid/audio"/><video src="https://cdn.invalid/video"/><file src="https://cdn.invalid/a.pdf"/>')
   const parsed = parseMessage(event, account)
+  expect(parsed?.quoteId).toBe('2|789|40')
   expect(parsed?.text).toBe('[引用消息 2|789|40]A&B&lt;😀[表情 0][GIF][图片][语音][视频][PDF]')
   expect(parsed?.media?.map(item => item.mime)).toEqual(['image/gif', 'image/png', 'audio/silk', 'video/mp4', 'application/pdf'])
   expect(parsed?.media?.[0]?.url).toBe('https://cdn.invalid/face.gif?a=1&b=2')

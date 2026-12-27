@@ -115,6 +115,7 @@ export interface WorkerRecord extends RoleProfile { path?: string; ended?: boole
 export interface GroupHistory { id: string; name: string; source?: string; messages: import('./desktop-protocol/bot-groups').Message[] }
 export interface AvatarImage { path: string; x: number; y: number; zoom: number }
 export type BotOperation =
+  | { action: 'channelRead'; request: import('./desktop-protocol/bot-channels').ChannelReadRequest }
   | { action: 'blockSender'; turnId: string }
   | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
   | { action: 'avatar'; image: AvatarImage | null }

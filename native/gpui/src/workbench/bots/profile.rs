@@ -5,6 +5,7 @@ use crate::system::file_picker::{self, Mode, PickerOutcome, WindowPicker};
 use gpui::EntityInputHandler;
 
 pub(super) const ACTION_INSET: f32 = 16.;
+const ADVANCED: &[&str] = &["bot-mind", "bot-stages", "bot-wake", "bot-memory", "bot-tools", "bot-project-links"];
 
 fn same_embedding(saved: &Value, item: &Value) -> bool {
     // A saved preset and the current catalog may describe the same revision differently.
@@ -84,11 +85,17 @@ impl BotPanel {
             .selected(selected).when(selected, |b| b.text_color(gpui::rgb(self.palette.selection_ink())))
     }
 
-    fn fold_button(&self, key: &'static str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+    fn fold_button(&self, key: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let open = self.agent_folds.get(key).is_some_and(|f| f.open);
         let arrow = if open { "▾" } else { "›" };
-        self.action(key, format!("{title}  {arrow}"), window, cx, move |p, cx| {
-            p.toggle_fold(key.into(), cx);
+        let key = key.to_owned();
+        self.action(key.clone(), format!("{title}  {arrow}"), window, cx, move |p, cx| {
+            if !open && ADVANCED.contains(&key.as_str()) {
+                for &other in ADVANCED {
+                    if p.agent_folds.get(other).is_some_and(|f| f.open) { p.toggle_fold(other.into(), cx); }
+                }
+            }
+            p.toggle_fold(key.clone(), cx);
         }).aria_expanded(open)
     }
 
@@ -385,40 +392,61 @@ impl BotPanel {
             .child(pair(
                 self.pick("/model", crate::i18n::tr("默认模型"), true, window, cx),
                 self.pick("/settings/mainThinkingLevel", crate::i18n::tr("思考等级"), false, window, cx)))
-            .when(self.saved_profile["conversationModel"].is_object(), |card| card.child(self.conversation_model_row(window, cx)))
-            .child(pair(
+            .when(self.saved_profile["conversationModel"].is_object(), |card| card.child(self.conversation_model_row(window, cx)));
+        let mut documents = style::actions().child(self.fold_button("bot-context", crate::i18n::tr("近期对话"), window, cx));
+        let mut editors = Vec::new();
+        if self.showing("bot-context") {
+            let context = div().flex().flex_col().gap_2().child(pair(
                 self.field("/settings/contextTurns", crate::i18n::tr("近期对话轮数（一问一答为一轮）"), false, window, cx),
                 self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx)));
-        let independent = self.form["settings"]["qqIndependentContext"] == true;
-        identity = identity.child(style::actions().child(self.choice("qq-independent-context",
-            crate::i18n::tr("外部渠道独立上下文"), independent, window, cx,
-            move |p| p.form["settings"]["qqIndependentContext"] = json!(!independent))))
-            .child(style::settings_hint(crate::i18n::tr(if independent {
-                "外部渠道按机器人账号、聊天和发言者分别保留近期对话。"
-            } else {
-                "外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
-            }), self.palette));
-        let mut documents = style::actions();
-        let mut editors = Vec::new();
+            let independent = self.form["settings"]["qqIndependentContext"] == true;
+            let context = context.child(style::actions().child(self.choice("qq-independent-context",
+                crate::i18n::tr("外部渠道独立上下文"), independent, window, cx,
+                move |p| p.form["settings"]["qqIndependentContext"] = json!(!independent))))
+                .child(style::settings_hint(crate::i18n::tr(if independent {
+                    "外部渠道按账号和聊天分别保留近期对话，同群成员共用前文。"
+                } else {
+                    "外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
+                }), self.palette));
+            editors.push(self.reveal("bot-context", context));
+        }
         for (path, title) in [("/instructions", crate::i18n::tr("指令")), ("/rule", "RULE.md"), ("/soul", "SOUL.md")] {
             if cognitive && path == "/soul" { continue; }
             documents = documents.child(self.fold_button(path, title, window, cx));
             if self.showing(path) {
-                let editor = self.field(path, title, true, window, cx);
+                let mut editor = self.field(path, title, true, window, cx);
+                if path == "/soul" {
+                    let auto = self.form["autoSoul"] == true;
+                    editor = editor.child(style::actions().child(self.choice("auto-soul", crate::i18n::tr("自动提炼 SOUL"), auto, window, cx,
+                        move |p| p.form["autoSoul"] = json!(!auto))))
+                        .child(style::settings_hint(crate::i18n::tr("启用后，从通用记忆中提炼沟通风格并更新 SOUL.md。每天（UTC）最多调用一次 openai-codex / gpt-6-luna · max，可能产生费用。"), palette));
+                }
                 editors.push(self.reveal(path, editor));
             }
         }
         identity = identity.child(documents).children(editors);
-        if !cognitive {
-            let auto = self.form["autoSoul"] == true;
-            identity = identity
-                .child(style::actions().child(self.choice("auto-soul", crate::i18n::tr("自动提炼 SOUL"), auto, window, cx,
-                    move |p| p.form["autoSoul"] = json!(!auto))))
-                .child(crate::i18n::tr("启用后，从通用记忆中提炼沟通风格并更新 SOUL.md。每天（UTC）最多调用一次 openai-codex / gpt-6-luna · max，可能产生费用。"));
+        let mut body = style::settings_page(palette).child(identity);
+        if !new { body = body.child(self.channel_card(window, cx)); }
+        let mut options = style::actions();
+        if cognitive {
+            for (key, title) in [("bot-mind", "心智能力"), ("bot-stages", "心智阶段")] {
+                options = options.child(self.fold_button(key, crate::i18n::tr(title), window, cx));
+            }
         }
-        let mut body = style::settings_page(palette).child(identity).child(self.wake_card(window, cx));
+        let wake = if self.form["wakeup"]["enabled"] == true { "已开启" } else { "已关闭" };
+        options = options.child(self.fold_button("bot-wake", &format!("{} · {}", crate::i18n::tr("自主活动"), crate::i18n::tr(wake)), window, cx))
+            .child(self.fold_button("bot-memory", crate::i18n::tr("长期记忆"), window, cx))
+            .child(self.fold_button("bot-tools", crate::i18n::tr("工具与能力"), window, cx));
         if !new {
-            body = body.child(self.channel_card(window, cx));
+            let title = format!("{}  {}", crate::i18n::tr("外部代码项目"), rows(&self.form["projects"]).len());
+            options = options.child(self.fold_button("bot-project-links", &title, window, cx));
+        }
+        body = body.child(style::settings_surface(palette, cx).child(options));
+        if self.showing("bot-wake") {
+            let wake = self.wake_card(window, cx);
+            body = body.child(self.reveal("bot-wake", wake));
+        }
+        if !new && self.showing("bot-project-links") {
             let linked = rows(&self.form["projects"]);
             let mut projects = style::settings_card(crate::i18n::tr("外部代码项目"), crate::i18n::tr("保存后将所选路径提供给智能体。对话仍使用原文件空间，权限沿用项目设置。"), palette, cx)
                 .child(style::actions().child(self.action("bot-projects", crate::i18n::tr("选择项目与工作树"), window, cx,
@@ -437,9 +465,9 @@ impl BotPanel {
                         p.form["projects"].as_array_mut().unwrap().push(cwd.clone());
                     })));
             }
-            body = body.child(projects);
+            body = body.child(self.reveal("bot-project-links", projects));
         }
-        {
+        if self.showing("bot-tools") {
             let mut card = style::settings_card(crate::i18n::tr("工具与能力"), "", palette, cx)
                 .child(crate::i18n::tr("默认沿用全局设置。可单独关闭工具、MCP 和技能，保存后在会话空闲时应用。"));
             let coding = rows(&self.form["tools"]);
@@ -496,13 +524,17 @@ impl BotPanel {
                     |p,cx| p.send("plugins", json!({"botId":p.form["botId"]}),cx)));
             }
             card = card.child(groups).children(panels);
-            body = body.child(self.mcp_controls(card, window, cx));
+            body = body.child(self.reveal("bot-tools", self.mcp_controls(card, window, cx)));
         }
-        if cognitive {
+        if cognitive && self.showing("bot-mind") {
+            let mind = self.mind_controls(window, cx);
+            body = body.child(self.reveal("bot-mind", mind));
+        }
+        if cognitive && self.showing("bot-stages") {
             let custom = self.form["settings"]["customStages"]["enabled"] == true;
             let stages = self.choice("custom", if custom { crate::i18n::tr("自定义阶段 · 已启用") } else { crate::i18n::tr("自定义阶段 · 已关闭") },
                 custom, window, cx, move |p| p.form["settings"]["customStages"]["enabled"] = json!(!custom));
-            body = body.child(self.mind_controls(window, cx))
+            let stages_panel = div().flex().flex_col().gap_3()
                 .child(style::settings_card(crate::i18n::tr("心智阶段"), crate::i18n::tr("感知、思考和行动分别调用模型。"), palette, cx)
                     .child(style::actions().child(stages))
                     .child(pair(
@@ -535,8 +567,17 @@ impl BotPanel {
                 worker = worker.child(self.pick("/settings/workerProfile/model", crate::i18n::tr("模型"), true, window, cx))
                     .child(self.pick("/settings/workerProfile/thinkingLevel", crate::i18n::tr("思考等级"), false, window, cx));
             }
-            body = body.child(grid.child(stage_card(worker)));
+            body = body.child(self.reveal("bot-stages", stages_panel.child(grid.child(stage_card(worker)))));
         }
+        if self.showing("bot-memory") {
+            let memory = self.memory_card(cognitive, window, cx);
+            body = body.child(self.reveal("bot-memory", memory));
+        }
+        body.pb(px(ACTION_INSET + 40. + 12.))
+    }
+
+    fn memory_card(&mut self, cognitive: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let palette = self.palette;
         let mut memory = style::settings_card(crate::i18n::tr("长期记忆"), if cognitive { "pgvector" }
             else { crate::i18n::tr("Hindsight dev4 支持 1024 和 4096 维。配置记忆提炼模型和嵌入模型后，按近期对话轮数批量提炼，超出 Token 预算时提前提炼移出的内容，可能产生费用。") }, palette, cx)
             .child(self.pick(embeddings::SOURCE, crate::i18n::tr("嵌入来源"), true, window, cx));
@@ -586,8 +627,7 @@ impl BotPanel {
                     .child(crate::i18n::tr("配置记忆提炼模型和嵌入模型后，空闲时逐条补收历史，直至完成或暂停。历史较长时可能产生较多模型费用。"));
             }
         }
-        // The last card can scroll clear of the two floating 40px actions.
-        body.child(memory).pb(px(ACTION_INSET + 40. + 12.))
+        memory
     }
 }
 

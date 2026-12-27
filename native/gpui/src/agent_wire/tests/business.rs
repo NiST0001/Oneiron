@@ -142,6 +142,7 @@ fn bot_edits_and_group_operations_reach_the_interactive_business_wire() {
         ("channel.list", json!({"botId":"member"})),
         ("channel.bind", json!({"botId":"member","provider":"qq","appId":"123","secret":"example"})),
         ("channel.block", json!({"botId":"member","provider":"qq","appId":"123","kind":"group","id":"room","enabled":true})),
+        ("channel.settings", json!({"botId":"member","provider":"napcat","appId":"123","room":"456","settings":{"mode":"read"}})),
         ("channel.retry", json!({"botId":"member","provider":"qq","appId":"123","seq":1})),
         ("channel.export", json!({"botId":"member","provider":"qq","appId":"123","directory":"/tmp"})),
         ("channel.clear", json!({"botId":"member","provider":"qq","appId":"123"})),

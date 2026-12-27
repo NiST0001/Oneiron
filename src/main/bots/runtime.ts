@@ -29,6 +29,7 @@ import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
 import { qqProvider } from '../../shared/desktop-protocol/bot-channels'
 import { outreachGuidance, outreachTool } from './channels/outreach'
+import { channelReadGuidance, channelReadTool } from './channels/read-tool'
 import { blockSenderTool } from './channels/tool'
 import { avatarTool } from './avatar-tool'
 import { groupGuidance, groupTool } from './groups/tool'
@@ -454,7 +455,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
               native = media.native
             }
             if (turn.externalChannel) {
-              if (!qqProvider(turn.channelProvider) || bot.settings.qqIndependentContext) return context.recent.slice(0, context.currentIndex)
+              if (bot.settings.qqIndependentContext || (!turn.channelRoom && !qqProvider(turn.channelProvider))) {
+                return context.recent.slice(0, context.currentIndex)
+              }
               return (await recentWindow(sid, branch, await groupHistory(), undefined, { turn, context })).recent
             }
             window = await recentWindow(sid, branch, await groupHistory(turn.group.id), undefined, { turn, context })
@@ -545,6 +548,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           '这是定时唤醒。按 intent 核对现状并执行授权范围内的后续工作。上次活动和近期对话仅作背景。按以下 JSON 格式收尾。',
           canPlan && wakeupGuidance,
           pi.getActiveTools().includes(ONEIRON_TOOLS.group) && groupGuidance,
+          pi.getActiveTools().includes(ONEIRON_TOOLS.channelRead) && channelReadGuidance,
           pi.getActiveTools().includes(ONEIRON_TOOLS.outreach) && outreachGuidance,
           outputFormat].filter(Boolean).join('\n')
         if (cognitive) await workers.beginTurn()
@@ -787,6 +791,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const active = pi.getActiveTools()
         const hints = [bot.wakeup?.enabled && active.includes(ONEIRON_TOOLS.wakeup) && wakeupGuidance,
           active.includes(ONEIRON_TOOLS.group) && groupGuidance,
+          active.includes(ONEIRON_TOOLS.channelRead) && channelReadGuidance,
           active.includes(ONEIRON_TOOLS.outreach) && outreachGuidance].filter(Boolean).map(text => '\n' + text).join('')
         if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}${hints}` }
         return { systemPrompt: (automatic() && !modelMemory()
@@ -845,7 +850,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     runReflection = reflectNow
   }
   return { extension, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string, stop?: boolean) => wake(id, stop), compact: () => compact(), reflect: () => runReflection
-    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, workers.tool] : [])],
+    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = select(runtime, conversationModel())

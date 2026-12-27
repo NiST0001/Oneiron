@@ -8,6 +8,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.41',
+    changes: [
+      '消息渠道切换至 OneBot 12，保留已有绑定、名单和历史。仅支持 OneBot 11 的服务需先升级。',
+      '外部群聊可按群设置参与方式、回看范围、消息合并和发言冷却时间。',
+      '智能体可查阅本机已接收的群消息、搜索前后文和读取未读消息，支持按群关闭主动查阅。',
+      '重排智能体配置页，近期对话、指令和进阶设置可分区调整。'
+    ]
+  },
+  {
     version: '0.2.40',
     changes: [
       '智能体新增 QQ 官方机器人、OneBot 11 和 Satori 消息渠道，支持管理会话记录、黑名单和备注。第三方接入可能导致账号受限。',

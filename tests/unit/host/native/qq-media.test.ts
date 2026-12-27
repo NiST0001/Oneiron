@@ -21,6 +21,21 @@ it('keeps QQ text, emoji and face markup alongside image and sticker attachments
   expect(qqText('C2C_MESSAGE_CREATE', { ...source, attachments: [{ filename: 'absent.png' }] })).toBeUndefined()
 })
 
+it('accepts a bare group mention with its reference unless the room is disabled', () => {
+  const event = { ...source, content: ' ', message_reference: { message_id: 'previous' } }
+  expect(qqText('GROUP_AT_MESSAGE_CREATE', event)).toMatchObject({ text: '[提及机器人]', quoteId: 'previous' })
+  expect(qqText('GROUP_AT_MESSAGE_CREATE', event, {
+    botId: 'bot', appId: 'app', provider: 'qq', secret: '', rooms: { room: { mode: 'off' } }
+  })).toBeUndefined()
+})
+
+it('keeps attachment labels alongside text in observed QQ group history', () => {
+  const event = { ...source, content: ' 看看 ', attachments: [image, gif] }
+  expect(qqText('GROUP_AT_MESSAGE_CREATE', event, {
+    botId: 'bot', appId: 'app', provider: 'qq', secret: '', groupMode: 'off', rooms: { room: { mode: 'silent' } }
+  })?.text).toBe('看看 [图片] [GIF]')
+})
+
 it('accepts attachment-only mentions, preferring QQ decoded WAV and retaining the original order', () => {
   const message = qqText('GROUP_AT_MESSAGE_CREATE', { ...source, content: ' ', attachments: [
     image, gif, { url: '//cdn.invalid/1.silk', voice_wav_url: '//cdn.invalid/wav' },

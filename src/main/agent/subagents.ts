@@ -17,7 +17,7 @@ import {
 
 const TOOL = ONEIRON_TOOLS.subagents
 const BUILTINS = new Set(['read', 'grep', 'find', 'ls', 'bash', 'powershell', 'edit', 'write'])
-const READ_ONLY = new Set(['read', 'grep', 'find', 'ls'])
+const READ_ONLY = new Set(['read', 'grep', 'find', 'ls', ONEIRON_TOOLS.channelRead])
 const BUILD_TOOLS = new Set(['bash', 'powershell', 'edit', 'write'])
 /** Read once for each new batch; a malformed/unreadable config fails closed. */
 export async function readRuntimeSubagentSettings(): Promise<SubagentSettings> {
@@ -310,7 +310,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
         ((task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
           (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.avatar)) ||
           (task.botWakeup && (name === ONEIRON_TOOLS.wakeup || wakeWorkers(name) || name === ONEIRON_TOOLS.memorySearch ||
-            name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.outreach || name === ONEIRON_TOOLS.avatar)) ||
+            name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.channelRead || name === ONEIRON_TOOLS.outreach || name === ONEIRON_TOOLS.avatar)) ||
           name === ONEIRON_TOOLS.creation || name === ONEIRON_TOOLS.speech || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
           (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
     const active = new Set(parent.getActiveToolNames())

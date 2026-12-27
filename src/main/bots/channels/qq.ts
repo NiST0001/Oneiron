@@ -1,26 +1,34 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { DeliveryError, type Account, type ChannelEvents, type IncomingText, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
 import { qqMedia, qqMediaLabel, withQQMedia, type QQAttachment } from './qq-media'
+import { groupSettings } from './settings'
 
 const api = 'https://api.bot.qq.com'
 interface QQMessage {
   id: string; content?: string; group_openid?: string; timestamp?: string
   attachments?: QQAttachment[]
+  message_reference?: { message_id?: string }
   author?: { username?: string; nickname?: string; user_openid?: string; member_openid?: string; id?: string }
 }
 
-export function qqText(event: string, data: QQMessage): IncomingText | undefined {
+export function qqText(event: string, data: QQMessage, account?: Account): IncomingText | undefined {
   const group = event === 'GROUP_AT_MESSAGE_CREATE'
   if (!group && event !== 'C2C_MESSAGE_CREATE') return
   const sender = (group ? data.author?.member_openid : data.author?.user_openid) || data.author?.id
   const conversation = group ? data.group_openid : sender
+  if (group && account && conversation && groupSettings(account, conversation).mode === 'off') return
+  const quoteId = group && data.message_reference?.message_id
   const media = qqMedia(data.attachments ?? [])
-  const text = data.content?.trim() || media.map(qqMediaLabel).join(' ')
+  const body = data.content?.trim()
+  const text = group
+    ? [body, ...media.map(qqMediaLabel)].filter(Boolean).join(' ') || '[提及机器人]'
+    : body || media.map(qqMediaLabel).join(' ')
   if (sender && conversation && text && data.id) {
     const parsed = Date.parse(data.timestamp ?? '')
     const timestamp = Number.isFinite(parsed) ? parsed : Date.now()
     return { timestamp, expiresAt: timestamp + 3600000, nickname: data.author?.nickname || data.author?.username,
-      kind: group ? 'group' : 'direct', id: data.id, sender, conversation, text, ...(media.length ? { media } : {}) }
+      kind: group ? 'group' : 'direct', id: data.id, sender, conversation, text,
+      ...(quoteId ? { quoteId } : {}), ...(media.length ? { media } : {}) }
   }
 }
 
@@ -86,7 +94,7 @@ export class QQAdapter implements TextAdapter {
     const response = await fetch(api + path, { signal, method: body ? 'POST' : 'GET',
       headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     if (response.status === 401) { this.expires = 0; throw new AuthError('QQ HTTP 401') }
-    const data = await response.json() as { code?: number; err_code?: number; url?: string }
+    const data = await response.json() as { code?: number; err_code?: number; url?: string; id?: string }
     const code = Number(data.err_code) || Number(data.code)
     if (!response.ok || code) throw new QQFailure(`QQ HTTP ${response.status} / API ${code || 0}`)
     return data
@@ -97,18 +105,23 @@ export class QQAdapter implements TextAdapter {
     const parts = qqParts(text)
     const more = parts.length > limit
     const batch = more ? [...parts.slice(0, limit - 1), '回复较长，请发送「继续」查看后续内容。'] : parts
+    const receipts: ReplyPart[] = []
     let sent = ''
     for (const [index, part] of batch.entries()) {
       if (!active()) break
       const { path, body } = qqReply(message, part, index + 1)
-      try { await this.request(path, signal, body, active) }
-      catch (error) {
+      try {
+        const result = await this.request(path, signal, body, active)
+        if (result.id) receipts.push({ id: result.id, text: part })
+      } catch (error) {
         const reason = error instanceof QQFailure || error instanceof AuthError ? error.message : 'QQ network error'
-        throw new QQFailure(`${reason} (${index + 1}/${batch.length})`, sent)
+        throw new QQFailure(`${reason} (${index + 1}/${batch.length})`, sent, message.kind === 'group' ? receipts : undefined)
       }
       if (!more || index < limit - 1) sent += part
     }
-    return { sent, rest: text.slice(sent.length) }
+    const messageId = receipts[0]?.id
+    return { sent, rest: text.slice(sent.length), ...(messageId ? { messageId } : {}),
+      ...(message.kind === 'group' && batch.length > 1 ? { parts: receipts } : {}) }
   }
 
   async run(events: ChannelEvents, signal: AbortSignal) {
@@ -176,7 +189,7 @@ export class QQAdapter implements TextAdapter {
               ready()
               events.state('online')
             } else {
-              const message = qqText(t, d)
+              const message = qqText(t, d, this.account)
               if (message) events.receive(message)
             }
           }

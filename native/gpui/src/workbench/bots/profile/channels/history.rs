@@ -59,6 +59,7 @@ impl BotPanel {
         for event in rows(&row["activity"]) {
             let state = tr(match label(&event["state"]) {
                 "queued" => "已排队", "busy" => "等待智能体空闲", "running" => "正在回复", "sending" => "正在发送",
+                "observed" => "已记录", "merged" => "已合并",
                 "sent" => "已回复", "outbound" => "主动发送", "ignored" => "已忽略", "more" => "等待继续", "blocked" => "已拉黑", "expired" => "回复时限已过",
                 "cancelled" => "已取消", "interrupted" => "已中断", "pending" => continue, _ => "失败",
             });

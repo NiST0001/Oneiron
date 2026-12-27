@@ -532,6 +532,16 @@ describe('external SDK tools retain execution permissions (mock)', () => {
     expect(h.select.mock.calls.some(([title]) => title.startsWith(TOOL_PERMISSION_MARKER))).toBe(write === 'ask')
   })
 
+  it.each(['list', 'recent', 'search', 'context', 'unread', 'members'])('reads local group history (%s) under read policy alone', async operation => {
+    const event = { toolName: 'oneiron_channel_read', toolCallId: 'history', input: { operation } }
+    const h = extensionRuntime({ [PROJECT]: { read: 'allow', write: 'deny', shell: 'deny', network: 'deny', external: 'deny' } })
+    expect(h.api.classify(event, h.ctx).policyCategories).toEqual(['read'])
+    expect(await h.gate(event, h.ctx)).toBeUndefined()
+    expect(h.select).not.toHaveBeenCalled()
+    const denied = extensionRuntime({ [PROJECT]: { read: 'deny' } })
+    expect(await denied.gate(event, denied.ctx)).toMatchObject({ block: true })
+  })
+
   it.each(['accounts', 'friends', 'groups'])('reads NapCat %s without a write checkpoint', async operation => {
     const h = extensionRuntime({ [PROJECT]: {
       read: 'allow', write: 'deny', shell: 'deny', network: 'allow', external: 'allow'
@@ -560,7 +570,7 @@ describe('external SDK tools retain execution permissions (mock)', () => {
     const request = h.api.classify({ toolName: 'oneiron_outreach', toolCallId: 'send', input: {
       operation: 'send', appId: '123', kind: 'group', id: '456', file: '../.env', accessToken: 'PRIVATE_TOKEN'
     } }, h.ctx)
-    expect(request.summary).toContain('OneBot 11 账号 123 向群聊 456')
+    expect(request.summary).toContain('OneBot 12 账号 123 向群聊 456')
     expect(request.detail).toContain('上传')
     expect(request.detail).toContain('.env')
     expect(request.risks).toEqual(['outside-workspace', 'sensitive-path'])

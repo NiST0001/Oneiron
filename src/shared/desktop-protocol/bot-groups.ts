@@ -24,6 +24,7 @@ export interface GroupTurn {
   invited?: boolean
   externalChannel?: boolean
   optionalReply?: boolean
+  channelRoom?: { provider: string; appId: string; room: string }
   channelProvider?: string
   mediaFiles?: string[]
   expires?: number

@@ -23,7 +23,12 @@ function topic(id: string, seq: number, lines: Line[], images: Context['images']
 export function sharedWindow(branch: SessionEntry[], from: number, afterTime: number, settings: BotSettings,
   history: GroupHistory[], botId: string, incoming?: WindowMessage, current?: CurrentTopic) {
   const slots: Slot[] = []
+  // The journal keys shared topics by [provider, appId, kind, room, sender].
+  // The live group transcript replaces every sender's slice of this room.
+  const room = current?.turn.channelRoom
+  const roomPrefix = room && JSON.stringify([room.provider, room.appId, 'group', room.room]).slice(0, -1) + ','
   for (const { id, name, source, messages } of history) {
+    if (roomPrefix && id.startsWith(roomPrefix)) continue
     const first = messages[0]!
     if (first.time <= afterTime) continue
     const lines = messages.map(m => ({ source: source ?? '群聊：' + name, groupId: id,
@@ -35,8 +40,8 @@ export function sharedWindow(branch: SessionEntry[], from: number, afterTime: nu
   if (current) {
     const { turn, context } = current
     const { recent, currentIndex } = context
-    // QQ history already includes this chat. Only count its incoming text here.
-    for (let i = turn.externalChannel ? currentIndex : 0; i < currentIndex;) {
+    // Direct channel conversations already have their history in the journal.
+    for (let i = turn.externalChannel && !room ? currentIndex : 0; i < currentIndex;) {
       const start = i++
       while (i < currentIndex && !startsTurn(turn.messages[i]!)) i++
       const first = turn.messages[start]!

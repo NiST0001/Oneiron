@@ -155,6 +155,7 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       if (op.action === 'profile') return bot
       if (op.action === 'workers') return {}
       if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
+      if (op.action === 'channelRead') return []
       if (op.action === 'wake.claim') return { intent: 'check', at: Date.now() }
     }, join(home, 'sessions', 'bot.jsonl'), () => session as any, () => ({ getModel: () => model } as any),
     async (task, signal) => {
@@ -171,6 +172,9 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
         expect(signal.aborted).toBe(true)
         return { name: task.name, status: 'aborted', text: '' }
       }
+      const reader = runtime.tools.find(t => t.name === 'oneiron_channel_read')!
+      await reader.execute('lookup', { operation: 'list' } as never, signal, undefined, {} as any)
+      expect(commands.at(-1)).toBe('channelRead')
       const group = runtime.tools.find(t => t.name === 'oneiron_group')!
       const send = () => group.execute('call', { operation: 'send', groupId: 'a', text: 'ready' } as never,
         undefined, undefined, {} as any)

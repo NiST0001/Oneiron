@@ -10,6 +10,7 @@ import { providerEmbedding } from '../../../main/memory/embeddings'
 import { botSettings, dailyDefault, type BotDraft, type BotModel } from '../../../shared/bots'
 import type { CapabilityItem } from '../../../shared/capability-settings'
 import { BOT_OPERATIONS } from '../../../shared/desktop-protocol/bot-operations'
+import type { ChannelSettings, GroupReception } from '../../../shared/desktop-protocol/bot-channels'
 import { botPlugins } from '../../../main/bots/plugins'
 import { chatPort, localModels, localProvider } from '../../../main/bots/local-models'
 import type { NativeBusinessDomain } from './types'
@@ -18,7 +19,8 @@ import type { CognitionPage } from '../../../main/bots/cognition/store'
 import type { MindEdit } from '../../../main/bots/cognition/personality'
 
 interface Input extends MemoryInput {
-  provider: string; appId: string; secret: string; endpoint?: string; groupMode?: import('../../../shared/desktop-protocol/bot-channels').GroupReception
+  provider: string; appId: string; secret: string; endpoint?: string; groupMode?: GroupReception
+  room: string; settings: Partial<ChannelSettings> | null
   kind: 'user' | 'group'; enabled: boolean; name: string
   change: MindEdit; page?: CognitionPage
   avatarPng?: number[] | null
@@ -124,6 +126,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           }
           const { provider, appId, secret, kind, id, enabled, name } = input
           const change = operation === 'channel.list' ? undefined
+            : operation === 'channel.settings' ? { provider, appId, preferences: { room: input.room, settings: input.settings } }
             : operation === 'channel.alias' ? { provider, appId, alias: { kind, id, name } }
             : operation === 'channel.block' ? { provider, appId, block: { kind, id, enabled } }
             : operation === 'channel.bind' ? { provider, appId, secret: secret ?? '', endpoint: input.endpoint, groupMode: input.groupMode } : { provider, appId }

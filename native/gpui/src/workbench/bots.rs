@@ -146,7 +146,7 @@ impl BotPanel {
             if reply.operation == "channel.list" {
                 if success && self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
                     if self.wire.busy() { self.channels.dirty = true; }
-                    else if !self.channels.dirty { self.channels.rows = rows(&reply.payload["channels"]).to_vec(); }
+                    else if !self.channels.superseded { self.channels.rows = rows(&reply.payload["channels"]).to_vec(); }
                 }
             } else {
                 self.receive_group_background(&reply.operation, &params["args"], reply.payload, success, cx);
@@ -276,10 +276,18 @@ impl BotPanel {
                 op if op.starts_with("channel.") => {
                     if self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
                         self.channels.rows = rows(&data["channels"]).to_vec();
-                        self.channels.export = data["file"].as_str().map(str::to_owned);
-                        self.channels.clear = None;
-                        if self.group_background.busy() { self.channels.dirty = true; }
+                        if op == "channel.export" {
+                            self.channels.export = data["file"].as_str().map(str::to_owned);
+                        }
+                        if op == "channel.clear" { self.channels.clear = None; }
+                        if self.group_background.busy() {
+                            self.channels.superseded = true;
+                            self.channels.dirty = true;
+                        }
                         if reply.operation == "channel.bind" { self.reset_binding(); }
+                        if matches!(op, "channel.settings" | "channel.bind" | "channel.unbind") {
+                            self.refresh_channel_settings(&params["args"], cx);
+                        }
                     }
                 }
                 "status" => self.facts = data,
@@ -336,6 +344,7 @@ impl BotPanel {
                 "/channelEndpoint" => "ws://127.0.0.1:3001".to_owned(),
                 "/channelAppId" | "/channelSecret" => String::new(),
                 _ if path.starts_with("/channelPeer") => field_text(&self.channels.draft, path),
+                _ if path.starts_with("/channelGroup") => field_text(&self.channels.settings, &path["/channelGroup".len()..]),
                 _ => field_text(&self.form, path),
             };
             let field = if body {
@@ -365,6 +374,18 @@ impl BotPanel {
             }
             field
         });
+        if profile {
+            let saving = if path.starts_with("/channelGroup/") {
+                self.wire.pending_args("channel.settings").is_some()
+            } else if matches!(path, "/channelAppId" | "/channelSecret" | "/channelEndpoint") {
+                self.wire.pending_args("channel.bind").is_some()
+            } else { false };
+            let readonly = saving || self.wire.pending_args("save").is_some() || self.wire.pending_args("create").is_some();
+            match field {
+                Field::Line(state) => state.update(cx, |s, cx| s.set_readonly(readonly, cx)),
+                Field::Body(state) => state.update(cx, |s, cx| s.set_readonly(readonly, cx)),
+            }
+        }
         let input = match field {
             Field::Line(state) => style::input(state, self.palette, cx),
             Field::Body(state) => style::raised(div().w_full().px_2().py_1().flex_none(), self.palette,
