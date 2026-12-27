@@ -1,8 +1,9 @@
 use super::*;
-use gpui::{ObjectFit, StyledImage, img, relative};
+use gpui::{ObjectFit, StyledImage, img, Point, MouseButton, MouseDownEvent, PinchEvent, CursorStyle};
 mod sky;
 
-const PAGE: usize = 6;
+mod camera;
+pub(in crate::creation::assets::inspector) use camera::Camera;
 
 #[derive(Clone, Copy)]
 enum Target { Original, Entity, Job, Page(CreationPage), Missing }
@@ -131,8 +132,9 @@ fn orbit_keeps_references_and_job_outputs_distinct() {
     assert_eq!(stars.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["job", "a"]);
 }
 
-fn slot((x, y): (f32, f32), offset: f32) -> Div {
-    div().absolute().left(relative(x - 0.16)).top(relative(y)).mt(px(offset)).w(relative(0.32))
+fn slot(pos: Point<Pixels>, offset: f32, scale: f32) -> Div {
+    div().absolute().left(gpui::relative(0.5)).top(gpui::relative(0.5))
+        .ml(pos.x - px(52. * scale)).mt(pos.y + px(offset * scale)).w(px(104. * scale))
         .flex().flex_col().items_center()
 }
 
@@ -151,15 +153,18 @@ impl CreationPanel {
         let state = &self.asset_grid.inspector;
         let p = self.palette;
         let ink = rgb(p.selection_ink());
-        let all = state.index.orbit.as_deref().unwrap_or_default();
-        let pages = all.len().div_ceil(PAGE).max(1);
-        let page = state.orbit.min(pages - 1);
-        let stars = &all[page * PAGE..all.len().min((page + 1) * PAGE)];
+        let stars = state.index.orbit.as_deref().unwrap_or_default();
+        let orbit = sky::Orbit::new(stars.len());
+        let camera = &state.camera;
+        let area = camera.bounds.get().size;
+        let scale = camera.scale(orbit);
+        let pan = camera.pan;
+        let labels = scale >= 0.52;
         let mut rays = Vec::with_capacity(stars.len());
         let mut nodes = Vec::with_capacity(stars.len());
         let cover = if entity { entities::featured_image(&self.data["project"]["assets"], item, entities::display_look(item)) } else { Some(item) };
         let name = if entity { label(&item["name"]) } else { file_name(item) };
-        let center = slot(sky::CENTER, -37.).child(portrait(cover.map(|a| label(&a["thumbnail"])).unwrap_or_default(), 74., "✦", ink));
+        let center = slot(pan, -37., scale).child(portrait(cover.map(|a| label(&a["thumbnail"])).unwrap_or_default(), 74. * scale, "✦", ink));
         for (i, star) in stars.iter().enumerate() {
             use crate::theme::Role;
             let glyph = match star.target {
@@ -171,21 +176,29 @@ impl CreationPanel {
                 else if matches!(star.target, Target::Missing) { rgb(Role::Alert.rgb()) }
                 else if star.incoming { rgb(Role::Blue.rgb()) } else { rgb(Role::Warm.rgb()) };
             let hint = format!("{} · {}\n{}", star.role, star.title, star.hint);
-            let index = page * PAGE + i;
+            let offset = orbit.position(i) * scale;
+            let position = offset + pan;
+            let mut ray = sky::Ray { offset, color, incoming: star.incoming, lift: 0. };
+            if position.x.abs() > area.width * 0.5 + px(52. * scale)
+                || position.y.abs() > area.height * 0.5 + px(59. * scale) {
+                rays.push(ray);
+                continue;
+            }
+            let index = i;
             let id = star.id.clone();
             let target = star.target;
             let key = gpui::ElementId::from(format!("orbit-{index}-{id}"));
             let enabled = self.ready() && !matches!(target, Target::Missing);
-            let position = sky::position(i, stars.len());
-            let above = position.1 < sky::CENTER.1 - 0.01;
-            let node = slot(position, if above { -59. } else { -22. }).id(key.clone())
+            let above = labels && offset.y < px(-1.);
+            let node = slot(position, if above { -59. } else { -22. }, scale).id(key.clone())
                 .when(above, |d| d.flex_col_reverse());
             let (node, lift) = style::feedback(node, key.clone(), self.wire.scope().epoch, enabled, p, window, cx);
-            rays.push(sky::Ray { color, incoming: star.incoming, lift });
+            ray.lift = lift;
+            rays.push(ray);
             let button = style::action((key, "open"), "", enabled, self.wire.scope().epoch, p, window, cx)
-                .size(px(44.)).flex_none().p_0().gap_0().child(portrait(&star.thumbnail, 40., glyph, color))
+                .size(px(44. * scale)).min_w_0().min_h_0().flex_none().p_0().gap_0().child(portrait(&star.thumbnail, 40. * scale, glyph, color))
                 .accessibility_label(hint.clone());
-            let node = node.child(button).on_click(cx.listener(move |this, event, _, cx| {
+            let node = node.child(button).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(move |this, event, _, cx| {
                 if !enabled || !primary_activation(event) { return; }
                 match target {
                     Target::Entity => {
@@ -201,23 +214,24 @@ impl CreationPanel {
                 cx.notify();
             })).when(enabled, |d| d.cursor_pointer())
                 .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone().into(), p == NativePalette::Contrast)).into())
-                .child(div().max_w_full().truncate().flex_none().h(px(20.)).text_size(type_px(14.)).line_height(px(20.))
+                .when(labels, |node| node.child(div().max_w_full().truncate().flex_none().h(px(20. * scale)).text_size(px(16. * scale)).line_height(px(20. * scale))
                     .text_color(style::hover_ink(p, p.colors().text, lift)).child(star.title.clone()))
-                .child(div().max_w_full().truncate().text_color(color).flex_none().h(px(17.)).text_size(type_px(12.)).line_height(px(17.)).child(star.role.clone()));
+                .child(div().max_w_full().truncate().text_color(color).flex_none().h(px(17. * scale)).text_size(px(14. * scale)).line_height(px(17. * scale)).child(star.role.clone())));
             nodes.push(node);
         }
-        let sky = div().relative().w_full().h(px(400.)).flex_none()
-            .child(sky::backdrop(rays, p)).child(center).children(nodes);
-        let mut body = div().w_full().flex().flex_col().items_center().gap_1()
-            .child(div().max_w_full().truncate().text_color(ink).text_size(type_px(17.)).child(name.to_owned()))
-            .child(sky);
-        if pages > 1 {
-            let step = |delta: usize| move |this: &mut Self, _: &mut Context<Self>| this.asset_grid.inspector.orbit = (page + delta) % pages;
-            body = body.child(style::actions().gap_3()
-                .child(self.action("orbit-prev", "‹", window, cx, step(pages - 1)).size(px(32.)).p_0().accessibility_label(tr("上一页")))
-                .child(studio::caption(&format!("{} / {pages}", page + 1), p))
-                .child(self.action("orbit-next", "›", window, cx, step(1)).size(px(32.)).p_0().accessibility_label(tr("下一页"))));
-        }
-        body.when(stars.is_empty(), |d| d.child(creation_hint(tr("当前工程暂无引用。"), p)))
+        let sky = self.orbit_surface(orbit, cx)
+            .child(sky::backdrop(rays, p, pan, scale, orbit.radius)).child(center).children(nodes);
+        let controls = div().w_full().flex().items_center().gap_1().flex_none()
+            .child(div().flex_1().min_w_0().truncate().text_color(ink).text_size(type_px(15.)).child(name.to_owned()))
+            .child(studio::caption(&stars.len().to_string(), p))
+            .child(self.action("orbit-out", "−", window, cx, move |this, _| this.asset_grid.inspector.camera.step(orbit, 0.8))
+                .size(px(30.)).p_0().accessibility_label(tr("缩小")))
+            .child(self.action("orbit-fit", "⊙", window, cx, |this, _| this.asset_grid.inspector.camera.fit())
+                .size(px(30.)).p_0().accessibility_label(tr("适应视图"))
+                .tooltip(move |_, cx| cx.new(|_| StatusHint(tr("适应视图").into(), p == NativePalette::Contrast)).into()))
+            .child(self.action("orbit-in", "+", window, cx, move |this, _| this.asset_grid.inspector.camera.step(orbit, 1.25))
+                .size(px(30.)).p_0().accessibility_label(tr("放大")));
+        div().w_full().flex().flex_col().items_center().gap_1().child(controls).child(sky)
+            .when(stars.is_empty(), |d| d.child(creation_hint(tr("当前工程暂无引用。"), p)))
     }
 }

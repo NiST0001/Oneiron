@@ -13,7 +13,7 @@ mod settings;
 #[derive(Default)]
 pub(in crate::bots) struct ChannelUi {
     pub(in crate::bots) rows: Vec<Value>,
-    pub(in crate::bots) providers: Vec<String>,
+    providers: Vec<String>,
     pub(in crate::bots) dirty: bool,
     pub(in crate::bots) superseded: bool,
     pub(in crate::bots) draft: Value,
@@ -25,6 +25,23 @@ pub(in crate::bots) struct ChannelUi {
     settings_key: String,
     room: Option<String>,
     pub(in crate::bots) settings: Value,
+}
+
+impl ChannelUi {
+    pub(in crate::bots) fn apply_snapshot(&mut self, data: &Value) {
+        self.rows = rows(&data["channels"]).to_vec();
+        if let Some(values) = data["providers"].as_array() {
+            let providers: Vec<_> = values.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            if !providers.is_empty() { self.providers = providers; }
+        }
+    }
+
+    fn binding_providers(&self) -> Vec<&str> {
+        if self.providers.is_empty() {
+            return vec!["qq", "onebot11", "napcat", "llbot", "milky"];
+        }
+        self.providers.iter().map(String::as_str).collect()
+    }
 }
 
 fn uses_qq_number(provider: &str) -> bool {
@@ -66,12 +83,21 @@ impl BotPanel {
         json!({"botId":self.form["botId"],"provider":row["provider"],"appId":row["appId"]})
     }
 
+    // Once open, let nested forms participate in the scroll layout at their current height.
+    fn channel_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
+        if self.agent_folds[key].amount == 1. {
+            content.w_full().flex_shrink_0().into_any_element()
+        } else {
+            self.reveal(key, content).into_any_element()
+        }
+    }
+
     pub(super) fn channel_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let bound = self.channels.rows.iter().filter(|row| row["state"] != "detached").count();
         let online = self.channels.rows.iter().filter(|row| row["state"] == "online").count();
         let title = if bound == 0 { tr("消息渠道").to_owned() }
             else { format!("{}  {online}/{bound} {}", tr("消息渠道"), tr("已连接")) };
-        let mut card = style::settings_surface(self.palette, cx);
+        let mut card = style::settings_surface(self.palette, cx).flex_shrink_0();
         let mut header = style::actions().child(self.fold_button("bot-channels", &title, window, cx));
         let expanded = self.showing("bot-channels");
         if expanded {
@@ -88,7 +114,7 @@ impl BotPanel {
         }
         if self.showing("channel-bind-form") {
             let editor = self.channel_binding(window, cx);
-            list = list.child(self.reveal("channel-bind-form", editor));
+            list = list.child(self.channel_reveal("channel-bind-form", editor));
         }
         for i in 0..self.channels.rows.len() {
             let row = &self.channels.rows[i];
@@ -136,10 +162,10 @@ impl BotPanel {
                     move |p,cx| p.send("channel.unbind", unlink.clone(), cx)));
             }
             section = section.child(line);
-            if self.showing(&logs) { section = section.child(self.reveal(&logs, self.channel_history(&logs, row, window, cx))); }
+            if self.showing(&logs) { section = section.child(self.channel_reveal(&logs, self.channel_history(&logs, row, window, cx))); }
             if row["state"] != "detached" && self.channels.settings_key == settings && self.showing(&settings) {
                 let panel = self.channel_settings(i, window, cx);
-                section = section.child(self.reveal(&settings, panel));
+                section = section.child(self.channel_reveal(&settings, panel));
             }
             if self.showing(&key) {
                 let target = key.clone();
@@ -151,12 +177,12 @@ impl BotPanel {
                     panel = panel.child(self.peer_editor(&key, &app, &provider, window, cx));
                 }
                 panel = panel.child(self.peers(&key, &self.channels.rows[i], window, cx));
-                section = section.child(self.reveal(&key, panel));
+                section = section.child(self.channel_reveal(&key, panel));
             }
-            list = list.child(self.reveal(&account, section));
+            list = list.child(self.channel_reveal(&account, section));
         }
         if let Some(path) = &self.channels.export { list = list.child(path.clone()); }
-        card.child(self.reveal("bot-channels", list))
+        card.child(self.channel_reveal("bot-channels", list))
     }
 }
 
@@ -166,6 +192,60 @@ fn channel_summary_skips_only_redundant_status_details() {
         assert_eq!(channel_detail(&json!({"state":state,"detail":detail})), None);
         assert_eq!(channel_detail(&json!({"state":state,"detail":"HTTP 403"})), Some("HTTP 403"));
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn opening_binding_without_a_catalog_grows_the_profile_and_mounts_inputs() {
+    struct Host(Entity<BotPanel>);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(580.)).h(px(380.)).child(self.0.clone())
+        }
+    }
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        let panel = cx.new(|_| {
+            let mut p = BotPanel::new(Default::default(), false);
+            p.show(Page::Profile, json!({"botId":"a","name":"A","settings":{"mode":"direct"}}));
+            p.agent_folds.insert("bot-channels".into(), oneiron_ui::animation::Disclosure::new(true));
+            p
+        });
+        let handle = cx.open_window(Default::default(), |window, cx| {
+            let host = cx.new(|_| Host(panel.clone()));
+            cx.new(|cx| gpui_base::Root::new(host, window, cx))
+        }).unwrap();
+        let scroll = panel.read(cx).scroll.clone();
+        let before = scroll.max_offset().y;
+        panel.update(cx, |p, cx| {
+            p.channels.selected = Some("milky".into());
+            p.agent_folds.insert("channel-bind-form".into(), oneiron_ui::animation::Disclosure::new(true));
+            cx.notify();
+        });
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }).unwrap();
+        let fields = &panel.read(cx).fields;
+        assert!(fields.contains_key("/channelAppId") && fields.contains_key("/channelSecret"));
+        assert_eq!(fields["/channelEndpoint"].value(cx), "http://127.0.0.1:3000");
+        assert_eq!(scroll.bounds().size.height, px(380.));
+        assert!(scroll.max_offset().y > before, "{before:?} -> {:?}", scroll.max_offset().y);
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+#[test]
+fn binding_survives_missing_catalog_and_channel_refresh() {
+    let mut ui = ChannelUi::default();
+    ui.apply_snapshot(&json!({"channels":[], "providers":[]}));
+    assert_eq!(ui.binding_providers(), ["qq", "onebot11", "napcat", "llbot", "milky"]);
+    ui.apply_snapshot(&json!({"providers":["milky","qq"], "channels":[]}));
+    ui.selected = Some("milky".into());
+    ui.apply_snapshot(&json!({"channels":[{"state":"online"}]}));
+    assert_eq!(ui.binding_providers(), ["milky","qq"]);
+    assert_eq!(ui.selected.as_deref(), Some("milky"));
+    assert_eq!(ui.rows[0]["state"], "online");
 }
 
 #[test]

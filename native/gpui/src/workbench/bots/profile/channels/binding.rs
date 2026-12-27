@@ -30,12 +30,14 @@ impl BotPanel {
     }
 
     pub(super) fn channel_binding(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let selected = self.channels.selected.as_deref().unwrap_or("qq");
+        let mut protocols = self.channels.binding_providers();
+        let selected = self.channels.selected.as_deref().unwrap_or_else(|| if protocols.contains(&"qq") { "qq" } else { protocols[0] });
+        if !protocols.contains(&selected) { protocols.push(selected); }
         let mut providers = style::actions();
-        for (index, provider) in self.channels.providers.iter().enumerate() {
+        for (index, &provider) in protocols.iter().enumerate() {
             let title = if provider == "qq" { tr("QQ 官方机器人（推荐）") } else { provider_name(provider) };
             let active = provider == selected;
-            let key = provider.clone();
+            let key = provider.to_owned();
             providers = providers.child(self.choice(("channel-provider", index), title, active, window, cx, move |p| {
                 if !active {
                     p.reset_binding();
@@ -44,7 +46,7 @@ impl BotPanel {
             }));
         }
         let mut editor = div().flex().flex_col().gap_2().child(providers);
-        let Some(provider) = self.channels.providers.iter().find(|p| *p == selected).cloned() else { return editor };
+        let provider = selected.to_owned();
         let third_party = uses_qq_number(&provider);
         let (id, secret) = if third_party {
             let (hint, address, token, default_endpoint) = match provider.as_str() {

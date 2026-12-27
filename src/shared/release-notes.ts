@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.43',
+    changes: [
+      '素材库关系星图在同一画布展示全部直接关系，支持滚轮或捏合缩放、拖动平移，双击空白处可恢复全图。',
+      '智能体消息渠道绑定表单可滚动查看，刷新时保留所选协议和已填内容，首次读取缺少协议列表时显示五种内置选项。'
+    ]
+  },
+  {
     version: '0.2.42',
     changes: [
       '消息渠道新增 Milky，恢复 OneBot 11，支持与 OneBot 12 分别绑定。QQ 官方机器人可管理群消息范围与主动发言授权。',

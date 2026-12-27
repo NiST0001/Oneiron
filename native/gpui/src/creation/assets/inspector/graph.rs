@@ -67,7 +67,7 @@ impl Index {
 }
 
 mod orbit;
-pub(super) use orbit::Star;
+pub(super) use orbit::{Camera, Star};
 
 impl CreationPanel {
     pub(super) fn inspect_location(&self, asset: &Value, key: &str, title: &str, window: &mut Window,

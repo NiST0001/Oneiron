@@ -146,7 +146,7 @@ impl BotPanel {
             if reply.operation == "channel.list" {
                 if success && self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
                     if self.wire.busy() { self.channels.dirty = true; }
-                    else if !self.channels.superseded { self.channels.rows = rows(&reply.payload["channels"]).to_vec(); }
+                    else if !self.channels.superseded { self.channels.apply_snapshot(&reply.payload); }
                 }
             } else {
                 self.receive_group_background(&reply.operation, &params["args"], reply.payload, success, cx);
@@ -270,12 +270,11 @@ impl BotPanel {
                 }
                 "read" => {
                     self.edit_profile(data["bot"].take(), cx);
-                    self.channels.rows = rows(&data["channels"]).to_vec();
-                    self.channels.providers = rows(&data["providers"]).iter().filter_map(|p| p.as_str().map(str::to_owned)).collect();
+                    self.channels.apply_snapshot(&data);
                 }
                 op if op.starts_with("channel.") => {
                     if self.page == Page::Profile && self.form["botId"] == params["args"]["botId"] {
-                        self.channels.rows = rows(&data["channels"]).to_vec();
+                        self.channels.apply_snapshot(&data);
                         if op == "channel.export" {
                             self.channels.export = data["file"].as_str().map(str::to_owned);
                         }

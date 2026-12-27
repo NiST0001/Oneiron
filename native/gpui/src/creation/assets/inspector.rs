@@ -15,7 +15,7 @@ pub(in crate::creation) struct State {
     scroll: ScrollHandle,
     index: graph::Index,
     current: String,
-    orbit: usize,
+    camera: graph::Camera,
     entity: bool,
     sizes: [Option<f32>; 2],
     drag: Option<(bool, Pixels, f32, Option<f32>)>,
@@ -24,6 +24,7 @@ pub(in crate::creation) struct State {
 impl State {
     fn toggle(&mut self, tab: Tab) {
         self.drag = None;
+        self.camera.cancel();
         self.tab = (self.tab != Some(tab)).then_some(tab);
         self.scroll.set_offset(Default::default());
     }
@@ -121,7 +122,7 @@ impl CreationPanel {
         if state.current != id || state.entity != entity {
             state.entity = entity;
             state.index.orbit = None;
-            state.orbit = 0;
+            state.camera = Default::default();
             state.current = id.to_owned();
             state.scroll.set_offset(Default::default());
         }
@@ -146,7 +147,8 @@ impl CreationPanel {
         let body = motion::page("library-inspector-tab", tab as usize, body, p, window, cx);
         let pane = style::settings_surface(p, cx).size_full().p_3().gap_2().overflow_hidden().child(header)
             .child(div().id("library-inspector-scroll").flex_1().min_h_0().w_full().flex().flex_col()
-                .smooth_y(window, cx, Some(&scroll)).child(body.flex_none()));
+                .when(tab == Tab::Details, |d| d.smooth_y(window, cx, Some(&scroll)))
+                .child(if tab == Tab::Graph { body.flex_1().min_h_0() } else { body.flex_none() }));
         let viewport = self.scroll.bounds().size;
         let width = viewport.width.as_f32();
         let stacked = width < 660.;

@@ -3761,6 +3761,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("退出尚未确认 · 仍由原服务管理", "Exit unconfirmed · Still managed by original service"),
     ("退出排序模式", "Finish reordering"),
     ("退出请求未发送 · 可重试", "Exit request not sent · Retry"),
+    ("适应视图", "Fit to view"),
     ("适窗", "Fit to window"),
     ("适配", "Fit"),
     ("适配画布或时间线", "Fit canvas or timeline"),

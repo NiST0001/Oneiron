@@ -134,7 +134,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
             : operation === 'channel.alias' ? { provider, appId, alias: { kind, id, name } }
             : operation === 'channel.block' ? { provider, appId, block: { kind, id, enabled } }
             : operation === 'channel.bind' ? { provider, appId, secret: secret ?? '', endpoint: input.endpoint, groupMode: input.groupMode } : { provider, appId }
-          return { channels: await channels.update(input.botId, change) }
+          return { providers: channels.providers(), channels: await channels.update(input.botId, change) }
         }
         const repo = await bots.get(input.botId)
         if (operation === 'mind.edit') await bots.memories(repo).editMind(input.change)
