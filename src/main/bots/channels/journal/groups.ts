@@ -37,6 +37,11 @@ export abstract class GroupJournal {
       ORDER BY seq DESC LIMIT ?`).all(account, room, JSON.stringify(blocked), before, since, limit).reverse().map(row)
   }
 
+  groupUpdates(account: string, room: string, after: number, since: number, limit: number, blocked: string[]) {
+    return this.statement(`SELECT ${fields} FROM delivery WHERE ${visible} AND seq>? AND time>=? AND state<>'outbound'
+      ORDER BY seq DESC LIMIT ?`).all(account, room, JSON.stringify(blocked), after, since, limit).reverse().map(row)
+  }
+
   quote(account: string, room: string, id: string, blocked: string[], before = Number.MAX_SAFE_INTEGER, directSender?: string): GroupRow | undefined {
     const scope = directSender === undefined ? visible : "account=? AND kind='direct' AND room=? AND sender=? AND state<>'blocked'"
     const data = this.statement(`WITH parts AS (SELECT deliverySeq,partId,partText FROM reply_part WHERE partId=? OR refIdx=?)

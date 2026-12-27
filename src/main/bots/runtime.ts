@@ -13,7 +13,7 @@ import { dailyDelay, localDay } from '../memory/maintenance'
 import type { ChannelMemory, GroupTurn } from './groups'
 import type { groupContext } from './groups/context'
 import { routeMedia } from '../multimodal/input'
-import { runGroupTurn } from './groups/runtime'
+import { readingDelay, runGroupTurn } from './groups/runtime'
 import { groupActivity, type GroupCommand } from './groups/activity'
 import { botContext } from './context'
 import { sharedWindow, type CurrentTopic, type WindowMessage } from './shared-window'
@@ -60,9 +60,11 @@ function stageNotes(...fields: [string, unknown][]) {
   return lines.join('\n')
 }
 
-function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boolean) {
-  if (custom) return { output: text, notes: text, selected: memories }
-  const data = structured<{ time: string[]; dialogue: string[]; memoryIds: string[] }>(text)
+export function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boolean, reading = false) {
+  const data = structured<{ time: string[]; dialogue: string[]; memoryIds: string[]; waitSeconds?: number }>(text)
+  const waitSeconds = reading ? readingDelay(data?.waitSeconds) : undefined
+  if (waitSeconds) return { output: `继续阅读 ${waitSeconds} 秒`, notes: '', selected: [], waitSeconds }
+  if (custom) return { output: text, notes: text, selected: memories, waitSeconds }
   const notes = stageNotes(['时间线索', data?.time], ['对话', data?.dialogue])
   const ids = new Set(Array.isArray(data?.memoryIds) ? data.memoryIds : [])
   const selected = memories.filter(fact => ids.has(fact.id))
@@ -71,7 +73,7 @@ function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boo
     .filter(Boolean).join('\n')
   const formatError = [data?.time, data?.dialogue, data?.memoryIds].some(Array.isArray)
     ? undefined : '感知结果缺少可用的 JSON 字段，已跳过本阶段的提取内容。'
-  return { output, notes, selected, formatError }
+  return { output, notes, selected, formatError, waitSeconds }
 }
 
 function thinkingNotes(text: string, custom: boolean) {
@@ -375,12 +377,19 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const observed = { currentTime: new Date(), recentDialogue, ...input, room,
         ...(bot.embedding && { memorySearchResults: memories }) }
       const format = get('understanding')?.outputSchema?.trim()
-      const perception = await runStage('understanding', stagePrompt('understanding'), { ...observed, outputFormat: format || PERCEPTION_FORMAT },
-        text => perceptionNotes(text, observed.currentTime, memories, !!format), images)
+      const reading = room?.reading
+      const outputFormat = (format || PERCEPTION_FORMAT) + (reading
+        ? ' 群聊最低阅读时间已到。结合 room.reading.updates 和已额外等待的 waitedSeconds 判断对方是否还在补充。若值得继续等，在 JSON 中给出 waitSeconds（再等的正整数秒数），到时重读；信息已齐或无需再等则省略。'
+        : '')
+      const perception = await runStage('understanding', stagePrompt('understanding'), { ...observed, outputFormat },
+        text => perceptionNotes(text, observed.currentTime, memories, !!format, !!reading), images)
       const shared = {
         name: bot.name, instructions: bot.instructions, rules: bot.rule, codingProjects: bot.projects,
         contacts: directory, persona: mind.personality ? bot.settings.persona : undefined,
         ...(character.length && { character }), ...(perception.selected.length && { memorySearchResults: perception.selected })
+      }
+      if (perception.waitSeconds) {
+        return { ...shared, waitSeconds: perception.waitSeconds }
       }
       const thinking = get('decision')
       const schema = thinking?.outputSchema?.trim()
@@ -408,7 +417,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     // Wakeups and group replies both use the active member's tools and model
     // in an in-memory conversation, with a single usage and activity receipt.
     async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
-      payload: object, signal: AbortSignal, project: (raw: string) => string | undefined, images?: ImageContent[], externalChannel = false, native?: ImageContent[]) {
+      payload: object, signal: AbortSignal, project: (raw: string, usedTools: boolean) => string | undefined, images?: ImageContent[], externalChannel = false, native?: ImageContent[]) {
       const model = actionModel(), level = botThinkingLevel(bot.settings, 'action')
       const { done, progress } = start({ role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level })
       const workerSession = SessionManager.inMemory(bot.cwd)
@@ -416,7 +425,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         workerSession, workerPlugins, workerPrompt, task: JSON.stringify(payload)
       }, signal, progress, stageLimits(level), member?.observer('action')).catch(error => { done('failed', [], String(error)); throw error })
       if (reply.usage) appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage }, reply.costCoverage)
-      const text = reply.status === 'completed' ? project(reply.text) : ''
+      // Each action has a fresh SDK session. Keep tool receipts even across compaction.
+      const usedTools = externalChannel && workerSession.getEntries().some(e => e.type === 'message' && e.message.role === 'toolResult')
+      const text = reply.status === 'completed' ? project(reply.text, usedTools) : ''
       if (text === undefined) {
         reply.status = 'failed'
         reply.text = '唤醒结果格式错误：需要非空 summary 和可选的文字 message。'
@@ -441,13 +452,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           waiting.delete(turn.id)
           resolve()
         }))
+        let waited = false
         try {
           while (waking || review || background || daily || !ctx.isIdle()) {
+            waited = true
             progress?.({ stage: 'busy' })
             const current = waking ?? review ?? background ?? daily ?? session().waitForIdle()
             await Promise.race([current.catch(() => {}), cancelled])
             if (!waiting.has(turn.id)) return JSON.stringify({ text: '', error: 'cancelled' })
           }
+          if (waited && turn.reading && !turn.delivery) return JSON.stringify({ text: '', refresh: true })
         } finally { waiting.delete(turn.id) }
       }
       if (!ctx.isIdle() || foreground || waking || review || background || daily) return 'busy'
@@ -524,7 +538,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             // Group actions already receive these in the system prompt. Keep
             // codingProjects from the cognitive plan as the only project list.
             const { instructions, rules, ...details } = await think(user.text, recent, images, room)
-            return { details, contacts, prompt: stagePrompts().get('action')?.prompt }
+            return { details, contacts, waitSeconds: 'waitSeconds' in details ? details.waitSeconds : undefined, prompt: stagePrompts().get('action')?.prompt }
           },
           async respond(label, instruction, payload, project, images) {
             const prompt = [bot.instructions, bot.rule, bot.soul, instruction].filter(Boolean).join('\n')
@@ -536,7 +550,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           },
           async remember(entries) {
             if (!bot.embedding) return
-            const evidence = cognitive && action ? actionEvidence(entries[0]!.id, action.getBranch()) : undefined
+            const evidence = (cognitive || turn.reading) && action ? actionEvidence(entries[0]!.id, action.getBranch()) : undefined
             const items = turn.externalChannel ? evidence?.filter(item => item.kind !== 'image') : evidence
             if (turn.externalChannel && entries.length > 1) {
               channelMemory = { independent: !!isolated, window: { first: window.first, keys: window.keys },

@@ -23,10 +23,11 @@ export interface ChannelMemory {
   memories?: import('../../shared/bots').Fact[]
 }
 export type GroupTurn = Omit<ProtocolTurn, 'messages'> & {
+  reading?: { updates: Message[]; waitedSeconds: number; mentions: number[] }
   messages: Message[]; channelBatch?: number[]; delivery?: { memory: ChannelMemory; sent: string }
 }
 export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void, groupYolo?: () => boolean) =>
-  Promise<{ text: string; channelMemory?: ChannelMemory; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
+  Promise<{ text: string; refresh?: boolean; waitSeconds?: number; channelMemory?: ChannelMemory; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
 type Directory = Pick<Bot, 'botId' | 'name' | 'status'>[]
 
 export class BotGroups {

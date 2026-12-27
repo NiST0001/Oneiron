@@ -37,6 +37,8 @@ it('syncs room state, keeps gateway overrides over late requests and deduplicate
     { async store() { return 'abc' }, async read() { return 'test' }, async remove() {} })
   try {
     await service.update('a', account)
+    const keys = { provider: 'qq' as const, appId: account.appId }
+    await service.update('a', { ...keys, preferences: { room: 'G1', settings: { mentionSeconds: 0 } } })
     const event = (type: string, data: object = {}) => events.group!('G1', groupEvent(type, data)!, type === 'GROUP_ADD_ROBOT')
     event('GROUP_ADD_ROBOT')
     event('GROUP_BOT_RECV_SCOPE_CHANGE', { recv_msg_setting: 'all' })
@@ -53,7 +55,6 @@ it('syncs room state, keeps gateway overrides over late requests and deduplicate
     }
     await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
     expect(reply.mock.calls[0]?.[1]).toBe('hello')
-    const keys = { provider: 'qq' as const, appId: account.appId }
     const post = { ...keys, operation: 'send' as const, kind: 'group' as const, id: 'G1', text: 'ok' }
     expect(await service.napcat('a', { operation: 'accounts' })).toMatchObject([keys])
     expect(await service.napcat('a', { ...keys, operation: 'groups' })).toMatchObject([{ id: 'G1', proactive: false }])

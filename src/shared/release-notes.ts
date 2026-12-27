@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.46',
+    changes: [
+      '外部群聊可分别设置普通消息和 @ 点名的最低等待时间，默认分别为 5 秒和 2 秒。后续消息合并阅读，保留原计时。',
+      '智能体在排队和附件下载后会重读同群最新消息，可根据讨论进展继续等待，再次推理可能产生费用。'
+    ]
+  },
+  {
     version: '0.2.45',
     changes: [
       '智能体在外部私聊和群聊中可选择静默，静默后仍可发送「继续」获取上次长回复的余文。',

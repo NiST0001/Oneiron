@@ -112,7 +112,13 @@ export interface PeopleUpdate {
     familiarity?: string; trust?: string; feeling?: string; event?: string }[]
 }
 export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
-export interface GroupHistory { id: string; name: string; source?: string; messages: import('./desktop-protocol/bot-groups').Message[] }
+export interface GroupHistory {
+  id: string
+  name: string
+  source?: string
+  anchorSeq?: number
+  messages: import('./desktop-protocol/bot-groups').Message[]
+}
 export interface AvatarImage { path: string; x: number; y: number; zoom: number }
 export type BotOperation =
   | { action: 'channelRead'; request: import('./desktop-protocol/bot-channels').ChannelReadRequest }

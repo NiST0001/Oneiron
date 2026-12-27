@@ -5,7 +5,7 @@ export interface ChannelSettings {
   minutes: number
   tokens: number
   mergeSeconds: number
-  maxSeconds: number
+  mentionSeconds: number
   cooldownSeconds: number
   images: boolean
   audio: boolean

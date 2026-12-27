@@ -13,7 +13,7 @@ import { ChannelScheduler } from '../../../../src/main/bots/channels/scheduler'
 it.each(['cancel', 'clear'] as const)('keeps confirmed channel parts and attributes late memory usage across %s', async action => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-channel-delivery-'))
   const journal = new ChannelJournal(root)
-  const account = { provider: 'qq', appId: 'app', botId: 'a', secret: 'test' }
+  const account = { provider: 'qq', appId: 'app', botId: 'a', secret: 'test', settings: { mentionSeconds: 0 } }
   const id = accountId(account)
   const bot = { botId: 'a', name: 'A', settings: { ...botSettings('direct'), qqIndependentContext: true } } as Bot
   const message = { kind: 'group' as const, conversation: 'room', sender: 'speaker', id: 'first', text: 'hello' }

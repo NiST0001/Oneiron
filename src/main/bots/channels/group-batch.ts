@@ -1,19 +1,26 @@
 import type { ChannelSettings } from '../../../shared/desktop-protocol/bot-channels'
 import type { Entry } from './group-window'
 
-type Batch = { entries: (Entry & { arrived: number })[]; timer?: NodeJS.Timeout }
+type Batch = {
+  entries: (Entry & { arrived: number })[]
+  firstMention?: number
+  timer?: NodeJS.Timeout
+}
 
 // Collect only messages eligible to trigger inference. Observations already live
-// in the room journal. A direct mention closes the current batch immediately.
+// in the room journal. Only the first mention replaces the original deadline.
 export class GroupBatches {
   private rooms = new Map<string, Batch>()
+  private reading = new Set<string>()
   constructor(private settings: (room: string) => ChannelSettings, private flush: (entries: Entry[]) => void) {}
 
   push(entry: Entry) {
-    const room = entry.message.conversation
+    const room = entry.message.conversation, arrived = Date.now()
     const batch: Batch = this.rooms.get(room) ?? { entries: [] }
-    batch.entries.push({ ...entry, arrived: Date.now() })
-    this.rooms.set(room, batch)
+    batch.entries.push({ ...entry, arrived })
+    if (batch.entries.length === 1) this.rooms.set(room, batch)
+    else if (entry.message.optionalReply || batch.firstMention !== undefined) return
+    if (!entry.message.optionalReply) batch.firstMention = arrived
     this.arm(room, batch)
   }
 
@@ -21,23 +28,51 @@ export class GroupBatches {
     const room = message.conversation
     const batch = this.rooms.get(room)
     if (!batch) return
-    const index = batch.entries.findIndex(e => e.message.id === message.id && e.message.sender === message.sender)
-    if (index < 0) return
-    const ready = batch.entries.splice(0, index + 1)
-    const last = ready.at(-1)!
-    last.message = { ...last.message, ...message, optionalReply: false }
-    clearTimeout(batch.timer)
-    if (!batch.entries.length) this.rooms.delete(room)
-    this.flush(ready)
-    if (batch.entries.length) this.arm(room, batch)
+    const entry = batch.entries.find(e => e.message.id === message.id && e.message.sender === message.sender)
+    if (!entry?.message.optionalReply) return
+    // Keep journal order even if the mention event arrives after a follow-up.
+    entry.message = { ...entry.message, ...message, optionalReply: false }
+    entry.arrived = Date.now()
+    if (batch.firstMention !== undefined) return
+    batch.firstMention = entry.arrived
+    this.arm(room, batch)
+  }
+
+  // Keep arrivals in one room buffer until the current reader either takes
+  // them or finishes. Unread entries retain their original arrival time.
+  begin(room: string) { this.reading.add(room) }
+
+  visible(room: string, updates: { seq: number }[]) {
+    const batch = this.rooms.get(room)
+    if (!batch) return []
+    const visible = new Set(updates.map(row => row.seq))
+    return batch.entries.filter(e => visible.has(e.seq * 2) && e.message.text !== '继续')
+  }
+
+  consume(room: string, entries: Entry[]) {
+    const batch = this.rooms.get(room)
+    if (!batch || !entries.length) return []
+    const consumed = new Set(entries)
+    const taken = batch.entries.filter(e => consumed.has(e))
+    batch.entries = batch.entries.filter(e => !consumed.has(e))
+    this.rearm(room, batch)
+    return taken
+  }
+
+  end(room: string) {
+    this.reading.delete(room)
+    const batch = this.rooms.get(room)
+    if (batch) this.arm(room, batch)
   }
 
   private arm(room: string, batch: Batch) {
     clearTimeout(batch.timer)
-    const settings = this.settings(room), last = batch.entries.at(-1)!
-    const delay = Math.min(last.arrived + settings.mergeSeconds * 1000,
-      batch.entries[0]!.arrived + settings.maxSeconds * 1000) - Date.now()
-    if (!last.message.optionalReply || delay <= 0) {
+    if (this.reading.has(room)) return
+    const settings = this.settings(room)
+    const wait = batch.firstMention === undefined ? settings.mergeSeconds : settings.mentionSeconds
+    const first = batch.firstMention ?? batch.entries[0]!.arrived
+    const delay = first + wait * 1000 - Date.now()
+    if (delay <= 0) {
       this.rooms.delete(room)
       this.flush(batch.entries)
     } else batch.timer = setTimeout(() => this.arm(room, batch), Math.min(delay, 2_147_483_647))
@@ -46,10 +81,20 @@ export class GroupBatches {
   remove(match: (entry: Entry) => boolean) {
     for (const [room, batch] of this.rooms) {
       batch.entries = batch.entries.filter(entry => !match(entry))
-      if (!batch.entries.length) {
-        clearTimeout(batch.timer)
-        this.rooms.delete(room)
-      } else this.arm(room, batch)
+      this.rearm(room, batch)
     }
+  }
+
+  private rearm(room: string, batch: Batch) {
+    if (!batch.entries.length) {
+      clearTimeout(batch.timer)
+      this.rooms.delete(room)
+      return
+    }
+    batch.firstMention = undefined
+    for (const { message, arrived } of batch.entries) {
+      if (!message.optionalReply) batch.firstMention = Math.min(batch.firstMention ?? arrived, arrived)
+    }
+    this.arm(room, batch)
   }
 }

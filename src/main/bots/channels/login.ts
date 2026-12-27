@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
@@ -9,7 +10,7 @@ import { accountId, permitted, samePeer } from './registry'
 import { QQGroups } from './qq-groups'
 import { channelPersonId, channelTopic } from './identity'
 import { GroupBatches } from './group-batch'
-import { groupWindow, type Entry } from './group-window'
+import { groupMedia, groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
 import type { ChannelScheduler } from './scheduler'
 
@@ -23,7 +24,7 @@ export class Login {
   private sends = new Set<(revokedRoom?: string) => void>()
   private id: string
   private replied = new Map<string, number>()
-  private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries))
+  private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries, true))
   // The scheduler holds one inference slot per bot across all its logins.
   current?: { id: string; sender: string; signal: AbortSignal }
   state: ConnectionState = 'connecting'
@@ -220,35 +221,49 @@ export class Login {
     this.schedule([{ message, seq }])
   }
 
-  private schedule(batch: Entry[]) {
-    const { message: m, seq } = batch.at(-1)!
+  private schedule(batch: Entry[], reader = false) {
+    let target = batch.at(-1)!
+    let { message: m, seq } = target
+    if (reader) this.batches.begin(m.conversation)
     const grouped = m.kind === 'group'
     const cancel = new AbortController(), { signal } = cancel
     const chat = JSON.stringify([this.id, m.kind, m.conversation])
-    const expires = m.expiresAt ?? this.adapter.expiresAt?.(m)
+    let expires = m.expiresAt ?? this.adapter.expiresAt?.(m)
     const expired = () => expires !== undefined && Date.now() >= expires
     const active = () => !signal.aborted && permitted(this.account, m) && this.responds(m)
     let stage: Delivery = 'queued'
-    let stale = false
+    const mentioned = () => grouped && batch.some(entry => !entry.message.optionalReply)
+    const cooling = () => !mentioned() && this.cooling(m)
+    let waitedSeconds = 0
+    let reading = true
     const refresh = () => {
       if (signal.aborted) return
+      if (grouped && reading) {
+        batch = batch.filter(entry => {
+          const state = this.skipped(entry.message)
+          if (!state || (entry === target && permitted(this.account, m) && this.responds(m))) return true
+          this.journal.mark(entry.seq, state)
+          return false
+        })
+        if (batch.length && !batch.includes(target)) {
+          target = batch.findLast(entry => !entry.message.optionalReply) ?? batch.at(-1)!
+          m = target.message
+          seq = target.seq
+          if (stage !== 'queued') {
+            for (const entry of batch) if (entry !== target) this.journal.mark(entry.seq, { mergedInto: seq })
+          }
+          expires = m.expiresAt ?? this.adapter.expiresAt?.(m)
+        }
+      }
       if (!permitted(this.account, m)) return cancel.abort('blocked')
       if (!this.responds(m)) return cancel.abort('observed')
-      if (!grouped || stage !== 'queued') return
-      stale = true
-      batch = batch.filter(entry => {
-        if (entry.seq === seq) return true
-        const state = this.skipped(entry.message)
-        if (!state) return true
-        this.journal.mark(entry.seq, state)
-        return false
-      })
     }
     const mark = (state: Delivery, detail?: string, answer?: string, rest?: string, replyId?: string | ReplyPart[]) => {
       if (stage === 'queued') {
-        for (const entry of batch.slice(0, -1)) {
+        for (const entry of batch) {
+          if (entry === target) continue
           this.journal.mark(entry.seq, !permitted(this.account, entry.message) ? 'blocked'
-            : state === 'pending' ? 'pending' : state === 'running' ? 'merged' : 'observed')
+            : state === 'pending' ? 'pending' : state === 'running' ? { mergedInto: seq } : 'observed')
         }
       }
       this.journal.mark(seq, state, detail, answer, rest, replyId)
@@ -261,7 +276,7 @@ export class Login {
         else if ((signal.reason === 'observed' || !this.responds(m)) && stage === 'queued') mark('observed')
         else mark(stage === 'queued' ? 'pending' : 'interrupted')
       } else if (expired()) mark('expired')
-      else if (stage === 'queued' && this.cooling(m)) mark('observed')
+      else if (stage === 'queued' && cooling()) mark('observed')
       else return false
       return true
     }
@@ -271,20 +286,26 @@ export class Login {
       if (stopped()) return
       const previous = this.journal.history(this.id, m, grouped ? 1 : bot.settings.contextTurns, bot.botId, bot.name, seq)
       const member = { botId: bot.botId, name: bot.name, duty: '' }
-      let room = grouped ? groupWindow(this.journal, this.account, bot, batch) : undefined
+      let room = grouped ? groupWindow(this.journal, this.account, bot, batch, target) : undefined
+      let additions: Entry[] = []
       const makeTurn = (): GroupTurn => {
+        const input = additions.length ? [...batch, ...additions] : batch
         const name = grouped ? this.account.aliases?.['group:' + m.conversation] || m.conversation : m.kind
         const provider = channelName(this.account.provider)
         const group = { id: channelTopic(this.account, m), name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
         const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, personId: channelPersonId(this.account, m), name: m.nickname || m.sender,
           text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
         return { id: randomUUID(), group, member, messages, phase: 'direct', externalChannel: true,
-          channelBatch: batch.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider, optionalReply: m.optionalReply, expires }
+          channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
+          optionalReply: grouped && input.some(e => !e.message.optionalReply) ? false : m.optionalReply, expires,
+          reading: room && { updates: room.updates, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
+            waitedSeconds } }
       }
       let turn: GroupTurn
       let memory: ChannelMemory | undefined
       let answer = !m.media?.length && m.text === '继续' ? previous.rest : ''
       if (answer) {
+        reading = false
         turn = makeTurn()
         const user = turn.messages.at(-1)!, person = user.personId!
         memory = { independent: !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
@@ -292,18 +313,21 @@ export class Login {
             text: `【渠道：${turn.group.name}】\n${user.name} [${person}]：${m.text}` } }
       } else {
         let media = room?.media ?? m.media ?? []
-        stale = false
         const dispatch = (mediaFiles: string[]) => this.scheduler.run(bot.botId, signal, async () => {
           if (stopped()) return
-          if (stale) {
+          if (grouped) {
             const old = media
-            room = groupWindow(this.journal, this.account, bot, batch)
+            room = groupWindow(this.journal, this.account, bot, batch, target)
+            if (reader) {
+              additions = this.batches.visible(m.conversation, room.updates)
+              if (additions.length) room.media = groupMedia(this.account, [...batch, ...additions], room.messages, room.updates)
+            }
             media = room.media
-            stale = false
             // Release the bot slot and the old temporary files before preparing changed inputs.
             if (media.length !== old.length || media.some((item, i) => item !== old[i])) return 'refresh' as const
           }
           turn = makeTurn()
+          reading = false
           mark('running')
           this.current = { id: turn.id, sender: m.sender, signal }
           try {
@@ -316,18 +340,35 @@ export class Login {
           } finally { this.current = undefined }
         })
         const prepare = () => media.length ? this.adapter.withMedia!(media, signal, dispatch) : dispatch([])
-        let result = await prepare()
-        while (result === 'refresh') result = await prepare()
-        if (!result) return
-        this.journal.record(seq, this.id, m, result.usage)
-        if (stopped()) return
-        if (result.error !== undefined) throw new Error('Agent failed')
-        const text = result.text.trim()
-        if (!text || text === '[[PASS]]') {
-          mark('ignored')
-          return
+        while (true) {
+          const result = await prepare()
+          if (!result) return
+          if (result === 'refresh' || result.refresh) {
+            reading = true
+            continue
+          }
+          this.journal.record(seq, this.id, m, result.usage)
+          if (stopped()) return
+          if (result.error !== undefined) throw new Error('Agent failed')
+          if (grouped && result.waitSeconds) {
+            reading = true
+            waitedSeconds += result.waitSeconds
+            const until = Math.min(expires ?? Infinity, Date.now() + result.waitSeconds * 1000)
+            while (Date.now() < until) await delay(Math.min(until - Date.now(), 2_147_483_647), undefined, { signal })
+            if (stopped()) return
+            continue
+          }
+          // Only the completed reading owns these entries. Cancellation leaves
+          // other speakers in the room buffer, with their original timestamps.
+          for (const entry of this.batches.consume(m.conversation, additions)) this.journal.mark(entry.seq, { mergedInto: seq })
+          const text = result.text.trim()
+          if (!text || text === '[[PASS]]') {
+            mark('ignored')
+            return
+          }
+          answer = result.text
+          break
         }
-        answer = result.text
       }
       if (stopped()) return
       mark('sending')
@@ -363,7 +404,10 @@ export class Login {
       if (stopped()) return
       this.problem = stage === 'sending' ? 'send' : 'agent'
       mark('failed', this.problem)
-    }).catch(() => { this.problem = 'journal'; this.changed() }).finally(() => this.pending.delete(task))
+    }).catch(() => { this.problem = 'journal'; this.changed() }).finally(() => {
+      this.pending.delete(task)
+      if (reader) this.batches.end(m.conversation)
+    })
     this.pending.set(task, { refresh, cancel })
     this.changed()
   }

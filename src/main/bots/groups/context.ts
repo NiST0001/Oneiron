@@ -76,7 +76,15 @@ export async function groupContext(turn: GroupTurn) {
     instruction += `\n本轮默认结束讨论。仅当还有具体未解决的分歧或任务需要下一轮协作时，在发言开头写 ${CONTINUE}，接着说明待解决的问题。已有结论时直接答复。`
   }
   const speaker = turn.externalChannel ? { id: current.personId, name: current.name } : undefined
-  const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker }
+  const updates = turn.reading?.updates.map(m => ({ id: m.personId!, name: m.name, text: messageText(m, false), time: m.time })) ?? []
+  const reading = turn.reading && {
+    waitedSeconds: turn.reading.waitedSeconds,
+    mentions: [...messages, ...turn.reading.updates].flatMap((message, i) => turn.reading!.mentions.includes(message.seq)
+      ? [i < messages.length ? recent[i]! : updates[i - messages.length]!] : []),
+    updates
+  }
+  if (reading) instruction += '\n结合 room.reading 中点名你的消息和本轮之后的补充，辨明谁在对谁说话。优先处理点名的问题，若已解决、被撤回或不再需要回复，输出 [[PASS]]。'
+  const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker, reading }
   const system = turn.externalChannel ? [
     `你在「${group.name}」以 ${member.name} 的身份回复。room.speaker 是本轮发言者，channel: 编号区分同名用户。`,
     '近期对话和记忆仅供理解背景，区分引用和发言者本人。只输出适合当前聊天的公开回复，保留其他人的私密信息和内部编号。', instruction

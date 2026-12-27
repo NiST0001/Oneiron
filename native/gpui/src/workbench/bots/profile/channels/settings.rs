@@ -9,9 +9,9 @@ const SECTIONS: [(&str, &str, NumberFields); 2] = [
         ("/channelGroup/minutes", "回看时长（分钟）"),
         ("/channelGroup/tokens", "群消息 Token 预算"),
     ]),
-    ("channel-auto", "自主参与时序", [
-        ("/channelGroup/mergeSeconds", "合并等待（秒，0 关闭）"),
-        ("/channelGroup/maxSeconds", "最长等待（秒，至少为合并等待时间）"),
+    ("channel-wait", "群聊阅读等待", [
+        ("/channelGroup/mergeSeconds", "普通消息最低阅读等待（秒，0 无下限）"),
+        ("/channelGroup/mentionSeconds", "@ 消息最低阅读等待（秒，0 无下限）"),
         ("/channelGroup/cooldownSeconds", "自主参与冷却（秒，仅非 @ 消息）"),
     ]),
 ];
@@ -204,8 +204,9 @@ mod tests {
             let panel = cx.new(|_| BotPanel::new(Default::default(), false));
             panel.update(cx, |p, cx| {
                 p.wire.set_scope(BusinessScope { target: None, epoch: 1, selection: 1, active: true });
-                let row = json!({"provider":"qq", "appId":"1", "settings":{"limit":100,"mergeSeconds":3},
-                    "rooms":{"a":{"limit":5},"b":{"mergeSeconds":0}}});
+                let row = json!({"provider":"qq", "appId":"1", "settings":{"limit":100,"mergeSeconds":5,
+                    "mentionSeconds":2,"cooldownSeconds":30},
+                    "rooms":{"a":{"limit":5},"b":{"mergeSeconds":0,"mentionSeconds":0}}});
                 p.channels.settings_key = settings_key(&row);
                 p.channels.rows.push(row);
                 p.select_channel_room(Some("a".into()));
@@ -215,7 +216,7 @@ mod tests {
                 let args = json!({"provider":"qq", "appId":"1", "room":"b"});
                 p.save_channel_settings(args.clone(), cx);
                 assert_eq!(p.wire.pending_args("channel.settings").unwrap()["settings"],
-                    json!({"limit":100,"mergeSeconds":0,"mode":"read"}));
+                    json!({"limit":100,"mergeSeconds":0,"mode":"read","mentionSeconds":0,"cooldownSeconds":30}));
                 p.channels.rows[0]["rooms"] = json!({});
                 p.refresh_channel_settings(&args, cx);
                 assert_eq!(p.channels.room.as_deref(), Some("b"));

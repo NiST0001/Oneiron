@@ -6,13 +6,14 @@ import { botSettings, type Bot } from '../../../../src/shared/bots'
 import type { ChannelSettings } from '../../../../src/shared/desktop-protocol/bot-channels'
 import { BotChannels } from '../../../../src/main/bots/channels'
 import type { ChannelEvents, IncomingText } from '../../../../src/main/bots/channels/adapter'
+import { channelPersonId } from '../../../../src/main/bots/channels/identity'
 import { groupContext } from '../../../../src/main/bots/groups/context'
 import { sharedWindow } from '../../../../src/main/bots/shared-window'
-import type { GroupTurn } from '../../../../src/main/bots/groups'
+import type { GroupRunner, GroupTurn } from '../../../../src/main/bots/groups'
 
 const key = { provider: 'napcat', appId: '123' }
 const target = { ...key, room: '9' }
-async function setup(download?: Promise<void>) {
+async function setup(download?: Promise<void>, run?: (turn: GroupTurn) => Awaited<ReturnType<GroupRunner>>) {
   const root = await mkdtemp(join(tmpdir(), 'channel-reading-'))
   const bot = { botId: 'a', name: 'Bot', status: 'active', settings: botSettings('direct') } as Bot
   const turns: GroupTurn[] = []
@@ -20,7 +21,7 @@ async function setup(download?: Promise<void>) {
   const reply = vi.fn(async (_message: IncomingText) => ({ messageId: 'reply-' + turns.length }))
   let events!: ChannelEvents
   const service = new BotChannels(root, { list: async () => [{ ...bot, mode: 'direct' as const }], open: async () => bot },
-    async (_, turn) => { turns.push(turn); return { text: 'response' } },
+    async (_, turn) => { turns.push(turn); return run ? run(turn) : { text: 'response' } },
     { napcat: () => ({ async run(e) { events = e; e.state('online') }, reply,
       async withMedia(items, _, use) {
         const names = items.map(m => m.name)
@@ -35,6 +36,83 @@ async function setup(download?: Promise<void>) {
       conversation: '9', text: id, id, optionalReply: true, ...patch }),
     async close() { await service.shutdown(); await rm(root, { recursive: true, force: true }) } }
 }
+
+function expectSharedBatch(service: BotChannels, bot: Bot, turn: GroupTurn, triggerSeq: number,
+  inputs: [string, string][], answer: string) {
+  const history = service.recentQQ(bot).filter(topic => topic.id === turn.group.id)
+  expect(history).toHaveLength(1)
+  const window = sharedWindow([], 0, 0, bot.settings, history, bot.botId)
+  expect(window.keys).toEqual([`group:${turn.group.id}:${triggerSeq * 2}`])
+  expect(window.recent.map(m => [m.id, m.text])).toEqual([
+    ...inputs.map(([sender, text]) => [channelPersonId(key, { kind: 'group', conversation: target.room, sender }), text]),
+    ['self', answer]
+  ])
+}
+
+it('lets the agent extend reading repeatedly without reviewing its final reply', async () => {
+  const { change, emit, close, turns, reply } = await setup(undefined, turn => {
+    const waited = turn.reading!.waitedSeconds
+    emit('more-' + waited)
+    return waited < 3 ? { text: '', waitSeconds: waited + 1 } : { text: 'answer' }
+  })
+  try {
+    await change({ mode: 'read', mentionSeconds: 0 })
+    vi.useFakeTimers()
+    emit('question', { optionalReply: false })
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(reply).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(turns.map(t => t.reading?.waitedSeconds)).toEqual([0, 1, 3])
+    expect(turns[2]?.messages.at(-1)?.text).toBe('question')
+    expect(turns[2]?.reading?.updates.map(m => m.text)).toEqual(['more-0', 'more-1'])
+    expect(reply).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers(); await close() }
+})
+
+it('claims eligible follow-ups once, including media, while another room remains independent', async () => {
+  const { change, emit, close, turns, reply, service, downloads, bot } = await setup(undefined, turn =>
+    turn.messages.at(-1)?.text === 'question' && !turn.reading?.waitedSeconds
+      ? { text: '', waitSeconds: 2 } : { text: 'answer' })
+  try {
+    await change({ mode: 'auto', mergeSeconds: 0, mentionSeconds: 0 })
+    await change({ mode: 'auto', mergeSeconds: 0 }, '10')
+    vi.useFakeTimers()
+    emit('question', { optionalReply: false })
+    await vi.advanceTimersByTimeAsync(0)
+    emit('photo', { sender: '43', media: [{ mime: 'image/png', name: 'pic.png', url: '' }] })
+    emit('other', { conversation: '10' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(reply).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(turns.map(t => t.messages.at(-1)?.text)).toEqual(['question', 'other', 'question'])
+    expect(turns[2]?.reading?.updates.map(m => m.text)).toEqual(['photo'])
+    expect(turns[2]?.channelBatch).toHaveLength(2)
+    expect(downloads).toEqual(['pic.png'])
+    expect(reply).toHaveBeenCalledTimes(2)
+    expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
+      messages: [{ state: 'sent' }, { state: 'merged' }] })
+    expectSharedBatch(service, bot, turns[2]!, 1, [['42', 'question'], ['43', 'photo']], 'answer')
+  } finally { vi.useRealTimers(); await close() }
+})
+
+it.each(['block', 'mention'])('keeps an earlier mention when the queued last sender loses eligibility: %s', async reason => {
+  let release!: () => void
+  const { change, emit, close, reply, service, downloads } = await setup(new Promise<void>(resolve => { release = resolve }))
+  try {
+    await change({ mode: 'auto', mentionSeconds: 1 })
+    vi.useFakeTimers()
+    emit('question', { optionalReply: false })
+    emit('extra', { sender: '43', media: [{ mime: 'image/png', name: 'extra.png', url: '' }] })
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    expect(downloads).toEqual(['extra.png'])
+    if (reason === 'block') await service.update('a', { ...key, block: { kind: 'user', id: '43', enabled: true } })
+    else await change({ mode: 'mention' })
+    release()
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
+    expect(reply.mock.calls[0]?.[0]).toMatchObject({ id: 'question', sender: '42' })
+  } finally { vi.useRealTimers(); release(); await close() }
+})
 
 it('keeps a direct quote in the prompt without bringing later journal messages into that turn', async () => {
   const { service, emit, close, turns, reply, bot } = await setup()
@@ -55,7 +133,7 @@ it('keeps a direct quote in the prompt without bringing later journal messages i
 it('reads a whole room without inference, resolves a quote and replaces shared duplicates', async () => {
   const { service, change, emit, close, turns, reply, bot } = await setup()
   try {
-    await change({ mode: 'read' })
+    await change({ mode: 'read', mentionSeconds: 0 })
     emit('original')
     emit('another', { sender: '43', nickname: 'Kim' })
     emit('not-here', { conversation: '10' })
@@ -94,7 +172,7 @@ it('limits automatic participation to one batch and filters attachments before d
     const media = ['image/png', 'audio/wav'].map(mime => ({ mime, name: mime, url: '' }))
     await change({ mode: 'read' })
     emit('look', { media })
-    await change({ mode: 'auto', audio: false, mergeSeconds: 1, maxSeconds: 2 })
+    await change({ mode: 'auto', audio: false, mergeSeconds: 2 })
     vi.useFakeTimers()
     emit('first', { media })
     await vi.advanceTimersByTimeAsync(800)
@@ -116,7 +194,7 @@ it('limits automatic participation to one batch and filters attachments before d
 it('records cooldown arrivals immediately even when the merge delay outlasts cooldown', async () => {
   const { change, emit, close, turns, downloads, service } = await setup()
   try {
-    await change({ mode: 'auto', cooldownSeconds: 1, mergeSeconds: 3 })
+    await change({ mode: 'auto', cooldownSeconds: 1, mergeSeconds: 3, mentionSeconds: 0 })
     vi.useFakeTimers()
     emit('mention', { optionalReply: false })
     await vi.advanceTimersByTimeAsync(0)
@@ -132,7 +210,7 @@ it('records cooldown arrivals immediately even when the merge delay outlasts coo
 it('applies a shorter merge delay to an already waiting room', async () => {
   const { change, emit, close, reply } = await setup()
   try {
-    await change({ mode: 'auto', mergeSeconds: 30, maxSeconds: 30 })
+    await change({ mode: 'auto', mergeSeconds: 30 })
     emit('queued')
     await change({ mergeSeconds: 0 })
     await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce())
@@ -143,7 +221,7 @@ it('refreshes merged speakers, quotes and media after a block or settings change
   let release!: () => void
   const { change, emit, close, service, downloads, turns, reply } = await setup(new Promise<void>(resolve => { release = resolve }))
   try {
-    await change({ mode: 'auto' })
+    await change({ mode: 'auto', mentionSeconds: 0 })
     emit('hidden', { media: [{ mime: 'image/png', name: 'hidden.png', url: '' }] })
     emit('question', { optionalReply: false, sender: '43', quoteId: 'hidden',
       media: [{ mime: 'audio/wav', name: 'question.wav', url: '' }] })
@@ -159,9 +237,9 @@ it('refreshes merged speakers, quotes and media after a block or settings change
 })
 
 it('merges different speakers, prioritizes a mention, and leaves queued work recoverable', async () => {
-  const { change, emit, close, turns, reply, service } = await setup()
+  const { change, emit, close, turns, reply, service, bot } = await setup()
   try {
-    await change({ mode: 'auto', cooldownSeconds: 30 })
+    await change({ mode: 'auto', cooldownSeconds: 30, mentionSeconds: 0 })
     emit('one')
     emit('two', { sender: '43' })
     emit('three', { optionalReply: false, sender: '44' })
@@ -170,6 +248,7 @@ it('merges different speakers, prioritizes a mention, and leaves queued work rec
     expect(reply.mock.calls[0]?.[0]).toMatchObject({ sender: '44', id: 'three' })
     expect(service.readGroup('a', { ...target, operation: 'recent' })).toMatchObject({
       messages: [{ state: 'merged' }, { state: 'merged' }, { state: 'sent' }] })
+    expectSharedBatch(service, bot, turns[0]!, 3, [['42', 'one'], ['43', 'two'], ['44', 'three']], 'response')
     await change({ mergeSeconds: 0 })
     emit('cooldown')
     await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]?.state).toBe('observed'))

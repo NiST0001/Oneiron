@@ -326,7 +326,9 @@ it('records silent direct and mentioned turns with usage, keeping failures and l
     }, { qq: () => ({ async run(e) { events = e }, reply }) },
     { async store() { return 'abc' }, async read() { return 'test' }, async remove() {} })
   try {
-    await service.update('a', { provider: 'qq', appId: 'one', secret: 'test' })
+    const key = { provider: 'qq', appId: 'one' }
+    await service.update('a', { ...key, secret: 'test' })
+    await service.update('a', { ...key, preferences: { room: group.conversation, settings: { mentionSeconds: 0 } } })
     events.receive({ ...direct, id: 'a', text: 'empty' })
     events.receive({ ...group, id: 'b', text: '[[PASS]]' })
     events.receive({ ...direct, id: 'c', text: 'failure' })
@@ -401,6 +403,7 @@ it('lets another chat send, preserves undelivered queued work and retries only o
   let service = create()
   try {
     await service.update('a', { ...key, secret: 'test' })
+    await service.update('a', { ...key, preferences: { room: group.conversation, settings: { mentionSeconds: 0 } } })
     events.receive({ ...direct, id: 'slow' })
     events.receive({ ...direct, id: 'queued' })
     events.receive({ ...group, id: 'another' })
@@ -474,6 +477,8 @@ it('isolates account and conversation windows, restores logins and never returns
     expect(events.size).toBe(0)
     service = create()
     await service.start()
+    const account = { provider: 'qq', appId: '1' }
+    await service.update('a', { ...account, preferences: { room: group.conversation, settings: { mentionSeconds: 0 } } })
     events.get('1')!.receive(direct)
     events.get('1')!.receive(group)
     events.get('2')!.receive(direct)
@@ -489,7 +494,6 @@ it('isolates account and conversation windows, restores logins and never returns
     bot.settings.qqIndependentContext = true
     expect(service.recentQQ(bot)).toEqual([])
     bot.settings.qqIndependentContext = false
-    const account = { provider: 'qq', appId: '1' }
     const user = { kind: 'user' as const, id: direct.sender, enabled: true }
     const room = { kind: 'group' as const, id: group.conversation, enabled: true }
     await service.update('a', { ...account, alias: { kind: 'user', id: direct.sender, name: '旅伴' } })

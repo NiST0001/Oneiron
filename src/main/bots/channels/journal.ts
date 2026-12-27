@@ -64,11 +64,14 @@ export class ChannelJournal extends GroupJournal {
     for (const key of ['quoteId', 'replyId', 'messageIndex']) {
       if (!columns.some(c => c.name === key)) db.exec(`ALTER TABLE delivery ADD COLUMN ${key} TEXT`)
     }
-    if (!columns.some(c => c.name === 'awaitMention')) db.exec('ALTER TABLE delivery ADD COLUMN awaitMention INTEGER')
+    for (const key of ['awaitMention', 'mergedInto']) {
+      if (!columns.some(c => c.name === key)) db.exec(`ALTER TABLE delivery ADD COLUMN ${key} INTEGER`)
+    }
     if (!db.prepare('PRAGMA table_info(reply_part)').all().some(c => c.name === 'refIdx')) {
       db.exec('ALTER TABLE reply_part ADD COLUMN refIdx TEXT')
     }
     db.exec(`CREATE INDEX IF NOT EXISTS reply_part_ref ON reply_part(refIdx,deliverySeq) WHERE refIdx IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS merged_batch ON delivery(mergedInto,seq) WHERE mergedInto IS NOT NULL;
       CREATE INDEX IF NOT EXISTS group_message ON delivery(account,room,message) WHERE kind='group';
       CREATE INDEX IF NOT EXISTS group_message_index ON delivery(account,room,messageIndex) WHERE messageIndex IS NOT NULL;
       CREATE INDEX IF NOT EXISTS group_reply ON delivery(account,room,replyId) WHERE kind='group' AND replyId IS NOT NULL`)
@@ -125,10 +128,12 @@ export class ChannelJournal extends GroupJournal {
     return message
   }
 
-  mark(seq: number, state: Delivery, detail = '', answer = '', rest = '', replyId?: string | ReplyPart[]) {
+  mark(seq: number, delivery: Delivery | { mergedInto: number }, detail = '', answer = '', rest = '', replyId?: string | ReplyPart[]) {
+    const state = typeof delivery === 'string' ? delivery : 'merged'
+    const mergedInto = typeof delivery === 'string' ? null : delivery.mergedInto
     if (state !== 'pending' && state !== 'queued') this.statement('DELETE FROM pending_media WHERE seq=?').run(seq)
-    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=? WHERE seq=?')
-      .run(state, detail, answer, rest, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, seq)
+    this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=?, mergedInto=? WHERE seq=?')
+      .run(state, detail, answer, rest, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, mergedInto, seq)
     if (Array.isArray(replyId)) {
       this.statement(`INSERT INTO reply_part(deliverySeq,partId,partText,refIdx)
         SELECT ?,value->>'id',value->>'text',value->>'refIdx' FROM json_each(?)`)
@@ -169,19 +174,38 @@ export class ChannelJournal extends GroupJournal {
   }
 
   recentQQ(accounts: string[], bot: Pick<Bot, 'botId' | 'name' | 'settings'>): GroupHistory[] {
-    const rows = this.statement(`SELECT account,seq,time,kind,room,sender,name,body,answer,state FROM delivery
-      WHERE account IN (SELECT value FROM json_each(?)) AND (answer<>'' OR state='ignored') ORDER BY time DESC,seq DESC LIMIT ?`)
-      .all(JSON.stringify(accounts), bot.settings.contextTurns)
-    return rows.reverse().map(row => {
+    // Limit turns before expanding their members. Pre-link history keeps each
+    // merged line separate rather than guessing its trigger from adjacency.
+    const rows = this.statement(`WITH recent AS (
+      SELECT seq,time FROM delivery WHERE account IN (SELECT value FROM json_each(?))
+        AND (answer<>'' OR state='ignored' OR (state='merged' AND mergedInto IS NULL))
+      ORDER BY time DESC,seq DESC LIMIT ?)
+      SELECT r.seq AS anchor,d.account,d.seq,d.time,d.kind,d.room,d.sender,d.name,d.body,d.answer,d.state
+      FROM recent r JOIN delivery d ON d.seq=r.seq OR d.mergedInto=r.seq
+      ORDER BY r.time,r.seq,d.seq`).all(JSON.stringify(accounts), bot.settings.contextTurns)
+    const history: GroupHistory[] = []
+    for (let i = 0; i < rows.length;) {
+      const row = rows[i]!, anchor = Number(row.anchor)
       const [, provider, appId] = JSON.parse(String(row.account))
-      const name = provider !== 'qq' ? channelName(provider) + ' ' + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
-        : row.kind === 'group' ? 'QQ 群聊' : 'QQ 私聊'
       const message = { kind: row.kind === 'group' ? 'group' as const : 'direct' as const,
         conversation: String(row.room), sender: String(row.sender) }
-      const id = channelTopic({ provider, appId }, message)
-      const personId = channelPersonId({ provider, appId }, message)
-      return { id, name, source: name, messages: dialogue(row, bot.botId, bot.name, personId) }
-    })
+      const name = provider !== 'qq' ? channelName(provider) + ' ' + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
+        : row.kind === 'group' ? 'QQ 群聊' : 'QQ 私聊'
+      const topic: GroupHistory = { id: channelTopic({ provider, appId }, message), name, source: name, messages: [] }
+      let reply: Message | undefined
+      do {
+        const entry = rows[i++]!
+        const personId = channelPersonId({ provider, appId }, { ...message, sender: String(entry.sender) })
+        const [line, answer] = dialogue(entry, bot.botId, bot.name, personId)
+        topic.messages.push(line!)
+        if (answer) reply = answer
+      } while (rows[i]?.anchor === anchor)
+      // Follow-ups may have arrived after the trigger but before the answer.
+      if (topic.messages.length > 1) topic.anchorSeq = anchor * 2
+      if (reply) topic.messages.push(reply)
+      history.push(topic)
+    }
+    return history
   }
 
   activity(account: string) {

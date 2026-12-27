@@ -25,6 +25,30 @@ it('scopes official OpenIDs by room and bridge QQ numbers by service and account
     channelPersonId(account, other), channelPersonId(account, direct)]).size).toBe(6)
 })
 
+it('restores silent merged turns as one slot across restart and respects compact boundaries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'channel-batch-'))
+  let journal = new ChannelJournal(root)
+  const key = accountId(account), bot = { botId: 'a', name: 'Bot', settings: { ...botSettings('direct'), contextTurns: 1 } }
+  try {
+    const add = (time: number) => journal.receive(key, { ...group, timestamp: time, id: String(time), text: String(time) })!
+    journal.mark(add(1), 'merged')
+    expect(journal.recentQQ([key], bot)[0]?.messages[0]?.text).toBe('1')
+    const first = add(2), trigger = add(3), supplement = add(4)
+    journal.mark(first, { mergedInto: trigger })
+    journal.mark(supplement, { mergedInto: trigger })
+    journal.mark(trigger, 'ignored')
+    journal.mark(add(5), 'observed')
+    journal.close()
+    journal = new ChannelJournal(root)
+    const history = journal.recentQQ([key], bot)
+    expect(history).toHaveLength(1)
+    expect(history[0]?.messages.map(m => m.text)).toEqual(['2', '3', '4'])
+    const recent = (after: number) => sharedWindow([], 0, after, bot.settings, history, bot.botId)
+    expect(recent(2).recent.map(m => m.text)).toEqual(['3', '4'])
+    expect(recent(3).recent).toEqual([])
+  } finally { journal.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 it('keeps speaker identities across journal and live views without changing bot or quote attribution', async () => {
   const root = await mkdtemp(join(tmpdir(), 'channel-identity-'))
   const journal = new ChannelJournal(root)

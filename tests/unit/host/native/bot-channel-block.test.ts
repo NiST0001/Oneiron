@@ -48,7 +48,10 @@ it('blocks only the current QQ sender on the active account and cancels their ru
   }) }, { async store() { return 'ref' }, async read() { return 'test' }, async remove() {} })
   let service = create()
   try {
-    for (const appId of ['one', 'two']) await service.update('a', { ...account, appId, secret: 'test' })
+    for (const appId of ['one', 'two']) {
+      await service.update('a', { ...account, appId, secret: 'test' })
+      await service.update('a', { ...account, appId, preferences: { room: 'room', settings: { mentionSeconds: 0 } } })
+    }
     receive('check')
     await vi.waitFor(() => expect(replies).toEqual(['one:check']))
     await expect(service.blockSender('a', finished)).rejects.toThrow()

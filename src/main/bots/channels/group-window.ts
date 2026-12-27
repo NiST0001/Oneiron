@@ -9,8 +9,8 @@ import { accountId, permitted } from './registry'
 
 export interface Entry { message: IncomingText; seq: number }
 
-export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot, batch: Entry[]) {
-  const { message: m, seq } = batch.at(-1)!
+export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot, batch: Entry[], target = batch.at(-1)!) {
+  const { message: m, seq } = target
   const id = accountId(account), room = m.conversation, settings = groupSettings(account, room)
   const blocked = account.blocked?.filter(p => p.kind === 'user').map(p => p.id) ?? []
   const name = (sender: string, nick?: string) => {
@@ -23,7 +23,20 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
     const self = row.state === 'outbound'
     return { seq: row.seq * 2 + Number(self), name: self ? bot.name : name(row.sender, row.name), text: self ? row.answer : row.text }
   }
-  const rows = journal.groupRows(id, room, seq, (m.timestamp ?? Date.now()) - settings.minutes * 60000, settings.limit - 1, blocked)
+  const since = (m.timestamp ?? Date.now()) - settings.minutes * 60000
+  const budget = { ...bot.settings, contextTurns: Math.min(settings.limit, bot.settings.contextTurns),
+    contextTokens: Math.min(settings.tokens, bot.settings.contextTokens) }
+  // Reserve the reply target. The room reader claims visible follow-ups from the pending batch.
+  const later = journal.groupUpdates(id, room, seq, since, settings.limit - 1, blocked).map(row => ({
+    seq: row.seq * 2, time: row.time, botId: null, name: name(row.sender, row.name),
+    personId: channelPersonId(account, { kind: 'group', conversation: room, sender: row.sender }),
+    text: row.text, notice: 0, quote: quote(row.quoteId, row.seq)
+  }))
+  const current = { seq: seq * 2, time: m.timestamp ?? Date.now(), botId: null, name: name(m.sender, m.nickname),
+    personId: channelPersonId(account, m), text: m.text, notice: 0, quote: quote(m.quoteId) }
+  // Reserve the trigger before spending the remaining budget on the newest context.
+  const updates = recentMessages([...later, current], budget).slice(0, -1)
+  const rows = journal.groupRows(id, room, seq, since, settings.limit - 1 - updates.length, blocked)
   const history: Message[] = []
   for (const row of rows) {
     const self = row.state === 'outbound'
@@ -33,12 +46,15 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
     if (row.answer) history.push({ seq: row.seq * 2 + 1, time: row.time, botId: bot.botId, name: bot.name,
       text: row.answer, notice: 0, memberPost: self })
   }
-  history.push({ seq: seq * 2, time: m.timestamp ?? Date.now(), botId: null, name: name(m.sender, m.nickname),
-    personId: channelPersonId(account, m), text: m.text, notice: 0, quote: quote(m.quoteId) })
-  const messages = recentMessages(history, { ...bot.settings, contextTurns: Math.min(settings.limit, bot.settings.contextTurns),
-    contextTokens: Math.min(settings.tokens, bot.settings.contextTokens) })
-  const included = new Set(messages.map(row => row.seq))
-  const media = batch.flatMap(entry => included.has(entry.seq * 2) && permitted(account, entry.message) ? entry.message.media ?? [] : [])
+  const visible = recentMessages([...history, ...updates, current], budget)
+  const messages = [...visible.slice(0, -1 - updates.length), current]
+  return { messages, updates, channelRoom: { provider: account.provider, appId: account.appId, room },
+    media: groupMedia(account, batch, messages, updates, settings) }
+}
+
+export function groupMedia(account: Account, batch: Entry[], messages: Message[], updates: Message[],
+  settings = groupSettings(account, batch[0]!.message.conversation)) {
+  const included = new Set([...messages, ...updates].map(row => row.seq))
+  return batch.flatMap(entry => included.has(entry.seq * 2) && permitted(account, entry.message) ? entry.message.media ?? [] : [])
     .filter(item => item.mime.startsWith('audio/') ? settings.audio : item.mime.startsWith('image/') ? settings.images : true)
-  return { messages, media, channelRoom: { provider: account.provider, appId: account.appId, room } }
 }

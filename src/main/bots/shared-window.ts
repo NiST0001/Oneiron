@@ -12,9 +12,9 @@ type Line = Context['recent'][number] & { source?: string; groupId?: string }
 type Topic = { key: string; lines: Line[]; message: WindowMessage }
 type Slot = { time: number; index?: number; topic?: Topic; message: WindowMessage }
 
-function topic(id: string, seq: number, lines: Line[], images: Context['images'] = []): Topic {
+function topic(id: string, anchor: Message, lines: Line[], images: Context['images'] = []): Topic {
   const text = lines.map(m => m.name + ': ' + m.text).join('\n')
-  return { key: `group:${id}:${seq}`, lines, message: { role: 'user', timestamp: lines[0]!.time,
+  return { key: `group:${id}:${anchor.seq}`, lines, message: { role: 'user', timestamp: anchor.time,
     content: [{ type: 'text', text }, ...images] } }
 }
 
@@ -25,17 +25,19 @@ export function sharedWindow(branch: SessionEntry[], from: number, afterTime: nu
   const slots: Slot[] = []
   // The live group transcript replaces the journal slice for this account and room.
   const room = current?.turn.channelRoom
-  for (const { id, name, source, messages } of history) {
+  for (const { id, name, source, messages, anchorSeq } of history) {
     if (room && id === current?.turn.group.id) continue
-    const first = messages[0]!
-    if (first.time <= afterTime) continue
+    // A channel batch may include other speakers before its triggering message.
+    const anchor = anchorSeq === undefined ? messages[0]! : messages.find(m => m.seq === anchorSeq)!
+    if (anchor.time <= afterTime) continue
     // A manually resumed direct message can predate later replies in the same journal.
-    if (current?.turn.externalChannel && !room && id === current.turn.group.id && first.seq >= current.context.user.seq) continue
-    const lines = messages.map((m: Message) => ({ source: source ?? '群聊：' + name, groupId: id,
+    if (current?.turn.externalChannel && !room && id === current.turn.group.id && anchor.seq >= current.context.user.seq) continue
+    const visible = anchorSeq === undefined ? messages : messages.filter(m => m.time > afterTime)
+    const lines = visible.map((m: Message) => ({ source: source ?? '群聊：' + name, groupId: id,
       id: m.botId ? m.botId === botId ? 'self' : 'bot:' + m.botId : m.personId ?? 'user',
       name: m.name || '用户', text: messageText(m, false), time: m.time }))
-    const item = topic(id, first.seq, lines)
-    slots.push({ time: first.time, message: item.message, topic: item })
+    const item = topic(id, anchor, lines)
+    slots.push({ time: anchor.time, message: item.message, topic: item })
   }
   if (current) {
     const { turn, context } = current
@@ -46,10 +48,10 @@ export function sharedWindow(branch: SessionEntry[], from: number, afterTime: nu
       while (i < currentIndex && !startsTurn(turn.messages[i]!)) i++
       const first = turn.messages[start]!
       if (first.time <= afterTime) continue
-      const item = topic(turn.group.id, first.seq, recent.slice(start, i))
+      const item = topic(turn.group.id, first, recent.slice(start, i))
       slots.push({ time: first.time, message: item.message, topic: item })
     }
-    incoming = topic(turn.group.id, context.user.seq, recent.slice(currentIndex), context.images).message
+    incoming = topic(turn.group.id, context.user, recent.slice(currentIndex), context.images).message
   }
   // Merge by turn start, preserving SDK ordering even for tool messages.
   let time = 0, start = branch.length, count = 0

@@ -8,7 +8,7 @@ import type { GroupRunner } from './groups'
 import type { Peer } from './channels/adapter'
 import { systemCredentials } from './channels/credentials'
 import { ChannelJournal } from './channels/journal'
-import { editSettings, groupSettings } from './channels/settings'
+import { editSettings, groupSettings, settingsSnapshot } from './channels/settings'
 import { Login } from './channels/login'
 import { bridgeEndpoint, identifyAccount } from './channels/identify'
 import { accountId, adapters, editPeer, samePeer, variable, type Binding } from './channels/registry'
@@ -150,8 +150,8 @@ export class BotChannels extends JsonSettingsStore {
       if (row.sender) add({ kind: 'user', id: String(row.sender) })
       if (row.kind === 'group') add({ kind: 'group', id: String(row.room) })
     }
-    return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, groupMode: groupSettings(a).mode,
-      settings: groupSettings(a), rooms: a.rooms, groupIds, qqGroups: groups && Object.fromEntries(groups), blocked: a.blocked, aliases: a.aliases, recent, activity,
+    return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, ...settingsSnapshot(a),
+      groupIds, qqGroups: groups && Object.fromEntries(groups), blocked: a.blocked, aliases: a.aliases, recent, activity,
       pending: this.journal.pending(id), state: login?.state ?? (a.detached ? 'detached' : a.secret ? 'migration'
         : this.active.has(a.botId) ? 'credential' : 'paused'), detail: login?.detail, problem: login?.problem }
   }
