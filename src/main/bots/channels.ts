@@ -117,6 +117,12 @@ export class BotChannels extends JsonSettingsStore {
     }
   }
 
+  setYolo(botId: string, enabled: boolean) {
+    for (const login of this.logins.values()) {
+      if (login.account.botId === botId) login.channelYolo = enabled
+    }
+  }
+
   stopBot(botId: string) {
     // The collection hides this Bot from sync until removal settles. Keep its
     // bindings and journal intact while delivery and memory receipts drain.

@@ -108,7 +108,11 @@ impl BotPanel {
         }
         card = card.child(header);
         if !expanded { return card; }
-        let mut list = div().flex().flex_col().gap_3();
+        let yolo = self.form["settings"]["channelYolo"] == true;
+        let mut list = div().flex().flex_col().gap_3()
+            .child(style::actions().child(self.choice("channel-yolo", tr("外部渠道 YOLO"), yolo, window, cx,
+                move |p| p.form["settings"]["channelYolo"] = json!(!yolo))))
+            .child(style::settings_hint(tr("开启并保存后，本智能体所有外部账号的私聊和群聊可免审批调用已授权工具。"), self.palette));
         if self.form["settings"]["qqIndependentContext"] != true && !self.showing("bot-context") {
             list = list.child(style::settings_hint(tr("外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"), self.palette));
         }

@@ -1,10 +1,9 @@
-import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
-import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
 import { QQGroups } from './qq-groups'
@@ -12,6 +11,7 @@ import { channelPersonId, channelTopic } from './identity'
 import { GroupBatches } from './group-batch'
 import { groupMedia, groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
+import { pauseReply, replyLines, sendReplies } from './replies'
 import type { ChannelScheduler } from './scheduler'
 
 export class Login {
@@ -27,6 +27,7 @@ export class Login {
   private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries, true))
   // The scheduler holds one inference slot per bot across all its logins.
   current?: { id: string; sender: string; signal: AbortSignal }
+  channelYolo?: boolean
   state: ConnectionState = 'connecting'
   detail?: string
   problem?: 'agent' | 'send' | 'journal'
@@ -258,7 +259,7 @@ export class Login {
       if (!permitted(this.account, m)) return cancel.abort('blocked')
       if (!this.responds(m)) return cancel.abort('observed')
     }
-    const mark = (state: Delivery, detail?: string, answer?: string, rest?: string, replyId?: string | ReplyPart[]) => {
+    const mark = (state: Delivery, detail?: string, answer?: string, rest?: string | ReplyLine[], replyId?: string | ReplyPart[]) => {
       if (stage === 'queued') {
         for (const entry of batch) {
           if (entry === target) continue
@@ -283,6 +284,7 @@ export class Login {
     const run = async () => {
       if (stopped()) return
       const bot = await this.bots.open(this.account.botId)
+      const yolo = () => this.channelYolo ?? (bot.settings.channelYolo === true)
       if (stopped()) return
       const previous = this.journal.history(this.id, m, grouped ? 1 : bot.settings.contextTurns, bot.botId, bot.name, seq)
       const member = { botId: bot.botId, name: bot.name, duty: '' }
@@ -299,7 +301,7 @@ export class Login {
           channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
           optionalReply: grouped && input.some(e => !e.message.optionalReply) ? false : m.optionalReply, expires,
           reading: room && { updates: room.updates, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
-            waitedSeconds } }
+            waitedSeconds, mediaSeq: room.mediaSeq } }
       }
       let turn: GroupTurn
       let memory: ChannelMemory | undefined
@@ -320,7 +322,7 @@ export class Login {
             room = groupWindow(this.journal, this.account, bot, batch, target)
             if (reader) {
               additions = this.batches.visible(m.conversation, room.updates)
-              if (additions.length) room.media = groupMedia(this.account, [...batch, ...additions], room.messages, room.updates)
+              if (additions.length) Object.assign(room, groupMedia(this.account, [...batch, ...additions], room.messages, room.updates))
             }
             media = room.media
             // Release the bot slot and the old temporary files before preparing changed inputs.
@@ -334,7 +336,7 @@ export class Login {
             const result = await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
               if (event.stage === 'busy') mark('busy')
               else if (event.stage === 'starting' && stage === 'busy') mark('running')
-            }, () => false)
+            }, yolo)
             memory = result.channelMemory
             return result
           } finally { this.current = undefined }
@@ -353,38 +355,34 @@ export class Login {
           if (grouped && result.waitSeconds) {
             reading = true
             waitedSeconds += result.waitSeconds
-            const until = Math.min(expires ?? Infinity, Date.now() + result.waitSeconds * 1000)
-            while (Date.now() < until) await delay(Math.min(until - Date.now(), 2_147_483_647), undefined, { signal })
+            await pauseReply(result.waitSeconds * 1000, signal, expires)
             if (stopped()) return
             continue
           }
           // Only the completed reading owns these entries. Cancellation leaves
           // other speakers in the room buffer, with their original timestamps.
           for (const entry of this.batches.consume(m.conversation, additions)) this.journal.mark(entry.seq, { mergedInto: seq })
-          const text = result.text.trim()
-          if (!text || text === '[[PASS]]') {
-            mark('ignored')
-            return
-          }
           answer = result.text
           break
         }
       }
       if (stopped()) return
+      const lines = typeof answer === 'string' ? replyLines(answer) : answer
+      if (!lines.length) return mark('ignored')
       mark('sending')
       const settleMemory = async (sent: string) => {
         if (!memory || !active() || (!sent && memory.continuation)) return
         const delivery = { memory, sent }
         try {
           const receipt = await this.scheduler.run(bot.botId, signal, () => this.runner(bot,
-            { ...turn, expires: undefined, delivery }, signal, undefined, () => false))
+            { ...turn, expires: undefined, delivery }, signal, undefined, yolo))
           this.journal.record(seq, this.id, m, receipt.usage)
           this.changed()
           if (receipt.error !== undefined) throw new Error(receipt.error)
         } catch { if (active()) console.warn('[oneiron] 渠道消息记忆登记失败') }
       }
       let result: Awaited<ReturnType<TextAdapter['reply']>>
-      try { result = await this.adapter.reply(m, answer, signal, active) }
+      try { result = await sendReplies(this.adapter, m, lines, signal, () => active() && !expired()) }
       catch (error) {
         const partial = error instanceof DeliveryError ? error : undefined
         if (!partial?.sent && stopped()) return
@@ -396,8 +394,8 @@ export class Login {
       if (!active() && !result?.sent && !result?.parts?.length && !result?.messageId) { stopped(); return }
       this.problem = undefined
       if (grouped) this.replied.set(m.conversation, Date.now())
-      const sent = result?.sent ?? answer
-      mark(result?.rest ? 'more' : 'sent', '', sent, result?.rest, result?.parts ?? result?.messageId)
+      const sent = result?.sent ?? lines[0]!.text
+      mark(result?.rest ? 'more' : 'sent', '', sent, result?.restLines ?? result?.rest, result?.parts ?? result?.messageId)
       await settleMemory(sent)
     }
     const task = this.scheduler.run(chat, signal, run).catch(() => {

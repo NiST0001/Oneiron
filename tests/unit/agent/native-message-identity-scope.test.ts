@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentSession, AgentSessionEvent, SessionMessageEntry } from '@earendil-works/pi-coding-agent'
 import { AgentBridge } from '../../../src/main/agent/agent-bridge'
+import { replyPreview } from '../../../src/main/bots/channels/replies'
 import { createMessageIdentities } from '../../../src/main/agent/message-identities'
 import type { BackendRecord, BackendSessionInfoSnapshot } from '../../../src/main/agent/types'
 import type { LiveMessageIdentityScope } from '../../../src/main/agent/live-session-state'
@@ -85,7 +86,7 @@ function emitUserLifecycle(h: Awaited<ReturnType<typeof fixture>>, append: Retur
 }
 
 describe('native message identity scope from existing runtime receipts', () => {
-  it('joins consecutive assistant messages to their SDK entries before tool completion and settlement', async () => {
+  it.each([false, true])('joins consecutive assistant messages to their SDK entries before settlement (split: %s)', async split => {
     const h = await fixture(true)
     const send = vi.fn()
     Object.assign(h.internal, { win: { webContents: { send } } })
@@ -105,14 +106,19 @@ describe('native message identity scope from existing runtime receipts', () => {
       return () => {}
     } } as unknown as AgentSession
     vi.stubEnv(NATIVE_USER_APPEND_ENV, '1')
-    try { createMessageIdentities('runtime').attach(session) } finally { vi.unstubAllEnvs() }
+    const splitReplies = new WeakSet<object>()
+    try { createMessageIdentities('runtime').attach(session, split ? { splitReplies, replyPreview } : undefined) }
+    finally { vi.unstubAllEnvs() }
     session.subscribe(event => h.emit(JSON.parse(JSON.stringify(event))))
     for (const text of ['A', 'B', 'B']) {
       // Pi emits a provisional copy at start and persists the final object after end.
       const message = { role: 'assistant', content: [{ type: 'text', text }], timestamp: 42,
         stopReason: 'toolUse' } as SessionMessageEntry['message']
-      emit({ type: 'message_start', message: { ...message, content: [] } } as AgentSessionEvent)
-      emit({ type: 'message_end', message })
+      if (split && entries.length) splitReplies.add(message)
+      else {
+        emit({ type: 'message_start', message: { ...message, content: [] } } as AgentSessionEvent)
+        emit({ type: 'message_end', message })
+      }
       manager.appendMessage(message)
       await Promise.resolve()
       h.internal.sessionInfoSnapshots.delete(h.backend) // A background run can outlive its selected STATE.

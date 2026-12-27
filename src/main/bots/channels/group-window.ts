@@ -49,12 +49,14 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
   const visible = recentMessages([...history, ...updates, current], budget)
   const messages = [...visible.slice(0, -1 - updates.length), current]
   return { messages, updates, channelRoom: { provider: account.provider, appId: account.appId, room },
-    media: groupMedia(account, batch, messages, updates, settings) }
+    ...groupMedia(account, batch, messages, updates, settings) }
 }
 
 export function groupMedia(account: Account, batch: Entry[], messages: Message[], updates: Message[],
   settings = groupSettings(account, batch[0]!.message.conversation)) {
   const included = new Set([...messages, ...updates].map(row => row.seq))
-  return batch.flatMap(entry => included.has(entry.seq * 2) && permitted(account, entry.message) ? entry.message.media ?? [] : [])
-    .filter(item => item.mime.startsWith('audio/') ? settings.audio : item.mime.startsWith('image/') ? settings.images : true)
+  const files = batch.flatMap(({ seq, message }) => included.has(seq * 2) && permitted(account, message)
+    ? (message.media ?? []).filter(item => item.mime.startsWith('audio/') ? settings.audio : item.mime.startsWith('image/') ? settings.images : true)
+      .map(item => ({ item, seq: seq * 2 })) : [])
+  return { media: files.map(file => file.item), mediaSeq: files.map(file => file.seq) }
 }

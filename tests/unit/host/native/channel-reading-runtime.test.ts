@@ -36,6 +36,11 @@ test.each(['0', '-1', '1.5', '9'.repeat(400)])('finishes and remembers an invali
   expect(perceptionNotes(`{"waitSeconds":${seconds}}`, new Date(), [], false, true).waitSeconds).toBeUndefined()
 })
 
+test('preserves the first indented code line in a channel answer', async () => {
+  const code = '    [[NEXT]]\n正文'
+  expect((await read('\r\n' + code)).result.text).toBe(code)
+})
+
 test('a wait-only perception is complete only during group reading', () => {
   const json = '{"waitSeconds":5}'
   const reading = perceptionNotes(json, new Date(), [], false, true)

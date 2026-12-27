@@ -5,7 +5,7 @@ import { writeAtomicJson } from '../../atomic-json-file'
 import { channelName } from '../../../shared/desktop-protocol/bot-channels'
 import type { Bot, GroupHistory } from '../../../shared/bots'
 import type { GroupRunner, Message } from '../groups'
-import type { IncomingText, Peer, ReplyPart } from './adapter'
+import type { IncomingText, Peer, ReplyLine, ReplyPart } from './adapter'
 import type { QQGroup } from './qq-groups'
 import { GroupJournal } from './journal/groups'
 import { channelPersonId, channelTopic } from './identity'
@@ -128,12 +128,14 @@ export class ChannelJournal extends GroupJournal {
     return message
   }
 
-  mark(seq: number, delivery: Delivery | { mergedInto: number }, detail = '', answer = '', rest = '', replyId?: string | ReplyPart[]) {
+  mark(seq: number, delivery: Delivery | { mergedInto: number }, detail = '', answer = '', rest: string | ReplyLine[] = '', replyId?: string | ReplyPart[]) {
     const state = typeof delivery === 'string' ? delivery : 'merged'
     const mergedInto = typeof delivery === 'string' ? null : delivery.mergedInto
     if (state !== 'pending' && state !== 'queued') this.statement('DELETE FROM pending_media WHERE seq=?').run(seq)
+    // SQLite TEXT keeps legacy remainders; BLOB stores already parsed QQ lines, even mid-fence.
+    const remainder = typeof rest === 'string' ? rest : Buffer.from(JSON.stringify(rest))
     this.statement('UPDATE delivery SET state=?, detail=?, answer=?, rest=?, replyId=?, mergedInto=? WHERE seq=?')
-      .run(state, detail, answer, rest, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, mergedInto, seq)
+      .run(state, detail, answer, remainder, typeof replyId === 'string' ? replyId : replyId?.[0]?.id ?? null, mergedInto, seq)
     if (Array.isArray(replyId)) {
       this.statement(`INSERT INTO reply_part(deliverySeq,partId,partText,refIdx)
         SELECT ?,value->>'id',value->>'text',value->>'refIdx' FROM json_each(?)`)
@@ -159,7 +161,9 @@ export class ChannelJournal extends GroupJournal {
     const latest = rows[0]?.state === 'ignored' ? this.statement(`SELECT rest FROM delivery
       WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND answer<>'' ORDER BY seq DESC LIMIT 1`)
       .get(account, m.kind, m.conversation, m.sender, before) : rows[0]
-    const rest = String(latest?.rest ?? '')
+    const rest = latest?.rest instanceof Uint8Array
+      ? JSON.parse(Buffer.from(latest.rest).toString()) as ReplyLine[]
+      : String(latest?.rest ?? '')
     const [, provider, appId] = JSON.parse(account)
     const personId = channelPersonId({ provider, appId }, m)
     const messages = rows.reverse().flatMap(row => dialogue(row, botId, name, personId))

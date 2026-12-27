@@ -101,6 +101,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           const previous = (await repo?.read())?.settings.disabledCapabilities ?? []
           const wakeEnabled = repo && (await bots.schedule(repo.identity.botId).read()).enabled
           const bot = repo ? await repo.save(draft) : await bots.create(draft, input.directory)
+          channels?.setYolo(bot.botId, bot.settings.channelYolo === true)
           if (repo && bot.sessionPath && input.resetConversationModel) {
             await bots.resetConversationModel(bot.sessionPath, input.resetConversationModel, context.assertCurrent)
           }

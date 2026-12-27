@@ -23,7 +23,7 @@ export interface ChannelMemory {
   memories?: import('../../shared/bots').Fact[]
 }
 export type GroupTurn = Omit<ProtocolTurn, 'messages'> & {
-  reading?: { updates: Message[]; waitedSeconds: number; mentions: number[] }
+  reading?: { updates: Message[]; waitedSeconds: number; mentions: number[]; mediaSeq?: number[] }
   messages: Message[]; channelBatch?: number[]; delivery?: { memory: ChannelMemory; sent: string }
 }
 export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void, groupYolo?: () => boolean) =>

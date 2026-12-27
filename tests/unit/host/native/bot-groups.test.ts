@@ -67,6 +67,20 @@ it('routes tool calls as the permanent session member and reads only joined room
   expect(store.read(groupId).messages).toHaveLength(1)
 })
 
+it('stores individual replies under the same member and lets a quote select just one', async () => {
+  const reply = vi.fn<GroupRunner>(async () => ({ text: '第一条\n[[NEXT:0]]\n第二条', usage: { tokens: 9 } }))
+  const { store } = await setup(reply)
+  const { id: groupId } = store.save(room, directory)
+  store.memberRequest('0', { operation: 'send', groupId, text: '@小白兔 核对' })
+  await idle(store, groupId)
+  const { messages, usage } = store.read(groupId)
+  expect(messages.slice(1)).toMatchObject([{ botId: '1', text: '第一条' }, { botId: '1', text: '第二条' }])
+  expect(reply).toHaveBeenCalledTimes(1)
+  expect(usage).toMatchObject({ rounds: [{ tokens: 9 }] })
+  store.memberRequest('0', { operation: 'send', groupId, text: '确认', quote: messages[2]!.seq })
+  expect(store.read(groupId).messages.at(-1)?.quote).toMatchObject({ text: '第二条' })
+})
+
 it('uses a member post as the actual turn start, skips self and supports quotes and incremental reads', async () => {
   const reply = vi.fn<GroupRunner>(async () => ({ text: '收到', usage: { tokens: 10, cost: 0.01 } }))
   const { store } = await setup(reply)

@@ -5,9 +5,10 @@ import type { Group, GroupMember, GroupProgress, GroupRunner, GroupTurn, Message
 import { prepareMessages, recentMessages, startsTurn } from './context'
 import { scheduleDiscussion, type Targets } from './schedule'
 import type { GroupStore } from './store'
+import { pauseReply, replyLines } from '../channels/replies'
 import { appendProgress } from './stream'
 
-type Reply = Awaited<ReturnType<GroupRunner>>
+type Reply = Awaited<ReturnType<GroupRunner>> & { settle?: (sent: string) => ReturnType<GroupRunner> }
 type BatchHistory = { rows: Promise<Message[]>; windows: Map<string, Message[]> }
 
 /** Only removals take effect mid-turn. Rejoining never revives an old assignment. */
@@ -59,19 +60,24 @@ export function startDiscussion(group: Group, targets: Targets, store: Pick<Grou
         speaker.sessionPath = bot.sessionPath
         changed()
       }
-      reply = await replyTo(bot, { id: randomUUID(), group: { ...group, members: roster }, member, phase, round, messages, invited },
-        signal, event => {
-          if (visible.get(botId)?.cancel !== cancel) return
-          appendProgress(speaker, event)
-          changed(botId, event)
-        })
+      const turn = { id: randomUUID(), group: { ...group, members: roster }, member, phase, round, messages, invited }
+      reply = await replyTo(bot, turn, signal, event => {
+        if (visible.get(botId)?.cancel !== cancel) return
+        appendProgress(speaker, event)
+        changed(botId, event)
+      })
+      const memory = reply.channelMemory
+      if (memory) reply.settle = sent => replyTo(bot, { ...turn, delivery: { memory, sent } }, signal)
     } catch (error) {
       const usage = (error as Pick<Reply, 'usage'> | null)?.usage
       reply = { text: '', usage, error: error instanceof Error ? error.message : String(error) }
     }
     if (signal.aborted) return { text: '', usage: reply.usage }
-    if (reply.text) visible.set(botId, { speaker: { botId, cwd: speaker.cwd, text: reply.text, stage: 'done' } })
-    else visible.delete(botId)
+    if (reply.text) {
+      const lines = replyLines(reply.text)
+      visible.set(botId, { cancel: lines.length > 1 ? cancel : undefined,
+        speaker: { botId, cwd: speaker.cwd, text: lines[0]?.text, stage: 'done' } })
+    } else visible.delete(botId)
     changed()
     return reply
   }
@@ -135,12 +141,39 @@ export function startDiscussion(group: Group, targets: Targets, store: Pick<Grou
       const replies = await Promise.all(batch.map((m, i) => speak(m, phase, round, opened[i]!, history, invited)))
       for (const [index, reply] of replies.entries()) {
         const member = batch[index]!
-        if (reply.usage) {
-          store.usage().record(id, userSeq, round, member.botId, reply.usage)
-          spent += reply.usage.cost ?? 0
+        const record = (usage: Reply['usage']) => {
+          if (!usage) return
+          store.usage().record(id, userSeq!, round, member.botId, usage)
+          spent += usage.cost ?? 0
         }
+        record(reply.usage)
         if (reply.error !== undefined) store.append(id, reply.error, member, true, { round, retry: assignment })
-        if (reply.text) store.append(id, reply.text, member, false, { round, cwd: visible.get(member.botId)?.speaker.cwd })
+        if (reply.text) {
+          const entry = visible.get(member.botId)
+          const sent: string[] = []
+          for (const line of replyLines(reply.text)) {
+            if (!entry) break
+            if (line.pause && entry.cancel) await pauseReply(line.pause, entry.cancel.signal).catch(() => {})
+            if (entry.cancel?.signal.aborted) break
+            store.append(id, line.text, member, false, { round, cwd: entry.speaker.cwd })
+            sent.push(line.text)
+            if (entry.cancel) {
+              entry.speaker.text = ''
+              changed()
+            }
+          }
+          reply.text = sent.join('\n')
+          if (reply.settle && reply.text && !entry?.cancel?.signal.aborted) {
+            try {
+              const receipt = await reply.settle(reply.text)
+              record(receipt.usage)
+              reply.warning ||= receipt.error
+            } catch (error) {
+              if (!entry?.cancel?.signal.aborted) reply.warning ||= String(error)
+            }
+          }
+          visible.delete(member.botId)
+        }
         if (reply.warning) store.append(id, reply.warning, member, true)
       }
       visible.clear()

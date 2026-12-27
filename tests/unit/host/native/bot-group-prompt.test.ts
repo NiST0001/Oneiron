@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -20,6 +20,62 @@ const turn: GroupTurn = { id: 't', phase: 'discuss', round: 2, member,
       attachments: [{ kind: 'text', name: '稿.md', path: '/fixture/稿.md', reference: '附件原文'.repeat(1000) }] },
     { seq: 4, time: 3, botId: 'b', name: peer.name, text: '同行发言', notice: 0 }
   ] }
+
+it('keeps the attributed channel transcript in perception and passes only the preceding stage downstream', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'channel-serial-'))
+  try {
+    await mkdir(join(root, 'runtime'))
+    const model = { provider: 'fixture', id: 'one' }, settings = botSettings('cognition')
+    settings.qqIndependentContext = true
+    settings.customStages.enabled = true
+    settings.customStages.stages.action = { prompt: '自定行动', outputSchema: '自定格式' }
+    const bot = { ...member, settings, model, cwd: root, tools: [], embedding: {} }
+    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
+    const tasks: SubagentTask[] = []
+    let query = ''
+    const runtime = await createBotRuntime(async op => {
+      if (op.action === 'profile') return bot
+      if (op.action === 'cognition') return { social: [], strategy: [], character: [] }
+      if (op.action === 'recall') { query = op.query; return [{ id: 'fact', content: '已选记忆' }] }
+    }, join(root, 'sessions', 'bot.jsonl'), () => ({ getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any),
+    () => ({ getModel: () => model } as any), async task => {
+      tasks.push(task)
+      const text = task.name === 'understanding' ? '{"dialogue":["感知交接"],"memoryIds":["fact"]}'
+        : task.name === 'decision' ? '{"goal":"思考交接"}' : '收到'
+      return { name: task.name, status: 'completed', text }
+    }, root, [], () => true)
+    await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
+    const line = (seq: number, text: string, sender: number) => ({
+      seq, time: seq, text, name: '同名', personId: 'channel:milky:1:' + sender, botId: null, notice: 0
+    })
+    const image = join(root, 'test.png')
+    await writeFile(image, 'image')
+    const request: GroupTurn = { ...turn, phase: 'direct', round: 1, externalChannel: true, channelProvider: 'milky',
+      channelRoom: { provider: 'milky', appId: '1', room: '9' }, mediaFiles: [image],
+      messages: [line(1, '旧消息', 1), line(2, '原始点名', 1), line(3, '触发原文', 2)],
+      channelBatch: [2, 3, 4], reading: { mentions: [2], waitedSeconds: 3, updates: [line(4, '补充原文', 3)] } }
+    const result = JSON.parse(await runtime.group(JSON.stringify(request), false))
+    expect(result.text).toBe('收到')
+    expect(tasks.map(t => t.name)).toEqual(['understanding', 'decision', 'group'])
+    const [observation, plan, action] = tasks.map(t => JSON.parse(t.task))
+    expect(observation.recentDialogue).toMatchObject([
+      { text: '旧消息', inBatch: false },
+      { text: '原始点名', id: 'channel:milky:1:1', mention: true, replyTarget: false },
+      { text: '触发原文', id: 'channel:milky:1:2', replyTarget: true },
+      { text: '补充原文', id: 'channel:milky:1:3', inBatch: true }
+    ])
+    expect(tasks[0]!.botStage?.images).toHaveLength(1)
+    expect(tasks[2]!.botGroup?.images).toBeUndefined()
+    expect(plan.understanding).toContain('感知交接')
+    expect(plan.memorySearchResults[0].content).toBe('已选记忆')
+    expect(action.decision).toContain('思考交接')
+    expect(tasks[2]!.task).not.toMatch(/感知交接|已选记忆/)
+    for (const task of tasks.slice(1)) expect(task.task).not.toMatch(/recentDialogue|旧消息|原始点名|触发原文|补充原文/)
+    expect(query).toMatch(/原始点名[\s\S]*触发原文[\s\S]*补充原文/)
+    expect(result.channelMemory.input.peers).toEqual(['channel:milky:1:1', 'channel:milky:1:2', 'channel:milky:1:3'])
+    expect(result.channelMemory.input.text).toContain(query)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
 
 it.each(['direct', 'cognition'] as const)('sends one copy of each group input per stage and keeps the memory original (%s)', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-prompt-'))

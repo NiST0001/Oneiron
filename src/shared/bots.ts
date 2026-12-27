@@ -29,6 +29,7 @@ export interface BotSettings {
   userName?: string
   disabledCapabilities?: string[]
   qqIndependentContext?: boolean
+  channelYolo?: boolean
   contextTurns: number
   contextTokens: number
   /** Turn caps for the bot's own child sessions. Independent of subagent limits. */
@@ -53,7 +54,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, qqIndependentContext: false, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, qqIndependentContext: false, channelYolo: false, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }

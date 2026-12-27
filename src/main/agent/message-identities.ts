@@ -21,7 +21,10 @@ function uniqueEntry(branch: SessionEntry[], id: string, message: object, entry:
 /** Per actual SDK runtime. Metadata stays outside model context and never alters SDK messages. */
 export function createMessageIdentities(runtimeId: string): {
   extension: ExtensionFactory
-  attach(session: AgentSession): void
+  attach(session: AgentSession, bot?: {
+    splitReplies: WeakSet<import('@earendil-works/pi-ai').AssistantMessage>
+    replyPreview: () => (delta: string) => string
+  }): void
   getCurrentAppend(message: object): MessageEntry | undefined
   /** Qualify the next real append of this exact object at the persistence boundary. */
   expectAppend(message: object, validate: () => boolean): () => MessageEntry | undefined
@@ -97,7 +100,7 @@ export function createMessageIdentities(runtimeId: string): {
       const entry = pending.get(message)?.witness === validate ? getCurrentAppend(message) : undefined
       return entry && validate() ? entry : undefined
     }
-  }, attach(session) {
+  }, attach(session, bot) {
     if (owner || disposed) return
     owner = session
     const manager = session.sessionManager
@@ -109,9 +112,12 @@ export function createMessageIdentities(runtimeId: string): {
     const current = (source: Source, message: object) => observing && active && !retired.has(message)
       && source.generation === generation && session.sessionManager === manager && source.sessionId === manager.getSessionId()
       && source.sessionPath === manager.getSessionFile() && source.cwd === manager.getCwd()
-    const publishUserAppend = (receipt: Receipt, message: object) => {
+    const publishAppend = (receipt: Receipt, message: object) => {
       const { entry, inputId, entryId, cwd, sessionId, sessionPath } = receipt
-      if (!nativeDisplay || entry.message.role !== 'user' || !sessionPath) return
+      if (!nativeDisplay || !sessionPath) return
+      const bubble = entry.message.role === 'assistant' && bot?.splitReplies.has(entry.message)
+        ? { ...entry.message, _oneironEntryInputId: inputId } : undefined
+      if (!bubble && entry.message.role !== 'user') return
       // The SDK emits message_end before appending and starts the model stream
       // after it returns. Send straight to the live subscribers, not through SDK
       // lifecycle hooks or a later turn/settlement event.
@@ -121,6 +127,12 @@ export function createMessageIdentities(runtimeId: string): {
         try {
           if (!current(receipt, message) || manager.getEntry(entryId) !== entry || entry.id !== entryId
             || entry.message !== message || !uniqueEntry(manager.getBranch(), entryId, message, entry)) return
+          if (bubble) {
+            const final = { type: 'message_end' as const, message: bubble, _oneironSdkAssistantAppend: identity(receipt) }
+            listener({ type: 'message_start', message: { ...bubble, content: [] } })
+            if (subscriptions.has(stop)) listener(final)
+            continue
+          }
           const display = nativeUserAppendEvent(entry, message, inputId, { cwd, sessionId, sessionPath, runtimeId })
           if (display && subscriptions.has(stop)) listener(display)
         } catch { /* One failed display subscriber cannot affect persistence or the other subscribers. */ }
@@ -151,7 +163,7 @@ export function createMessageIdentities(runtimeId: string): {
             && uniqueEntry(manager.getBranch(), id, message, entry)) {
             const receipt = { ...source, inputId, entryId: id, entry, witness }
             pending.set(message, receipt)
-            publishUserAppend(receipt, message)
+            publishAppend(receipt, message)
           }
           else retire(message)
         }
@@ -161,9 +173,19 @@ export function createMessageIdentities(runtimeId: string): {
     const subscribe: AgentSession['subscribe'] = function (this: AgentSession, listener) {
       let listening = observing
       let flushAssistant: (() => void) | undefined
+      let preview: ((delta: string) => string) | undefined
       const unsubscribe = originalSubscribe.call(this, event => {
         if (!observing || !listening) return
         flushAssistant?.()
+        if (bot && nativeDisplay && !('parentToolCallId' in event && event.parentToolCallId)) {
+          if (event.type === 'message_start' && event.message.role === 'assistant') preview = bot.replyPreview()
+          if (event.type === 'message_update' && preview && event.assistantMessageEvent.type === 'text_delta') {
+            const part = event.assistantMessageEvent
+            const delta = preview(part.delta)
+            if (!delta) return
+            if (delta !== part.delta) event = { ...event, assistantMessageEvent: { ...part, delta } }
+          }
+        }
         // Strip caller-supplied annotations; only this exact append owner mints one.
         if ('_oneironSdkToolEntry' in event || '_oneironSdkUserAppend' in event || '_oneironSdkUserAppendSource' in event
           || '_oneironSdkAssistantAppend' in event) {

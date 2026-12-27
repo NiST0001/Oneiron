@@ -47,11 +47,12 @@ export function sharedWindow(branch: SessionEntry[], from: number, afterTime: nu
       const start = i++
       while (i < currentIndex && !startsTurn(turn.messages[i]!)) i++
       const first = turn.messages[start]!
-      if (first.time <= afterTime) continue
+      if (first.time <= afterTime || recent[start]?.inBatch) continue
       const item = topic(turn.group.id, first, recent.slice(start, i))
       slots.push({ time: first.time, message: item.message, topic: item })
     }
-    incoming = topic(turn.group.id, context.user, recent.slice(currentIndex), context.images).message
+    const input = turn.reading ? [...recent.filter(line => line.inBatch), ...context.updates] : recent.slice(currentIndex)
+    incoming = topic(turn.group.id, context.user, input, context.images).message
   }
   // Merge by turn start, preserving SDK ordering even for tool messages.
   let time = 0, start = branch.length, count = 0

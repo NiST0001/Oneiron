@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { DeliveryError, type Account, type ChannelEvents, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type IncomingText, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
 import { qqMedia, qqMediaLabel, withQQMedia, type QQAttachment } from './qq-media'
 import type { Outgoing, Peer } from './adapter'
 import { uploadGroupMedia } from './qq-upload'
 import { groupEvent, groupState, type BotState } from './qq-groups'
 import { groupSettings } from './settings'
+import { pauseReply } from './replies'
 
 const api = 'https://api.bot.qq.com'
 interface QQElement {
@@ -181,29 +182,45 @@ export class QQAdapter implements TextAdapter {
     return groupState(state)
   }
 
-  async reply(message: IncomingText, text: string, signal: AbortSignal, active = () => true) {
+  reply(message: IncomingText, text: string, signal: AbortSignal, active = () => true) {
+    return this.replyMany(message, [{ text, pause: 0 }], signal, active)
+  }
+
+  async replyMany(message: IncomingText, lines: ReplyLine[], signal: AbortSignal, active: () => boolean) {
     const limit = message.kind === 'direct' ? 4 : 5
-    const parts = qqParts(text)
+    const parts = lines.flatMap(line => qqParts(line.text).map((text, i) => ({
+      text, start: i === 0, pause: i === 0 ? line.pause : 0
+    })))
     const more = parts.length > limit
-    const batch = more ? [...parts.slice(0, limit - 1), '回复较长，请发送「继续」查看后续内容。'] : parts
+    const batch = more ? parts.slice(0, limit - 1) : parts
+    if (more) batch.push({ text: '回复较长，请发送「继续」查看后续内容。', start: true, pause: 0 })
     const receipts: ReplyPart[] = []
     let sent = ''
-    for (const [index, part] of batch.entries()) {
-      if (!active()) break
+    for (const [index, { text: part, start, pause }] of batch.entries()) {
       const { path, body } = qqReply(message, part, index + 1)
       try {
+        if (pause) await pauseReply(pause, signal, message.expiresAt)
+        if (!active()) throw new QQFailure('cancelled')
         const result = await this.request(path, signal, body, active)
         const refIdx = result.ext_info?.ref_idx
         if (result.id) receipts.push({ id: result.id, text: part, ...(refIdx ? { refIdx } : {}) })
       } catch (error) {
         const reason = error instanceof QQFailure || error instanceof AuthError ? error.message : 'QQ network error'
-        throw new QQFailure(`${reason} (${index + 1}/${batch.length})`, sent, message.kind === 'group' ? receipts : undefined)
+        throw new QQFailure(`${reason} (${index + 1}/${batch.length})`, sent, receipts)
       }
-      if (!more || index < limit - 1) sent += part
+      if (!more || index < limit - 1) sent += (index && start ? '\n' : '') + part
     }
+    // A continuation starts immediately. Preserve later boundaries and pauses, including mid-line splits.
+    const restLines: ReplyLine[] = []
+    if (more) for (const { text, start, pause } of parts.slice(limit - 1)) {
+      if (start || !restLines.length) restLines.push({ text, pause: restLines.length ? pause : 0 })
+      else restLines.at(-1)!.text += text
+    }
+    const rest = restLines.map(({ text, pause }, i) =>
+      (i ? `\n[[NEXT:${pause / 1000}]]\n` : '') + text).join('')
     const messageId = receipts[0]?.id
-    return { sent, rest: text.slice(sent.length), ...(messageId ? { messageId } : {}),
-      ...(message.kind === 'group' && (batch.length > 1 || receipts[0]?.refIdx) ? { parts: receipts } : {}) }
+    return { sent, rest, ...(more && { restLines }), ...(messageId ? { messageId } : {}),
+      ...(batch.length > 1 || receipts[0]?.refIdx ? { parts: receipts } : {}) }
   }
 
   async run(events: ChannelEvents, signal: AbortSignal) {

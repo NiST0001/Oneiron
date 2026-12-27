@@ -259,7 +259,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     nativeTasks?.attach(parent)
     if (scopedPolicy) boundary = installPermissionExecutionBoundary(parent, previousSpeech?.policy ?? scopedPolicy, { cwd })
     models = services.modelRuntime
-    identities.attach(parent)
+    identities.attach(parent, bot)
     timing.attach(parent)
     return { ...created, services, diagnostics: [...services.diagnostics, ...scope.diagnostics] }
   }

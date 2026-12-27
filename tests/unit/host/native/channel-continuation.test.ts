@@ -22,6 +22,10 @@ it.each(['direct', 'group'] as const)('keeps %s continuation across silent turns
     expect(previous.messages.map(m => m.text)).toEqual(['silent'])
     expect(previous.rest).toBe('tail')
     expect(history(receive('after')).rest).toBe('')
+    const lines = [{ text: '[[NEXT]]\n~~~', pause: 0 }, { text: '正文', pause: 1500 }]
+    journal.mark(receive('code'), 'more', '', '~~~js\n', lines)
+    journal.mark(receive('quiet'), 'ignored')
+    expect(history(receive('resume')).rest).toEqual(lines)
   } finally {
     journal.close()
     await rm(root, { recursive: true, force: true })

@@ -13,7 +13,7 @@ import type { GroupRunner, GroupTurn } from '../../../../src/main/bots/groups'
 
 const key = { provider: 'napcat', appId: '123' }
 const target = { ...key, room: '9' }
-async function setup(download?: Promise<void>, run?: (turn: GroupTurn) => Awaited<ReturnType<GroupRunner>>) {
+async function setup(download?: Promise<void>, run?: (turn: GroupTurn, yolo?: () => boolean) => Awaited<ReturnType<GroupRunner>>) {
   const root = await mkdtemp(join(tmpdir(), 'channel-reading-'))
   const bot = { botId: 'a', name: 'Bot', status: 'active', settings: botSettings('direct') } as Bot
   const turns: GroupTurn[] = []
@@ -21,7 +21,7 @@ async function setup(download?: Promise<void>, run?: (turn: GroupTurn) => Awaite
   const reply = vi.fn(async (_message: IncomingText) => ({ messageId: 'reply-' + turns.length }))
   let events!: ChannelEvents
   const service = new BotChannels(root, { list: async () => [{ ...bot, mode: 'direct' as const }], open: async () => bot },
-    async (_, turn) => { turns.push(turn); return run ? run(turn) : { text: 'response' } },
+    async (_, turn, _signal, _progress, yolo) => { turns.push(turn); return run ? run(turn, yolo) : { text: 'response' } },
     { napcat: () => ({ async run(e) { events = e; e.state('online') }, reply,
       async withMedia(items, _, use) {
         const names = items.map(m => m.name)
@@ -36,6 +36,28 @@ async function setup(download?: Promise<void>, run?: (turn: GroupTurn) => Awaite
       conversation: '9', text: id, id, optionalReply: true, ...patch }),
     async close() { await service.shutdown(); await rm(root, { recursive: true, force: true }) } }
 }
+
+it('reads the agent’s external YOLO setting for both private and group tools', async () => {
+  const checks: (() => boolean)[] = []
+  const { service, change, emit, close, reply } = await setup(undefined, (_, yolo) => {
+    checks.push(yolo!)
+    return { text: 'ok' }
+  })
+  try {
+    await change({ mentionSeconds: 0 })
+    emit('private', { kind: 'direct', conversation: '42', optionalReply: false })
+    emit('group', { optionalReply: false })
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(2))
+    const states = () => checks.map(read => read())
+    expect(states()).toEqual([false, false])
+    service.setYolo('other', true)
+    expect(states()).toEqual([false, false])
+    service.setYolo('a', true)
+    expect(states()).toEqual([true, true])
+    service.setYolo('a', false)
+    expect(states()).toEqual([false, false])
+  } finally { await close() }
+})
 
 function expectSharedBatch(service: BotChannels, bot: Bot, turn: GroupTurn, triggerSeq: number,
   inputs: [string, string][], answer: string) {
@@ -86,6 +108,7 @@ it('claims eligible follow-ups once, including media, while another room remains
     await vi.advanceTimersByTimeAsync(10000)
     expect(turns.map(t => t.messages.at(-1)?.text)).toEqual(['question', 'other', 'question'])
     expect(turns[2]?.reading?.updates.map(m => m.text)).toEqual(['photo'])
+    expect(turns[2]?.reading?.mediaSeq).toContain(turns[2]?.reading?.updates[0]?.seq)
     expect(turns[2]?.channelBatch).toHaveLength(2)
     expect(downloads).toEqual(['pic.png'])
     expect(reply).toHaveBeenCalledTimes(2)

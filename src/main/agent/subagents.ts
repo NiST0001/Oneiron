@@ -2,7 +2,7 @@ import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { groupMediaPrompt } from '../multimodal/runtime'
-import type { ImageContent } from '@earendil-works/pi-ai'
+import { contentText, type ImageContent } from '@earendil-works/pi-ai'
 import { DEFAULT_SUBAGENTS_ENABLED, DEFAULT_SUBAGENT_SETTINGS, validateSubagentSettings, validateSubagentModelSelection, type SubagentModelSelection, type SubagentSettings } from '../../shared/subagents'
 import { Type } from 'typebox'
 import type { SubagentSessionObserver, SubagentSessionPublisher } from './subagent-session-observer'
@@ -36,7 +36,7 @@ export interface SubagentTask {
   workerPrompt?: string
   botWakeup?: boolean
   botGroup?: { externalChannel?: boolean; qq?: boolean; native?: ImageContent[]; images?: ImageContent[] }
-  botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]
+  botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]; native?: ImageContent[]
     readEvidence?: (query: string) => Promise<AgentToolResult<unknown>> }
 }
 function captureModel(value: unknown): SubagentModelSelection | null {
@@ -489,7 +489,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     try {
       if (signal.aborted) { abort(); throw new Error('子代理已中止') }
       observe((value) => value.running())
-      const prompt = groupMediaPrompt(session, task.task, task.botGroup?.native)
+      const prompt = groupMediaPrompt(session, task.task, stage?.native ?? task.botGroup?.native)
       await session.prompt(prompt, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
       const last = [...session.messages].reverse().find((message) => message.role === 'assistant')
       const channel = task.botGroup?.externalChannel
@@ -498,6 +498,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       // The SDK copy helper can skip a textless truncated reply and return pre-tool narration.
       const text = last?.errorMessage || (channel && result.status !== 'completed'
         ? last?.stopReason === 'length' ? '达到输出长度上限' : ''
+        : task.botGroup && last?.stopReason === 'stop' ? contentText(last.content, '')
         : session.getLastAssistantText() || '')
       if ((stage || task.botWakeup) && last) result.answeredBy = { api: last.api, provider: last.provider, model: last.model }
       result.text = (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : '')

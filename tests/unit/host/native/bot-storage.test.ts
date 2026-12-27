@@ -184,6 +184,8 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as c
       expect(first.settings.autoMemory).toBe(true)
       first.settings.autoMemory = false
     }
+    expect(first.settings.channelYolo).toBe(false)
+    first.settings.channelYolo = true
     first.settings.mainThinkingLevel = 'off'
     first.settings.disabledCapabilities = ['tool:codemode', 'mcp:fixture', 'skill:fixture']
     await domain.execute('save', { botId, draft: first }, context)
@@ -192,6 +194,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT).each(['direct', 'cognition'] as c
     bots = open()
     expect(await bots.list()).toMatchObject([{ botId, name: '旅伴', mode, avatar: 'AQID' }])
     const repo = await bots.get(botId)
+    expect((await repo.read()).settings.channelYolo).toBe(true)
     await repo.save({ ...first, avatar: null })
     expect(await repo.avatar()).toBeUndefined()
     expect(await bots.open(botId)).toMatchObject({ cwd, sessionId: first.sessionId, sessionPath: first.sessionPath, settings: { disabledCapabilities: first.settings.disabledCapabilities, mainThinkingLevel: 'off', contextTurns: 7, contextTokens: 25000 } })

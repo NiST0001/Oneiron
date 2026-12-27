@@ -38,7 +38,7 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
   mocks.create.mockImplementation(async (options) => {
     const session = {
       agent: {} as AgentSession['agent'],
-      messages: [{ role: 'assistant', stopReason: 'stop' }],
+      messages: [{ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'child result' }] }],
       subscribe: () => () => {}, abort: vi.fn(async () => {}), dispose,
       getLastAssistantText: () => 'child result',
       prompt: async (task: string) => {
@@ -161,6 +161,18 @@ it.each([['stop', 'completed'], ['error', 'failed'], ['aborted', 'aborted']])('k
   } })
   const result = await h.run({ name: 'worker', task: 'inspect' }, new AbortController().signal, () => {})
   expect(result).toMatchObject({ status, text: '' })
+})
+
+it('preserves group indentation and joins text deltas without inserting newlines', async () => {
+  const h = setup()
+  const content = ['    [[NE', 'XT]]\n正文'].map(text => ({ type: 'text', text }))
+  mocks.create.mockResolvedValueOnce({ session: {
+    agent: {}, messages: [{ role: 'assistant', stopReason: 'stop', content }],
+    abort: async () => {}, dispose: h.dispose, subscribe: () => () => {}, prompt: async () => {}
+  } })
+  const result = await h.run({ name: 'group', task: 'reply', botGroup: {},
+    workerSession: SessionManager.inMemory('/project') }, new AbortController().signal, () => {})
+  expect(result.text).toBe('    [[NEXT]]\n正文')
 })
 
 it.each(['length', 'toolUse'])('rejects an unfinished channel reply (%s) without copying pre-tool text', async stopReason => {

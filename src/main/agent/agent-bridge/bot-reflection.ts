@@ -16,7 +16,7 @@ export function wakeBot(bridge: BotReflectionPort, cwd: string, sessionPath: str
 }
 
 export async function groupBot(bridge: BotReflectionPort, ...[bot, turn, signal, progress, groupYolo]: Parameters<GroupRunner>) {
-  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress, groupYolo, wait: turn.externalChannel })
+  const raw = await backgroundCommand(bridge, bot.cwd, bot.sessionPath!, 'bot-group', JSON.stringify(turn), { id: turn.id, signal, progress, groupYolo, wait: turn.externalChannel || !!turn.delivery })
   if (raw === 'busy') throw new Error('智能体正在处理其他会话')
   return JSON.parse(raw) as Awaited<ReturnType<GroupRunner>>
 }

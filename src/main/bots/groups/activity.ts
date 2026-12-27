@@ -6,7 +6,8 @@ import type { SubagentSessionObserver } from '../../agent/subagent-session-obser
 import type { SubagentResult } from '../../agent/subagents'
 import type { GroupProgress, GroupTurn } from '../groups'
 
-import { CONTINUE } from './context'
+import { replyPreview } from '../channels/replies'
+import { afterContinue, CONTINUE } from './context'
 
 export type GroupReporter = (event: GroupProgress) => void
 export type GroupCommand = (argument: string, stop: boolean, progress?: GroupReporter) => Promise<string>
@@ -29,6 +30,7 @@ export function groupActivity(turn: GroupTurn, signal: AbortSignal, report?: Gro
     },
     observer(role: Stage | 'memory'): SubagentSessionObserver | undefined {
       if (!report) return
+      let preview = replyPreview()
       const tools = new Map<string, string>()
       let stage: string = role, closed = false, prefix = '', start = true, hasText = false, hasSummary = false
       const finish = () => {
@@ -62,7 +64,7 @@ export function groupActivity(turn: GroupTurn, signal: AbortSignal, report?: Gro
               emit({ thinking: (hasSummary ? '\n\n' : '') + summary })
               hasSummary = true
             }
-            prefix = ''; start = true
+            prefix = ''; start = true; preview = replyPreview()
           }
           if (event.type !== 'message_update' || event.message.role !== 'assistant') return
           const part = event.assistantMessageEvent
@@ -75,13 +77,16 @@ export function groupActivity(turn: GroupTurn, signal: AbortSignal, report?: Gro
             const head = prefix.trimStart()
             if ('[[PASS]]'.startsWith(prefix.trim()) || CONTINUE.startsWith(head)) return
             if (head.startsWith(CONTINUE)) {
-              const text = head.slice(CONTINUE.length).trimStart()
+              const text = afterContinue(head)
               if (!text) return
               prefix = text
             }
           }
-          emit({ text: (start && hasText ? '\n\n' : '') + prefix })
-          prefix = ''; start = false; hasText = true
+          const visible = preview(prefix)
+          prefix = ''
+          if (!visible) return
+          emit({ text: (start && hasText ? '\n\n' : '') + visible })
+          start = false; hasText = true
         }
       }
     },

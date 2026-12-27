@@ -44,12 +44,36 @@ it('drops an oversized previous turn but retains the current user and live tools
   expect(botContext([user('before'), long, { ...result, content: [] }], { contextTurns: 32, contextTokens: 16_000 })).toEqual([long, result])
 })
 
+it.each(['direct', 'cognition'] as const)('appends separate private replies in one %s turn', async mode => {
+  const { branch, actionPrompt } = await round(mode, false, { answer: '先说一句\n[[NEXT:0]]\n再说一句', noEmbedding: true })
+  expect(actionPrompt).toContain('[[NEXT:')
+  expect(branch.slice(1)).toMatchObject([
+    { id: 'a1', message: { content: [{ text: '先说一句' }] } },
+    { id: 'reply-2', message: { content: [{ text: '再说一句' }], usage: emptyUsage() } }
+  ])
+})
+
+it('splits only at real line boundaries across private text blocks', async () => {
+  const answer = ['甲', '[[NEXT]]', '乙\n[[NE', 'XT]]\n丙']
+  const { branch } = await round('direct', false, { answer, noEmbedding: true })
+  expect(branch.slice(1)).toMatchObject([
+    { message: { content: [{ text: '甲[[NEXT]]乙' }] } },
+    { message: { content: [{ text: '丙' }] } }
+  ])
+})
+
+it.each(['length', 'aborted', 'error'] as const)('keeps only visible private content on %s', async stopReason => {
+  const suffix = stopReason === 'length' ? '[[NEXT:1.' : '[[NEXT:0]]\n尚未发送'
+  const { branch } = await round('direct', false, { answer: '已经显示\n' + suffix, stopReason, noEmbedding: true })
+  expect(branch.slice(1)).toMatchObject([{ message: { stopReason, content: [{ text: '已经显示' }] } }])
+})
+
 async function round(mode: 'direct' | 'cognition', search: boolean,
   options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
     perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
     onReview?: (task: SubagentTask) => Promise<void>; onAction?: (index: number) => Promise<void>
-    afterUser?: ContextEvent['messages'] } = {}) {
+    answer?: string | string[]; stopReason?: 'length' | 'aborted' | 'error'; afterUser?: ContextEvent['messages'] } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
   try {
     await mkdir(join(home, 'runtime'))
@@ -92,7 +116,8 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (op.action === 'people' && options.people) return observe(options.people, { name: bot.name, userName: settings.userName }, settings.mind!, op)
       if (op.action === 'retain') return { meter: [], error: options.fail ? 'fixture failure' : undefined }
       if (op.action === 'recall') return [{ id: op.query === 'specific' ? 'extra' : 'match', content: '用户喜欢蓝色', revision: 1 }]
-    }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any),
+    }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, agent: { state: { messages: [] } }, sessionManager: ctx.sessionManager,
+      getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
       if (task.name === 'memory') {
@@ -119,10 +144,15 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
         : options.thinking ?? JSON.stringify({ goal: '回应问候' })
       return { name: task.name, status: 'completed', text }
     }, home, [], () => true)
-    await runtime.extension({ on: (key: string, fn: any) => { hooks[key] = fn },
+    await runtime.extension({ appendEntry() {}, on: (key: string, fn: any) => { hooks[key] = fn },
       getActiveTools: () => [], setActiveTools: () => {} } as any)
     const branch: { id: string; type: string; message: unknown }[] = []
     const ctx = { abort: () => {}, sessionManager: { getBranch: () => branch, getSessionId: () => 'sid',
+      appendMessage(message: unknown) {
+        const id = 'reply-' + branch.length
+        branch.push({ type: 'message', id, message })
+        return id
+      },
       getLeafId: () => branch.at(-1)?.id ?? null }, ui: { notify: () => {} } }
     const request = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memoryRequest)
     const requestHidden = request?.prepareLoadout?.({} as any)?.hiddenDeclarations?.includes(ONEIRON_TOOLS.memoryRequest) ?? false
@@ -141,8 +171,13 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (options.request === true || (Array.isArray(options.request) && options.request.includes(i))) {
         await request!.execute('request', { task: '记下偏好' }, undefined, undefined, {} as any)
       }
+      const message = { role: 'assistant', content: [options.answer ?? []].flat().map(text => ({ type: 'text', text })),
+        stopReason: options.stopReason ?? 'stop', usage: emptyUsage() }
+      const replacement = await hooks.message_end!({ message }, ctx)
+      if (replacement) Object.assign(message, replacement.message)
       branch.push({ type: 'message', id: 'u' + i, message: user(options.people ? prompt : '我喜欢蓝色') },
-        { type: 'message', id: 'a' + i, message: { role: 'assistant', content: [], stopReason: 'stop', usage: emptyUsage() } })
+        { type: 'message', id: 'a' + i, message })
+      await hooks.turn_end!({ message }, ctx)
       await hooks.agent_settled!({ aborted: options.aborted }, ctx)
     }
     let result, repeated
@@ -157,7 +192,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     await hooks.session_shutdown!()
     const current = projected.messages.findLast((message: { role: string }) => message.role === 'user')
     const action = JSON.parse(current.content.split('\n\n')[0])
-    return { calls, stages, projected, result, repeated, reviews, perception, thinking, action, actionPrompt, requestHidden }
+    return { branch, calls, stages, projected, result, repeated, reviews, perception, thinking, action, actionPrompt, requestHidden }
   } finally { await rm(home, { recursive: true, force: true }) }
 }
 

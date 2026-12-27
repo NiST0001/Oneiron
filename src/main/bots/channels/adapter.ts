@@ -35,6 +35,7 @@ export interface IncomingText {
   text: string
 }
 
+export interface ReplyLine { text: string; pause: number }
 export interface ReplyPart { id: string; text: string; refIdx?: string }
 
 export class DeliveryError extends Error {
@@ -56,6 +57,7 @@ export interface TextAdapter {
   contacts?(kind: Peer['kind'], signal: AbortSignal): Promise<{ id: string; name: string }[]>
   expiresAt?(message: IncomingText): number | undefined
   run(events: ChannelEvents, signal: AbortSignal): Promise<void>
-  reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean): Promise<void | { sent?: string; rest?: string; messageId?: string; parts?: ReplyPart[] }>
+  replyMany?(message: IncomingText, lines: ReplyLine[], signal: AbortSignal, active: () => boolean): ReturnType<TextAdapter['reply']>
+  reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean): Promise<void | { sent?: string; rest?: string; restLines?: ReplyLine[]; messageId?: string; parts?: ReplyPart[] }>
 }
 export type AdapterFactory = (account: Account) => TextAdapter

@@ -8,6 +8,7 @@ import { withQQMedia } from '../../../../src/main/bots/channels/qq-media'
 import { sharedWindow } from '../../../../src/main/bots/shared-window'
 import { BotChannels } from '../../../../src/main/bots/channels'
 import type { ChannelEvents } from '../../../../src/main/bots/channels/adapter'
+import { replyLines, sendReplies } from '../../../../src/main/bots/channels/replies'
 import { QQAdapter, qqParts, qqReply, qqText } from '../../../../src/main/bots/channels/qq'
 import { botSettings, type Bot } from '../../../../src/shared/bots'
 
@@ -117,6 +118,19 @@ it('keeps the delivered prefix on QQ business errors and offers continuation at 
     expect(long.parts).toEqual(payloads.map(p => ({ id: `sent-${p.msg_seq}`, text: p.content })))
     expect(long.parts?.[4]?.text).toContain('继续')
     expect(long.sent + long.rest).toBe(text)
+    payloads.length = 0
+    const replies = replyLines('甲\n[[NEXT:0]]\n乙\n[[NEXT:0]]\n丙\n[[NEXT:0]]\n丁\n[[NEXT:1.5]]\n戊')
+    const sequence = await sendReplies(adapter, direct, replies, controller.signal, () => true)
+    expect(payloads.map(p => p.msg_seq)).toEqual([1, 2, 3, 4])
+    expect(payloads.slice(0, 3).map(p => p.content)).toEqual(['甲', '乙', '丙'])
+    expect(payloads[3]?.content).toContain('继续')
+    expect(sequence?.sent).toBe('甲\n乙\n丙')
+    expect(sequence?.parts?.[1]).toMatchObject({ id: 'sent-2', text: '乙' })
+    expect(replyLines(sequence?.rest ?? '')).toEqual([{ text: '丁', pause: 0 }, { text: '戊', pause: 1500 }])
+    const code = '~~~\n' + 'x'.repeat(11995) + '\n[[NEXT]]\n~~~'
+    const split = await adapter.replyMany(direct, replyLines(code + '\n[[NEXT:1.5]]\n尾条'), controller.signal, () => true)
+    expect(split.sent).toBe(code.slice(0, 12000))
+    expect(split.restLines).toEqual([{ text: '[[NEXT]]\n~~~', pause: 0 }, { text: '尾条', pause: 1500 }])
   } finally { vi.unstubAllGlobals() }
 })
 

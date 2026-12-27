@@ -177,7 +177,7 @@ impl BotPanel {
         }
     }
 
-    fn wake_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn wake_card(&mut self, cognitive: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use crate::i18n::tr;
         let enabled = self.form["wakeup"]["enabled"] == true;
         let mut card = style::settings_card(tr("自主活动"), "", self.palette, cx)
@@ -191,6 +191,16 @@ impl BotPanel {
             card = card.child(pair(
                 self.field("/wakeup/quietStart", tr("免打扰开始（HH:MM，可留空）"), false, window, cx),
                 self.field("/wakeup/quietEnd", tr("免打扰结束（HH:MM，可留空）"), false, window, cx)));
+        }
+        let settings = &self.form["settings"];
+        if cognitive && settings["mind"]["memory"] == true {
+            let reflect = settings["reflection"].is_string();
+            let proactive = settings["reflection"] == "proactive";
+            let mut actions = style::actions().child(self.choice("reflection", tr("空闲反思"), reflect, window, cx, Self::toggle_reflection));
+            if reflect {
+                actions = actions.child(self.choice("proactive", tr("允许主动发言"), proactive, window, cx, Self::toggle_proactive));
+            }
+            card = card.child(actions);
         }
         let edit = &self.form["wakeup"]["edit"];
         if edit.is_null() && enabled && self.form["botId"].is_string() {
@@ -239,10 +249,7 @@ impl BotPanel {
     }
 
     fn mind_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let settings = &mut self.form["settings"];
-        let mind = settings["mind"].clone();
-        let reflect = settings["reflection"].is_string();
-        let proactive = settings["reflection"] == "proactive";
+        let mind = self.form["settings"]["mind"].clone();
         let mut presets = style::actions();
         let mut custom = true;
         for (i, name) in [crate::i18n::tr("纯工具型"), crate::i18n::tr("固定人格型"), crate::i18n::tr("成长人格型")].into_iter().enumerate() {
@@ -277,14 +284,7 @@ impl BotPanel {
             card = card.child(self.field("/settings/userName", crate::i18n::tr("我的称呼 · 留空时从自我介绍中识别"), false, window, cx));
             card = card.child(style::settings_hint(crate::i18n::tr("成功回复后按本轮对话更新人物档案。自定义思考阶段输出时需在 JSON 中提供 contacts。"), self.palette));
         }
-        let mut actions = style::actions();
-        if mind["memory"] == true {
-            actions = actions.child(self.choice("reflection", crate::i18n::tr("空闲反思"), reflect, window, cx, Self::toggle_reflection));
-            if reflect {
-                actions = actions.child(self.choice("proactive", crate::i18n::tr("允许主动发言"), proactive, window, cx, Self::toggle_proactive));
-            }
-        }
-        card.child(actions).child(style::settings_hint(crate::i18n::tr("学习和整理需长期记忆、嵌入模型与空闲反思。反思会调用模型，可能产生费用。"), self.palette))
+        card.child(style::settings_hint(crate::i18n::tr("学习和整理需长期记忆、嵌入模型与空闲反思。反思会调用模型，可能产生费用。"), self.palette))
     }
 
     pub(super) fn file_button(&self, id: &'static str, title: &'static str, mode: Mode,
@@ -443,7 +443,7 @@ impl BotPanel {
         }
         body = body.child(style::settings_surface(palette, cx).child(options));
         if self.showing("bot-wake") {
-            let wake = self.wake_card(window, cx);
+            let wake = self.wake_card(cognitive, window, cx);
             body = body.child(self.reveal("bot-wake", wake));
         }
         if !new && self.showing("bot-project-links") {
