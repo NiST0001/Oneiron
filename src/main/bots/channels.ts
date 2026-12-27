@@ -117,6 +117,19 @@ export class BotChannels extends JsonSettingsStore {
     }
   }
 
+  stopBot(botId: string) {
+    // The collection hides this Bot from sync until removal settles. Keep its
+    // bindings and journal intact while delivery and memory receipts drain.
+    return this.enqueue(async () => {
+      const stops = [...this.logins].filter(([, login]) => login.account.botId === botId).map(([id, login]) => {
+        this.logins.delete(id)
+        return login.stop()
+      })
+      const failure = (await Promise.allSettled(stops)).find(result => result.status === 'rejected')
+      if (failure) throw failure.reason
+    })
+  }
+
   start() {
     return this.enqueue(async () => {
       const accounts = await this.accounts()

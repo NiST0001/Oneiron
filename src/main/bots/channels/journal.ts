@@ -8,16 +8,16 @@ import type { GroupRunner, Message } from '../groups'
 import type { IncomingText, Peer, ReplyPart } from './adapter'
 import type { QQGroup } from './qq-groups'
 import { GroupJournal } from './journal/groups'
+import { channelPersonId, channelTopic } from './identity'
 
 export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
 type Usage = Awaited<ReturnType<GroupRunner>>['usage']
-function dialogue(row: Record<string, unknown>, botId: string, name: string): Message[] {
+function dialogue(row: Record<string, unknown>, botId: string, name: string, personId: string): Message[] {
   const seq = Number(row.seq) * 2, time = Number(row.time)
   if (row.state === 'outbound') return [{ seq, time, botId, name, text: String(row.answer), notice: 0, memberPost: true }]
-  return [
-    { seq, time, botId: null, name: String(row.name || row.sender), text: String(row.body), notice: 0 },
-    { seq: seq + 1, time, botId, name, text: String(row.answer), notice: 0 }
-  ]
+  const messages: Message[] = [{ seq, time, botId: null, personId, name: String(row.name || row.sender), text: String(row.body), notice: 0 }]
+  if (row.answer) messages.push({ seq: seq + 1, time, botId, name, text: String(row.answer), notice: 0 })
+  return messages
 }
 
 const active = "'queued','busy','running','sending'"
@@ -136,16 +136,28 @@ export class ChannelJournal extends GroupJournal {
     }
   }
 
-  record(seq: number, usage: Usage) {
-    if (usage) this.statement('INSERT INTO channel_usage VALUES(?,?,?,?)').run(seq, usage.tokens, usage.cost ?? null, Number(!!usage.partial))
+  record(seq: number, account: string, m: IncomingText, usage: Usage) {
+    // History can be cleared and its rowid reused while delivery memory is running.
+    if (usage) this.statement(`INSERT INTO channel_usage SELECT seq,?,?,? FROM delivery
+      WHERE seq=? AND account=? AND kind=? AND room=? AND sender=? AND message=?
+      ON CONFLICT(seq) DO UPDATE SET tokens=tokens+excluded.tokens,
+        partial=partial OR excluded.partial OR ((cost IS NULL) <> (excluded.cost IS NULL)),
+        cost=CASE WHEN cost IS NULL THEN excluded.cost ELSE cost+coalesce(excluded.cost,0) END`)
+      .run(usage.tokens, usage.cost ?? null, Number(!!usage.partial), seq, account, m.kind, m.conversation, m.sender, m.id)
   }
 
   history(account: string, m: IncomingText, turns: number, botId: string, name: string, before: number) {
     const rows = this.statement(`SELECT seq,time,sender,name,body,answer,rest,state FROM delivery
-      WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND answer<>'' ORDER BY seq DESC LIMIT ?`)
+      WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND (answer<>'' OR state='ignored') ORDER BY seq DESC LIMIT ?`)
       .all(account, m.kind, m.conversation, m.sender, before, turns)
-    const rest = String(rows[0]?.rest ?? '')
-    const messages = rows.reverse().flatMap(row => dialogue(row, botId, name))
+    // Silent turns count towards context, but only a delivered answer supersedes its predecessor's remainder.
+    const latest = rows[0]?.state === 'ignored' ? this.statement(`SELECT rest FROM delivery
+      WHERE account=? AND kind=? AND room=? AND sender=? AND seq<? AND answer<>'' ORDER BY seq DESC LIMIT 1`)
+      .get(account, m.kind, m.conversation, m.sender, before) : rows[0]
+    const rest = String(latest?.rest ?? '')
+    const [, provider, appId] = JSON.parse(account)
+    const personId = channelPersonId({ provider, appId }, m)
+    const messages = rows.reverse().flatMap(row => dialogue(row, botId, name, personId))
     if (m.kind !== 'direct' || !m.quoteId) return { messages, rest }
     const row = this.quote(account, m.conversation, m.quoteId, [], before, m.sender)
     if (!row) return { messages, rest }
@@ -158,14 +170,17 @@ export class ChannelJournal extends GroupJournal {
 
   recentQQ(accounts: string[], bot: Pick<Bot, 'botId' | 'name' | 'settings'>): GroupHistory[] {
     const rows = this.statement(`SELECT account,seq,time,kind,room,sender,name,body,answer,state FROM delivery
-      WHERE account IN (SELECT value FROM json_each(?)) AND answer<>'' ORDER BY time DESC,seq DESC LIMIT ?`)
+      WHERE account IN (SELECT value FROM json_each(?)) AND (answer<>'' OR state='ignored') ORDER BY time DESC,seq DESC LIMIT ?`)
       .all(JSON.stringify(accounts), bot.settings.contextTurns)
     return rows.reverse().map(row => {
       const [, provider, appId] = JSON.parse(String(row.account))
       const name = provider !== 'qq' ? channelName(provider) + ' ' + appId + (row.kind === 'group' ? ' 群 ' : ' 私聊 ') + row.room
         : row.kind === 'group' ? 'QQ 群聊' : 'QQ 私聊'
-      const id = JSON.stringify([provider, appId, row.kind, row.room, row.sender])
-      return { id, name, source: name, messages: dialogue(row, bot.botId, bot.name) }
+      const message = { kind: row.kind === 'group' ? 'group' as const : 'direct' as const,
+        conversation: String(row.room), sender: String(row.sender) }
+      const id = channelTopic({ provider, appId }, message)
+      const personId = channelPersonId({ provider, appId }, message)
+      return { id, name, source: name, messages: dialogue(row, bot.botId, bot.name, personId) }
     })
   }
 

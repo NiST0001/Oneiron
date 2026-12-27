@@ -185,7 +185,9 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const projects = new ProjectStore(userData)
   const subagents = new SubagentSettingsStore(() => subagentSettingsFilePath(userData))
   const organization = new SessionOrganizationStore(() => sessionOrganizationFilePath(userData))
-  const ledger = new UsageLedger({ ledgerPath: join(userData, 'oneiron-usage-ledger.json'), sessionRoot: sdk.sessions })
+  const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir, settings)
+  const ledger = new UsageLedger({ ledgerPath: join(userData, 'oneiron-usage-ledger.json'), sessionRoot: sdk.sessions,
+    botSessionRoots: bots && (() => bots.usageSessionRoots()) })
   // Cold construction only: the explicit Models snapshot opens credential-blind metadata.
   const catalog = createNativeModelCatalog({ agentDir: sdk.agentDir, fixedPaths: paths.catalogSdkPaths })
   const usageDomain = createNativeP4UsageDomain({ ledger: {
@@ -203,7 +205,6 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   } })
   const runtimeFactory = readOnly ? createReadOnlyAgentRuntime(paths.runtimeEntry)
     : createNodeAgentRuntime({ nodeExecutable: paths.nodeExecutable, cliPath: paths.runtimeEntry })
-  const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir, settings)
   const resourcesChanged = () => { if (owner.isCurrent) bridge.notifyPluginResourcesChanged() }
   const creation = bots && createCreationDomain({
     userData,
@@ -582,7 +583,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotGroup, event)
         }, botId => {
           if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotChannels, { botId })
-        })] : []),
+        }, sessionPath => ledger.captureSession(sessionPath))] : []),
       ...createRuntimeDomains({
         readOnly, bridge, conversation, catalog, visibility, subagents, questionSettings,
         currentAuth, getHistoryReader, documentClosed, assertCurrent

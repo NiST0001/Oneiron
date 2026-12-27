@@ -3,6 +3,7 @@ import type { Message } from '../groups'
 import { recentMessages } from '../groups/context'
 import type { Account, IncomingText } from './adapter'
 import type { ChannelJournal } from './journal'
+import { channelPersonId } from './identity'
 import { groupSettings } from './settings'
 import { accountId, permitted } from './registry'
 
@@ -27,12 +28,13 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
   for (const row of rows) {
     const self = row.state === 'outbound'
     if (!self) history.push({ seq: row.seq * 2, time: row.time, botId: null, name: name(row.sender, row.name),
+      personId: channelPersonId(account, { kind: 'group', conversation: room, sender: row.sender }),
       text: row.text, notice: 0, quote: quote(row.quoteId, row.seq) })
     if (row.answer) history.push({ seq: row.seq * 2 + 1, time: row.time, botId: bot.botId, name: bot.name,
       text: row.answer, notice: 0, memberPost: self })
   }
   history.push({ seq: seq * 2, time: m.timestamp ?? Date.now(), botId: null, name: name(m.sender, m.nickname),
-    text: m.text, notice: 0, quote: quote(m.quoteId) })
+    personId: channelPersonId(account, m), text: m.text, notice: 0, quote: quote(m.quoteId) })
   const messages = recentMessages(history, { ...bot.settings, contextTurns: Math.min(settings.limit, bot.settings.contextTurns),
     contextTokens: Math.min(settings.tokens, bot.settings.contextTokens) })
   const included = new Set(messages.map(row => row.seq))

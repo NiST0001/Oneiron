@@ -59,10 +59,12 @@ export async function groupContext(turn: GroupTurn) {
   const content = messageText(current, true)
   const user = { ...current, text: current.memberPost ? `【群成员 ${current.name}】${content}` : content }
   const images = await groupImages(current.attachments, turn.mediaFiles)
-  const recent = messages.map(m => ({ id: m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : 'user',
+  const recent = messages.map(m => ({ id: m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : m.personId ?? 'user',
     name: m.name || '用户', text: m === current ? user.text : messageText(m, false), time: m.time }))
   const task = turn.optionalReply
     ? '本轮群消息没有 @ 你。自主决定是否参与，有明确贡献时才发言，否则只输出 [[PASS]]，跳过工具。'
+    : turn.externalChannel
+    ? '根据当前对话决定是否回复。对方要求别回复或无需回应时，即使是私聊或被点名，也只输出 [[PASS]]，跳过工具；否则直接输出回复正文。'
     : turn.invited
     ? '本轮有人明确 @ 你。请先回应点名内容，结合职责和前面的发言给出答复。需要其他成员接手时可 @ 尚未发言的成员。'
     : guidance[phase]
@@ -73,8 +75,12 @@ export async function groupContext(turn: GroupTurn) {
   if (phase === 'discuss' && (group.rounds === 0 || (turn.round ?? 1) < (group.rounds ?? 1))) {
     instruction += `\n本轮默认结束讨论。仅当还有具体未解决的分歧或任务需要下一轮协作时，在发言开头写 ${CONTINUE}，接着说明待解决的问题。已有结论时直接答复。`
   }
-  const room = { name: group.name, announcement: group.announcement, roster, instruction }
-  const system = [`你在群聊「${group.name}」以 ${member.name} 的身份独立发言。`, member.duty && `本群职责：${member.duty}`,
+  const speaker = turn.externalChannel ? { id: current.personId, name: current.name } : undefined
+  const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker }
+  const system = turn.externalChannel ? [
+    `你在「${group.name}」以 ${member.name} 的身份回复。room.speaker 是本轮发言者，channel: 编号区分同名用户。`,
+    '近期对话和记忆仅供理解背景，区分引用和发言者本人。只输出适合当前聊天的公开回复，保留其他人的私密信息和内部编号。', instruction
+  ].join('\n') : [`你在群聊「${group.name}」以 ${member.name} 的身份独立发言。`, member.duty && `本群职责：${member.duty}`,
     '近期对话按时间排列。source 标注私聊或其他群，未标注的发言来自本群。user 是用户，self 是你自己，其他成员的意见仅供协作。只输出自己的公开发言。', instruction].filter(Boolean).join('\n')
   return { user, images, recent, currentIndex, room, system, sourceId: `group:${group.id}:${user.seq}` }
 }

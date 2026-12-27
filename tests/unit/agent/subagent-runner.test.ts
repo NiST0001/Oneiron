@@ -153,6 +153,32 @@ it('does not create a model request after cancellation during setup', async () =
   expect(mocks.create).not.toHaveBeenCalled()
 })
 
+it.each([['stop', 'completed'], ['error', 'failed'], ['aborted', 'aborted']])('keeps empty %s results free of placeholder text', async (stopReason, status) => {
+  const h = setup()
+  mocks.create.mockResolvedValueOnce({ session: {
+    agent: {}, messages: [{ role: 'assistant', stopReason }], abort: async () => {}, dispose: h.dispose,
+    subscribe: () => () => {}, prompt: async () => {}, getLastAssistantText: () => undefined
+  } })
+  const result = await h.run({ name: 'worker', task: 'inspect' }, new AbortController().signal, () => {})
+  expect(result).toMatchObject({ status, text: '' })
+})
+
+it.each(['length', 'toolUse'])('rejects an unfinished channel reply (%s) without copying pre-tool text', async stopReason => {
+  const h = setup()
+  const getLastAssistantText = vi.fn(() => 'checking private data')
+  mocks.create.mockResolvedValueOnce({ session: {
+    agent: {}, messages: [
+      { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'checking private data' }] },
+      { role: 'toolResult' }, { role: 'assistant', stopReason, content: [] }
+    ], abort: async () => {}, dispose: h.dispose, subscribe: () => () => {}, prompt: async () => {}, getLastAssistantText
+  } })
+  const result = await h.run({ name: 'group', task: 'reply', botGroup: { externalChannel: true },
+    workerSession: SessionManager.inMemory('/project') }, new AbortController().signal, () => {})
+  expect(result.status).toBe('failed')
+  expect(result.text).not.toContain('checking private data')
+  expect(getLastAssistantText).not.toHaveBeenCalled()
+})
+
 it('honors the snapshotted turn and result-length limits', async () => {
   const h = setup()
   let notify!: (event: { type: 'turn_start' }) => void
@@ -206,9 +232,9 @@ it.each(['completed', 'aborted', 'failed'] as const)('includes independent usage
   let shutdownUsageSent = false
   const unsubscribe = vi.fn()
   const assistant = { role: 'assistant' as const, content: [], api: 'anthropic-messages' as const,
-    provider: 'fixture', model: 'fixture', usage: unitUsage(), stopReason: 'stop' as const, timestamp: 1 }
+    provider: 'fixture', model: 'fixture', usage: { ...unitUsage(), reasoning: 1, cacheWrite1h: 2 }, stopReason: 'stop' as const, timestamp: 1 }
   const toolResult = { role: 'toolResult' as const, toolCallId: 'child-tool', toolName: 'read',
-    content: [], isError: false, timestamp: 2, usage: unitUsage() }
+    content: [], isError: false, timestamp: 2, usage: { ...unitUsage(), reasoning: 2, cacheWrite1h: 3 } }
   mocks.create.mockImplementationOnce(async () => ({ session: {
     agent: {}, messages: [assistant], dispose: h.dispose,
     subscribe: (listener: typeof notify) => { notify = listener; return unsubscribe },
@@ -236,7 +262,7 @@ it.each(['completed', 'aborted', 'failed'] as const)('includes independent usage
   } }))
   const result = await h.run({ name: 'worker', task: 'inspect' }, controller.signal, () => {})
   expect(result.status).toBe(status)
-  expect(result.usage).toEqual({ input: 5, output: 10, cacheRead: 15, cacheWrite: 20, totalTokens: 50,
+  expect(result.usage).toEqual({ input: 5, output: 10, cacheRead: 15, cacheWrite: 20, reasoning: 3, cacheWrite1h: 5, totalTokens: 50,
     cost: { input: 5, output: 10, cacheRead: 15, cacheWrite: 20, total: 50 } })
   expect(h.parent.messages).toEqual([])
   expect(unsubscribe).toHaveBeenCalledOnce()
@@ -547,19 +573,19 @@ it.each(['unavailable', 'sdk-error'] as const)('rejects an %s configured default
   expect(h.parent.model).toEqual({ provider: 'fixture', id: 'fixture' })
 })
 
-it('accounts actual selected-child usage without charging parent context or altering model', async () => {
+it.each([{}, { reasoning: 0, cacheWrite1h: 0 }])('preserves selected-child usage splits %j without charging parent context or altering model', async (splits) => {
   const fixture = modelRuntimeFixture()
   const h = setup(false, 'off', fixture.runtime)
   let notify!: (event: AgentSessionEvent) => void
   const assistant = { role: 'assistant' as const, content: [], api: 'anthropic-messages' as const,
-    provider: 'provider-b', model: 'same-id', usage: unitUsage(), stopReason: 'stop' as const, timestamp: 1 }
+    provider: 'provider-b', model: 'same-id', usage: { ...unitUsage(), ...splits }, stopReason: 'stop' as const, timestamp: 1 }
   mocks.create.mockImplementationOnce(async () => ({ session: {
     agent: {}, messages: [assistant], abort: async () => {}, dispose: h.dispose,
     subscribe: (listener: typeof notify) => { notify = listener; return () => {} }, getLastAssistantText: () => 'done',
     prompt: async () => { notify({ type: 'message_end', message: assistant }) }
   } }))
   const result = await h.run({ name: 'worker', task: 'inspect', model: { provider: 'provider-b', id: 'same-id' } }, new AbortController().signal, () => {})
-  expect(result.usage).toEqual(unitUsage())
+  expect(result.usage).toStrictEqual({ ...unitUsage(), ...splits })
   expect(h.parent.messages).toEqual([])
   expect(h.parent.model).toEqual({ provider: 'fixture', id: 'fixture' })
 })

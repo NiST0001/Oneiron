@@ -147,33 +147,135 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     const model = { provider: 'fixture', id: 'test' }
     const settings = botSettings(mode)
     expect(settings.qqIndependentContext).toBe(false)
-    const bot = { botId: 'a', name: 'A', cwd: root, model, status: 'active', settings, tools: [] } as unknown as Bot
+    const { toolMind } = await import('../../../../src/shared/bots')
+    settings.mind = { ...toolMind, people: true, network: true }
+    const bot = { botId: 'a', name: 'A', cwd: root, model, status: 'active', settings, tools: [], embedding: {} } as unknown as Bot
     const branch = [{ type: 'message', id: 'u', parentId: null, message: { role: 'user', content: '桌面私聊', timestamp: 1 } }]
     const ctx = { isIdle: () => true, sessionManager: { getBranch: () => branch, getSessionId: () => 'sid' } }
-    const message = (text: string, time: number) => ({ seq: time, botId: null, name: 'B', text, time, notice: 0 })
-    const own = message('当前用户上文', 3)
-    const topics = ['内部群', '当前用户上文', '另一个 QQ 账号'].map((text, i) =>
-      ({ id: String(i), name: '测试', messages: [message(text, i + 2)] }))
-    const prompts: string[][] = []
+    const personId = 'channel:qq:1:direct:user'
+    const message = (text: string, time: number, name = 'B') => ({ seq: time, botId: null, name, text, time, notice: 0 })
+    const own = { ...message('当前用户上文', 3), personId }
+    const topics = [
+      { id: 'internal', name: '内部', messages: [message('内部群', 2)] },
+      { id: 'qq', name: 'QQ', messages: [own] },
+      { id: 'other', name: 'QQ', messages: [{ ...message('另一个 QQ 账号', 4), personId: 'channel:qq:2:direct:user' }] }
+    ]
+    const prompts: import('../../../../src/main/agent/subagents').SubagentTask[] = []
+    const calls: import('../../../../src/shared/bots').BotOperation[] = []
+    const batches: import('../../../../src/shared/bots').BotTurnEntry[][] = []
+    const fact = { id: 'fact', content: '喜欢红色', revision: 1 }
+    const contact = { id: personId, name: 'B', impression: '细心' }
+    const change = { operation: 'remember', content: '对方喜欢红色', weight: 60, confidence: 90 }
+    let answer = 'ok'
+    let cancelExtraction: (() => Promise<string>) | undefined
     const runtime = await createBotRuntime(async op => {
+      calls.push(op)
       if (op.action === 'profile') return bot
       if (op.action === 'recentGroups') return topics
+      if (op.action === 'people' && 'extraction' in op.source) await cancelExtraction?.()
       if (op.action === 'workers') return {}
+      if (op.action === 'cognition') return { social: [], strategy: [], character: [] }
+      if (op.action === 'recall') return [fact]
+      if (op.action === 'retain') { batches.push(op.entries); return { meter: [] } }
     }, join(root, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [],
       extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any), async task => {
-      prompts.push(JSON.parse(task.task).recentDialogue.slice(0, -1).map((m: { text: string }) => m.text))
-      return { name: task.name, status: 'completed', text: 'ok' }
+      if (task.name === 'memory') batches.push(JSON.parse(task.task).turn)
+      else prompts.push(task)
+      const text = task.name === 'understanding' ? '{"memoryIds":["fact"]}'
+        : task.name === 'decision' ? JSON.stringify({ goal: '继续', contacts: { people: [contact] } })
+        : task.name === 'memory' ? JSON.stringify({ changes: [change], observations: [
+          { entryId: JSON.parse(task.task).turn[0].id, contacts: { people: [contact] } }
+        ] }) : answer
+      return { name: task.name, status: 'completed', text }
     }, root, [], () => true)
     await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
     const member = { botId: 'a', name: 'A', duty: '' }
-    const turn = { id: 'qq-test', phase: 'direct', externalChannel: true, channelProvider: 'qq', member,
-      group: { id: 'qq', name: 'QQ', members: [member], host: 'a', mode: 'mention' }, messages: [own, message('接着说', 5)] }
-    for (const independent of [false, true, false]) {
-      settings.qqIndependentContext = independent
-      expect(JSON.parse(await runtime.group(JSON.stringify(turn), false)).text).toBe('ok')
-    }
+    const turn = { phase: 'direct', externalChannel: true, channelProvider: 'qq', member,
+      group: { id: 'qq', name: 'QQ', members: [member], host: 'a', mode: 'mention' } }
     const all = ['桌面私聊', '内部群', '当前用户上文', '另一个 QQ 账号']
-    expect(prompts).toEqual([all, ['当前用户上文'], all])
+    const send = async (seq: number, text: string, sent = answer) => {
+      prompts.length = calls.length = 0
+      const request = { ...turn, id: `qq-${seq}`, messages: [own, { ...message(text, seq, `昵称${seq}`), personId }] }
+      const result = JSON.parse(await runtime.group(JSON.stringify(request), false))
+      expect(result.error).toBeUndefined()
+      expect(result.warning ?? '').toBe('')
+      if (result.text) {
+        expect(result.channelMemory.input.role).toBe('user')
+        expect(result.channelMemory.independent).toBe(settings.qqIndependentContext)
+        // Save a different setting while the platform is delivering this independent turn.
+        if (seq === 6) settings.qqIndependentContext = false
+        const receipt = await runtime.group(JSON.stringify({ ...request,
+          delivery: { memory: result.channelMemory, sent } }), false)
+        if (seq === 6) {
+          const progress = JSON.parse(await readFile(join(root, 'runtime', 'memory-batch.json'), 'utf8'))
+          expect(progress.pending).toContainEqual(expect.objectContaining({ scope: 'qq',
+            entries: expect.arrayContaining([expect.objectContaining({ id: 'group:qq:6' })]) }))
+          settings.qqIndependentContext = true
+        }
+        expect(JSON.parse(receipt)).toMatchObject({ text: '' })
+        if (cancelExtraction) expect(JSON.parse(receipt).error).toBeTruthy()
+        else expect(JSON.parse(receipt).error).toBeUndefined()
+      }
+      expect(calls.filter(op => op.action === 'recall')).toMatchObject([{ query: text }])
+      expect(prompts.map(task => task.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])
+      expect(prompts.at(-1)?.botGroup).toMatchObject({ externalChannel: true, qq: true })
+      return result.text
+    }
+    for (const [index, independent] of [false, true, false].entries()) {
+      settings.qqIndependentContext = independent
+      expect(await send(5 + index, '接着说')).toBe('ok')
+      for (const task of prompts) {
+        const payload = JSON.parse(task.task)
+        expect(payload.user).toBe('接着说')
+        expect(payload.recentDialogue.at(-1)).toMatchObject({ id: personId, name: `昵称${5 + index}` })
+        expect(payload.recentDialogue.find((m: { text: string }) => m.text === own.text)?.id).toBe(personId)
+        expect(payload.recentDialogue.slice(0, -1).map((m: { text: string }) => m.text))
+          .toEqual(independent ? ['当前用户上文'] : all)
+        expect(mode === 'direct' ? payload.memories : payload.memorySearchResults).toMatchObject([{ content: fact.content }])
+      }
+      const people = calls.filter(op => op.action === 'people' && 'turn' in op.source)
+      if (mode === 'cognition') expect(people).toMatchObject([{ update: { people: [{ id: personId }] } }])
+      else expect(people).toEqual([])
+    }
+
+    settings.contextTurns = 1
+    settings.memoryProfile.model = model
+    for (const [index, independent] of [false, true].entries()) {
+      settings.qqIndependentContext = independent
+      batches.length = 0
+      answer = independent ? '[[PASS]]' : 'ok'
+      const input = independent ? '这条不用回复' : '记住红色'
+      expect(await send(8 + index, input)).toBe(independent ? '' : 'ok')
+      const entries = batches.flat().filter(entry => entry.text.includes(input))
+      expect(entries).toMatchObject([{ role: 'user' }])
+      const replies = batches.flat().filter(entry => entry.parentId === entries[0]!.id && entry.role === 'assistant')
+      expect(replies.map(entry => entry.text)).toEqual(independent ? [] : ['ok'])
+      expect(JSON.stringify(batches)).not.toContain('[[PASS]]')
+      if (mode === 'cognition') {
+        expect(calls).toContainEqual(expect.objectContaining({ action: 'commit', changes: [change] }))
+        expect(calls).toContainEqual(expect.objectContaining({ action: 'people',
+          source: expect.objectContaining({ extraction: expect.any(String), peers: [personId] }) }))
+      }
+    }
+    answer = '这段草稿未送达'
+    batches.length = 0
+    await send(10, '只送达一段', '已送达片段')
+    expect(batches.flat().filter(entry => entry.role === 'assistant').map(entry => entry.text)).toEqual(['已送达片段'])
+    batches.length = 0
+    await send(11, '平台发送失败', '')
+    expect(batches.flat().map(entry => entry.role)).toEqual(['user'])
+    if (mode === 'cognition') {
+      cancelExtraction = () => runtime.group('qq-13', true)
+      await send(13, '在人物回执期间中止')
+      expect(calls.some(op => op.action === 'commit')).toBe(false)
+      cancelExtraction = undefined
+    }
+    settings.autoMemory = settings.modelMemory = false
+    settings.memoryProfile.model = null
+    batches.length = 0
+    answer = 'ok'
+    expect(await send(14, '关闭自动提炼')).toBe('ok')
+    expect(batches).toEqual([])
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
@@ -206,6 +308,73 @@ it('passes an attachment-only event to the member exactly once without placing t
     await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     vi.unstubAllGlobals()
+    await service.shutdown()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('records silent direct and mentioned turns with usage, keeping failures and literal mentions distinct', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-silent-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  let events!: ChannelEvents
+  const reply = vi.fn(async () => {})
+  const service = new BotChannels(root, { list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot },
+    async (_, turn) => {
+      expect((await groupContext(turn)).system).toContain('[[PASS]]')
+      const text = turn.messages.at(-1)!.text
+      return text === 'failure' ? { error: 'failed', text: '' } : { text: text === 'empty' ? '  ' : text, usage: { tokens: 17 } }
+    }, { qq: () => ({ async run(e) { events = e }, reply }) },
+    { async store() { return 'abc' }, async read() { return 'test' }, async remove() {} })
+  try {
+    await service.update('a', { provider: 'qq', appId: 'one', secret: 'test' })
+    events.receive({ ...direct, id: 'a', text: 'empty' })
+    events.receive({ ...group, id: 'b', text: '[[PASS]]' })
+    events.receive({ ...direct, id: 'c', text: 'failure' })
+    events.receive({ ...direct, id: 'd', text: 'literal [[PASS]]' })
+    await vi.waitFor(async () => {
+      const [row] = await service.update('a')
+      expect(row!.activity).toMatchObject([{ state: 'sent' }, { state: 'failed' },
+        { state: 'ignored', tokens: 17 }, { state: 'ignored', tokens: 17 }])
+    })
+    expect(reply).toHaveBeenCalledOnce()
+    expect(service.recentQQ(bot).flatMap(topic => topic.messages.map(m => m.text)))
+      .toEqual(['empty', '[[PASS]]', 'literal [[PASS]]', 'literal [[PASS]]'])
+  } finally {
+    await service.shutdown()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('accounts for delivery-time memory once and forwards only confirmed text', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-delivery-memory-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  let events!: ChannelEvents
+  const receipts: string[] = []
+  const reply = vi.fn(async (m: { id: string }) => {
+    if (m.id === 'bad') throw new Error('offline')
+    return { sent: 'first part', rest: 'pending' }
+  })
+  const service = new BotChannels(root, { list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot },
+    async (_, turn) => {
+      if (turn.delivery) {
+        receipts.push(turn.delivery.sent)
+        return { text: '', usage: { tokens: 3 } }
+      }
+      return { text: 'first part pending', usage: { tokens: 5, cost: 0.1 },
+        channelMemory: { independent: false, input: { role: 'user', id: turn.id, parentId: null, text: 'hello' }, tasks: [] } }
+    }, { qq: () => ({ async run(e) { events = e }, reply }) },
+    { async store() { return 'abc' }, async read() { return 'test' }, async remove() {} })
+  try {
+    await service.update('a', { provider: 'qq', appId: 'one', secret: 'test' })
+    events.receive({ ...direct, id: 'good' })
+    events.receive({ ...direct, id: 'bad' })
+    await vi.waitFor(async () => {
+      const [row] = await service.update('a')
+      expect(row!.activity).toMatchObject([{ state: 'failed', tokens: 8 }, { state: 'more', tokens: 8 }])
+    })
+    expect(receipts).toEqual(['first part', ''])
+    expect(reply).toHaveBeenCalledTimes(2)
+  } finally {
     await service.shutdown()
     await rm(root, { recursive: true, force: true })
   }

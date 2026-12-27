@@ -305,6 +305,7 @@ impl BotPanel {
                     if self.selected["botId"] == id { self.selected = Value::Null; }
                     if self.page == Page::Profile && self.form["botId"] == id { self.show(Page::List, Value::Null); }
                     self.bot_paths.remove(&id);
+                    self.error = data["warning"].as_str().map(crate::i18n::message);
                     cx.emit(BotDeleted { id });
                 }
                 _ => {

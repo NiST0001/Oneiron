@@ -3,7 +3,7 @@ import type { BotSettings, GroupHistory } from '../../shared/bots'
 import { dialogueEntry } from './dialogue'
 import { windowStart } from './context'
 import { messageText, startsTurn, type groupContext } from './groups/context'
-import type { GroupTurn } from './groups'
+import type { GroupTurn, Message } from './groups'
 
 export type WindowMessage = ContextEvent['messages'][number]
 type Context = Awaited<ReturnType<typeof groupContext>>
@@ -23,18 +23,16 @@ function topic(id: string, seq: number, lines: Line[], images: Context['images']
 export function sharedWindow(branch: SessionEntry[], from: number, afterTime: number, settings: BotSettings,
   history: GroupHistory[], botId: string, incoming?: WindowMessage, current?: CurrentTopic) {
   const slots: Slot[] = []
-  // The journal keys shared topics by [provider, appId, kind, room, sender].
-  // The live group transcript replaces every sender's slice of this room.
+  // The live group transcript replaces the journal slice for this account and room.
   const room = current?.turn.channelRoom
-  const roomPrefix = room && JSON.stringify([room.provider, room.appId, 'group', room.room]).slice(0, -1) + ','
   for (const { id, name, source, messages } of history) {
-    if (roomPrefix && id.startsWith(roomPrefix)) continue
+    if (room && id === current?.turn.group.id) continue
     const first = messages[0]!
     if (first.time <= afterTime) continue
     // A manually resumed direct message can predate later replies in the same journal.
     if (current?.turn.externalChannel && !room && id === current.turn.group.id && first.seq >= current.context.user.seq) continue
-    const lines = messages.map(m => ({ source: source ?? '群聊：' + name, groupId: id,
-      id: m.botId ? m.botId === botId ? 'self' : 'bot:' + m.botId : 'user',
+    const lines = messages.map((m: Message) => ({ source: source ?? '群聊：' + name, groupId: id,
+      id: m.botId ? m.botId === botId ? 'self' : 'bot:' + m.botId : m.personId ?? 'user',
       name: m.name || '用户', text: messageText(m, false), time: m.time }))
     const item = topic(id, first.seq, lines)
     slots.push({ time: first.time, message: item.message, topic: item })

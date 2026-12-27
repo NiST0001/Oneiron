@@ -1,9 +1,11 @@
 import { expect } from 'vitest'
 import { withCognition, dbTest } from './cognition-db'
 import { transaction } from '../../../../src/main/postgres/runtime'
-import { botSettings, mindOf, toolMind, type BotOperation } from '../../../../src/shared/bots'
+import { botSettings, mindOf, toolMind, type Bot, type BotOperation } from '../../../../src/shared/bots'
 import { changeMind as apply, project, snapshot } from '../../../../src/main/bots/cognition/personality-store'
 import { botState } from '../../../../src/main/bots/reflection'
+import { runGroupTurn } from '../../../../src/main/bots/groups/runtime'
+import { observe, peopleContext, peoplePage } from '../../../../src/main/bots/cognition/social-store'
 
 const changeMind = (...[db, op, settings]: Parameters<typeof apply>) => transaction(db, () => apply(db, op, settings))
 const mind = { ...toolMind, growth: true, personality: true }
@@ -85,6 +87,125 @@ dbTest('reuses reflection for all modules and only projects enabled information 
   expect(tool.social.map(t => t.kind)).toEqual(['preference'])
   expect(JSON.stringify(tool).length).toBeLessThan(JSON.stringify(active).length)
   expect(JSON.stringify(active)).not.toContain('经历 a')
+})
+
+dbTest('discovers people and links from cited memories without replacing newer observations', async (db, root) => {
+  const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
+  await observe(db, owner, enabled, { action: 'people', source: { turn: 'now' }, update: {
+    people: [{ id: 'a', name: '青', identity: '导师', impression: '认真' }],
+    links: [{ from: 'self', to: 'a', label: '同事', status: 'confirmed', trust: '信任' }]
+  } })
+  const state = botState(root, async op => {
+    if (op.action === 'reflect') return [{ id: 'm', revision: 2, content: '青说小白是她的同学' }]
+    if (op.action === 'cognition') return project(db, enabled, op.query)
+    if (op.action === 'people') await observe(db, owner, enabled, op)
+  })
+  await state.review(async () => JSON.stringify({ contacts: [
+    { memoryId: 'unknown', people: [{ id: 'x', name: '未引用' }] },
+    { memoryId: 'm', people: [{ id: 'p1', identity: '学生', impression: '旧印象' }, { id: 'b', name: '小白' }],
+      links: [{ from: 'p1', to: 'b', label: '同学', status: 'reported' },
+        { from: 'self', to: 'p1', label: '陌生人', status: 'ended', trust: '未知' }] }
+  ] }), false, () => {}, () => true, enabled)
+  const page = await peoplePage(db, owner, 'p1')
+  expect(page.people.slice(2)).toMatchObject([{ identity: '导师', impression: '认真' }, { id: 'p2', name: '小白' }])
+  expect(page.links).toMatchObject([{ label: '同事', status: 'confirmed', trust: '信任' }, { from: 'p1', to: 'p2', label: '同学' }])
+  expect(page.events[0]?.source).toEqual({ memory: 'm', revision: 2 })
+})
+
+dbTest('reuses a cited bot ID through reflection, direct interaction and extraction', async (db, root) => {
+  const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
+  const id = 'bot:member-123'
+  const state = botState(root, async op => {
+    if (op.action === 'reflect') return [{ id: 'm', revision: 1, content: `青 [${id}] 参与了编剧` }]
+    if (op.action === 'cognition') return project(db, enabled, op.query)
+    if (op.action === 'people') await observe(db, owner, enabled, op)
+  })
+  await state.review(async () => JSON.stringify({ contacts: { memoryId: 'm', peers: ['bot:member'],
+    people: [{ id, name: '青', identity: '编剧' }, { id: 'bot:member', name: '错引' }] } }), false, () => {}, () => true, enabled)
+  await observe(db, owner, enabled, { action: 'people', source: { turn: 'g', peers: [id] },
+    update: { people: [{ id, name: '青', impression: '认真' }] } })
+  await observe(db, owner, enabled, { action: 'people', source: { extraction: 'g', peers: [id] },
+    update: { links: [{ from: 'self', to: id, label: '合作', status: 'confirmed' }] } })
+  const page = await peoplePage(db, owner, id)
+  expect(page.people.slice(2)).toMatchObject([{ id, identity: '编剧', impression: '认真' }])
+  expect(page.links).toMatchObject([{ to: id }])
+})
+
+dbTest('uses recent speakers as cross-room link endpoints only, ignoring model grants and names', async db => {
+  const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
+  const current = 'channel:qq:1:direct:1', prior = 'channel:qq:1:group:2:2', hidden = 'bot:other'
+  await observe(db, owner, enabled, { action: 'people', source: { turn: 'earlier', peers: [prior, hidden] },
+    update: { people: [{ id: prior, name: '青' }, { id: hidden, name: '白' }] } })
+  const member = { botId: 'me', name: '星', duty: '' }
+  const settings = botSettings('cognition')
+  settings.mind = enabled
+  const contacts = { linkPeers: [hidden], people: [{ id: current }, { id: prior, name: '冒名' },
+    { id: 'temp', name: '白', impression: '错认' }], links: [prior, hidden].map(to => ({ from: current, to, label: '同事', status: 'reported' as const })) }
+  const result = await runGroupTurn({ id: 't', phase: 'direct', member, externalChannel: true,
+    group: { id: 'g', name: '私聊', mode: 'free', rounds: 1, announcement: '', host: 'me', members: [member] },
+    messages: [{ seq: 1, time: 2, botId: null, name: '甲', text: hidden, personId: current, notice: 0 }] },
+  { settings } as Bot, new AbortController().signal, {
+    history: async () => [{ id: prior, name: '青', text: hidden, time: 1 }],
+    prepare: async () => ({ details: {}, contacts }), respond: async () => '好',
+    call: async op => { if (op.action === 'people') await observe(db, owner, enabled, op) },
+    remember: async entries => { expect(entries[0]).toMatchObject({ peers: [current], linkPeers: [prior] }) }
+  })
+  expect(result.warning).toBe('')
+  expect((await peoplePage(db, owner, current)).links).toMatchObject([{ from: current, to: prior }])
+  expect((await peoplePage(db, owner, prior)).people).toContainEqual(expect.objectContaining({ id: prior, name: '青' }))
+  expect((await peoplePage(db, owner, hidden)).events).toHaveLength(1)
+})
+
+dbTest('keys external peers by source ID and deduplicates extraction independently of peer order', async db => {
+  const owner = { name: '星', userName: '小白' }, enabled = { ...mind, people: true, network: true }
+  const a = 'channel:qq:1:direct:12', b = a + '3'
+  for (const peers of [[a,b], [b,a]]) await observe(db, owner, enabled, { action: 'people', source: { extraction: 'batch', peers },
+    update: { people: [{ id: a, name: '小白' }, { id: b, name: '小白' }, { id: 'user', impression: '渠道发言者' }],
+      links: [{ from: a, to: b, label: '朋友', status: 'reported' }, { from: 'user', to: b, label: '朋友', status: 'reported' }] } })
+  const page = await peoplePage(db, owner, 'user')
+  expect(page.people.map(p => p.id)).toEqual(['self','user',a,b])
+  expect(page.events).toEqual([])
+  expect(page.links).toEqual([])
+  expect((await peoplePage(db, owner, a)).events).toHaveLength(2)
+  for (let i = 0; i < 5; i++) await observe(db, owner, enabled, { action: 'people', source: { turn: String(i) },
+    update: { people: [{ id: 'other', name: '路人' + i }] } })
+  expect((await peopleContext(db, owner, enabled, `【${a}】`)).contacts?.links).toMatchObject([{ from: a, to: b }])
+})
+
+dbTest('limits profile and link edits to the channel peers of each observation', async db => {
+  const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
+  const a = 'channel:qq:1:direct:12', b = 'channel:milky:2:12'
+  await observe(db, owner, enabled, { action: 'people', source: { turn: 'a', peers: [a] },
+    update: { people: [{ id: a, name: '青' }] } })
+  const before = await peoplePage(db, owner, a)
+  for (const source of [{ turn: 'b', peers: [b] }, { extraction: 'b', peers: [b] }, { turn: 'local' }]) {
+    await observe(db, owner, enabled, { action: 'people', source, update: {
+      people: [{ id: a, name: '冒名', identity: '错认' }],
+      links: [{ from: 'self', to: a, label: '朋友', status: 'confirmed' }]
+    } })
+  }
+  expect(await peoplePage(db, owner, a)).toEqual(before)
+})
+
+dbTest('combines discoveries for one memory and derives its channel peers from that fact alone', async (db, root) => {
+  const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
+  const a = 'channel:qq:1:group:2:123', b = 'channel:milky:2:12'
+  const state = botState(root, async op => {
+    if (op.action === 'reflect') return [{ id: 'm', revision: 3, content: `[${a}] 提到同事青` },
+      { id: 'other', revision: 1, content: `[${b}] 打招呼` }]
+    if (op.action === 'cognition') return project(db, enabled, op.query)
+    if (op.action === 'people') await observe(db, owner, enabled, op)
+  })
+  await state.review(async () => JSON.stringify({ contacts: [
+    { memoryId: 'm', peers: [b], people: [{ id: a, name: '白' }, { id: b, name: '错引' },
+      { id: a.slice(0,-1), name: '前缀' }, { id: 'user', impression: '错认' }] },
+    { memoryId: 'm', people: [{ id: 'x', name: '青' }], links: [{ from: a, to: 'x', label: '同事', status: 'reported' }] }
+  ] }), false, () => {}, () => true, enabled)
+  const page = await peoplePage(db, owner, a)
+  expect(page.people.map(p => p.id)).toEqual(['self', 'user', 'p1', a])
+  expect(page.links).toMatchObject([{ from: a, to: 'p1', label: '同事' }])
+  expect(page.events.map(e => e.source)).toEqual(Array(2).fill({ memory: 'm', revision: 3 }))
+  expect((await peoplePage(db, owner, 'user')).events).toEqual([])
 })
 
 dbTest('runs one three-stage reflection and ignores disabled mood, speech and merged duplicate evidence', async (db, root) => {

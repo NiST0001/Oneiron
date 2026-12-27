@@ -50,27 +50,50 @@ export class BotCollection {
     })
   }
 
-  // External homes have one profile-local pointer each. Never scan their siblings.
   async list() {
+    const { rows: entries } = await this.summaries()
+    for (const { row, ...entry } of entries) this.entries.set(row.botId, entry)
+    return entries.map(({ row }) => row)
+  }
+
+  async usageSessionRoots() {
+    const { rows, failed } = await this.summaries(true)
+    return { paths: rows.map(({ paths }) => paths.sessions), failed }
+  }
+
+  // External homes have one profile-local pointer each. Never scan their siblings.
+  private async summaries(forUsage = false) {
     const folders = await readdir(this.root, { withFileTypes: true }).catch(error => {
       if (error.code === 'ENOENT') return []
       throw error
     })
     const rows = []
+    let failed = false
     for (const folder of folders) {
       const local = join(this.root, folder.name)
       const external = folder.isFile() && folder.name.endsWith(locationSuffix)
       if (!external && !folder.isDirectory()) continue
-      const home = external ? (await readJson<{ root: string } | null>(local, null))?.root : local
-      if (!home) continue
-      const paths = botStoragePaths(home)
-      const summary = await readJson<BotSummary | null>(paths.summary, null)
-      if (!summary || (external && folder.name !== summary.botId + locationSuffix) || this.deleting.has(summary.botId)) continue
-      const { organizationId, ...row } = summary
-      this.entries.set(row.botId, { paths, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
-      rows.push(row)
+      try {
+        const home = external ? (await readJson<{ root: string } | null>(local, null))?.root : local
+        if (!home) { failed = true; continue }
+        const paths = botStoragePaths(home)
+        const summary: BotSummary | null = forUsage
+          ? JSON.parse(await readFile(paths.summary, 'utf8'))
+          : await readJson<BotSummary | null>(paths.summary, null)
+        if (!summary || (forUsage && !summary.botId) || (external && folder.name !== summary.botId + locationSuffix)) {
+          failed = true
+          continue
+        }
+        if (this.deleting.has(summary.botId)) continue
+        const { organizationId, ...row } = summary
+        rows.push({ row, paths, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
+      } catch (error) {
+        if (!forUsage) throw error
+        // Only an external pointer establishes ownership before bot.json is found.
+        if (external || (error as NodeJS.ErrnoException).code !== 'ENOENT') failed = true
+      }
     }
-    return rows
+    return { rows, failed }
   }
 
   private start({ paths, identity }: Entry, create?: BotDraft) {
@@ -117,13 +140,17 @@ export class BotCollection {
     return this.opened.get(id) ?? this.start(entry)
   }
 
-  async remove(id: string, stopSession?: (sessionPath: string) => Promise<void>) {
-    if (this.deleting.has(id)) throw new Error('智能体正在删除')
+  async remove(id: string, stopSession?: (sessionPath: string) => Promise<void>,
+    captureSession?: (sessionPath: string) => Promise<void>,
+    channels?: Pick<import('./channels').BotChannels, 'stopBot' | 'start'>) {
     if (!this.entries.has(id)) await this.list()
+    if (this.deleting.has(id)) throw new Error('智能体正在删除')
     const entry = this.entries.get(id)
     if (!entry) throw new Error('找不到智能体')
     this.deleting.add(id)
     try {
+      await channels?.stopBot(id)
+      await this.opening.get(id)?.catch(() => undefined)
       const repo = await this.opened.get(id)?.catch(() => undefined)
       if (stopSession) {
         const paths = [...this.sessions].filter(([, owner]) => owner.identity.botId === id).map(([path]) => path)
@@ -134,6 +161,22 @@ export class BotCollection {
       if (repo) {
         await this.memory.get(repo)?.drain()
         await repo.pg.shutdown()
+      }
+      let warning: string | undefined
+      if (captureSession) {
+        const report = (error: unknown) => {
+          console.warn('[oneiron] usage capture:', error)
+          warning = '用量采集失败；智能体已按明确操作删除，原账本保留。'
+        }
+        const files = await readdir(entry.paths.sessions, { withFileTypes: true }).catch(error => {
+          if (error.code !== 'ENOENT') report(error)
+          return []
+        })
+        for (const file of files) {
+          if (file.isFile() && file.name.endsWith('.jsonl')) {
+            await captureSession(join(entry.paths.sessions, file.name)).catch(report)
+          }
+        }
       }
       await rm(entry.paths.root, { recursive: true, force: true })
       if (entry.location) await unlink(entry.location).catch(error => {
@@ -147,8 +190,12 @@ export class BotCollection {
         this.memory.delete(repo)
         this.activity.delete(repo)
       }
+      return warning
     } finally {
       this.deleting.delete(id)
+      if (this.entries.has(id)) {
+        await channels?.start().catch(() => console.warn('[oneiron] 智能体消息渠道恢复失败'))
+      }
     }
   }
 

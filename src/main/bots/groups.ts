@@ -5,13 +5,28 @@ import { parseMentions } from './groups/mentions'
 import { GroupStore } from './groups/store'
 import { withAttachments, removeAttachments } from './groups/attachments'
 import { GroupStream } from './groups/stream'
-import type { Group, GroupMember, GroupMode, GroupTurn, GroupProgress,
-  GroupAttachment, GroupEvent, GroupForm, GroupSnapshot, GroupUsagePage, MemberRequest, Message } from '../../shared/desktop-protocol/bot-groups'
+import type { Group, GroupMember, GroupMode, GroupTurn as ProtocolTurn, GroupProgress,
+  GroupAttachment, GroupEvent, GroupForm, GroupSnapshot, GroupUsagePage, MemberRequest, Message as ProtocolMessage } from '../../shared/desktop-protocol/bot-groups'
 
 export { mentions } from './groups/mentions'
-export type { Group, GroupMember, GroupMode, GroupProgress, GroupTurn, Message } from '../../shared/desktop-protocol/bot-groups'
+export type { Group, GroupMember, GroupMode, GroupProgress } from '../../shared/desktop-protocol/bot-groups'
+export type Message = ProtocolMessage & { personId?: string }
+// Private handoff from inference to the delivery receipt. Never part of the public transcript.
+export interface ChannelMemory {
+  independent: boolean
+  continuation?: boolean
+  window?: { first: number; keys: string[] }
+  input: import('../../shared/bots').BotTurnEntry
+  evidence?: import('./memory-evidence').Evidence[]
+  tasks: string[]
+  source?: { understanding: string; decision: string }
+  memories?: import('../../shared/bots').Fact[]
+}
+export type GroupTurn = Omit<ProtocolTurn, 'messages'> & {
+  messages: Message[]; channelBatch?: number[]; delivery?: { memory: ChannelMemory; sent: string }
+}
 export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progress?: (event: GroupProgress) => void, groupYolo?: () => boolean) =>
-  Promise<{ text: string; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
+  Promise<{ text: string; channelMemory?: ChannelMemory; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
 type Directory = Pick<Bot, 'botId' | 'name' | 'status'>[]
 
 export class BotGroups {

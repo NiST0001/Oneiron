@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
-import type { GroupRunner } from '../groups'
+import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
 import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyPart, type TextAdapter } from './adapter'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
 import { QQGroups } from './qq-groups'
+import { channelPersonId, channelTopic } from './identity'
 import { GroupBatches } from './group-batch'
 import { groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
@@ -269,10 +270,27 @@ export class Login {
       const bot = await this.bots.open(this.account.botId)
       if (stopped()) return
       const previous = this.journal.history(this.id, m, grouped ? 1 : bot.settings.contextTurns, bot.botId, bot.name, seq)
+      const member = { botId: bot.botId, name: bot.name, duty: '' }
+      let room = grouped ? groupWindow(this.journal, this.account, bot, batch) : undefined
+      const makeTurn = (): GroupTurn => {
+        const name = grouped ? this.account.aliases?.['group:' + m.conversation] || m.conversation : m.kind
+        const provider = channelName(this.account.provider)
+        const group = { id: channelTopic(this.account, m), name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
+        const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, personId: channelPersonId(this.account, m), name: m.nickname || m.sender,
+          text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
+        return { id: randomUUID(), group, member, messages, phase: 'direct', externalChannel: true,
+          channelBatch: batch.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider, optionalReply: m.optionalReply, expires }
+      }
+      let turn: GroupTurn
+      let memory: ChannelMemory | undefined
       let answer = !m.media?.length && m.text === '继续' ? previous.rest : ''
-      if (!answer) {
-        const member = { botId: bot.botId, name: bot.name, duty: '' }
-        let room = grouped ? groupWindow(this.journal, this.account, bot, batch) : undefined
+      if (answer) {
+        turn = makeTurn()
+        const user = turn.messages.at(-1)!, person = user.personId!
+        memory = { independent: !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
+          input: { id: `group:${turn.group.id}:${user.seq}`, parentId: null, role: 'user', peers: [person],
+            text: `【渠道：${turn.group.name}】\n${user.name} [${person}]：${m.text}` } }
+      } else {
         let media = room?.media ?? m.media ?? []
         stale = false
         const dispatch = (mediaFiles: string[]) => this.scheduler.run(bot.botId, signal, async () => {
@@ -285,30 +303,27 @@ export class Login {
             // Release the bot slot and the old temporary files before preparing changed inputs.
             if (media.length !== old.length || media.some((item, i) => item !== old[i])) return 'refresh' as const
           }
-          const name = grouped ? this.account.aliases?.['group:' + m.conversation] || m.conversation : m.kind
-          const provider = channelName(this.account.provider)
-          const topic = grouped ? chat : JSON.stringify([this.account.provider, this.account.appId, m.kind, m.conversation, m.sender])
-          const group = { id: topic, name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
-          const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, name: m.nickname || m.sender,
-            text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
-          const turn = { id: randomUUID(), group, member, messages, phase: 'direct' as const, externalChannel: true, channelRoom: room?.channelRoom, channelProvider: this.account.provider, optionalReply: m.optionalReply, expires }
+          turn = makeTurn()
           mark('running')
           this.current = { id: turn.id, sender: m.sender, signal }
           try {
-            return await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
+            const result = await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
               if (event.stage === 'busy') mark('busy')
               else if (event.stage === 'starting' && stage === 'busy') mark('running')
             }, () => false)
+            memory = result.channelMemory
+            return result
           } finally { this.current = undefined }
         })
         const prepare = () => media.length ? this.adapter.withMedia!(media, signal, dispatch) : dispatch([])
         let result = await prepare()
         while (result === 'refresh') result = await prepare()
         if (!result) return
-        this.journal.record(seq, result.usage)
+        this.journal.record(seq, this.id, m, result.usage)
         if (stopped()) return
-        if (result.error || !result.text) throw new Error('Agent failed')
-        if (m.optionalReply && result.text.trim() === '[[PASS]]') {
+        if (result.error !== undefined) throw new Error('Agent failed')
+        const text = result.text.trim()
+        if (!text || text === '[[PASS]]') {
           mark('ignored')
           return
         }
@@ -316,18 +331,38 @@ export class Login {
       }
       if (stopped()) return
       mark('sending')
-      const result = await this.adapter.reply(m, answer, signal, active)
-      if (!active()) { stopped(); return }
+      const settleMemory = async (sent: string) => {
+        if (!memory || !active() || (!sent && memory.continuation)) return
+        const delivery = { memory, sent }
+        try {
+          const receipt = await this.scheduler.run(bot.botId, signal, () => this.runner(bot,
+            { ...turn, expires: undefined, delivery }, signal, undefined, () => false))
+          this.journal.record(seq, this.id, m, receipt.usage)
+          this.changed()
+          if (receipt.error !== undefined) throw new Error(receipt.error)
+        } catch { if (active()) console.warn('[oneiron] 渠道消息记忆登记失败') }
+      }
+      let result: Awaited<ReturnType<TextAdapter['reply']>>
+      try { result = await this.adapter.reply(m, answer, signal, active) }
+      catch (error) {
+        const partial = error instanceof DeliveryError ? error : undefined
+        if (!partial?.sent && stopped()) return
+        this.problem = 'send'
+        if (grouped && partial?.sent) this.replied.set(m.conversation, Date.now())
+        mark('failed', partial?.message ?? this.problem, partial?.sent, '', partial?.parts)
+        return settleMemory(partial?.sent ?? '')
+      }
+      if (!active() && !result?.sent && !result?.parts?.length && !result?.messageId) { stopped(); return }
       this.problem = undefined
       if (grouped) this.replied.set(m.conversation, Date.now())
-      mark(result?.rest ? 'more' : 'sent', '', result?.sent ?? answer, result?.rest, result?.parts ?? result?.messageId)
+      const sent = result?.sent ?? answer
+      mark(result?.rest ? 'more' : 'sent', '', sent, result?.rest, result?.parts ?? result?.messageId)
+      await settleMemory(sent)
     }
-    const task = this.scheduler.run(chat, signal, run).catch(error => {
+    const task = this.scheduler.run(chat, signal, run).catch(() => {
       if (stopped()) return
       this.problem = stage === 'sending' ? 'send' : 'agent'
-      const partial = error instanceof DeliveryError ? error : undefined
-      if (grouped && partial?.sent) this.replied.set(m.conversation, Date.now())
-      mark('failed', partial?.message ?? this.problem, partial?.sent, '', partial?.parts)
+      mark('failed', this.problem)
     }).catch(() => { this.problem = 'journal'; this.changed() }).finally(() => this.pending.delete(task))
     this.pending.set(task, { refresh, cancel })
     this.changed()

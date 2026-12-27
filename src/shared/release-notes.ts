@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.45',
+    changes: [
+      '智能体在外部私聊和群聊中可选择静默，静默后仍可发送「继续」获取上次长回复的余文。',
+      '外部渠道按发言者区分人物和关系，改进私聊恢复时的上下文与记忆提炼。',
+      '全局统计和使用总览补录智能体永久会话用量，包含外部渠道的模型调用。部分目录离线时会提示统计缺口。'
+    ]
+  },
+  {
     version: '0.2.44',
     changes: [
       '绑定 Milky、OneBot 11、OneBot 12 或 Satori 时，留空机器人账号即可自动识别单个在线 QQ 号。多个账号在线或使用 env 时仍需填写目标账号。',

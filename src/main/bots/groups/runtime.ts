@@ -1,4 +1,5 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
+import { recentLinkPeers } from '../cognition/people'
 import type { GroupTurn } from '../groups'
 import { CONTINUE, groupContext } from './context'
 export type { GroupCommand, GroupReporter } from './activity'
@@ -18,6 +19,11 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const context = await groupContext(turn)
   signal.throwIfAborted()
   const { user, currentIndex, room, system, sourceId } = context
+  const batch = new Set(turn.channelBatch ?? [user.seq])
+  const speakers = turn.externalChannel ? turn.messages.flatMap((message, i) => {
+    const line = context.recent[i]!
+    return message.personId && batch.has(message.seq) ? [{ ...line }] : []
+  }) : []
   const prior = await runtime.history(context)
   signal.throwIfAborted()
   const recent = [...prior, ...context.recent.slice(currentIndex)]
@@ -31,28 +37,38 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const roster = room.roster.map(m => m.id === 'self' ? { ...m, duty: undefined } : m)
   let continueDiscussion = false
   const text = await runtime.respond(label, [prompt, system].filter(Boolean).join('\n'),
-    { room: { name: room.name, announcement: room.announcement, roster }, recentDialogue, user: user.text, ...details },
+    { room: { name: room.name, announcement: room.announcement, roster, speaker: room.speaker }, recentDialogue, user: user.text, ...details },
     raw => {
       const answer = raw.trim()
+      if (turn.externalChannel && answer === '[[PASS]]') return ''
       if (turn.phase !== 'discuss') return answer
       continueDiscussion = answer.startsWith(CONTINUE)
       return answer === '[[PASS]]' ? '' : continueDiscussion ? answer.slice(CONTINUE.length).trimStart() : answer
     }, context.images)
   signal.throwIfAborted()
-  if (!text) return { text }
+  if (!text && !turn.externalChannel) return { text }
 
   const warnings: string[] = []
-  if (contacts && mindOf(bot.settings).people) {
-    const peers = room.roster.filter(m => m.id !== 'self').map(m => m.id)
-    await runtime.call({ action: 'people', update: contacts, source: { turn: sourceId + ':' + turn.id, peers } })
+  const peers = turn.externalChannel ? [...new Set(speakers.map(m => m.id))]
+    : room.roster.filter(m => m.id !== 'self').map(m => m.id)
+  const mind = mindOf(bot.settings)
+  const linkPeers = mind.network ? recentLinkPeers(recent).filter(id => !peers.includes(id)) : []
+  const evidence = { peers, ...(linkPeers.length && { linkPeers }) }
+  if (contacts && mind.people) {
+    await runtime.call({ action: 'people', update: contacts, source: { turn: sourceId + ':' + turn.id, ...evidence } })
       .catch(error => warnings.push(String(error)))
   }
   if (!signal.aborted) {
-    await runtime.remember([
-      { id: sourceId, parentId: null, role: 'user', text: [`【群聊：${room.name}】${user.text}`,
-        ...context.recent.slice(currentIndex + 1).map(m => `${m.name}：${m.text}`)].join('\n') },
-      { id: turn.id, parentId: sourceId, role: 'assistant', text }
-    ]).catch(error => warnings.push(String(error)))
+    const input = turn.externalChannel ? [`【渠道：${room.name}】`,
+      ...speakers.map(m => `${m.name} [${m.id}]：${m.text}`),
+      (!speakers.length || user.text !== speakers.at(-1)?.text) && user.text].filter(Boolean)
+      : context.recent.slice(currentIndex).map((m, i) => {
+        const id = mind.people && m.id.startsWith('bot:') ? ` [${m.id}]` : ''
+        return i ? `${m.name}${id}：${m.text}` : `【群聊：${room.name}】${id}${user.text}`
+      })
+    const entries: BotTurnEntry[] = [{ id: sourceId, parentId: null, role: 'user', text: input.join('\n'), ...evidence }]
+    if (text) entries.push({ id: turn.id, parentId: sourceId, role: 'assistant', text })
+    await runtime.remember(entries).catch(error => warnings.push(String(error)))
   }
   return { text, continueDiscussion, warning: warnings.join('\n') }
 }

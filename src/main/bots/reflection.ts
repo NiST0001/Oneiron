@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { peopleFormat } from './cognition/people'
+import { memoryPeers, peopleFormat } from './cognition/people'
 import type { cognitionContext } from './cognition/store'
 import { toolMind } from '../../shared/bots'
 import type { Mind, Insight, PeopleUpdate, BotChannel, Fact, MemoryChange, Stage } from '../../shared/bots'
@@ -11,7 +11,8 @@ import { readJson } from './repository'
 interface Mood { emotion: string | null; state: string | null }
 interface Reflection { recent: string[]; lastReviewAt: number | null; lastMessageAt: number | null }
 interface Refinement { keepId: string; content: string; mergeIds: string[] }
-interface Review extends Partial<Mood> { contacts?: PeopleUpdate & { memoryId?: string }; refinements?: Refinement[]; insights?: Insight[]; message?: string }
+type Discovery = PeopleUpdate & { memoryId: string }
+interface Review extends Partial<Mood> { contacts?: Discovery | Discovery[]; refinements?: Refinement[]; insights?: Insight[]; message?: string }
 const purposes = {
   strategy: '工作经验与策略', preference: '对话者的稳定偏好，区分一次性指令',
   growth: '自身性格与情境差异', values: '从反复取舍归纳价值观，区分临时情绪和指令',
@@ -90,7 +91,8 @@ export function botState(root: string, call: BotChannel) {
     ].filter(Boolean).join(' ')
     const query = memories.map(m => m.content).join(' ')
     const { revision, social, strategy, character, contacts } = await load(query)
-    const people = contacts ? { contacts } : {}
+    const people = mind.people ? { contacts, discovery: '对照人物档案和原文，主动找出遗漏的人物、称呼与身份' +
+      (mind.network ? '，梳理谁与谁存在何种关系，区分提议、转述、确认与解除' : '') + '，逐项注明原记忆 ID。' } : {}
     const payload = { ...people, memories, focus, time: new Date(), outputFormat: '仅输出 JSON。' + fields }
     const role = (key: Stage) => mind.organize ? prompts[key] : '每轮根据本组经历完成' +
       ({ understanding: '证据梳理', decision: '判断变化并说明依据', action: '输出指定 JSON' })[key]
@@ -109,8 +111,16 @@ export function botState(root: string, call: BotChannel) {
     const insights = modules.length && Array.isArray(change.insights) ? change.insights : []
     if (insights.length || merged.length) await call({ action: 'learn', revision, insights, facts: memories, merged })
     if (mind.people && change.contacts && idle()) {
-      const fact = memories.find(f => f.id === change.contacts?.memoryId)
-      if (fact) await call({ action: 'people', update: change.contacts, source: { memory: fact.id, revision: fact.revision } })
+      // The store deduplicates by memory and revision. Submit all its discoveries together.
+      const discoveries = Array.isArray(change.contacts) ? change.contacts : [change.contacts]
+      for (const fact of memories) {
+        const group = discoveries.filter(d => d?.memoryId === fact.id)
+        if (!group.length || !idle()) continue
+        const peers = memoryPeers(fact.content)
+        const update = { people: group.flatMap(d => Array.isArray(d.people) ? d.people : []),
+          links: group.flatMap(d => Array.isArray(d.links) ? d.links : []) }
+        await call({ action: 'people', update, source: { memory: fact.id, revision: fact.revision, ...(peers.length && { peers }) } })
+      }
     }
     if (change.message && allowMessage && idle()) {
       publish(change.message)

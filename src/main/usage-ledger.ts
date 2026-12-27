@@ -206,14 +206,14 @@ function mergeSnapshot(index: TransactionIndex, path: string, snapshot: SessionU
 const unknownDiscoveryClosures = new Map<string, { directory: Awaited<ReturnType<typeof opendir>>; close: Promise<void>; error: unknown }>()
 
 async function discover(root: string, directoryProofs: Map<string, AliasProof['directories']>,
-  yieldWork: () => Promise<void>, shouldContinue: () => boolean): Promise<Scan> {
+  yieldWork: () => Promise<void>, shouldContinue: () => boolean, source: 'sdk' | 'bot' = 'sdk'): Promise<Scan> {
   const result: Scan = { paths: [], failed: false }
   let directories: AliasProof['directories']
   if (unknownDiscoveryClosures.has(root)) throw unknownDiscoveryClosures.get(root)!.error
   try { directories = await directoryProof(root) } catch (error) {
     if ((error as { closeUnknown?: unknown } | null)?.closeUnknown === true) throw error
     // A not-yet-created SDK history root is a known empty local history.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') result.failed = true
+    if (source === 'bot' || (error as NodeJS.ErrnoException).code !== 'ENOENT') result.failed = true
     return result
   }
   const pending = [root]
@@ -236,7 +236,7 @@ async function discover(root: string, directoryProofs: Map<string, AliasProof['d
         if (entry.isSymbolicLink()) continue
         if (entry.isFile() && entry.name.endsWith('.jsonl')) {
           result.paths.push(join(path, entry.name))
-        } else if (path === root && entry.isDirectory()) {
+        } else if (source === 'sdk' && path === root && entry.isDirectory()) {
           pending.push(join(root, entry.name))
         }
       }
@@ -384,7 +384,10 @@ export class UsageLedger implements UsageLedgerCollector {
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined
   private foregroundRequests = 0
 
-  constructor(options: { ledgerPath: string; sessionRoot: string }) {
+  private readonly botSessionRoots?: () => Promise<Scan>
+
+  constructor(options: { ledgerPath: string; sessionRoot: string; botSessionRoots?: () => Promise<Scan> }) {
+    this.botSessionRoots = options.botSessionRoots
     this.store = new UsageLedgerStore(options.ledgerPath)
     this.root = resolve(options.sessionRoot)
   }
@@ -514,6 +517,19 @@ export class UsageLedger implements UsageLedgerCollector {
         return directories
       }
       const scan = paths ? { paths: [...new Set(paths)], failed: false } : await discover(this.root, directoryProofs, yieldWork, shouldContinue)
+      // Channel and group usage is already recorded in the bot's permanent SDK session.
+      if (!paths && this.botSessionRoots && shouldContinue()) {
+        const roots = await this.botSessionRoots().catch(() => ({ paths: [], failed: true }))
+        scan.failed ||= roots.failed
+        const files = new Set(scan.paths)
+        for (const root of new Set(roots.paths)) {
+          if (!shouldContinue()) break
+          const bot = await discover(resolve(root), directoryProofs, yieldWork, shouldContinue, 'bot')
+          scan.failed ||= bot.failed
+          for (const path of bot.paths) files.add(path)
+        }
+        scan.paths = [...files]
+      }
       const collection: Collection = { discovered: scan.paths, successful: new Set(), unavailable: 0,
         discoveryIncomplete: scan.failed, failed: scan.failed }
       let dirty = data.revision === 0

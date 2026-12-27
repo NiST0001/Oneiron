@@ -1,6 +1,6 @@
 import type { Client } from 'pg'
 import type { Mind } from '../../../shared/bots'
-import type { Link, Observation, PeopleOwner, Person, PersonEvent } from './people'
+import { isPeerId, memoryPeers, type Link, type Observation, type PeopleOwner, type Person, type PersonEvent } from './people'
 
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 const profile = `SELECT id,name,profile,ARRAY(SELECT a.name FROM social.aliases a WHERE a.person=p.id ORDER BY a.name) aliases
@@ -45,13 +45,14 @@ export async function peopleRelations(db: Client, ids: string[], network: boolea
 
 export async function peopleContext(db: Client, owner: PeopleOwner, mind: Mind, query: string) {
   if (!mind.people) return {}
+  const keys = [...query.split(/[\s"，、。；：,;【】\[\]{}]+/u), ...memoryPeers(query)]
   const { rows } = await db.query(`WITH mentioned AS (
-    SELECT id FROM social.people WHERE id NOT IN ('self','user') AND strpos(lower($1),lower(name))>0
+    SELECT id FROM social.people WHERE id NOT IN ('self','user') AND (id=ANY($3) OR strpos(lower($1),lower(name))>0)
     UNION SELECT person FROM social.aliases WHERE person NOT IN ('self','user') AND strpos(lower($1),lower(name))>0
   ) SELECT id FROM mentioned UNION SELECT 'self' UNION SELECT 'user'
     UNION (SELECT id FROM social.people WHERE id NOT IN ('self','user') ORDER BY mentioned DESC NULLS LAST LIMIT 4)
     UNION SELECT dst FROM social.links WHERE $2 AND src IN (SELECT id FROM mentioned)
-    UNION SELECT src FROM social.links WHERE $2 AND dst IN (SELECT id FROM mentioned)`, [query,mind.network])
+    UNION SELECT src FROM social.links WHERE $2 AND dst IN (SELECT id FROM mentioned)`, [query,mind.network,keys])
   const ids = rows.map(r => r.id)
   const people = await persons(db, owner, ids)
   const graph = mind.network ? await links(db, 'src=ANY($1) AND dst=ANY($1)', [ids]) : undefined
@@ -63,54 +64,67 @@ export async function peopleContext(db: Client, owner: PeopleOwner, mind: Mind, 
 export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Observation, at = Date.now()) {
   if (!mind.people) return
   const { source, update } = op, direct = 'turn' in source
-  const entry = (await db.query('INSERT INTO social.observations(source,at) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id', [source,at])).rows[0]
+  const peers = new Set(source.peers), linkPeers = new Set(source.linkPeers)
+  const external = [...peers].some(id => id.startsWith('channel:'))
+  const evidence = 'memory' in source ? { memory: source.memory, revision: source.revision }
+    : 'extraction' in source ? { extraction: source.extraction } : { turn: source.turn, peers: source.peers }
+  const entry = (await db.query('INSERT INTO social.observations(source,at) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id', [evidence,at])).rows[0]
   if (!entry) return
   const record = (src: string, detail: string, link?: Link) => db.query(
     'INSERT INTO social.events(observation,src,dst,detail,relation) VALUES($1,$2,$3,$4,$5)', [entry.id,src,link?.to,detail,link])
   const items = Array.isArray(update.people) ? update.people : []
   const edges = mind.network && Array.isArray(update.links) ? update.links : []
   const ids = ['self','user',...items.map(p => text(p?.id)),...edges.flatMap(l => [text(l?.from),text(l?.to)])]
-  const refs = new Map((await persons(db,owner,ids)).map(p => [p.id,p]))
+  const allowed = (id: string) => isPeerId(id) ? peers.has(id) : !(external && id === 'user')
+  const endpoints = ids.filter(id => allowed(id) || (isPeerId(id) && linkPeers.has(id)))
+  const refs = new Map((await persons(db,owner,endpoints)).map(p => [p.id,p]))
   const created = new Set<string>()
-  if (direct) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
+  if (direct && !external) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
   for (const item of items) {
     const id = text(item?.id), label = text(item?.name)
-    if (!id || id === 'self') continue
+    if (!id || id === 'self' || !allowed(id)) continue
     let p = refs.get(id)
-    if (!p && direct && label) {
-      const peer = source.peers?.includes(id)
+    const peer = peers.has(id)
+    if (!p && (label || peer)) {
       if (!peer && !id.startsWith('distinct:')) {
         const matches = (await db.query(`SELECT id FROM social.people WHERE lower(name)=lower($1)
           UNION SELECT person FROM social.aliases WHERE lower(name)=lower($1)`, [label])).rows.map(r => r.id)
         for (const key of ['self','user']) if (refs.get(key)?.name.toLowerCase() === label.toLowerCase() && !matches.includes(key)) matches.push(key)
-        if (matches.length > 1 || matches[0] === 'self') continue
+        if (matches.length > 1 || matches[0] === 'self' || (matches[0] && isPeerId(matches[0])) || (external && matches[0] === 'user')) continue
         if (matches.length) p = refs.get(matches[0]) ?? (await persons(db,owner,matches))[0]
       }
       if (!p) {
         const key = peer ? id : (await db.query("SELECT 'p'||nextval('social.person_id') AS id")).rows[0].id
-        p = { id: key, name: label, aliases: [], met: false }
+        p = { id: key, name: label || id, aliases: [], met: false }
         created.add(key)
       }
       refs.set(id,p)
       refs.set(p.id,p)
     }
     if (!p) continue
-    if (direct) {
+    const fresh = created.has(p.id)
+    if (direct || fresh) {
       if (label && label !== p.name && !(p.id === 'user' && owner.userName?.trim()) && !p.aliases.includes(label)) {
         if (p.name !== '当前对话者') p.aliases.push(p.name)
         p.name = label
       }
       const aliases = Array.isArray(item.aliases) ? item.aliases.map(text) : []
       p.aliases = [...new Set([...p.aliases, ...aliases])].filter(n => n && n !== p.name)
-      if (text(item.identity)) p.identity = text(item.identity)
       if (typeof item.expectation === 'string') p.expectation = text(item.expectation)
       if (typeof item.met === 'boolean' && p.id !== 'user') p.met = item.met
-      if (created.has(p.id) && edges.some(l => l?.from === 'self' && l.to === id && l.status === 'proposed')) p.met = false
-      p.lastMention = at
-      if (p.id === 'user') p.lastInteraction = at
+      if (fresh && edges.some(l => l?.from === 'self' && l.to === id && l.status === 'proposed')) p.met = false
     }
-    if (text(item.impression)) p.impression = text(item.impression)
-    else if (!direct) continue
+    if (direct) {
+      p.lastMention = at
+      if (p.id === 'user' || (peers.has(id) && id.startsWith('channel:'))) p.lastInteraction = at
+    }
+    let changed = direct || fresh
+    for (const key of ['identity','impression'] as const) {
+      if (!text(item[key]) || (!direct && p[key])) continue
+      p[key] = text(item[key])
+      changed = true
+    }
+    if (!changed) continue
     const { id: key, name, aliases, ...detail } = p
     await db.query(`INSERT INTO social.people VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET
       name=excluded.name,profile=excluded.profile,mentioned=excluded.mentioned`, [key,name,detail,p.lastMention])
@@ -121,11 +135,19 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     const from = refs.get(text(patch?.from))?.id, to = refs.get(text(patch?.to))?.id
     if (!from || !to || from === to) continue
     let link = (await links(db,'src=$1 AND dst=$2',[from,to]))[0]
-    if (direct && text(patch.label) && ['proposed','reported','confirmed','ended'].includes(patch.status)) {
+    if (!direct && link?.status === 'ended') continue
+    let changed = false
+    if ((direct || !link) && text(patch.label) && ['proposed','reported','confirmed','ended'].includes(patch.status)) {
       link = { ...link, from, to, label: text(patch.label), status: patch.status }
+      changed = true
     }
-    if (!link || (!direct && link.status === 'ended')) continue
-    for (const key of ['familiarity','trust','feeling'] as const) if (text(patch[key])) link[key] = text(patch[key])
+    if (!link) continue
+    for (const key of ['familiarity','trust','feeling'] as const) {
+      if (!text(patch[key]) || (!direct && link[key])) continue
+      link[key] = text(patch[key])
+      changed = true
+    }
+    if (!direct && !changed) continue
     await db.query(`INSERT INTO social.links(src,dst,detail) VALUES($1,$2,$3)
       ON CONFLICT(src,dst) DO UPDATE SET detail=excluded.detail`, [from,to,link])
     await record(from, text(patch.event) || link.label, link)

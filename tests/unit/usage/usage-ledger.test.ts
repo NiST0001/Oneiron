@@ -79,6 +79,39 @@ afterEach(async () => {
 })
 
 describe('durable local usage ledger', () => {
+  it('backfills external channel stages once alongside live captures and regular sessions', async () => {
+    const f = await fixture()
+    await f.file('desktop', [header('desktop'), assistant('normal')])
+    const root = join(f.dir, 'external-bot', 'sessions')
+    await fs.mkdir(root, { recursive: true })
+    const file = join(root, 'permanent.jsonl')
+    await fs.writeFile(file, jsonl([header('bot'), { ...independent('act', 20), kind: 'bot_group' }]))
+    await f.ledger.captureSession(file)
+    await fs.appendFile(file, jsonl([{ ...independent('extract', 5), kind: 'bot_memory' }]))
+    const ledger = new UsageLedger({ ...f, botSessionRoots: async () => ({ paths: [root, root], failed: false }) })
+    const overview = await ledger.getOverview()
+    expect(overview).toMatchObject({ sessions: 2, records: 3, totals: { total: 35 },
+      coverage: { discoveredSessions: 2, collectedSessions: 2 } })
+    expect(overview.totals.costUsd).toBeCloseTo(0.6)
+    expect(await ledger.getOverview()).toEqual(overview)
+  })
+
+  it('collects healthy roots through partial bot discovery and reports missing session directories until restored', async () => {
+    const f = await fixture()
+    const root = join(f.dir, 'bot', 'sessions')
+    const offline = join(f.dir, 'offline', 'sessions')
+    await fs.mkdir(root, { recursive: true })
+    await fs.writeFile(join(root, 'permanent.jsonl'), jsonl([header('bot'), assistant('act')]))
+    const roots = { paths: [root], failed: true }
+    const ledger = new UsageLedger({ ...f, botSessionRoots: async () => roots })
+    expect(await ledger.getOverview()).toMatchObject({ records: 1, coverage: { discoveryIncomplete: true } })
+    roots.failed = false
+    roots.paths.push(offline)
+    expect(await ledger.getOverview()).toMatchObject({ records: 1, coverage: { discoveryIncomplete: true } })
+    await fs.mkdir(offline, { recursive: true })
+    expect(await ledger.getOverview()).toMatchObject({ records: 1, warnings: [] })
+  })
+
   it('is lazy, deduplicates rescans/restarts, and persists only bounded metadata and hashes', async () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('1234abcd'), independent('warm')])

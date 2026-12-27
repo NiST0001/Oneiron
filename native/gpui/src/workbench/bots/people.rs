@@ -74,6 +74,7 @@ impl BotPanel {
             let who = rows(&event["ids"]).iter().map(|id| name(label(id))).collect::<Vec<_>>().join(" → ");
             let source = &event["source"];
             let origin = if let Some(turn) = source["turn"].as_str() { crate::tr_format!("对话 {turn}", "Turn {turn}") }
+                else if let Some(entry) = source["extraction"].as_str() { crate::tr_format!("记忆提炼 {entry}", "Memory extraction {entry}") }
                 else { crate::tr_format!("反思 {}@{}", "Reflection {}@{}", label(&source["memory"]), source["revision"]) };
             events = events.child(format!("{who} · {}", label(&event["text"])))
                 .child(style::settings_hint(&format!("{} · {origin}", absolute(event["at"].as_f64().unwrap_or_default())), palette));

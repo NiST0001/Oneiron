@@ -80,6 +80,10 @@ type Runner = (task: SubagentTask, signal: AbortSignal, progress: (text: string)
 export const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } })
 function addUsage(total: Usage, usage: Usage) {
   for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'totalTokens'] as const) total[key] += usage[key] || 0
+  for (const key of ['reasoning', 'cacheWrite1h'] as const) {
+    const value = usage[key]
+    if (value !== undefined) total[key] = (total[key] ?? 0) + value
+  }
   for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'total'] as const) {
     const value = usage.cost?.[key]
     if (Number.isFinite(value)) total.cost[key] += value
@@ -488,9 +492,13 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       const prompt = groupMediaPrompt(session, task.task, task.botGroup?.native)
       await session.prompt(prompt, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
       const last = [...session.messages].reverse().find((message) => message.role === 'assistant')
+      const channel = task.botGroup?.externalChannel
       result.status = signal.aborted || limited || last?.stopReason === 'aborted' ? 'aborted'
-        : last?.stopReason === 'error' ? 'failed' : 'completed'
-      const text = last?.errorMessage || session.getLastAssistantText() || '未返回文本结果'
+        : last?.stopReason === 'error' || last?.errorMessage || (channel && last?.stopReason !== 'stop') ? 'failed' : 'completed'
+      // The SDK copy helper can skip a textless truncated reply and return pre-tool narration.
+      const text = last?.errorMessage || (channel && result.status !== 'completed'
+        ? last?.stopReason === 'length' ? '达到输出长度上限' : ''
+        : session.getLastAssistantText() || '')
       if ((stage || task.botWakeup) && last) result.answeredBy = { api: last.api, provider: last.provider, model: last.model }
       result.text = (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : '')
     } catch (error) {

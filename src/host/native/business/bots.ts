@@ -38,7 +38,8 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
   },
   changed?: () => void,
   stopSession?: (sessionPath: string) => Promise<void>, groupRunner?: GroupRunner,
-  progress?: (event: GroupEvent) => void, channelChanged?: (botId: string) => void): NativeBusinessDomain {
+  progress?: (event: GroupEvent) => void, channelChanged?: (botId: string) => void,
+  captureSession?: (sessionPath: string) => Promise<void>): NativeBusinessDomain {
   const groups = groupRunner && new BotGroups(bots.root, id => bots.open(id), groupRunner, progress)
   const channels = groupRunner && new BotChannels(bots.root, bots, groupRunner, undefined, undefined, channelChanged)
   void channels?.start().catch(() => console.warn('[oneiron] 智能体消息渠道读取失败'))
@@ -112,9 +113,9 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           return { bot, items: await bots.list() }
         }
         if (operation === 'delete') {
-          await bots.remove(input.botId, stopSession)
+          const warning = await bots.remove(input.botId, stopSession, captureSession, channels)
           await channels?.update(input.botId, 'delete')
-          const response = { items: await bots.list() }
+          const response = { items: await bots.list(), ...(warning && { warning }) }
           changed?.()
           return response
         }

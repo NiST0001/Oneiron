@@ -2739,6 +2739,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("用量设置保存失败，请重试。", "Failed to save usage settings. Try again."),
     ("用量设置读取失败，请重新刷新。", "Failed to read usage settings. Refresh to retry."),
     ("用量账本暂时无法读取，请稍后重新采集。", "Usage ledger unavailable. Collect again later."),
+    ("用量采集失败；智能体已按明确操作删除，原账本保留。", "Usage collection failed. The agent was deleted as requested. Existing ledger entries were kept."),
     ("用量额度不足。请检查账户额度或选择其他模型。", "Insufficient quota. Check your balance or choose another model."),
     ("画布", "Canvas"),
     ("画布编号重复", "Duplicate canvas ID"),
