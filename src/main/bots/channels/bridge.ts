@@ -33,7 +33,7 @@ export abstract class QQBridge<S extends Socket> {
         state = 'reconnecting'
       } finally { this.online = undefined }
       if (signal.aborted) return
-      events.state(state, state === 'authError' ? 'QQ login failed' : 'QQ disconnected')
+      events.state(state, state === 'authError' ? 'Login failed' : 'Disconnected')
       await delay(retry, undefined, { signal }).catch(() => {})
       retry = Math.min(60000, retry * 2)
     }
@@ -41,7 +41,7 @@ export abstract class QQBridge<S extends Socket> {
 
   protected connection(signal: AbortSignal) {
     signal.throwIfAborted()
-    if (!this.online) throw new DeliveryError('QQ offline')
+    if (!this.online) throw new DeliveryError('Channel offline')
     return this.online
   }
 }

@@ -9,7 +9,7 @@ impl BotPanel {
     }
 
     pub(super) fn peer_editor(&mut self, key: &str, app: &str, provider: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let title = if uses_qq_number(provider) { "QQ 号或群号" } else { "用户或群 OpenID" };
+        let title = if uses_qq_number(provider) { "账号或群号" } else { "用户或群 OpenID" };
         let fields = pair(self.field("/channelPeerId", tr(title), false, window, cx),
             self.field("/channelPeerName", tr("本机备注（留空清除）"), false, window, cx));
         let mut actions = style::actions();
@@ -39,7 +39,7 @@ impl BotPanel {
                 let id = label(&peer["id"]).to_owned();
                 let group = kind == "group";
                 let name = tr(match (uses_qq_number(label(&row["provider"])), group) {
-                    (true, true) => "群号", (true, false) => "QQ 号",
+                    (true, true) => "群号", (true, false) => "账号",
                     (false, true) => "群 OpenID", (false, false) => "用户 OpenID",
                 });
                 let button = if add { if group { "拉黑群" } else { "拉黑用户" } } else { "移出黑名单" };

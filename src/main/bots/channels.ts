@@ -174,7 +174,7 @@ export class BotChannels extends JsonSettingsStore {
         .map(a => ({ provider: a.provider, appId: a.appId, groupMode: a.groupMode, state: this.logins.get(accountId(a))?.state ?? 'offline' }))
     }
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
-    if (!login || login.state !== 'online') throw new Error('请先连接对应的 QQ 账号')
+    if (!login || login.state !== 'online') throw new Error('请先连接对应的渠道账号')
     return login.outreach(request)
   }
 
@@ -182,11 +182,11 @@ export class BotChannels extends JsonSettingsStore {
     const login = [...this.logins.values()].find(l => l.account.botId === botId &&
       qqProvider(l.account.provider) && l.current?.id === turnId)
     const turn = login?.current
-    if (!login || !turn) throw new Error('QQ 消息已结束')
+    if (!login || !turn) throw new Error('渠道消息已结束')
     const save = this.enqueue(async () => {
       const accounts = await this.accounts()
       const existing = accounts.find(a => accountId(a) === accountId(login.account))
-      if (!existing || turn.signal.aborted || login.current !== turn) throw new Error('QQ 消息已结束')
+      if (!existing || turn.signal.aborted || login.current !== turn) throw new Error('渠道消息已结束')
       await this.savePeer(accounts, existing, { kind: 'user', id: turn.sender, enabled: true })
       this.notify(botId)
     })
@@ -229,7 +229,7 @@ export class BotChannels extends JsonSettingsStore {
             const protocols = satori ? ['http:', 'https:'] : ['ws:', 'wss:']
             const url = new URL(endpoint)
             if (!/^\d+$/.test(appId) || !protocols.includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-              throw new Error(satori ? '请填写 QQ 号和 Satori 服务根地址，Token 单独填写' : '请填写机器人 QQ 号和正向 WebSocket 地址，Access Token 单独填写')
+              throw new Error(satori ? '请填写机器人账号和 Satori 服务根地址，Token 单独填写' : '请填写机器人账号和正向 WebSocket 地址，Access Token 单独填写')
             }
             next.endpoint = endpoint
             next.groupMode = change.groupMode ?? 'mention'

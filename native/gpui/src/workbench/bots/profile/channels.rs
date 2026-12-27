@@ -60,8 +60,8 @@ impl BotPanel {
             let numeric = uses_qq_number(&provider);
             let state = tr(match label(&row["state"]) {
                 "detached" => "已解绑", "online" => "已连接",
-                "authError" if provider == "llbot" => "认证失败，请检查 QQ 号和 Satori Token",
-                "authError" if numeric => "认证失败，请检查 QQ 号和 Access Token",
+                "authError" if provider == "llbot" => "认证失败，请检查机器人账号和 Satori Token",
+                "authError" if numeric => "认证失败，请检查机器人账号和 Access Token",
                 "authError" => "认证失败，请检查 AppID 和 AppSecret",
                 "reconnecting" => "正在重连", "paused" => "已暂停", "migration" => "密钥迁移失败，已保留原配置",
                 "credential" => "请检查系统凭据库或环境变量", _ => "连接中",
@@ -92,7 +92,7 @@ impl BotPanel {
                 let target = key.clone();
                 let mut panel = div().flex().flex_col().gap_2()
                     .when(!numeric, |panel| panel.child(tr("仅对这个机器人生效。私聊和群内的用户 OpenID 可能不同。")))
-                    .child(style::actions().child(self.action(format!("{key}-manual"), tr(if numeric { "手动输入 QQ 号或群号" } else { "手动输入 OpenID" }), window, cx,
+                    .child(style::actions().child(self.action(format!("{key}-manual"), tr(if numeric { "手动输入账号或群号" } else { "手动输入 OpenID" }), window, cx,
                         move |p,_| p.edit_peer(target.clone(), "", ""))));
                 if self.channels.editor.as_deref() == Some(key.as_str()) {
                     panel = panel.child(self.peer_editor(&key, &app, &provider, window, cx));

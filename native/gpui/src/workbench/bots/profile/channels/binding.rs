@@ -45,7 +45,7 @@ impl BotPanel {
         let satori = provider == "llbot";
         let (id, secret) = if third_party {
             let (hint, address, token) = if satori {
-                ("请自行部署支持 NTQQ 的 Satori v1 服务。第三方接入有账号受限风险。",
+                ("请自行部署 Satori v1 服务。仅支持当前已适配的账号。第三方接入有账号受限风险。",
                     "Satori 根地址（HTTP 或 HTTPS）", "Satori Token（可留空）")
             } else {
                 ("请自行部署 OneBot 11 正向 WebSocket 服务。第三方接入有账号受限风险。",
@@ -56,7 +56,7 @@ impl BotPanel {
             if initialize && let Field::Line(state) = &self.fields["/channelEndpoint"] {
                 state.update(cx, |input, cx| input.set_value("http://127.0.0.1:5600", window, cx));
             }
-            (tr("机器人 QQ 号"), tr(token))
+            (tr("机器人账号"), tr(token))
         } else { ("AppID", "AppSecret") };
         editor = editor.child(pair(self.field("/channelAppId", id, false, window, cx),
             self.field("/channelSecret", secret, false, window, cx)));
@@ -66,8 +66,8 @@ impl BotPanel {
                 modes = modes.child(self.choice(("channel-mode", index), tr(title), self.channels.group_mode == index,
                     window, cx, move |p| p.channels.group_mode = index));
             }
-            editor = editor.child(tr(if satori { "填 env 使用环境变量 ONEIRON_LLBOT_SECRET_加上 QQ 号。" }
-                else { "填 env 使用环境变量 ONEIRON_NAPCAT_SECRET_加上 QQ 号。" }))
+            editor = editor.child(tr(if satori { "填 env 使用环境变量 ONEIRON_LLBOT_SECRET_加上机器人账号。" }
+                else { "填 env 使用环境变量 ONEIRON_NAPCAT_SECRET_加上机器人账号。" }))
                 .child(modes)
                 .child(tr("群内自主回复会将全部群消息交给模型判断是否回复，即使未回复也可能产生额外费用。"))
                 .child(tr("智能体可调用已授权工具。群回复全群可见。"));

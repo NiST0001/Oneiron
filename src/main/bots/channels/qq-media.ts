@@ -63,7 +63,7 @@ export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal,
       const response = await fetch(item.url, { signal })
       if (!response.ok || !response.body) {
         await response.body?.cancel()
-        throw new Error(`QQ media HTTP ${response.status}`)
+        throw new Error(`Channel media HTTP ${response.status}`)
       }
       const mime = mimeType(response.headers.get('content-type')) ?? item.mime
       const file = join(dir, `${files.length + 1}.${extensions.get(mime)}`)

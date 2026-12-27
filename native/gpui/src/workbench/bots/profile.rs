@@ -391,12 +391,12 @@ impl BotPanel {
                 self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx)));
         let independent = self.form["settings"]["qqIndependentContext"] == true;
         identity = identity.child(style::actions().child(self.choice("qq-independent-context",
-            crate::i18n::tr("QQ 独立上下文窗口（官方、OneBot 11、Satori）"), independent, window, cx,
+            crate::i18n::tr("外部渠道独立上下文"), independent, window, cx,
             move |p| p.form["settings"]["qqIndependentContext"] = json!(!independent))))
             .child(style::settings_hint(crate::i18n::tr(if independent {
-                "QQ 按机器人、聊天和发言者分别保留近期对话。"
+                "外部渠道按机器人账号、聊天和发言者分别保留近期对话。"
             } else {
-                "QQ 与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
+                "外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
             }), self.palette));
         let mut documents = style::actions();
         let mut editors = Vec::new();

@@ -701,17 +701,17 @@ function classify(event, ctx) {
   } else if (toolName === "oneiron_outreach") {
     const { operation, appId, kind, id, text, media, face } = input;
     if (operation === "send") {
-      summary = (input.provider === "llbot" ? "Satori " : "OneBot 11 ") + "QQ " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
-      detail = (path ? "将读取并上传本机文件到 QQ，接收方可查看和保存。\n" : "")
+      summary = (input.provider === "llbot" ? "Satori " : "OneBot 11 ") + "账号 " + appId + " 向" + (kind === "group" ? "群聊 " : "好友 ") + id + " 发送消息";
+      detail = (path ? "将读取本机文件并上传到所选渠道，接收方可查看和保存。\n" : "")
         + safeJson({ text, face, media, file: path });
     } else {
-      summary = operation === "accounts" ? "查看本机已绑定的 QQ 框架账号"
-        : "读取 QQ " + appId + (operation === "friends" ? " 的好友列表" : " 的群列表");
+      summary = operation === "accounts" ? "查看本机已绑定的第三方渠道账号"
+        : "读取账号 " + appId + (operation === "friends" ? " 的好友列表" : " 的群列表");
       detail = input.provider === "llbot" ? "Satori" : operation === "accounts" && !input.provider ? "OneBot 11 / Satori" : "OneBot 11";
     }
   } else if (toolName === "oneiron_block_sender") {
-    summary = "拉黑本轮 QQ 发言者";
-    detail = "仅加入当前 QQ 机器人账号的本机黑名单，后续消息将被忽略。QQ 平台设置保持原样。";
+    summary = "拉黑本轮发言者";
+    detail = "仅加入当前机器人账号的本机黑名单，后续消息将被忽略。平台设置保持原样。";
   } else if (toolName === "oneiron_group" && input.operation === "send") {
     summary = "向群聊发送消息 · " + input.groupId;
     detail = safeJson(input) + "\n点名其他成员可能触发模型调用并产生费用。";

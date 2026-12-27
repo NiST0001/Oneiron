@@ -560,7 +560,7 @@ describe('external SDK tools retain execution permissions (mock)', () => {
     const request = h.api.classify({ toolName: 'oneiron_outreach', toolCallId: 'send', input: {
       operation: 'send', appId: '123', kind: 'group', id: '456', file: '../.env', accessToken: 'PRIVATE_TOKEN'
     } }, h.ctx)
-    expect(request.summary).toContain('OneBot 11 QQ 123 向群聊 456')
+    expect(request.summary).toContain('OneBot 11 账号 123 向群聊 456')
     expect(request.detail).toContain('上传')
     expect(request.detail).toContain('.env')
     expect(request.risks).toEqual(['outside-workspace', 'sensitive-path'])

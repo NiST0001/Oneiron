@@ -58,7 +58,7 @@ it('skips the callback for expired attachments and cancelled turns', async () =>
   const fetch = vi.fn(async () => new Response(null, { status: 403 }))
   vi.stubGlobal('fetch', fetch)
   const use = vi.fn(async () => 'ok')
-  await expect(withQQMedia(media, new AbortController().signal, use)).rejects.toThrow('QQ media HTTP 403')
+  await expect(withQQMedia(media, new AbortController().signal, use)).rejects.toThrow('Channel media HTTP 403')
   await expect(withQQMedia(media, AbortSignal.abort(), use)).rejects.toMatchObject({ name: 'AbortError' })
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(use).not.toHaveBeenCalled()
