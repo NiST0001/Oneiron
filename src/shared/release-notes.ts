@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.55',
+    changes: [
+      '修复智能体配置中渠道工具展开后的布局问题。工具按可用宽度换行，展开后按实际内容高度显示。'
+    ]
+  },
+  {
     version: '0.2.54',
     changes: [
       'OneBot 11 群聊支持对当前消息或引用的原消息添加、取消和查询表情回应，也可按表情查看回应者。',

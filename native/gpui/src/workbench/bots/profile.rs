@@ -109,6 +109,15 @@ impl BotPanel {
         gpui_base::MotionReveal::new(format!("profile-{key}"), self.agent_folds[key].amount, content.into_any_element())
     }
 
+    // Once open, let nested forms participate in the scroll layout at their current height.
+    fn nested_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
+        if self.agent_folds[key].amount == 1. {
+            content.w_full().flex_shrink_0().into_any_element()
+        } else {
+            self.reveal(key, content).into_any_element()
+        }
+    }
+
     fn showing(&self, key: &str) -> bool {
         self.agent_folds.get(key).is_some_and(|f| f.amount > 0.)
     }
@@ -497,7 +506,7 @@ impl BotPanel {
                     self.choice(key, key, coding.iter().any(|v| v == key), window, cx,
                         move |p| p.edit_options("tools", Some(&json!(key))))
                 }));
-                panels.push(self.reveal("bot-coding", tools));
+                panels.push(self.nested_reveal("bot-coding", tools));
             }
             if self.form["pluginIds"].is_array() {
                 let disabled = rows(&self.form["settings"]["disabledCapabilities"]);
@@ -530,9 +539,9 @@ impl BotPanel {
                         let mut panel = div().flex().flex_col().gap_2().child(crate::i18n::tr(title)).child(choices);
                         if !channels.is_empty() && self.showing(key) {
                             let tools = style::actions().children(channels.into_iter().map(|i| self.capability(i, "", window, cx)));
-                            panel = panel.child(self.reveal(key, tools));
+                            panel = panel.child(self.nested_reveal(key, tools));
                         }
-                        panels.push(self.reveal(kind, panel));
+                        panels.push(self.nested_reveal(kind, panel));
                     }
                 }
                 let selected = rows(&self.form["pluginIds"]);
@@ -549,7 +558,7 @@ impl BotPanel {
                         self.choice(("bot-plugin", i), label(&item["name"]), selected.contains(&id), window, cx,
                             move |p| p.edit_options("pluginIds", Some(&id)))
                     })));
-                    panels.push(self.reveal("bot-extensions", plugins));
+                    panels.push(self.nested_reveal("bot-extensions", plugins));
                 }
                 groups = groups.child(self.choice("bot-inherit", crate::i18n::tr("恢复全局继承"),
                     disabled.is_empty(), window, cx, |p| p.edit_options("disabledCapabilities", None)));
@@ -558,7 +567,7 @@ impl BotPanel {
                     |p,cx| p.send("plugins", json!({"botId":p.form["botId"]}),cx)));
             }
             card = card.child(groups).children(panels);
-            body = body.child(self.reveal("bot-tools", self.mcp_controls(card, window, cx)));
+            body = body.child(self.nested_reveal("bot-tools", self.mcp_controls(card, window, cx)));
         }
         if cognitive && self.showing("bot-mind") {
             let mind = self.mind_controls(window, cx);

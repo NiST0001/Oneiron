@@ -83,15 +83,6 @@ impl BotPanel {
         json!({"botId":self.form["botId"],"provider":row["provider"],"appId":row["appId"]})
     }
 
-    // Once open, let nested forms participate in the scroll layout at their current height.
-    fn channel_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
-        if self.agent_folds[key].amount == 1. {
-            content.w_full().flex_shrink_0().into_any_element()
-        } else {
-            self.reveal(key, content).into_any_element()
-        }
-    }
-
     pub(super) fn channel_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let bound = self.channels.rows.iter().filter(|row| row["state"] != "detached").count();
         let online = self.channels.rows.iter().filter(|row| row["state"] == "online").count();
@@ -119,7 +110,7 @@ impl BotPanel {
         }
         if self.showing("channel-bind-form") {
             let editor = self.channel_binding(window, cx);
-            list = list.child(self.channel_reveal("channel-bind-form", editor));
+            list = list.child(self.nested_reveal("channel-bind-form", editor));
         }
         for i in 0..self.channels.rows.len() {
             let row = &self.channels.rows[i];
@@ -184,10 +175,10 @@ impl BotPanel {
                     move |p,cx| p.send("channel.unbind", unlink.clone(), cx)));
             }
             section = section.child(line);
-            if self.showing(&logs) { section = section.child(self.channel_reveal(&logs, self.channel_history(&logs, row, window, cx))); }
+            if self.showing(&logs) { section = section.child(self.nested_reveal(&logs, self.channel_history(&logs, row, window, cx))); }
             if row["state"] != "detached" && self.channels.settings_key == settings && self.showing(&settings) {
                 let panel = self.channel_settings(i, window, cx);
-                section = section.child(self.channel_reveal(&settings, panel));
+                section = section.child(self.nested_reveal(&settings, panel));
             }
             if self.showing(&key) {
                 let target = key.clone();
@@ -199,12 +190,12 @@ impl BotPanel {
                     panel = panel.child(self.peer_editor(&key, &app, &provider, window, cx));
                 }
                 panel = panel.child(self.peers(&key, &self.channels.rows[i], window, cx));
-                section = section.child(self.channel_reveal(&key, panel));
+                section = section.child(self.nested_reveal(&key, panel));
             }
-            list = list.child(self.channel_reveal(&account, section));
+            list = list.child(self.nested_reveal(&account, section));
         }
         if let Some(path) = &self.channels.export { list = list.child(path.clone()); }
-        card.child(self.channel_reveal("bot-channels", list))
+        card.child(self.nested_reveal("bot-channels", list))
     }
 }
 
@@ -218,7 +209,7 @@ fn channel_summary_skips_only_redundant_status_details() {
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-fn opening_binding_without_a_catalog_grows_the_profile_and_mounts_inputs() {
+fn binding_and_channel_tools_use_their_open_content_height() {
     struct Host(Entity<BotPanel>);
     impl Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -253,6 +244,30 @@ fn opening_binding_without_a_catalog_grows_the_profile_and_mounts_inputs() {
         assert_eq!(fields["/channelEndpoint"].value(cx), "http://127.0.0.1:3000");
         assert_eq!(scroll.bounds().size.height, px(380.));
         assert!(scroll.max_offset().y > before, "{before:?} -> {:?}", scroll.max_offset().y);
+
+        let mut measure_tools = |open: bool| {
+            panel.update(cx, |p, cx| {
+                p.agent_folds.clear();
+                for key in ["bot-tools", "tool"] {
+                    p.agent_folds.insert(key.into(), oneiron_ui::animation::Disclosure::new(true));
+                }
+                p.agent_folds.insert("oneiron_channel".into(), oneiron_ui::animation::Disclosure::new(open));
+                p.form["pluginIds"] = json!([]);
+                p.capabilities = ["channel_connection", "channel_read", "qq_manage", "qq_chat", "reply_image",
+                    "block_sender", "outreach"].map(|name| json!({"kind":"tool","name":format!("oneiron_{name}"),
+                        "id":format!("tool:oneiron_{name}"),"enabled":true})).to_vec();
+                cx.notify();
+            });
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }).unwrap();
+            scroll.max_offset().y
+        };
+        let closed = measure_tools(false);
+        let growth = measure_tools(true) - closed;
+        assert!(growth >= px(40.) && growth <= px(7. * 52.), "channel tools: {growth:?}");
+        assert_eq!(measure_tools(false), closed);
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
 }
