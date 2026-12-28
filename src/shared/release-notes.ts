@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.54',
+    changes: [
+      'OneBot 11 群聊支持对当前消息或引用的原消息添加、取消和查询表情回应，也可按表情查看回应者。',
+      '智能体可在后续群聊中看到 NeroNet 推送的近期回应变化。回应失败时，提示会区分消息失效、编号填错和服务端权限问题。'
+    ]
+  },
+  {
     version: '0.2.53',
     changes: [
       '智能体配置的「工具与能力」将七项外部渠道工具归入 oneiron_channel，默认收起。展开后可逐项开关，已有设置和权限保持原样。'

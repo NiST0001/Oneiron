@@ -56,6 +56,15 @@ async function fixture(desktop?: Parameters<typeof connectPermissionRuntimeChann
   return { root, store, questions, input, ownerStream, clientStream, owner, client, authorize, retireOwner: () => { current = false } }
 }
 
+it('reports QQ reaction lookup failures without exposing private errors', async () => {
+  const bot = vi.fn().mockRejectedValueOnce(new Error('OneBot 11 API 1200 NERONET_MESSAGE_NOT_FOUND'))
+    .mockRejectedValueOnce(new Error('private data'))
+  const { client } = await fixture(undefined, bot)
+  const react = () => client.channel.bot!({ action: 'qqChat', turnId: 't', request: { operation: 'react', emojiId: '66' } })
+  await expect(react()).rejects.toThrow('NERONET_MESSAGE_NOT_FOUND')
+  await expect(react()).rejects.toThrow(/^QQ 表情回应操作未确认，请核对消息和连接状态$/)
+})
+
 it('routes member posts and quoted messages through the session Bot pipe', async () => {
   const request = { operation: 'send' as const, groupId: 'room', quote: 17, text: '@编辑 核对' }
   const bot = vi.fn(async () => ({ seq: 18, invited: ['编辑'] }))

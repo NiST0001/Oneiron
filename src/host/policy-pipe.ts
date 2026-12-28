@@ -25,6 +25,19 @@ function record(value: unknown): Record<string, any> {
 function exact(value: Record<string, any>, keys: string[]): void {
   if (Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw new Error('Invalid policy schema')
 }
+// Only public QQ diagnostics cross this pipe. Keep raw transport and host errors local.
+function reactionError(error: unknown) {
+  const reason = error instanceof Error ? error.message : ''
+  if (/^OneBot 11 API -?\d+( NERONET_[A-Z0-9_]+)?$/.test(reason)) {
+    if (reason.endsWith(' NERONET_MESSAGE_NOT_FOUND')) return 'QQ 消息不存在或已失效，请核对 messageId：' + reason
+    if (reason.endsWith(' NERONET_ACTION_FORBIDDEN')) return 'OneBot 服务端未开放此操作：' + reason
+    return reason
+  }
+  if (['当前消息没有引用原消息', '当前聊天中未找到该消息', '仅支持群聊', '请指定回应表情编号', '请指定 QQ 消息编号',
+    '渠道消息已结束或账号已离线', '渠道消息已结束', '目标离线、已屏蔽或群设置未开放该操作',
+    'messageId 填成了发言者 QQ 号；回应当前消息请省略 messageId'].includes(reason)) return reason
+  return 'QQ 表情回应操作未确认，请核对消息和连接状态'
+}
 function bounded(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && !value.includes('\0')
 }
@@ -294,7 +307,11 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
     // Waiting on the already-settled operation here would spin while a write stalls.
     const response = operation.then(
       value => io.write({ kind: 'response', id: message.id, ok: true, value }),
-      () => io.write({ kind: 'response', id: message.id, ok: false })
+      error => {
+        const reaction = message.method === 'bot.request' && message.params?.action === 'qqChat' &&
+          ['react', 'reactions'].includes(message.params.request?.operation)
+        return io.write({ kind: 'response', id: message.id, ok: false, ...(reaction && { reason: reactionError(error) }) })
+      }
     ).catch(() => {})
     pending.add(response)
     void response.then(() => pending.delete(response))
@@ -360,13 +377,13 @@ export function connectPermissionRuntimeChannel(stream: Duplex, runDesktop?: Des
       return
     }
     if (message.ok === true) exact(message, ['kind', 'id', 'ok', 'value'])
-    else exact(message, ['kind', 'id', 'ok'])
+    else exact(message, bounded(message.reason) ? ['kind', 'id', 'ok', 'reason'] : ['kind', 'id', 'ok'])
     if (message.kind !== 'response' || typeof message.ok !== 'boolean' || !Number.isSafeInteger(message.id)) throw new Error('Policy reply')
     const request = pending.get(message.id)
     if (!request) throw new Error('Unknown policy reply')
     pending.delete(message.id)
     if (message.ok) request.resolve(message.value)
-    else request.reject(new Error('Policy owner denied operation'))
+    else request.reject(new Error(message.reason ?? 'Policy owner denied operation'))
   }, () => {
     retired = true; const error = new Error('Policy pipe disconnected')
     no(error)

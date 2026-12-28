@@ -106,15 +106,26 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
       await call(group ? 'group_poke' : 'friend_poke', group ? { ...target, user_id: member(userId) } : target)
       break
     case 'react': case 'reactions': {
-      const { message_id } = await get()
+      if (messageId === 'quoted' && !current.quoteId) throw new Error('当前消息没有引用原消息')
+      if (messageId && messageId === current.sender && messageId !== current.id && messageId !== current.quoteId) {
+        throw new Error('messageId 填成了发言者 QQ 号；回应当前消息请省略 messageId')
+      }
+      const { message_id } = await get(messageId === 'quoted' ? current.quoteId : messageId)
       if (operation === 'reactions') {
+        if (emojiId) {
+          const { emoji_like_list } = await call<{ emoji_like_list: { user_id: string; nick_name: string }[] }>(
+            'get_emoji_likes', { message_id, emoji_id: emojiId })
+          const users = emoji_like_list.filter(user => !blocked(account, String(user.user_id)))
+            .map(user => ({ user_id: String(user.user_id), nickname: user.nick_name }))
+          return { result: [{ emojiId, count: users.length, users }] }
+        }
         const rows = await call<{ emoji_id: string; count: number; users?: Person[] }[]>('get_msg_emoji_likes', { message_id })
         return { result: rows.map(({ emoji_id, count, users }) => ({ emojiId: String(emoji_id), count,
           users: users?.filter(user => !blocked(account, String(user.user_id))) })) }
       }
       if (!emojiId) throw new Error('请指定回应表情编号')
       await call('set_msg_emoji_like', { message_id, emoji_id: emojiId, set: !request.remove })
-      break
+      return { result: { ok: true, operation, messageId: String(message_id), emojiId, removed: !!request.remove } }
     }
     case 'read':
       await call('mark_msg_as_read', messageId ? { message_id: (await get()).message_id } : target)

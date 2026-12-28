@@ -21,12 +21,13 @@ function fixture(group = true) {
     if (action === 'get_group_list') return [{ group_id: 9, group_name: 'group' }]
     if (action.endsWith('_list')) return [{ user_id: 42, nickname: 'A' }, { user_id: 5 }]
     if (action.endsWith('_info')) return { user_id: 42, nickname: 'A' }
+    if (action === 'get_emoji_likes') return { emoji_like_list: [{ user_id: '42', nick_name: 'A' }, { user_id: '5' }] }
     if (action === 'get_msg_emoji_likes') return [{ emoji_id: '66', count: 1 }]
     return null
   })
   const signal = new AbortController().signal
   const run = (request: QQChatRequest, active = () => true) => chatAction({ call } as any, account, current, request, signal, active)
-  return { run, call, signal, account }
+  return { run, call, signal, account, current }
 }
 
 it.each([false, true])('routes quotes and single/merged forwards to the current chat (group=%s)', async group => {
@@ -82,6 +83,19 @@ it('discards a history response if access ended while waiting', async () => {
   let active = true
   call.mockImplementationOnce(async () => { active = false; return { messages: [] } })
   await expect(run({ operation: 'history' }, () => active)).rejects.toThrow('已结束')
+})
+
+it('distinguishes sender, trigger and quoted message for reactions', async () => {
+  const { run, call, current, signal } = fixture()
+  await expect(run({ operation: 'react', emojiId: '66', messageId: '42' })).rejects.toThrow('QQ 号')
+  await expect(run({ operation: 'reactions', messageId: 'quoted' })).rejects.toThrow('没有引用')
+  expect(call).not.toHaveBeenCalled()
+  current.quoteId = '8'
+  expect((await run({ operation: 'reactions', emojiId: '66', messageId: 'quoted' })).result)
+    .toEqual([{ emojiId: '66', count: 1, users: [{ user_id: '42', nickname: 'A' }] }])
+  expect(call).toHaveBeenLastCalledWith('get_emoji_likes', { message_id: 8, emoji_id: '66' }, signal)
+  await run({ operation: 'react', emojiId: '66', messageId: 'quoted' })
+  expect(call).toHaveBeenLastCalledWith('set_msg_emoji_like', { message_id: 8, emoji_id: '66', set: true }, signal)
 })
 
 it('limits recalls to self, marks read and handles group reactions and pokes', async () => {

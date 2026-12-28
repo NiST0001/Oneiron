@@ -416,11 +416,13 @@ export class Login {
         const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, personId: channelPersonId(this.account, m), name: m.nickname || m.sender,
           text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
         return { id: randomUUID(), group, member, messages, phase: 'direct', externalChannel: true,
+          channelMessages: this.account.provider === 'onebot11' ? input.map(({ seq, message }) =>
+            ({ seq: seq * 2, messageId: message.id, quoteId: message.quoteId })) : undefined,
           channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
           channelAppId: this.account.appId, channelOwner: ownerBatch(bot.settings.qqOwners, this.account, input) &&
             ownerBatch(this.owners ?? refreshedOwners ?? bot.settings.qqOwners, this.account, input),
           optionalReply: grouped && input.some(e => !e.message.optionalReply) ? false : m.optionalReply, expires,
-          reading: room && { updates: room.updates, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
+          reading: room && { updates: room.updates, reactions: room.reactions, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
             waitedSeconds, mediaSeq: room.mediaSeq } }
       }
       let silence: string | undefined

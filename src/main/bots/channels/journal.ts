@@ -234,6 +234,18 @@ export class ChannelJournal extends ImageJournal {
       .run(account, m.timestamp!, m.kind, m.conversation, m.sender, m.text, JSON.stringify(m.notice)).changes
   }
 
+  recentReactions(account: string, room: string, since: number, limit: number, blocked: string[]) {
+    const rows = this.statement(`SELECT time,sender,payload FROM channel_notice WHERE account=? AND kind='group'
+      AND room=? AND time>=? AND sender NOT IN (SELECT value FROM json_each(?))
+      AND json_extract(payload,'$.type')='group_msg_emoji_like' ORDER BY seq DESC LIMIT ?`)
+      .all(account, room, since, JSON.stringify(blocked), limit)
+    return rows.reverse().map(({ time, sender, payload }) => {
+      const { messageId, messageSeq, subType, likes } = JSON.parse(String(payload))
+      return { time: Number(time), userId: String(sender), messageId: messageId ? String(messageId) : undefined,
+        messageSeq, action: subType, likes }
+    })
+  }
+
   notifications(account: string, count = 30, before = Number.MAX_SAFE_INTEGER) {
     return this.statement('SELECT seq,time,kind,room,sender,detail,payload FROM channel_notice WHERE account=? AND seq<? ORDER BY seq DESC LIMIT ?')
       .all(account, before, count).map(({ payload, ...row }) => ({ ...row, ...JSON.parse(String(payload)) }))

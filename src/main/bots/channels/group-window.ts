@@ -49,7 +49,9 @@ export function groupWindow(journal: ChannelJournal, account: Account, bot: Bot,
   }
   const visible = recentMessages([...history, ...updates, current], budget)
   const messages = [...visible.slice(0, -1 - updates.length), current]
-  return { messages, updates, channelRoom: { provider: account.provider, appId: account.appId, room },
+  const reactions = account.provider === 'onebot11'
+    ? journal.recentReactions(id, room, since, settings.limit, blocked) : undefined
+  return { messages, updates, reactions: reactions?.length ? reactions : undefined, channelRoom: { provider: account.provider, appId: account.appId, room },
     ...groupMedia(account, batch, messages, updates, settings) }
 }
 

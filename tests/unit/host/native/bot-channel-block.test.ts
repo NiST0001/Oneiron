@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { manageTool } from '../../../../src/main/bots/channels/manage-tool'
 import { blockSenderTool, qqChatTool, replyImageTool } from '../../../../src/main/bots/channels/tool'
+import { groupContext } from '../../../../src/main/bots/groups/context'
+import { parseMessage } from '../../../../src/main/bots/channels/onebot11/messages'
 import { BotChannels } from '../../../../src/main/bots/channels'
 import type { ChannelEvents } from '../../../../src/main/bots/channels/adapter'
 import { botSettings, type Bot } from '../../../../src/shared/bots'
@@ -83,6 +85,31 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
     await service.shutdown()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+it('carries recent reaction notices and real IDs into the next group context without triggering a reply', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-qq-reactions-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  const key = { provider: 'onebot11', appId: '123' }
+  let events!: ChannelEvents
+  const reads: unknown[] = []
+  const service = new BotChannels(root, {
+    list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
+  }, async (_, turn) => {
+    reads.push((await groupContext(turn, true)).room.reading)
+    return { text: '[[PASS]]' }
+  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply: vi.fn() }) })
+  try {
+    await service.update('a', { ...key, secret: '' })
+    await service.update('a', { ...key, preferences: { room: '9', settings: { mentionSeconds: 0 } } })
+    events.receive(parseMessage({ post_type: 'notice', notice_type: 'group_msg_emoji_like', sub_type: 'add',
+      group_id: 9, user_id: 42, message_id: 77, likes: [{ emoji_id: '66', count: 1 }] }, { ...key, botId: 'a', secret: '' })!)
+    events.receive({ id: '78', kind: 'group', conversation: '9', sender: '42', text: '看这条', quoteId: '77' })
+    await vi.waitFor(() => expect(reads).toMatchObject([{
+      targets: [{ messageId: '78', quoteId: '77', trigger: true }],
+      reactions: [{ messageId: '77', userId: '42', action: 'add', likes: [{ emojiId: '66' }] }]
+    }]))
+  } finally { await service.shutdown(); await rm(root, { recursive: true, force: true }) }
 })
 
 it('switches only the selected login, preserves manual state on credential failure and retries a missing login', async () => {

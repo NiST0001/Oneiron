@@ -26,6 +26,16 @@ it('keeps request flags and recalls in the correct account, outside regular chat
     expect(journal.notifications('a')[0]).toMatchObject({ room: '9', messageId: 8 })
     expect(journal.notifications('a', 1, 2)[0]).toMatchObject({ flag: 'flag' })
     expect(journal.notifications('b')).toEqual([])
+    for (const sub_type of ['add', 'remove']) {
+      const event = parseMessage({ post_type: 'notice', notice_type: 'group_msg_emoji_like', sub_type, time: 123,
+        user_id: 3, group_id: 9, message_id: 7, message_seq: 55, likes: [{ emoji_id: '66', count: 1 }] }, account)!
+      journal.recordNotice('a', event)
+    }
+    const reactions = journal.recentReactions('a', '9', 0, 10, [])
+    expect(reactions.map(r => r.action)).toEqual(['add', 'remove'])
+    expect(reactions[0]).toMatchObject({ messageId: '7', userId: '3', likes: [{ emojiId: '66', count: 1 }] })
+    expect(journal.recentReactions('a', '9', 0, 10, ['3'])).toEqual([])
+    expect(journal.recentReactions('a', '8', 0, 10, [])).toEqual([])
     expect(journal.pending('a')).toEqual([])
     journal.clear('a')
     expect(journal.notifications('a')).toEqual([])
