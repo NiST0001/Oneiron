@@ -25,6 +25,7 @@ export function nativeParts(model: Chat) {
 
 async function convert(profile: string, input: Media, config: MultimodalSettings, native: boolean, vision: boolean, signal: AbortSignal) {
   const notes = [input.text], images: ImageContent[] = []
+  const imageSources: number[] = [], nativeSources: number[] = []
   for (const [index, part] of input.images.entries()) {
     signal.throwIfAborted()
     const mime = part.mimeType
@@ -32,6 +33,8 @@ async function convert(profile: string, input: Media, config: MultimodalSettings
     if ((mime.startsWith('image/') && (!gif || !config.autoConvert)) ||
         ((config.preferNative || !config.autoConvert) && native && formats.has(mime))) {
       images.push(part)
+      if (mime.startsWith('image/')) imageSources.push(index)
+      else nativeSources.push(index)
       continue
     }
     if (!config.autoConvert) throw new Error('当前模型缺少此附件的原生接口，请开启自动转换')
@@ -43,30 +46,35 @@ async function convert(profile: string, input: Media, config: MultimodalSettings
       await writeFile(file, Buffer.from(part.data, 'base64'))
       const result = await convertMedia(file, kind, { ...config, profile, vision, signal })
       if (!result.text && !result.images.length) throw new Error('未取得有效媒体内容')
-      const frames = result.images.length ? '画面 ' + (images.length + 1) + '–' + (images.length + result.images.length) : ''
+      const frames = result.images.length ? '画面 ' + (imageSources.length + 1) + '–' + (imageSources.length + result.images.length) : ''
       notes.push(['[附件 ' + (index + 1) + ' · ' + mime + '] ' + frames, result.text].filter(Boolean).join('\n'))
       images.push(...result.images)
+      for (const _ of result.images) imageSources.push(index)
     } finally { await rm(dir, { recursive: true, force: true }) }
   }
-  return { text: notes.filter(Boolean).join('\n\n'), images }
+  return { text: notes.filter(Boolean).join('\n\n'), images, imageSources, nativeSources }
 }
 
 // Convert locally before dispatch where possible. Google originals stay on the
 // private lane until the actual runtime model and API are known.
 export async function prepareDesktopMedia(profile: string, text: string, images: ImageContent[], target: Identity = {}) {
   if (images.every(i => i.mimeType.startsWith('image/') && i.mimeType !== 'image/gif')) return { text, images }
-  return convert(profile, { text, images }, await readMultimodal(profile), google(target), true, new AbortController().signal)
+  const result = await convert(profile, { text, images }, await readMultimodal(profile), google(target), true, new AbortController().signal)
+  return { text: result.text, images: result.images }
 }
 
 export async function routeMedia(profile: string, input: Media, model: Chat, registry: ExtensionContext['modelRegistry'],
-  signal: AbortSignal, meter: ExtensionAPI['appendUsage']) {
+  signal: AbortSignal, meter: ExtensionAPI['appendUsage'], decisionVision = false) {
   const config = await readMultimodal(profile)
   const vision = model.input.includes('image')
   const describe = config.autoConvert && config.model && (!config.preferNative || !vision)
-  const converted = await convert(profile, input, config, nativeParts(model), vision || !!describe, signal)
+  const converted = await convert(profile, input, config, nativeParts(model), vision || !!describe || decisionVision, signal)
   const images = converted.images.filter(i => i.mimeType.startsWith('image/'))
   const native = converted.images.filter(i => !i.mimeType.startsWith('image/'))
-  if (!images.length || (!describe && vision)) return { text: converted.text, images, native }
+  const { imageSources, nativeSources } = converted
+  const parts = { native, imageSources, nativeSources, pictures: decisionVision && images.length ? images : undefined }
+  if (!images.length || (!describe && vision)) return { text: converted.text, images, ...parts }
+  if (!describe && parts.pictures) return { text: [converted.text, '本轮有 ' + images.length + ' 张图片，由思考直接查看。'].filter(Boolean).join('\n'), images: [], ...parts }
   if (!describe) throw new Error('当前模型仅支持文字，请在多模态输入中配置视觉理解模型并开启自动转换')
   const helper = registry.find(config.provider, config.model)
   if (!helper?.input.includes('image')) throw new Error('指定的视觉理解模型不可用或缺少图片输入能力')
@@ -79,5 +87,5 @@ export async function routeMedia(profile: string, input: Media, model: Chat, reg
   signal.throwIfAborted()
   const description = result.content.flatMap(c => c.type === 'text' ? [c.text] : []).join('\n').trim()
   if (result.stopReason !== 'stop' || !description) throw new Error('视觉理解模型未返回完整描述')
-  return { text: [converted.text, '[媒体描述]\n' + description].filter(Boolean).join('\n\n'), images: [], native }
+  return { text: [converted.text, '[媒体描述]\n' + description].filter(Boolean).join('\n\n'), images: [], ...parts }
 }

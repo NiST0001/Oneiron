@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { nativeAttachmentMimeType } from '../../shared/desktop-protocol/native-attachments'
 import type { Bot } from '../../shared/bots'
 import { startDiscussion } from './groups/discussion'
 import { parseMentions } from './groups/mentions'
@@ -95,7 +96,7 @@ export class BotGroups {
     return this.store.participated(botId, turns, except)
   }
 
-  memberRequest(botId: string, request: MemberRequest) {
+  memberRequest(botId: string, request: MemberRequest, turnId?: string, signal?: AbortSignal) {
     if (request.operation === 'list') {
       return this.list().flatMap(({ id, name, mode, members }) => {
         const self = members.find(m => m.botId === botId)
@@ -106,7 +107,7 @@ export class BotGroups {
     const group = this.room(id)
     const self = group.members.find(m => m.botId === botId)
     if (!self) return { error: '你不在该群聊中，请用 list 核对群聊。' }
-    if (request.operation === 'send') return this.post(group, self, request)
+    if (request.operation === 'send') return this.post(group, self, request, turnId, signal)
     const { messages, earlier, more } = this.store.page(id, request.after, request.before)
     return { groupId: id, name: group.name, mode: group.mode, announcement: group.announcement, host: group.host,
       members: group.members, self, running: this.runs.has(id), earlier, more,
@@ -150,21 +151,44 @@ export class BotGroups {
     if (quoted) return { seq, name: quoted.name, text: quoted.text || quoted.attachments?.map(a => a.name).join('、') || '' }
   }
 
-  private post(group: Group, self: GroupMember, request: Extract<MemberRequest, { operation: 'send' }>) {
+  private post(group: Group, self: GroupMember, request: Extract<MemberRequest, { operation: 'send' }>,
+    turnId?: string, signal?: AbortSignal) {
     const { id } = group
-    const text = request.text.trim()
-    if (!text) return { error: '请输入消息' }
-    if (this.runs.has(id)) return { error: '本群还有成员在发言，消息未发送。' }
+    const text = request.text?.trim() ?? '', images = request.images
+    if (!text && !images?.length) return { error: '请输入消息或选择图片' }
+    const busy = '本群还有成员在发言，消息未发送。'
+    if (!turnId && this.runs.has(id)) return { error: busy }
     const quote = this.quote(id, request.quote)
     if (request.quote && !quote) return { error: '找不到引用消息，消息未发送。' }
-    const { directed, targets } = parseMentions(text, group.members)
-    const invited = targets.filter(m => m.botId !== self.botId)
-    const seq = this.store.append(id, text, self, false, { memberPost: true, quote })
-    this.errors.delete(id)
-    if (invited.length) this.start(group, { direct: invited }, undefined, seq)
-    else this.stream(id).finish()
-    return { groupId: id, seq, sender: self.name, invited: invited.map(m => m.name),
-      ...(directed && !invited.length && { notice: '消息已发送，未点名到其他成员。' }) }
+    const publish = (room: Group, sender: GroupMember, attachments?: GroupAttachment[]) => {
+      signal?.throwIfAborted()
+      if (turnId) {
+        // This is part of the original topic. Only the final reply drives handoffs.
+        const turn = this.runs.get(id)?.activeTurn(sender.botId, turnId)
+        if (!turn || !attachments?.length) throw new Error('本次群聊发言已结束')
+        const seq = this.store.append(id, text, sender, false, { round: turn.round, quote, attachments })
+        this.stream(id).changed()
+        return { groupId: id, seq, sender: sender.name, invited: [] }
+      }
+      if (this.runs.has(id)) throw new Error(busy)
+      const { directed, targets } = parseMentions(text, room.members)
+      const invited = targets.filter(m => m.botId !== sender.botId)
+      const seq = this.store.append(id, text, sender, false, { memberPost: true, quote, attachments })
+      this.errors.delete(id)
+      if (invited.length) this.start(room, { direct: invited }, undefined, seq)
+      else this.stream(id).finish()
+      return { groupId: id, seq, sender: sender.name, invited: invited.map(m => m.name),
+        ...(directed && !invited.length && { notice: '消息已发送，未点名到其他成员。' }) }
+    }
+    if (!images?.length) return publish(group, self)
+    if (images.some(path => !nativeAttachmentMimeType(path))) return { error: '请选择图片文件' }
+    return withAttachments(this.root, id, images, attachments => {
+      if (attachments.some(file => file.kind !== 'image')) throw new Error('请选择图片文件')
+      const room = this.room(id)
+      const member = room.members.find(m => m.botId === self.botId)
+      if (!member) throw new Error('你已退出该群聊')
+      return publish(room, member, attachments)
+    })
   }
 
   send(id: string, raw: string, paths?: string[], quoteSeq?: number, current?: () => void) {

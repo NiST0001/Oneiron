@@ -1,5 +1,6 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
 import { replyLines } from '../channels/replies'
+import { dialogueTime } from '../time'
 import { recentLinkPeers } from '../cognition/people'
 import type { GroupRunner, GroupTurn } from '../groups'
 import { afterContinue, CONTINUE, groupContext, replyBody } from './context'
@@ -57,7 +58,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   if (prepared.endTurn && turn.externalChannel) silence = 'pass'
   const text = prepared.endTurn ? '' : await runtime.respond(label, [prompt, system, readingPrompt].filter(Boolean).join('\n'),
     serial ? details : { room: { name: room.name, announcement: room.announcement, roster, speaker: room.speaker,
-      reading: room.reading }, recentDialogue, user: turn.reading ? undefined : user.text, ...details },
+      reading: room.reading, imageSources: context.images.length ? room.imageSources : undefined, nativeSources: room.nativeSources }, recentDialogue: dialogueTime(recentDialogue), user: turn.reading ? undefined : user.text, ...details },
     (raw, usedTools) => {
       let answer = replyBody(raw.trimEnd())
       if (turn.reading) {

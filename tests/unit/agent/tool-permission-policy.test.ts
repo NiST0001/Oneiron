@@ -584,6 +584,13 @@ describe('external SDK tools retain execution permissions (mock)', () => {
     expect(await h.gate({ toolName: 'oneiron_avatar', toolCallId: 'avatar-denied',
       input: { operation: 'set', path: 'avatar.png' } }, h.ctx)).toMatchObject({ block: true })
   })
+  it('requires read permission for images posted to a group', async () => {
+    const h = extensionRuntime({ [PROJECT]: {
+      read: 'deny', write: 'allow', shell: 'allow', network: 'allow', external: 'allow'
+    } })
+    expect(await h.gate({ toolName: 'oneiron_group', toolCallId: 'group-image-denied',
+      input: { operation: 'send', groupId: 'current', images: ['poster.png'] } }, h.ctx)).toMatchObject({ block: true })
+  })
   it.each([['list', 'read'], ['read', 'read'], ['send', 'write'], ['send', 'external']] as const)(
     'applies %s group policy when %s is denied', async (operation, category) => {
       const h = extensionRuntime({ [PROJECT]: {

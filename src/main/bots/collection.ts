@@ -318,7 +318,12 @@ export class BotCollection {
       }
       if (operation.action === 'group') {
         if (!this.groups) throw new Error('群聊服务未启用')
-        return this.groups.memberRequest(repo.identity.botId, operation.request)
+        const { request, turnId } = operation
+        if (request.operation === 'send' && request.images?.length) {
+          const images = request.images.map(path => resolve(repo.paths.files, path.replace(/^@/, '')))
+          return this.groups.memberRequest(repo.identity.botId, { ...request, images }, turnId, signal)
+        }
+        return this.groups.memberRequest(repo.identity.botId, request, turnId)
       }
       if (operation.action === 'wakeup') return this.schedule(repo.identity.botId).update(operation.edit)
       if (operation.action === 'wake.claim') return this.schedule(repo.identity.botId).claim(operation.id)

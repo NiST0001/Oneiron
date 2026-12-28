@@ -1,4 +1,5 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { createAssistantMessageEventStream, contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type ImageContent, type Usage } from '@earendil-works/pi-ai'
@@ -17,6 +18,7 @@ import { setImmediate as nextDispatch } from 'node:timers/promises'
 import { routeMedia } from '../multimodal/input'
 import { NativeMedia } from '../multimodal/runtime'
 import { runGroupTurn } from './groups/runtime'
+import { dialogueTime, localTime } from './time'
 import { deliberate, perceptionNotes, thinkingNotes } from './cognition/deliberation'
 import { groupActivity, type GroupCommand } from './groups/activity'
 import { actionContext, botContext } from './context'
@@ -73,6 +75,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   let bot = initial ?? await profile()
   const splitReplies = new WeakSet<AssistantMessage>()
   let qqTurn: string | undefined
+  const imageTurn = new AsyncLocalStorage<GroupTurn>()
   let wakeActive = false
   const social: BotChannel = async (operation, signal) => {
     if (wakeActive && (operation.action === 'group' || operation.action === 'napcat') && operation.request.operation === 'send') {
@@ -107,7 +110,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     bot.settings.memoryProfile.model, bot.settings.workerProfile.model])
   const perceptionMedia = cognitive ? {
     store: new NativeMedia(),
-    model: () => selectModel(models(), bot.settings.models.understanding ?? bot.model)
+    model: () => selectModel(models(), bot.settings.models.understanding ?? bot.model),
+    decisionVision: () => selectModel(models(), bot.settings.models.decision ?? bot.model).input.includes('image')
   } : undefined
   const plugins = pluginDispatcher(bot.cwd, agentDir, extensions, enabled)
   const preparePlugins = () => session().getActiveToolNames().includes(plugins.tool.name)
@@ -264,10 +268,15 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (context.images.length && speech) {
         const reading = context.room.reading
         const media = await routeMedia(dirname(speech), { text: reading ? '' : context.user.text, images: context.images },
-          perceptionMedia?.model() ?? selectModel(models(), actionModel(bot)), session().extensionRunner!.createCommandContext().modelRegistry, signal, record => appendUsage(record))
+          perceptionMedia?.model() ?? selectModel(models(), actionModel(bot)), session().extensionRunner!.createCommandContext().modelRegistry, signal, record => appendUsage(record),
+          perceptionMedia?.decisionVision())
         if (reading) reading.mediaNotes = media.text || undefined
         else context.user.text = context.recent[context.currentIndex]!.text = media.text
+        const sources = context.room.imageSources!
+        context.room.imageSources = media.imageSources.length ? media.imageSources.map(index => sources[index]!) : undefined
+        context.room.nativeSources = media.nativeSources.length ? media.nativeSources.map(index => sources[index]!) : undefined
         context.images = media.images
+        context.pictures = media.pictures
         return media.native
       }
     }
@@ -286,10 +295,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const prior = sharedWindow([], 0, await batch.afterTime(sid), bot.settings, [], bot.botId, undefined,
         { turn: ticket.turn, context }).recent
       ticket.context = context
-      return { recentDialogue: [...prior, ...current], room, images, native }
+      return { recentDialogue: [...prior, ...current], room, images, native, pictures: context.pictures }
     }
 
-    async function think(user: string, recentDialogue: unknown[], images?: ImageContent[], room?: RoomContext['room'], native?: ImageContent[], priorDecision?: string, ticket?: Ticket) {
+    async function think(user: string, recentDialogue: unknown[], options: Omit<WindowInput, 'user' | 'recentDialogue'> & { ticket?: Ticket } = {}) {
+      const { images, room, native, priorDecision, ticket, pictures = images } = options
       const reading = room?.reading
       const { get, mind, prompt } = stagePrompts(bot, modelMemory())
       const reusable = ticket && !isolatedChannel(ticket.turn) ? ticket.prepared : undefined
@@ -299,9 +309,12 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         !turn.externalChannel || turn.channelRoom ? [turn.group.id] : []))
       const history = replaced.size ? recentDialogue.filter(line =>
         !(line && typeof line === 'object' && 'groupId' in line && typeof line.groupId === 'string' && replaced.has(line.groupId))) : recentDialogue
-      const inputs: WindowInput[] = [{ user: reading ? undefined : user, recentDialogue: history, images, room, native, priorDecision },
+      const inputs: WindowInput[] = [{ user: reading ? undefined : user, recentDialogue: history, images, pictures, room, native, priorDecision },
         ...others.map(row => row.input)]
-      const combined = others.length ? windowPayload(inputs) : undefined
+      const vision = inputs.some(i => (i.pictures ?? i.images)?.length) && perceptionMedia!.decisionVision()
+      const combined = others.length ? windowPayload(inputs, vision) : undefined
+      const perceptionImages = combined?.images ?? images
+      const decisionImages = vision ? combined?.pictures ?? pictures : undefined
       // Joint search results belong only to perception and deliberation. Each
       // extraction keeps its own recalls, original turn and decision.
       const facts = combined ? [...new Map([...memories, ...others.flatMap(row => row.ticket.memories ?? [])]
@@ -313,10 +326,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const searches = [query]
       let directory = context.contacts
       const observed = {
-        currentTime: new Date(),
-        ...(combined ? { windows: combined.windows } : {
-          recentDialogue, priorDecision, ...(reading ? {} : wakeActive ? { wakeIntent: user } : { user }),
-          room: room && { name: room.name, announcement: room.announcement, roster: room.roster, speaker: room.speaker, reading }
+        currentTime: '',
+        ...(combined ? {} : {
+          recentDialogue: dialogueTime(recentDialogue), priorDecision, ...(reading ? {} : wakeActive ? { wakeIntent: user } : { user })
         }),
         ...(social.length && { social }),
         ...(bot.embedding && { memorySearchResults: facts })
@@ -327,7 +339,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         wakeActive && 'wakeIntent 是自主计划，区分自身目标和用户要求。',
         room && '保留发言人姓名、完整身份编号、诉求和引用归属。source 标明其他会话，user 是本机用户，self 是自己。',
         format && bot.embedding && '选中记忆的编号列入 memoryIds。',
-        reading && !combined && '按 id 区分同名者。保留 inBatch 的消息序号 seq、点名和附件归属。replyTarget 仅标明投递触发消息。media 从 1 编号，转换内容见 mediaNotes。还需等补充时仅返回 {"waitSeconds":正整数秒数}。'
+        reading && !combined && '按 id 区分同名者。保留 inBatch 的消息序号 seq、点名和附件归属。replyTarget 仅标明投递触发消息。media 为原附件编号，imageSources 和 nativeSources 分别按画面与原生附件顺序列出原附件、发言序号与身份。转换内容见 mediaNotes。还需等补充时仅返回 {"waitSeconds":正整数秒数}。'
       ].filter(Boolean).join(' ')
       const identity = {
         name: bot.name, codingProjects: bot.projects, persona: mind.personality ? bot.settings.persona : undefined,
@@ -336,6 +348,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const schema = get('decision')?.outputSchema?.trim()
       const channelRequest = (room?.speaker || reading) && bot.embedding && modelMemory()
       const decisionFormat = [combined && windowDecision, schema || thinkingFormat(mind, !!combined),
+        perceptionImages?.length && '普通回查省去图片。需要感知复核画面时，在 perceptionRequest 同级加 "reviewImages":true。',
         priorDecision !== undefined && '根据追加消息修订方案，以最新要求为准，已执行事项由行动核对工具回执，避免重复执行。',
         wakeActive && '先核对唤醒意图和进展。结合兴趣、共同经历和对方近况，决定做什么、是否联系谁、何时再继续。可以只做事，也可以休息。',
         wakeActive && mind.people && '结合已有约定、对方近况和交流边界，判断是否适合跟进、关心或修复误会。计划联系与实际互动分开记录。',
@@ -346,26 +359,43 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       let botState = mind.mood ? await state.emotion() : undefined
       const waits = new Map<number, number>()
       let plans: WindowPlan[] = []
-      const runDecision = () => deliberate(foreground ?? controller.signal, async (question, prior, selectedIds) => {
+      let seconds = reusable?.seconds ?? false
+      const runDecision = () => deliberate(foreground ?? controller.signal, async (question, prior, selectedIds, includeImages) => {
+        if (question === 'localTimeSeconds') {
+          seconds = true
+          observed.currentTime = localTime(new Date(), true)
+          const output = '本机时间：' + observed.currentTime
+          return { output, notes: output, selected: [], waitSeconds: undefined }
+        }
         if (question && mind.people) {
           searches.push(question)
           directory = (await state.context(searches.join('\n'))).contacts
         }
         foreground?.throwIfAborted()
+        const observedAt = new Date()
+        observed.currentTime = localTime(observedAt, seconds)
+        const showImages = includeImages && !!perceptionImages?.length
+        const windows = combined && (showImages ? combined.windows : combined.windows.map(w => ({
+          ...w, imageIds: undefined, room: w.room && { ...w.room, imageSources: undefined }
+        })))
         return runStage('understanding', prompt('understanding'), {
-          ...observed, outputFormat, ...(mind.people && directory && { contacts: directory }),
+          ...observed, windows, room: !combined && room ? { name: room.name, announcement: room.announcement,
+            roster: room.roster, speaker: room.speaker, reading, nativeSources: room.nativeSources,
+            imageSources: showImages ? room.imageSources : undefined } : undefined,
+          outputFormat, ...(mind.people && directory && { contacts: directory }),
           ...(question && { perceptionRequest: question, prior, selectedIds }),
           ...(question && combined && { priorWaits: Array.from(waits, ([window, waitSeconds]) => ({ window, waitSeconds })) })
         }, text => {
           if (combined) windowWaits(text, inputs, waits)
-          return perceptionNotes(text, observed.currentTime, facts, !!format, !!reading && !combined)
-        }, combined?.images ?? images, undefined, combined?.native ?? native)
+          return perceptionNotes(text, observedAt, facts, !!format, !!reading && !combined, seconds)
+        }, showImages ? perceptionImages : undefined, undefined, combined?.native ?? native)
       }, (understanding, selected) => runStage('decision', prompt('decision', !!combined), {
         ...identity, instructions: bot.instructions, rules: bot.rule, botState, currentTime: observed.currentTime,
         understanding, ...(selected.length && { memorySearchResults: selected }),
         ...(mind.people && directory && { contacts: directory }),
         ...(strategy.length && { strategy }), outputFormat: decisionFormat,
-        room: !combined && room ? { name: room.name, instruction: room.instruction, roster: room.roster, speaker: room.speaker } : undefined,
+        room: !combined && room ? { name: room.name, instruction: room.instruction, roster: room.roster, speaker: room.speaker,
+          imageSources: decisionImages?.length ? room.imageSources : undefined } : undefined,
         targets: combined ? undefined : reading?.targets, windows: combined?.targets.map(target =>
           ({ ...target, waitSeconds: waits.get(target.window) }))
       }, text => {
@@ -374,7 +404,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         plans = windowPlans(text, inputs.length, !!schema, waits)
         return { output: plans.map((p, i) => '窗口 ' + (i + 1) + '：' + (p.formatError || p.output)).join('\n'),
           formatError: plans.find(p => p.formatError)?.formatError }
-      }))
+      }, decisionImages))
       if (combined) sharedRecall = facts
       const result = reusable ? { plan: reusable, understanding: '', output: '' }
         : await runDecision().finally(() => { sharedRecall = undefined })
@@ -384,7 +414,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         for (const [i, row] of others.entries()) {
           const part = plans[i + 1]!
           if (part.formatError) row.ticket.error = part.formatError
-          else row.ticket.prepared = part
+          else row.ticket.prepared = { ...part, seconds }
         }
       }
       if (combined && plan.formatError) throw new Error(plan.formatError)
@@ -396,7 +426,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (!reusable) await writeAtomicJson(file('cognition'), { understanding: result.output, decision: result.plan.output,
         time: Date.now(), recalled: facts.map(({ id, revision }) => ({ id, revision })) })
       if (plan.endTurn) return { endTurn: true } as const
-      return { ...identity, botState, decision: plan.output, outputFormat: get('action')?.outputSchema,
+      return { ...identity, botState, currentTime: localTime(new Date(), seconds), decision: plan.output, outputFormat: get('action')?.outputSchema,
         ...(reading && { targets: reading.targets, replySeq: plan.replySeq }) }
     }
 
@@ -508,11 +538,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             }
             return shared.recent
           },
-          async prepare({ query, recent, room, images }) {
+          async prepare({ query, recent, room, images, pictures }) {
             if (ticket.context && ticket.memories) memories.push(...ticket.memories)
             else if (bot.embedding && query) await recall(query)
-            if (!cognitive) return { details: { projects: bot.projects, memories } }
-            const result = await think(query, recent, images, room, native, undefined, ticket)
+            if (!cognitive) return { details: { currentTime: localTime(), projects: bot.projects, memories } }
+            const result = await think(query, recent, { images, room, native, ticket, pictures })
             if ('waitSeconds' in result) return { details: {}, waitSeconds: result.waitSeconds }
             if (result.endTurn) return { details: {}, endTurn: true, contacts }
             relationshipScope = { turn: turn.id, peers: room.roster.filter(m => m.id !== 'self').map(m => m.id),
@@ -522,7 +552,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           async respond(label, instruction, payload, project, images) {
             const prompt = [bot.instructions, bot.rule, bot.soul, instruction].filter(Boolean).join('\n')
             if (turn.externalChannel && qqProvider(turn.channelProvider)) qqTurn = turn.id
-            const { reply, text, workerSession } = await memberAction('group', label, plugins, prompt, payload, signal, project, images, turn.externalChannel ? turn : undefined, cognitive ? undefined : native)
+            const run = () => memberAction('group', label, plugins, prompt, payload, signal, project, images, turn.externalChannel ? turn : undefined, cognitive ? undefined : native)
+            const { reply, text, workerSession } = await (turn.externalChannel ? run() : imageTurn.run(turn, run))
             action = workerSession
             if (reply.status !== 'completed') throw new Error(reply.text)
             return text
@@ -595,7 +626,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         signal.throwIfAborted()
         relationshipScope = { turn: 'wake:' + id, linkPeers: recentLinkPeers(recent) }
         const details = cognitive ? await think(intent, recent)
-          : { memories, intent: plan.intent, previous, now: new Date(), projects: bot.projects, recentDialogue: recent }
+          : { memories, intent: plan.intent, previous, now: localTime(), projects: bot.projects, recentDialogue: dialogueTime(recent) }
         signal.throwIfAborted()
         const key = 'wake:' + id
         const saveContacts = async () => {
@@ -790,7 +821,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         privateLinkPeers = recentLinkPeers(window.recent)
         if (bot.embedding && media.text) await recall(media.text)
         relationshipScope = { turn: randomUUID(), linkPeers: privateLinkPeers }
-        const revised = await think(media.text, window.recent, images, undefined, media.files, source?.decision ?? '')
+        const revised = await think(media.text, window.recent, { images, native: media.files, pictures: media.pictures,
+          priorDecision: source?.decision ?? '' })
         endPrivateTurn = revised.endTurn === true
         if (!endPrivateTurn && !actionDone) beginAction()
         input = JSON.stringify({ ...revised, amendment: '以这份修订方案为准，核对已有工具回执后继续。' })
@@ -865,22 +897,23 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             role: 'user', content: [{ type: 'text', text: event.prompt }, ...event.images ?? []], timestamp: Date.now()
           })
           contextTurns = window.privateTurns + 1
-          const shared = window.groups.length ? { groupDialogue: window.groups } : {}
+          const shared = window.groups.length ? { groupDialogue: dialogueTime(window.groups) } : {}
           if (automatic()) {
             const work = batch(sid, branch, window.first, bot.settings.contextTurns, extractor(), undefined, 'auto', window.keys)
             if (cognitive) detach(ctx, work)
             else await work.catch(error => report(ctx, error))
           }
-          if (bot.embedding && event.prompt) await recall(event.prompt)
+          const media = perceptionMedia?.store.take(event.prompt)
+          const text = media?.text ?? event.prompt
+          if (bot.embedding && text) await recall(text)
           if (!cognitive) {
             beginAction()
-            input = JSON.stringify({ rules: bot.rule, soul: bot.soul, projects: bot.projects, memories, ...shared })
+            input = JSON.stringify({ currentTime: localTime(), rules: bot.rule, soul: bot.soul, projects: bot.projects, memories, ...shared })
             return
           }
           if (mindOf(bot.settings).network) privateLinkPeers = recentLinkPeers(window.recent)
           relationshipScope = { turn: randomUUID(), linkPeers: privateLinkPeers }
-          const media = perceptionMedia!.store.take(event.prompt)
-          const decision = await think(media.text, window.recent, event.images, undefined, media.files)
+          const decision = await think(text, window.recent, { images: event.images, native: media?.files, pictures: media?.pictures })
           endPrivateTurn = decision.endTurn === true
           input = JSON.stringify(decision)
           plans.push(input)
@@ -984,7 +1017,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     runReflection = reflectNow
   }
   return { extension, bindPrivateStream, perceptionMedia, splitReplies, replyPreview, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string, stop?: boolean) => wake(id, stop), compact: () => compact(), reflect: () => runReflection
-    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
+    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social, () => imageTurn.getStore()), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = selectModel(runtime, conversationModel())

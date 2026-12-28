@@ -3,7 +3,37 @@ use super::*;
 use crate::controls::{ButtonGeometry, ControlIcon, MEDIA_THUMB_SIZE, paint_icon};
 use std::path::{Path, PathBuf};
 
-enum Paste { Paths(Vec<PathBuf>), Text(String), Image }
+use crate::glass_window::clipboard_attachment::{self, PastePayload};
+use std::sync::Arc;
+
+enum Paste { Paths(Vec<PathBuf>), Text(String), Media(Option<PastePayload>), Staged(Option<Arc<ClipboardImage>>) }
+
+// Both the draft and its in-flight submission own the file until the group copy finishes.
+pub(super) struct ClipboardImage(pub(super) String);
+impl Drop for ClipboardImage {
+    fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+}
+impl ClipboardImage {
+    pub(super) fn stage(payload: PastePayload) -> Option<Arc<Self>> {
+        use std::{io::Write, sync::atomic::{AtomicU64, Ordering}};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let PastePayload::Image { mime, bytes } = payload else { return None; };
+        let ext = if mime == "image/jpeg" { "jpg" } else { "png" };
+        let name = format!("clipboard-{}-{}-{}.{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis(),
+            NEXT.fetch_add(1, Ordering::Relaxed), ext);
+        let path = std::env::temp_dir().join(name).into_os_string().into_string().ok()?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&path).ok()?;
+        let image = Arc::new(Self(path));
+        let result = file.write_all(&bytes);
+        drop(file);
+        result.ok().map(|_| image)
+    }
+}
 
 fn pasted_paths(text: &str) -> Option<Vec<PathBuf>> {
     let paths = text.trim().lines().map(|s| {
@@ -43,18 +73,19 @@ impl BotPanel {
             async move { read.await.map(|data| match data {
                 gpui_linux::ComposerPaste::Files(files) => Paste::Paths(files),
                 gpui_linux::ComposerPaste::Text(text) => Paste::Text(text),
-                gpui_linux::ComposerPaste::Image { .. } => Paste::Image,
+                image @ gpui_linux::ComposerPaste::Image { .. } => Paste::Media(clipboard_attachment::media_payload(image)),
             }) }
         };
         #[cfg(not(target_os="linux"))]
         let read = {
             let read = cx.read_from_clipboard_async();
+            let executor = cx.background_executor().clone();
             async move {
                 let entry = crate::glass_window::clipboard_attachment::desktop_entry(read.await.ok()??, true)?;
                 Some(match entry {
                     gpui::ClipboardEntry::ExternalPaths(paths) => Paste::Paths(paths.0.into_vec()),
                     gpui::ClipboardEntry::String(s) => Paste::Text(s.text),
-                    gpui::ClipboardEntry::Image(_) => Paste::Image,
+                    image @ gpui::ClipboardEntry::Image(_) => Paste::Media(executor.spawn(async move { clipboard_attachment::desktop_media(image) }).await),
                 })
             }
         };
@@ -62,6 +93,9 @@ impl BotPanel {
         let selection = editor.read(cx).selected_range();
         cx.spawn_in(window, async move |panel, cx| {
             let Some(mut paste) = read.await else { return; };
+            if let Paste::Media(Some(payload)) = paste {
+                paste = Paste::Staged(cx.background_executor().spawn(async move { ClipboardImage::stage(payload) }).await);
+            }
             // A command or paragraph starting with '/' is still ordinary text.
             if let Paste::Text(text) = &paste && let Some(paths) = pasted_paths(text)
                 && let Some(paths) = cx.background_executor().spawn(async move {
@@ -75,7 +109,13 @@ impl BotPanel {
                 match paste {
                     Paste::Paths(paths) => panel.add_room_paths(paths.into_iter().filter_map(|p| p.into_os_string().into_string().ok())),
                     Paste::Text(text) => editor.update(cx, |e,cx| e.replace_text_in_range(None,&text,window,cx)),
-                    Paste::Image => panel.error = Some(tr("剪贴板附件未加入 · 已有草稿保留").into()),
+                    Paste::Staged(Some(image)) => {
+                        if let Some(draft) = panel.rooms.drafts.get_mut(&room) {
+                            draft.add_paths([image.0.clone()]);
+                            draft.clipboard.push(image);
+                        }
+                    }
+                    Paste::Staged(None) | Paste::Media(_) => panel.error = Some(tr("剪贴板附件未加入 · 已有草稿保留").into()),
                 }
                 cx.notify();
             });
@@ -139,6 +179,7 @@ impl BotPanel {
                 .on_click(cx.listener(move |panel,_,_,cx| {
                     if let Some(draft) = panel.rooms.drafts.get_mut(&room) {
                         draft.attachments.retain(|p| p != &path);
+                        draft.clipboard.retain(|image| image.0 != path);
                     }
                     cx.notify();
                 }));

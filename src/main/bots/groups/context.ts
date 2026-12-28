@@ -33,9 +33,10 @@ export function recentMessages(rows: Message[], settings: BotSettings) {
     if (startsTurn(m)) turns.push({ start, text: [] })
     turns.at(-1)!.text.push(m.name + ': ' + messageText(m, m === current))
   })
+  const attachments = rows.slice(turns.at(-1)?.start).flatMap(m => m.attachments ?? [])
   const first = windowStart(turns, turn => ({ role: 'user', timestamp: 0, content: [
     { type: 'text', text: turn.text.join('\n') },
-    ...(rows[turn.start] === current ? estimateGroupImages(current?.attachments) : [])
+    ...(rows[turn.start] === current ? estimateGroupImages(attachments) : [])
   ] }), settings)
   return rows.slice(turns[first]?.start)
 }
@@ -82,16 +83,18 @@ export async function groupContext(turn: GroupTurn, serial = false, signal?: Abo
   const current = messages[currentIndex]!
   const content = messageText(current, true)
   const user = { ...current, text: current.memberPost ? `【群成员 ${current.name}】${content}` : content }
-  const images = await groupImages(current.attachments, turn.mediaFiles, signal)
+  const files = (turn.externalChannel ? [current] : messages.slice(currentIndex)).flatMap(m =>
+    (m.attachments ?? []).filter(a => a.kind === 'image' || a.kind === 'file').map(a => ({ path: a.path, seq: m.seq })))
+  const downloaded = (turn.mediaFiles ?? []).map((path, i) => ({ path, seq: turn.reading ? turn.reading.mediaSeq?.[i] : user.seq }))
+  const { images, owners } = await groupImages([...files, ...downloaded], signal)
   const batch = new Set(turn.channelBatch ?? [user.seq])
   const mentions = new Set(turn.reading?.mentions)
-  const media = turn.reading?.mediaSeq
-  const files = media?.length === images.length ? media : undefined
+  const sender = (m: Message) => m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : m.personId ?? 'user'
   const line = (m: Message) => ({
-    id: m.botId ? m.botId === member.botId ? 'self' : `bot:${m.botId}` : m.personId ?? 'user',
+    id: sender(m),
     name: m.name || '用户', text: m === current ? user.text : messageText(m, false), time: m.time,
     ...(turn.reading && { seq: m.seq, inBatch: batch.has(m.seq), mention: mentions.has(m.seq), replyTarget: m === current,
-      media: files?.length ? files.flatMap((seq, i) => seq === m.seq ? [i + 1] : []) : undefined })
+      media: owners.length ? owners.flatMap((seq, i) => seq === m.seq ? [i + 1] : []) : undefined })
   })
   const recent = messages.map(line)
   const updates = turn.reading?.updates.map(line) ?? []
@@ -118,11 +121,15 @@ export async function groupContext(turn: GroupTurn, serial = false, signal?: Abo
       ? [{ seq: m.seq, id: m.id, mention: m.mention, trigger: m.replyTarget }] : []),
     mediaNotes: undefined as string | undefined, waitedSeconds: turn.reading.waitedSeconds, optionalReply: !!turn.optionalReply }
   if (reading) instruction += '\n优先处理点名的问题，区分不同发言者的诉求。已解决、被撤回或无需回复时静默。'
-  const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker, reading }
+  const senders = new Map(owners.length ? [...messages, ...(turn.reading?.updates ?? [])].map(m => [m.seq, sender(m)] as const) : [])
+  const sources = owners.map((seq, index) => ({ attachment: index + 1, seq, id: seq == null ? undefined : senders.get(seq) }))
+  const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker, reading,
+    imageSources: sources.length ? sources : undefined, nativeSources: undefined as typeof sources | undefined }
   const participation = turn.externalChannel || phase === 'discuss'
   const system = [
     `你在「${group.name}」以 ${member.name} 的身份发言。`,
     member.duty && `本群职责：${member.duty}`,
+    !turn.externalChannel && '发图时用 oneiron_group 的 send，groupId 填 current，images 填本机图片路径数组。图片直接发到本群，点名交接写在最终回复里。',
     '区分发言者和引用来源。只输出适合本聊天的内容，保留隐私和内部编号。',
     serial ? participation && '执行方案中的参与决定：要求发言时直接给出正文；仅在方案要求静默时跳过工具并只输出 [[PASS]]。' : instruction,
     serial && canContinue && `方案要求下一轮协作时，以 ${CONTINUE} 开头并说明待解决的问题。`,
@@ -137,5 +144,5 @@ export async function groupContext(turn: GroupTurn, serial = false, signal?: Abo
     reading && '拉黑当前发言者只作用于 trigger=true 的发言人，和引用选择无关。对象不同或身份不明时勿调用。',
     replyGuidance
   ].filter(Boolean).join('\n')
-  return { user, images, recent, updates, currentIndex, room, system, sourceId: `group:${group.id}:${user.seq}` }
+  return { user, images, pictures: undefined as typeof images | undefined, recent, updates, currentIndex, room, system, sourceId: `group:${group.id}:${user.seq}` }
 }

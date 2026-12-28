@@ -12,7 +12,7 @@ export type GroupAttachment = { name: string; path: string } & (
 export type MemberRequest =
   | { operation: 'list' }
   | { operation: 'read'; groupId: string; before?: number; after?: number }
-  | { operation: 'send'; groupId: string; text: string; quote?: number }
+  | { operation: 'send'; groupId: string; text?: string; images?: string[]; quote?: number }
 
 export interface Message {
   memberPost?: boolean

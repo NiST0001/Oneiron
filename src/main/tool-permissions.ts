@@ -60,7 +60,10 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
     if (input.operation !== 'send') return ['network', 'read', 'external']
     return input.file ? ['network', 'write', 'read', 'external'] : ['network', 'write', 'external']
   }
-  if (toolName === 'oneiron_group') return input.operation === 'send' ? ['write', 'external'] : ['read', 'external']
+  if (toolName === 'oneiron_group') {
+    if (input.operation !== 'send') return ['read', 'external']
+    return Array.isArray(input.images) && input.images.length ? ['write', 'read', 'external'] : ['write', 'external']
+  }
   if (toolName === 'oneiron_speech') {
     const categories: ToolPermissionCategory[] = ['read', 'external']
     if (input.op === 'synthesize' || input.op === 'subtitles') categories.unshift('write')
@@ -658,6 +661,9 @@ function classify(event, ctx) {
   const path = privateInput ? undefined : toolPath(input, toolCwd, toolName);
   const risks = [];
   const paths = path ? [path] : [];
+  if (toolName === "oneiron_group" && input.operation === "send" && Array.isArray(input.images)) {
+    for (const file of input.images) if (typeof file === "string") paths.push(resolve(root, file.replace(/^@/, "")));
+  }
   if (toolName === "oneiron_speech") {
     for (const file of [input.file, input.output]) if (typeof file === "string") paths.push(resolve(root, file));
   }
@@ -725,7 +731,8 @@ function classify(event, ctx) {
     detail = "仅加入当前机器人账号的本机黑名单，后续消息将被忽略。平台设置保持原样。";
   } else if (toolName === "oneiron_group" && input.operation === "send") {
     summary = "向群聊发送消息 · " + input.groupId;
-    detail = safeJson(input) + "\n点名其他成员可能触发模型调用并产生费用。";
+    detail = safeJson(input) + (input.images?.length ? "\n图片将复制到群聊记录，供群成员查看。" : "")
+      + "\n点名其他成员可能触发模型调用并产生费用。";
   } else if (command) {
     summary = command.replace(/\s+/g, " ").trim();
     detail = command;

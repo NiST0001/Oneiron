@@ -1,4 +1,5 @@
 import type { Fact, PeopleUpdate } from '../../../shared/bots'
+import { localTime } from '../time'
 import { readingDelay } from '../groups/runtime'
 import { structured } from '../reflection'
 
@@ -38,7 +39,7 @@ function strings(value: unknown) {
   return items.length || !value.length ? items : undefined
 }
 
-export function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boolean, reading = false) {
+export function perceptionNotes(text: string, time: Date, memories: Fact[], custom: boolean, reading = false, seconds = false) {
   const data = perceptionObject(text)
   const waitSeconds = reading ? readingDelay(structured<Perception>(text.trim())?.waitSeconds) : undefined
   if (waitSeconds) return { output: `继续阅读 ${waitSeconds} 秒`, notes: '', selected: [], waitSeconds }
@@ -51,22 +52,22 @@ export function perceptionNotes(text: string, time: Date, memories: Fact[], cust
     : !text.trim() ? '感知未返回文字，缺少 JSON 记录。'
     : !data ? '感知结果未解析出完整的 JSON 对象。'
     : '感知 JSON 需要 time、dialogue 或 memoryIds 字符串数组。收到字段：' + (Object.keys(data).join('、') || '空对象')
-  const output = [`当前时间：${time.toISOString()}`, notes, ...selected.map(fact => `记忆 [${fact.id}]：${fact.content}`),
+  const output = [`当前时间：${localTime(time, seconds)}`, notes, ...selected.map(fact => `记忆 [${fact.id}]：${fact.content}`),
     discard?.length && '撤下记忆：' + discard.join('、')].filter(Boolean).join('\n')
   return { output, notes, selected, discard, formatError, waitSeconds }
 }
 
 export interface Decision {
-  output: string; question?: string; endTurn?: boolean; formatError?: string
+  output: string; question?: string; reviewImages?: boolean; endTurn?: boolean; formatError?: string
   replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; mood?: { emotion?: string; state?: string }
 }
 
 export function thinkingNotes(text: string, custom: boolean): Decision {
-  const plan = structured<{ endTurn?: boolean; perceptionRequest?: string; intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
+  const plan = structured<{ endTurn?: boolean; perceptionRequest?: string; reviewImages?: boolean; intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
     replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; botStateUpdate?: { emotion?: string; state?: string } }>(text)
   const endTurn = plan?.endTurn === true
   const question = typeof plan?.perceptionRequest === 'string' ? plan.perceptionRequest.trim() : ''
-  if (!endTurn && question) return { output: '回查：' + question, question }
+  if (!endTurn && question) return { output: '回查：' + question, question, reviewImages: plan?.reviewImages === true }
   const output = endTurn ? '主动结束本轮' : custom ? text : stageNotes(['意图', plan?.intent], ['目标', plan?.goal], ['约束', plan?.constraints],
     ['待执行', plan?.steps], ['待确认', plan?.questions])
   const hasPlan = typeof plan?.intent === 'string' || typeof plan?.goal === 'string'
@@ -78,14 +79,14 @@ export function thinkingNotes(text: string, custom: boolean): Decision {
 
 // Reuse the original turn and stage runner. Intermediate plans have no side effects.
 export async function deliberate(signal: AbortSignal,
-  perceive: (question: string, prior: string, selectedIds: string[]) => Promise<ReturnType<typeof perceptionNotes>>,
+  perceive: (question: string, prior: string, selectedIds: string[], includeImages: boolean) => Promise<ReturnType<typeof perceptionNotes>>,
   decide: (notes: string, selected: Fact[]) => Promise<ReturnType<typeof thinkingNotes>>) {
   const selected = new Map<string, Fact>()
   const notes: string[] = [], records: string[] = []
-  let question = ''
+  let question = '', includeImages = true
   for (;;) {
     signal.throwIfAborted()
-    const result = await perceive(question, notes.join('\n'), [...selected.keys()])
+    const result = await perceive(question, notes.join('\n'), [...selected.keys()], includeImages)
     signal.throwIfAborted()
     if (result.waitSeconds) return { waitSeconds: result.waitSeconds } as const
     const prefix = question ? '回查：' + question + '\n' : ''
@@ -98,5 +99,6 @@ export async function deliberate(signal: AbortSignal,
     signal.throwIfAborted()
     if (!plan.question) return { plan, understanding, output: records.join('\n') } as const
     question = plan.question
+    includeImages = plan.reviewImages === true
   }
 }

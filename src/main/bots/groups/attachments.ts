@@ -49,14 +49,15 @@ export function estimateGroupImages(attachments: GroupAttachment[] = []): ImageC
   return attachments.filter(a => a.kind === 'image').map(({ mimeType }) => ({ type: 'image', mimeType, data: '' }))
 }
 
-export async function groupImages(attachments: GroupAttachment[] = [], mediaFiles: string[] = [], signal?: AbortSignal): Promise<ImageContent[]> {
-  const images: ImageContent[] = []
-  const paths = attachments.filter(a => a.kind === 'image' || a.kind === 'file').map(a => a.path)
-  for (const file of paths.concat(mediaFiles)) {
-    const mimeType = desktopAttachmentMimeType(file)
-    if (mimeType) images.push({ type: 'image', mimeType, data: await readFile(file, { encoding: 'base64', signal }) })
+export async function groupImages(files: { path: string; seq?: number }[], signal?: AbortSignal) {
+  const images: ImageContent[] = [], owners: (number | undefined)[] = []
+  for (const { path, seq } of files) {
+    const mimeType = desktopAttachmentMimeType(path)
+    if (!mimeType) continue
+    images.push({ type: 'image', mimeType, data: await readFile(path, { encoding: 'base64', signal }) })
+    owners.push(seq)
   }
-  return images
+  return { images, owners }
 }
 
 export async function prepareReferences(attachments: GroupAttachment[], signal?: AbortSignal) {

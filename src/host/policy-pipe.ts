@@ -195,7 +195,8 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
     const approval = message.method === 'execution.begin' && message.params?.permission?.subagent === true
       ? new AbortController() : undefined
     if (approval) approvals.set(message.id, approval)
-    const contact = message.method === 'bot.request' && message.params?.action === 'napcat'
+    const contact = message.method === 'bot.request' && (message.params?.action === 'napcat'
+      || (message.params?.action === 'group' && message.params.request?.images?.length))
       ? new AbortController() : undefined
     if (contact) outreach.set(message.id, contact)
     const operation = Promise.resolve().then(async () => {

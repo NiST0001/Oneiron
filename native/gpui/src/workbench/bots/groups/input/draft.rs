@@ -1,10 +1,12 @@
 //! Each room keeps its editor and reconciles only its own send receipt.
 use super::*;
+type Images = Vec<std::sync::Arc<super::attachments::ClipboardImage>>;
 
 #[derive(Default)]
 pub(in crate::bots::groups) struct GroupDraft {
     pub(in crate::bots::groups) editor: Option<Entity<TextareaState>>,
     accepted: Option<GroupSend>,
+    pub(super) clipboard: Images,
     pub(in crate::bots::groups) quote: Option<u64>,
     pub(in crate::bots::groups) attachments: Vec<String>,
 }
@@ -13,6 +15,7 @@ pub(in crate::bots::groups) struct GroupSend {
     room: String,
     text: String,
     paths: Vec<String>,
+    _clipboard: Images,
     quote: Option<u64>,
 }
 
@@ -23,6 +26,7 @@ impl GroupDraft {
         let Some(sent) = self.accepted.take() else { return false; };
         if sent.text != text || sent.paths != self.attachments || sent.quote != self.quote { return false; }
         self.attachments.clear();
+        self.clipboard.clear();
         self.quote = None;
         true
     }
@@ -37,7 +41,7 @@ impl BotPanel {
         if input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
         let text = input.read(cx).value();
         if text.trim().is_empty() && draft.attachments.is_empty() { return; }
-        let sent = GroupSend { room: room.to_owned(), text: text.to_string(), paths: draft.attachments.clone(), quote: draft.quote };
+        let sent = GroupSend { room: room.to_owned(), text: text.to_string(), paths: draft.attachments.clone(), _clipboard: draft.clipboard.clone(), quote: draft.quote };
         let mut args = self.group_args();
         args["text"] = json!(sent.text);
         args["paths"] = json!(sent.paths);
@@ -97,8 +101,27 @@ impl BotPanel {
 }
 
 #[test]
+fn group_clipboard_image_lives_through_copy_and_clears_with_the_draft() {
+    use crate::glass_window::clipboard_attachment::PastePayload;
+    use super::attachments::ClipboardImage;
+    for mime in ["image/png", "image/jpeg"] {
+        let bytes = [0, 1, 2, 255];
+        let image = ClipboardImage::stage(PastePayload::Image { mime, bytes: bytes.to_vec() }).unwrap();
+        let path = image.0.clone();
+        let mut draft = GroupDraft { attachments: vec![path.clone()], clipboard: vec![image], ..Default::default() };
+        let sent = GroupSend { room: "r".into(), text: String::new(), paths: draft.attachments.clone(),
+            _clipboard: draft.clipboard.clone(), quote: None };
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        draft.accepted = Some(sent);
+        assert!(!draft.take_clear("", true));
+        assert!(draft.take_clear("", false));
+        assert!(!std::path::Path::new(&path).exists());
+    }
+}
+
+#[test]
 fn group_receipt_only_clears_the_unchanged_draft() {
-    let sent = || GroupSend { room: "a".into(), text: "原稿".into(), paths: vec!["a.png".into()], quote: Some(1) };
+    let sent = || GroupSend { room: "a".into(), text: "原稿".into(), paths: vec!["a.png".into()], _clipboard: vec![], quote: Some(1) };
     let mut draft = GroupDraft { attachments: sent().paths, quote: Some(1), ..Default::default() };
     draft.accepted = Some(sent());
     assert!(!draft.take_clear("改稿", false));
@@ -125,7 +148,7 @@ fn group_receipt_only_clears_the_unchanged_draft() {
 #[test]
 fn group_receipt_waits_for_ime_then_consumes_the_clear_once() {
     let pending = || GroupDraft {
-        accepted: Some(GroupSend { room: "a".into(), text: "原稿".into(), paths: vec![], quote: None }),
+        accepted: Some(GroupSend { room: "a".into(), text: "原稿".into(), paths: vec![], _clipboard: vec![], quote: None }),
         ..Default::default()
     };
     let mut draft = pending();

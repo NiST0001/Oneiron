@@ -21,7 +21,7 @@ const turn: GroupTurn = { id: 't', phase: 'discuss', round: 2, member,
     { seq: 4, time: 3, botId: 'b', name: peer.name, text: '同行发言', notice: 0 }
   ] }
 
-it('keeps the attributed channel transcript in perception and passes only the preceding stage downstream', async () => {
+it('keeps the attributed channel transcript in perception and shares its image with thinking', async () => {
   const root = await mkdtemp(join(tmpdir(), 'channel-serial-'))
   try {
     await mkdir(join(root, 'runtime'))
@@ -53,7 +53,7 @@ it('keeps the attributed channel transcript in perception and passes only the pr
     const request: GroupTurn = { ...turn, phase: 'direct', round: 1, externalChannel: true, channelProvider: 'milky',
       channelRoom: { provider: 'milky', appId: '1', room: '9' }, mediaFiles: [image],
       messages: [line(1, '旧消息', 1), line(2, '原始点名', 1), line(3, '触发原文', 2)],
-      channelBatch: [2, 3, 4], reading: { mentions: [2], waitedSeconds: 3, updates: [line(4, '补充原文', 3)] } }
+      channelBatch: [2, 3, 4], reading: { mentions: [2], waitedSeconds: 3, mediaSeq: [4], updates: [line(4, '补充原文', 3)] } }
     const result = JSON.parse(await runtime.group(JSON.stringify(request), false))
     expect(result.error).toBeUndefined()
     expect(result.text).toBe('收到')
@@ -66,6 +66,9 @@ it('keeps the attributed channel transcript in perception and passes only the pr
       { text: '补充原文', id: 'channel:milky:1:3', inBatch: true }
     ])
     expect(tasks[0]!.botStage?.images).toHaveLength(1)
+    expect(tasks[1]!.botStage?.images).toBe(tasks[0]!.botStage?.images)
+    expect(plan.room.imageSources).toEqual([{ attachment: 1, seq: 4, id: 'channel:milky:1:3' }])
+    expect(observation.room.imageSources).toEqual(plan.room.imageSources)
     expect(tasks[2]!.botGroup?.images).toBeUndefined()
     expect(observation.outputFormat).toContain('消息序号 seq')
     expect(plan.outputFormat).toContain('replySeq')
@@ -143,7 +146,8 @@ it.each(['direct', 'cognition'] as const)('routes group originals to the first s
         continue
       }
       expect(payload.user).toBe(user.text)
-      expect(payload.recentDialogue).toEqual(recent.with(2, { ...recent[2]!, text: expect.stringContaining('user') }))
+      expect(payload.recentDialogue).toEqual(recent.with(2, { ...recent[2]!, text: expect.stringContaining('user') })
+        .map(line => ({ ...line, time: expect.stringMatching(/ 星期. \d\d:\d\d$/) })))
       for (const value of ['本轮提问', '被引原话', '附件原文'.repeat(1000), member.duty]) {
         expect(prompt.split(value)).toHaveLength(2)
       }

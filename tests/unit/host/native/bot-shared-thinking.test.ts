@@ -152,7 +152,14 @@ it('numbers attachments separately from reply IDs and excludes source content fr
     { recentDialogue: ['乙'], images: [image], native: [image] }])
   expect(result.windows.map(w => w.imageIds)).toEqual([[1, 2], [3]])
   expect(result.windows[1]?.nativeIds).toEqual([1])
-  expect(JSON.stringify(result.targets)).not.toMatch(/甲|乙|image/)
+  expect(result.targets.map(target => target.imageIds)).toEqual([[1, 2], [3]])
+  expect(JSON.stringify(result.targets)).not.toMatch(/甲|乙|"image"|nativeIds/)
+  const mixed = [{ recentDialogue: [], pictures: [image, image], images: [] }, { recentDialogue: [], images: [image] }]
+  expect(windowPayload(mixed).targets.map(t => t.imageIds)).toEqual([[1, 2], [3]])
+  expect(windowPayload(mixed).windows.map(t => t.imageIds)).toEqual([[], [1]])
+  const text = windowPayload(mixed, false)
+  expect(text.pictures).toEqual([])
+  expect(JSON.stringify(text.targets)).not.toMatch(/imageIds|imageSources/)
 })
 
 it('keeps missing or conflicting decisions local to that slot', () => {

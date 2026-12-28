@@ -130,7 +130,7 @@ export type BotOperation =
   | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
   | { action: 'avatar'; image: AvatarImage | null }
   | { action: 'recentGroups'; except?: string }
-  | { action: 'group'; request: import('./desktop-protocol/bot-groups').MemberRequest }
+  | { action: 'group'; turnId?: string; request: import('./desktop-protocol/bot-groups').MemberRequest }
   | { action: 'wakeup'; edit: WakeEdit }
   | { action: 'wake.claim'; id: string }
   | { action: 'workers' }

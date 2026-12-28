@@ -313,7 +313,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
         ((name === ONEIRON_TOOLS.relationship && (task.botWakeup || (task.botGroup && !task.botGroup.externalChannel))) ||
           (task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
-          (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.avatar)) ||
+          (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.avatar)) ||
           (task.botWakeup && (name === ONEIRON_TOOLS.wakeup || wakeWorkers(name) || name === ONEIRON_TOOLS.memorySearch ||
             name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.channelRead || name === ONEIRON_TOOLS.outreach || name === ONEIRON_TOOLS.avatar)) ||
           name === ONEIRON_TOOLS.creation || name === ONEIRON_TOOLS.speech || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||

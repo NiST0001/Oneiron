@@ -5,6 +5,8 @@ import { emptyUsage, type SubagentTask } from '../../../../src/main/agent/subage
 import { memoryBatch } from '../../../../src/main/bots/memory-batch'
 import { extractionPage, trackExtraction } from '../../../../src/main/bots/memory-history'
 import { evidenceReader } from '../../../../src/main/bots/memory-evidence'
+import { mediaExtension } from '../../../../src/main/multimodal/runtime'
+import { dialogueTime, localTime } from '../../../../src/main/bots/time'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { observe } from '../../../../src/main/bots/cognition/social-store'
 import { cognitionContext } from '../../../../src/main/bots/cognition/store'
@@ -71,14 +73,16 @@ it.each(['length', 'aborted', 'error'] as const)('keeps only visible private con
 async function round(mode: 'direct' | 'cognition', search: boolean,
   options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
-    questions?: string[]; perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
+    images?: NonNullable<SubagentTask['botStage']>['images']; textOnly?: boolean; textPerception?: boolean
+    questions?: string[]; reviewImages?: boolean; perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
     onReview?: (task: SubagentTask) => Promise<void>; onAction?: (index: number) => Promise<void>
     answer?: string | string[]; stopReason?: 'length' | 'aborted' | 'error'; afterUser?: ContextEvent['messages'] } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
   try {
     await mkdir(join(home, 'runtime'))
-    const model = { provider: 'fixture', id: 'example' }
+    const model = { provider: 'fixture', id: 'example', input: options.textOnly ? ['text'] : ['text', 'image'] }
     const settings = botSettings(mode)
+    if (options.textPerception) settings.models.understanding = { provider: 'fixture', id: 'text' }
     if (options.offlineMind) {
       settings.mind = { ...toolMind, memory: false }
       settings.persona = '休眠的设定'
@@ -117,7 +121,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (op.action === 'retain') return { meter: [], error: options.fail ? 'fixture failure' : undefined }
       if (op.action === 'recall') return [{ id: op.query === 'specific' ? 'extra' : 'match', content: '用户喜欢蓝色', revision: 1 }]
     }, join(home, 'sessions', 'bot.jsonl'), () => ({ model, agent: { state: { messages: [] } }, sessionManager: ctx.sessionManager,
-      getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any),
+      getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: (_: string, id: string) => id === 'text' ? { ...model, id, input: ['text'] } : model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
       if (task.name === 'memory') {
@@ -139,7 +143,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       if (options.questions && task.name === 'decision') {
         const perceptionRequest = options.questions.shift()
         if (perceptionRequest) return { name: task.name, status: 'completed',
-          text: JSON.stringify({ perceptionRequest, contacts: { people: [{ id: 'discard' }] }, memoryRequest: 'discard' }) }
+          text: JSON.stringify({ perceptionRequest, reviewImages: options.reviewImages, contacts: { people: [{ id: 'discard' }] }, memoryRequest: 'discard' }) }
       }
       if (task.name === 'understanding' && stages.understanding.perceptionRequest) {
         expect(stages.understanding.prior).toContain('原记录')
@@ -163,6 +167,10 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     }, home, [], () => true)
     await runtime.extension({ appendEntry() {}, on: (key: string, fn: any) => { hooks[key] = fn },
       getActiveTools: () => [], setActiveTools: () => {} } as any)
+    const mediaHooks: typeof hooks = {}
+    if (options.textPerception) await mediaExtension(home, runtime.perceptionMedia)({
+      on: (key: string, fn: any) => { mediaHooks[key] = fn }
+    } as any)
     const branch: { id: string; type: string; message: unknown }[] = []
     const ctx = { abort: () => {}, sessionManager: { getBranch: () => branch, getSessionId: () => 'sid',
       appendMessage(message: unknown) {
@@ -177,7 +185,9 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     for (let i = 1; i <= (options.count ?? 1); i++) {
       const prompt = options.people ? (i === 1 ? '呱呱！我要给你介绍一个新朋友哦，他的名字叫未央，怎么样' : '还记得未央吗？') : 'hello'
       const priorCalls = calls.length
-      actionPrompt = (await hooks.before_agent_start!({ messageType: 'user', prompt }, ctx)).systemPrompt
+      const routed = await mediaHooks.input?.({ text: prompt, images: options.images }, { ...ctx, model })
+      actionPrompt = (await hooks.before_agent_start!({ messageType: 'user', prompt: routed?.text ?? prompt,
+        images: routed?.images ?? options.images }, ctx)).systemPrompt
       // Preflight reads the new profile. A previous memory child can still publish activity.
       const profile = calls.findLastIndex(op => op.action === 'profile')
       expect(profile).toBeGreaterThanOrEqual(priorCalls)
@@ -233,6 +243,57 @@ dbTest('remembers an introduction without claiming contact or requiring an embed
   expect((await round('cognition', false, { ...options, aborted: true })).calls.some(c => c.action === 'people')).toBe(false)
 })
 
+it('formats local conversation minutes without changing the source clock', () => {
+  const date = new Date(2026, 5, 18, 0, 5, 27, 482)
+  const line = { text: '00:05:27', time: date.getTime() }
+  expect(localTime(date)).toBe('2026年6月18日 星期四 00:05')
+  expect(localTime(date, true)).toBe('2026年6月18日 星期四 00:05:27')
+  expect(dialogueTime([line])).toEqual([{ text: line.text, time: localTime(date) }])
+  expect(line.time).toBe(date.getTime())
+})
+
+it('reads local seconds on demand without another perception model call', async () => {
+  const result = await round('cognition', false, { questions: ['localTimeSeconds'],
+    perception: '{"dialogue":["原记录"]}', thinking: '{"goal":"报时"}' })
+  expect(result.stages.understanding.currentTime).toMatch(/ 星期. \d\d:\d\d$/)
+  expect(result.stages.decision.currentTime).toMatch(/ 星期. \d\d:\d\d:\d\d$/)
+  expect(result.stages.decision.understanding).toContain('本机时间：' + result.stages.decision.currentTime)
+  expect(result.action.currentTime).toMatch(/ 星期. \d\d:\d\d:\d\d$/)
+  expect(result.actionPrompt).toContain('已授权的联网工具')
+  expect(result.calls.filter(c => c.action === 'activity' && c.run.role === 'understanding' && c.run.status === 'running')).toHaveLength(1)
+})
+
+it('delivers private originals through text perception to visual thinking without leaking the marker', async () => {
+  const images = ['first', 'second'].map(data => ({ type: 'image' as const, mimeType: 'image/png', data }))
+  const result = await round('cognition', false, { images, textPerception: true })
+  expect(result.perception?.images).toBeUndefined()
+  expect(result.thinking?.images).toEqual(images)
+  expect(result.stages.understanding.user).toContain('思考直接查看')
+  expect(result.calls.find(c => c.action === 'recall').query).not.toContain('[媒体 ')
+})
+
+it.each([true, false])('keeps both pictures in order through a recheck for vision-capable thinking (text only: %s)', async textOnly => {
+  const images = ['first', 'second'].map(data => ({ type: 'image' as const, mimeType: 'image/png', data }))
+  const result = await round('cognition', false, { images, textOnly, questions: ['甲'],
+    perception: '{"dialogue":["原记录"]}', thinking: '{"goal":"核图"}' })
+  expect(result.perception?.images).toBeUndefined()
+  expect(result.thinking?.images).toBe(textOnly ? undefined : images)
+  expect(result.stages.decision.understanding).toContain('补查结果甲')
+  expect(JSON.stringify(result.stages.decision)).not.toMatch(/first|second/)
+})
+
+it('restores perception pictures for explicit visual review and keeps seconds in the later record', async () => {
+  const images = [{ type: 'image' as const, mimeType: 'image/png', data: 'picture' }]
+  const result = await round('cognition', false, { images, reviewImages: true, questions: ['localTimeSeconds', '甲'],
+    perception: '{"dialogue":["原记录"]}', thinking: '{"goal":"核图"}' })
+  expect(result.perception?.images).toBe(images)
+  expect(result.thinking?.images).toBe(images)
+  const now = result.stages.understanding.currentTime
+  expect(now).toMatch(/ 星期. \d\d:\d\d:\d\d$/)
+  expect(result.stages.decision.currentTime).toBe(now)
+  expect(result.calls.some(c => c.action === 'activity' && c.run.output?.includes('当前时间：' + now))).toBe(true)
+})
+
 it('rechecks twice before one action, accumulating notes and unique memories without applying provisional edits', async () => {
   const result = await round('cognition', true, { contacts: true, questions: ['甲', '乙'],
     perception: '{"dialogue":["原记录"],"memoryIds":["match"]}', thinking: '{"goal":"最终方案"}' })
@@ -268,6 +329,8 @@ it('passes selected perception facts only to thinking and keeps the complete rec
   expect(Object.keys(input).sort()).toEqual(['currentTime', 'memorySearchResults', 'outputFormat', 'recentDialogue', 'user'])
   expect(result.perception).toMatchObject({ perception: true, memorySearch: true, systemPrompt: expect.stringContaining('禁止向用户回复') })
   const notes = '时间线索：昨天\n对话：用户提到颜色'
+  expect(input.currentTime).toMatch(/ 星期. \d\d:\d\d$/)
+  expect(result.action.currentTime).toMatch(/ 星期. \d\d:\d\d$/)
   expect(result.stages.decision).toMatchObject({ currentTime: input.currentTime, understanding: notes })
   expect(result.stages.decision.memorySearchResults).toMatchObject([{ id: 'extra' }])
   expect(JSON.stringify(result.stages.decision).match(/用户喜欢蓝色/g)).toHaveLength(1)
@@ -293,6 +356,7 @@ it('hands the action agent a plan and current mood without a draft answer or soc
   expect(result.stages.decision.outputFormat).toContain('contacts')
   expect(result.stages.decision.outputFormat).toContain('botStateUpdate')
   expect(result.stages.understanding.recentDialogue[0].text).toBe('我喜欢蓝色')
+  expect(result.stages.understanding.recentDialogue[0].time).toMatch(/ 星期. \d\d:\d\d$/)
   expect(result.stages.decision).not.toHaveProperty('recentDialogue')
   expect(result.projected.messages).toHaveLength(1)
   expect(JSON.stringify([result.projected, result.stages.decision])).not.toMatch(/我喜欢蓝色|hello/)

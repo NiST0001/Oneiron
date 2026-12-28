@@ -84,14 +84,14 @@ it('exposes blocking only to the QQ member action', async () => {
     ['write', 'oneiron_block_sender'], ['write'], ['write'], ['write'], ['write']])
 })
 
-it('offers group reading and posting to autonomous wakes but not group replies or workers', async () => {
+it('offers the group tool to autonomous wakes and local replies only', async () => {
   const tools = ['write', 'oneiron_group', 'oneiron_outreach', 'oneiron_channel_read']
   const h = setup(false, 'off', undefined, tools)
   for (const mode of [{ botWakeup: true }, { botGroup: {} }, { botGroup: { externalChannel: true, qq: true } }, {}]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
-  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, ['write'], ['write'], ['write']])
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, ['write', 'oneiron_group'], ['write'], ['write']])
 })
 
 it('exposes the active creation tool only in a managed bot work session, never a delegated coding child', async () => {

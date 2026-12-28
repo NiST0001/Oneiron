@@ -9,23 +9,23 @@ type Content = { role: string; parts: Part[] }
 // Pi's image normalizer accepts raster data only. Keep other originals outside
 // the transcript and expand their marker only in the matching Google request.
 export class NativeMedia {
-  private pending = new Map<string, ImageContent[]>()
+  private pending = new Map<string, { files: ImageContent[]; pictures?: ImageContent[] }>()
   private sent = new Set<string>()
 
-  attach(text: string, files: ImageContent[]) {
-    if (!files.length) return text
-    const tag = '[媒体 ' + files.map(f => f.mimeType).join(', ') + ' · ' + randomUUID() + ']'
-    this.pending.set(tag, files)
+  attach(text: string, files: ImageContent[], pictures?: ImageContent[]) {
+    if (!files.length && !pictures?.length) return text
+    const tag = '[媒体 ' + files.concat(pictures ?? []).map(f => f.mimeType).join(', ') + ' · ' + randomUUID() + ']'
+    this.pending.set(tag, { files, pictures })
     return [text, tag].filter(Boolean).join('\n')
   }
 
   take(text: string) {
-    for (const [tag, files] of this.pending) {
+    for (const [tag, parts] of this.pending) {
       if (!text.includes(tag)) continue
       this.pending.delete(tag)
-      return { text: text.replace('\n' + tag, '').replace(tag, ''), files }
+      return { text: text.replace('\n' + tag, '').replace(tag, ''), ...parts }
     }
-    return { text, files: undefined }
+    return { text, files: undefined, pictures: undefined }
   }
 
   apply(payload: unknown) {
@@ -33,7 +33,7 @@ export class NativeMedia {
     const { contents } = payload as { contents?: Content[] }
     for (const message of contents ?? []) {
       if (message.role !== 'user') continue
-      for (const [tag, files] of this.pending) {
+      for (const [tag, { files }] of this.pending) {
         const part = message.parts.find(p => p.text?.includes(tag))
         if (!part) continue
         part.text = part.text!.replace(tag, '[媒体附件]')
@@ -67,7 +67,7 @@ export function groupMediaPrompt(session: AgentSession, prompt: string, files?: 
 }
 
 export function mediaExtension(profile: string, perception?: {
-  store: NativeMedia; model: () => Parameters<typeof routeMedia>[2]
+  store: NativeMedia; model: () => Parameters<typeof routeMedia>[2]; decisionVision: () => boolean
 }): ExtensionFactory {
   return pi => {
     const media = perception?.store ?? new NativeMedia()
@@ -76,8 +76,10 @@ export function mediaExtension(profile: string, perception?: {
       if (!images?.length || !ctx.model) return
       try {
         const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal
-        const result = await routeMedia(profile, { text, images }, perception?.model() ?? ctx.model, ctx.modelRegistry, signal, record => pi.appendUsage(record))
-        return { action: 'transform', text: media.attach(result.text, result.native), images: result.images }
+        const result = await routeMedia(profile, { text, images }, perception?.model() ?? ctx.model, ctx.modelRegistry, signal,
+          record => pi.appendUsage(record), perception?.decisionVision())
+        const pictures = result.pictures === result.images ? undefined : result.pictures
+        return { action: 'transform', text: media.attach(result.text, result.native, pictures), images: result.images }
       } catch (error) {
         ctx.ui.notify(error instanceof Error ? error.message : String(error), 'error')
         return { action: 'handled' }

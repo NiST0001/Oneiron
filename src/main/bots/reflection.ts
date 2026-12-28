@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { localTime } from './time'
 import { memoryPeers, peopleFormat } from './cognition/people'
 import type { cognitionContext } from './cognition/store'
 import { toolMind } from '../../shared/bots'
@@ -93,7 +94,7 @@ export function botState(root: string, call: BotChannel) {
     const { revision, social, strategy, character, contacts } = await load(query)
     const people = mind.people ? { contacts, discovery: '对照人物档案和原文，主动找出遗漏的人物、称呼与身份' +
       (mind.network ? '，梳理谁与谁存在何种关系，区分提议、转述、确认与解除' : '') + '，逐项注明原记忆 ID。' } : {}
-    const payload = { ...people, memories, focus, time: new Date(), outputFormat: '仅输出 JSON。' + fields }
+    const payload = { ...people, memories, focus, time: localTime(), outputFormat: '仅输出 JSON。' + fields }
     const role = (key: Stage) => mind.organize ? prompts[key] : '每轮根据本组经历完成' +
       ({ understanding: '证据梳理', decision: '判断变化并说明依据', action: '输出指定 JSON' })[key]
     const understanding = await stage('understanding', role('understanding'), { ...people, memories, focus, time: payload.time })

@@ -20,7 +20,7 @@ export function startDiscussion(group: Group, targets: Targets, store: Pick<Grou
   userSeq = original?.userSeq ?? userSeq
   const controller = new AbortController()
   // Keep batch order until commit. Only unfinished slots own cancellation and approvals.
-  const visible = new Map<string, { cancel?: AbortController; speaker: Speaker }>()
+  const visible = new Map<string, { cancel?: AbortController; speaker: Speaker; turn?: GroupTurn }>()
   let roster = members
   function cancelExcept(ids?: Set<string>) {
     for (const [botId, entry] of visible) {
@@ -61,6 +61,7 @@ export function startDiscussion(group: Group, targets: Targets, store: Pick<Grou
         changed()
       }
       const turn = { id: randomUUID(), group: { ...group, members: roster }, member, phase, round, messages, invited }
+      entry.turn = turn
       reply = await replyTo(bot, turn, signal, event => {
         if (visible.get(botId)?.cancel !== cancel) return
         appendProgress(speaker, event)
@@ -185,6 +186,10 @@ export function startDiscussion(group: Group, targets: Targets, store: Pick<Grou
   }
 
   return { controller, retainMembers, mode: group.mode,
+    activeTurn(botId: string, turnId: string) {
+      const entry = visible.get(botId)
+      if (entry?.turn?.id === turnId && !entry.cancel?.signal.aborted) return entry.turn
+    },
     get speaking() { return Array.from(visible.values()).filter(entry => entry.cancel).map(entry => entry.speaker.botId) },
     get speakers(): readonly Speaker[] { return Array.from(visible.values(), entry => ({ ...entry.speaker })) },
     done: run() }

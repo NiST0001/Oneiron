@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { prepareDesktopMedia, routeMedia } from '../../../src/main/multimodal/input'
+import * as conversion from '../../../src/main/multimodal/convert'
 import { NativeMedia } from '../../../src/main/multimodal/runtime'
 import { ChannelJournal } from '../../../src/main/bots/channels/journal'
 
@@ -46,13 +47,40 @@ it('uses one metered helper request for a text model and omits chat text from it
   }) }))
   const registry = { find: vi.fn(() => ({ input: ['image'] })), streamSimple }
   const input = { text: 'private', images: [part('image/png'), part('image/jpeg')] }
-  const result = await routeMedia(profile, input, { ...gemini, input: ['text'] }, registry as any, signal, meter)
+  const result = await routeMedia(profile, input, { ...gemini, input: ['text'] }, registry as any, signal, meter, true)
   expect(result.images).toEqual([])
+  expect(result.pictures).toEqual(input.images)
+  const store = new NativeMedia()
+  const prompt = store.attach(result.text, result.native, result.pictures)
+  expect(store.take(prompt).pictures).toEqual(input.images)
+  expect(store.take(prompt).pictures).toBeUndefined()
   expect(result.text).toContain('两只猫')
   expect(JSON.stringify(streamSimple.mock.calls)).not.toContain('private')
   expect(meter).toHaveBeenCalledOnce()
   expect((await routeMedia(profile, input, gemini, registry as any, signal, meter)).images).toEqual(input.images)
   expect(streamSimple).toHaveBeenCalledOnce()
+})
+
+it('routes pictures straight to visual thinking when perception is text-only without a helper', async () => {
+  const input = { text: '看图', images: [part('image/png')] }
+  const result = await routeMedia(profile, input, { ...gemini, input: ['text'] }, {} as any, signal, vi.fn(), true)
+  expect(result.images).toEqual([])
+  expect(result.pictures).toEqual(input.images)
+  expect(result.text).toContain('思考直接查看')
+})
+
+it('keeps native files out of picture numbering and traces each frame to its attachment', async () => {
+  const files = ['audio/wav', 'image/png', 'image/gif', 'image/jpeg'].map(part)
+  const frames = [part('image/png'), part('image/png')]
+  const mock = vi.spyOn(conversion, 'convertMedia').mockResolvedValue({ text: '', images: frames })
+  try {
+    const media = await routeMedia(profile, { text: '', images: files }, gemini, {} as any, signal, vi.fn(), true)
+    expect(media.imageSources).toEqual([1, 2, 2, 3])
+    expect(media.nativeSources).toEqual([0])
+    expect(media.text).toContain('画面 2–3')
+    expect(media.pictures).toBe(media.images)
+    expect(mock).toHaveBeenCalledOnce()
+  } finally { mock.mockRestore() }
 })
 
 it('rejects unsupported input without auto conversion and keeps API identities separate', async () => {

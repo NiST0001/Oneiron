@@ -8,7 +8,7 @@ pub(crate) enum PastePayload {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn media_payload(paste: gpui_linux::ComposerPaste) -> Option<PastePayload> {
+pub(crate) fn media_payload(paste: gpui_linux::ComposerPaste) -> Option<PastePayload> {
     match paste {
         gpui_linux::ComposerPaste::Files(paths)
             if !paths.is_empty() => Some(PastePayload::Files(paths)),
@@ -43,7 +43,7 @@ pub(crate) fn desktop_entry(item: gpui::ClipboardItem, rich: bool) -> Option<gpu
 }
 
 #[cfg(any(test, not(target_os = "linux")))]
-pub(super) fn desktop_media(entry: gpui::ClipboardEntry) -> Option<PastePayload> {
+pub(crate) fn desktop_media(entry: gpui::ClipboardEntry) -> Option<PastePayload> {
     use gpui::{ClipboardEntry as Entry, ImageFormat};
     let image = match entry {
         Entry::ExternalPaths(paths) => return Some(PastePayload::Files(paths.0.into_vec())),

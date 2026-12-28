@@ -9,6 +9,7 @@ import { createNativeBusinessService } from '../../../../src/host/native/busines
 import { BotCollection } from '../../../../src/main/bots/collection'
 import { observe, peoplePage } from '../../../../src/main/bots/cognition/social-store'
 import { BotGroups, mentions, type Group, type GroupRunner, type GroupTurn } from '../../../../src/main/bots/groups'
+import { encodeNativePreviewPng } from '../../../../src/host/native/media/attachment-preview-codec'
 import { groupTool } from '../../../../src/main/bots/groups/tool'
 import { groupContext } from '../../../../src/main/bots/groups/context'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
@@ -32,6 +33,59 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).runningMode).toBeUndefined(), { interval: 2 })
+
+it('posts image-only snapshots and hands off current-turn images without recursively dispatching', async () => {
+  const calls: string[] = [], received: string[][] = []
+  let active: GroupTurn | undefined
+  const { store, root } = await setup(async (_, turn) => {
+    calls.push(turn.member.botId)
+    received.push((await groupContext(turn)).images.map(image => image.data))
+    if (turn.member.botId === '0') {
+      active = turn
+      await run({ operation: 'send', groupId: 'current', images: ['图.png'], text: '@Editor 图注' })
+      return { text: '@小白兔 核对' }
+    }
+    return { text: '收到' }
+  })
+  const bots = new BotCollection(root, root)
+  bots.groups = store
+  const sessionPath = join(root, 'a.jsonl')
+  vi.spyOn(bots, 'get').mockResolvedValue({ identity: { botId: '0' }, paths: { sessions: root, files: root },
+    open: async () => ({ sessionPath, cwd: root }) } as any)
+  await bots.open('0')
+  const tool = groupTool(bots.channel(sessionPath)!, () => active)
+  const run = (args: Parameters<typeof tool.execute>[1]) => tool.execute('call', args, undefined, undefined, {} as any)
+  const groupId = store.save({ ...room, mode: 'free', parallel: 3 }, directory).id
+  const png = await encodeNativePreviewPng({ width: 1, height: 1, rgba: Uint8Array.of(1, 2, 3, 255) })
+  const path = join(root, '图.png')
+  await writeFile(path, png)
+  await run({ operation: 'send', groupId, images: ['图.png', path] })
+  const first = store.read(groupId).messages[0]!
+  expect(first).toMatchObject({ text: '', botId: '0', memberPost: true, attachments: [{ kind: 'image' }, { kind: 'image' }] })
+  expect(calls).toEqual([])
+  await run({ operation: 'send', groupId, text: '@小白兔', quote: first.seq, images: [path] })
+  await idle(store, groupId)
+  expect(calls).toEqual(['1'])
+  expect(received).toEqual([[Buffer.from(png).toString('base64')]])
+  const abort = new AbortController()
+  const pending = store.memberRequest('0', { operation: 'send', groupId, images: [path] }, undefined, abort.signal)
+  abort.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(run({ operation: 'send', groupId, images: ['图.png', 'missing.png'] })).rejects.toThrow()
+  await expect(run({ operation: 'send', groupId, images: ['notes.txt'] })).rejects.toThrow('图片')
+  expect(store.read(groupId).messages).toHaveLength(3)
+  store.send(groupId, '@小白 发图')
+  await idle(store, groupId)
+  expect(calls).toEqual(['1', '0', '1', '2'])
+  expect(received[1]).toEqual([])
+  expect(received[2]).toEqual(received[0])
+  const posted = store.read(groupId).messages.find(m => m.text === '@Editor 图注')!
+  expect(posted.memberPost).toBeFalsy()
+  await rm(path)
+  expect(await readFile(posted.attachments![0]!.path)).toEqual(Buffer.from(png))
+  await expect(run({ operation: 'send', groupId: 'other', images: ['图.png'] })).rejects.toThrow('本群')
+  await expect(run({ operation: 'send', groupId, images: [posted.attachments![0]!.path] })).rejects.toThrow('已结束')
+})
 
 it('routes tool calls as the permanent session member and reads only joined rooms without marking them seen', async () => {
   const reply = vi.fn<GroupRunner>()
@@ -468,6 +522,11 @@ it('runs a cognitive group member on its own model, with social evidence and no 
     if (task.name === 'decision') expect(JSON.parse(task.task).memorySearchResults).toMatchObject([{ content: '红色' }])
     if (task.name === 'group') {
       if (cancel) await runtime.group('cancelled', true)
+      else {
+        const tool = runtime.tools.find(t => t.name === 'oneiron_group')!
+        await tool.execute('frame', { operation: 'send', groupId: 'current', images: ['画面.png'] } as never,
+          undefined, undefined, {} as any)
+      }
       expect(task.model).toEqual(model)
       expect(task.workerPrompt).toContain('本群职责：主持')
       expect(task.workerSession?.getSessionFile()).toBeUndefined()
@@ -481,6 +540,9 @@ it('runs a cognitive group member on its own model, with social evidence and no 
     messages:[{ seq:1,botId:null,name:'',text:'你好',time:1,notice:0 }] }
   expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text:'好' })
   expect(stages).toEqual(['understanding','decision','group','memory'])
+  expect(calls.find(op => op.action === 'group')).toMatchObject({
+    turnId: 'turn', request: { operation: 'send', groupId: 'room', images: ['画面.png'] }
+  })
   expect(calls.find(op => op.action === 'people')).toMatchObject({ source:{turn:'group:room:1:turn',peers:['bot:1','bot:2']} })
   cancel = true
   const stopped = await runtime.group(JSON.stringify({ ...turn, id: 'cancelled' }), false)
