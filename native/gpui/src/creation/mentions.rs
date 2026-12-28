@@ -2,7 +2,8 @@
 use super::*;
 use crate::controls::{RowBand, primary_activation};
 use gpui::{AnyElement, Focusable, Keystroke, point};
-use gpui_base::input::InputEvent;
+use gpui_base::input::{InputBaseState, InputEvent, InputModeKind, Rope};
+use std::ops::Range;
 use oneiron_native_dev::scroll::SmoothViewport;
 use studio::{id, kind};
 
@@ -67,11 +68,36 @@ struct Choice {
     cover: Option<usize>,
 }
 
+// Only the open picker needs to retain inputs of different modes.
+trait MentionInput: Focusable {
+    fn id(&self) -> gpui::EntityId;
+    fn selection(&self, cx: &App) -> Range<usize>;
+    fn marked(&self, window: &mut Window, cx: &mut App) -> bool;
+    fn insert(&self, picker: &Picker, token: &str, window: &mut Window, cx: &mut App) -> bool;
+}
+
+impl<M: InputModeKind> MentionInput for Entity<InputBaseState<M>> {
+    fn id(&self) -> gpui::EntityId { self.entity_id() }
+    fn selection(&self, cx: &App) -> Range<usize> { self.read(cx).selected_range() }
+    fn marked(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.update(cx, |e,cx| e.marked_text_range(window,cx).is_some())
+    }
+    fn insert(&self, picker: &Picker, token: &str, window: &mut Window, cx: &mut App) -> bool {
+        let text = self.read(cx).text();
+        let len = text.len();
+        let Some((range, query)) = trigger(text, self.selection(cx)) else { return false };
+        if range != picker.range || query != picker.query || self.marked(window, cx) { return false; }
+        if picker.key == RELATION { replace_trigger(self, 0..len, "", window, cx); }
+        else { replace_trigger(self, range, &format!("{token} "), window, cx); }
+        true
+    }
+}
+
 pub(super) struct Picker {
     _keys: gpui::Subscription,
     key: String,
-    input: Entity<TextareaState>,
-    range: std::ops::Range<usize>,
+    input: Box<dyn MentionInput>,
+    range: Range<usize>,
     query: String,
     filter: String,
     search: Option<Entity<InputState>>,
@@ -101,14 +127,18 @@ impl Picker {
     }
 }
 
-fn trigger(text: &str, selection: std::ops::Range<usize>) -> Option<(std::ops::Range<usize>, String)> {
-    if !selection.is_empty() { return None; }
-    let before = text.get(..selection.start)?;
-    let at = before.rfind('@')?;
-    if before[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '@')) { return None; }
-    let query = &before[at + 1..];
-    if query.contains(|c: char| c.is_whitespace() || "【】〔〕，。！？,!?".contains(c)) { return None; }
-    Some((at..selection.start, query.to_owned()))
+fn trigger(text: &Rope, selection: Range<usize>) -> Option<(Range<usize>, String)> {
+    if !selection.is_empty() || selection.start > text.len() { return None; }
+    let before = text.try_slice(..selection.start).ok()?;
+    let mut chars = before.char_indices_at(before.len()).reversed();
+    while let Some((at, c)) = chars.next() {
+        if c == '@' {
+            if chars.next().is_some_and(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '_' | '@')) { return None; }
+            return Some((at..selection.start, before.slice(at + 1..).to_string()));
+        }
+        if c.is_whitespace() || "【】〔〕，。！？,!?".contains(c) { break; }
+    }
+    None
 }
 
 pub(super) fn referenced(text: &str, id: &Value) -> bool {
@@ -121,12 +151,11 @@ fn variant_token(entity: &Value, index: usize) -> Option<String> {
     Some(format!("@{}·{}", label(&entity["name"]), entities::look_name(entity, look)))
 }
 
-fn replace_trigger(input: &Entity<TextareaState>, range: std::ops::Range<usize>, token: &str, window: &mut Window, cx: &mut App) {
+fn replace_trigger<M: InputModeKind>(input: &Entity<InputBaseState<M>>, range: Range<usize>, token: &str, window: &mut Window, cx: &mut App) {
     input.update(cx, |editor, cx| {
-        let text = editor.value();
-        let utf16 = |i| text[..i].encode_utf16().count();
+        let Some(utf16) = crate::controls::to_utf16(editor.text(), range) else { return; };
         window.focus(&editor.focus_handle(cx), cx);
-        editor.replace_text_in_range(Some(utf16(range.start)..utf16(range.end)), token, window, cx);
+        crate::controls::replace_explicit_text(editor, Some(utf16), token, window, cx);
     });
 }
 
@@ -309,7 +338,11 @@ fn references_search_all_folders_and_leave_caret_context_intact() {
     assert_eq!(photos.len(), 1);
     assert!(referenced(&photos[0].token, &p["assets"][1]["id"]));
     assert!(!referenced(&photos[0].token, &p["assets"][0]["id"]));
+    let trigger = |text: &str, range| trigger(&Rope::from(text), range);
     assert_eq!(trigger("🌊@风后", 8..8), Some((4..8, "风".into())));
+    assert_eq!(trigger("前，@", 7..7), Some((6..7, String::new())));
+    assert!(trigger("@风，雨", 10..10).is_none());
+    assert!(trigger("@@风", 5..5).is_none());
     assert!(trigger("x@y", 3..3).is_none());
     assert!(trigger("@风", 1..4).is_none());
     assert!(trigger("@【风#abc】 ", 16..16).is_none());
@@ -480,48 +513,54 @@ impl CreationPanel {
         Some(motion::popup(panel, point((area.width-w)/2.,area.height*0.15),self.palette,window,cx))
     }
 
-    pub(super) fn mention_drop(&self, body: Div, key: &str, input: Entity<TextareaState>, cx: &Context<Self>) -> Div {
+    fn mention_owner(&self, key: &str) -> Option<gpui::EntityId> {
+        if key == "text.editor" { self.text.editor.as_ref().map(Entity::entity_id) }
+        else { self.bodies.get(key).map(Entity::entity_id) }
+    }
+
+    pub(super) fn mention_drop<M: InputModeKind>(&self, body: Div, key: &str, input: Entity<InputBaseState<M>>, cx: &Context<Self>) -> Div {
         if key == RELATION || mention_field(key).is_none() { return body; }
         let key = key.to_owned();
         self.receive_assets(body, cx, move |this, ids, _, window, cx| {
-            if this.bodies.get(&key) != Some(&input) { return; }
+            if this.mention_owner(&key) != Some(input.entity_id()) { return; }
             let project = &this.data["project"];
             let tokens = drop_tokens(project, ids, images_only(project, &key));
             if tokens.is_empty() { return; }
             this.mention = None;
-            if input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
+            if input.marked(window, cx) { return; }
             let editor = input.read(cx);
             let selection = editor.selected_range();
-            let range = trigger(&editor.value(), selection.clone()).map_or(selection, |(range, _)| range);
+            let range = trigger(editor.text(), selection.clone()).map_or(selection, |(range, _)| range);
             replace_trigger(&input, range, &tokens, window, cx);
         })
     }
 
-    pub(super) fn watch_mentions(key: &str, input: &Entity<TextareaState>, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_mentions<M: InputModeKind>(key: &str, input: &Entity<InputBaseState<M>>, window: &Window, cx: &mut Context<Self>) {
         let Some(cast) = mention_field(key) else { return };
         let host = window.window_handle();
         let key = key.to_owned();
         cx.subscribe_in(input, window, move |this, input, event: &InputEvent, window, cx| {
-            if !matches!(event, InputEvent::Change) || this.bodies.get(&key) != Some(input) { return; }
+            if !matches!(event, InputEvent::Change) || this.mention_owner(&key) != Some(input.entity_id()) { return; }
             let editor = input.read(cx);
-            let current = trigger(&editor.value(), editor.selected_range());
+            let current = trigger(editor.text(), editor.selected_range());
             let previous = this.mention.take();
             if let Some((range, query)) = current {
                 let project = &this.data["project"];
                 let images_only = images_only(project, &key);
                 // A pasted full project ID is an explicit reference, even outside the picker directory.
-                if key != RELATION && previous.as_ref().is_some_and(|m| &m.input == input && m.range.start == range.start && m.query.is_empty())
+                let same = previous.as_ref().filter(|m| m.input.id() == input.entity_id() && m.range.start == range.start);
+                if key != RELATION && same.is_some_and(|m| m.query.is_empty())
                     && !query.is_empty() && input.focus_handle(cx).is_focused(window)
                     && let Some(token) = pasted_asset(project, &query, images_only)
-                    && input.update(cx, |e,cx| e.marked_text_range(window,cx).is_none()) {
+                    && !input.marked(window, cx) {
                     replace_trigger(input, range, &token, window, cx);
                     cx.notify();
                     return;
                 }
-                let folder = previous.as_ref().filter(|m| &m.input == input && m.range.start == range.start)
+                let folder = same
                     .map_or_else(|| if key == RELATION || !cast { None } else if this.page == CreationPage::Video { Some(this.video.asset_folder()) }
                         else if this.page == CreationPage::Text { None } else { this.asset_folder() }, |m| m.folder.clone());
-                let flat = previous.as_ref().is_some_and(|m| m.input == *input && m.range.start == range.start && m.flat);
+                let flat = same.is_some_and(|m| m.flat);
                 let relation_owner = (key == RELATION).then(|| id(&this.form["entity"]).to_owned());
                 let owner = cx.weak_entity();
                 let keys = cx.intercept_keystrokes(move |event, window, cx| {
@@ -529,7 +568,7 @@ impl CreationPanel {
                         let _ = owner.update(cx, |view, cx| view.mention_key(&event.keystroke, window, cx));
                     }
                 });
-                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: input.clone(), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), paths_open: false, cell: 0,
+                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: Box::new(input.clone()), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), paths_open: false, cell: 0,
                     relation_owner, images_only, cast, choices: Rc::default(), columns: 1, active: 0, scroll: Default::default() });
                 this.mention.as_mut().unwrap().refresh(&this.data);
             }
@@ -596,20 +635,15 @@ impl CreationPanel {
         let Some(picker) = self.mention.take() else { return };
         self.fields.remove(PATH);
         cx.notify();
-        if self.bodies.get(&picker.key) != Some(&picker.input) { return; }
-        let editor = picker.input.read(cx);
-        let len = editor.value().len();
-        if trigger(&editor.value(), editor.selected_range()) != Some((picker.range.clone(), picker.query))
-            || picker.input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
-        if picker.key == RELATION {
-            replace_trigger(&picker.input, 0..len, "", window, cx);
+        if self.mention_owner(&picker.key) != Some(picker.input.id()) { return; }
+        if picker.input.insert(&picker, &token, window, cx) && picker.key == RELATION {
             self.add_relation(&token, window, cx);
-        } else { replace_trigger(&picker.input, picker.range, &format!("{token} "), window, cx); }
+        }
     }
 
     pub(super) fn open_relation_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.bodies.get(RELATION) else { return };
-        let len = input.read(cx).value().len();
+        let len = input.read(cx).text().len();
         replace_trigger(input, 0..len, "@", window, cx);
     }
 
@@ -632,9 +666,8 @@ impl CreationPanel {
                 "enter" | "tab" | "up" | "down" => (),
                 _ => return,
             }
-        } else if !m.input.focus_handle(cx).is_focused(window) || m.input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
-        let editor = m.input.read(cx);
-        if editor.selected_range() != (m.range.end..m.range.end) {
+        } else if !m.input.focus_handle(cx).is_focused(window) || m.input.marked(window, cx) { return; }
+        if m.input.selection(cx) != (m.range.end..m.range.end) {
             self.mention = None;
             cx.notify();
             return;
@@ -668,13 +701,14 @@ impl CreationPanel {
     }
 
     pub(super) fn mention_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let m = self.mention.as_mut()?;
-        if !self.enabled || self.bodies.get(&m.key) != Some(&m.input) || !(m.input.focus_handle(cx).is_focused(window)
+        let m = self.mention.as_ref()?;
+        if !self.enabled || self.mention_owner(&m.key) != Some(m.input.id()) || !(m.input.focus_handle(cx).is_focused(window)
             || m.search.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window))
             || m.paths_open && self.fields.get(PATH).is_some_and(|i| i.focus_handle(cx).is_focused(window))) {
             self.mention = None;
             return None;
         }
+        let m = self.mention.as_mut()?;
         if m.revision != self.data["project"]["revision"] { m.refresh(&self.data); }
         let flat = m.flat;
         let search = m.search.get_or_insert_with(|| {

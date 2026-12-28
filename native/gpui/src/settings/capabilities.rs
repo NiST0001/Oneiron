@@ -489,10 +489,19 @@ impl Render for CapabilitiesPanel {
             // Input changes are owned by this persistent form, independent of visibility gates.
             let card = panel_style::settings_card(crate::i18n::tr("等待时间（分钟）"), "", self.palette, cx)
                 .child(panel_style::input(&self.question_input, self.palette, cx).max_w(px(260.)));
-            let mut actions = panel_style::actions().child(panel_style::action("question-unlimited", if self.question_unlimited { crate::i18n::tr("✓ 不自动超时") } else { crate::i18n::tr("不自动超时") }, true, generation, self.palette, window, cx)
+            let mut actions = panel_style::actions().child(panel_style::action("question-unlimited", crate::i18n::tr("不自动超时"), true, generation, self.palette, window, cx)
+                .selected(self.question_unlimited)
+                .text_color(panel_style::selection_text("question-unlimited", self.question_unlimited, self.palette, window, cx))
+                .when(self.question_unlimited && self.palette == NativePalette::Contrast, |b| b.underline())
                 .on_click(cx.listener(|this, _, _, cx| { this.question_unlimited = !this.question_unlimited; this.question_dirty = true; cx.notify(); })));
             let minutes = if self.question_unlimited { Some(None) } else { parse_question_minutes(self.question_input.read(cx).value().as_ref()).map(Some) };
-            if let Some(minutes) = minutes { actions = actions.child(self.command(window, "question-save", crate::i18n::tr("保存"), "question.set", json!({"timeoutMinutes":minutes}), cx)); }
+            let save = crate::i18n::tr("保存");
+            actions = actions.child(if let Some(minutes) = minutes {
+                self.command(window, "question-save", save, "question.set", json!({"timeoutMinutes":minutes}), cx)
+            } else {
+                let button = controls::button("question-save", save, self.palette).disabled(true).h(px(36.)).text_size(px(16.)).rounded_full();
+                panel_style::card_feedback(button, "question-save".into(), generation, false, 18., self.palette, window, cx)
+            });
             actions = actions.child(panel_style::action("question-default", crate::i18n::tr("恢复默认草稿"), true, generation, self.palette, window, cx).on_click(cx.listener(|this, _, window, cx| {
                 this.question_unlimited = false; this.question_dirty = true;
                 this.question_input.update(cx, |input, cx| input.set_value("10", window, cx)); cx.notify();
@@ -524,7 +533,7 @@ mod mode_tests {
     fn trust_write_adopts_not_required_instead_of_comparing_the_requested_decision() {
         gpui_platform::headless().run(|cx| {
             gpui_base::init(cx);
-            cx.open_window(Default::default(), |window, cx| {
+            cx.open_window_sync(Default::default(), |window, cx| {
                 let panel = cx.new(|cx| CapabilitiesPanel::new(Rc::new(Cell::new(0)), window, cx));
                 panel.update(cx, |p, cx| {
                     p.set_scope(scope(), cx);

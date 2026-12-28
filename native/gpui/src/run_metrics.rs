@@ -203,7 +203,7 @@ mod tests {
             let active = Occupancy { compacting_since: Some(Instant::now()), ..usage };
             assert_eq!(active.fraction(), usage.fraction());
             assert_eq!(active.hint(), format!("压缩中 · {}", usage.hint()));
-            let win = cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(frame.clone(), usage, p))).unwrap();
+            let win = cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe(frame.clone(), usage, p))).unwrap();
             AnyWindowHandle::from(win).update(cx, |view, window, cx| {
                 let view = view.downcast::<Probe>().ok().unwrap();
                 let draw = |context, palette, lights, window: &mut Window, cx: &mut App| {
@@ -249,7 +249,7 @@ mod tests {
         gpui_platform::headless().run(|cx| {
             let frame = content_glass::Frame::default();
             frame.borrow_mut().lighting = true;
-            let window = cx.open_window(gpui::WindowOptions {
+            let window = cx.open_window_sync(gpui::WindowOptions {
                 window_bounds: Some(gpui::WindowBounds::Windowed(gpui::bounds(point(px(0.), px(0.)), size(px(440.), px(320.))))),
                 ..Default::default()
             }, |_, cx| cx.new(|_| Stats(Summary {

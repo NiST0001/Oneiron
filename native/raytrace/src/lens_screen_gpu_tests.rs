@@ -758,6 +758,15 @@ fn screen_glass_odd_media_zero_blur_frost_and_transparency() {
     let contrast = |f: &Frame| (32..44).flat_map(|y| (32..64).map(move |x| (x, y)))
         .map(|(x, y)| (f.hdr[at(x, y)][0] - f.hdr[at(x+1, y)][0]).abs()).sum::<f32>();
     assert!(contrast(&clear) > 1., "source contrast witness missing");
+    edit(&mut r, Control::BackgroundBlur, 0.);
+    edit(&mut r, Control::WallpaperBlur, 0.5);
+    let softened = probe.draw(&mut r, "screen: wallpaper before clear glass");
+    assert_eq!(clear.guide, softened.guide);
+    assert!(contrast(&softened) < 0.1 * contrast(&clear));
+    let air = |f: &Frame| (f.hdr[at(2, 2)][0] - f.hdr[at(4, 2)][0]).abs();
+    assert!(air(&softened) < 0.1 * air(&clear));
+    edit(&mut r, Control::WallpaperBlur, 0.);
+    assert_eq!(probe.draw(&mut r, "screen: restore raw wallpaper").rgba, clear.rgba);
     assert!(contrast(&frosted) < 0.95 * contrast(&clear), "Frost failed to soften the plane");
     edit(&mut r, Control::BackgroundBlur, 0.);
     assert_eq!(probe.draw(&mut r, "screen: zero blur restored").bytes, clear.bytes);
@@ -862,7 +871,11 @@ fn screen_glass_current_lower_topbar_source_and_owner_removal() {
     // GPUI; explicit media retains its independent source contract.
     r.set_dawn_procedural_background(619).unwrap();
     let probe = Probe::new(&r);
+    let original = probe.draw(&mut r, "screen: original wallpaper");
+    edit(&mut r, Control::WallpaperBlur, 0.6);
     let wall = probe.draw(&mut r, "screen: wall-only source");
+    assert_ne!(wall.rgba, original.rgba);
+    assert_eq!(wall.guide, original.guide);
     let lower = [5, 19, 87, 43];
     let topbar = [8, 0, 13, 18];
     assert!(r.admits_topbar_transcript_source(topbar, Some((lower, 0))));
@@ -915,6 +928,8 @@ fn screen_glass_current_lower_topbar_source_and_owner_removal() {
     }
     let retired = probe.draw(&mut r, "screen: replay retired");
     assert_eq!(retired.bytes, wall.bytes, "same-frame replay left stale ink or owner");
+    edit(&mut r, Control::WallpaperBlur, 0.);
+    assert_eq!(probe.draw(&mut r, "screen: raw Dawn restored").rgba, original.rgba);
     // Hold the real wall, actualTopbar crop and lamp fixed; only replay ink
     // changes. Compare separated T/R, then move the lamp to identify its R.
     for (control, value) in [(Control::GlassReflections, 1.), (Control::UiLights, 1.),

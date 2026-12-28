@@ -65,7 +65,7 @@ impl CreationPanel {
         let p = self.palette;
         let forced = p == NativePalette::Contrast;
         let frame = self.video.cursor;
-        let mut composite = style::actions().justify_center().gap_1()
+        let mut composite = style::actions().gap_1()
             .child(compact(self.action("video-capture", crate::i18n::tr("取帧入库"), window, cx, |this, cx| {
                 this.capture_program_frame(false, cx);
             })))
@@ -80,6 +80,9 @@ impl CreationPanel {
             composite = composite.child(compact(self.action("video-capture-mark", crate::i18n::tr("取帧作参考"), window, cx, |this, cx| {
                 this.capture_program_frame(true, cx);
             })));
+        } else {
+            composite = composite.child(compact(style::action("video-capture-mark", crate::i18n::tr("取帧作参考"),
+                false, self.wire.scope().epoch, p, window, cx)));
         }
         composite=composite.child(compact(self.open_output(window,cx)))
             .child(compact(self.action("video-dock",&crate::tr_format!("自由布局","Free layout"),window,cx,|this,_|{

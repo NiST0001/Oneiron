@@ -9,7 +9,7 @@ fn picker_binds_an_entity_and_keeps_the_label_on_save() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut view = None;
-        let win = cx.open_window(Default::default(), |window, cx| {
+        let win = cx.open_window_sync(Default::default(), |window, cx| {
             let panel = cx.new(|_| {
                 let mut p = CreationPanel::new(Default::default());
                 p.wire.set_scope(BusinessScope { target: None, epoch: 1, selection: 1, active: true });

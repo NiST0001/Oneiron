@@ -102,7 +102,7 @@ fn session_effect_stages_exact_parked_draft_without_rewinding_clock() {
     use serde_json::json;
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let window = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let window = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, ComposerBounds::default(),
                 AttachmentControl::default(), Picker::default(), false, ChatFrameState::default()));
             cx.new(|cx| gpui_base::Root::new(view, window, cx))

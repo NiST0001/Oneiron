@@ -800,17 +800,18 @@ fn note(text: impl Into<SharedString>) -> Div {
 fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
     use gpui::{WindowBounds, WindowOptions, bounds, point, size};
     use crate::controls::content_glass::{Frame, collect};
-    struct Host(Entity<SidebarView>, Frame);
+    struct Host(Entity<SidebarView>, Frame, crate::glass_window::DeferredGlass);
     impl gpui::Render for Host {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let menu = self.0.update(cx, |view, cx| view.row_menu_overlay(&Default::default(), window, cx));
+            self.2.clear();
+            let menu = self.0.update(cx, |view, cx| view.row_menu_overlay(&Default::default(), &self.2, window, cx));
             collect(div().size_full().child(self.0.clone()).children(menu), self.1.clone(), true)
         }
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         for width in [1000., 365.] {
-            let handle = cx.open_window(WindowOptions {
+            let handle = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(720.))))),
                 ..Default::default()
             }, |win, cx| {
@@ -823,11 +824,12 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
                     view.sync_project_catalog_notice(None, true);
                     view
                 });
-                cx.new(|_| Host(sidebar, Frame::default()))
+                cx.new(|_| Host(sidebar, Frame::default(), Default::default()))
             }).unwrap();
             let host = handle.read(cx).unwrap();
             let sidebar = host.0.clone();
             let frame = host.1.clone();
+            let stack = host.2.clone();
             let tools = || frame.borrow().surfaces.iter().filter_map(|(face, level)| {
                 let s = face.surface;
                 (*level == SurfaceLevel::Raised && s.corner_radius == 8.).then_some((s.x, s.y, s.width, s.height))
@@ -867,6 +869,13 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
                 view.set_backend_scope("/fixture");
                 view.set_backend_interactive(true);
                 assert_eq!(view.favorite_sessions().len(), 2);
+                use super::organizer::{OrganizerFolder, OrganizerLayout, SidebarOrganizerProjection};
+                view.tree.set_display_organizer(&SidebarOrganizerProjection {
+                    cwd: "/other".into(), epoch: 1, revision: 2, archived_paths: Default::default(),
+                    layout: OrganizerLayout { folders: vec![OrganizerFolder {
+                        id: "docs".into(), name: "资料".into(), parent: None, collapsed: false, order: None,
+                    }], ..Default::default() },
+                });
                 let key = view.tree.catalog_path_key("/other", foreign).unwrap();
                 assert!(view.favorite_visible(&key));
                 view.project.query = "另一项目".into();
@@ -876,8 +885,11 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
             use super::organizer::{SessionMenuIntent, SessionMenuOperation};
             let intent = Rc::new(Cell::new(None));
             let received = intent.clone();
+            let movement = Rc::new(Cell::new(None));
+            let moved = movement.clone();
             let _subscription = cx.subscribe(&sidebar, move |_, event: &SessionMenuIntent, _| {
-                received.set(Some(event.clone()));
+                if event.drop_target.is_some() { moved.set(Some(event.clone())); }
+                else { received.set(Some(event.clone())); }
             });
             cx.update_window(handle.into(), |_, win, cx| {
                 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
@@ -898,10 +910,27 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
                 click(position, MouseButton::Right, win, cx);
                 assert!(sidebar.read(cx).row_menu_open());
                 win.refresh(); win.draw(cx).clear(cx);
+                // Hover the fourth item, then click the child plate without changing chats.
+                let over = position + point(px(12.), px(143.));
+                win.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: over, ..Default::default() }), cx);
+                win.refresh(); win.draw(cx).clear(cx);
+                let parent = stack.parent_menu.get().unwrap().0.surface;
+                let child = stack.menu.get().unwrap().surface;
+                assert!(child.x >= parent.x + parent.width || child.x + child.width <= parent.x);
+                click(point(px(child.x + 18.), px(child.y + 20.)), MouseButton::Left, win, cx);
+                assert!(!sidebar.read(cx).row_menu_open(), "submenu click {width} at {} {} {}", child.x, child.y, child.height);
+                win.refresh(); win.draw(cx).clear(cx);
+                assert!(stack.menu.get().is_none() && stack.parent_menu.get().is_none());
+                click(position, MouseButton::Right, win, cx);
+                win.refresh(); win.draw(cx).clear(cx);
                 // Click the second item (取消收藏) while the main tree is filtered.
                 click(position + point(px(12.), px(79.)), MouseButton::Left, win, cx);
                 assert!(sidebar.read(cx).tree.selected().is_none());
             }).unwrap();
+            let moved = movement.take().expect("folder menu click");
+            assert_eq!(moved.drop_target.unwrap().id.as_deref(), Some("docs"));
+            assert_eq!(moved.target.cwd, "/other");
+            assert!(moved.operation.in_place());
             let intent = intent.take().expect("favorite menu click");
             assert_eq!(intent.operation, SessionMenuOperation::Favorite(false));
             assert_eq!(intent.target.cwd, "/other");

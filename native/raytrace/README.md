@@ -40,6 +40,8 @@ GPUI 与 probe 共用用户确认性能达标的唯一 Screen 配方。`lens_scr
 
 `RenderOptions` 仅保 `render_scale`、`glass_reflections`、`ui_lights`；无 `screen_glass`、`reflection_quality`、`frost_sampling` 运行分叉和独立物理参考入口。旧实体出射、TIR、GGX／W 积分、Full／Coarse、Post／Kawase 与 lamp cache 退出，历史算法及收据见[透射成本](../../docs/native/history/gpui-glass-transmission-cost-cleanup.md)、[快速磨砂](../../docs/native/history/gpui-fast-frost-sampling.md)、[后模糊](../../docs/native/history/gpui-post-transmission-frost.md)和[顶栏对照](../../docs/native/history/gpui-topbar-line-pi-open-comparison.md)。历史未知 GPU owner、许可与验收范围保持。
 
+F12 → 渲染 → 清晰度与采样 →「背景模糊」使用全局稀疏键 `wallpaper_blur`。0 沿原路径；开启后在底图更新时借用光学写入前的 HDR 作为壁纸画布，媒体直接读原纹理。复用 wall Frost 金字塔，按 `32 × 值² × render_scale` 四点采样写回底图，再从该图生成玻璃用的 Frost。正文、玻璃和灯光在这之后合成。
+
 F12 → 渲染 → 清晰度与采样 →「模糊质量」提供 1／2／3（低／中／高，4／8／16 tap），默认 3。`blur_quality` 为 global-only 稀疏偏好；Delete 清显式值并恢复继承，Defaults 回 3。质量只改变采样密度，零模糊精确旁路；`RenderOptions` 三项保持。旧 `frost_sampling` 仍作 opaque JSON 留存，无运行作用，旧控件保持退出；显式 0、未知 JSON、坏读保源及原保存生命周期保持。
 
 F12 → 玻璃 → 材质提供「色散强度」0–1，缺省 1.00，偏好键 `glass_dispersion`，沿原 RGB 屏幕采样偏移控制色散。全局／局部覆盖、Delete、默认值、取消与确认保存复用现有材质偏好链。
@@ -74,7 +76,7 @@ Composer 部分裁剪保完整 bounds 的轮廓与实际 clip，空 clip 才退�
 
 `set_image_background` 上传显式选取的静态图像，resize 复用源纹理；`update_media_background` 固定 source、拒旧 sequence，同尺寸视频帧原位上传。媒体先经 sRGB 解码；直视取居中 cover 原图，壁纸和媒体连同亮部完整留在有限后方 Z=0 平面供透射与命中的倒角反射采样。前向与平面外无媒体，普通媒体无环绕采样。曝光默认 EV 0；内置程序背景、彩色 SVG 与媒体沿 SDR 显示路径在曝光后截取显示范围，按实际 attachment 仅编码一次 sRGB。下次启动撤去显式媒体选择即可恢复壁纸偏好，缺省为黎明；无原图修改、上传或捆绑。
 
-`set_ui_materials(UiMaterialSnapshot)` 接收额外玻璃与局部十字本体，布局映射见 `ui_material.rs`，有限灯形状见 `shaders/light_support.wgsl`。48 B UI uniform 含玻璃索引和图标姿态，直视与表面照明共用本体；primitive/node buffer 预留 1/2 槽。按钮 `ELLIPSE_GLASS` 使用 XY 仿射、逆转置法线与同源 CPU 投影；宿主动效复用 `ui::animation`，无新 timer/线程/依赖。
+`set_ui_materials(UiMaterialSnapshot)` 接收额外玻璃与局部十字本体，布局映射见 `ui_material.rs`，灯形与 GPU 布局回归见 `ui_material/tests.rs`，有限灯形状见 `shaders/light_support.wgsl`。48 B UI uniform 含玻璃索引和图标姿态，直视与表面照明共用本体；primitive/node buffer 预留 1/2 槽。按钮 `ELLIPSE_GLASS` 使用 XY 仿射、逆转置法线与同源 CPU 投影；宿主动效复用 `ui::animation`，无新 timer/线程/依赖。
 
 ## 面板与场景
 
@@ -97,6 +99,7 @@ F12 直达「设置 → 外观 → 画面参数」，再次按 F12 返回工作�
 | 光源曝光 EV | -50–50 | +1.00 |
 | 光源衰减 | -50–50 | 0（保原照明） |
 | 锐化 | 0–10 | 0 |
+| 背景模糊 | 0–1 | 0 |
 | 曝光 EV | -6–6 | 0 |
 | 运动速度 | 0–3 | 1 |
 | 显示 AA 强度、阈值、半径 | 0–1、0.01–0.25、0.5–2 | 0.75、0.0625、1 |

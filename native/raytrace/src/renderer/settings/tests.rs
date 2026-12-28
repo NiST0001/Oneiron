@@ -229,7 +229,7 @@ fn sparse_global_snapshot_preserves_missing_zero_and_equal_values() {
             let saved = global_settings_edits(&global);
             assert_eq!(saved.iter().copied().filter(|e| e.control.has_sparse_default()).collect::<Vec<_>>(), [edit]);
             let mut restored = PanelValues::default();
-            for e in saved.into_iter().filter(|e| appearance::supported(3001, e.control)) {
+            for e in saved.into_iter().filter(|e| e.control.has_sparse_default()) {
                 apply_global_appearance_edit(&mut restored, e).unwrap();
             }
             for id in [0, 3000, 3001] {

@@ -77,10 +77,10 @@ impl Shuttle {
         self.next_open = now + Duration::from_millis(200);
     }
 
-    pub(super) fn update(&mut self, player: &mut Playback, movie: Option<&Value>, seq: &Value,
+    pub(super) fn update(&mut self, player: &mut Playback, movie: Option<&Value>, seq: &Value, length: i64,
         error: &mut Option<String>, window: &mut Window, cx: &mut App) {
         let mut decoded = self.target;
-        player.update(movie, seq, &mut decoded, error, window, cx);
+        player.update(movie, seq, length, &mut decoded, error, window, cx);
         if let Segment::Opening(end) = self.segment && movie.is_some() && !player.needs_source() {
             // Issue the end jog immediately after launch, before the UI can
             // collect the strip's first frame. Intermediate PTS stay in cache.
@@ -147,20 +147,20 @@ impl CreationPanel {
         self.loop_interval(length).unwrap_or(Interval { first: 0, last: (length - 1).max(0) })
     }
 
-    pub(super) fn advance_shuttle(&mut self, seq: &Value, window: &mut Window, cx: &App) {
+    pub(super) fn advance_shuttle(&mut self, rate: f64, length: i64, window: &mut Window, cx: &App) {
         if self.video.shuttle.is_none() { return; }
-        let range = self.shuttle_range(extent(seq));
+        let range = self.shuttle_range(length);
         let repeat = self.monitor_marks()["loop"] == true;
         let now = cx.background_executor().now();
         let Some(shuttle) = &mut self.video.shuttle else { return };
-        let (at, done) = shuttle.position(now, fps(seq), range, repeat);
+        let (at, done) = shuttle.position(now, rate, range, repeat);
         if done {
             self.video.leave_shuttle();
             self.timeline_seek(at);
             return;
         }
         self.video.cursor = at;
-        shuttle.advance(&mut self.video.playback, at, fps(seq), range, now);
+        shuttle.advance(&mut self.video.playback, at, rate, range, now);
         window.request_animation_frame();
     }
 }

@@ -55,7 +55,7 @@ fn remove_strokes_share_the_lifted_face_and_retire_with_lighting() {
     }
     gpui_platform::headless().run(|cx| {
         let frame = content_glass::Frame::default();
-        let win = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Chip(frame.clone()))).unwrap();
+        let win = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| Chip(frame.clone()))).unwrap();
         AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             frame.borrow_mut().lighting = true;
             window.refresh();

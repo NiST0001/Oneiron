@@ -1,4 +1,8 @@
-//! Frame pacing for macOS windows, built on `CVDisplayLink`.
+//! Frame pacing for macOS windows.
+//!
+//! On macOS 14 and later a window is paced by its view's `CADisplayLink`
+//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
+//! `CVDisplayLink` registry described below ([`WindowFrameSource`]).
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
 //! link's io thread to exit "soon" and returns immediately, and there is no
@@ -57,8 +61,8 @@ use dispatch2::{
     _dispatch_source_type_data_add, DispatchObject, DispatchQueue, DispatchRetained, DispatchSource,
 };
 use gpui::{FrameRequestSource, PlatformFrameSignal};
+use gpui_scheduler::Instant;
 use gpui_util::ResultExt;
-use scheduler::Instant;
 use std::{
     collections::{BTreeMap, btree_map},
     ffi::c_void,
@@ -326,6 +330,14 @@ impl WindowFrameSource {
             subscribe(display_id, self.frame_requests.clone(), self.signal.clone())?;
         self.registration = Some((display_id, subscriber_id));
         Ok(())
+    }
+
+    pub fn debug_state(&self) -> serde_json::Value {
+        serde_json::json!({
+            "kind": "CVDisplayLink",
+            "attached": self.registration.is_some(),
+            "display_id": self.registration.map(|(display_id, _)| display_id),
+        })
     }
 
     pub fn take_signal(&self) -> Option<(Instant, FrameRequestSource)> {

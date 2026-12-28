@@ -37,6 +37,7 @@ mod load_hotspots;
 #[derive(Default)]
 pub(super) struct HistoryMeasurements {
     rows: TranscriptRows,
+    index: Rc<MergeRowIndex>,
     heights: Vec<Pixels>,
     exact: Vec<bool>,
     // Starts of unmeasured runs. Point checks stay O(1), and even a very
@@ -45,6 +46,8 @@ pub(super) struct HistoryMeasurements {
     tops: Vec<Pixels>,
     cached_extent: Option<Pixels>,
     before_tail: Pixels,
+    // Running sums at complete chunk boundaries, in original f32 order.
+    height_prefixes: Vec<Pixels>,
     family: gpui::SharedString,
     code_family: gpui::SharedString,
     fallbacks: Option<gpui::FontFallbacks>,
@@ -59,11 +62,18 @@ pub(super) struct HistoryMeasurements {
     pub(super) evicted: HashMap<usize, RevealProgress>,
 }
 impl HistoryMeasurements {
-    pub(super) fn sync(&mut self, rows: &TranscriptRows, index: &MergeRowIndex) -> bool {
+    const HEIGHT_CHUNK: usize = 256;
+
+    pub(super) fn sync(&mut self, rows: &TranscriptRows, index: &Rc<MergeRowIndex>) -> bool {
         if Rc::ptr_eq(&self.rows, rows) { return false; }
-        self.preload = None;
         if Rc::ptr_eq(&self.rows.base, &rows.base) {
             let last = rows.len() - 1;
+            // Streaming changes only the tail. Let the usual viewport and
+            // anchor checks adopt the rest of the previous frame's work.
+            if let Some(batch) = &mut self.preload {
+                batch.heights.retain(|&(i, _)| i != last);
+                if batch.heights.is_empty() { self.preload = None; }
+            }
             self.evicted.remove(&last);
             if self.exact[last] {
                 self.exact[last] = false;
@@ -73,6 +83,10 @@ impl HistoryMeasurements {
             // The mounted keys and every other row entity remain valid.
             return false;
         }
+        self.preload = None;
+        // A prepend needs the prior identity lookup, including duplicate keys.
+        // Share it with the mounted snapshot instead of rebuilding both maps.
+        let old = std::mem::replace(&mut self.index, index.clone());
         if self.rows.is_empty() {
             // A cold branch has no height receipts to reconcile. Seed the
             // existing estimates directly, without inspecting screen-off rows.
@@ -82,14 +96,12 @@ impl HistoryMeasurements {
         } else {
             // A receipt-only refresh keeps the same ordered identities. Reuse the
             // current lookup and prefix sums when only non-layout data changed.
-            let same_order = self.rows.len() == rows.len()
-                && self.rows.iter().zip(rows.iter()).all(|(a, b)| a.same_index(b));
-            if same_order && self.rows.iter().zip(rows.iter()).all(|(a, b)| a.same_layout(b)) {
+            let shared_index = Rc::ptr_eq(&old, index);
+            if self.rows.len() == rows.len() && self.rows.iter().zip(rows.iter())
+                .all(|(a, b)| (shared_index || a.same_index(b)) && a.same_layout(b)) {
                 self.rows = rows.clone();
                 return true;
             }
-            let previous = (!same_order).then(|| MergeRowIndex::new(&self.rows.base));
-            let old = previous.as_ref().unwrap_or(index);
             // A prepend moves the slots. Only the same immutable message can
             // use byte positions from a previous Markdown parse.
             self.evicted = self.evicted.drain().filter_map(|(i, progress)| {
@@ -111,6 +123,7 @@ impl HistoryMeasurements {
         }
         self.rows = rows.clone();
         self.cached_extent = None;
+        self.height_prefixes.clear();
         true
     }
     fn set_measured(&mut self, index: usize, height: Pixels) {
@@ -119,7 +132,10 @@ impl HistoryMeasurements {
             self.cached_extent = if index + 1 == self.heights.len() && self.cached_extent.is_some() {
                 self.has_height = self.before_tail > px(0.) || height > px(0.);
                 Some(px(32.) + (self.before_tail + height) + px(18.) * index as f32)
-            } else { None };
+            } else {
+                self.height_prefixes.truncate(index / Self::HEIGHT_CHUNK);
+                None
+            };
         }
         if !self.exact[index] {
             self.gaps.remove(&index);
@@ -137,14 +153,25 @@ impl HistoryMeasurements {
         if let Some(extent) = self.cached_extent { return extent; }
         // Keep the original addition order for both the tops and the occupied
         // extent; deriving one from the other can change scroll rounding.
-        let mut top = px(18.);
-        self.tops.clear();
-        self.tops.extend(self.heights.iter().map(|height| { let y = top; top += *height + px(18.); y }));
         let (last, prefix) = self.heights.split_last().map_or((px(0.), &[][..]), |(&last, prefix)| (last, prefix));
-        self.before_tail = prefix.iter().copied().sum();
+        let start = self.height_prefixes.len() * Self::HEIGHT_CHUNK;
+        let mut top = if start == 0 { px(18.) } else { self.tops[start] };
+        let mut sum = self.height_prefixes.last().copied().unwrap_or(px(0.));
+        self.tops.truncate(start);
+        self.tops.reserve(self.heights.len() - start);
+        for chunk in prefix[start..].chunks(Self::HEIGHT_CHUNK) {
+            for &height in chunk {
+                self.tops.push(top);
+                top += height + px(18.);
+                sum += height;
+            }
+            if chunk.len() == Self::HEIGHT_CHUNK { self.height_prefixes.push(sum); }
+        }
+        if !self.heights.is_empty() { self.tops.push(top); }
+        self.before_tail = sum;
         let extent = px(32.) + (self.before_tail + last)
             + px(18.) * self.heights.len().saturating_sub(1) as f32;
-        self.has_height = self.heights.iter().any(|&height| height > px(0.));
+        self.has_height = self.before_tail > px(0.) || last > px(0.);
         self.cached_extent = Some(extent);
         extent
     }

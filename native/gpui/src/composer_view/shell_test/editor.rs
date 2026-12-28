@@ -178,10 +178,14 @@ fn sidebar_child_uses_an_independent_transcript_and_parks_the_parent_editor() {
         });
         draw(window, cx);
         let parent = main.read(cx).chat.history_scroll_for_test().unwrap();
+        // A bare ScrollHandle write leaves tail following active. Supply the
+        // same manual navigation intent for both headless transcripts.
+        main.read(cx).chat.begin_history_navigation_for_test();
         parent.set_offset(point(px(0.), px(-64.)));
         draw(window, cx);
         let parked = parent.offset();
-        assert!(parked.y < px(0.) && main.read(cx).bounds.borrow().is_some());
+        assert_eq!(parked.y, px(-64.));
+        assert!(main.read(cx).bounds.borrow().is_some());
         let mut session = json!({"id":"child", "runtimeId":"r","backendId":"b","parentToolCallId":"t",
             "parentSessionPath":"/p/parent","parentSessionId":"p","cwd":"/p","name":"检查","status":"running",
             "revision":1,"truncated":false,"rows":[
@@ -214,7 +218,11 @@ fn sidebar_child_uses_an_independent_transcript_and_parks_the_parent_editor() {
                 }), cx);
             }
             assert!(scroll.max_offset().y > px(160.));
-            if revision == 1 { scroll.set_offset(point(px(0.), px(-120.))); }
+            if revision == 1 {
+                main.read(cx).child.as_ref().unwrap().chat.begin_history_navigation_for_test();
+                scroll.set_offset(point(px(0.), px(-120.)));
+                draw(window, cx);
+            }
             assert_eq!(scroll.offset().y, px(-120.));
             assert_eq!(parent.offset(), parked);
         }
@@ -361,6 +369,59 @@ fn composer_freeze_follows_its_editor_and_late_release_leaves_the_current_editor
         });
         assert!(!new_a.read(cx).is_editable(), "old A cannot release a replacement at the same route");
         assert!(new_a.read(cx).value().is_empty());
+    });
+}
+
+#[test]
+fn paste_and_reference_each_undo_separately_from_adjacent_typing() {
+    with_backend_composer(|main, window, cx| {
+        main.update(cx, |view, cx| view.set_chat_context(false, "session:edits", CHAT_TAB, window, cx));
+        let composer = main.read(cx).composer.clone();
+        let input = composer.read(cx).editor.input.clone();
+        let focus = input.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+        input.update(cx, |state, cx| {
+            state.replace_text_in_range(None, "a", window, cx);
+            crate::controls::replace_explicit_text(state, None, "b", window, cx);
+            state.replace_text_in_range(None, "c", window, cx);
+        });
+        composer.update(cx, |view, cx| {
+            let plan = ImageReferenceInsertion { range: 3..3, text: " @file ".into() };
+            assert!(view.editor.apply_reference_edit("abc", &plan, None, window, cx));
+        });
+        assert_eq!(input.read(cx).value().as_ref(), "abc @file ");
+        window.refresh(); window.draw(cx).clear(cx);
+        for (action, expected) in [
+            ("input::Undo", "abc"), ("input::Undo", "ab"), ("input::Undo", "a"),
+            ("input::Redo", "ab"), ("input::Redo", "abc"), ("input::Redo", "abc @file "),
+        ] {
+            let action = cx.build_action(action, None).unwrap();
+            focus.dispatch_action(action.as_ref(), window, cx);
+            assert_eq!(input.read(cx).value().as_ref(), expected);
+        }
+    });
+}
+
+#[test]
+fn draft_freeze_preserves_both_undo_and_redo_on_the_active_editor() {
+    with_backend_composer(|main, window, cx| {
+        main.update(cx, |view, cx| view.set_chat_context(false, "session:undo", CHAT_TAB, window, cx));
+        let input = main.read(cx).composer.read(cx).editor.input.clone();
+        input.update(cx, |state, cx| state.replace_text_in_range(None, "草稿🌊", window, cx));
+        assert_eq!(input.read(cx).value().as_ref(), "草稿🌊");
+
+        for (action, expected) in [("input::Undo", ""), ("input::Redo", "草稿🌊")] {
+            main.update(cx, |view, cx| view.set_backend_draft_frozen(true, cx));
+            assert!(!input.read(cx).is_editable());
+            main.update(cx, |view, cx| view.set_backend_draft_frozen(false, cx));
+            assert!(input.read(cx).is_editable());
+            let focus = input.read(cx).focus_handle(cx);
+            focus.focus(window, cx);
+            window.refresh(); window.draw(cx).clear(cx);
+            let action = cx.build_action(action, None).unwrap();
+            focus.dispatch_action(action.as_ref(), window, cx);
+            assert_eq!(input.read(cx).value().as_ref(), expected);
+        }
     });
 }
 

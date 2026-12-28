@@ -64,14 +64,14 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
   return { run: createSubagentRunner(() => parent, () => models, '/project', '/agent'), execute, before, after, dispose, active, parent, prepared, results, args }
 }
 
-it('shares avatar editing with the member action but keeps it out of delegated and external sessions', async () => {
-  const h = setup(false, 'off', undefined, ['write', 'oneiron_avatar'])
+it('shares avatar and relationship editing with the member action but keeps it out of delegated and external sessions', async () => {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_avatar', 'oneiron_relationship'])
   for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true } }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_avatar'], ['write'], ['write'], ['write', 'oneiron_avatar']])
+    ['write', 'oneiron_avatar', 'oneiron_relationship'], ['write'], ['write'], ['write', 'oneiron_avatar', 'oneiron_relationship']])
 })
 
 it('exposes blocking only to the QQ member action', async () => {
@@ -175,7 +175,8 @@ it('preserves group indentation and joins text deltas without inserting newlines
   expect(result.text).toBe('    [[NEXT]]\n正文')
 })
 
-it.each(['length', 'toolUse'])('rejects an unfinished channel reply (%s) without copying pre-tool text', async stopReason => {
+it.each(['length', 'toolUse', 'perception'])('rejects unfinished output (%s) without copying pre-tool text', async kind => {
+  const stopReason = kind === 'perception' ? 'length' : kind
   const h = setup()
   const getLastAssistantText = vi.fn(() => 'checking private data')
   mocks.create.mockResolvedValueOnce({ session: {
@@ -184,9 +185,13 @@ it.each(['length', 'toolUse'])('rejects an unfinished channel reply (%s) without
       { role: 'toolResult' }, { role: 'assistant', stopReason, content: [] }
     ], abort: async () => {}, dispose: h.dispose, subscribe: () => () => {}, prompt: async () => {}, getLastAssistantText
   } })
-  const result = await h.run({ name: 'group', task: 'reply', botGroup: { externalChannel: true },
+  const role = kind === 'perception'
+    ? { name: 'understanding', botStage: { systemPrompt: '感知', perception: true, memorySearch: true } }
+    : { name: 'group', botGroup: { externalChannel: true } }
+  const result = await h.run({ ...role, task: 'reply',
     workerSession: SessionManager.inMemory('/project') }, new AbortController().signal, () => {})
   expect(result.status).toBe('failed')
+  if (kind === 'perception') expect(result.text).toContain('输出长度上限')
   expect(result.text).not.toContain('checking private data')
   expect(getLastAssistantText).not.toHaveBeenCalled()
 })

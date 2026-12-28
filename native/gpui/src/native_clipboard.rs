@@ -190,7 +190,7 @@ mod tests {
         let p = payload(&"x".repeat(MAX_TEXT_BYTES)); let (context, _) = validate(&p).unwrap();
         let mut state = NativeClipboard::new(1, context.document_id.clone()).unwrap();
         assert!(state.capture_request(context.clone()));
-        for key in ["_oneironDisplayTruncation", "current"] {
+        for key in ["textBytes", "textSha256"] {
             let mut bad = p.clone(); bad[key] = json!(true);
             assert!(state.apply_with(&bad, Some(&context), |_| panic!("invalid event wrote")).is_err());
         }

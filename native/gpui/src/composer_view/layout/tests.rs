@@ -28,7 +28,7 @@ fn partially_clipped_composer_slide_keeps_the_full_contour_until_fully_hidden() 
         let face: ComposerBounds = Default::default();
         let captured = face.clone();
         let mut root = None;
-        let win = cx.open_window(WindowOptions::default(), |_, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |_, cx| {
             let view = cx.new(|_| ClippedComposer { face, attachment: Default::default(), progress: 0. });
             root = Some(view.clone());
             view

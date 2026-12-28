@@ -132,7 +132,7 @@ impl MainView {
     pub(crate) fn apply_clipboard_text(&mut self, expected: &(ClipboardEditor, u64), text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.clipboard_paste_input_blocked(window, cx) || self.clipboard_text_target(window, cx).as_ref() != Some(expected) { return; }
         let input = self.composer.read(cx).visible_input().clone();
-        input.update(cx, |input, cx| input.replace_text_in_range(None, text, window, cx));
+        input.update(cx, |input, cx| crate::controls::replace_explicit_text(input, None, text, window, cx));
     }
 
     pub(crate) fn clipboard_paste_target(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<BackendPasteTarget> {

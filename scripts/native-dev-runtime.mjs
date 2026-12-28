@@ -160,7 +160,7 @@ export async function buildNativeNode(root, stage, { production = false, creatio
   const entries = production ? NATIVE_ENTRIES : nodeEntries
   const entryFiles = Object.keys(entries).map(name => `${name}.mjs`)
   const result = await build({
-    root, mode: 'production', configFile: false, envFile: false, publicDir: false,
+    root, mode: 'production', configFile: false, envDir: false, publicDir: false,
     define: {
       __ONEIRON_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version),
       __ONEIRON_CREATION__: JSON.stringify(creation)
@@ -171,7 +171,7 @@ export async function buildNativeNode(root, stage, { production = false, creatio
     build: {
       ssr: true, target: 'node22', outDir, write: false, watch: null, emptyOutDir: false,
       copyPublicDir: false, modulePreload: false, minify: false,
-      rollupOptions: {
+      rolldownOptions: {
         input: Object.fromEntries(Object.entries(entries).map(([name, source]) => [name, join(root, source)])),
         external,
         // The generated gate imports policy-client by file URL and shares its state with the runtime.
@@ -243,8 +243,10 @@ export function nativeOneironDirectories(getAgentDir, { platform = process.platf
   return { userData, sdkAgentDir: path.isAbsolute(agentDir) ? agentDir : path.resolve(agentDir) }
 }
 
-export function nativeDefaultWorkspace([entry, runtime], { userData, sdkAgentDir }) {
-  return [entry, userData, sdkAgentDir, runtime].flatMap((path, index) => [requiredWorkspaceFlags[index], path])
+export function nativeDefaultWorkspace([entry, runtime], { userData, sdkAgentDir }, argv) {
+  const workspace = [entry, userData, sdkAgentDir, runtime].flatMap((path, index) => [requiredWorkspaceFlags[index], path])
+  if (!argv.includes('--ui-preferences')) workspace.push('--ui-preferences', join(userData, 'ui-preferences.local.json'))
+  return workspace
 }
 
 /** A launcher can opt into defaults; explicit business paths are always all-or-nothing. */
@@ -299,7 +301,7 @@ export function nativeWorkspaceArguments(args, config = {}, defaultWorkspace) {
     }
     media = selected.flat()
   }
-  const preferences = probe ? undefined : values.get('--ui-preferences') ?? config.uiPreferences
+  const preferences = probe ? undefined : values.get('--ui-preferences') ?? config.uiPreferences ?? (useDefault ? undefined : config.isolatedUiPreferences)
   if (preferences !== undefined && (typeof preferences !== 'string' || !isAbsolute(preferences) || preferences.includes('\0'))) throw new Error('uiPreferences must be an absolute path')
   const system = interactive ? nativeSystemArguments(config) : []
   // The branch launcher supplies this opt-in. Keep it as argv metadata, never probe the helper.
@@ -321,13 +323,13 @@ export function nativeWorkspaceArguments(args, config = {}, defaultWorkspace) {
   ] }
 }
 
-export function nativeWindowConfig(runtimeConfig, uiPreferences) {
+export function nativeWindowConfig(runtimeConfig, isolatedUiPreferences) {
   return { ...runtimeConfig,
     // Optional overrides only: the interactive service owns ordinary PTY and PATH notification defaults.
     nodePtyRoot: process.env.ONEIRON_NATIVE_NODE_PTY_ROOT ?? runtimeConfig.nodePtyRoot,
     externalOpener: process.env.ONEIRON_NATIVE_EXTERNAL_OPENER,
     notificationExecutable: process.env.ONEIRON_NATIVE_NOTIFICATION_EXECUTABLE ?? runtimeConfig.notificationExecutable,
-    uiPreferences: runtimeConfig.uiPreferences ?? uiPreferences
+    isolatedUiPreferences
   }
 }
 

@@ -3,6 +3,43 @@ import { dbTest, withCognition } from './cognition-db'
 import { observe, peopleContext, peoplePage } from '../../../../src/main/bots/cognition/social-store'
 import { mindOf, botSettings, toolMind, type PeopleUpdate } from '../../../../src/shared/bots'
 
+dbTest('reevaluates directed attitudes with evidence and exposes historical snapshots only with the network', async db => {
+  const owner = { name: '星' }, mind = { ...toolMind, people: true, network: true }
+  const edge = { from: 'self', to: 'user', label: '朋友', status: 'confirmed' as const }
+  await observe(db, owner, mind, { action: 'people', source: { turn: 'first' }, update: {
+    people: [{ id: 'user', impression: '待了解' }], links: [{ ...edge, trust: '一般' }]
+  } })
+  const evidenceAt = Date.now() + 100
+  await observe(db, owner, mind, { action: 'people', source: { extraction: 'later', evidenceAt }, update: {
+    people: [{ id: 'user', impression: '守时', reassessment: '按时赴约' }],
+    links: [{ ...edge, trust: '信赖', reassessment: '多次履约' }]
+  } })
+  await observe(db, owner, mind, { action: 'people', source: { memory: 'old', revision: 2, evidenceAt: evidenceAt - 50 }, update: {
+    people: [{ id: 'user', impression: '迟到', reassessment: '旧经历' }],
+    links: [{ ...edge, trust: '存疑', reassessment: '旧经历' }]
+  } })
+  const page = await peoplePage(db, owner, 'user')
+  expect(page.people[1]).toMatchObject({ impression: '守时' })
+  expect(page.links).toMatchObject([{ ...edge, trust: '信赖' }])
+  expect(page.events.filter(e => e.ids.length === 2)).toMatchObject([
+    { relation: { trust: '信赖' }, text: '多次履约' }, { relation: { trust: '一般' } }
+  ])
+  const hidden = await peoplePage(db, owner, 'user', 0, false)
+  expect(hidden.links).toEqual([])
+  expect(hidden.events.every(e => e.ids.length === 1)).toBe(true)
+})
+
+dbTest('saves wakeup tool impressions only for known recent channel peers without inventing interactions', async db => {
+  const owner = { name: '星' }, mind = { ...toolMind, people: true, network: true }
+  const id = 'channel:milky:1:42'
+  await observe(db, owner, mind, { action: 'people', source: { turn: 'group', peers: [id] },
+    update: { people: [{ id, name: '甲' }] } }, 100)
+  const saved = await observe(db, owner, mind, { action: 'people', source: { turn: 'wake:x:tool:y', linkPeers: [id] },
+    update: { people: [{ id, name: '改名', impression: '细心' }, { id: 'channel:milky:1:43', name: '乙' }] } }, 200)
+  expect(saved.people).toEqual([id])
+  expect((await peoplePage(db, owner, id)).people.at(-1)).toMatchObject({ id, name: '甲', impression: '细心', lastInteraction: 100 })
+})
+
 dbTest('keeps names, direction and evidence scoped to each bot and separates reported facts from reflection', async db => {
   const owner = { name: '呱呱', userName: '长乐' }
   const mind = { ...toolMind, people: true, network: true }

@@ -36,6 +36,7 @@ fn checked_vulkan_stage_layout() {
         (MIXED, "mixed", &[0,1][..], false, false, 0),
         (FROST_SOURCE, "frost_seed", &[0,1,2,3,4], false, false, 0),
         (FROST_SOURCE, "frost_seed", &[0,1,2,3,4], false, true, 0),
+        (FROST_SOURCE, "wallpaper_blur", &[0,1,2,5,6,7], false, false, 0),
         (FROST_SOURCE, "frost_reduce", &[3,5,7], false, false, 0),
         (SCREEN, LENS_ENTRY, plain_bindings, false, false, 0),
         (SCREEN, LENS_ENTRY, plain_bindings, true, false, 0),
@@ -62,7 +63,7 @@ fn checked_vulkan_stage_layout() {
                 zero_initialize_workgroup_memory: init, ..Default::default() };
             for (i,&binding) in bindings.iter().enumerate() {
                 options.binding_map.insert(naga::ResourceBinding { group: 0, binding }, spv::BindingInfo {
-                    descriptor_set: 0, binding: i as u32, binding_array_size: None });
+                    descriptor_set: 0, binding: i as u32, binding_array_size: None, external_texture: false });
             }
             let words = spv::write_vec(&module, &info, &options, Some(&spv::PipelineOptions {
                 shader_stage: stage, entry_point: entry.into() })).unwrap();
@@ -135,7 +136,7 @@ fn software_layout_round_trip_and_frost_pixels() {
     let extent = |w,h| wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
     let image = |w,h,usage| device.create_texture(&wgpu::TextureDescriptor { label: None, size: extent(w,h),
         mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FROST_FORMAT,
-        usage, view_formats: &[] });
+        usage, view_formats: &[], texture_binding_view_dimension: None });
     let src = image(W,H,wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING);
     let seed_usage = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC;
     let dst = image(W/2,H/2,seed_usage);
@@ -194,7 +195,7 @@ fn software_layout_round_trip_and_frost_pixels() {
         encoder.copy_texture_to_buffer(source.as_image_copy(),wgpu::TexelCopyBufferInfo { buffer: &read,
             layout: wgpu::TexelCopyBufferLayout { offset, bytes_per_row: Some(256), rows_per_image: None } },extent(W/2,H/2));
     }
-    let index = queue.submit([encoder.finish()]);
+    let index = queue.submit([encoder.finish()]).expect("layout test submission");
     let (tx,rx) = mpsc::channel(); queue.on_submitted_work_done(move || { let _ = tx.send(()); });
     let (mt,mr) = mpsc::channel(); read.map_async(wgpu::MapMode::Read,..,move |r| { let _ = mt.send(r); });
     device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: None }).unwrap();

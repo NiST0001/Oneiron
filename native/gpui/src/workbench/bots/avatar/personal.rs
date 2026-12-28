@@ -82,7 +82,7 @@ fn personal_profile_publishes_only_after_save() {
         gpui_base::init(cx);
         let fail = Rc::new(Cell::new(true));
         let mut editor = None;
-        let window = cx.open_window(Default::default(), |window, cx| {
+        let window = cx.open_window_sync(Default::default(), |window, cx| {
             install_profile(("原名".into(), None), false, window, cx, move |_, _| {
                 if fail.replace(false) { Err("save failed".into()) } else { Ok(()) }
             });

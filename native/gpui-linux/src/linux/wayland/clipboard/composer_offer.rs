@@ -15,29 +15,31 @@ pub enum ComposerPaste {
 
 pub type ComposerPasteTask = Pin<Box<dyn Future<Output = Option<ComposerPaste>>>>;
 type ReadOffer = Box<dyn FnOnce(bool) -> ComposerPasteTask>;
+#[derive(PartialEq)]
+enum PasteTarget { Composer, Terminal }
 struct PastePress {
-    shift: bool,
+    target: PasteTarget,
     read: Option<ReadOffer>,
 }
-thread_local! { static CTRL_V: RefCell<Option<PastePress>> = const { RefCell::new(None) }; }
+thread_local! { static PASTE: RefCell<Option<PastePress>> = const { RefCell::new(None) }; }
 
-/// True only during dispatch of the originating Wayland Ctrl+V key, including repeats.
+/// True during Wayland Ctrl+V or Shift+Insert dispatch, including repeats.
 pub fn is_composer_paste_key() -> bool {
-    CTRL_V.with(|slot| slot.borrow().as_ref().is_some_and(|press| !press.shift))
+    PASTE.with(|slot| slot.borrow().as_ref().is_some_and(|press| press.target == PasteTarget::Composer))
 }
 
 /// Claim the current press at most once. A held key has no read capability.
-fn take_read(shift: bool) -> Option<ReadOffer> {
-    CTRL_V.with(|slot| slot.borrow_mut().as_mut().filter(|press| press.shift == shift)?.read.take())
+fn take_read(target: PasteTarget) -> Option<ReadOffer> {
+    PASTE.with(|slot| slot.borrow_mut().as_mut().filter(|press| press.target == target)?.read.take())
 }
 
 pub fn request_composer_paste(rich: bool) -> Option<ComposerPasteTask> {
-    take_read(false).map(|read| read(rich))
+    take_read(PasteTarget::Composer).map(|read| read(rich))
 }
 
 /// Ctrl+Shift+V in the terminal shares the reader, requesting only plain text.
 pub fn request_terminal_paste() -> Option<ComposerPasteTask> {
-    take_read(true).map(|read| read(false))
+    take_read(PasteTarget::Terminal).map(|read| read(false))
 }
 
 pub(in crate::linux::wayland) fn dispatch_clipboard_key(
@@ -46,14 +48,19 @@ pub(in crate::linux::wayland) fn dispatch_clipboard_key(
     dispatch: impl FnOnce(),
 ) {
     let mods = event.keystroke.modifiers;
-    let ctrl_v = event.keystroke.key == "v" && mods.control
-        && !mods.alt && !mods.platform && !mods.function;
-    let previous = CTRL_V.replace(ctrl_v.then(|| PastePress {
-        shift: mods.shift, read: (!event.is_held).then(|| Box::new(read) as ReadOffer),
+    let target = match event.keystroke.key.as_str() {
+        "insert" if mods == gpui::Modifiers::shift() => Some(PasteTarget::Composer),
+        "v" if mods.control && !mods.alt && !mods.platform && !mods.function => {
+            Some(if mods.shift { PasteTarget::Terminal } else { PasteTarget::Composer })
+        }
+        _ => None,
+    };
+    let previous = PASTE.replace(target.map(|target| PastePress {
+        target, read: (!event.is_held).then(|| Box::new(read) as ReadOffer),
     }));
     struct Restore(Option<PastePress>);
     impl Drop for Restore {
-        fn drop(&mut self) { CTRL_V.replace(self.0.take()); }
+        fn drop(&mut self) { PASTE.replace(self.0.take()); }
     }
     let _restore = Restore(previous);
     dispatch();
@@ -204,19 +211,29 @@ mod tests {
         let read = |_| -> ComposerPasteTask { Box::pin(async { None }) };
         assert!(!is_composer_paste_key());
         assert!(request_composer_paste(true).is_none());
-        dispatch_clipboard_key(&event, read, || {
-            assert!(is_composer_paste_key());
-            assert!(request_terminal_paste().is_none());
-            assert!(request_composer_paste(true).is_some());
-            assert!(request_composer_paste(true).is_none());
-        });
-        event.is_held = true;
-        dispatch_clipboard_key(&event, read, || {
-            assert!(is_composer_paste_key());
-            assert!(request_composer_paste(true).is_none());
-        });
-        event.is_held = false;
-        event.keystroke.modifiers.shift = true;
+        for chord in ["ctrl-v", "shift-insert"] {
+            event.keystroke = gpui::Keystroke::parse(chord).unwrap();
+            dispatch_clipboard_key(&event, move |rich| { assert!(rich); read(rich) }, || {
+                assert!(is_composer_paste_key());
+                assert!(request_terminal_paste().is_none());
+                assert!(request_composer_paste(true).is_some());
+                assert!(request_composer_paste(true).is_none());
+            });
+            event.is_held = true;
+            dispatch_clipboard_key(&event, read, || {
+                assert!(is_composer_paste_key());
+                assert!(request_composer_paste(true).is_none());
+            });
+            event.is_held = false;
+        }
+        for chord in ["insert", "ctrl-insert", "ctrl-shift-insert", "alt-shift-insert", "cmd-shift-insert", "fn-shift-insert"] {
+            event.keystroke = gpui::Keystroke::parse(chord).unwrap();
+            dispatch_clipboard_key(&event, read, || {
+                assert!(!is_composer_paste_key());
+                assert!(request_terminal_paste().is_none());
+            });
+        }
+        event.keystroke = gpui::Keystroke::parse("ctrl-shift-v").unwrap();
         dispatch_clipboard_key(&event, move |rich| { assert!(!rich); read(rich) }, || {
             assert!(!is_composer_paste_key());
             assert!(request_composer_paste(true).is_none());

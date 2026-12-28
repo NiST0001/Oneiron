@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 
-// Vitest 4's onTestRunEnd supplies the same underlying tasks used by its JSON reporter.
+// Vitest's onTestRunEnd supplies the same underlying tasks used by its JSON reporter.
 export default class FailureReporter {
   async onTestRunEnd(modules, unhandledErrors) {
     const failures = []

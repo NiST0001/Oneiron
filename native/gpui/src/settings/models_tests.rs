@@ -33,7 +33,7 @@ fn click_filtered_card(page: ModelsPage) {
             }, |_, _, _, _| {}).absolute().inset_0().into_any_element(),
         });
         let mut view = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let panel = cx.new(|cx| ModelsPanel::new(Rc::new(Cell::new(0)), window, cx));
             panel.update(cx, |p, cx| {
                 let target = (page == ModelsPage::Models).then(|| crate::conversation_state::ConversationTarget {

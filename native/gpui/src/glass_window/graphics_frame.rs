@@ -147,7 +147,7 @@ impl AcceptedUnderlay {
                 label: Some("oneiron-accepted-wallpaper-underlay"), size: extent, format,
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
+                texture_binding_view_dimension: None, view_formats: &[],
             }));
         }
         let texture = self.texture.as_ref().expect("underlay allocated for this target");
@@ -305,28 +305,17 @@ impl GraphicsState {
                 let budget = glass_budget(legacy_front_count + divider_count, chat.history_marks.len(),
                     card_count, chat.glass.len(), base_count, layers.len() - base_count);
                 let normalize_patch = |p: ChatGlassSurface| ChatGlassSurface { surface: normalize(p.surface), ..p };
-                let cards: Vec<_> = sidebar_cards.iter().chain(creation_cards.iter()).take(budget.cards).copied().collect();
-                let mut poses: Vec<_> = content.poses.iter().chain(cards.iter().filter(|(_, pose)| pose.lifted()))
-                    .map(|&(face, pose)| (normalize_patch(face), pose)).collect();
-                let project = overlays[0].filter(|_| self.project_picker_open);
-                if let Some(panel) = project {
-                    poses.push((normalize_patch(panel), GlassPose::default().selection_card()));
-                }
-                if let Some(panel) = deferred.requests.face.get() {
-                    poses.push((normalize_patch(panel), deferred.requests.pose.get().request_panel()));
-                }
-                if let Some((panel, pose)) = deferred.parent_menu.get() {
-                    poses.push((normalize_patch(panel), pose.popup_parent()));
-                }
-                if let Some(panel) = deferred.notification.get() {
-                    poses.push((normalize_patch(panel), GlassPose::default().picker()));
-                }
-                if let Some(panel) = deferred.menu.get() {
-                    poses.push((normalize_patch(panel), deferred.menu_pose.get()));
-                }
-                if let Some(menu) = overlays[2] {
-                    poses.push((normalize_patch(menu), GlassPose::default().context_menu()));
-                }
+                let cards = sidebar_cards.iter().chain(creation_cards.iter()).take(budget.cards);
+                let overlay_poses = [
+                    overlays[0].filter(|_| self.project_picker_open).map(|p| (p, GlassPose::default().selection_card())),
+                    deferred.requests.face.get().map(|p| (p, deferred.requests.pose.get().request_panel())),
+                    deferred.parent_menu.get().map(|(p, pose)| (p, pose.popup_parent())),
+                    deferred.notification.get().map(|p| (p, GlassPose::default().picker())),
+                    deferred.menu.get().map(|p| (p, deferred.menu_pose.get())),
+                    overlays[2].map(|p| (p, GlassPose::default().context_menu())),
+                ];
+                let poses = content.poses.iter().chain(cards.clone().filter(|(_, pose)| pose.lifted()))
+                    .chain(overlay_poses.iter().flatten()).map(|&(face, pose)| (normalize_patch(face), pose));
                 let (normal_front, transcript) = layout_foreground(layers, budget.raised, overlays_front);
                 // Both kinds consume the shared Raised budget; only normal_front ends in the popup suffix.
                 let popup = popup.map(|face| (face, legacy_front_count + budget.raised));
@@ -334,11 +323,11 @@ impl GraphicsState {
                 LayoutGlass::sync_scoped(&mut inputs.chat, bases.take(budget.bases)
                     .chain(chat.glass.iter().take(budget.bubbles).copied())
                     .chain(chat.history_marks.iter().take(budget.marks).chain(dividers.iter().flatten()).copied())
-                    .map(normalize_patch), divider_count, &poses, normal_front.map(normalize_front),
-                    cards.iter().map(|&(face, _)| normalize_patch(face)), transcript.map(normalize_front),
-                    |patches, front, cards, transcript| {
+                    .map(normalize_patch), divider_count, poses, normal_front.map(normalize_front),
+                    cards.map(|&(face, _)| normalize_patch(face)), transcript.map(normalize_front),
+                    |patches, front, cards, transcript, poses| {
                         let (ordinary, strips) = patches.split_at(patches.len() - divider_count);
-                        renderer.set_posed_layout_glass(ordinary, strips, front, cards, transcript, &poses)
+                        renderer.set_posed_layout_glass(ordinary, strips, front, cards, transcript, poses)
                     })?;
                 // One ordered replacement per viewport, from all admitted hosts.
                 let forced = self.preferences.forced_colors;
@@ -533,7 +522,7 @@ mod tests {
         encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo {
             buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
         }, target.size());
-        let submission = queue.submit([encoder.finish()]);
+        let submission = queue.submit([encoder.finish()]).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| { let _ = tx.send(result); });
         device.poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(std::time::Duration::from_secs(20)) }).unwrap();
@@ -589,7 +578,7 @@ mod tests {
                     mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
                         | if i != 8 { wgpu::TextureUsages::COPY_DST } else { wgpu::TextureUsages::empty() },
-                    view_formats: &[],
+                    texture_binding_view_dimension: None, view_formats: &[],
                 });
                 let dirty = renderer.needs_frame(false);
                 assert_eq!(dirty, matches!(i, 0..=2 | 5), "frame {i}");

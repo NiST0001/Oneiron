@@ -79,7 +79,7 @@ fn slider_captures_release_over_an_occluding_control_and_rejects_unpressed_motio
     }
 
     gpui_platform::headless().run(|cx| {
-        let win = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Fixture::default())).unwrap();
+        let win = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| Fixture::default())).unwrap();
         let inputs = win.read(cx).unwrap().inputs.clone();
         let ups = win.read(cx).unwrap().workspace_ups.clone();
         AnyWindowHandle::from(win).update(cx, |_, window, cx| {
@@ -121,7 +121,7 @@ fn appearance_reveals_graphics_in_the_shared_scroller_and_keeps_local_controls()
         let scroll = ScrollHandle::new();
         let editor = cx.new(|cx| GraphicsSettings::new(scroll.clone(), cx));
         let opening = cx.new(|cx| crate::opening::Editor::new(Default::default(), cx));
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let panel = cx.new(|cx| {
                 let mut panel = PreferencesPanel::new(Rc::new(Cell::new(0)), NativePalette::default(), window, cx);
                 panel.set_appearance_extra(AppearanceExtras { wallpaper: cx.new(|_| Background).into(),

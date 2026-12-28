@@ -458,7 +458,7 @@ impl BackendAuth {
         if self.text.as_ref().is_some_and(|c| c.operation_id == op && c.request_id == request && c.secret == secret) {
             return;
         }
-        self.text = TEXT_GENERATIONS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        self.text = TEXT_GENERATIONS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .ok().map(|generation| TextChallenge { generation, operation_id: op.into(), request_id: request.into(), secret });
     }
 

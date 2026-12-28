@@ -126,6 +126,8 @@ pub(super) struct FrostPipelines {
     seed: wgpu::ComputePipeline,
     seed_replay: wgpu::ComputePipeline,
     reduce: wgpu::ComputePipeline,
+    pub(super) wallpaper: wgpu::ComputePipeline,
+    wallpaper_layout: wgpu::BindGroupLayout,
     seed_layout: wgpu::BindGroupLayout,
     reduce_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -154,6 +156,10 @@ impl FrostPipelines {
                 constants: &[("FROST_REPLAY_SOURCE", 1.0)], ..Default::default()
             },
         });
+        let wallpaper_layout = layout(device, vec![uniform_entry(c),
+            buffer_entry(1, c, wgpu::BufferBindingType::Uniform, LENS_INPUT_SIZE),
+            texture_entry(2, c), frost_texture_entry(5), image_entry(6, BACKGROUND_FORMAT), frost_sampler_entry(7)]);
+        let wallpaper = compute_pipeline(device, &wallpaper_layout, &module, "wallpaper_blur");
         let reduce = compute_pipeline(device, &reduce_layout, &module, "frost_reduce");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lens frost linear clamp"),
@@ -164,7 +170,7 @@ impl FrostPipelines {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Self { seed, seed_replay, reduce, seed_layout, reduce_layout, sampler }
+        Self { seed, seed_replay, reduce, wallpaper, wallpaper_layout, seed_layout, reduce_layout, sampler }
     }
 }
 
@@ -230,6 +236,7 @@ impl FrostFrame {
             format: FROST_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = |base_mip_level, mip_level_count| backdrop.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array), base_mip_level, mip_level_count,
@@ -254,6 +261,21 @@ impl FrostFrame {
     }
 
     pub(super) fn layers(&self) -> u32 { self.layers }
+
+    pub(super) fn wallpaper_groups(&self, device: &wgpu::Device, p: &FrostPipelines,
+        uniform: &wgpu::Buffer, lens_input: &wgpu::Buffer, raw: &wgpu::TextureView, wall: &wgpu::TextureView,
+    ) -> (wgpu::BindGroup, wgpu::BindGroup) {
+        use wgpu::BindingResource::{Sampler, TextureView};
+        let seed = self.source_group(device, p, uniform, lens_input, raw);
+        let entries = [
+            (0, uniform.as_entire_binding()), (1, lens_input.as_entire_binding()),
+            (2, TextureView(raw)), (5, TextureView(&self.backdrop)),
+            (6, TextureView(wall)), (7, Sampler(&p.sampler)),
+        ].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+        (seed, device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("wallpaper blur"), layout: &p.wallpaper_layout, entries: &entries,
+        }))
+    }
 
     fn bind_source(device: &wgpu::Device, p: &FrostPipelines, uniform: &wgpu::Buffer,
         lens_input_uniform: &wgpu::Buffer, background_view: &wgpu::TextureView,

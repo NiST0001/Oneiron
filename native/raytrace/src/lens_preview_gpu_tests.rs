@@ -70,6 +70,7 @@ impl Probe {
         let target = r.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("lens preview offscreen"), size, mip_level_count: 1, sample_count: 1,
             dimension: wgpu::TextureDimension::D2, format: FORMAT, view_formats: &[],
+            texture_binding_view_dimension: None,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         });
         let view = target.create_view(&Default::default());

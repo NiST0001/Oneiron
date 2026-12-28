@@ -476,7 +476,7 @@ mod tests {
             gpui_base::init(cx);
             const ROUTE: &str = "session:picker-test";
             let requests = Rc::new(Cell::new(0));
-            let win = cx.open_window(WindowOptions::default(), |window, cx| {
+            let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                 let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 let tally = requests.clone();
@@ -568,7 +568,7 @@ mod tests {
         gpui_platform::headless().run(|cx| {
             gpui_base::init(cx);
             for move_focus in [false, true] {
-                let win = cx.open_window(WindowOptions::default(), |window, cx| {
+                let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                     let composer = cx.new(|cx| ComposerView::new(window, cx, Default::default(), Picker::default(), false));
                     let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                     composer.update(cx, |view, cx| {

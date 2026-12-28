@@ -94,7 +94,7 @@ fn dock_cards_wrap_and_expand_in_place_without_changing_the_snapshot() {
         });
         for width in [960., 330.] {
             let mut view = None;
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(900.))))),
                 ..Default::default()
             }, |window, cx| {
@@ -237,7 +237,7 @@ fn task_cards_keep_pixel_scroll_and_retire_wheel_motion_on_input_or_hide() {
     use gpui::{AnyWindowHandle, PlatformInput, ScrollDelta, ScrollEvent, WindowBounds, WindowOptions, bounds, point, size};
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(520.), px(320.))))),
             ..Default::default()
         }, |window, cx| cx.new(|cx| {

@@ -8,7 +8,7 @@ fn root_consumes_queued_sidebar_click_after_focus_loss() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let sidebar = SidebarState::default();
-        let window = cx.open_window(gpui::WindowOptions::default(), |window, cx|
+        let window = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx|
             cx.new(|cx| SidebarView::new(window, cx, sidebar.clone(), false))).unwrap();
         window.update(cx, |_, window, cx| {
             let target = ConversationTarget { cwd: "/fixture/Oneiron".into(),

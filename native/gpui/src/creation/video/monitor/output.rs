@@ -35,22 +35,26 @@ impl CreationPanel {
                 return;
             }
             let options=WindowOptions{display_id,window_bounds:Some(bounds),app_id:Some("dev.oneiron.native".into()),..Default::default()};
-            let owner=cx.weak_entity();
-            cx.defer(move |cx|{
-                let result=cx.open_window(options,move|w,cx|{
-                    w.set_window_title("Oneiron · Program");
-                    let focus=cx.focus_handle();
-                    w.focus(&focus,cx);
-                    let view=cx.new(|_|Output{focus,image:None});
-                    let _=owner.update(cx,|this,cx|{
-                        this.video.output=Some(view.downgrade());
-                        this.video.output_window=Some(w.window_handle());
-                        cx.notify();
-                    });
-                    cx.new(|cx|gpui_base::Root::new(view,w,cx))
+            // Share the pending view with repeated clicks and incoming frames.
+            let focus = cx.focus_handle();
+            let view = cx.new(|_| Output { focus: focus.clone(), image: None });
+            this.video.output = Some(view.downgrade());
+            this.video.output_window = None;
+            let owner = cx.weak_entity();
+            let opening = cx.open_window(options, move |w, cx| {
+                w.set_window_title("Oneiron · Program");
+                w.focus(&focus, cx);
+                let _ = owner.update(cx, |this, cx| {
+                    this.video.output_window = Some(w.window_handle());
+                    cx.notify();
                 });
-                if result.is_ok(){let _=parent.update(cx,|_,w,_|w.activate_window());}
+                cx.new(|cx| gpui_base::Root::new(view, w, cx))
             });
+            cx.spawn(async move |_, cx| {
+                if opening.await.is_ok() {
+                    let _ = parent.update(cx, |_, w, _| w.activate_window());
+                }
+            }).detach();
         })
     }
 }

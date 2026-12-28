@@ -26,8 +26,7 @@ export class Login {
   private id: string
   private replied = new Map<string, number>()
   private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries, true))
-  // The scheduler holds one inference slot per bot across all its logins.
-  current?: { id: string; sender: string; signal: AbortSignal }
+  readonly current = new Map<string, { sender: string; signal: AbortSignal }>()
   channelYolo?: boolean
   state: ConnectionState = 'connecting'
   detail?: string
@@ -316,11 +315,13 @@ export class Login {
         turn = makeTurn()
         const user = turn.messages.at(-1)!, person = user.personId!
         memory = { independent: !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
-          input: { id: `group:${turn.group.id}:${user.seq}`, parentId: null, role: 'user', peers: [person],
+          input: { id: `group:${turn.group.id}:${user.seq}`, parentId: null, time: user.time, role: 'user', peers: [person],
             text: `【渠道：${turn.group.name}】\n${user.name} [${person}]：${m.text}` } }
       } else {
         let media = room?.media ?? m.media ?? []
-        const dispatch = (mediaFiles: string[]) => this.scheduler.run(bot.botId, signal, async () => {
+        // The runtime gathers ready shared windows; the outer chat lane still owns delivery order.
+        const lane = bot.settings.mode === 'cognition' && !bot.settings.qqIndependentContext ? bot.botId + ':' + chat : bot.botId
+        const dispatch = (mediaFiles: string[]) => this.scheduler.run(lane, signal, async () => {
           if (stopped()) return
           if (grouped) {
             const old = media
@@ -337,7 +338,7 @@ export class Login {
           turnId = turn.id
           reading = false
           mark('running')
-          this.current = { id: turn.id, sender: m.sender, signal }
+          this.current.set(turn.id, { sender: m.sender, signal })
           try {
             const result = await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
               if (event.stage === 'busy') mark('busy')
@@ -345,7 +346,7 @@ export class Login {
             }, yolo)
             memory = result.channelMemory
             return result
-          } finally { this.current = undefined }
+          } finally { this.current.delete(turn.id) }
         })
         const prepare = () => media.length ? this.adapter.withMedia!(media, signal, dispatch) : dispatch([])
         while (true) {

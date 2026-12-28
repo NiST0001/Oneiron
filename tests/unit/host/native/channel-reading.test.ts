@@ -11,6 +11,22 @@ import { groupContext } from '../../../../src/main/bots/groups/context'
 import { sharedWindow } from '../../../../src/main/bots/shared-window'
 import type { GroupRunner, GroupTurn } from '../../../../src/main/bots/groups'
 
+// Advance the promise-based reading delay on the same clock as the group timers.
+vi.mock('node:timers/promises', async importOriginal => {
+  const timers = await importOriginal<typeof import('node:timers/promises')>()
+  function delay(ms: number, value: unknown, options?: { signal?: AbortSignal }) {
+    if (!vi.isFakeTimers()) return timers.setTimeout(ms, value, options)
+    return new Promise((resolve, reject) => {
+      const signal = options?.signal
+      signal?.throwIfAborted()
+      const abort = () => { clearTimeout(timer); reject(signal?.reason) }
+      const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(value) }, ms)
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  }
+  return { ...timers, setTimeout: delay }
+})
+
 const key = { provider: 'napcat', appId: '123' }
 const target = { ...key, room: '9' }
 async function setup(download?: Promise<void>, run?: (turn: GroupTurn, yolo?: () => boolean) => Awaited<ReturnType<GroupRunner>>) {
@@ -20,7 +36,7 @@ async function setup(download?: Promise<void>, run?: (turn: GroupTurn, yolo?: ()
   const downloads: string[] = []
   const reply = vi.fn(async (_message: IncomingText) => ({ messageId: 'reply-' + turns.length }))
   let events!: ChannelEvents
-  const service = new BotChannels(root, { list: async () => [{ ...bot, mode: 'direct' as const }], open: async () => bot },
+  const service = new BotChannels(root, { list: async () => [{ botId: bot.botId, name: bot.name, status: bot.status, mode: bot.settings.mode }], open: async () => bot },
     async (_, turn, _signal, _progress, yolo) => { turns.push(turn); return run ? run(turn, yolo) : { text: 'response' } },
     { napcat: () => ({ async run(e) { events = e; e.state('online') }, reply,
       async withMedia(items, _, use) {

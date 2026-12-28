@@ -1,5 +1,7 @@
 use gpui::{AnyElement, Bounds, Context, Div, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, Role, Stateful, Window, div, point, prelude::*, px, rgb, rgba};
 use gpui_base::Button;
+use oneiron_native_dev::scroll::SmoothViewport;
+use oneiron_raytrace_lab::glass_surface::GlassPose;
 use oneiron_native_dev::conversation_state::ConversationTarget;
 use oneiron_ui::animation::ScalarTransition;
 
@@ -28,11 +30,14 @@ fn popup_axis(anchor: Pixels, extent: Pixels, viewport: Pixels) -> Pixels {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { ConfigureBot, DeleteBot, ConfirmDelete, Cancel, Open, History, Sort(bool), Project(super::ProjectAction), Folder(FolderAction), Session(SessionMenuOperation) }
+enum Action { Destination(usize), ConfigureBot, DeleteBot, ConfirmDelete, Cancel, Open, History, Sort(bool), Project(super::ProjectAction), Folder(FolderAction), Session(SessionMenuOperation) }
+
+const MOVE: Action = Action::Session(SessionMenuOperation::Organize(RowOrganizerAction::Move));
 
 impl Action {
     fn label(self) -> &'static str {
         match self {
+            Self::Destination(_) => unreachable!(),
             Self::ConfigureBot => crate::i18n::tr("配置"),
             Self::DeleteBot => crate::i18n::tr("删除智能体…"),
             Self::ConfirmDelete => crate::i18n::tr("确认删除"),
@@ -51,7 +56,7 @@ impl Action {
             Self::Session(SessionMenuOperation::DiscardLocalDraft) => crate::i18n::tr("删除草稿"),
             Self::Session(SessionMenuOperation::Archive) => crate::i18n::tr("归档会话"),
             Self::Session(SessionMenuOperation::Organize(action)) => match action {
-                RowOrganizerAction::Move => crate::i18n::tr("移到文件夹…"),
+                RowOrganizerAction::Move => crate::i18n::tr("移到文件夹"),
                 RowOrganizerAction::Rename => crate::i18n::tr("重命名会话…"),
                 RowOrganizerAction::Copy => crate::i18n::tr("从会话复制…"),
                 RowOrganizerAction::Fork => crate::i18n::tr("从消息分叉…"),
@@ -104,6 +109,43 @@ pub(super) struct RowMenu {
     restore: Option<FocusHandle>,
     preserve_focus: bool,
     items: Vec<Item>,
+    main_count: usize,
+    folders: Option<Vec<FolderTarget>>,
+    scroll: gpui::ScrollHandle,
+}
+
+impl RowMenu {
+    fn open_folders(&mut self, tree: &super::tree::Tree, cx: &mut Context<SidebarView>) {
+        if self.folders.is_some() { return; }
+        let Target::Tree(TreeTarget { source: Some(source), .. }) = &self.target else { return; };
+        let Some(path) = source.target.session_path.as_deref() else { return; };
+        let folders = tree.session_destinations(&source.target.cwd, path);
+        self.items.extend((0..folders.len()).map(|index| Item {
+            action: Action::Destination(index), focus: cx.focus_handle(), hover: ScalarTransition::new(0.),
+        }));
+        self.scroll = gpui::ScrollHandle::new();
+        self.folders = Some(folders);
+    }
+
+    fn close_folders(&mut self, window: &mut Window, cx: &mut Context<SidebarView>) {
+        if self.items[self.main_count..].iter().any(|item| item.focus.is_focused(window)) {
+            if let Some(item) = self.items.iter().find(|item| item.action == MOVE) {
+                window.focus(&item.focus, cx);
+            }
+        }
+        self.items.truncate(self.main_count);
+        self.folders = None;
+    }
+}
+
+fn folder_bounds(parent: Bounds<Pixels>, viewport: gpui::Size<Pixels>, y: Pixels, count: usize) -> Bounds<Pixels> {
+    let left = parent.left() - px(EDGE);
+    let right = viewport.width - parent.right() - px(EDGE);
+    let width = left.max(right).min(px(300.));
+    let height = px(ITEM_HEIGHT * count.max(1) as f32 + 2. * PADDING).min(viewport.height - px(2. * EDGE));
+    let x = if right >= left { parent.right() } else { parent.left() - width };
+    let top = y.clamp(px(EDGE), viewport.height - height - px(EDGE));
+    Bounds::new(point(x, top), gpui::size(width, height))
 }
 
 impl SidebarView {
@@ -215,7 +257,7 @@ impl SidebarView {
         let items: Vec<_> = available.into_iter()
             .map(|action| Item { action, focus: cx.focus_handle(), hover: ScalarTransition::new(0.) }).collect();
         if !preserve_focus { window.focus(&items[0].focus, cx); }
-        self.row_menu = Some(RowMenu { target, anchor, restore, preserve_focus, items });
+        self.row_menu = Some(RowMenu { target, anchor, restore, preserve_focus, main_count: items.len(), items, folders: None, scroll: gpui::ScrollHandle::new() });
         cx.notify();
         window.refresh();
     }
@@ -237,16 +279,30 @@ impl SidebarView {
         let index = menu.items.iter().position(|item| item.focus.is_focused(window))?;
         let stroke = &event.keystroke;
         if stroke.modifiers.modified() || stroke.modifiers.function || event.prefer_character_input { return Some(true); }
-        let count = menu.items.len();
-        match stroke.key.as_str() {
-            "escape" | "tab" => { self.dismiss_row_menu(window, cx); }
-            "up" => window.focus(&menu.items[(index + count - 1) % count].focus, cx),
-            "down" => window.focus(&menu.items[(index + 1) % count].focus, cx),
-            "home" => window.focus(&menu.items[0].focus, cx),
-            "end" => window.focus(&menu.items[count - 1].focus, cx),
+        let sub = index >= menu.main_count;
+        let (first, end) = if sub { (menu.main_count, menu.items.len()) } else { (0, menu.main_count) };
+        let next = match stroke.key.as_str() {
+            "left" | "escape" if menu.folders.is_some() => {
+                self.row_menu.as_mut()?.close_folders(window, cx);
+                cx.notify(); window.refresh();
+                return Some(true);
+            }
+            "right" if menu.items[index].action == MOVE => {
+                self.activate_row_menu(index, window, cx);
+                return Some(true);
+            }
+            "escape" | "tab" => { self.dismiss_row_menu(window, cx); return Some(true); }
+            "up" => if index == first { end - 1 } else { index - 1 },
+            "down" => if index + 1 == end { first } else { index + 1 },
+            "home" => first,
+            "end" => end - 1,
             "enter" | "space" => return Some(false),
-            _ => {}
-        }
+            _ => return Some(true),
+        };
+        if sub { menu.scroll.scroll_to_item(next - first); }
+        window.focus(&menu.items[next].focus, cx);
+        if !sub && menu.folders.is_some() { self.row_menu.as_mut()?.close_folders(window, cx); }
+        cx.notify(); window.refresh();
         Some(true)
     }
 
@@ -254,6 +310,20 @@ impl SidebarView {
         let Some(menu) = self.row_menu.as_ref() else { return; };
         let current = self.menu_source_current(&menu.target, window, cx);
         let action = menu.items[index].action;
+        if current && action == MOVE {
+            let menu = self.row_menu.as_mut().unwrap();
+            menu.open_folders(&self.tree, cx);
+            if !menu.preserve_focus && let Some(item) = menu.items.get(menu.main_count) {
+                window.focus(&item.focus, cx);
+                menu.scroll.scroll_to_item(0);
+            }
+            cx.notify(); window.refresh();
+            return;
+        }
+        let folder = match action {
+            Action::Destination(i) => menu.folders.as_ref().and_then(|rows| rows.get(i)).cloned(),
+            _ => None,
+        };
         let anchor = menu.anchor;
         let target = self.dismiss_row_menu(window, cx);
         if !current { return; }
@@ -297,9 +367,13 @@ impl SidebarView {
                     self.project.task_history = history;
                 }
             }
-            Action::Session(operation) => {
+            Action::Destination(_) | Action::Session(_) => {
+                let operation = match action {
+                    Action::Session(op) => op,
+                    _ => SessionMenuOperation::Organize(RowOrganizerAction::Move),
+                };
                 cx.emit(SessionMenuIntent { epoch: source.epoch, cwd: source.workspace, selection, route: source.route,
-                    target: source.target, label: name.to_string(), operation, drop_target: None });
+                    target: source.target, label: name.to_string(), operation, drop_target: folder });
             }
         }
     }
@@ -321,24 +395,31 @@ impl SidebarView {
     pub(crate) fn row_menu_open(&self) -> bool { self.row_menu.is_some() }
 
     pub(crate) fn row_menu_frame(name: &str, bounds: Bounds<Pixels>, forced: bool, glass: &OverlayGlass) -> Stateful<Div> {
-        let frame = div().id("session-row-menu").role(Role::Menu).aria_label(crate::tr_format!("{name}，会话操作", "{name}, chat actions"))
+        let frame = Self::menu_plate("session-row-menu", name, bounds, forced);
+        if forced { frame } else { frame.child(overlay_glass_layer(glass, CORNER)) }
+    }
+
+    fn menu_plate(id: &'static str, name: &str, bounds: Bounds<Pixels>, forced: bool) -> Stateful<Div> {
+        let frame = div().id(id).role(Role::Menu).aria_label(crate::tr_format!("{name}，会话操作", "{name}, chat actions"))
             .absolute().left(bounds.left()).top(bounds.top()).w(bounds.size.width).h(bounds.size.height)
             .rounded(px(CORNER)).overflow_hidden()
             // Exclude the underlying editor from the scroll hit test, even
             // during Capture. Consume in Bubble after offering menu items.
             .occlude().on_scroll(|_, _, cx| cx.stop_propagation());
         if forced { frame.bg(rgb(0)).border_1().border_color(rgb(0xffffff)) }
-        else { frame.child(overlay_glass_layer(glass, CORNER)) }
+        else { frame }
     }
 
-    pub(crate) fn row_menu_overlay(&mut self, glass: &OverlayGlass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn row_menu_overlay(&mut self, glass: &OverlayGlass, stack: &crate::glass_window::DeferredGlass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         glass.set(None);
         let menu = self.row_menu.as_ref()?;
         let confirming = menu.items[0].action == Action::Cancel;
         let header = HEADER_HEIGHT + if confirming { 76. } else { 0. };
         let size = window.viewport_size();
         let width = px(if confirming { 320. } else { 200. }).min(size.width - px(2. * EDGE));
-        let count = menu.items.len() as f32;
+        let has_move = menu.items.iter().any(|item| item.action == MOVE);
+        let width = if has_move { width.min((size.width - px(2. * EDGE)) * 0.5) } else { width };
+        let count = menu.main_count as f32;
         let item_height = ((size.height - px(header + 2. * (EDGE + PADDING))) / count).min(px(ITEM_HEIGHT));
         let height = px(header + 2. * PADDING) + item_height * count;
         if width < px(84.) || item_height < px(18.)
@@ -357,15 +438,27 @@ impl SidebarView {
                 Row::Group { name, .. } => gpui::SharedString::from(name.to_string()),
             },
         };
-        let left = popup_axis(menu.anchor.x, width, size.width);
+        let mut left = popup_axis(menu.anchor.x, width, size.width);
+        if has_move && left < width + px(EDGE) && size.width - left < width * 2. + px(EDGE) {
+            left = if left + width * 0.5 < size.width * 0.5 { size.width - width * 2. - px(EDGE) } else { width + px(EDGE) };
+        }
         let top = popup_axis(menu.anchor.y, height, size.height);
         let forced = self.forced_colors;
         let ink = rgb(if forced { 0xffffff } else { 0xe8ded4 });
         let identity = menu.items[0].focus.clone();
         let outside_owner = identity.clone();
         let bounds = Bounds::new(point(left, top), gpui::size(width, height));
-        let popup = Self::row_menu_frame(&name, bounds, forced, glass).text_color(ink)
-            .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+        let sub = menu.folders.as_ref().and_then(|rows| {
+            let index = menu.items.iter().position(|item| item.action == MOVE)?;
+            Some(folder_bounds(bounds, size, top + px(header) + item_height * index as f32, rows.len()))
+        });
+        let plate = |id, title: &str, bounds| Self::menu_plate(id, title, bounds, forced)
+            .when(!forced, |d| d.child(stack.layer(CORNER, Some(GlassPose::default().context_menu()))));
+        let popup = if sub.is_some() { plate("session-row-menu", &name, bounds) }
+            else { Self::row_menu_frame(&name, bounds, forced, glass) };
+        let popup = popup.text_color(ink)
+            .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                if sub.is_some_and(|bounds| bounds.contains(&event.position)) { return; }
                 if this.row_menu.as_ref().is_some_and(|menu| menu.items[0].focus == outside_owner) {
                     this.dismiss_row_menu(window, cx);
                 }
@@ -377,37 +470,59 @@ impl SidebarView {
                 .line_height(px(18.)).whitespace_normal().child(crate::i18n::tr("将永久删除此智能体及其会话、文件、记忆和配置，无法撤销。")));
         }
         let preserve_focus = menu.preserve_focus;
+        let mut folders = div().id("session-folder-targets").size_full().flex().flex_col()
+            .smooth_y(window, cx, Some(&menu.scroll));
         for (index, item) in menu.items.iter_mut().enumerate() {
             let gain = item.hover.sample(self.now);
             if item.hover.active(self.now) { window.request_animation_frame(); }
             let hover_owner = identity.clone();
-            let click_owner = identity.clone();
-            let label = crate::i18n::tr(item.action.label());
-            contents = contents.child(Button::new(("session-row-menu-item", index))
+            let click_owner = item.focus.clone();
+            let child = index >= menu.main_count;
+            let label = match item.action {
+                Action::Destination(i) => gpui::SharedString::from(menu.folders.as_ref()?[i].label.clone()),
+                action => action.label().into(),
+            };
+            let token = item.focus.clone();
+            let button = Button::new(("session-row-menu-item", index))
                 .when(!preserve_focus, |button| button.track_focus(&item.focus))
                 .when(preserve_focus, |button| button.capture_any_mouse_down(|_, window, _| window.prevent_default()))
-                .tab_stop(false).role(Role::MenuItem).accessibility_label(label)
-                .h(item_height).flex_none().w_full().px(px(7.)).rounded(px(5.)).border_0()
+                .tab_stop(false).role(Role::MenuItem).accessibility_label(label.clone())
+                .h(if child { px(ITEM_HEIGHT) } else { item_height }).flex_none().w_full().px(px(7.)).rounded(px(5.)).border_0()
                 .justify_start().text_size(px(14.)).text_color(ink).cursor_pointer()
                 .when(forced, |b| b.bg(rgba(0xffffff00 | (gain * 84.).round() as u32)))
                 .when(!forced && self.reduced && gain > 0., |b| b.underline())
                 .when(!forced && !self.reduced && gain > 0., |b| b.relative()
                     .child(crate::controls::content_glass::menu_item(5., gain)))
-                .focus_visible(|style| style.underline()).child(label).map(crate::p4_models::panel_style::Projected)
+                .focus_visible(|style| style.underline())
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .when(item.action == MOVE, |b| b.child("›")).map(crate::p4_models::panel_style::Projected)
                 .on_hover(cx.listener(move |this, over: &bool, window, cx| {
                     let Some(menu) = this.row_menu.as_mut().filter(|menu| menu.items[0].focus == hover_owner) else { return; };
                     this.now = this.clock.advance(this.started.elapsed(), this.running);
                     let duration = if this.reduced || this.forced_colors { 0. } else if *over { 0.16 } else { 0.085 };
-                    menu.items[index].hover.retarget(this.now, if *over { 1. } else { 0. }, duration);
+                    let Some(item) = menu.items.get_mut(index).filter(|item| item.focus == token) else { return; };
+                    item.hover.retarget(this.now, if *over { 1. } else { 0. }, duration);
+                    if *over && !child {
+                        if item.action == MOVE { menu.open_folders(&this.tree, cx); }
+                        else { menu.close_folders(window, cx); }
+                    }
                     cx.notify(); window.refresh();
                 }))
                 .on_click(cx.listener(move |this, event, window, cx| {
-                    if primary_activation(event) && this.row_menu.as_ref().is_some_and(|menu| menu.items[0].focus == click_owner) {
+                    if primary_activation(event) && this.row_menu.as_ref().is_some_and(|menu| menu.items.get(index).is_some_and(|item| item.focus == click_owner)) {
                         this.activate_row_menu(index, window, cx);
                     }
-                })));
+                }));
+            if child { folders = folders.child(button); } else { contents = contents.child(button); }
         }
-        Some(popup.child(contents).into_any_element())
+        let popup = popup.child(contents);
+        let Some(bounds) = sub else { return Some(popup.into_any_element()); };
+        if menu.items.len() == menu.main_count {
+            folders = folders.child(div().px(px(7.)).text_size(px(14.)).truncate().child(crate::i18n::tr("暂无其他可移入的文件夹")));
+        }
+        let child = plate("session-folder-menu", MOVE.label(), bounds).text_color(ink)
+            .child(div().relative().size_full().p(px(PADDING)).child(folders));
+        Some(div().absolute().inset_0().child(popup).child(child).into_any_element())
     }
 }
 

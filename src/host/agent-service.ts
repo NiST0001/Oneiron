@@ -30,12 +30,13 @@ import { CapabilitySettingsStore } from '../main/capability-settings'
 import { ProviderVisibilityStore } from '../main/provider-visibility'
 import { SubagentSettingsStore, subagentSettingsFilePath } from '../main/subagent-settings'
 import { SessionOrganizationStore, sessionOrganizationFilePath } from '../main/session-organization'
-import { createNativeBusinessService, NativeBusinessPublicationRetiredError } from './native/business/registry'
+import { createNativeBusinessService } from './native/business/registry'
 import type { NativeBusinessContext } from './native/business/types'
-import { NATIVE_DIAGNOSTICS_OPERATION, type NativeCommandDiagnostics } from '../shared/desktop-protocol/native-command-diagnostics'
+import { createBusinessRequests } from './agent-service/business-requests'
+import { createRemoteRequests } from './agent-service/remote-requests'
 import { createNativeP4CommandSource } from './native/business/command-source'
 import { createNativeP4CommandsDomain, executeNativeP4ComposerCommand } from './native/business/commands'
-import { createNativeP4SessionEffects, publishNativeSessionEffectResponse, SESSION_EFFECT_OPERATIONS } from './native/business/session-effects'
+import { createNativeP4SessionEffects } from './native/business/session-effects'
 import { createNativeP4Destinations } from './native/business/destinations'
 import { modelPairUnion } from './native/business/models'
 import { createNativeModelCatalog, describeNativeCatalogSdkPaths, type NativeCatalogFixedPaths } from './native/business/model-catalog'
@@ -81,7 +82,6 @@ import { createInputMediaRequests } from './native/media/input-requests'
 import { deriveNativeAttachmentThumbnail, NativeAttachmentPreviewService } from './native/media/attachment-preview'
 import { NativeJpegPreviewWorker } from './native/media/jpeg-preview-worker'
 import { NativeDraftStore } from './native/conversation/draft-store'
-import { NativeRemoteResourceService } from './native/media/remote-resources'
 import { createNativeDraftService } from './native/conversation/draft-service'
 import { NativeSystemUrlOpener } from './native/system/system-url'
 import { createNativeQueueService, queueBridgeRequest } from './native/conversation/queue'
@@ -306,12 +306,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       if (owner.isCurrent && !nativeDocumentClosed) publish(IPC_EVENTS.BotAvatar, { botId, avatar })
     }
   }
-  const remoteOperations = new Set<NativeRemoteResourceService>()
   const ordinaryOpener = hasSystemOpener ? new NativeSystemUrlOpener(paths.externalOpener, assertCurrent) : undefined
-  const remoteOpen = new NativeRemoteResourceService(owner, { externalOpener: ordinaryOpener })
-  const remoteResources = () => new NativeRemoteResourceService(owner, readOnly ? {} : {
-    jpegEncoder: new NativeJpegPreviewWorker(owner, paths.previewExecutable)
-  })
   const attachmentPreview = new NativeAttachmentPreviewService(owner, (target, id, guard) =>
     attachments.snapshot(owner, [id], conversation.canonicalTarget(target), guard)[0], undefined, jpegPreview)
   const retainedQueueEdits = new Map<string, QueuedMessageEditResult>()
@@ -500,9 +495,6 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
         || !sameTarget(receipt.target, target)) throw new Error('Session effect current selection mismatch')
       receipt.assertCurrent()
     } })
-  let diagnosticsHighWater = 0
-  let effectHighWater = 0
-  let effectPending = false
   const verificationDomain = createNativeP4VerificationDomain({ verification,
     assertTrusted: assertVerificationTrusted,
     assertMutationReady: (_cwd, operation) => { owner.assertCurrent(); if (!operation.endsWith('.cancel')) bridge.assertWorktreeMutationAvailable() },
@@ -535,6 +527,10 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     }
   }
   const sdkMetadataVersion = 'unknown'
+  const diagnostics = (target: NativeConversationTarget) => {
+    const { runtimeTarget, ...state } = conversation.diagnostics(target)
+    return { ...state, runtime: bridge.readNativeRuntimeDiagnostics(runtimeTarget) }
+  }
   const preferencesDomain = createNativePreferencesDomain({ display: nativeDisplay, readOnly,
         ...(!readOnly && { tools: new ExternalTools(userData), openExternal: ordinaryOpener?.openExternal }),
         migration: readOnly ? undefined : process.env.ONEIRON_NATIVE_PROFILE_MIGRATION,
@@ -551,9 +547,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           const categories = [{ title: '宿主', detail: `Oneiron ${APP_VERSION} · Pi ${sdkMetadataVersion} · Node ${process.versions.node}` },
             { title: '工作区', detail: readOnly ? '只读' : '交互' }]
           if (context.target) {
-            const { runtimeTarget, ...state } = conversation.diagnostics(context.target)
-            const runtime = bridge.readNativeRuntimeDiagnostics(runtimeTarget)
-            categories.push({ title: '会话诊断', detail: JSON.stringify({ ...state, runtime }) })
+            categories.push({ title: '会话诊断', detail: JSON.stringify(diagnostics(context.target)) })
           }
           return categories
         }
@@ -632,6 +626,9 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       ? drafts.captureTextSource(params.target as NativeConversationTarget, params.key as NativeDraftKey, params.expectedRevision as number)
       : operation === 'queue.edit' ? () => owner.assertCurrent()
       : conversation.assertSelected(params.target as NativeConversationTarget))
+  const businessRequest = createBusinessRequests({ owner, readOnly, documentClosed, currentSelection, diagnostics,
+    assertBusinessTarget, conversation, effects, sessionEffectContexts, textTransport, business })
+  const remote = createRemoteRequests(owner, conversation, ordinaryOpener, readOnly, paths.previewExecutable)
   const retire = () => {
     bots?.stopWakeups()
     botReflection?.stop()
@@ -643,7 +640,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     clipboard.retire()
     owner.retire()
     catalog.retire()
-    for (const resource of remoteOperations) resource.retire()
+    remote.retirePreviews()
     drafts.retire()
     draftStore.retire()
     nativeSelectionReceipt = null
@@ -662,7 +659,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     bridge.retire()
     bridge.unbind(surface)
     externalOpener?.retire()
-    remoteOpen.retire()
+    remote.opener.retire()
     notifications?.retire()
     for (const unsubscribe of notificationListeners) unsubscribe()
     git.unbind(events); verification.unbind(events)
@@ -689,7 +686,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       Promise.resolve().then(() => notifications?.shutdown()),
       Promise.resolve().then(() => historyReader?.shutdown()),
       Promise.resolve().then(() => externalOpener?.shutdown()),
-      Promise.resolve().then(() => remoteOpen.shutdown()),
+      Promise.resolve().then(() => remote.opener.shutdown()),
       Promise.resolve().then(clipboard.shutdown)
     ])
     while (producers.size) await Promise.allSettled([...producers])
@@ -697,7 +694,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     await owner.drain()
     await conversation.shutdownExternalMutations()
     const stores = await Promise.allSettled([
-      bots?.shutdown(), projectCatalog?.drain(), ...Array.from(remoteOperations, resource => resource.shutdown()),
+      bots?.shutdown(), projectCatalog?.drain(), ...remote.closePreviews(),
       drafts.shutdown(), draftStore.shutdown(), queue.drain(),
       attachmentPreview.shutdown(), attachments.shutdown(), textReferences.shutdown(), references.shutdown(),
       nativeReading.shutdown(), nativeDisplay.shutdown(), settleShared(() => nativeTheme.shutdown()),
@@ -765,87 +762,9 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
           preparedText = textTransport.resolve(request)
           if (preparedText) request = preparedText.request
         }
-        if (request.method === 'business.request') {
-          const envelope = request.params
-          if (envelope.domain === 'commands' && envelope.operation === NATIVE_DIAGNOSTICS_OPERATION) {
-            const { target, intentRevision, args, domain, operation } = envelope
-            const receipt = nativeSelectionReceipt
-            if (readOnly || nativeDocumentClosed || !target || !receipt
-              || !args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length
-              || intentRevision <= diagnosticsHighWater) throw new Error('Command diagnostics unavailable')
-            const check = assertBusinessTarget(target)
-            receipt.assertCurrent()
-            check()
-            diagnosticsHighWater = intentRevision
-            // A synchronous private read independent of mutation lanes, with
-            // no await between runtime read and reply.
-            const { runtimeTarget, ...state } = conversation.diagnostics(target)
-            const runtime = bridge.readNativeRuntimeDiagnostics(runtimeTarget)
-            if (nativeDocumentClosed || nativeSelectionReceipt !== receipt) throw new Error('Command diagnostics retired')
-            receipt.assertCurrent()
-            check()
-            const payload: NativeCommandDiagnostics = { ...state, runtime }
-            return { domain, operation, target, intentRevision, payload }
-          }
-          if (envelope.domain === 'sessions' && (SESSION_EFFECT_OPERATIONS as readonly string[]).includes(envelope.operation)) {
-            if (effectPending || envelope.intentRevision <= effectHighWater) throw new Error('Session effect request pending or retired')
-            const args = effects.parse(envelope.operation, envelope.args)
-            const retained = sessionEffectContexts.get(args.effectId)
-            if (!retained) throw new Error('Original session effect operation receipt required')
-            let context = retained
-            if (envelope.operation === 'effect.take') {
-              if (!retained.target || !sameTarget(envelope.target, retained.target)) throw new Error('Session effect original target mismatch')
-              retained.assertCurrent()
-            } else {
-              if (!envelope.target) throw new Error('Session effect acknowledgement target required')
-              const guard = conversation.assertSelected(envelope.target)
-              context = { target: envelope.target, ownerId: 1, intentRevision: envelope.intentRevision,
-                assertCurrent: () => { owner.assertCurrent(); guard() } }
-            }
-            effectHighWater = envelope.intentRevision; effectPending = true
-            try {
-              // Keep the original mutation high-water intact through take. Adopt
-              // intentionally retires it; publication uses the new selection.
-              const result = effects.executeParsed(envelope.operation, args, context)
-              owner.assertCurrent()
-              const value = publishNativeSessionEffectResponse({ ...envelope, domain: 'sessions' }, result)
-              if (envelope.operation === 'effect.ack') sessionEffectContexts.delete(args.effectId)
-              const payload = value.payload as Record<string, unknown>
-              if (envelope.operation === 'effect.take' && typeof payload.text === 'string' && needsTextDownload(value, payload.text)) {
-                return { ...value, payload: { ...payload, text: textTransport.download({ target: payload.target }, payload.text) } }
-              }
-              return value
-            } finally { effectPending = false }
-          }
-          const assertModelSelection = envelope.domain === 'models' && envelope.target
-            ? assertBusinessTarget(envelope.target, 'models') : undefined
-          const value = await business.requestParsed(envelope)
-          owner.assertCurrent()
-          try { assertModelSelection?.() } catch { throw new NativeBusinessPublicationRetiredError() }
-          return value
-        }
+        if (request.method === 'business.request') return businessRequest(request.params)
         if (request.method === 'resources.preview' || request.method === 'resources.open') {
-          const open = request.method === 'resources.open'
-          const params = request.params
-          const selection = conversation.assertSelected(params.target)
-          const guard = () => { owner.assertCurrent(); selection() }
-          guard()
-          // The opener owns its helper independently of image downloads.
-          if (open) {
-            const result = await remoteOpen.openLink(owner, params, guard)
-            guard()
-            return { target: result.target, url: result.sourceUrl, opened: result.opened }
-          }
-          const resource = remoteResources()
-          remoteOperations.add(resource)
-          try {
-            const result = await resource.preview(owner, params, guard)
-            guard()
-            return { target: result.target, url: result.sourceUrl, thumbnail: result.thumbnail }
-          } finally {
-            await resource.shutdown()
-            remoteOperations.delete(resource)
-          }
+          return remote.request(request.method, request.params)
         }
         if (request.method.startsWith('drafts.')) {
           const value = await drafts.executeParsed(request as Parameters<typeof drafts.executeParsed>[0])

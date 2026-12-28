@@ -145,7 +145,7 @@ fn streaming_tail_leaves_manual_scroll_in_charge_through_wraps_and_reversal() {
         chat.set_backend_chat(false, "stream", vec![reply.clone()], BackendHistory::Ready, String::new(), true);
         let scroll = chat.backend_scroll.entry((false, "stream".into())).or_default().clone();
         let handle = &scroll.handle;
-        let win = cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe(handle.clone()))).unwrap();
+        let win = cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe(handle.clone()))).unwrap();
         gpui::AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             window.draw(cx).clear(cx);
             handle.set_offset(point(px(0.), px(-640.)));
@@ -194,7 +194,7 @@ fn streaming_long_row_keeps_its_scroll_extent_and_remeasures_in_place() {
     let mut state = HistoryViewport { input_enabled: true, latest_page: true, latest_layout: true, ..Default::default() };
     let publish = |ms: &mut HistoryMeasurements, reply: &BackendRow| {
         let rows: TranscriptRows = vec![user.clone(), reply.clone()].into();
-        ms.sync(&rows, &MergeRowIndex::new(&rows.base));
+        ms.sync(&rows, &Rc::new(MergeRowIndex::new(&rows.base)));
     };
     let range = |height: Pixels| (height - px(500.)).max(px(0.));
     publish(&mut ms, &reply);
@@ -644,7 +644,7 @@ fn middle_click_stats_use_existing_gaps_without_reflow() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -714,7 +714,7 @@ fn pending_end_paints_the_physical_view_until_bounded_tail_measurement_settles()
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -797,7 +797,7 @@ fn pending_end_settles_during_consecutive_same_height_tail_deltas() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1175,7 +1175,7 @@ fn history_extension_preserves_the_painted_row_during_growth_and_reversal() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1240,7 +1240,7 @@ fn measuring_a_distant_turn_keeps_the_reading_window_painted() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1320,7 +1320,7 @@ fn scrolling_releases_only_distant_entities_and_keeps_measured_slots() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1414,7 +1414,7 @@ fn returning_routes_keep_the_tail_or_the_first_visible_sdk_row_on_the_first_fram
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1474,7 +1474,7 @@ fn code_blocks_preserve_toolbar_height_first_tail_and_upward_scroll() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1533,7 +1533,7 @@ fn waiting_tail_stays_on_screen_when_a_preceding_row_gains_height() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1597,7 +1597,7 @@ fn divider_reflow_keeps_visible_messages_on_every_drag_frame() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1695,7 +1695,7 @@ fn scrollable_header_inset_preserves_first_row_tail_and_sdk_restore() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1753,7 +1753,7 @@ fn rail_reads_the_same_frame_composer_clip_in_paint() {
         }
     }
     gpui_platform::headless().run(|cx| {
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -1809,7 +1809,7 @@ fn restore_trials_keep_geometry_frozen_and_use_the_correct_clearance_reference()
         }
     }
     gpui_platform::headless().run(|cx| {
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

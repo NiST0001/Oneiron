@@ -18,7 +18,7 @@ fn settings_headless_mount_navigation_reads_and_input_gate() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut mounted = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(gpui::point(px(0.), px(0.)), size(px(680.), px(480.))))),
             ..Default::default()
         }, |window, cx| cx.new(|cx| {

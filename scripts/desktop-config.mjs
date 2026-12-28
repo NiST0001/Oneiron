@@ -11,8 +11,7 @@ async function configuration(args) {
     const { getAgentDir } = await import('../service/node_modules/@earendil-works/pi-coding-agent/dist/config.js')
     directories = nativeOneironDirectories(getAgentDir)
     const entries = ['agent-sidecar.mjs', 'agent-runtime.mjs'].map(name => join(import.meta.dirname, '../service', name))
-    launch.argv.splice(1, 0, ...nativeDefaultWorkspace(entries, directories))
-    if (!args.includes('--ui-preferences')) launch.argv.push('--ui-preferences', join(directories.userData, 'ui-preferences.local.json'))
+    launch.argv.splice(1, 0, ...nativeDefaultWorkspace(entries, directories, launch.argv))
   }
   // The native parent already has the host environment. Only send changes, never a copy of it.
   const env = nativeWindowEnvironment(launch, directories)

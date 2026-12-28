@@ -2,6 +2,15 @@ use super::*;
 use formatting::format_code_markdown;
 
 #[test]
+fn source_mode_handoff_clips_shared_utf8_bytes_to_whole_characters() {
+    assert_eq!(source_edit("甲🙂乙", "甲🙃乙"), Some((3..7, "🙃")));
+    assert_eq!(source_edit("甲é乙", "甲ĩ乙"), Some((3..5, "ĩ")));
+    assert_eq!(source_edit("甲乙", "甲\n乙"), Some((3..3, "\n")));
+    assert_eq!(source_edit("甲\n乙", "甲乙"), Some((3..4, "")));
+    assert_eq!(source_edit("甲乙", "甲乙"), None);
+}
+
+#[test]
 fn source_blocks_keep_markers_escapes_and_trailing_newlines() {
     let source = "C:\\Users\\name\n+ item\n~~~rs\nx\n~~~\n";
     let blocks = parse_document(source);
@@ -134,7 +143,7 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
             p.text.focus_mode = true;
             p
         });
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(1000.), px(700.))))),
             ..Default::default()
         }, |_, cx| cx.new(|_| Host(panel.clone()))).unwrap();
@@ -181,7 +190,7 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
         }
     }
     let content = "# 标题\n\n**加粗** *斜体* <span style=\"color: #ff8a16\">颜色</span>\n+ 项目\n~~~rust\nfn main() {}\n~~~";
-    gpui_platform::headless().run(|cx| {
+    gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         let panel = cx.new(|_| {
             let mut p = CreationPanel::new(Default::default());
@@ -212,7 +221,7 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
             p.text.mode = Mode::Render;
             p
         });
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(1200.), px(820.))))),
             ..Default::default()
         }, |_, cx| cx.new(|_| Host(panel.clone()))).unwrap();
@@ -241,7 +250,9 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
                 p.text_apply_format(FormatAction::Underline, window, cx);
             });
         }).unwrap();
-        let synced = panel.read(cx).text.editor.as_ref().unwrap().read(cx).value().to_string();
+        let synced = panel.read(cx).text_current_value(cx).unwrap();
+        assert!(panel.read(cx).text.dirty);
+        assert_eq!(panel.read(cx).text.editor.as_ref().unwrap().read(cx).value().as_ref(), content);
         assert!(synced.ends_with("\n+ 项目\n~~~rust\nfn main() {}\n~~~"));
         panel.update(cx, |p, cx| {
             p.text_select("doc", cx);
@@ -260,7 +271,34 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
             panel.update(cx, |p, cx| p.text_set_mode(Mode::Code, window, cx));
         }).unwrap();
         assert!(panel.read(cx).text.rich.is_none());
-        assert_eq!(panel.read(cx).text.editor.as_ref().unwrap().read(cx).value().as_ref(), synced);
+        let editor = panel.read(cx).text.editor.clone().unwrap();
+        assert_eq!(editor.read(cx).value().as_ref(), synced);
+        handle.update(cx, |_, window, cx| {
+            editor.update(cx, |s, cx| assert!(s.set_folded(0, true, cx)));
+            panel.update(cx, |p, cx| {
+                p.text_store_current(cx);
+                p.text.editor_pending = Some(("doc".into(), synced.clone()));
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert_eq!(editor.read(cx).display_map().folded_ranges().len(), 1);
+            panel.update(cx, |p, cx| p.text_open_find(window, cx));
+            assert!(editor.read(cx).search_session().is_active());
+            let query = panel.read(cx).fields["text.find.query"].clone();
+            query.update(cx, |s, cx| s.replace_all("颜色", window, cx));
+        }).unwrap();
+        draw(cx);
+        assert!(editor.read(cx).display_map().folded_ranges().is_empty());
+        assert_eq!(editor.read(cx).selected_text().to_string(), "颜色");
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.text_close_find(cx);
+                p.text_apply_format(FormatAction::Bold, window, cx);
+                assert_eq!(editor.read(cx).value().as_ref(), synced.replace("颜色", "**颜色**"));
+                p.text_apply_format(FormatAction::Bold, window, cx);
+                assert_eq!(editor.read(cx).value().as_ref(), synced);
+            });
+        }).unwrap();
         handle.update(cx, |_, window, cx| {
             panel.update(cx, |p, cx| p.text_set_mode(Mode::Render, window, cx));
             window.refresh();
@@ -277,7 +315,9 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
                     is_held: false, prefer_character_input: false,
                 };
                 assert!(p.text_rich_key(block2_id, &enter, window, cx));
-                assert_eq!(p.text.rich.as_ref().unwrap().blocks.len(), 6);
+                let split = p.text.rich.as_ref().unwrap();
+                assert_eq!(split.blocks.len(), 6);
+                assert_eq!(split.source_len, split.source().len());
                 assert_eq!(p.text.rich.as_ref().unwrap().blocks[2].editor.read(cx).value().as_ref(), "加粗");
                 let next = p.text.rich.as_ref().unwrap().blocks[3].id;
                 let backspace = KeyDownEvent {
@@ -285,7 +325,9 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
                     is_held: false, prefer_character_input: false,
                 };
                 assert!(p.text_rich_key(next, &backspace, window, cx));
-                assert_eq!(p.text.rich.as_ref().unwrap().blocks.len(), 5);
+                let merged = p.text.rich.as_ref().unwrap();
+                assert_eq!(merged.blocks.len(), 5);
+                assert!(merged.matches_source(&merged.source()));
             });
         }).unwrap();
         cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();

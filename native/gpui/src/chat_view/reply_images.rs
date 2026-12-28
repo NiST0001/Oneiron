@@ -81,6 +81,8 @@ impl ImageCacheProvider for Mounted {
 pub(super) struct Images(Vec<String>);
 
 impl Images {
+    pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
+
     pub(super) fn collect(&mut self, node: &Node, definitions: &HashMap<&str, &str>) {
         match node {
             Node::Image(image) => self.push(&image.url),
@@ -191,7 +193,7 @@ mod tests {
             gpui_base::init(cx);
             let route = Cache::default();
             let other = Cache::default();
-            let win = cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(None, Some(route.clone())))).unwrap();
+            let win = cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe(None, Some(route.clone())))).unwrap();
             let draw = |cache, cx: &mut App| win.update(cx, |view, window, _| {
                 view.0 = cache;
                 window.refresh();

@@ -17,7 +17,7 @@ impl BackendHistoryRows {
         measurements: &mut HistoryMeasurements, window: &mut Window, cx: &mut App,
     ) -> Vec<(usize, AnyElement)> {
         use gpui::{AvailableSpace, size};
-        let mut elements = Vec::new();
+        let mut elements = Vec::with_capacity(8);
         let mut layout = |i, measurements: &mut HistoryMeasurements| {
             let mut element = self.render_row(i, false, Some(measurements), window, cx);
             let measured = element.layout_as_root(size(AvailableSpace::Definite(width), AvailableSpace::MinContent), window, cx);
@@ -229,7 +229,9 @@ impl BackendHistoryRows {
         // distant user anchor gets one necessary gap measurement per frame;
         // its entire turn never becomes a hidden root-layout fallback.
         let start = measurements.index_at(paint_top);
-        let read_start = measurements.index_at(paint_top + read_shift);
+        let read_start = if read_shift == px(0.) { start }
+            else if paint_top == current_top && !seek { previous_start }
+            else { measurements.index_at(paint_top + read_shift) };
         let anchor_start = restore_user.or(restore_relay)
             .or_else(|| (!tail).then(|| self.merge_index.users_before(read_start + 1).last().copied()).flatten());
         let necessary = anchor_start.map(|anchor|

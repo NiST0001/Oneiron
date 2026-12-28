@@ -29,10 +29,6 @@ impl gpui::Render for Probe {
             .child(TimedRows(self.0.clone(), self.1.clone()))
     }
 }
-impl IntoElement for TimedRows {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
 impl Element for TimedRows {
     type RequestLayoutState = <BackendHistoryRows as Element>::RequestLayoutState;
     type PrepaintState = Vec<AnyElement>;
@@ -77,7 +73,7 @@ fn stable_history_scroll_cpu() {
             let viewport = history.borrow().viewport.clone();
             let scroll = history.borrow().scroll.clone();
             scroll.showed_rows.set(true);
-            let handle = cx.open_window(WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            let handle = cx.open_window_sync(WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), size(px(800.), px(500.)),
             ))), ..Default::default() }, |_, cx| cx.new(|_| Probe(history, elapsed.clone()))).unwrap();
             cx.update_window(handle.into(), |_, window, cx| {

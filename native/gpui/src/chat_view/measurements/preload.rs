@@ -42,7 +42,7 @@ impl HistoryMeasurements {
         let cold = |i: &usize| !self.exact[*i] || self.evicted.contains_key(i);
         let mut before = (band.start..visible.start.min(band.end)).rev().filter(|i| above && cold(i));
         let mut after = (visible.end.max(band.start)..band.end).filter(cold);
-        let mut candidates = Vec::with_capacity(4);
+        let mut candidates = Vec::new(); // The warmed band usually has no work.
         for _ in 0..2 {
             if let Some(i) = before.next() { candidates.push(i); }
             if let Some(i) = after.next() { candidates.push(i); }

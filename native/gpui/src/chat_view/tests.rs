@@ -116,7 +116,7 @@ fn slash_keys_require_the_open_pose_and_dismissal_restores_manual_intent() {
 #[test]
 fn only_explicit_command_open_reopens_the_current_route_after_a_fold() {
     gpui_platform::headless().run(|cx| {
-        let _ = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let _ = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let panel = cx.new(|cx| crate::backend_interactions::InteractionPanel::new(window, cx));
             let mut chat = ChatView::default();
             chat.set_route(false, "a");
@@ -563,7 +563,7 @@ fn inline_status_stays_unpainted_in_both_color_modes() {
 
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| Probe)).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }
@@ -606,7 +606,7 @@ fn assistant_bubble_fits_markdown_and_wraps_at_the_measured_pane() {
         ))), ..Default::default() };
         for oneiron in [true, false] {
             let snapshot = ChatFrameState::default();
-            let _window = cx.open_window(options(), |_, cx| cx.new(|_| Probe(snapshot.clone(), oneiron))).unwrap();
+            let _window = cx.open_window_sync(options(), |_, cx| cx.new(|_| Probe(snapshot.clone(), oneiron))).unwrap();
             let snapshot = snapshot.borrow();
             let glass: Vec<_> = snapshot.glass.iter().map(|g| &g.surface).collect();
             let [short, user, prose, token, narrow_short, narrow_user, narrow_prose, narrow_token] = glass.as_slice()

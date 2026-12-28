@@ -41,32 +41,39 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
             display_id, window_min_size: Some(size(px(540.), px(380.))), is_resizable: true,
             app_id: Some("dev.oneiron.native".into()), ..Default::default()
         };
-        let picker = picker.clone();
+        if picker.borrow().child.is_some() { return; }
+        let state = picker.clone();
         let project = project.map(str::to_owned);
-        cx.defer(move |cx| {
-            if picker.borrow().pending().map(|p| p.0) != Some(id) || picker.borrow().child.is_some() { return; }
-            let state = picker.clone();
-            let opened = cx.open_window(options, move |window, cx| {
-                window.set_window_title(crate::i18n::tr("Oneiron — 文件管理器"));
-                state.borrow_mut().child = Some(window.window_handle());
-                let closing = state.clone();
-                window.on_window_should_close(cx, move |_, _| {
-                    closing.borrow_mut().resolve(id, PickerOutcome::Cancelled);
-                    true
-                });
-                let view = cx.new(|cx| {
-                    cx.on_release(move |_: &mut Chooser, cx| {
-                        let _ = parent.update(cx, |_, window, _| { window.activate_window(); window.refresh(); });
-                    }).detach();
-                    Chooser { picker: state, project, palette }
-                });
-                cx.new(|cx| gpui_base::Root::new(view, window, cx))
+        let opened = cx.open_window(options, move |window, cx| {
+            // The owner can close or retire this request before GPUI builds the window.
+            if state.borrow().pending().map(|p| p.0) != Some(id) || state.borrow().child.is_some() {
+                window.defer(cx, |window, _| window.remove_window());
+                let empty = cx.new(|_| gpui::Empty);
+                return cx.new(|cx| gpui_base::Root::new(empty, window, cx));
+            }
+            window.set_window_title(crate::i18n::tr("Oneiron — 文件管理器"));
+            state.borrow_mut().child = Some(window.window_handle());
+            let closing = state.clone();
+            window.on_window_should_close(cx, move |_, _| {
+                closing.borrow_mut().resolve(id, PickerOutcome::Cancelled);
+                true
             });
-            if let Err(error) = opened {
-                picker.borrow_mut().resolve(id, PickerOutcome::Unknown(crate::tr_format!("打开文件管理器失败：{error}", "Cannot open file manager: {error}")));
-                let _ = parent.update(cx, |_, window, _| window.refresh());
+            let view = cx.new(|cx| {
+                cx.on_release(move |_: &mut Chooser, cx| {
+                    let _ = parent.update(cx, |_, window, _| { window.activate_window(); window.refresh(); });
+                }).detach();
+                Chooser { picker: state, project, palette }
+            });
+            cx.new(|cx| gpui_base::Root::new(view, window, cx))
+        });
+        let owner = picker.clone();
+        let opening = cx.spawn(async move |_, cx| {
+            if let Err(error) = opened.await {
+                owner.borrow_mut().resolve(id, PickerOutcome::Unknown(crate::tr_format!("打开文件管理器失败：{error}", "Cannot open file manager: {error}")));
+                cx.update(|cx| { let _ = parent.update(cx, |_, window, _| window.refresh()); });
             }
         });
+        picker.borrow_mut().reads.push(opening);
     });
     // Keep the original request modal in the workspace. A click raises its own window.
     Some(div().id("chooser-owner").absolute().inset_0().occlude()

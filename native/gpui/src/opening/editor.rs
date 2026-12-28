@@ -457,7 +457,7 @@ fn preview_and_speed_rail_follow_the_edited_stage() {
         gpui_base::init(cx);
         let editor = cx.new(|cx| Editor::new(Config::default(), cx));
         let win = cx
-            .open_window(WindowOptions::default(), |window, cx| {
+            .open_window_sync(WindowOptions::default(), |window, cx| {
                 cx.new(|cx| gpui_base::Root::new(editor.clone(), window, cx))
             })
             .unwrap();

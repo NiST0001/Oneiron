@@ -223,7 +223,7 @@ export function createCreationDomain(options: Options): NativeBusinessDomain & {
       if (changed) options.changed()
       return { settings: { installed: true, ...next } }
     }
-    if (creationInstalled && settings.enabled) {
+    if ((typeof __ONEIRON_CREATION__ === 'undefined' || __ONEIRON_CREATION__) && settings.enabled) {
       if (op === 'people') return { people: await options.people() }
       if (!workspace) {
         const { CreationWorkspace } = await import('../../../main/creation/workspace')

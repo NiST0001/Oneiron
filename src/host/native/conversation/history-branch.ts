@@ -1,6 +1,7 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import { parseTurnTiming, turnTimingFromEntry, turnTimingReceiptUser, ONEIRON_TURN_TIMING_TYPE,
   type TurnTiming, type TurnTimingRecord } from '../../../shared/conversation-timing'
+import { ONEIRON_MESSAGE_IDENTITY_TYPE } from '../../../shared/message-identities'
 
 // Match visible() on the original SDK message and content parts.
 export const historyRedacted = (value: unknown): boolean => value !== null && typeof value === 'object'
@@ -8,19 +9,21 @@ export const historyRedacted = (value: unknown): boolean => value !== null && ty
 
 export interface HistoryAncestry {
   positions: ReadonlyMap<string, number>
+  identityReceipts: readonly number[]
   firstPosition(id: string): number
   timings: ReadonlyMap<string, TurnTiming | null>
   wanted: ReadonlySet<string>
   edited: ReadonlySet<string>
 }
 
-/** One pass for row positions, timing candidates, tool-result IDs and edits.
+/** One pass for row positions, identity and timing receipts, tool-result IDs and edits.
  * Timing keeps the same full-ancestry conflict rules as sessionTurnTimings(true).
  * Only physical timing receipts enter the second pass. */
 export function* scanHistoryBranch(branch: readonly SessionEntry[]): Generator<void, HistoryAncestry> {
   const positions = new Map<string, number>()
   const duplicateFirst = new Map<string, number>()
   const receipts: Array<[number, SessionEntry]> = []
+  const identityReceipts: number[] = []
   const wanted = new Set<string>()
   const edited = new Set<string>()
   for (const [index, entry] of branch.entries()) {
@@ -28,7 +31,10 @@ export function* scanHistoryBranch(branch: readonly SessionEntry[]): Generator<v
     const previous = positions.get(entry.id)
     if (previous !== undefined && !duplicateFirst.has(entry.id)) duplicateFirst.set(entry.id, previous)
     positions.set(entry.id, index)
-    if (entry.type === 'custom' && entry.customType === ONEIRON_TURN_TIMING_TYPE) receipts.push([index, entry])
+    if (entry.type === 'custom') {
+      if (entry.customType === ONEIRON_TURN_TIMING_TYPE) receipts.push([index, entry])
+      else if (entry.customType === ONEIRON_MESSAGE_IDENTITY_TYPE) identityReceipts.push(index)
+    }
     if (entry.type === 'context_edit') edited.add(entry.targetId)
     if (entry.type === 'message' && entry.message.role === 'toolResult') {
       const id = entry.message.toolCallId
@@ -64,5 +70,5 @@ export function* scanHistoryBranch(branch: readonly SessionEntry[]): Generator<v
   }
   for (const id of rejected) { yield; timings.set(id, null) }
   const firstPosition = (id: string) => duplicateFirst.get(id) ?? positions.get(id) ?? -1
-  return { positions, firstPosition, timings, wanted, edited }
+  return { positions, firstPosition, identityReceipts, timings, wanted, edited }
 }

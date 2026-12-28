@@ -28,19 +28,22 @@ impl LayoutGlass {
         cards: impl Iterator<Item = ChatGlassSurface> + Clone,
         publish: impl FnOnce(&[ChatGlassSurface], &[(ChatGlassSurface, f32)], &[ChatGlassSurface]) -> Result<bool, String>,
     ) -> Result<bool, String> {
-        Self::sync_scoped(previous, ordinary, 0, &[], front.map(|(face, z)| (face, z, false)), cards, std::iter::empty(), |ordinary, front, cards, _| {
+        Self::sync_scoped(previous, ordinary, 0, std::iter::empty(), front.map(|(face, z)| (face, z, false)), cards, std::iter::empty(), |ordinary, front, cards, _, _| {
             let front: Vec<_> = front.iter().map(|&(face, z, _)| (face, z)).collect();
             publish(ordinary, &front, cards)
         })
     }
 
     pub(super) fn sync_scoped(previous: &mut Option<Self>, ordinary: impl Iterator<Item = ChatGlassSurface> + Clone,
-        divider_count: usize, poses: &[(ChatGlassSurface, GlassPose)], normal_front: impl Iterator<Item = (ChatGlassSurface, f32, bool)> + Clone,
+        divider_count: usize, poses: impl Iterator<Item = (ChatGlassSurface, GlassPose)> + Clone,
+        normal_front: impl Iterator<Item = (ChatGlassSurface, f32, bool)> + Clone,
         cards: impl Iterator<Item = ChatGlassSurface> + Clone,
         transcript: impl Iterator<Item = (ChatGlassSurface, f32, bool)> + Clone,
-        publish: impl FnOnce(&[ChatGlassSurface], &[(ChatGlassSurface, f32, bool)], &[ChatGlassSurface], &[(ChatGlassSurface, f32, bool)]) -> Result<bool, String>,
+        publish: impl FnOnce(&[ChatGlassSurface], &[(ChatGlassSurface, f32, bool)], &[ChatGlassSurface],
+            &[(ChatGlassSurface, f32, bool)], &[(ChatGlassSurface, GlassPose)]) -> Result<bool, String>,
     ) -> Result<bool, String> {
-        if previous.as_ref().is_some_and(|old| divider_count == old.divider_count && old.poses == poses
+        if previous.as_ref().is_some_and(|old| divider_count == old.divider_count
+            && poses.clone().eq(old.poses.iter().copied())
             && ordinary.clone().eq(old.ordinary.iter().copied())
             && normal_front.clone().eq(old.normal_front.iter().copied()) && cards.clone().eq(old.cards.iter().copied())
             && transcript.clone().eq(old.transcript.iter().copied())) { return Ok(false); }
@@ -48,8 +51,9 @@ impl LayoutGlass {
         let normal_front = normal_front.collect::<Vec<_>>();
         let cards = cards.collect::<Vec<_>>();
         let transcript = transcript.collect::<Vec<_>>();
-        let changed = publish(&ordinary, &normal_front, &cards, &transcript)?;
-        *previous = Some(Self { ordinary, divider_count, poses: poses.to_vec(), normal_front, cards, transcript });
+        let poses = poses.collect::<Vec<_>>();
+        let changed = publish(&ordinary, &normal_front, &cards, &transcript, &poses)?;
+        *previous = Some(Self { ordinary, divider_count, poses, normal_front, cards, transcript });
         Ok(changed)
     }
 }
@@ -96,7 +100,7 @@ pub(super) fn single_popup<const N: usize>(patches: [Option<ChatGlassSurface>; N
 /// Keep the full panel as the source when a smaller tooltip appears over it.
 /// The tooltip still sits above the panel optically and is painted last.
 #[derive(Clone, Default)]
-pub(super) struct DeferredGlass {
+pub(crate) struct DeferredGlass {
     pub requests: crate::composer_view::RequestGlass,
     pub parent_menu: Rc<std::cell::Cell<Option<(ChatGlassSurface, GlassPose)>>>,
     pub menu: OverlayGlass,
@@ -213,7 +217,6 @@ pub(super) struct ReplayBody {
     pub(super) enabled: bool,
 }
 
-impl IntoElement for ReplayBody { type Element = Self; fn into_element(self) -> Self { self } }
 impl gpui::Element for ReplayBody {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -312,8 +315,8 @@ mod tests {
         assert_eq!(accepted.as_ref().unwrap().ordinary, [clipped, patch]);
         // A strip replacing an identically sized ordinary patch changes its optics.
         for (count, changed) in [(1, true), (1, false), (0, true)] {
-            assert_eq!(LayoutGlass::sync_scoped(&mut accepted, [clipped, patch].into_iter(), count, &[],
-                std::iter::empty(), std::iter::empty(), std::iter::empty(), |_, _, _, _| Ok(true)).unwrap(), changed);
+            assert_eq!(LayoutGlass::sync_scoped(&mut accepted, [clipped, patch].into_iter(), count, std::iter::empty(),
+                std::iter::empty(), std::iter::empty(), std::iter::empty(), |_, _, _, _, _| Ok(true)).unwrap(), changed);
         }
         // Effective renderer inputs may match even when the host snapshot changes.
         assert!(!LayoutGlass::sync(&mut accepted, std::iter::empty(), |items| {
@@ -345,7 +348,7 @@ mod tests {
             let frame = content_glass::Frame::default();
             let bounds = Bounds::new(point(px(0.), px(0.)), size(px(720.), px(300.)));
             let options = WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
-            let win = cx.open_window(options, |window, cx| {
+            let win = cx.open_window_sync(options, |window, cx| {
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 cx.new(|_| Drawer(panel, frame.clone()))
             }).unwrap();
@@ -436,7 +439,7 @@ mod tests {
             }, clip: [0., 0., 640., 480.] };
             let bounds = Bounds::new(point(px(0.), px(0.)), size(px(640.), px(480.)));
             let options = WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
-            let win = cx.open_window(options, |_, cx| {
+            let win = cx.open_window_sync(options, |_, cx| {
                 let view = cx.new(|_| Tip(tip.clone()));
                 cx.new(|_| Probe { tip: view, show: true, menu: true, sub: false, dialog: Rc::new(std::cell::Cell::new(Some(dialog))) })
             }).unwrap();
@@ -667,8 +670,8 @@ mod tests {
             (&[][..], 0, &[(fragment, 0.36, false), (base, 0.62, false)][..], &[][..]),
         ] {
             let (normal, transcript) = layout_foreground(layers, limit, legacy);
-            assert!(LayoutGlass::sync_scoped(&mut accepted, std::iter::empty(), 0, &[], normal, std::iter::empty(), transcript,
-                |_, normal, _, transcript| {
+            assert!(LayoutGlass::sync_scoped(&mut accepted, std::iter::empty(), 0, std::iter::empty(), normal, std::iter::empty(), transcript,
+                |_, normal, _, transcript, _| {
                     assert_eq!(normal.len() + transcript.len(), fixed + limit);
                     assert_eq!(normal, expected_normal);
                     assert_eq!(transcript, expected_transcript);
@@ -692,8 +695,8 @@ mod tests {
             (&[][..], &item[..], false), (&[][..], &[][..], true), (&[][..], &[][..], false),
         ] {
             let mut published = false;
-            assert_eq!(LayoutGlass::sync_scoped(&mut accepted, std::iter::empty(), 0, &[], normal.iter().copied(), std::iter::empty(),
-                transcript.iter().copied(), |_, n, _, t| {
+            assert_eq!(LayoutGlass::sync_scoped(&mut accepted, std::iter::empty(), 0, std::iter::empty(), normal.iter().copied(), std::iter::empty(),
+                transcript.iter().copied(), |_, n, _, t, _| {
                     assert_eq!((n, t), (normal, transcript));
                     published = true;
                     Ok(true)
@@ -718,6 +721,14 @@ mod tests {
                     Ok(true)
                 }).unwrap(), changed);
         }
-        assert!(accepted.unwrap().cards.is_empty());
+        assert!(accepted.as_ref().unwrap().cards.is_empty());
+        let pose = GlassPose::default().selection_card();
+        for (poses, changed) in [(&[(patch, pose)][..], true), (&[(patch, pose)][..], false), (&[][..], true)] {
+            assert_eq!(LayoutGlass::sync_scoped(&mut accepted, [patch].into_iter(), 0, poses.iter().copied(),
+                [(moved, 0.62, false)].into_iter(), std::iter::empty(), std::iter::empty(), |_, _, _, _, published| {
+                    assert_eq!(published, poses);
+                    Ok(true)
+                }).unwrap(), changed);
+        }
     }
 }

@@ -143,11 +143,11 @@ impl CreationPanel {
         self.video.playing = Some((cx.background_executor().now(), first));
     }
 
-    pub(super) fn advance_storyboard(&mut self, seq: &Value, window: &mut Window, cx: &App) {
+    pub(super) fn advance_storyboard(&mut self, seq: &Rc<Value>, window: &mut Window, cx: &App) {
         let Some((from, first)) = self.video.playing else { return };
         let elapsed = cx.background_executor().now().saturating_duration_since(from).as_secs_f64();
         let at = first + (elapsed * fps(seq)).floor() as i64;
-        let length = extent(seq);
+        let length = self.geometry(seq).length;
         if let Some(range) = self.loop_interval(length) {
             self.video.cursor = range.wrap(at);
         } else {
@@ -167,7 +167,10 @@ impl CreationPanel {
     }
 
     pub(super) fn video_monitor(&mut self, seq: &Rc<Value>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        self.advance_shuttle(seq, window, cx);
+        // The displayed sequence can be a drag projection or a pending edit.
+        let length = self.geometry(seq).length;
+        let rate = fps(seq);
+        self.advance_shuttle(rate, length, window, cx);
         self.apply_quality(seq);
         if !self.video.switcher.is_empty() && find(&seq["compositions"], &self.video.switcher).is_none() {
             self.video.switcher.clear();
@@ -181,7 +184,7 @@ impl CreationPanel {
         let live = movie.is_some_and(|m| m["live"].is_object());
         if let Some(shuttle) = &mut self.video.shuttle {
             let mut error = None;
-            shuttle.update(&mut self.video.playback, movie, seq, &mut error, window, cx);
+            shuttle.update(&mut self.video.playback, movie, seq, length, &mut error, window, cx);
             if let Some(error) = error {
                 self.video.shuttle = None;
                 self.video.playback.stop();
@@ -189,15 +192,13 @@ impl CreationPanel {
             }
         } else {
             let mut cursor = self.video.program_frame();
-            self.video.playback.update(movie, seq, &mut cursor, &mut self.error, window, cx);
+            self.video.playback.update(movie, seq, length, &mut cursor, &mut self.error, window, cx);
             if self.video.assist.preview.is_none() { self.video.cursor=cursor; }
         }
         self.collect_quality();
         let angle = self.program_angle(seq);
         let image = self.video.program_picture(&self.data, angle);
         let frame = self.video.program_frame();
-        let rate = fps(seq);
-        let length = self.geometry(seq).length;
         let marked = self.marked_interval(length);
         let p = self.palette;
         let mut screen = studio::media_well().min_h_0().flex_1();

@@ -30,7 +30,7 @@ fn moving_workspace_cost_receipt() {
         let target = r.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("moving workspace"), size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT,
-            view_formats: &[], usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[], texture_binding_view_dimension: None, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         });
         let view = target.create_view(&Default::default());
         let (w, h) = (width as f32, height as f32);
@@ -140,7 +140,7 @@ fn composer_drawer_cost_receipt() {
     r.set_svg_dot_background(width,height,&pixels,crate::dot_matrix::DotAnimation::Dawn).unwrap();
     let target = r.device.create_texture(&wgpu::TextureDescriptor { label:Some("drawer cost"),
         size:wgpu::Extent3d {width,height,depth_or_array_layers:1}, mip_level_count:1,sample_count:1,
-        dimension:wgpu::TextureDimension::D2,format:FORMAT,view_formats:&[],
+        dimension:wgpu::TextureDimension::D2,format:FORMAT,view_formats:&[],texture_binding_view_dimension:None,
         usage:wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC });
     let view = target.create_view(&Default::default());
     let ink = ink_pipeline(&r,[0.1,0.03,0.02]);
@@ -220,7 +220,7 @@ fn layered_renderer_cost_receipt() {
         r.set_svg_dot_background(width,height,&pixels,crate::dot_matrix::DotAnimation::Dawn).unwrap();
         let target=r.device.create_texture(&wgpu::TextureDescriptor {label:Some("bounded cost target"),
             size:wgpu::Extent3d {width,height,depth_or_array_layers:1},mip_level_count:1,sample_count:1,
-            dimension:wgpu::TextureDimension::D2,format:FORMAT,view_formats:&[],usage:wgpu::TextureUsages::RENDER_ATTACHMENT});
+            dimension:wgpu::TextureDimension::D2,format:FORMAT,view_formats:&[],texture_binding_view_dimension:None,usage:wgpu::TextureUsages::RENDER_ATTACHMENT});
         let view=target.create_view(&Default::default());
         let rect=|s:GlassSurface| [s.x as u32,s.y as u32,s.width as u32,s.height as u32];
         let lower=rect(composer); let upper=rect(popup.surface);

@@ -123,9 +123,10 @@ fn headless_raytrace_composited_popup_uses_actual_gpui_replay_and_guide() -> any
         label: Some("Screen GPUI integration final target"), size: SIZE, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: gpui.core.target_format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
-    let (mut scene, span) = crate::transcript_glass::tests::overlapping_sources_scene(!gpui.core.target_format.is_srgb());
+    let (mut scene, span) = crate::transcript_glass::tests::overlapping_sources_scene(!gpui.core.target_format.has_srgb_suffix());
     // The fixture's last quad is Popup's foreground. Leave the real Composer
     // foreground (green) intact so its exclusion from body retirement is visible.
     assert_eq!(scene.quads.pop().unwrap().background.as_solid(), Some(gpui::white()));
@@ -146,7 +147,7 @@ fn headless_raytrace_composited_popup_uses_actual_gpui_replay_and_guide() -> any
             Some(crop), Some(crop), owner.map(|owner| (crop, owner)), |encoder, source, band| {
                 calls.push(band);
                 if band == 4 { popup_witnesses.push(witness.encode(&device, encoder, source, guide.as_ref().unwrap())); }
-                gpui.core.paint_transcript_source(&scene, &span, band,
+                gpui.core.paint_transcript_source(&crate::projected_text::ProjectedScene::new(&scene), &span, band,
                     Size { width: DevicePixels(32), height: DevicePixels(32) }, wgpu::CompositeAlphaMode::Opaque,
                     None, encoder, source, &mut offset, guide.as_ref().filter(|_| band == 4).map(|guide| (guide, 3)))
                     .map_err(|error| error.to_string())?;

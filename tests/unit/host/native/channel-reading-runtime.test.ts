@@ -3,19 +3,25 @@ import { botSettings, type Bot } from '../../../../src/shared/bots'
 import { runGroupTurn } from '../../../../src/main/bots/groups/runtime'
 import { perceptionNotes } from '../../../../src/main/bots/runtime'
 
-async function read(answer: string, usedTools = false) {
+async function read(answer: string, usedTools = false, endTurn = false) {
   const member = { botId: 'me', name: '星', duty: '' }
   const remember = vi.fn(async () => {})
   const result = await runGroupTurn({ id: 't', phase: 'direct', member, externalChannel: true,
     group: { id: 'g', name: '群', mode: 'free', rounds: 1, announcement: '', host: 'me', members: [member] },
     messages: [{ seq: 1, time: 2, botId: null, name: '甲', text: '稍等', notice: 0 }],
     reading: { updates: [], mentions: [1], waitedSeconds: 0 } },
-  { settings: botSettings('direct') } as Bot, new AbortController().signal, {
-    history: async () => [], prepare: async () => ({ details: {} }), call: async () => {}, remember,
+  { settings: botSettings(endTurn ? 'cognition' : 'direct') } as Bot, new AbortController().signal, {
+    history: async () => [], prepare: async () => ({ details: {}, endTurn }), call: async () => {}, remember,
     respond: async (_, __, ___, project) => project(answer, usedTools)
   })
   return { result, remember }
 }
+
+test('a decision can end a group turn before action while retaining the incoming message', async () => {
+  const { result, remember } = await read('意外执行', false, true)
+  expect(result).toMatchObject({ text: '', silence: 'pass' })
+  expect(remember).toHaveBeenCalledWith([expect.objectContaining({ role: 'user' })], false)
+})
 
 test('only a standalone valid wait before tools can schedule another group action', async () => {
   const waiting = await read('[[WAIT:5]]')
@@ -24,7 +30,7 @@ test('only a standalone valid wait before tools can schedule another group actio
   const acted = await read('[[WAIT:5]]', true)
   expect(acted.result.waitSeconds).toBeUndefined()
   expect(acted.result.text).toBe('')
-  expect(acted.remember).toHaveBeenCalledWith([expect.objectContaining({ role: 'user' })])
+  expect(acted.remember).toHaveBeenCalledWith([expect.objectContaining({ role: 'user' })], false)
   expect((await read('已完成 [[WAIT:5]]', true)).result.text).toBe('已完成')
 })
 
@@ -45,6 +51,15 @@ test('distinguishes explicit silence, an empty result and stripped reading contr
 test('preserves the first indented code line in a channel answer', async () => {
   const code = '    [[NEXT]]\n正文'
   expect((await read('\r\n' + code)).result.text).toBe(code)
+})
+
+test('accepts wrapped perception JSON and reports distinct final format errors', () => {
+  const parse = (s: string) => perceptionNotes(s, new Date(), [], false)
+  expect(parse('检索完毕。\n```JSON\n{"perception":{"dialogue":"确认时间"}}\n```').notes).toContain('确认时间')
+  expect(parse('{"dialogue":[]}').formatError).toBeUndefined()
+  expect(parse('  ').formatError).toContain('未返回文字')
+  expect(parse('{"dialogue":[').formatError).toContain('完整')
+  expect(parse('{"facts":["错字段"]}').formatError).toContain('facts')
 })
 
 test('a wait-only perception is complete only during group reading', () => {

@@ -85,7 +85,7 @@ fn commits_page_ownership_before_another_layout_or_release() {
         gpui_base::init(cx);
         let commits = Rc::new(RefCell::new(Vec::new()));
         let log = commits.clone();
-        let window = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let window = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| TopbarView::new(window, cx, TopbarState::default(), false, DockHandle::default(),
                 Box::new(move |tab, _, _| log.borrow_mut().push(tab)),
                 Box::new(|_, _, _| panic!("tab selection requested window close"))))
@@ -116,7 +116,7 @@ fn window_close_uses_its_own_callback_and_rejects_secondary_releases() {
         gpui_base::init(cx);
         let calls = Rc::new(RefCell::new(Vec::new()));
         let log = calls.clone();
-        let window = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let window = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| TopbarView::new(window, cx, TopbarState::default(), false, DockHandle::default(),
                 Box::new(|_, _, _| panic!("window close requested tab selection")),
                 Box::new(move |owner, _, _| log.borrow_mut().push(owner.entity_id()))))
@@ -157,7 +157,11 @@ fn trapezoid_projects_through_resized_measured_slots() {
     let bordered = Slot::measure(127.0, 1.0, 88.0).lamp(glass(284.0), None).unwrap();
     assert_eq!(bordered.trapezoid_corners(), first.trapezoid_corners());
     for light in [bordered, tab, clipped] {
-        let silhouette = high_contrast_tab(light).unwrap().bounds;
+        let mask = gpui::ContentMask { bounds: gpui::bounds(point(px(0.), px(0.)), gpui::size(px(800.), px(600.))) };
+        let path = gpui::PaintedPath::new(high_contrast_tab(light).unwrap(), 1., mask, gpui::rgb(0xffffff).into());
+        let mut paints = vec![];
+        path.append_to(&mut paints, &mut vec![], &mut vec![]);
+        let silhouette = paints[0].bounds;
         let [top_left, _, foot, foot_left] = light.trapezoid_corners().unwrap();
         assert!((silhouette.origin.y.as_f32() - top_left[1]).abs() < 0.01);
         assert!((silhouette.bottom().as_f32() - foot[1]).abs() < 0.01);
@@ -230,7 +234,7 @@ fn split_and_close_keep_the_full_tab_strip_and_shortcuts() {
         dock.measure(Bounds::new(point(px(0.), px(91.)), gpui::size(px(1200.), px(800.))));
         dock.enabled(true);
         let selection = dock.clone();
-        let win = cx.open_window(gpui::WindowOptions {
+        let win = cx.open_window_sync(gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), gpui::size(px(1500.), px(900.))))),
             ..Default::default()
@@ -304,7 +308,7 @@ fn branch_children_click_once_and_hold_to_split_without_reordering() {
         dock.enabled(true);
         let selection = dock.clone();
         let clicks = Rc::new(RefCell::new(Vec::new()));
-        let win = cx.open_window(gpui::WindowOptions {
+        let win = cx.open_window_sync(gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), gpui::size(px(1800.), px(900.))))),
             ..Default::default()
@@ -371,7 +375,7 @@ fn unified_bar_keeps_identity_and_layout_through_settings() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let shared = TopbarState::default();
-        let win = cx.open_window(gpui::WindowOptions {
+        let win = cx.open_window_sync(gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), gpui::size(px(680.), px(480.)),
             ))),
@@ -475,7 +479,7 @@ fn real_topbar_button_and_key_packets_emit_one_navigation_each() {
         let terminal_tabs = Rc::new(Cell::new(0));
         let mut bar = None;
         let mut terminal = None;
-        let win = cx.open_window(gpui::WindowOptions {
+        let win = cx.open_window_sync(gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), gpui::size(px(680.), px(480.)),
             ))),

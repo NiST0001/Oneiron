@@ -19,7 +19,7 @@ export interface ChannelMemory {
   input: import('../../shared/bots').BotTurnEntry
   evidence?: import('./memory-evidence').Evidence[]
   tasks: string[]
-  source?: { understanding: string; decision: string }
+  source?: { understanding?: string; decision: string }
   memories?: import('../../shared/bots').Fact[]
 }
 export type GroupTurn = Omit<ProtocolTurn, 'messages'> & {

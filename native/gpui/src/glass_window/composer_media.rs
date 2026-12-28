@@ -78,7 +78,6 @@ impl RootView {
 
     #[cfg(not(target_os = "linux"))]
     pub(super) fn desktop_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use gpui::EntityInputHandler;
         if self.clipboard_read.is_some() || !self.clipboard_paste_allowed(window, cx)
             || !self.content.read(cx).owns_text_focus(window, cx)
             || self.content.update(cx, |view, cx| view.clipboard_paste_input_blocked(window, cx)) { return; }
@@ -87,7 +86,7 @@ impl RootView {
         let Some(entry) = clipboard_attachment::desktop_entry(item, target.is_some()) else { return; };
         if let gpui::ClipboardEntry::String(text) = entry {
             if let Some(input) = desktop_keys::editor(window, cx) {
-                input.update(cx, |input, cx| input.replace_text_in_range(None, &text.text, window, cx));
+                input.update(cx, |input, cx| crate::controls::replace_explicit_text(input, None, &text.text, window, cx));
             }
             return;
         }

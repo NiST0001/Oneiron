@@ -464,12 +464,15 @@ it('runs a cognitive group member on its own model, with social evidence and no 
     const text = task.name === 'understanding' ? '{"memoryIds":["memory"]}' : task.name === 'decision'
       ? '{"goal":"讨论","contacts":{"people":[{"id":"bot:1","name":"小白兔","impression":"细心"}]}}'
       : task.name === 'memory' ? '[]' : '好'
+    if (task.name === 'understanding') expect(JSON.parse(task.task).room.announcement).toBe('第一幕')
+    if (task.name === 'decision') expect(JSON.parse(task.task).memorySearchResults).toMatchObject([{ content: '红色' }])
     if (task.name === 'group') {
       if (cancel) await runtime.group('cancelled', true)
       expect(task.model).toEqual(model)
       expect(task.workerPrompt).toContain('本群职责：主持')
       expect(task.workerSession?.getSessionFile()).toBeUndefined()
-      expect(JSON.parse(task.task)).toMatchObject({ persona:'冷静', memorySearchResults:[{content:'红色'}], room:{ announcement:'第一幕' } })
+      expect(JSON.parse(task.task)).toMatchObject({ persona:'冷静', decision:'目标：讨论' })
+      expect(task.task).not.toMatch(/红色|第一幕/)
     }
     return { name:task.name, status:'completed', text }
   },root,[],() => true)

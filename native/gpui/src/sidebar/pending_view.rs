@@ -381,7 +381,7 @@ mod tests {
             let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), size(px(1000.), px(800.)),
             ))), ..Default::default() };
-            let handle = cx.open_window(options, |win, cx| {
+            let handle = cx.open_window_sync(options, |win, cx| {
                 let sidebar = cx.new(|cx| {
                     let mut view = SidebarView::new(win, cx, Default::default(), false);
                     view.start_in_sessions();

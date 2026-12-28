@@ -17,7 +17,7 @@ fn face(card: bool) -> gpui::AnyElement {
 struct Host(Entity<SidebarView>);
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let menu = self.0.update(cx, |v, cx| v.row_menu_overlay(&Default::default(), window, cx));
+        let menu = self.0.update(cx, |v, cx| v.row_menu_overlay(&Default::default(), &Default::default(), window, cx));
         div().size_full().child(self.0.clone()).children(menu)
     }
 }
@@ -35,7 +35,7 @@ fn bot_sidebar_selects_by_id_and_keeps_search_across_settings() {
         let requests = Rc::new(RefCell::new(Vec::new()));
         let opened = Rc::new(RefCell::new(Vec::new()));
         let mut rail = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(360.), px(680.))))),
             ..Default::default()
         }, |window, cx| {

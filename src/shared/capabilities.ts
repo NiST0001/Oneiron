@@ -15,6 +15,7 @@ export const ONEIRON_TOOLS = {
   blockSender: 'oneiron_block_sender',
   outreach: 'oneiron_outreach',
   avatar: 'oneiron_avatar',
+  relationship: 'oneiron_relationship',
   pluginTool: 'oneiron_plugin_tool',
   memorySearch: 'oneiron_cognition_memory_search',
   memoryRequest: 'oneiron_cognition_memory_request'

@@ -39,6 +39,18 @@ export function windowStart<T>(items: T[], messageOf: (item: T) => Message | und
   return turns ? start : 0
 }
 
+// Each delivered steering message gets its own plan. Keep the complete tool chain
+// since this run began, including calls before the latest correction.
+export function actionContext(messages: Message[], plans: string[]) {
+  const recent = botContext(messages, { contextTurns: plans.length, contextTokens: Infinity })
+  let index = plans.length
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const message = recent[i]!
+    if (message.role === 'user') recent[i] = { ...message, content: plans[--index]! }
+  }
+  return recent
+}
+
 export function botContext(messages: Message[], settings = defaultBotWindow) {
   const system = getCurrentSystemMessage(messages)
   const recent: Message[] = settings.contextTurns ? messages.slice(windowStart(messages, m => m, settings)).filter(visible) : []

@@ -480,7 +480,7 @@ mod tests {
             for width in [1000., 390.] {
                 let selected = Rc::new(RefCell::new(Vec::new()));
                 let mut editor = None;
-                let win = cx.open_window(WindowOptions {
+                let win = cx.open_window_sync(WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(900.))))),
                     ..Default::default()
                 }, |window, cx| {

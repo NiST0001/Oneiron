@@ -50,7 +50,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         let frame = Frame::default();
         frame.borrow_mut().lighting = true;
         let host = cx.new(|_| Host(panel.clone(), frame.clone()));
-        let window = cx.open_window(WindowOptions::default(), |window,cx|
+        let window = cx.open_window_sync(WindowOptions::default(), |window,cx|
             cx.new(|cx| gpui_base::Root::new(host,window,cx))).unwrap();
         let window = AnyWindowHandle::from(window);
         let respond = |payload: Value, cx: &mut gpui::App| panel.update(cx, |p,cx| {
@@ -245,7 +245,7 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         assert_eq!(panel.read(cx).rooms.pending[0].0, "b");
         let counts = panel.read(cx).rooms.pending[0].1.counts;
         assert_eq!((counts.permissions, counts.questions), (1, 1));
-        click(4, cx); // The member shortcut follows the discussion modes and YOLO.
+        click(6, cx); // Pending member shortcut follows modes, YOLO, settings and refresh.
         assert_eq!(panel.read(cx).wire.pending_args("open").unwrap()["botId"], "b");
         cards.update(cx, |v,cx| {
             v.update_permissions(1, &json!([]), cx);

@@ -1,7 +1,7 @@
 //! Per-slot single-line text layout. Keep GPUI's intrinsic and ellipsized
 //! shapes separately: flex probes both widths on the same frame.
 use gpui::{App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, Pixels, SharedString, Size, TextOverflow, TextStyle, TruncateFrom,
+    LayoutId, Pixels, SharedString, Size, TextOverflow, TextStyle, TruncateFrom,
     Window, WrappedLine};
 use std::{cell::{OnceCell, RefCell}, rc::Rc};
 
@@ -25,11 +25,6 @@ impl TitleCache {
     pub(super) fn title(&self, text: SharedString) -> Title {
         Title { text, cache: self.0.get_or_init(Default::default).clone() }
     }
-}
-
-impl IntoElement for Title {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
 }
 
 impl Element for Title {
@@ -124,7 +119,7 @@ fn session_title_matches_native_ellipsis_after_width_and_weight_changes() {
     }
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let view = cx.open_window(Default::default(), |_, cx|
+        let view = cx.open_window_sync(Default::default(), |_, cx|
             cx.new(|_| Probe(TitleCache::default(), 110., FontWeight::NORMAL))).unwrap();
         for (width, weight) in [(110., FontWeight::NORMAL), (680., FontWeight::NORMAL), (90., FontWeight::SEMIBOLD)] {
             view.update(cx, |view, window, cx| {

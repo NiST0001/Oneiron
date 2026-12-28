@@ -23,7 +23,9 @@ impl EditorSlot {
         let mut tokens = self.image_tokens.borrow().clone();
         let Some(next) = tokens.edit(text, plan, image) else { return false; };
         if !self.media.clone().append(DraftMedia::default(), &next) { return false; }
-        self.input.update(cx, |input, cx| input.replace_text_in_range(Some(plan.range.clone()), &plan.text, window, cx));
+        self.input.update(cx, |input, cx| {
+            crate::controls::replace_explicit_text(input, Some(plan.range.clone()), &plan.text, window, cx);
+        });
         self.inline_changes.set(self.inline_changes.get() + 1);
         if &*self.input.read(cx).value() != next.as_str() {
             self.image_tokens.borrow_mut().clear();

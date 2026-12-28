@@ -14,6 +14,82 @@ type Pos = Point<Pixels>;
 fn pos(x: f32, y: f32) -> Pos { point(px(x), px(y)) }
 fn scaled(p: Pos, factor: f32) -> Pos { point(p.x * factor, p.y * factor) }
 type Rect = Bounds<Pixels>;
+
+// Store project row numbers, never projected bounds: camera and drag change every frame.
+#[derive(Default)]
+pub(super) struct BoardIndex {
+    project: String,
+    file: String,
+    revision: Value,
+    canvas: String,
+    folder: String,
+    assets: BTreeMap<String, usize>,
+    children: BTreeMap<String, usize>,
+    cards: Vec<(&'static str, usize, usize)>,
+    pins: BTreeMap<String, usize>,
+    edges: Vec<(usize, usize)>,
+}
+
+impl BoardIndex {
+    fn sync(&mut self, data: &Value, canvas: &str, folder: &str) {
+        let project = &data["project"];
+        let file = label(&data["entry"]["file"]);
+        let changed = self.project != id(project) || self.file != file || self.revision.is_null()
+            || self.revision != project["revision"];
+        if changed {
+            self.project = id(project).to_owned();
+            self.file = file.to_owned();
+            self.revision = project["revision"].clone();
+            self.assets = rows(&project["assets"]).iter().enumerate().map(|(i, a)| (id(a).to_owned(), i)).collect();
+        } else if self.canvas == canvas && self.folder == folder { return; }
+        self.canvas = canvas.to_owned();
+        self.folder = folder.to_owned();
+        self.children.clear();
+        self.cards.clear();
+        self.pins.clear();
+        self.edges.clear();
+        for list in ["nodes", "nodeFolders"] {
+            let members = rows(&project[list]).iter().enumerate().filter(|(_, n)| canvas_of(n) == canvas);
+            for (ordinal, (row, n)) in members.enumerate() {
+                let parent = label(&n["folderId"]);
+                *self.children.entry(parent.to_owned()).or_default() += 1;
+                if parent != folder { continue; }
+                if kind(n) != "folder" { self.pins.insert(id(n).to_owned(), self.cards.len()); }
+                self.cards.push((list, row, ordinal));
+            }
+        }
+        for (end, &(list, row, _)) in self.cards.iter().enumerate() {
+            let node = &project[list][row];
+            if kind(node) == "folder" { continue; }
+            for key in rows(&node["inputs"]).iter().map(label) {
+                if let Some(&start) = self.pins.get(key) { self.edges.push((start, end)); }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn board_index_tracks_canvas_ordinals_folder_edges_and_asset_rows() {
+    let mut data = json!({"project":{"id":"p","revision":1,"assets":[{"id":"asset"}],"nodes":[
+        {"id":"other","canvasId":"b"}, {"id":"inside","folderId":"folder"}, {"id":"a"},
+        {"id":"out","inputs":["inside","a","other"]}],"nodeFolders":[{"id":"folder","kind":"folder"}]}});
+    let mut index = BoardIndex::default();
+    index.sync(&data, "default", "");
+    assert_eq!(index.cards, [("nodes", 2, 1), ("nodes", 3, 2), ("nodeFolders", 0, 0)]);
+    assert_eq!(index.edges, [(0, 1)]);
+    assert_eq!(index.children["folder"], 1);
+    index.sync(&data, "default", "folder");
+    assert_eq!(index.cards, [("nodes", 1, 0)]);
+    assert!(index.edges.is_empty());
+    index.sync(&data, "b", "");
+    assert_eq!(index.cards, [("nodes", 0, 0)]);
+    data["project"]["revision"] = json!(2);
+    data["project"]["assets"] = json!([{"id":"new"}, {"id":"asset"}]);
+    index.sync(&data, "b", "");
+    assert_eq!(index.assets["asset"], 1);
+}
+
 fn item_rect(node: &Value) -> Rect {
     let w = node["width"].as_f64().map_or(WIDTH, |v| v as f32);
     let h = node["height"].as_f64().map_or(HEIGHT, |v| v as f32);
@@ -443,20 +519,25 @@ impl CreationPanel {
         true
     }
 
-    pub(super) fn wiring(&self) -> Vec<(Pos, Pos, u32, bool)> {
-        let nodes = self.visible_items().map(|(_, n)| n).filter(|n| kind(n) != "folder");
-        let pins: BTreeMap<_, _> = nodes.clone().map(|n| (id(n), (self.board.bounds(n), tone(n, self.palette)))).collect();
-        let mut lines = Vec::new();
-        for n in nodes {
-            let end = port(pins[id(n)].0, false);
-            for key in rows(&n["inputs"]).iter().map(label) {
-                if let Some(&(start, color)) = pins.get(key) {
-                    lines.push((port(start, true), end, color, self.picked(key) || self.picked(id(n))));
-                }
-            }
+    pub(super) fn board_cards(&self) -> Vec<(usize, &Value, Rect)> {
+        let project = &self.data["project"];
+        self.board.index.cards.iter().map(|&(list, row, ordinal)| {
+            let n = &project[list][row];
+            (ordinal, n, self.board.bounds(n))
+        }).collect()
+    }
+
+    pub(super) fn wiring(&self, cards: &[(usize, &Value, Rect)]) -> Vec<(Pos, Pos, u32, bool)> {
+        let index = &self.board.index;
+        let mut lines = Vec::with_capacity(index.edges.len());
+        for &(start, end) in &index.edges {
+            let (_, source, a) = cards[start];
+            let (_, target, b) = cards[end];
+            lines.push((port(a, true), port(b, false), tone(source, self.palette), self.picked(id(source)) || self.picked(id(target))));
         }
         if let Some(Drag { id, at, gesture: Gesture::Wire { output }, .. }) = &self.board.drag
-            && let Some(&(b, _)) = pins.get(id.as_str()) {
+            && let Some(&i) = index.pins.get(id) {
+            let b = cards[i].2;
             let (a, b) = if *output { (port(b, true), *at) } else { (*at, port(b, false)) };
             lines.push((a, b, self.palette.selection_ink(), true));
         }
@@ -468,7 +549,9 @@ impl CreationPanel {
         let owner = cx.weak_entity();
         let rect = self.board.rect.clone();
         let camera = self.board.camera;
-        let lines = self.wiring();
+        self.board.index.sync(&self.data, &self.board.canvas, &self.board.folder);
+        let cards = self.board_cards();
+        let lines = self.wiring(&cards);
         let surface = canvas(move |b, window, _| {
             if rect.replace(b).size != b.size { window.request_animation_frame(); }
         }, move |b, _, window, _| {
@@ -559,17 +642,17 @@ impl CreationPanel {
                 }
                 cx.stop_propagation(); cx.notify();
             })).child(surface);
-        if self.visible_items().next().is_none() {
+        if cards.is_empty() {
             return graph.flex().flex_col().items_center().justify_center().gap_2()
                 .child(studio::heading(crate::i18n::tr("从一个节点开始")))
                 .child(studio::caption(crate::i18n::tr("右键添加节点或文件夹"), p));
         }
-        let assets: BTreeMap<_, _> = rows(&self.data["project"]["assets"]).iter().map(|a| (id(a), a)).collect();
         let clip = Bounds::new(Pos::default(), self.board.rect.get().size);
-        for (i, node) in self.paint_order() {
-            let b = self.board.bounds(node);
+        let front = cards.iter().find(|(_, n, _)| id(n) == self.selected);
+        for &(i, node, b) in cards.iter().filter(|(_, n, _)| id(n) != self.selected).chain(front) {
             if !clip.is_empty() && clip.intersect(&b).is_empty() { continue; }
-            let asset = assets.get(label(&self.data["nodeOutputs"][id(node)])).copied();
+            let asset = self.board.index.assets.get(label(&self.data["nodeOutputs"][id(node)]))
+                .map(|&i| &self.data["project"]["assets"][i]);
             graph = graph.child(self.node_card((i, node), b, asset, window, cx));
         }
         if let Some(area) = self.board.marquee() {
@@ -606,7 +689,7 @@ impl CreationPanel {
         let w = (b.size.width.as_f32() - 20. * k).max(1.);
         let preview = studio::media_well().h(px(h)).flex_none();
         let preview = if folder {
-            let count = items(&self.data["project"], &self.board.canvas, key).count();
+            let count = self.board.index.children.get(key).copied().unwrap_or_default();
             preview.gap_1().child(crate::sidebar::entry_icon(true))
                 .when(k >= 0.55, |d| d.text_size(type_px(15.) * k).child(crate::tr_format!("{count} 项", "{count} items")))
         } else if let Some(dots) = self.node_generation(key, cx) {

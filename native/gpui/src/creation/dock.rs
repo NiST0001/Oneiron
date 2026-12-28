@@ -37,6 +37,8 @@ impl CreationPanel {
                 if !other.editing_entity() {
                     other.switch_page(self.page, &self.selected, None);
                 }
+            } else if self.page == CreationPage::Text && !self.selected.is_empty() {
+                other.open_text_asset(&self.selected, cx);
             } else if !self.selected.is_empty() {
                 other.switch_page(self.page, &self.selected, None);
             } else if self.page == CreationPage::Video && let Some(position) = self.video_position() {
@@ -122,7 +124,7 @@ fn split_editors_share_the_first_open_and_route_replies_back_to_their_own_contro
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut workbench = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(1400.), px(840.))))),
             ..Default::default()
         }, |window, cx| {

@@ -35,6 +35,7 @@ pub type VideoBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 pub(crate) struct SlotState {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    // Identifies plane bytes and addressing. Colour metadata only changes the binding.
     pub(crate) version: u64,
     pub(crate) pixels: VideoBytes,
     pub(crate) yuv: Option<Yuv420Layout>,
@@ -90,8 +91,12 @@ impl VideoTexture {
             return false;
         }
         let mut state = self.slot.state.lock().unwrap();
-        if (state.width, state.height, state.yuv) == (width, height, yuv)
-            && Arc::ptr_eq(&state.pixels, &pixels) { return true; }
+        if (state.width, state.height) == (width, height) && Arc::ptr_eq(&state.pixels, &pixels) {
+            if let (Some(old), Some(new)) = (&mut state.yuv, yuv) {
+                old.info = new.info;
+            }
+            if state.yuv == yuv { return true; }
+        }
         *state = SlotState { width, height, version: state.version.wrapping_add(1), pixels, yuv };
         true
     }

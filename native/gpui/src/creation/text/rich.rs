@@ -82,6 +82,7 @@ pub(in crate::creation) struct RichDoc {
     pub(super) loaded: String,
     pub(super) palette: NativePalette,
     blocks: Vec<RichBlock>,
+    source_len: usize,
     pub(super) active: Option<u64>,
     pub(super) next_id: u64,
 }
@@ -133,15 +134,48 @@ fn block_source(kind: &BlockKind, text: &str, ranges: &InlineRanges) -> String {
     }
 }
 
+// One UTF-8 edit when returning to code mode, preserving the editor's undo history.
+fn source_edit<'a>(old: &str, new: &'a str) -> Option<(Range<usize>, &'a str)> {
+    let prefix = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+    if prefix == old.len() && prefix == new.len() { return None; }
+    let start = old.floor_char_boundary(prefix);
+    let suffix = old[start..].bytes().rev().zip(new[start..].bytes().rev())
+        .take_while(|(a, b)| a == b).count();
+    let end = old.ceil_char_boundary(old.len() - suffix);
+    Some((start..end, &new[start..new.len() - (old.len() - end)]))
+}
+
 impl RichDoc {
+    pub(super) fn source(&self) -> String {
+        let mut source = String::with_capacity(self.source_len);
+        for (index, block) in self.blocks.iter().enumerate() {
+            if index > 0 { source.push('\n'); }
+            source.push_str(&block.source);
+        }
+        source
+    }
+
+    fn matches_source(&self, mut saved: &str) -> bool {
+        if saved.len() != self.source_len { return false; }
+        for (index, block) in self.blocks.iter().enumerate() {
+            if index > 0 {
+                let Some(rest) = saved.strip_prefix('\n') else { return false; };
+                saved = rest;
+            }
+            let Some(rest) = saved.strip_prefix(block.source.as_str()) else { return false; };
+            saved = rest;
+        }
+        saved.is_empty()
+    }
+
     fn make_block(&mut self, block: ParsedBlock, window: &mut Window, cx: &mut Context<CreationPanel>) -> RichBlock {
         let id = self.next_id;
         self.next_id += 1;
         let label = crate::tr_format!("文本第 {id} 段", "Text block {id}").into();
         let editor = new_rich_editor(&block.inline.text, self.palette, label, window, cx);
         let styles = InlineStyles::new(&editor, &block.inline.ranges, self.palette, cx);
-        let subscription = cx.subscribe_in(&editor, window, move |this, editor, event, window, cx| {
-            this.text_rich_events(id, editor, event, window, cx);
+        let subscription = cx.subscribe(&editor, move |this, editor, event, cx| {
+            this.text_rich_events(id, &editor, event, cx);
         });
         let lines = outline::lines(&block.source).collect();
         RichBlock { id, kind: block.kind, editor, styles, rows: 1, lines,
@@ -168,7 +202,7 @@ impl CreationPanel {
         let palette = self.palette;
         let mut doc = RichDoc {
             loaded: self.text.loaded.clone(), palette, blocks: Vec::new(),
-            active: None, next_id: 1,
+            active: None, next_id: 1, source_len: source.len(),
         };
         for block in parsed {
             let row = doc.make_block(block, window, cx);
@@ -182,15 +216,33 @@ impl CreationPanel {
         if self.text.mode == mode { return; }
         match mode {
             Mode::Render => {
+                self.text_close_find(cx);
                 self.text.mode = Mode::Render;
                 self.mention = None;
                 self.text_ensure_rich(window, cx);
                 self.text_focus_active_rich(window, cx);
             }
             Mode::Code => {
-                self.text.rich = None;
+                let rich = self.text.rich.take();
                 self.text.mode = Mode::Code;
                 if let Some(editor) = self.text.editor.clone() {
+                    if let Some(doc) = rich.filter(|doc| doc.loaded == self.text.loaded && self.text.editor_pending.is_none()) {
+                        let source = doc.source();
+                        if let Some((range, replacement)) = source_edit(&editor.read(cx).value(), &source) {
+                            editor.update(cx, |state, cx| {
+                                let selection = state.selected_range();
+                                let reversed = state.cursor() == selection.start && !selection.is_empty();
+                                let remap = |offset: usize| {
+                                    if offset < range.start { offset }
+                                    else { range.start + replacement.len() + offset.saturating_sub(range.end) }
+                                };
+                                let selection = remap(selection.start)..remap(selection.end);
+                                state.replace_ranges([(range, replacement)], window, cx);
+                                state.set_selected_range_with_direction(selection, reversed, cx);
+                                state.apply_highlighter_fold_candidates(outline::fold_ranges(&self.text.outline), cx);
+                            });
+                        }
+                    }
                     let focus = editor.focus_handle(cx);
                     window.focus(&focus, cx);
                 }
@@ -209,37 +261,32 @@ impl CreationPanel {
         window.focus(&focus, cx);
     }
 
-    pub(super) fn text_rich_events(&mut self, id: u64, editor: &Entity<EditorState>,
-        event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn text_rich_events(&mut self, id: u64, editor: &Entity<EditorState>,
+        event: &InputEvent, cx: &mut Context<Self>) {
         if self.text.mode != Mode::Render { return; }
         let Some(doc) = self.text.rich.as_mut() else { return; };
         let Some(index) = doc.blocks.iter().position(|block| block.id == id && &block.editor == editor) else { return; };
         match event {
             InputEvent::Focus => doc.active = Some(id),
-            InputEvent::Change => self.text_sync_rich_source(Some(index), window, cx),
+            InputEvent::Change => self.text_sync_rich_source(Some(index), cx),
             _ => return,
         }
         cx.notify();
     }
 
     // Inserted blocks already carry their source. Only rebuild the edited block's styles.
-    fn text_sync_rich_source(&mut self, changed: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    fn text_sync_rich_source(&mut self, changed: Option<usize>, cx: &mut Context<Self>) {
         let Some(doc) = self.text.rich.as_mut() else { return; };
+        self.text.source_lines.clear();
         if let Some(index) = changed {
             let block = &mut doc.blocks[index];
-            block.source = block_source(&block.kind, &block.editor.read(cx).value(), &block.styles.ranges(cx));
+            let source = block_source(&block.kind, &block.editor.read(cx).value(), &block.styles.ranges(cx));
+            doc.source_len = doc.source_len - block.source.len() + source.len();
+            block.source = source;
             block.lines = outline::lines(&block.source).collect();
         }
-        let Some(editor) = self.text.editor.clone() else { return; };
-        let mut source = String::with_capacity(editor.read(cx).value().len());
-        for (index, block) in doc.blocks.iter().enumerate() {
-            if index > 0 { source.push('\n'); }
-            source.push_str(&block.source);
-        }
-        if editor.read(cx).value().as_ref() == source { return; }
         (self.text.stats, self.text.outline) = summarize(doc.blocks.iter().flat_map(|b| b.lines.iter().cloned()));
-        self.text.dirty = self.text.docs.get(&self.text.loaded).is_some_and(|doc| doc.content != source);
-        editor.update(cx, |state, cx| state.set_value(source, window, cx));
+        self.text.dirty = self.text.docs.get(&self.text.loaded).is_some_and(|saved| !doc.matches_source(&saved.content));
         self.text.outline_active = None;
     }
 

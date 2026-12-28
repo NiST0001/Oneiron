@@ -57,6 +57,14 @@ impl Workspace {
                 self.dirty = true;
                 return;
             }
+            SessionMenuOperation::Organize(RowOrganizerAction::Move) => {
+                let Some(folder) = &intent.drop_target else { return; };
+                self.notice = None;
+                self.save_sidebar_patch(SidebarPatch { cwd: row.target.cwd.clone(),
+                    change: serde_json::json!({"type":"moveSession","path":row.target.session_path,
+                        "sessionId":row.target.session_id,"folderId":folder.id}) });
+                return;
+            }
             SessionMenuOperation::Archive => {
                 self.notice = None;
                 self.save_sidebar_patch(SidebarPatch { cwd: row.target.cwd.clone(),

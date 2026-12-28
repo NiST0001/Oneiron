@@ -165,7 +165,7 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       if (task.botStage) {
         if (task.name === 'understanding') expect(JSON.parse(task.task).wakeIntent).toContain('check')
         else expect(task.task).not.toMatch(/wakeIntent|recentDialogue/)
-        return { name: task.name, status: 'completed', text: task.name === 'decision' ? '{"steps":[]}' : '{"dialogue":[]}' }
+        return { name: task.name, status: 'completed', text: task.name === 'decision' ? result === 'rest' ? '{"endTurn":true}' : '{"steps":[]}' : '{"dialogue":[]}' }
       }
       expect(task.botWakeup).toBe(true)
       if (mode === 'cognition') {
@@ -215,6 +215,13 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
     expect(messages).toHaveLength(1)
     expect(historyPage(join(home, 'runtime'), 'wakeup', 0, 10).items).toMatchObject([
       { status: 'completed', summary: 'checked', message: 'ready', intent: 'check' }])
+    if (mode === 'cognition') {
+      result = 'rest'
+      stages.length = 0
+      expect(await runtime.wake('rest')).toBe('completed')
+      expect(stages).toEqual(['understanding', 'decision'])
+      expect(messages).toHaveLength(1)
+    }
     if (mode === 'direct') {
       result = 'cancel'
       expect(await runtime.wake('cancel')).toBe('aborted')

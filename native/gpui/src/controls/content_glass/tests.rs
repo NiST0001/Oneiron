@@ -136,7 +136,7 @@ fn compact_buttons_use_strong_frost_and_menu_hover_keeps_its_popup_material() {
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(0.), px(0.)), size(px(420.), px(640.)),
         ))), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|_| Menu(frame.clone()))).unwrap();
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|_| Menu(frame.clone()))).unwrap();
         AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             window.draw(cx).clear(cx);
             let f = frame.borrow();
@@ -179,7 +179,7 @@ fn real_history_code_is_scoped_but_model_and_thinking_keep_ordinary_raised() {
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(0.), px(0.)), size(px(780.), px(640.)),
         ))), ..Default::default() };
-        let win = cx.open_window(options, |window, cx| {
+        let win = cx.open_window_sync(options, |window, cx| {
             let drawers = [false, true].map(|thinking| {
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 panel.update(cx, |panel, cx| {
@@ -330,7 +330,7 @@ fn shared_picker_keeps_a_fixed_plate_and_mounts_only_visible_deferred_options() 
             |bounds, _, cx| cx.global::<Plate>().0.set(Some(bounds)), |_, _, _, _| {},
         ).absolute().inset_0().size_full().into_any_element()));
         let frame = Frame::default();
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let picker = cx.new(|cx| Picker(Default::default(), cx.focus_handle()));
             let host = cx.new(|_| Host(picker, frame.clone()));
             cx.new(|cx| gpui_base::Root::new(host, window, cx))
@@ -373,7 +373,7 @@ fn popup_deferred_draw_publishes_same_window_snapshot_and_retires_hidden_or_stal
         let open = |cx: &mut App| {
             let frame = Frame::default();
             let seen = Rc::new(Observations::default());
-            let win = cx.open_window(options(), |_, cx| cx.new(|_| Probe {
+            let win = cx.open_window_sync(options(), |_, cx| cx.new(|_| Probe {
                 frame: frame.clone(), enabled: true, open: true, observations: seen.clone(),
             })).unwrap();
             (win, frame, seen)

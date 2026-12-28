@@ -82,6 +82,7 @@ impl Grid {
 
 impl CreationPanel {
     pub(super) fn desk_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text_find_key(e, window, cx) { return; }
         let mods = e.keystroke.modifiers;
         if !self.ready() || self.mention.is_some() || self.managing_projects() || self.asset_menu.is_some()
             || self.video.browsing() || e.prefer_character_input || mods.function || mods.alt { return; }

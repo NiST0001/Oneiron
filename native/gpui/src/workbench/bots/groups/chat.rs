@@ -43,6 +43,13 @@ impl BotPanel {
         }).px_2().gap_1().selected(enabled)
             .accessibility_label(if enabled { tr("YOLO 已开启") } else { tr("YOLO 已关闭") })
             .child(crate::chat_view::yolo_indicator(enabled, glow, 0., None)));
+        let name = label(&group["name"]);
+        let id = label(&group["id"]);
+        let running = self.rooms.activity.get(id).is_some_and(|a| a.running);
+        actions = style::actions().w_full().child(self.badge(name, self.rooms.avatars.get(id), 40., running))
+            .child(div().text_size(px(19.)).min_w_0().truncate().child(name.to_owned())).child(actions)
+            .child(self.action("group-edit", tr("群设置"), window, cx, |p, cx| p.edit_group(p.rooms.current.clone(), cx)))
+            .child(self.action("group-refresh", tr("刷新"), window, cx, |p, cx| p.group_request("group.read", cx)));
         if let Some(name) = self.rooms.speaker().and_then(|id| member_name(group, id)).filter(|s| !s.is_empty()) {
             let title = crate::tr_format!("本轮：{} · {}", "This turn: {} · {}", mode(&self.rooms.running_mode), name);
             actions = actions.child(style::settings_hint(&title, p));
@@ -63,12 +70,6 @@ impl BotPanel {
                 }
             }).text_color(rgb(p.selection_ink())));
         }
-        let name = label(&group["name"]);
-        let id = label(&group["id"]);
-        let running = self.rooms.activity.get(id).is_some_and(|a| a.running);
-        style::actions().w_full().child(self.badge(name, self.rooms.avatars.get(id), 40., running))
-            .child(div().text_size(px(19.)).min_w_0().truncate().child(name.to_owned())).child(actions)
-            .child(self.action("group-edit", tr("群设置"), window, cx, |p, cx| p.edit_group(p.rooms.current.clone(), cx)))
-            .child(self.action("group-refresh", tr("刷新"), window, cx, |p, cx| p.group_request("group.read", cx)))
+        actions
     }
 }

@@ -205,7 +205,7 @@ fn chooser_opens_once_and_escape_returns_the_original_request() {
         let fixture = Fixture::new("separate");
         let picker = Picker::default();
         picker.borrow_mut().last_directory = Some(fixture.0.clone());
-        let parent = gpui::AnyWindowHandle::from(cx.open_window(Default::default(), |_, cx| cx.new(|_| Owner(picker.clone()))).unwrap());
+        let parent = gpui::AnyWindowHandle::from(cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Owner(picker.clone()))).unwrap());
         cx.to_async().spawn(async move |cx| {
             let _fixture = fixture;
             let id = cx.update(|cx| parent.update(cx, |_, w, cx| {
@@ -213,6 +213,8 @@ fn chooser_opens_once_and_escape_returns_the_original_request() {
                 w.refresh(); w.draw(cx).clear(cx);
                 id
             }).unwrap());
+            let opening = picker.borrow_mut().reads.pop().unwrap();
+            opening.await;
             let child = picker.borrow().child.unwrap();
             cx.update(|cx| parent.update(cx, |_, w, cx| {
                 assert_ne!(child, w.window_handle());
@@ -228,7 +230,19 @@ fn chooser_opens_once_and_escape_returns_the_original_request() {
             }).unwrap());
             assert!(picker.borrow().pending().is_none());
             assert_eq!(wait_for_selection(&picker, id).await, Some(PickerOutcome::Cancelled));
+
+            // Closing between the request and the async window builder must leave no child.
+            let closing = cx.update(|cx| parent.update(cx, |_, w, cx| {
+                let id = picker.borrow_mut().start(Mode::Files, w).unwrap();
+                w.refresh(); w.draw(cx).clear(cx);
+                assert!(picker.borrow().child.is_none());
+                picker.borrow_mut().begin_close();
+                id
+            }).unwrap());
             super::finish(&picker).await.unwrap();
+            assert_eq!(wait_for_selection(&picker, closing).await, None);
+            assert!(picker.borrow().child.is_none());
+            assert_eq!(cx.update(|cx| cx.windows()), vec![parent]);
             cx.update(|cx| cx.quit());
         }).detach();
     });
@@ -270,7 +284,7 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
         let mounted = Rc::new(RefCell::new(None));
         let capture = mounted.clone();
         cx.observe_new::<Browser>(move |_, _, cx| *capture.borrow_mut() = Some(cx.entity())).detach();
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(1024.), px(820.))))),
             ..Default::default()
         }, |window, cx| {

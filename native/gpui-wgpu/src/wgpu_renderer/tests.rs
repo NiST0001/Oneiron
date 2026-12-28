@@ -2,7 +2,7 @@ use super::*;
 use wgpu::naga;
 use gpui::{
     BorderStyle, ColorSpace, ContentMask, Corners, Edges, Hsla, MonochromeSprite,
-    PolychromeSprite, Quad, Shadow, Size, SubpixelSprite, Underline, linear_color_stop,
+    Point, PolychromeSprite, Quad, Shadow, Size, SubpixelSprite, Underline, linear_color_stop,
     linear_gradient,
 };
 // Run the offscreen pixel tests with --features test-support and the
@@ -24,7 +24,7 @@ fn globals_writes(
     gamma: GammaParams,
 ) -> Vec<(u64, Vec<u8>)> {
     let mut writes = Vec::new();
-    queued.write_changes(globals, gamma, 256, 512, |offset, bytes| {
+    queued.write_changes(globals, gamma, 256, |offset, bytes| {
         writes.push((offset, bytes.to_vec()));
     });
     writes
@@ -41,18 +41,13 @@ fn render_globals_skip_repeated_writes_and_keep_decode_transitions() {
         decode_source_srgb: 1,
         ..foreground
     };
-    let path = GlobalParams {
-        premultiplied_alpha: 0,
-        ..foreground
-    };
     let gamma = GammaParams::zeroed();
     let mut queued = QueuedRenderGlobals::default();
     assert_eq!(
         globals_writes(&mut queued, replay, gamma),
         [
             (0, bytemuck::bytes_of(&replay).to_vec()),
-            (256, bytemuck::bytes_of(&path).to_vec()),
-            (512, bytemuck::bytes_of(&gamma).to_vec()),
+            (256, bytemuck::bytes_of(&gamma).to_vec()),
         ],
     );
     // No submit step: a repeated prepare relies on the existing queued bytes.
@@ -69,7 +64,7 @@ fn render_globals_skip_repeated_writes_and_keep_decode_transitions() {
     }
     // A replacement buffer starts empty, even with identical inputs.
     let mut replacement = QueuedRenderGlobals::default();
-    assert_eq!(globals_writes(&mut replacement, foreground, gamma).len(), 3);
+    assert_eq!(globals_writes(&mut replacement, foreground, gamma).len(), 2);
 }
 
 #[test]
@@ -77,11 +72,11 @@ fn render_globals_compare_exact_bytes_per_uniform() {
     let mut queued = QueuedRenderGlobals::default();
     let mut globals = GlobalParams::zeroed();
     let mut gamma = GammaParams::zeroed();
-    assert_eq!(globals_writes(&mut queued, globals, gamma).len(), 3);
+    assert_eq!(globals_writes(&mut queued, globals, gamma).len(), 2);
     globals.viewport_size = [128.0, 72.0];
     assert_eq!(
         globals_writes(&mut queued, globals, gamma),
-        [0_u64, 256].map(|offset| (offset, bytemuck::bytes_of(&globals).to_vec())),
+        [(0, bytemuck::bytes_of(&globals).to_vec())],
     );
     globals.premultiplied_alpha = 1;
     assert_eq!(
@@ -100,7 +95,7 @@ fn render_globals_compare_exact_bytes_per_uniform() {
         gamma.grayscale_enhanced_contrast = contrast;
         assert_eq!(
             globals_writes(&mut queued, globals, gamma),
-            [(512, bytemuck::bytes_of(&gamma).to_vec())],
+            [(256, bytemuck::bytes_of(&gamma).to_vec())],
         );
         assert!(globals_writes(&mut queued, globals, gamma).is_empty());
     }
@@ -218,7 +213,7 @@ fn headless_projected_label_tracks_both_edges_and_its_clip() -> anyhow::Result<(
     let background = solid_quad(0., 0., 1000., 80., gpui::black());
     scene.insert_primitive(background);
     let glyph = |x, y, mask| MonochromeSprite {
-        order: 0, pad: 0, tile, color: gpui::white(),
+        order: 0, animation: Default::default(), tile, color: gpui::white(),
         bounds: solid_quad(x, y, 6., 8., gpui::white()).bounds,
         content_mask: ContentMask { bounds: mask }, transformation: TransformationMatrix::unit(),
     };
@@ -229,11 +224,10 @@ fn headless_projected_label_tracks_both_edges_and_its_clip() -> anyhow::Result<(
         bounds: p.bounds.scale(1.), corner_radii: p.corner_radii.scale(1.),
         background: p.background, border_color: p.border_color, ..background
     };
-    let layer = open.bounds.scale(1.);
     scene.insert_primitive(marker(open));
     // GPUI emits each shaped line in a layer. A tight local clip must
     // travel with the left label; the vertical scrollport stays fixed.
-    scene.push_layer(layer);
+    scene.push_layer();
     scene.insert_primitive(glyph(24., 36., solid_quad(24., 36., 6., 8., gpui::white()).bounds));
     scene.insert_primitive(glyph(960., 36., background.bounds));
     scene.pop_layer();
@@ -241,9 +235,8 @@ fn headless_projected_label_tracks_both_edges_and_its_clip() -> anyhow::Result<(
     scene.insert_primitive(glyph(400., 36., background.bounds));
     let [mut open, close] = crate::projected_text::markers(rect(490., 20., 80.), rect(496., 14., 78.), 1.);
     open.border_color.h = crate::projected_text::PANEL;
-    let layer = open.bounds.scale(1.);
     scene.insert_primitive(marker(open));
-    scene.push_layer(layer);
+    scene.push_layer();
     scene.insert_primitive(solid_quad(500., 36., 3., 8., gpui::white()));
     scene.insert_primitive(glyph(520., 36., background.bounds));
     scene.pop_layer();
@@ -353,6 +346,54 @@ fn headless_renderer_draws_quads_with_distinct_colors() -> anyhow::Result<()> {
 
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 #[test]
+fn headless_opening_glow_blurs_the_stamen_not_the_padded_quad() -> anyhow::Result<()> {
+    let mut renderer = WgpuHeadlessRenderer::new()?;
+    let mut scene = Scene::default();
+    let background = solid_quad(0., 0., 40., 40., gpui::black());
+    let shape = solid_quad(16., 16., 8., 8., gpui::red()).bounds;
+    let blur = gpui::ScaledPixels(3.);
+    scene.insert_primitive(background);
+    scene.insert_primitive(Shadow {
+        order: 0, blur_radius: blur, bounds: shape.dilate(blur * 3.),
+        corner_radii: Corners::default(), content_mask: background.content_mask,
+        color: gpui::red(), shape_bounds: shape, shape_corner_radii: Corners::from(gpui::px(4.)).scale(1.),
+        inset: false.into(), pad: 0,
+    });
+    scene.finish();
+    let image = renderer.render_scene_to_image(&scene, device_size(40, 40))?;
+    let red = |x| image.get_pixel(x, 20).0[0];
+    assert!(red(20) > red(24) && red(24) > red(29));
+    assert!(red(29) < red(20) / 3, "centre={}, tail={}", red(20), red(29));
+    assert_pixel(&image, 34, 20, BLACK);
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[test]
+fn headless_path_tiles_respect_clipping_and_paint_order() -> anyhow::Result<()> {
+    use gpui::{PathBuilder, bounds, point, px, size};
+    let mut renderer = WgpuHeadlessRenderer::new()?;
+    let mut scene = Scene::default();
+    scene.insert_primitive(solid_quad(0., 0., 32., 32., gpui::red()));
+    let mut path = PathBuilder::fill();
+    path.move_to(point(px(0.), px(0.)));
+    path.line_to(point(px(32.), px(0.)));
+    path.line_to(point(px(32.), px(32.)));
+    path.line_to(point(px(0.), px(32.)));
+    path.close();
+    let mask = ContentMask { bounds: bounds(point(px(8.), px(0.)), size(px(24.), px(32.))) };
+    scene.insert_primitive(PaintedPath::new(path.build()?, 1., mask, gpui::blue().into()));
+    scene.insert_primitive(solid_quad(24., 0., 8., 32., gpui::black()));
+    scene.finish();
+    let image = renderer.render_scene_to_image(&scene, device_size(32, 32))?;
+    assert_pixel(&image, 4, 16, RED);
+    assert_pixel(&image, 16, 16, BLUE);
+    assert_pixel(&image, 28, 16, BLACK);
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[test]
 fn headless_storage_bindings_reuse_exact_descriptors() -> anyhow::Result<()> {
     let mut renderer = WgpuHeadlessRenderer::new()?;
     let size = device_size(32, 16);
@@ -373,12 +414,12 @@ fn headless_storage_bindings_reuse_exact_descriptors() -> anyhow::Result<()> {
             quads,
             ..Default::default()
         });
-        core.write_instances(&scene, &mut offset, ranges.as_ref())
+        core.write_instances(&ProjectedScene::new(&scene), &mut offset, ranges.as_ref())
             .map(|bindings| bindings.quads.unwrap())
     };
     let foreground = bind(core, 0, None)?;
     let mut cursor = 0;
-    let blank = core.write_instances(&Scene::default(), &mut cursor, None)?;
+    let blank = core.write_instances(&ProjectedScene::new(&Scene::default()), &mut cursor, None)?;
     assert!(blank.quads.is_none() && cursor == 0);
 
     let full_replay = bind(core, 0, Some(0..2))?;
@@ -432,7 +473,7 @@ fn headless_storage_bindings_reuse_exact_descriptors() -> anyhow::Result<()> {
 #[ignore = "explicit headless GPU regression; run this filter with --ignored"]
 fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> anyhow::Result<()> {
     let mut renderer = WgpuHeadlessRenderer::new()?;
-    let (mut scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene(!renderer.core.target_format.is_srgb());
+    let (mut scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene(!renderer.core.target_format.has_srgb_suffix());
     let core = &mut renderer.core;
     let device = core.resources.device.clone();
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -447,11 +488,11 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: &[], texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
         drop(WgpuRendererCore::main_pass(&mut encoder, &view, wgpu::LoadOp::Clear(wgpu::Color::BLACK)));
-        core.paint_transcript_source(&scene, &span, band, Size { width: DevicePixels(32), height: DevicePixels(32) },
+        core.paint_transcript_source(&ProjectedScene::new(&scene), &span, band, Size { width: DevicePixels(32), height: DevicePixels(32) },
             wgpu::CompositeAlphaMode::Opaque, None, &mut encoder, &view, &mut offset, None)?;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("three-source-readback"), size: 32 * 256,
@@ -466,7 +507,7 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
         readbacks.push((band, buffer));
     }
     assert!(offset > 0);
-    let submission = core.resources.queue.submit([encoder.finish()]);
+    let submission = core.resources.queue.submit([encoder.finish()]).unwrap();
     for (band, buffer) in readbacks {
         let (tx, rx) = std::sync::mpsc::channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
@@ -497,6 +538,7 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
     let make_texture = |format, usage| device.create_texture(&wgpu::TextureDescriptor {
         label: Some("three-source-sharp-capture"), size: extent, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let hdr = make_texture(wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING);
     let reflected = make_texture(wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -521,7 +563,7 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
     let target = make_texture(core.target_format,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
     let mut encoder = device.create_command_encoder(&Default::default());
-    core.encode_batches(&scene, scene.batches().map(|batch| (batch, 1)), &mut encoder,
+    core.encode_batches(&ProjectedScene::new(&scene), scene.batches().map(|batch| (batch, 1)), &mut encoder,
         &target.create_view(&Default::default()), wgpu::LoadOp::Clear(wgpu::Color::BLACK), None,
         Some((&target, &span)))?;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -534,7 +576,7 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
             offset: 0, bytes_per_row: Some(256), rows_per_image: Some(32),
         } }, extent,
     );
-    let submission = core.resources.queue.submit([encoder.finish()]);
+    let submission = core.resources.queue.submit([encoder.finish()]).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
     device.poll(wgpu::PollType::Wait { submission_index: Some(submission),
@@ -565,7 +607,7 @@ fn headless_three_sources_replay_same_encoder_with_independent_barriers() -> any
 #[ignore = "explicit headless HDR composited replay; run this filter with --ignored"]
 fn headless_composited_popup_retires_scoped_hdr_ink_same_encoder() -> anyhow::Result<()> {
     let mut renderer = WgpuHeadlessRenderer::new()?;
-    let (scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene(!renderer.core.target_format.is_srgb());
+    let (scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene(!renderer.core.target_format.has_srgb_suffix());
     // Exercise Popup-only admission: Lower/Topbar events must come from
     // the original Scene, even with neither source present in GlassSpan.
     span.crops[0] = None;
@@ -576,6 +618,7 @@ fn headless_composited_popup_retires_scoped_hdr_ink_same_encoder() -> anyhow::Re
     let make = |format, usage| device.create_texture(&wgpu::TextureDescriptor {
         label: Some("composited-popup-regression"), size: extent, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let guide = make(wgpu::TextureFormat::Rgba32Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
     let zero_guide = make(wgpu::TextureFormat::Rgba32Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
@@ -599,7 +642,7 @@ fn headless_composited_popup_retires_scoped_hdr_ink_same_encoder() -> anyhow::Re
     // preserve earlier callback commands when the following one is encoded.
     for variant in 0..5 {
         let shifted = (variant == 4).then(|| {
-            let (scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene_offset(!core.target_format.is_srgb(), 4.);
+            let (scene, mut span) = crate::transcript_glass::tests::overlapping_sources_scene_offset(!core.target_format.has_srgb_suffix(), 4.);
             span.crops[0] = None;
             span.crops[1] = None;
             (scene, span)
@@ -613,7 +656,7 @@ fn headless_composited_popup_retires_scoped_hdr_ink_same_encoder() -> anyhow::Re
         })));
         let composited = match variant { 0 => None, 1 => Some((&zero_view, 3)),
             2 => Some((&guide_view, 1)), _ => Some((&guide_view, 3)) };
-        core.paint_transcript_source(scene, span, 4, Size { width: DevicePixels(32), height: DevicePixels(32) }, wgpu::CompositeAlphaMode::Opaque,
+        core.paint_transcript_source(&ProjectedScene::new(scene), span, 4, Size { width: DevicePixels(32), height: DevicePixels(32) }, wgpu::CompositeAlphaMode::Opaque,
             None, &mut encoder, &view, &mut offset, composited)?;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: None, size: 32 * 256, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
@@ -624,7 +667,7 @@ fn headless_composited_popup_retires_scoped_hdr_ink_same_encoder() -> anyhow::Re
         }, extent);
         readbacks.push(buffer);
     }
-    let submission = core.resources.queue.submit([encoder.finish()]);
+    let submission = core.resources.queue.submit([encoder.finish()]).unwrap();
     renderer.check_gpu_errors()?;
     let mut images = Vec::new();
     for buffer in readbacks {
@@ -771,8 +814,9 @@ fn validate_wgsl(source: &str, capabilities: naga::valid::Capabilities) {
 fn webgl_record_sizes_match_shader_word_strides() {
     assert_eq!(std::mem::size_of::<Quad>(), 40 * 4);
     assert_eq!(std::mem::size_of::<Shadow>(), 28 * 4);
-    assert_eq!(std::mem::size_of::<PathRasterizationVertex>(), 26 * 4);
-    assert_eq!(std::mem::size_of::<PathSprite>(), 4 * 4);
+    assert_eq!(std::mem::size_of::<gpui::PathTile>(), 14 * 4);
+    assert_eq!(std::mem::size_of::<gpui::PathCurve>(), 10 * 4);
+    assert_eq!(std::mem::size_of::<gpui::PathPaint>(), 28 * 4);
     assert_eq!(std::mem::size_of::<Underline>(), 16 * 4);
     assert_eq!(std::mem::size_of::<MonochromeSprite>(), 28 * 4);
     assert_eq!(std::mem::size_of::<SubpixelSprite>(), 28 * 4);

@@ -105,7 +105,7 @@ fn with_composer_page(options: WindowOptions, backend: bool, test: impl FnOnce(&
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         let mut main = None;
-        let win = cx.open_window(options, |window, cx| {
+        let win = cx.open_window_sync(options, |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
             view.update(cx, |view, cx| {
                 view.headless_picker_input = Some(true);

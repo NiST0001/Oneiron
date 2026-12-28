@@ -1,7 +1,7 @@
 //! Chat-local completion. The existing Textarea owns the document, IME and history.
 
 use oneiron_native_dev::scroll::SmoothViewport;
-use std::ops::Range;
+use crate::controls::to_utf16;
 
 use gpui::{Div, KeyDownEvent, MouseButton, Point, Rgba, ScrollHandle};
 use oneiron_native_dev::conversation_state::{desktop_command_name, retired_slash_command};
@@ -223,10 +223,10 @@ impl ComposerView {
             let text = input.value();
             if slash_catalog::trigger(&text, input.selected_range()).as_ref() != Some(&trigger) { return None; }
             if text.get(trigger.token.clone())? == replacement { return Some(false); }
-            let utf16 = to_utf16(&text, trigger.token)?;
+            let utf16 = to_utf16(input.text(), trigger.token)?;
             // Explicit native range, so Base owns undo and places the caret at
             // the inserted token's end. Never stage a selection or rewrite the suffix.
-            input.replace_text_in_range(Some(utf16), &replacement, window, cx);
+            crate::controls::replace_explicit_text(input, Some(utf16), &replacement, window, cx);
             Some(true)
         });
         let Some(changed) = outcome else { return false; };
@@ -237,12 +237,6 @@ impl ComposerView {
         cx.notify();
         true
     }
-}
-
-fn to_utf16(text: &str, bytes: Range<usize>) -> Option<Range<usize>> {
-    let start = text.get(..bytes.start)?.encode_utf16().count();
-    let len = text.get(bytes)?.encode_utf16().count();
-    Some(start..start + len)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -566,10 +560,11 @@ mod tests {
 
     #[test]
     fn native_ranges_convert_unicode_indentation_without_touching_suffix() {
-        let draft = "\u{3000}/set 🐱\n尾";
-        assert_eq!(to_utf16(draft, 3..7), Some(1..5));
-        assert_eq!(to_utf16(draft, 1..7), None);
-        assert_eq!(to_utf16(draft, 3..9), None);
+        let draft = gpui_base::input::Rope::from("\u{3000}/set 🐱\n尾");
+        assert_eq!(to_utf16(&draft, 3..7), Some(1..5));
+        assert_eq!(to_utf16(&draft, 8..12), Some(6..8));
+        assert_eq!(to_utf16(&draft, 1..7), None);
+        assert_eq!(to_utf16(&draft, 3..9), None);
     }
 
     #[test]

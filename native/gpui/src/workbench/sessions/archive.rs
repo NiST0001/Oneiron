@@ -104,6 +104,16 @@ impl RustSessionsPanel {
                         if !this.archive_composing(window, cx) { this.browser.action = None; cx.notify(); }
                     })));
         }
+        bar = bar.child(panel_style::action("archive-manage", crate::i18n::tr("整理"),
+            editable, s.revision, p, window, cx).selected(b.managing)
+            .accessibility_label(if b.managing { crate::i18n::tr("完成整理") } else { crate::i18n::tr("整理") })
+            .text_color(panel_style::selection_text("archive-manage", b.managing, p, window, cx))
+            .when(b.managing && p == NativePalette::Contrast, |a| a.underline())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.browser.managing = !this.browser.managing;
+                this.confirmation = None;
+                cx.notify();
+            })));
         let mut edit = |id: &'static str, label: &'static str, action: Action| {
             panel_style::action(id, label, editable, s.revision, p, window, cx)
                 .on_click(cx.listener(move |this, _, window, cx| this.start_edit(action.clone(), window, cx)))
@@ -116,12 +126,7 @@ impl RustSessionsPanel {
                     .child(edit("archive-delete", crate::i18n::tr("删除文件夹"), Action::Delete));
             }
         }
-        bar.child(panel_style::action("archive-manage", if b.managing { crate::i18n::tr("完成整理") } else { crate::i18n::tr("整理") },
-            editable, s.revision, p, window, cx).on_click(cx.listener(|this, _, _, cx| {
-                this.browser.managing = !this.browser.managing;
-                this.confirmation = None;
-                cx.notify();
-            })))
+        bar
     }
 
     fn archive_row(&self, snapshot: &Snapshot, session: &Session, window: &mut Window, cx: &mut Context<Self>) -> Div {

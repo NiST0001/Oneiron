@@ -141,7 +141,7 @@ fn fractional_clip_contact_yields_no_tab_stop_but_one_device_pixel_routes_to_the
             ..Default::default()
         };
         let window = cx
-            .open_window(options, |_, cx| {
+            .open_window_sync(options, |_, cx| {
                 cx.new(|_| ClipFixture {
                     plan,
                     projection,

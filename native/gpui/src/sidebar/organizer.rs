@@ -67,7 +67,7 @@ pub(crate) struct SidebarOrganizerProjection {
 pub(crate) enum SessionMenuOperation { Favorite(bool), Archive, Organize(RowOrganizerAction), DiscardLocalDraft }
 
 impl SessionMenuOperation {
-    pub(crate) fn in_place(self) -> bool { matches!(self, Self::Archive | Self::Favorite(_)) }
+    pub(crate) fn in_place(self) -> bool { matches!(self, Self::Archive | Self::Favorite(_) | Self::Organize(RowOrganizerAction::Move)) }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

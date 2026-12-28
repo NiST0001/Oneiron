@@ -1,8 +1,7 @@
 # Oneiron Vulkan layout patch
 
-Source: the locked `naga 30.0.1` crates.io archive, SHA-256
-`a616d2fb8c89516ac2723a581f69d6c18576046bed761bd6b305e5618e6ae130`
-(wgpu revision `40f4a34ebaf56f9a046231f54125ad046239d3f3`).
+Source: the locked `naga 31.0.1` crates.io archive, SHA-256
+`17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508`.
 The normalized manifest, original manifest, build script, upstream source and
 [MIT](LICENSE.MIT) / [Apache-2.0](LICENSE.APACHE) licenses are retained.
 Both native Cargo roots select this local source. No registry-cache edits or

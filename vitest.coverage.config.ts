@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import { version } from './package.json'
-import { discoverTestFiles } from './tests/test-files'
+import manifest from './package.json' with { type: 'json' }
+import { discoverTestFiles } from './tests/test-files.ts'
 
 export default defineConfig({
   test: {
@@ -9,7 +9,7 @@ export default defineConfig({
     // avoiding both shared-suite pollution and cross-file V8 range-tree merging.
     // Inline configs deliberately do not extend this project-list config.
     projects: discoverTestFiles().map(file => ({
-      define: { __ONEIRON_APP_VERSION__: JSON.stringify(version) },
+      define: { __ONEIRON_APP_VERSION__: JSON.stringify(manifest.version) },
       test: {
         name: file,
         environment: 'node',

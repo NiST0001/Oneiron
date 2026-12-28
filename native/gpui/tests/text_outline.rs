@@ -104,7 +104,7 @@ fn gpu_mono_outline_real_shader() {
     global_bytes[4..8].copy_from_slice(&5.0f32.to_ne_bytes());
     let globals = buffer(&global_bytes);
     let gamma = buffer(&[0;32]);
-    let atlas = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 8, height: 3, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::R8Unorm, usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+    let atlas = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 8, height: 3, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::R8Unorm, usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING, texture_binding_view_dimension: None, view_formats: &[] });
     queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &atlas, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &[0,0,0,0,0,0,255,255, 255,0,0,255,0,0,255,255, 0,0,0,0,0,0,255,255], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8), rows_per_image: Some(3) }, wgpu::Extent3d { width: 8, height: 3, depth_or_array_layers: 1 });
     let atlas_view = atlas.create_view(&Default::default());
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
@@ -148,7 +148,7 @@ fn gpu_mono_outline_real_shader() {
             let sender_glow = sender.map(|(_, right)| SenderGlow { color: 0xff681f, bounds: [0.0, 0.0, right, 5.0], strength: 1.0 });
             let params = buffer(&params_bytes(enabled.then_some(TextOutline { radius, title_glow, sender_glow })));
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &globals_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: gamma.as_entire_binding() }, wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() }] });
-            let target = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 10, height: 5, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+            let target = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 10, height: 5, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, texture_binding_view_dimension: None, view_formats: &[] });
             let view = target.create_view(&Default::default());
             let readback = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 1280, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -169,8 +169,8 @@ fn gpu_mono_outline_real_shader() {
                 }
                 assert_eq!(rgba[3], 255, "white background stays opaque: {rgba:?}");
             };
-            let fill = if format.is_srgb() { 243 } else { 230 };
-            let dark = if format.is_srgb() { 188 } else { 128 };
+            let fill = if format.has_srgb_suffix() { 243 } else { 230 };
+            let dark = if format.has_srgb_suffix() { 188 } else { 128 };
             let (red, blue) = match format {
                 wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => (2, 0),
                 _ => (0, 2),
@@ -211,10 +211,10 @@ fn gpu_mono_outline_real_shader() {
             } else {
                 check(1 + offset, 2, fill, "fill, opacity applied once");
             }
-            let fringe = if format.is_srgb() { 240 } else { 223 };
+            let fringe = if format.has_srgb_suffix() { 240 } else { 223 };
             if translated {
                 if title_right == Some(5.0) || svg {
-                    check(1, 2, if svg { 255 } else if format.is_srgb() { 188 } else { 128 }, "title center or SVG bypass");
+                    check(1, 2, if svg { 255 } else if format.has_srgb_suffix() { 188 } else { 128 }, "title center or SVG bypass");
                     check(0, 2, 255, "no title extension");
                 }
             } else if fractional {
@@ -222,7 +222,7 @@ fn gpu_mono_outline_real_shader() {
                 // coverage from the opaque edge texel.
                 check(0, 2, fringe, "left fractional outline AA fringe");
             } else {
-                check(0, 2, if enabled && !svg { if format.is_srgb() { 188 } else { 128 } } else { 255 }, "expanded black outline or SVG bypass");
+                check(0, 2, if enabled && !svg { if format.has_srgb_suffix() { 188 } else { 128 } } else { 255 }, "expanded black outline or SVG bypass");
             }
             check(4 + offset, 2, if clipped { 255 } else { fill }, "content mask or half-open title fragment boundary");
             check(6 + offset, 2, if fractional { fringe } else { 255 }, "right tile edge coverage");

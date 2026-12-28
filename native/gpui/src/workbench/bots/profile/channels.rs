@@ -215,7 +215,7 @@ fn opening_binding_without_a_catalog_grows_the_profile_and_mounts_inputs() {
             p.agent_folds.insert("bot-channels".into(), oneiron_ui::animation::Disclosure::new(true));
             p
         });
-        let handle = cx.open_window(Default::default(), |window, cx| {
+        let handle = cx.open_window_sync(Default::default(), |window, cx| {
             let host = cx.new(|_| Host(panel.clone()));
             cx.new(|cx| gpui_base::Root::new(host, window, cx))
         }).unwrap();

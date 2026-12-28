@@ -2,6 +2,7 @@ import type { FileEntry, SessionEntry } from '@earendil-works/pi-coding-agent'
 import { ONEIRON_MESSAGE_IDENTITY_TYPE, parseMessageIdentity, type MessageIdentity } from '../../../shared/message-identities'
 import type { NativeHistoryTarget } from '../../../shared/desktop-protocol/native-history'
 import { rememberDisplaySource } from '../../../main/agent/message-display-source'
+import type { HistoryAncestry } from './history-branch'
 import { privateToolDisplay } from './tool-summary'
 
 /** Private runtime → Bridge handoff; neither field is part of the desktop wire. */
@@ -86,7 +87,7 @@ export interface HistoryLiveIndex {
 
 /** Scope and lineage are checked against the same snapshot as the page. */
 export function* scanHistoryLiveEvidence(all: readonly FileEntry[], branch: readonly SessionEntry[],
-  target: NativeHistoryTarget, positions: ReadonlyMap<string, number>): Generator<void, HistoryLiveIndex> {
+  target: NativeHistoryTarget, { positions, identityReceipts }: HistoryAncestry): Generator<void, HistoryLiveIndex> {
   const sdk = new Map<string, OrderedSdkEvidence>()
   for (const entry of all) {
     yield
@@ -101,8 +102,9 @@ export function* scanHistoryLiveEvidence(all: readonly FileEntry[], branch: read
   const claim = (map: Map<string, string | null>, from: string, to: string) => {
     map.set(from, map.has(from) && map.get(from) !== to ? null : to)
   }
-  for (const [receiptPosition, entry] of branch.entries()) {
+  for (const receiptPosition of identityReceipts) {
     yield
+    const entry = branch[receiptPosition]!
     if (entry.type !== 'custom' || entry.customType !== ONEIRON_MESSAGE_IDENTITY_TYPE) continue
     const data = parseMessageIdentity(entry.data)
     if (!data || data.cwd !== target.cwd || data.sessionPath !== target.sessionPath || data.sessionId !== target.sessionId

@@ -49,7 +49,7 @@ fn deferred_preview_paints_after_popup_donor_span_and_sharp_composer() {
         let order = Rc::new(RefCell::new(Vec::new()));
         let draw_order = order.clone();
         let draw_state = state.clone();
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(680.), px(480.))))),
             ..Default::default()
         }, |_, cx| cx.new(|_| PreviewOrder { state, order })).unwrap();

@@ -181,14 +181,21 @@ impl UsagePanel {
         cx.notify();
     }
     fn picker(&self, kind: Picker, id: &'static str, title: String, choices: Vec<Choice>, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        self.picker.render(PickerView {
+        let basis = match kind {
+            Picker::Year => 200., Picker::Month | Picker::Date => 256.,
+            Picker::Provider | Picker::Model => 196., Picker::StartDay => 300.,
+        };
+        let picker = self.picker.render(PickerView {
             kind, id, title, choices: choices.into(), enabled, focus: &self.focus[kind as usize], palette: self.palette,
             group: |_| None,
         }, move |this| {
             // Period and distribution filters stay usable during an overview request.
             (this.state.scope().active && (kind != Picker::StartDay || (!this.state.busy() && this.preference_available)))
                 .then_some(&mut this.picker)
-        }, |_| {}, move |this, value, cx| this.choose(kind, value, cx), window, cx)
+        }, |_| {}, move |this, value, cx| this.choose(kind, value, cx), window, cx);
+        // Allocate from the filter kind, independently of the selected value.
+        div().flex().flex_col().min_w_0().max_w_full().flex_basis(px(basis)).flex_grow(1.)
+            .child(picker).into_any_element()
     }
     fn time_filters(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let active = self.state.scope().active;
@@ -476,7 +483,7 @@ mod tests {
             for (width, wide) in [(1100., true), (340., false)] {
                 let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
                     point(px(0.), px(0.)), size(px(width), px(2200.))))), ..Default::default() };
-                let win = cx.open_window(options, |window, cx| cx.new(|cx| {
+                let win = cx.open_window_sync(options, |window, cx| cx.new(|cx| {
                     let mut panel = UsagePanel::new(Rc::new(Cell::new(0)), window, cx);
                     panel.state.set_scope(BusinessScope { epoch: 1, selection: 1, target: None, active: true });
                     panel.snapshot = Some(snapshot.clone());

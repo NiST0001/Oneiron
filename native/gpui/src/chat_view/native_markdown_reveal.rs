@@ -1,6 +1,6 @@
 //! Paint-qualified reveal for the same StyledText that measures the row.
 use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HighlightStyle, InspectorElementId,
-    IntoElement, LayoutId, Pixels, SharedString, StyledText, TextAlign, TextLayout, Window, WrappedLineLayout, point, px};
+    LayoutId, Pixels, SharedString, StyledText, TextAlign, TextLayout, Window, WrappedLineLayout, point, px};
 use std::{cell::RefCell, ops::Range, rc::Rc};
 use super::native_chat_selection::{SelectionLeaf, VisibleText};
 use crate::controls::content_glass::{SurfaceLevel, register};
@@ -288,11 +288,6 @@ impl InlineCodeLabel {
     }
 }
 
-impl IntoElement for InlineCodeLabel {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 impl Element for InlineCodeLabel {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -341,11 +336,6 @@ impl MeasuredText {
         self.inline_code = code;
         self
     }
-}
-
-impl IntoElement for MeasuredText {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
 }
 
 impl Element for MeasuredText {
@@ -413,7 +403,7 @@ mod tests {
             .map(|(index, x)| ShapedGlyph { id: GlyphId(0), position: point(px(x), px(0.)), index, is_emoji: index == 4 });
         let line = WrappedLineLayout {
             unwrapped_layout: Arc::new(LineLayout {
-                width: px(40.), len: text.len(), runs: vec![ShapedRun { font_id: FontId(0), glyphs: glyphs.into() }],
+                width: px(40.), len: text.len(), runs: vec![ShapedRun { font_id: FontId(0), glyphs: glyphs.into_iter().collect() }],
                 ..Default::default()
             }),
             wrap_boundaries: [WrapBoundary { run_ix: 0, glyph_ix: 2 }].into_iter().collect(),

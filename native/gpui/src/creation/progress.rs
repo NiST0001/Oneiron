@@ -348,7 +348,7 @@ fn generation_track_emits_only_visible_cells_and_retires_on_zero_or_lights_off()
         let frame = Frame::default();
         let bounds = gpui::bounds(Default::default(), gpui::size(px(400.), px(96.)));
         let options = gpui::WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|_| Probe(frame.clone(), None, NativePalette::DivisionDark, 400.))).unwrap();
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|_| Probe(frame.clone(), None, NativePalette::DivisionDark, 400.))).unwrap();
         gpui::AnyWindowHandle::from(win).update(cx, |view, window, cx| {
             let view = view.downcast::<Probe>().ok().unwrap();
             let mut draw = |p, width, enabled, palette| {

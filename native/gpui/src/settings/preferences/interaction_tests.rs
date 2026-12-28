@@ -27,7 +27,7 @@ fn settings_headless_preferences_last_read_and_confirmed_write_navigation() {
         let captured = requests.clone();
         let events = displays.clone();
         let mut panel = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| cx.new(|cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| cx.new(|cx| {
             let view = cx.new(|cx| PreferencesPanel::new(Rc::new(Cell::new(0)), NativePalette::default(), window, cx));
             let subscriptions = vec![
                 cx.subscribe(&view, move |_, _, request: &BusinessRequest, _| captured.borrow_mut().push(request.clone())),

@@ -74,6 +74,21 @@ describe('native P4 metadata sessions domain', () => {
     expect(f.listSessions).not.toHaveBeenCalled()
   })
 
+  it('moves a saved sidebar row into a folder and back without selecting it', async () => {
+    const f = fixture({ version: 1, revision: 0, folders: [{ id: 'f', name: 'Folder', cwd }],
+      sessions: [{ cwd, path, title: 'Keep', order: 7 }] })
+    const domain = createNativeP4SessionsDomain({ ...f, captureWorktree: async (_, guard) => guard,
+      listSessions: async () => [{ cwd, path, sessionId: 'clicked' }] })
+    const move = (folderId: string | null, sessionId = 'clicked') => domain.execute('sidebar.patch',
+      parseNativeP4SessionsArgs('sidebar.patch', { cwd, expectedRevision: f.state().revision,
+        change: { type: 'moveSession', path, sessionId, folderId } }), { ...context(), target: null })
+    await expect(move('f', 'stale')).rejects.toThrow()
+    await move('f')
+    expect(f.state().sessions).toEqual([{ cwd, path, title: 'Keep', folderId: 'f' }])
+    await move(null)
+    expect(f.state().sessions).toEqual([{ cwd, path, title: 'Keep' }])
+  })
+
   it('archives the clicked sidebar row without selecting it and restores its original placement', async () => {
     const title = '完整标题'.repeat(100)
     const placement = { cwd, path, folderId: 'f', order: 7 }

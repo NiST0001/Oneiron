@@ -27,7 +27,7 @@ const turn: GroupTurn = { id: 'turn', phase: 'direct', member, messages: [],
 it('routes interleaved FD3 progress by command id through cancellation and final receipts', async () => {
   const [a, b] = duplexPair()
   const session = { sessionId: 'sid', sessionFile: '/fixture/s' } as AgentSession
-  const bot = { cwd: '/fixture', sessionPath: session.sessionFile } as Bot
+  const bot = { cwd: '/fixture', sessionPath: session.sessionFile, settings: botSettings('cognition') } as Bot
   const pipe = attachPolicyOwnerPipe(a, { cwd: bot.cwd, assertCurrent() {}, store: {} as never, questions: vi.fn() })
   const client = { getState: async () => session }
   const bridge = { assertHistoryAvailable() {}, backendStillOwned: () => true, backendKeysBySessionPath: new Map(),
@@ -62,12 +62,12 @@ it('routes interleaved FD3 progress by command id through cancellation and final
   }
 })
 
-it.each([true, false])('passes images to perception and action only, meters each stage once and streams public fields (priced: %s)', async priced => {
+it.each([true, false])('passes source images only to perception, meters each stage once and streams public fields (priced: %s)', async priced => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-member-'))
   try {
     const image = join(root, 'a.png'), file = join(root, 'notes.md')
     await Promise.all([mkdir(join(root, 'runtime')), writeFile(image, 'image-bytes'), writeFile(file, 'file-body')])
-    const model = { provider: 'fixture', id: 'one' }
+    const model = { provider: 'fixture', id: 'one', input: ['text', 'image'] }
     const bot = { ...member, settings: { ...botSettings('cognition'), contextTurns: 1 }, model, cwd: root, tools: [], embedding: {} }
     const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
     const session = () => ({ model, settingsManager: SettingsManager.inMemory(), getActiveToolNames: () => [],
@@ -88,9 +88,9 @@ it.each([true, false])('passes images to perception and action only, meters each
     create.mockImplementation(async () => {
       const index = prompts.length
       let send!: (event: unknown) => void
-      const message = { role: 'assistant', provider: 'openai', api: 'openai-responses', model: 'fixture', usage,
+      const message = { role: 'assistant', provider: 'openai', api: 'openai-responses', model: 'fixture', usage, stopReason: 'stop',
         content: [{ type: 'thinking', thinking: 'private reasoning', thinkingSignature: JSON.stringify({ type: 'reasoning',
-          id: 'r', summary: [{ type: 'summary_text', text: index === 2 ? '公开摘要' : 'private summary' }] }) }] }
+          id: 'r', summary: [{ type: 'summary_text', text: index === 2 ? '公开摘要' : 'private summary' }] }) }, { type: 'text', text: results[index] ?? '' }] }
       return { session: { agent: {}, messages: [message], getLastAssistantText: () => results[index],
         subscribe(listener: typeof send) { send = listener; return () => {} }, async abort() {}, dispose() {},
         async prompt(text: string, options: { images?: unknown[] }) {
@@ -126,8 +126,9 @@ it.each([true, false])('passes images to perception and action only, meters each
       usage: { ...usage, totalTokens: 14, cost: { ...usage.cost, total: priced ? 0.25 : 0.125 } } })
     expect(appendUsage.mock.calls.map(([r]) => r.kind)).toEqual(['bot_understanding', 'bot_decision', 'bot_group', 'bot_memory'])
     const images = [{ type: 'image', mimeType: 'image/png', data: Buffer.from('image-bytes').toString('base64') }]
-    expect(prompts.map(p => p.images)).toEqual([images, undefined, images, undefined])
-    for (const i of [0, 2]) expect(JSON.parse(prompts[i]!.text).user).toMatch(/引文[\s\S]*file-body/)
+    expect(prompts.map(p => p.images)).toEqual([images, undefined, undefined, undefined])
+    expect(prompts[2]!.text).not.toMatch(/引文|file-body/)
+    expect(JSON.parse(prompts[0]!.text).user).toMatch(/引文[\s\S]*file-body/)
     expect(events.filter(e => e.text || e.thinking || e.tool !== undefined)).toEqual([
       { tool: 'read' }, { tool: '' }, { text: '公开' }, { text: '回复' }, { thinking: '公开摘要' }])
     expect(events.map(e => e.stage)).toEqual(expect.arrayContaining(['understanding', 'decision', 'action', 'thinking', 'replying', 'memory']))

@@ -5,7 +5,7 @@ fn settings_preedit_blocks_navigation_only_while_its_field_is_visible() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut main = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
             view.update(cx, |view, cx| { view.advance_page(true, "外观", None, window, true, false, cx); });
             main = Some(view.clone());
@@ -51,7 +51,7 @@ fn settings_exit_and_tab_switch_keep_focus_already_moved_to_topbar() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut workspace = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let main = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
             let page = cx.new(|_| Page(main.clone()));
             let topbar = cx.focus_handle();
@@ -94,7 +94,7 @@ fn oneiron_status_drawer_and_editor_share_one_measured_glass() {
         let attachment = AttachmentControl::default();
         let chat = ChatFrameState::default();
         let mut main = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(1000.), px(680.))))),
             ..Default::default()
         }, |window, cx| {

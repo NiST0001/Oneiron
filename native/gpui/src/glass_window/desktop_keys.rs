@@ -56,6 +56,7 @@ pub(super) fn remap(event: &KeystrokeEvent, root: &Entity<RootView>, window: &mu
 
 fn paste_chord(key: &Keystroke) -> bool {
     let m = key.modifiers;
+    if key.key == "insert" { return cfg!(target_os = "windows") && m == gpui::Modifiers::shift(); }
     key.key == "v" && !m.alt && !m.function && !m.shift
         && ((m.control && !m.platform) || (cfg!(target_os = "macos") && m.platform && !m.control))
 }
@@ -74,7 +75,7 @@ fn paste_resolves_the_current_editor_before_focus_events_are_flushed() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         install(cx);
-        let win = cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| RawKeys)).unwrap();
+        let win = cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| cx.new(|_| RawKeys)).unwrap();
         let inputs = win.update(cx, |_, window, cx| {
             [0, 1].map(|_| cx.new(|cx| TextareaState::new(window, cx)))
         }).unwrap();
@@ -97,7 +98,9 @@ fn composer_paste_excludes_terminal_and_mixed_modifiers() {
     let paste = |key| paste_chord(&Keystroke::parse(key).unwrap());
     assert!(paste("ctrl-v"));
     assert_eq!(paste("cmd-v"), cfg!(target_os = "macos"));
-    for key in ["ctrl-shift-v", "ctrl-cmd-v", "alt-ctrl-v", "fn-cmd-v", "v"] {
+    assert_eq!(paste("shift-insert"), cfg!(target_os = "windows"));
+    for key in ["ctrl-shift-v", "ctrl-cmd-v", "alt-ctrl-v", "fn-cmd-v", "v",
+        "insert", "ctrl-insert", "ctrl-shift-insert", "alt-shift-insert", "cmd-shift-insert", "fn-shift-insert"] {
         assert!(!paste(key));
     }
 }

@@ -136,8 +136,7 @@ pub(super) fn accent(mut button: style::Projected<Button>, p: NativePalette, win
 pub(super) fn active(button: style::Projected<Button>, selected: bool, p: NativePalette,
     window: &mut Window, cx: &mut App) -> style::Projected<Button> {
     motion::tone(button, selected, [p.colors().text, p.selection_ink()], p, window, cx)
-        .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD)
-            .when(p == NativePalette::Contrast, |b| b.underline()))
+        .when(selected && p == NativePalette::Contrast, |b| b.underline())
 }
 
 pub(super) enum DividerInput {

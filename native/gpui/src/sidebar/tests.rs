@@ -20,7 +20,7 @@ fn latest_click_survives_reprojection_until_the_exact_row_is_replaced() {
     let key = |path, id| SessionKey::Backend { project: Rc::from(OTHER), route: Rc::from(format!("session:{path}\0{id}")) };
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
-        let win = cx.open_window(WindowOptions::default(), |window, cx|
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx|
             cx.new(|cx| SidebarView::new(window, cx, Default::default(), false))).unwrap();
         win.update(cx, |view, _, _| {
             view.set_backend_sessions(CWD, vec![(A.into(), "Source".into())]);
@@ -194,7 +194,7 @@ fn settings_selection_moves_one_raised_face_and_retires_on_close() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let frame = Frame::default();
-        let win = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let view = cx.new(|cx| SidebarView::new(window, cx, Default::default(), false));
             cx.new(|_| Host(view, frame.clone()))
         }).unwrap();

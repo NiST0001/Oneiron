@@ -17,6 +17,8 @@ pub(super) struct Index {
     sizes_requested: bool,
     entities: Vec<Document>,
     assets: Vec<Document>,
+    pub(super) counts: Rc<FolderCounts>,
+    pub(super) children: Rc<BTreeMap<String, usize>>,
     // Retain the last filter for each directory, not every keystroke.
     directories: HashMap<(Option<String>, bool, bool), (Value, Results)>,
     sort: String,
@@ -202,6 +204,8 @@ impl Index {
         let stamp = hash.finish();
         if self.content_stamp != stamp {
             self.directories.clear();
+            self.counts = Rc::new(folder_counts(rows(&project["assets"]).iter()));
+            self.children = Rc::new(child_counts(rows(&data["assetTree"])));
             self.content_stamp = stamp;
         }
     }
@@ -333,14 +337,23 @@ fn search_uses_original_indices_across_filters_sort_and_revision_changes() {
     let query = "类型:图像,视频 标签:海边 评分≥4 尺寸:1920×1080 大小<=1MB 文件名:\"Day 01\" | 时长>1分 -路径:海边";
     assert_eq!(highlight_term(query), "Day 01");
     assert_eq!(index.items(&data, &form, query, true, false).1, [0]);
+    let counts = index.counts.clone();
+    assert_eq!(counts.entries["image"], (1, 1));
     index.sort = "rating".into();
     index.descending = true;
     assert_eq!(index.items(&data, &form, "", false, false).1, [1, 0]);
     assert_eq!(index.items(&data, &json!({"assetFolder":"video"}), "", false, false).1, [1, 2]);
     assert_eq!(index.items(&data, &form, "", false, false).1, [1, 0]);
+    assert!(Rc::ptr_eq(&counts, &index.counts));
     data["project"]["revision"] = json!(2);
     data["project"]["library"]["ratings"]["b"] = json!(2);
     data["project"]["assets"][0]["tags"] = json!(["晴"]);
     assert_eq!(index.items(&data, &form, "", false, false).1, [0, 1]);
     assert!(index.items(&data, &form, query, true, false).1.is_empty());
+    data["project"]["revision"] = json!(3);
+    data["project"]["assets"][1]["links"] = json!([]);
+    data["assetTree"] = json!([{"parent":"image"}]);
+    index.sync(&data);
+    assert_eq!(index.counts.entries["image"], (1, 0));
+    assert_eq!(index.children["image"], 1);
 }

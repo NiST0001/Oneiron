@@ -338,12 +338,16 @@ impl OwnedBlocks {
         if self.source.as_deref() == Some(source) && self.group.as_ref() == group { return; }
         let append = self.source.as_ref().filter(|old| source.starts_with(old.as_ref())).map(|old| old.len());
         let mut previous = std::mem::take(&mut self.leaves);
+        self.leaves.reserve(previous.len());
         self.group = group.cloned();
         self.images = Default::default();
         self.blocks = body_blocks(source, self.group.as_deref(), Some(&mut self.images));
         visit_text(&self.blocks, &mut |key, text| {
             let reveal = match previous.remove(&key) {
-                Some((old, state, _)) if old == *text || (append.is_some() && text.starts_with(old.as_ref())) => state,
+                Some((old, state, id)) if old == *text || (append.is_some() && text.starts_with(old.as_ref())) => {
+                    self.leaves.insert(key, (text.clone(), state, id));
+                    return;
+                }
                 // Closing Markdown delimiters can reinterpret bytes that have
                 // already been displayed. Let that restyled leaf settle;
                 // subsequent appends resume reveal at the new byte boundary.
@@ -361,20 +365,29 @@ impl OwnedBlocks {
     pub(super) fn render(&self, forced: bool, animate: bool, live: bool, now: f64, receipts: &PaintReceipts,
         code_copy: bool, open: Option<&MarkdownLinkAction>, selection: Option<&TranscriptSelection>, row: usize,
     ) -> Div {
-        self.column(&self.blocks, &Render { forced, code_copy,
+        self.body(&Render { forced, code_copy,
             paint: Some(Paint { animate, live, now, receipts, open, selection }), order: Cell::new((row as u64) << 32) })
     }
 
     /// Same blocks, typography and code toolbar footprint, without reveal or input owners.
     pub(super) fn measure(&self, forced: bool, code_copy: bool) -> Div {
-        self.column(&self.blocks, &Render { forced, code_copy, paint: None, order: Cell::new(0) })
+        self.body(&Render { forced, code_copy, paint: None, order: Cell::new(0) })
+    }
+
+    fn body(&self, render: &Render<'_>) -> Div {
+        // A single paragraph already owns its padding, wrapping and clipping.
+        // Keep the outer column for siblings, including appended image frames.
+        if let [block @ Block::Text(TextKind::Prose, ..)] = self.blocks.as_slice() && self.images.is_empty() {
+            return self.element(block, render);
+        }
+        self.column(&self.blocks, render)
     }
 
     fn column(&self, blocks: &[Block], render: &Render<'_>) -> Div {
         div().min_w_0().flex().flex_col().gap_2().children(blocks.iter().map(|block| self.element(block, render)))
     }
 
-    fn element(&self, block: &Block, render: &Render<'_>) -> AnyElement {
+    fn element(&self, block: &Block, render: &Render<'_>) -> Div {
         let rule = rgb(if render.forced { 0xffffff } else { MUTED });
         match block {
             Block::Text(kind, key, inline) => {
@@ -386,6 +399,10 @@ impl OwnedBlocks {
                     if let Some(strike) = &mut style.strikethrough { strike.color = Some(text_ink); }
                 }
                 styles.retain(|(_, style)| *style != HighlightStyle::default());
+                let label = |text: SharedString, styles: Styles| {
+                    if styles.is_empty() && !text.is_empty() { StyledText::new(text) }
+                    else { StyledText::new(text).with_highlights(styles) }
+                };
                 let text = inline.text.clone();
                 let leaf = if let Some(paint) = &render.paint {
                     let (_, state, selection_id) = &self.leaves[key];
@@ -410,7 +427,7 @@ impl OwnedBlocks {
                             div().id(link_id(&open.scope, &inline.links)).child(label).into_any_element()
                         } else { label.into_any_element() }
                     } else {
-                        let label = StyledText::new(text.clone()).with_highlights(styles);
+                        let label = label(text.clone(), styles);
                         let layout = label.layout().clone();
                         let text_len = text.len();
                         let label = if let Some(selection) = selection {
@@ -424,7 +441,7 @@ impl OwnedBlocks {
                         } else { label }
                     }
                 } else {
-                    StyledText::new(text).with_highlights(styles).into_any_element()
+                    label(text, styles).into_any_element()
                 };
                 // Reserve ink space in layout for both the animated and settled
                 // leaf; keep their shared text/selection geometry untouched.
@@ -451,26 +468,26 @@ impl OwnedBlocks {
                             d.child(div().flex().justify_end().h(px(COPY_HEIGHT)).flex_shrink_0().mb_1().children(button))
                         })
                         .child(CodeText(body.text_size(px(16.)).line_height(px(24.)))),
-                }.into_any_element()
+                }
             }
             Block::Quote(children) => self.column(children, render).pl_3()
-                .when(render.forced, |d| d.border_l_2().border_color(rule)).into_any_element(),
+                .when(render.forced, |d| d.border_l_2().border_color(rule)),
             Block::List(items) => div().min_w_0().flex().flex_col().gap_1().children(items.iter().map(|(marker, item)| {
                 div().flex().min_w_0().gap_2().child(div().flex_none()
                     .px(px(INK_CLEARANCE)).py(px(INK_CLEARANCE)).child(marker.clone()))
                     .child(self.column(item, render).flex_1())
-            })).into_any_element(),
+            })),
             Block::Table(rows) => div().min_w_0().flex().flex_col().overflow_x_hidden().children(rows.iter().enumerate().map(|(i, cells)| {
                 div().flex().min_w_0().when(i == 0, |d| d.font_weight(FontWeight::BOLD)
                     .when(render.forced && rows.len() > 1, |header| header.border_b_1().border_color(rule)))
                     .children(cells.iter().map(|cell| {
                         div().min_w_0().flex_1().p_1().child(self.element(cell, render))
                     }))
-            })).into_any_element(),
+            })),
             Block::Formula(atoms) => div().min_w_0().flex().justify_center().py_2()
                 .child(math::layout(atoms, 21., if render.forced { 0xffffff } else { FOREGROUND })
-                    .flex_wrap().flex_shrink_1().min_w_0().max_w_full()).into_any_element(),
-            Block::Rule => div().h(px(1.)).bg(rule).into_any_element(),
+                    .flex_wrap().flex_shrink_1().min_w_0().max_w_full()),
+            Block::Rule => div().h(px(1.)).bg(rule),
         }
     }
 }
@@ -713,6 +730,7 @@ $$\frac{1}{\sqrt{x}}$$
         assert_eq!(selection_id.as_ptr(), row.leaves[&key].2.as_ptr());
         row.update("**中**🌱");
         assert!(Rc::ptr_eq(&original, &row.leaves[&key].1));
+        assert_eq!(selection_id.as_ptr(), row.leaves[&key].2.as_ptr());
         row.update("new");
         assert!(!Rc::ptr_eq(&original, &row.leaves[&key].1));
         row.update("");

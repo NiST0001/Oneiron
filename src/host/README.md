@@ -12,7 +12,7 @@
 | `native/system/` | 剪贴板、显示偏好、Node PTY、通知和系统外链端口。 |
 | `native/migration/` | 显式数据迁移及所属用量采集。 |
 
-[agent-service.ts](agent-service.ts) 组合请求处理器，持有连接内的服务及关闭顺序。[agent-service/](agent-service/) 中，`surface` 转发窗口事件，`clipboard` 交接复制请求，`git-workspace` 组合 Git 与工作树操作，`runtime-domains` 接模型和设置，`operations` 分派宿主操作。
+[agent-service.ts](agent-service.ts) 组合请求处理器，持有连接内的服务及关闭顺序。[agent-service/](agent-service/) 中，`surface` 转发窗口事件，`clipboard` 交接复制请求，`git-workspace` 组合 Git 与工作树操作，`runtime-domains` 接模型和设置，`operations` 分派宿主操作。`business-requests` 分派业务请求，管理诊断与会话交接的请求序号；`remote-requests` 分开持有外链打开器和逐次图像预览。
 
 [AgentBridge](../main/agent/agent-bridge.ts) 公开宿主调用接口。[runtime.ts](../main/agent/agent-bridge/runtime.ts) 持有单个实例的会话选择、后端池和在途请求，原型方法转交各模块。各模块用 `Pick` 列出所需的状态与操作。`backend-start`、`backend-events`、`backend-stop` 管理后端生命周期；`send`、`dispatch`、`follow-ups` 处理发送、派发和队列；[会话文件事务](../main/agent/agent-bridge/session-files.ts)负责删除和迁移。
 

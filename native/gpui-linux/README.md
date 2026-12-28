@@ -1,14 +1,15 @@
 # Pinned GPUI Linux platform source
 
-Oneiron patches Apache-2.0 `gpui-pre-linux` 0.3.10 (Zed `08cbb88a152c3751a43e853425a70e9f631a5918`, upstream crate SHA-256 `7c6ffd2dce7b75cce0bb3382994912f84c2a05389a4a236bb8bd72cb098fc083`). See `LICENSE-APACHE` and `NOTICE`. The application patch resolves the same version from this directory; no Cargo cache edits or additional dependency versions are needed.
+Oneiron patches Apache-2.0 `gpui_platform_linux` 0.3.0 ([upstream source](https://github.com/zed-industries/gpui/tree/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui_platform_linux), crate SHA-256 `661f1ddbc3dd778f083f4bdffc931dfc13ad02c6d4c1b6b434c4b85dbcf12f51`). See `LICENSE-APACHE` and `NOTICE`. The application and `gpui_platform` share this platform patch and the `gpui_renderer_wgpu` 0.3.0 patch.
 
 ## File inventory
 
-- `Cargo.toml`: upstream normalized crate manifest. The authoritative lockfile is `../gpui/Cargo.lock`.
+- `Cargo.toml`: upstream normalized crate manifest with the Plasma protocol dependency removed. The authoritative lockfile is `../gpui/Cargo.lock`.
 - `LICENSE-APACHE`: upstream license; the repository's archive inventory lists no upstream NOTICE for this crate. `NOTICE` records provenance and local modifications.
-- `src/gpui_linux.rs`, `src/linux.rs`, `src/linux/wayland.rs`: crate/module entry points, with Oneiron's Wayland clipboard API exported.
+- `src/gpui_platform_linux.rs`, `src/linux.rs`, `src/linux/wayland.rs`: crate/module entry points, with Oneiron's Wayland clipboard API exported.
 - `src/linux/wayland/{client.rs,clipboard.rs,clipboard/composer_offer.rs}`: scoped Ctrl+V and Ctrl+Shift+V capabilities, selection lifetime tracking, asynchronous offer-scoped transfer and URI parsing.
 - `src/linux/platform.rs`: the asynchronous clipboard path also handles file-manager offers. Wayland publishes external file paths as URI lists and GNOME copied-files, preserves cut/copy in file-manager pastes, and establishes pointer modality on data-device entry.
+- `src/linux/wayland/window.rs` and `client.rs`: shortcut remapping, `ext-background-effect-v1` blur, startup activation, park/wake/unmap, callback identity and the original shared GPU shutdown barrier. Frame signals use upstream receipt-time sampling.
 - Remaining `src/`: upstream platform implementations, including X11/headless sources to preserve declared feature targets. No registry metadata, extra manifests, nested lockfile, build artifacts or copied dependencies.
 
 ## Transfer behavior

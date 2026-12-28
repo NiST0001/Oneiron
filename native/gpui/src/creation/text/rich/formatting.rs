@@ -1,4 +1,16 @@
 use super::*;
+use gpui_base::input::RopeExt;
+
+// Only materialize lines touching the selection, including adjacent inline markers.
+fn selected_lines(editor: &EditorState) -> (usize, String, Range<usize>) {
+    let text = editor.text();
+    let range = editor.selected_range();
+    let first = text.offset_to_point(range.start);
+    let last = text.offset_to_point(range.end);
+    let base = range.start - first.column;
+    let end = text.line_end_offset(last.row);
+    (base, text.slice(base..end).to_string(), range.start - base..range.end - base)
+}
 
 impl CreationPanel {
     fn text_active_rich_index(&self, window: &Window, cx: &App) -> Option<usize> {
@@ -16,13 +28,9 @@ impl CreationPanel {
         if self.text.mode == Mode::Code {
             let Some(editor) = &self.text.editor else { return state; };
             let editor = editor.read(cx);
-            let value = editor.value();
-            let selection = editor.selected_range();
-            let before = &value[..selection.start.min(value.len())];
-            let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-            let line_end = value[selection.start.min(value.len())..].find('\n')
-                .map_or(value.len(), |at| selection.start.min(value.len()) + at);
-            let line = &value[line_start..line_end];
+            let (_, value, selection) = selected_lines(editor);
+            let before = &value[..selection.start];
+            let line = value.split('\n').next().unwrap_or_default();
             match code_block_prefix(line).1 {
                 BlockKind::Heading(level) => state.heading = Some(level),
                 BlockKind::Quote => state.quote = true,
@@ -99,11 +107,11 @@ impl CreationPanel {
                     let mut range = block.editor.read(cx).selected_range();
                     if range.is_empty() {
                         let placeholder = crate::i18n::tr("文字");
-                        block.editor.update(cx, |state, cx| state.replace(placeholder, window, cx));
-                        let end = block.editor.read(cx).selected_range().end;
-                        let start = end.saturating_sub(placeholder.len());
-                        range = start..end;
-                        block.editor.update(cx, |state, cx| state.set_selected_range(range.clone(), cx));
+                        block.editor.update(cx, |state, cx| {
+                            state.replace_ranges([(range.clone(), placeholder)], window, cx);
+                            range.end += placeholder.len();
+                            state.set_selected_range(range.clone(), cx);
+                        });
                     }
                     if let FormatAction::Color(color) = inline {
                         block.styles.set_color(color, range, &block.editor, cx);
@@ -115,21 +123,21 @@ impl CreationPanel {
             let focus = block.editor.focus_handle(cx);
             window.focus(&focus, cx);
         }
-        self.text_sync_rich_source(Some(index), window, cx);
+        self.text_sync_rich_source(Some(index), cx);
         cx.notify();
     }
 
     fn text_code_format(&mut self, action: FormatAction, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.text.editor.clone() else { return; };
-        let (text, selection) = {
-            let state = editor.read(cx);
-            (state.value().to_string(), state.selected_range())
-        };
-        let (next, range) = format_code_markdown(&text, selection, action);
-        if next != text || format_is_inline(action) {
+        let state = editor.read(cx);
+        let (base, text, selection) = selected_lines(state);
+        let reversed = state.cursor() == base + selection.start && !selection.is_empty();
+        let (edits, range) = markdown_edits(&text, selection, action);
+        if !edits.is_empty() || format_is_inline(action) {
             editor.update(cx, |state, cx| {
-                state.replace_all(next.clone(), window, cx);
-                state.set_selected_range(range.clone(), cx);
+                // One atomic undo step, with every offset measured before the edit.
+                state.replace_ranges(edits.into_iter().map(|(r, s)| (base + r.start..base + r.end, s)), window, cx);
+                state.set_selected_range_with_direction(base + range.start..base + range.end, reversed, cx);
             });
             let focus = editor.focus_handle(cx);
             window.focus(&focus, cx);
@@ -164,9 +172,8 @@ fn color_around(selected: &str, before: &str, after: &str) -> Option<u32> {
         if let Some((_, color)) = color_open(selected) { return Some(color); }
     }
     if after.starts_with("</span>") {
-        let tail = &before[before.len().saturating_sub(80)..];
-        if let Some(open_at) = tail.rfind("<span") {
-            let candidate = &tail[open_at..];
+        if let Some(open_at) = before.rfind("<span") {
+            let candidate = &before[open_at..];
             if let Some((_, color)) = color_open(candidate)
                 && let Some(end) = candidate.find('>')
                 && candidate[end + 1..].is_empty()
@@ -186,8 +193,9 @@ fn same_format(current: &BlockKind, target: &BlockKind) -> bool {
     }
 }
 
-fn code_format_inline(text: &str, selection: Range<usize>, action: FormatAction) -> (String, Range<usize>) {
-    let selection = selection.start.min(text.len())..selection.end.min(text.len());
+type MarkdownEdits = (Vec<(Range<usize>, String)>, Range<usize>);
+
+fn markdown_edits(text: &str, selection: Range<usize>, action: FormatAction) -> MarkdownEdits {
     match action {
         FormatAction::Bold => wrap_selection(text, selection, "**", "**", crate::i18n::tr("文字")),
         FormatAction::Italic => wrap_selection(text, selection, "*", "*", crate::i18n::tr("文字")),
@@ -200,24 +208,25 @@ fn code_format_inline(text: &str, selection: Range<usize>, action: FormatAction)
         }
         FormatAction::Color(None) => remove_color_around(text, selection),
         FormatAction::Clear => {
-            if selection.is_empty() { return (text.to_owned(), selection); }
-            let plain = parse_inline(&text[selection.clone()]).text;
-            let end = selection.start + plain.len();
-            (format!("{}{}{}", &text[..selection.start], plain, &text[selection.end..]), selection.start..end)
+            let selected = &text[selection.clone()];
+            let plain = parse_inline(selected).text;
+            if plain == selected { return (vec![], selection); }
+            let range = selection.start..selection.start + plain.len();
+            (vec![(selection, plain)], range)
         }
-        _ => (text.to_owned(), selection),
+        _ => block_edits(text, selection, action),
     }
 }
 
 fn wrap_selection(text: &str, selection: Range<usize>, open: &str, close: &str, placeholder: &str)
-    -> (String, Range<usize>) {
+    -> MarkdownEdits {
     let before = &text[..selection.start];
     let selected = &text[selection.clone()];
     let after = &text[selection.end..];
     if selection.is_empty() {
         let inserted = format!("{open}{placeholder}{close}");
         let start = selection.start + open.len();
-        return (format!("{before}{inserted}{after}"), start..start + placeholder.len());
+        return (vec![(selection, inserted)], start..start + placeholder.len());
     }
     let single_star = open == "*" && close == "*";
     let selected_wrapped = if single_star {
@@ -229,9 +238,7 @@ fn wrap_selection(text: &str, selection: Range<usize>, open: &str, close: &str, 
             && selected.len() >= open.len() + close.len()
     };
     if selected_wrapped {
-        let inner = &selected[open.len()..selected.len() - close.len()];
-        let end = selection.start + inner.len();
-        return (format!("{before}{inner}{after}"), selection.start..end);
+        return unwrap_markers(selection, open.len(), close.len());
     }
     let before_wrapped = if single_star {
         before.ends_with('*') && !before.ends_with("**")
@@ -244,88 +251,97 @@ fn wrap_selection(text: &str, selection: Range<usize>, open: &str, close: &str, 
         after.starts_with(close)
     };
     if before_wrapped && after_wrapped {
-        let new_before = &before[..before.len() - open.len()];
-        let new_after = &after[close.len()..];
-        let start = selection.start - open.len();
-        let end = start + selected.len();
-        return (format!("{new_before}{selected}{new_after}"), start..end);
+        return unwrap_markers(selection.start - open.len()..selection.end + close.len(), open.len(), close.len());
     }
-    let wrapped = format!("{open}{selected}{close}");
     let start = selection.start + open.len();
-    let end = start + selected.len();
-    (format!("{before}{wrapped}{after}"), start..end)
+    (vec![(selection.start..selection.start, open.into()), (selection.end..selection.end, close.into())],
+        start..start + selected.len())
 }
 
-fn remove_color_around(text: &str, selection: Range<usize>) -> (String, Range<usize>) {
+fn unwrap_markers(full: Range<usize>, open: usize, close: usize) -> MarkdownEdits {
+    (vec![(full.start..full.start + open, String::new()), (full.end - close..full.end, String::new())],
+        full.start..full.end - open - close)
+}
+
+fn remove_color_around(text: &str, selection: Range<usize>) -> MarkdownEdits {
     let selected = &text[selection.clone()];
     if let Some((tag_len, _)) = color_open(selected)
         && selected.ends_with("</span>")
         && !selected[tag_len..selected.len() - "</span>".len()].contains("</span>")
     {
-        let inner = &selected[tag_len..selected.len() - "</span>".len()];
-        return (format!("{}{}{}", &text[..selection.start], inner, &text[selection.end..]),
-            selection.start..selection.start + inner.len());
+        return unwrap_markers(selection, tag_len, "</span>".len());
     }
-    (text.to_owned(), selection)
+    let before = &text[..selection.start];
+    if text[selection.end..].starts_with("</span>")
+        && let Some(start) = before.rfind("<span")
+        && let Some((len, _)) = color_open(&before[start..])
+        && start + len == selection.start
+    {
+        return unwrap_markers(start..selection.end + "</span>".len(), len, "</span>".len());
+    }
+    (vec![], selection)
 }
 
-pub(super) fn format_code_markdown(text: &str, selection: Range<usize>, action: FormatAction) -> (String, Range<usize>) {
-    if format_is_inline(action) {
-        return code_format_inline(text, selection, action);
-    }
-    if action == FormatAction::Clear {
-        return code_format_inline(text, selection, FormatAction::Clear);
-    }
-    let lines: Vec<&str> = text.split('\n').collect();
-    let line_ranges = line_byte_ranges(text);
-    let selected_line = line_ranges.iter().position(|line|
-        selection.start >= line.start && selection.start <= line.end).unwrap_or(0);
-    let (prefix_len, current) = code_block_prefix(lines[selected_line]);
+fn block_edits(text: &str, selection: Range<usize>, action: FormatAction) -> MarkdownEdits {
     let target = block_kind_for(action);
-    let same = same_format(&current, &target);
-    let indent = lines[selected_line].chars().take_while(|ch| *ch == ' ').collect::<String>();
-    let new_prefix = if same {
-        String::new()
+    let first = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
+    // A selection ending at the next line's start excludes that line.
+    let last = if !selection.is_empty() && text[..selection.end].ends_with('\n') {
+        selection.end - 1
     } else {
-        match &target {
+        selection.end + text[selection.end..].find('\n').unwrap_or(text.len() - selection.end)
+    };
+    let lines = text[first..last].split('\n');
+    let remove = lines.clone().all(|line| same_format(&code_block_prefix(line).1, &target));
+    let mut edits = Vec::new();
+    let mut range = selection.clone();
+    let mut start = first;
+    for (i, line) in lines.enumerate() {
+        let (mut len, current) = code_block_prefix(line);
+        let indent = &line[..line.len() - line.trim_start_matches(' ').len()];
+        let prefix = match &target {
+            _ if remove => String::new(),
+            _ if same_format(&current, &target) => line[..len].to_owned(),
             BlockKind::Heading(level) => format!("{} ", "#".repeat(*level as usize)),
             BlockKind::Quote => "> ".to_owned(),
-            BlockKind::Bullet { .. } => format!("{indent}- "),
-            BlockKind::Ordered { .. } => format!("{indent}1. "),
+            BlockKind::Bullet { .. } | BlockKind::Ordered { .. } => {
+                len = len.max(indent.len());
+                if action == FormatAction::Bullet { format!("{indent}- ") }
+                else { format!("{indent}{}. ", i + 1) }
+            }
             _ => String::new(),
+        };
+        if line[..len] != prefix {
+            if i == 0 {
+                let local = selection.start - start;
+                range.start = start + if !selection.is_empty() && local <= len {
+                    local.min(prefix.len())
+                } else { prefix.len() + local.saturating_sub(len) };
+            }
+            range.end = range.end - len.min(selection.end - start) + prefix.len();
+            edits.push((start..start + len, prefix));
         }
-    };
-    let line_start = line_ranges[selected_line].start;
-    let new_line = format!("{new_prefix}{}", &lines[selected_line][prefix_len..]);
-    let mut out_lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
-    let delta = new_line.len() as isize - lines[selected_line].len() as isize;
-    out_lines[selected_line] = new_line;
-    let cursor = selection.start;
-    let new_cursor = if cursor <= line_start + prefix_len {
-        let local = cursor.saturating_sub(line_start).min(new_prefix.len());
-        line_start + local
-    } else {
-        (cursor as isize + delta).max(0) as usize
-    };
-    let new_selection = if selection.is_empty() && selection.start <= line_start + prefix_len {
-        let at = line_start + new_prefix.len();
-        at..at
-    } else {
-        let end = (selection.end as isize + if selection.end > line_start + prefix_len { delta } else { 0 }).max(0) as usize;
-        new_cursor..end
-    };
-    (out_lines.join("\n"), new_selection)
+        start += line.len() + 1;
+    }
+    (edits, range)
 }
 
-fn line_byte_ranges(text: &str) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    for (index, ch) in text.char_indices() {
-        if ch == '\n' {
-            ranges.push(start..index);
-            start = index + 1;
-        }
-    }
-    ranges.push(start..text.len());
-    ranges
+#[cfg(test)]
+pub(super) fn format_code_markdown(text: &str, selection: Range<usize>, action: FormatAction) -> (String, Range<usize>) {
+    let (edits, range) = markdown_edits(text, selection, action);
+    let mut result = text.to_owned();
+    for (span, replacement) in edits.into_iter().rev() { result.replace_range(span, &replacement); }
+    (result, range)
+}
+
+#[test]
+fn only_markers_and_selected_line_prefixes_change() {
+    let (edits, range) = markdown_edits("甲乙丙", 3..6, FormatAction::Bold);
+    assert_eq!(edits, vec![(3..3, "**".into()), (6..6, "**".into())]);
+    assert_eq!(range, 5..8);
+    let (text, range) = format_code_markdown("甲\n  乙\n丙", 0..10, FormatAction::Ordered);
+    assert_eq!(text, "1. 甲\n  2. 乙\n丙");
+    assert_eq!(&text[range.clone()], "1. 甲\n  2. 乙\n");
+    let (text, range) = format_code_markdown(&text, range, FormatAction::Ordered);
+    assert_eq!((text.as_str(), range), ("甲\n乙\n丙", 0..8));
 }

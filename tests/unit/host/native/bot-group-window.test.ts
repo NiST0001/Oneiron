@@ -31,9 +31,9 @@ it.each(['direct', 'cognition'] as const)('shares the %s window and one extracti
     }, join(root, 'sessions', 'bot.jsonl'), () => ({ model, getActiveToolNames: () => [],
       extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: () => model } as any), async task => {
       const payload = JSON.parse(task.task)
-      if (task.name === 'group') prompts.push(payload)
+      if (task.name === 'understanding' || (mode === 'direct' && task.name === 'group')) prompts.push(payload)
       if (task.name === 'memory') extracted.push(payload.turn)
-      return { name: task.name, status: 'completed', text: task.name === 'group' ? '答复' + payload.room.name
+      return { name: task.name, status: 'completed', text: task.name === 'group' ? '答复' + prompts.at(-1).room.name
         : task.name === 'memory' ? '[]' : task.name === 'decision' ? '{"goal":"核对"}' : '{"dialogue":["核对"]}' }
     }, root, [], () => true)
     await runtime.extension({ on: (key: string, fn: any) => { hooks[key] = fn }, getActiveTools: () => [], setActiveTools() {} } as any)
@@ -65,7 +65,7 @@ it.each(['direct', 'cognition'] as const)('shares the %s window and one extracti
       await hooks.session_shutdown!()
       if (name === '甲群') expect(extracted).toEqual([])
     }
-    expect(prompts[1].recentDialogue.slice(0, 4)).toMatchObject([
+    expect(prompts.at(-1).recentDialogue.slice(0, 4)).toMatchObject([
       { source: '私聊', text: '私聊原文' }, { source: '私聊', text: '私聊答复' },
       { source: '群聊：甲群', text: '甲群原文' }, { source: '群聊：甲群', id: 'self', text: '答复甲群' }
     ])
@@ -74,8 +74,10 @@ it.each(['direct', 'cognition'] as const)('shares the %s window and one extracti
     await start()
     const next = await privateTurn('现在呢')
     expect(next).not.toContain('私聊原文')
-    expect(next).toContain('答复甲群')
-    expect(next).toContain('答复乙群')
+    const recent = mode === 'direct' ? next : JSON.stringify(prompts.at(-1).recentDialogue)
+    expect(recent).toContain('答复甲群')
+    expect(recent).toContain('答复乙群')
+    if (mode === 'cognition') expect(next).not.toMatch(/甲群|乙群/)
     expect(branch).toHaveLength(4)
     expect(await runtime.compact()).toContain('记忆提炼完成')
     expect(extracted[1]!.map(m => m.text)).toEqual(['现在呢', '私聊答复'])

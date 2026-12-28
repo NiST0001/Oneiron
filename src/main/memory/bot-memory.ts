@@ -91,7 +91,7 @@ export class BotMemory {
     [...params(bot), binding, dimensions, encoded])).rows)
   }
 
-  private async change(bot: Bot, changes: MemoryChange[], sources: Pick<Fact, 'id' | 'revision'>[] = []) {
+  private async change(bot: Bot, changes: MemoryChange[], sources: Pick<Fact, 'id' | 'revision'>[] = [], evidenceAt?: number) {
     const prepared = await Promise.all(changes.map(async change => {
       if (change.operation === 'forget') return { change }
       const { binding, dimensions, encoded } = await vector(this.agentDir, bot, change.content)
@@ -106,13 +106,13 @@ export class BotMemory {
       for (const { change, binding, dimensions, encoded } of prepared) {
         const id = change.operation === 'remember' ? randomUUID() : change.id
         const weight = memoryScore(change.weight)
-        const values = [...params(bot), id, change.content, weight, memoryScore(change.confidence), encoded, binding, dimensions]
+        const values = [...params(bot), id, change.content, weight, memoryScore(change.confidence), encoded, binding, dimensions, evidenceAt]
         if (change.operation === 'remember') {
-          await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions)
-            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10)`, values)
+          await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions,evidence_at)
+            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10,$11)`, values)
         } else if (change.operation === 'update') {
           await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::oneiron_vector.vector,
-            model_binding=$9,dimensions=$10 WHERE ${scope} AND id=$4`, values)
+            model_binding=$9,dimensions=$10,evidence_at=COALESCE($11,evidence_at) WHERE ${scope} AND id=$4`, values)
         } else if (change.operation === 'forget') {
           await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
             [...values.slice(0, 4), weight ?? 0])
@@ -133,13 +133,13 @@ export class BotMemory {
       return pending.finally(() => this.recalls.delete(pending))
     }
     switch (operation.action) {
-      case 'workers': case 'worker.save': case 'cognition': case 'people': case 'learn':
+      case 'workers': case 'worker.save': case 'cognition': case 'relationship.history': case 'people': case 'learn':
         return this.request(async () => this.cognition.execute(bot, operation), 'mind')
     }
     return this.request(async () => {
       switch (operation.action) {
         case 'recall': return this.recall(bot, operation.query)
-        case 'commit': return this.change(bot, operation.changes, operation.sources)
+        case 'commit': return this.change(bot, operation.changes, operation.sources, operation.evidenceAt)
         case 'reflect': {
           const { binding } = embeddingOptions(bot.embedding!)
           const { reflectionSeedCount = defaultBotLimits.reflectionSeedCount, reflectionFanout = defaultBotLimits.reflectionFanout } = bot.settings
@@ -148,13 +148,13 @@ export class BotMemory {
           ), related AS (
             SELECT neighbor.* FROM seeds s CROSS JOIN LATERAL (
               WITH nearby AS MATERIALIZED (
-                SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) s.embedding AS distance
+                SELECT ${fields}, evidence_at, embedding OPERATOR(oneiron_vector.<=>) s.embedding AS distance
                 FROM ${table} WHERE ${evidence} AND dimensions=s.dimensions AND id NOT IN (SELECT id FROM seeds)
               )
               SELECT * FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT $6
             ) neighbor
-          ) SELECT ${fields} FROM seeds UNION ALL
-            (SELECT ${fields} FROM related GROUP BY id,content,weight,confidence,revision ORDER BY min(distance),id)`,
+          ) SELECT ${fields}, evidence_at::float8 AS "evidenceAt" FROM seeds UNION ALL
+            (SELECT ${fields}, evidence_at::float8 FROM related GROUP BY id,content,weight,confidence,revision,evidence_at ORDER BY min(distance),id)`,
           [...params(bot), binding(), reflectionSeedCount, reflectionFanout])).rows)
         }
         case 'note': {

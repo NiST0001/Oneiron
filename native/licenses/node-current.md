@@ -1,6 +1,6 @@
 # Node · production and optional lock entries
 
-Input: `package-lock.json` · SHA-256 `6a730f1e0e4035ec4e4f71b69bd7b6e5781f6e3586468ff745e3691cd1b87e5a`. Source inventory, not a linked binary SBOM or a grant of rights.
+Input: `package-lock.json` · SHA-256 `3f283e22c9db5512ceead5da50909388af6bc92aa9b94b722de38c7797a6624b`. Source inventory, not a linked binary SBOM or a grant of rights.
 
 | Lock path | Version | Declared | Text / source |
 |---|---|---|---|
@@ -33,6 +33,7 @@ Input: `package-lock.json` · SHA-256 `6a730f1e0e4035ec4e4f71b69bd7b6e5781f6e358
 | `node_modules/@earendil-works/pi-codemode` | 1.12.0 | MIT | [T08](node-notices.txt) [Pi tag](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE) |
 | `node_modules/@earendil-works/pi-coding-agent` | 1.12.0 | MIT | [T08](node-notices.txt) [Pi tag](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE) |
 | `node_modules/@earendil-works/pi-coding-agent/node_modules/highlight.js` | 10.7.3 | BSD-3-Clause | [T09](node-notices.txt) LICENSE |
+| `node_modules/@earendil-works/pi-coding-agent/node_modules/yaml` | 2.9.0 | ISC | [T75](node-notices.txt) LICENSE |
 | `node_modules/@earendil-works/pi-mcp` | 1.12.0 | MIT | [T08](node-notices.txt) [Pi tag](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE); [T10](node-notices.txt) THIRD_PARTY_NOTICES/modelcontextprotocol-typescript-sdk.txt |
 | `node_modules/@earendil-works/pi-schema` | 1.12.0 | MIT | [T08](node-notices.txt) [Pi tag](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE); [T11](node-notices.txt) THIRD_PARTY_NOTICES/typebox-LICENSE |
 | `node_modules/@earendil-works/pi-telemetry` | 1.12.0 | MIT | [T08](node-notices.txt) [Pi tag](https://github.com/earendil-works/pi/blob/v1.12.0/LICENSE) |
@@ -55,7 +56,7 @@ Input: `package-lock.json` · SHA-256 `6a730f1e0e4035ec4e4f71b69bd7b6e5781f6e358
 | `node_modules/@smithy/node-http-handler` | 4.12.1 | Apache-2.0 | [T04](node-notices.txt) LICENSE |
 | `node_modules/@smithy/signature-v4` | 5.7.6 | Apache-2.0 | [T04](node-notices.txt) LICENSE |
 | `node_modules/@smithy/types` | 4.21.0 | Apache-2.0 | [T05](node-notices.txt) LICENSE |
-| `node_modules/@types/node` | 24.13.3 | MIT | [T16](node-notices.txt) LICENSE |
+| `node_modules/@types/node` | 26.6.12 | MIT | [T16](node-notices.txt) LICENSE |
 | `node_modules/@types/retry` | 0.12.0 | MIT | [T17](node-notices.txt) LICENSE |
 | `node_modules/agent-base` | 9.0.0 | MIT | [T18](node-notices.txt) LICENSE |
 | `node_modules/balanced-match` | 4.0.4 | MIT | [T19](node-notices.txt) LICENSE.md |
@@ -135,9 +136,8 @@ Input: `package-lock.json` · SHA-256 `6a730f1e0e4035ec4e4f71b69bd7b6e5781f6e358
 | `node_modules/tslib` | 2.9.1 | 0BSD | [T70](node-notices.txt) LICENSE.txt |
 | `node_modules/typebox` | 1.3.27 | MIT | [T11](node-notices.txt) license |
 | `node_modules/undici` | 8.12.4 | MIT | [T71](node-notices.txt) LICENSE |
-| `node_modules/undici-types` | 7.18.2 | MIT | [T71](node-notices.txt) LICENSE |
+| `node_modules/undici-types` | 8.9.0 | MIT | [T71](node-notices.txt) LICENSE |
 | `node_modules/web-streams-polyfill` | 3.3.3 | MIT | [T72](node-notices.txt) LICENSE |
 | `node_modules/which` | 2.0.2 | ISC | [T37](node-notices.txt) LICENSE |
 | `node_modules/ws` | 8.23.4 | MIT | [T73](node-notices.txt) LICENSE |
 | `node_modules/xtend` | 4.0.2 | MIT | [T74](node-notices.txt) LICENSE |
-| `node_modules/yaml` | 2.9.0 | ISC | [T75](node-notices.txt) LICENSE |

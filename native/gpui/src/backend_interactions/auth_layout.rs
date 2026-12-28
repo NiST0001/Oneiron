@@ -186,7 +186,7 @@ fn methods_share_a_provider_row_and_wrap_in_a_narrow_card() {
         gpui_base::init(cx);
         for (width, wraps) in [(900., false), (310., true)] {
             let win = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(bounds(
                             point(px(0.), px(0.)),

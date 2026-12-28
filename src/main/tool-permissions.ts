@@ -52,6 +52,7 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
     return ['read', 'write', 'shell', 'network', 'external']
   }
   if (toolName === 'oneiron_avatar') return input.operation === 'remove' ? ['write', 'external'] : ['read', 'write', 'external']
+  if (toolName === 'oneiron_relationship') return input.operation === 'update' ? ['write'] : ['read']
   if (toolName === 'oneiron_channel_read') return ['read']
   if (toolName === 'oneiron_block_sender') return ['write']
   if (toolName === 'oneiron_outreach') {
@@ -697,6 +698,9 @@ function classify(event, ctx) {
   } else if (toolName === "oneiron_speech") {
     summary = "语音服务 · " + input.op;
     detail = safeJson(input) + (input.remote === true ? "\\n向已配置的语音接口发送音频或文字，可能产生费用。" : "");
+  } else if (toolName === "oneiron_relationship") {
+    summary = input.operation === "update" ? "登记人物与关系变化" : "查询人物与关系";
+    detail = safeJson(input);
   } else if (toolName === "oneiron_avatar") {
     summary = input.operation === "remove" ? "恢复智能体默认头像" : "更换智能体自己的头像";
     detail = safeJson(input);
@@ -739,6 +743,7 @@ function classify(event, ctx) {
 async function checkpointGate(event, ctx, request) {
   // Delegated tools re-enter this gate individually with the parent's context.
   if (event.toolName === "oneiron_subagents" || CHECKPOINT_READ_ONLY.has(event.toolName)) return;
+  if (event.toolName === "oneiron_relationship" && event.input.operation !== "update") return;
   if (["oneiron_creation", "oneiron_group", "oneiron_outreach", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
   // Native discovery loads schemas, not the discovered tools' side effects.
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;

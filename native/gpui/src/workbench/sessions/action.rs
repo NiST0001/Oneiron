@@ -228,7 +228,7 @@ mod tests {
         gpui_platform::headless().run(|cx| {
             gpui_base::init(cx);
             let tickets = Rc::new(Cell::new(0));
-            cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
                 let pane = cx.new(|cx| RustSessionsPanel::new(tickets.clone(), window, cx));
                 pane.update(cx, |view, cx| {
                     let target = ConversationTarget { cwd: "/work".into(), session_path: Some("/real-b.jsonl".into()), session_id: Some("b".into()) };

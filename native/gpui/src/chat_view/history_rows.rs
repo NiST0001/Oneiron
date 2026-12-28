@@ -267,11 +267,6 @@ pub(super) struct BackendHistoryRows {
     pub(super) link_owner: gpui::WeakEntity<crate::composer_view::MainView>,
 }
 
-impl IntoElement for BackendHistoryRows {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 impl BackendHistoryRows {
     fn code_copy_available(&self) -> bool { self.links.is_some() && self.ready && !self.blocked }
 

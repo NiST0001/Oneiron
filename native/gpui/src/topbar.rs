@@ -156,7 +156,7 @@ impl Slot {
 
 // High-contrast counterpart of the optical lamp. Use GPUI's arc primitive
 // at the tangencies of the same measured support lines and authored radius.
-fn high_contrast_tab(light: UiLight) -> Option<gpui::Path<Pixels>> {
+fn high_contrast_tab(light: UiLight) -> Option<gpui::Path> {
     let [[left, top], [right, _], [foot_r, bottom], [foot_l, _]] = light.trapezoid_corners()?;
     let radius = light.trapezoid_corner_radius();
     let (run, rise) = (foot_r - right, bottom - top);

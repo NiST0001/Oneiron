@@ -1,6 +1,8 @@
 //! Keep the editor's plain text, selection, IME and undo stack intact.
 use gpui::{prelude::*, AnyElement, App, AvailableSpace, Bounds, ElementId, Entity, ImageSource, ObjectFit, Pixels,
     StyledImage, Window, canvas, div, img, px, rgb};
+use gpui_base::input::{InputBaseState, InputModeKind};
+#[cfg(test)]
 use gpui_base::input::TextareaState;
 use std::{ops::Range, rc::Rc};
 
@@ -30,14 +32,19 @@ impl Link {
 
 // A wrapped marker occupies disjoint runs. A single bounding box would cover
 // unrelated text on both sides. Base reports byte offsets in window space.
-fn runs(input: &TextareaState, range: Range<usize>) -> Vec<Bounds<Pixels>> {
+fn runs<M: InputModeKind>(input: &InputBaseState<M>, range: Range<usize>) -> Vec<Bounds<Pixels>> {
     let layout = input.prepaint_caret_geometry();
     let clip = layout.map_or_else(|| input.input_bounds(), |l| l.input_bounds());
     let shift = clip.origin - input.input_bounds().origin
         + layout.map_or_else(|| input.scroll_offset(), |l| l.scroll_offset()) - input.scroll_offset();
     let Some(height) = input.line_height() else { return vec![] };
-    let value = input.value();
-    let Some(text) = value.get(range.clone()) else { return vec![] };
+    if range.end > input.text().len() { return vec![]; }
+    let Ok(text) = input.text().try_slice(range.clone()) else { return vec![] };
+    if let Some(mut b) = input.range_to_bounds(&range) && b.size.height <= height * 1.5 {
+        b.origin += shift;
+        let b = b.intersect(&clip);
+        return if b.size.width > px(0.) && b.size.height > px(0.) { vec![b] } else { vec![] };
+    }
     let mut result = Vec::new();
     let mut start = range.start;
     for end in text.char_indices().skip(1).map(|(i, _)| range.start + i).chain([range.end]) {
@@ -56,14 +63,19 @@ fn runs(input: &TextareaState, range: Range<usize>) -> Vec<Bounds<Pixels>> {
     result
 }
 
-pub(crate) fn overlay(input: &Entity<TextareaState>, links: Vec<(Range<usize>, Link)>,
+pub(crate) fn overlay<M: InputModeKind>(input: &Entity<InputBaseState<M>>, links: Vec<(Range<usize>, Link)>,
     open: impl Fn(&str, &mut Window, &mut App) + 'static) -> Option<AnyElement> {
-    if links.is_empty() { return None; }
+    overlay_shared(input, links, open)
+}
+
+pub(crate) fn overlay_shared<M: InputModeKind>(input: &Entity<InputBaseState<M>>, links: impl AsRef<[(Range<usize>, Link)]> + 'static,
+    open: impl Fn(&str, &mut Window, &mut App) + 'static) -> Option<AnyElement> {
+    if links.as_ref().is_empty() { return None; }
     let input = input.clone();
     let open = Rc::new(open);
     Some(canvas(move |_, window, cx| {
         let mut parts = Vec::new();
-        for (range, link) in &links {
+        for (range, link) in links.as_ref() {
             for b in runs(input.read(cx), range.clone()) {
                 let open = open.clone();
                 let id = link.id.clone();
@@ -106,7 +118,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
         gpui_base::init(cx);
         let mut state = None;
         let clicks = Rc::new(Cell::new(0));
-        let win = cx.open_window(Default::default(), |window, cx| {
+        let win = cx.open_window_sync(Default::default(), |window, cx| {
             let input = cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).auto_grow(1, 10).default_value(format!("{MARK} after")));
             state = Some(input.clone());
             let view = cx.new(|_| Editor(input, clicks.clone()));

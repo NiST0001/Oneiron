@@ -5,7 +5,7 @@ use crate::{
     wgpu,
 };
 use anyhow::{Context as _, Result, bail};
-use gpui::{Bounds, Pixels, Scene, px};
+use gpui::{Bounds, Pixels, px};
 use raw_window_handle::RawWindowHandle;
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 
@@ -29,7 +29,7 @@ pub struct UnderlayFrame<'a> {
     /// Underlay may opt all monochrome/LCD glyphs into an atlas-derived black outline.
     pub text_outline: &'a mut Option<TextOutline>,
     pub(crate) profile: Option<&'a mut UnderlayProfile>,
-    pub(crate) scene: &'a Scene,
+    pub(crate) scene: &'a crate::projected_text::ProjectedScene<'a>,
     pub(crate) transcript_glass: &'a mut Option<GlassSpan>,
     pub(crate) transcript_source: Option<&'a mut PaintTranscriptSource<'a>>,
     pub(crate) after_present: &'a mut Option<AfterPresent>,
@@ -142,7 +142,7 @@ impl UnderlayFrame<'_> {
         let linear = self.context.adapter.get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
         linear.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
             && linear.flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
-            && (self.target.format().is_srgb() || self.context.adapter.get_downlevel_capabilities().flags
+            && (self.target.format().has_srgb_suffix() || self.context.adapter.get_downlevel_capabilities().flags
                 .contains(wgpu::DownlevelFlags::VIEW_FORMATS))
     }
 

@@ -49,6 +49,7 @@ impl InkRetire {
             label: Some("transcript-ink-retire-local"), size, mip_level_count: 1, sample_count: 1,
             dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
+            texture_binding_view_dimension: None,
         })));
     }
 

@@ -129,6 +129,7 @@ export interface NativeSidebarPatch {
   expectedRevision: number
   change: Extract<SessionOrganizationChange, { type: 'setFolderCollapsed' | 'reorderItems' | 'createFolder' | 'renameFolder' | 'moveFolder' | 'deleteFolder' }>
     | { type: 'archiveSession'; path: string; sessionId: string }
+    | { type: 'moveSession'; path: string; sessionId: string; folderId: string | null }
 }
 
 function object(value: unknown, keys: readonly string[]): Record<string, unknown> {
@@ -176,11 +177,15 @@ export function parseNativeP4SessionsArgs(operation: string, args: unknown): Nat
   if (operation === 'sidebar.patch') {
     const p = object(args, ['cwd', 'expectedRevision', 'change'])
     if (!id(p.cwd) || !integer(p.expectedRevision, 0)) throw new Error('Invalid sidebar patch')
-    if (p.change && typeof p.change === 'object' && 'type' in p.change && p.change.type === 'archiveSession') {
-      const row = object(p.change, ['type', 'path', 'sessionId'])
-      if (!id(row.path) || !id(row.sessionId)) throw new Error('Invalid sidebar archive target')
-      return { cwd: p.cwd, expectedRevision: p.expectedRevision,
-        change: { type: 'archiveSession', path: row.path, sessionId: row.sessionId } }
+    if (p.change && typeof p.change === 'object' && 'type' in p.change && (p.change.type === 'archiveSession' || p.change.type === 'moveSession')) {
+      const move = p.change.type === 'moveSession'
+      const row = object(p.change, move ? ['type', 'path', 'sessionId', 'folderId'] : ['type', 'path', 'sessionId'])
+      if (!id(row.path) || !id(row.sessionId)) throw new Error('Invalid sidebar session target')
+      const scope = { cwd: p.cwd, expectedRevision: p.expectedRevision }
+      const target = { path: row.path, sessionId: row.sessionId }
+      if (!move) return { ...scope, change: { type: 'archiveSession', ...target } }
+      if (row.folderId !== null && !id(row.folderId)) throw new Error('Invalid sidebar folder')
+      return { ...scope, change: { type: 'moveSession', ...target, folderId: row.folderId } }
     }
     const { change } = parseNativeP4SessionsArgs('patch', { expectedRevision: p.expectedRevision, change: p.change }) as NativeP4SessionsPatch
     if (change.type === 'setSession' || change.type === 'reorderFolders'

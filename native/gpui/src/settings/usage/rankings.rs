@@ -93,9 +93,8 @@ impl UsagePanel {
         // Its own wheel listener and native fallback get the packet before the boundary.
         let outer = self.page_scroll.clone();
         let (listener, witness) = crate::scroll::wheel_boundary(move || outer.cancel());
-        card = card.child(div().relative().child(listener).child(list).child(witness));
         if pages > 1 {
-            let mut pager = style::actions().child(format!("{} / {}", grouped(page + 1), grouped(pages)));
+            let mut pager = style::actions();
             for (slot, name, next) in [(0usize, crate::i18n::tr("上一页"), page.checked_sub(1)), (1, crate::i18n::tr("下一页"), (page + 1 < pages).then_some(page + 1))] {
                 pager = pager.child(style::action((key, slot), name, next.is_some(), page as u64, p, window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -106,9 +105,9 @@ impl UsagePanel {
                         }
                     })));
             }
-            card = card.child(pager);
+            card = card.child(pager.child(format!("{} / {}", grouped(page + 1), grouped(pages))));
         }
-        card
+        card.child(div().relative().child(listener).child(list).child(witness))
     }
 }
 
@@ -127,7 +126,7 @@ mod tests {
             gpui_base::init(cx);
             let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
                 point(px(0.), px(0.)), size(px(1100.), px(760.))))), ..Default::default() };
-            let win = cx.open_window(options, |window, cx| cx.new(|cx| {
+            let win = cx.open_window_sync(options, |window, cx| cx.new(|cx| {
                 let mut panel = UsagePanel::new(Rc::new(Cell::new(0)), window, cx);
                 let rows: Vec<_> = (0..12).map(|i| json!({"cwd":format!("/work/{i}"), "provider":"mock",
                     "modelId":format!("model-{i}"), "usage":{"total":i}})).collect();

@@ -25,7 +25,7 @@ fn synthetic_sidebar_frames() {
         let mut content_overhead: Option<f32> = None;
         for n in [4, 32, 256, 1024] {
             let window = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(bounds(
                             point(px(0.), px(0.)),

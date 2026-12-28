@@ -166,7 +166,11 @@ pub(super) struct MergeRowIndex {
 
 impl MergeRowIndex {
     pub(super) fn new(rows: &[BackendRow]) -> Self {
-        let mut index = Self::default();
+        let mut index = Self {
+            render: HashMap::with_capacity(rows.len()),
+            sdk: HashMap::with_capacity(rows.len()),
+            ..Self::default()
+        };
         for (i, row) in rows.iter().enumerate() {
             if let Some(key) = row.merge_key() {
                 index.render.entry(key).and_modify(|slot| *slot = None).or_insert(Some(i));

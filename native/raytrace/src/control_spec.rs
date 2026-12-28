@@ -18,7 +18,7 @@ pub fn slider_range(control: Control) -> Option<ValueRange> {
         Sharpen => (0.0, 10.0, 0.05),
         ReflectionStrength => (0.0, 4.0, 0.01),
         ReflectionRoughness => (0.0, 0.35, 0.01),
-        BackgroundBlur => (0.0, 1.0, 0.01),
+        BackgroundBlur | WallpaperBlur => (0.0, 1.0, 0.01),
         BlurQuality => (1.0, 3.0, 1.0),
         GlassDispersion => return Some(GLASS_DISPERSION),
         Exposure => (-6.0, 6.0, 0.1),

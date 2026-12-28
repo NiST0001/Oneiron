@@ -60,6 +60,7 @@ keys! {
     UiLights => "ui_lights", GlassReflections => "glass_reflections", BlurQuality => "blur_quality",
     LightExposure => "light_exposure", LightAttenuation => "light_attenuation",
     ReflectionExposure => "reflection_exposure", ReflectionAttenuation => "reflection_attenuation",
+    WallpaperBlur => "wallpaper_blur",
 }
 
 pub fn supported(id: u64, control: Control) -> bool {
@@ -84,6 +85,7 @@ impl PanelValues {
             Opacity => self.glass_opacity = x, ReflectionStrength => self.reflection_strength = x,
             ReflectionRoughness => self.reflection_roughness = x, BackgroundBlur => self.background_blur = x,
             GlassDispersion => self.glass_dispersion = x,
+            WallpaperBlur => self.wallpaper_blur = x,
             BlurQuality => self.blur_quality = x as u32,
             UiBrightness => self.ui_brightness = x, GlassBrightness => self.glass_brightness = x,
             LightExposure => self.light_exposure = x, LightAttenuation => self.light_attenuation = x,
@@ -159,6 +161,7 @@ mod tests {
         for (control, key, ordinal, value) in [
             (UiLights, "ui_lights", 37, 1.0), (GlassReflections, "glass_reflections", 38, 1.0),
             (BlurQuality, "blur_quality", 39, 2.0),
+            (WallpaperBlur, "wallpaper_blur", 44, 0.5),
         ] {
             assert_eq!(control as u32, ordinal);
             assert_eq!(control.key(), key);

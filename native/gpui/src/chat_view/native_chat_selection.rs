@@ -1,6 +1,6 @@
 //! GPUI Base's native selection adapter over the transcript's painted text.
 use gpui::{App, Bounds, ClipboardItem, Element, ElementId, FocusHandle, GlobalElementId,
-    HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
+    HitboxBehavior, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, StyledText, TextLayout, Window, point, px};
 use gpui_base::{GlobalState, TextSelection, TextSelectionHandle, TextSelectionRegistration,
     TextSelectionRun, TextSelectionScopeId};
@@ -302,11 +302,6 @@ impl SelectableLabel {
     pub(super) fn new(text: SharedString, styled: StyledText, selection: SelectionLeaf) -> Self {
         Self { text, styled, selection }
     }
-}
-
-impl IntoElement for SelectableLabel {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
 }
 
 impl Element for SelectableLabel {

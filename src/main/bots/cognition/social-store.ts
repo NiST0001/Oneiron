@@ -18,21 +18,21 @@ async function links(db: Client, where: string, args: unknown[]): Promise<Link[]
   return rows.map(r => r.detail)
 }
 async function events(db: Client, where: string, args: unknown[], limit: number, offset?: number): Promise<(PersonEvent & { id?: string })[]> {
-  const { rows } = await db.query(`SELECT e.id::text,o.at::float8,o.source,e.src,e.dst,e.detail FROM
+  const { rows } = await db.query(`SELECT e.id::text,o.at::float8,o.source,e.src,e.dst,e.detail,e.relation FROM
     (SELECT * FROM social.events WHERE ${where} ORDER BY id DESC LIMIT $${args.length + 1} OFFSET $${args.length + 2}) e
     JOIN social.observations o ON o.id=e.observation ORDER BY e.id DESC`, [...args, limit, offset ?? 0])
-  return rows.map(({ id, at, source, src, dst, detail }) => ({
-    ...(offset !== undefined && { id }), at, source, ids: dst ? [src,dst] : [src], text: detail
+  return rows.map(({ id, at, source, src, dst, detail, relation }) => ({
+    ...(offset !== undefined && { id, ...(relation && { relation }) }), at, source, ids: dst ? [src,dst] : [src], text: detail
   }))
 }
 
-export async function peoplePage(db: Client, owner: PeopleOwner, person = '', offset = 0) {
+export async function peoplePage(db: Client, owner: PeopleOwner, person = '', offset = 0, network = true) {
   const selected = person ? (await persons(db, owner, [person]))[0] : undefined
   const index = await db.query<{id: string; name: string}>('SELECT id,name FROM social.people' + order)
   const people = index.rows.map(({ id, name }) => selected?.id === id ? selected : { id, name: displayName(owner,id,name) })
   const where = person ? 'src=$1 OR dst=$1' : 'TRUE', args = person ? [person] : []
-  const recent = await events(db, where, args, 21, offset)
-  return { people, links: await links(db, where, args),
+  const recent = await events(db, network ? where : `(${where}) AND dst IS NULL`, args, 21, offset)
+  return { people, links: network ? await links(db, where, args) : [],
     offset, events: recent.slice(0, 20), hasMore: recent.length > 20 }
 }
 
@@ -65,27 +65,38 @@ export async function peopleContext(db: Client, owner: PeopleOwner, mind: Mind, 
 
 // Load only the people referenced by this observation. Temporary IDs stay local to the turn.
 export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Observation, at = Date.now()) {
-  if (!mind.people) return
+  const saved = { people: [] as string[], links: [] as [string, string][] }
+  if (!mind.people) return saved
   const { source, update } = op, direct = 'turn' in source
   const peers = new Set(source.peers), linkPeers = new Set(source.linkPeers)
   const external = [...peers].some(id => id.startsWith('channel:'))
   const evidence = 'memory' in source ? { memory: source.memory, revision: source.revision }
     : 'extraction' in source ? { extraction: source.extraction } : { turn: source.turn, peers: source.peers }
+  if (!direct && source.evidenceAt != null) at = source.evidenceAt
+  const canReassess = async (src: string, dst: string | null) => {
+    if (direct) return true
+    if (source.evidenceAt == null) return false
+    const newer = await db.query(`SELECT 1 FROM social.events e JOIN social.observations o ON o.id=e.observation
+      WHERE e.src=$1 AND e.dst IS NOT DISTINCT FROM $2 AND o.at >= $3 LIMIT 1`, [src, dst, source.evidenceAt])
+    return !newer.rowCount
+  }
   const entry = (await db.query('INSERT INTO social.observations(source,at) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id', [evidence,at])).rows[0]
-  if (!entry) return
+  if (!entry) return saved
   const record = (src: string, detail: string, link?: Link) => db.query(
     'INSERT INTO social.events(observation,src,dst,detail,relation) VALUES($1,$2,$3,$4,$5)', [entry.id,src,link?.to,detail,link])
   const items = Array.isArray(update.people) ? update.people : []
   const edges = mind.network && Array.isArray(update.links) ? update.links : []
   const ids = ['self','user',...items.map(p => text(p?.id)),...edges.flatMap(l => [text(l?.from),text(l?.to)])]
+  const awake = direct && source.turn.startsWith('wake:')
   const allowed = (id: string) => isPeerId(id) ? peers.has(id) : !(external && id === 'user')
   const endpoints = ids.filter(id => allowed(id) || (isPeerId(id) && linkPeers.has(id)))
   const refs = new Map((await persons(db,owner,endpoints)).map(p => [p.id,p]))
   const created = new Set<string>()
-  if (direct && !external) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
+  if (direct && !external && !awake && !source.turn.includes(':tool:')) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
   for (const item of items) {
     const id = text(item?.id), label = text(item?.name)
-    if (!id || id === 'self' || !allowed(id)) continue
+    const review = awake && id.startsWith('channel:') && linkPeers.has(id) && refs.has(id)
+    if (!id || id === 'self' || !(allowed(id) || review)) continue
     let p = refs.get(id)
     const peer = peers.has(id)
     if (!p && (label || peer)) {
@@ -106,7 +117,8 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     }
     if (!p) continue
     const fresh = created.has(p.id)
-    if (direct || fresh) {
+    if (review && typeof item.expectation === 'string') p.expectation = text(item.expectation)
+    if ((direct || fresh) && !review) {
       if (label && label !== p.name && !(p.id === 'user' && owner.userName?.trim()) && !p.aliases.includes(label)) {
         if (p.name !== '当前对话者') p.aliases.push(p.name)
         p.name = label
@@ -119,11 +131,13 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     }
     if (direct) {
       p.lastMention = at
-      if (p.id === 'user' || (peers.has(id) && id.startsWith('channel:'))) p.lastInteraction = at
+      if (!awake && (p.id === 'user' || (peers.has(id) && id.startsWith('channel:')))) p.lastInteraction = at
     }
+    const reason = text(item.reassessment) && await canReassess(p.id, null) ? text(item.reassessment) : ''
     let changed = direct || fresh
     for (const key of ['identity','impression'] as const) {
-      if (!text(item[key]) || (!direct && p[key])) continue
+      if (review && key === 'identity') continue
+      if (!text(item[key]) || (!direct && p[key] && !(key === 'impression' && reason))) continue
       p[key] = text(item[key])
       changed = true
     }
@@ -132,7 +146,8 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     await db.query(`INSERT INTO social.people VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET
       name=excluded.name,profile=excluded.profile,mentioned=excluded.mentioned`, [key,name,detail,p.lastMention])
     if (aliases.length) await db.query('INSERT INTO social.aliases SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [key,aliases])
-    await record(key, text(item.event) || text(item.impression) || text(item.identity) || `提到${name}`)
+    saved.people.push(id)
+    await record(key, reason || text(item.event) || text(item.impression) || text(item.identity) || `提到${name}`)
   }
   for (const patch of edges) {
     const from = refs.get(text(patch?.from))?.id, to = refs.get(text(patch?.to))?.id
@@ -145,14 +160,17 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
       changed = true
     }
     if (!link) continue
+    const reason = text(patch.reassessment) && await canReassess(from, to) ? text(patch.reassessment) : ''
     for (const key of ['familiarity','trust','feeling'] as const) {
-      if (!text(patch[key]) || (!direct && link[key])) continue
+      if (!text(patch[key]) || (!direct && link[key] && !reason)) continue
       link[key] = text(patch[key])
       changed = true
     }
     if (!direct && !changed) continue
     await db.query(`INSERT INTO social.links(src,dst,detail) VALUES($1,$2,$3)
       ON CONFLICT(src,dst) DO UPDATE SET detail=excluded.detail`, [from,to,link])
-    await record(from, text(patch.event) || link.label, link)
+    saved.links.push([text(patch.from), text(patch.to)])
+    await record(from, reason || text(patch.event) || link.label, link)
   }
+  return saved
 }

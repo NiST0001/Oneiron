@@ -6,7 +6,7 @@ import { observe, peopleContext, peoplePage, peopleRelations } from './social-st
 import type { MindEdit } from './personality'
 
 export interface CognitionPage { offset?: number; filter?: string; since?: number; person?: string }
-type Operation = Extract<BotOperation, { action: 'workers' | 'worker.save' | 'cognition' | 'learn' | 'people' }>
+type Operation = Extract<BotOperation, { action: 'workers' | 'worker.save' | 'cognition' | 'learn' | 'people' | 'relationship.history' }>
 type Profile = Pick<Bot, 'name' | 'settings'>
 const owner = (bot: Profile) => ({ name: bot.name, userName: bot.settings.userName })
 
@@ -37,6 +37,11 @@ export class CognitionStore {
           ON CONFLICT(session) DO UPDATE SET worker=excluded.worker`, [op.session,op.worker])
         return null
       })
+      case 'relationship.history': {
+        const mind = mindOf(bot.settings)
+        if (!mind.people) throw new Error('人物认知已关闭')
+        return this.read(db => peoplePage(db, owner(bot), op.person, op.offset, mind.network))
+      }
       case 'cognition': return this.read(db => cognitionContext(db,bot,op.query))
       case 'learn': return this.pg.use('oneiron_cognition', db => transaction(db, () => changeMind(db,op,mindOf(bot.settings))))
       case 'people': return this.pg.use('oneiron_cognition', db => transaction(db, () => observe(db,owner(bot),mindOf(bot.settings),op)))

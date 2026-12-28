@@ -10,6 +10,7 @@ use std::rc::Rc;
 #[path = "transcript_replay.rs"]
 mod replay;
 pub(crate) use replay::replay_batches;
+use crate::projected_text::ProjectedScene;
 #[path = "transcript_segments.rs"]
 mod segments;
 pub(crate) use segments::composited_segments;
@@ -239,7 +240,7 @@ impl GlassCrop {
             return None;
         }
         Self::geometry(
-            bounds, scale, [target.width(), target.height()], !target.format().is_srgb(), foreground_id,
+            bounds, scale, [target.width(), target.height()], !target.format().has_srgb_suffix(), foreground_id,
         )
     }
 
@@ -341,11 +342,15 @@ impl GlassCrop {
 
     /// Conservative source-domain gate; the rectangle includes potential donors
     /// outside the chamfer. Actual receiver coverage comes from the optical owner.
-    pub(crate) fn has_ink(&self, scene: &Scene, barriers: [usize; 2], title_glow: bool) -> bool {
+    pub(crate) fn has_ink(&self, scene: &ProjectedScene<'_>, barriers: [usize; 2], title_glow: bool) -> bool {
         let hit = |bounds: Bounds<ScaledPixels>, mask: Bounds<ScaledPixels>| {
             self.intersects(bounds.intersect(&mask))
         };
-        let projections = crate::projected_text::Projections::read(&scene.quads);
+        let panel_hit = |order, bounds, mask| {
+            let (bounds, mask) = scene.panels.geometry(order, bounds, mask);
+            hit(bounds, mask)
+        };
+        let projections = &scene.text;
         let glyph = |order, bounds: Bounds<ScaledPixels>, mask, transform, tile: gpui::AtlasTile| {
             let (bounds, mask) = projections.geometry(order, bounds, mask);
             if title_glow || transform != TransformationMatrix::unit() { return self.intersects(mask); }
@@ -357,14 +362,15 @@ impl GlassCrop {
         source_batches(scene, barriers).any(|batch| match batch {
             PrimitiveBatch::Quads(r) => scene.quads[r].iter().any(|p| {
                 (!p.background.is_transparent() || (p.border_color.a > 0. && p.border_widths != Default::default()))
-                    && hit(p.bounds, p.content_mask.bounds)
+                    && panel_hit(p.order, p.bounds, p.content_mask.bounds)
             }),
             PrimitiveBatch::Shadows(r) => scene.shadows[r].iter().any(|p| {
-                let bounds = if p.inset != 0 { p.element_bounds } else { p.bounds.dilate(p.blur_radius * 3.) };
-                p.color.a > 0. && hit(bounds, p.content_mask.bounds)
+                p.color.a > 0. && hit(p.bounds, p.content_mask.bounds)
             }),
             PrimitiveBatch::Paths(r) => scene.paths[r].iter().any(|p| {
-                !p.vertices.is_empty() && !p.color.is_transparent() && self.intersects(p.clipped_bounds())
+                // GPUI keeps paint color private; admit visible tiles conservatively.
+                let (bounds, mask) = replay::path_geometry(p);
+                p.tile_count() != 0 && hit(bounds, mask)
             }),
             PrimitiveBatch::Underlines(r) => scene.underlines[r].iter().any(|p| {
                 let (bounds, mask) = projections.geometry(p.order, p.bounds, p.content_mask.bounds);
@@ -378,9 +384,9 @@ impl GlassCrop {
                 p.color.a > 0. && glyph(p.order, p.bounds, p.content_mask.bounds, p.transformation, p.tile)
             }),
             PrimitiveBatch::PolychromeSprites { range, .. } => scene.polychrome_sprites[range].iter().any(|p| {
-                p.opacity > 0. && hit(p.bounds, p.content_mask.bounds)
+                p.opacity > 0. && panel_hit(p.order, p.bounds, p.content_mask.bounds)
             }),
-            PrimitiveBatch::Surfaces(_) => false,
+            PrimitiveBatch::Surfaces(_) | PrimitiveBatch::NativeViews(_) => false,
         })
     }
 
@@ -480,6 +486,7 @@ impl GlassGpu {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                texture_binding_view_dimension: None,
                 view_formats: if format == srgb {
                     &[]
                 } else {
@@ -619,16 +626,66 @@ pub(crate) mod tests {
         overlapping_sources_scene_offset(encode_srgb, 0.)
     }
 
+    fn quad(q: PaintQuad, clip: Bounds<Pixels>) -> Quad {
+        Quad {
+            order: 0, bounds: q.bounds.scale(1.), content_mask: ContentMask { bounds: clip.scale(1.) },
+            background: q.background, border_color: q.border_color, corner_radii: q.corner_radii.scale(1.),
+            border_widths: q.border_widths.scale(1.), border_style: q.border_style,
+        }
+    }
+
+    #[test]
+    fn panel_ink_follows_projected_quads_and_images_with_their_local_clip() {
+        use gpui::{AtlasTextureId, AtlasTextureKind, AtlasTile, PolychromeSprite, TileId};
+        let rect = |x, w| Bounds::new(point(px(x), px(0.)), size(px(w), px(8.)));
+        let viewport = rect(0., 32.);
+        let source = rect(4., 8.);
+        let target = rect(20., 8.);
+        for image in [false, true] {
+            let mut scene = Scene::default();
+            let [mut open, close] = crate::projected_text::markers(source, target, 1.);
+            open.border_color.h = crate::projected_text::PANEL;
+            scene.insert_primitive(quad(marker(viewport, 1., BEGIN), viewport));
+            scene.insert_primitive(quad(open, viewport));
+            let ink = quad(fill(source, gpui::red()), rect(6., 4.));
+            if image {
+                scene.insert_primitive(PolychromeSprite {
+                    order: 0, pad: 0, grayscale: false.into(), opacity: 1.,
+                    bounds: ink.bounds, content_mask: ink.content_mask, corner_radii: Default::default(),
+                    tile: AtlasTile {
+                        texture_id: AtlasTextureId { index: 0, kind: AtlasTextureKind::Polychrome },
+                        tile_id: TileId(0), padding: 0, bounds: Default::default(),
+                    },
+                });
+            } else {
+                scene.insert_primitive(ink);
+            }
+            scene.insert_primitive(quad(close, viewport));
+            scene.insert_primitive(quad(marker(viewport, 1., END), viewport));
+            scene.finish();
+            let projected = ProjectedScene::new(&scene);
+            for (area, expected) in [(source, false), (rect(20., 2.), false), (rect(22., 4.), true)] {
+                let crop = GlassCrop::geometry(area, 1., [32, 8], false, 0).unwrap();
+                let barriers = crop.barriers(&scene).unwrap();
+                assert_eq!(crop.has_ink(&projected, barriers, false), expected);
+                if expected {
+                    assert!(replay_batches(&projected, barriers, [Some(crop.rect())], None)
+                        .any(|(batch, _)| match batch {
+                            PrimitiveBatch::PolychromeSprites { .. } => image,
+                            PrimitiveBatch::Quads(range) => !image && scene.quads[range].iter()
+                                .any(|q| !q.background.is_transparent()),
+                            _ => false,
+                        }));
+                }
+            }
+        }
+    }
+
     pub(crate) fn overlapping_sources_scene_offset(encode_srgb: bool, dx: f32) -> (Scene, GlassSpan) {
         let bounds = Bounds::new(point(px(8. + dx), px(8.)), size(px(16.), px(16.)));
         let viewport = Bounds::new(point(px(0.), px(0.)), size(px(32.), px(32.)));
         let left_clip = Bounds::new(point(px(0.), px(0.)), size(px(16. + dx), px(32.)));
         let mut scene = Scene::default();
-        let quad = |q: PaintQuad, clip: Bounds<Pixels>| Quad {
-            order: 0, bounds: q.bounds.scale(1.), content_mask: ContentMask { bounds: clip.scale(1.) },
-            background: q.background, border_color: q.border_color, corner_radii: q.corner_radii.scale(1.),
-            border_widths: q.border_widths.scale(1.), border_style: q.border_style,
-        };
         for (q, clip) in [
             (marker(bounds, 1., FOREGROUND_BEGIN), viewport),
             (marker(bounds, 1., TOPBAR_BEGIN), viewport),
@@ -645,7 +702,7 @@ pub(crate) mod tests {
         let make = |owner| {
             let mut crop = GlassCrop::geometry(bounds, 1., [32, 32], encode_srgb, owner).unwrap();
             crop.barriers = crop.barriers(&scene).expect("independent markers cover the receiver");
-            assert!(crop.has_ink(&scene, crop.barriers, false));
+            assert!(crop.has_ink(&ProjectedScene::new(&scene), crop.barriers, false));
             crop
         };
         let mut span = None;
@@ -657,7 +714,7 @@ pub(crate) mod tests {
             let slot = crop.slot();
             let mut scissors = [None; REPLAY_SLOTS];
             scissors[slot] = Some(crop.rect());
-            let plan: Vec<_> = replay_batches(&scene, crop.barriers, scissors, None).collect();
+            let plan: Vec<_> = replay_batches(&ProjectedScene::new(&scene), crop.barriers, scissors, None).collect();
             assert!(!plan.is_empty());
             for (batch, mask) in plan {
                 assert_eq!(mask, 1 << slot);
@@ -718,7 +775,7 @@ pub(crate) mod tests {
                 let mut crop = GlassCrop::geometry(bounds, 1., [32, 16], false, owner).unwrap();
                 if mask & crop.band() == 0 { continue; }
                 crop.barriers = crop.barriers(&scene).unwrap();
-                assert!(crop.has_ink(&scene, crop.barriers, false));
+                assert!(crop.has_ink(&ProjectedScene::new(&scene), crop.barriers, false));
                 GlassSpan::admit(&mut span, crop, 16, 128, |_, bytes| {
                     if owner == SIDEBAR_OWNER {
                         assert_eq!(bytes, if mask == 8 { 12 * 8 * 8 } else { 32 * (32 + 40) * 8 });
@@ -731,7 +788,7 @@ pub(crate) mod tests {
             let list = span.crops[3].as_ref().unwrap();
             assert_eq!(list.barriers, [1, 3]);
             assert_eq!(list.params.atlas_y, if mask == 8 { 0 } else { 32 });
-            let plan: Vec<_> = replay_batches(&scene, list.barriers, [None, None, None, Some(list.rect())], None).collect();
+            let plan: Vec<_> = replay_batches(&ProjectedScene::new(&scene), list.barriers, [None, None, None, Some(list.rect())], None).collect();
             assert!(matches!(plan.as_slice(), [(PrimitiveBatch::Quads(r), 8)] if r == &(2..3)));
             assert!(span.events().contains(&(3, 3, true)));
         }
@@ -741,7 +798,7 @@ pub(crate) mod tests {
         // Leave only the blue panel label at the same position, past the end.
         scene.quads[2].background = Hsla::default().into();
         let list = GlassCrop::geometry(sidebar, 1., [32, 16], false, SIDEBAR_OWNER).unwrap();
-        assert!(!list.has_ink(&scene, list.barriers(&scene).unwrap(), false));
+        assert!(!list.has_ink(&ProjectedScene::new(&scene), list.barriers(&scene).unwrap(), false));
     }
 
     #[test]
@@ -807,12 +864,12 @@ pub(crate) mod tests {
             {
                 let own = bar.barriers(&scene).unwrap();
                 assert!(own[0] < barriers[0] && barriers[1] < own[1]);
-                assert!(bar.has_ink(&scene, own, false));
+                assert!(bar.has_ink(&ProjectedScene::new(&scene), own, false));
                 assert!(source_batches(&scene, own).all(|batch| match batch {
                     PrimitiveBatch::Quads(r) => scene.quads[r].iter().all(|q| q.background.as_solid() != Some(gpui::red())),
                     _ => true,
                 }));
-                assert!(composer.has_ink(&scene, barriers, false));
+                assert!(composer.has_ink(&ProjectedScene::new(&scene), barriers, false));
                 assert!(source_batches(&scene, barriers).all(|batch| matches!(batch, PrimitiveBatch::Quads(r)
                     if scene.quads[r.clone()].iter().all(|q| q.background.as_solid() == Some(gpui::blue())))));
             }
@@ -851,7 +908,7 @@ pub(crate) mod tests {
                 assert_eq!(barriers, [0, 4]);
                 let batches: Vec<_> = source_batches(&scene, barriers).collect();
                 assert!(matches!(batches.as_slice(), [PrimitiveBatch::Quads(range)] if range == &(1..4)));
-                assert!(crop.has_ink(&scene, barriers, false));
+                assert!(crop.has_ink(&ProjectedScene::new(&scene), barriers, false));
             }
         }
         let whole = GlassCrop::geometry(viewport, 1.25, [50, 50], false, 0).unwrap();
@@ -861,6 +918,38 @@ pub(crate) mod tests {
         // The former 16 MiB software cap no longer clips popup donors.
         let large = Bounds::new(point(px(1.), px(1.)), size(px(1025.), px(1025.)));
         assert_eq!(GlassCrop::geometry(large, 1., [1200, 1200], false, 3102).unwrap().rect(), [1, 1, 1025, 1025]);
+    }
+
+    #[test]
+    fn tiled_path_replay_obeys_the_paint_mask() {
+        let viewport = Bounds::new(point(px(0.), px(0.)), size(px(64.), px(32.)));
+        let mut path = gpui::PathBuilder::fill();
+        path.move_to(viewport.origin);
+        path.line_to(viewport.top_right());
+        path.line_to(viewport.bottom_right());
+        path.line_to(viewport.bottom_left());
+        path.close();
+        let right = Bounds::new(point(px(32.), px(0.)), size(px(32.), px(32.)));
+        let mut scene = Scene::default();
+        let barrier = |tag| {
+            let q = marker(viewport, 1., tag);
+            Quad {
+                bounds: q.bounds.scale(1.),
+                content_mask: ContentMask { bounds: viewport.scale(1.) },
+                background: q.background, border_color: q.border_color,
+                corner_radii: q.corner_radii.scale(1.), ..Default::default()
+            }
+        };
+        scene.insert_primitive(barrier(BEGIN));
+        scene.insert_primitive(gpui::PaintedPath::new(path.build().unwrap(), 1.,
+            ContentMask { bounds: right }, gpui::blue().into()));
+        scene.insert_primitive(barrier(END));
+        scene.finish();
+        let scissors = [Some([4, 4, 8, 8]), Some([40, 4, 8, 8])];
+        let projected = ProjectedScene::new(&scene);
+        let mut plan = replay_batches(&projected, [0, 1], scissors, None);
+        assert!(matches!(plan.next(), Some((PrimitiveBatch::Paths(_), 2))));
+        assert!(plan.next().is_none());
     }
 
     #[test]
@@ -919,7 +1008,7 @@ pub(crate) mod tests {
             for slot in 0..REPLAY_SLOTS {
                 let mut scissors = [None; REPLAY_SLOTS];
                 scissors[slot] = Some(crop.rect());
-                let plan: Vec<_> = replay_batches(&scene, barriers, scissors, None).collect();
+                let plan: Vec<_> = replay_batches(&ProjectedScene::new(&scene), barriers, scissors, None).collect();
                 assert_eq!(plan.len(), if mixed { 2 } else { 1 });
                 assert!(plan.iter().all(|(_, mask)| *mask == 1 << slot));
             }

@@ -15,20 +15,22 @@ struct Viewer {
 
 impl CreationPanel {
     pub(in crate::creation) fn view_original(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let text = (!id.starts_with('@')).then(|| studio::find(&self.data["project"]["assets"], id)
-            .filter(|asset| asset["kind"] == "text").map(|asset| studio::id(asset).to_owned())).flatten();
-        if let Some(target) = text {
-            self.open_text_asset(&target, cx);
-            return;
-        }
+        if let Some(opening) = self.open_original(id, window, cx) { opening.detach(); }
+    }
+
+    fn open_original(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Task<()>> {
         let (asset, path) = if let Some((base, variant)) = id.strip_prefix('@').and_then(|s| s.split_once('/')) {
-            let Some(entity) = studio::find(&self.data["project"]["entities"], base) else { return };
+            let entity = studio::find(&self.data["project"]["entities"], base)?;
             let look = studio::find(&entity["variants"], variant).unwrap_or(entity);
             let description = look.get("description").unwrap_or(&entity["description"]);
             (json!({"kind":"entity","name":look["name"],"description":description}), PathBuf::new())
         } else {
-            let Some(asset) = studio::find(&self.data["project"]["assets"], id) else { return };
-            let Some(path) = self.original_path(asset) else { self.error = Some(crate::i18n::tr("素材缺失").into()); cx.notify(); return };
+            let asset = studio::find(&self.data["project"]["assets"], id)?;
+            if asset["kind"] == "text" {
+                self.open_text_asset(id, cx);
+                return None;
+            }
+            let Some(path) = self.original_path(asset) else { self.error = Some(crate::i18n::tr("素材缺失").into()); cx.notify(); return None };
             (asset.clone(), path)
         };
         self.audition.stop();
@@ -37,23 +39,30 @@ impl CreationPanel {
         let options = WindowOptions { display_id, window_bounds: Some(WindowBounds::Fullscreen(bounds)),
             app_id: Some("dev.oneiron.native".into()), ..Default::default() };
         let parent = window.window_handle();
-        cx.defer_in(window, move |this, _, cx| {
-            let result = cx.open_window(options, move |w, cx| {
-                w.set_window_title(&format!("{} — Oneiron", file_name(&asset)));
-                let view = cx.new(|cx| {
-                    let focus = cx.focus_handle();
-                    w.focus(&focus, cx);
-                    cx.on_release(move |_: &mut Viewer, cx| {
-                        let _ = parent.update(cx, |_, w, _| w.activate_window());
-                    }).detach();
-                    let mut player = video::ResultPlayer::default();
-                    if matches!(label(&asset["kind"]), "video" | "audio") { player.toggle_result(); }
-                    Viewer { asset, path, focus, player, error: None, viewport: Default::default() }
-                });
-                cx.new(|cx| gpui_base::Root::new(view, w, cx))
+        let opening = cx.open_window(options, move |w, cx| {
+            w.set_window_title(&format!("{} — Oneiron", file_name(&asset)));
+            let view = cx.new(|cx| {
+                let focus = cx.focus_handle();
+                w.focus(&focus, cx);
+                cx.on_release(move |_: &mut Viewer, cx| {
+                    let _ = parent.update(cx, |_, w, _| w.activate_window());
+                }).detach();
+                let mut player = video::ResultPlayer::default();
+                if matches!(label(&asset["kind"]), "video" | "audio") { player.toggle_result(); }
+                Viewer { asset, path, focus, player, error: None, viewport: Default::default() }
             });
-            if let Err(error) = result { this.error = Some(crate::tr_format!("打开全屏预览失败：{error}", "Fullscreen preview failed: {error}")); cx.notify(); }
+            cx.new(|cx| gpui_base::Root::new(view, w, cx))
         });
+        Some(cx.spawn(async move |panel, cx| {
+            if let Err(error) = opening.await {
+                let _ = parent.update(cx, |_, _, cx| {
+                    let _ = panel.update(cx, |this, cx| {
+                        this.error = Some(crate::tr_format!("打开全屏预览失败：{error}", "Fullscreen preview failed: {error}"));
+                        cx.notify();
+                    });
+                });
+            }
+        }))
     }
 }
 
@@ -72,7 +81,7 @@ fn fullscreen_opens_the_original_and_escape_closes_only_the_viewer() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let panel = cx.new(|_| CreationPanel::new(Default::default()));
-        let parent = AnyWindowHandle::from(cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
+        let parent = AnyWindowHandle::from(cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
         let seen = Rc::new(Cell::new(false));
         let opened = seen.clone();
         cx.observe_new::<Viewer>(move |view, _, _| {
@@ -83,8 +92,8 @@ fn fullscreen_opens_the_original_and_escape_closes_only_the_viewer() {
             cx.update(|cx| parent.update(cx, |_, w, cx| panel.update(cx, |p, cx| {
                 p.data = json!({"entry":{"file":"/海风/project.oneironproj"},
                     "project":{"assets":[{"id":"a","kind":"image","path":"assets/图像/原图.png","thumbnail":"Cache/small.png"}]}});
-                p.view_original("a", w, cx);
-            })).unwrap());
+                p.open_original("a", w, cx).unwrap()
+            })).unwrap()).await;
             assert!(seen.get());
             cx.update(|cx| {
                 let viewer = cx.windows().into_iter().find(|w| *w != parent).unwrap();

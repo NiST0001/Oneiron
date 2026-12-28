@@ -207,7 +207,7 @@ fn tool_grid_wraps_and_button_uses_the_rendered_snapshot() {
         cx.set_global(ToolLayout::default());
         for width in [980., 390.] {
             let mut view = None;
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(900.))))),
                 ..Default::default()
             }, |window, cx| {

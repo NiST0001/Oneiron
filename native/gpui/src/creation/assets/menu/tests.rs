@@ -70,7 +70,7 @@ fn right_click_and_f2_edit_the_hit_card_and_keep_the_batch() {
             menu_item: |_, _| div().absolute().into_any_element(),
         });
         let mut view = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Point::default(), size(px(1080.), px(880.))))),
             ..Default::default()
         }, |window, cx| {

@@ -1,11 +1,19 @@
 use super::*;
+use gpui_base::input::{Rope, RopeExt};
+
+fn split_block(value: &Rope, selection: Range<usize>, ranges: &InlineRanges)
+    -> (Range<usize>, InlineRanges, ParsedInline) {
+    let (left, right) = split_ranges(ranges, selection.start, selection.end);
+    let text = value.slice(selection.end..).to_string();
+    (selection.start..value.len(), left, ParsedInline { text, ranges: right })
+}
 
 impl CreationPanel {
     pub(super) fn text_rich_focus_index(&mut self, index: usize, offset: usize, window: &mut Window,
         cx: &mut Context<Self>) {
         let Some(doc) = self.text.rich.as_mut() else { return; };
         let Some(block) = doc.blocks.get(index) else { return; };
-        let len = block.editor.read(cx).value().len();
+        let len = block.editor.read(cx).text().len();
         let position = offset.min(len);
         doc.active = Some(block.id);
         let editor = block.editor.clone();
@@ -24,6 +32,7 @@ impl CreationPanel {
         let at = index + 1;
         doc.active = Some(block.id);
         let focus = block.editor.focus_handle(cx);
+        doc.source_len += 1 + block.source.len();
         doc.blocks.insert(at, block);
         window.focus(&focus, cx);
     }
@@ -42,7 +51,7 @@ impl CreationPanel {
         let plain = !primary && !mods.alt;
         let (value, selection) = {
             let state = editor.read(cx);
-            (state.value().to_string(), state.selected_range())
+            (state.text().clone(), state.selected_range())
         };
         let cursor = selection.start;
         if key == "enter" && primary {
@@ -52,7 +61,7 @@ impl CreationPanel {
                 kind
             } else { BlockKind::Paragraph };
             self.text_rich_insert_after(index, next_kind, String::new(), InlineRanges::default(), window, cx);
-            self.text_sync_rich_source(None, window, cx);
+            self.text_sync_rich_source(None, cx);
             cx.notify();
             return true;
         }
@@ -62,11 +71,11 @@ impl CreationPanel {
                 Some(kind) => kind,
                 None => return false,
             };
-            if value.is_empty() && !matches!(kind, BlockKind::Paragraph) {
+            if value.len() == 0 && !matches!(kind, BlockKind::Paragraph) {
                 if let Some(doc) = self.text.rich.as_mut() {
                     doc.blocks[index].kind = BlockKind::Paragraph;
                 }
-                self.text_sync_rich_source(Some(index), window, cx);
+                self.text_sync_rich_source(Some(index), cx);
                 cx.notify();
                 return true;
             }
@@ -78,22 +87,16 @@ impl CreationPanel {
                 _ => BlockKind::Paragraph,
             };
             let palette = self.palette;
-            let (left, right, left_ranges, right_ranges) = {
-                let Some(doc) = self.text.rich.as_ref() else { return false; };
-                let block = &doc.blocks[index];
-                let ranges = block.styles.ranges(cx);
-                let left = value[..selection.start].to_owned();
-                let right = value[selection.end..].to_owned();
-                let (left_ranges, right_ranges) = split_ranges(&ranges, selection.start, selection.end);
-                (left, right, left_ranges, right_ranges)
-            };
-            if let Some(doc) = self.text.rich.as_mut() {
-                let block = &mut doc.blocks[index];
-                block.editor.update(cx, |state, cx| state.replace_all(left, window, cx));
-                block.reset_inline(&left_ranges, palette, cx);
+            let Some(doc) = self.text.rich.as_mut() else { return false; };
+            let block = &mut doc.blocks[index];
+            let (tail, left, right) = split_block(&value, selection, &block.styles.ranges(cx));
+            let changed = (!tail.is_empty()).then_some(index);
+            if changed.is_some() {
+                block.editor.update(cx, |state, cx| state.replace_ranges([(tail, "")], window, cx));
+                block.reset_inline(&left, palette, cx);
             }
-            self.text_rich_insert_after(index, next_kind, right, right_ranges, window, cx);
-            self.text_sync_rich_source(Some(index), window, cx);
+            self.text_rich_insert_after(index, next_kind, right.text, right.ranges, window, cx);
+            self.text_sync_rich_source(changed, cx);
             cx.notify();
             return true;
         }
@@ -104,45 +107,38 @@ impl CreationPanel {
             let Some(doc) = self.text.rich.as_mut() else { return false; };
             let left = if back { index - 1 } else { index };
             let right = left + 1;
-            let offset = doc.blocks[left].editor.read(cx).value().len();
-            let changed = if value.is_empty() {
-                doc.blocks.remove(index);
+            let offset = doc.blocks[left].editor.read(cx).text().len();
+            let changed = if value.len() == 0 {
+                doc.source_len -= doc.blocks.remove(index).source.len() + 1;
                 None
             } else {
                 let other = if back { left } else { right };
                 if matches!(doc.blocks[other].kind, BlockKind::Code { .. }) { return false; }
                 let next = doc.blocks.remove(right);
+                doc.source_len -= next.source.len() + 1;
                 let block = &mut doc.blocks[left];
                 let ranges = append_ranges(&block.styles.ranges(cx), &next.styles.ranges(cx), offset);
-                let joined = format!("{}{}", block.editor.read(cx).value(), next.editor.read(cx).value());
-                block.editor.update(cx, |state, cx| state.replace_all(joined, window, cx));
-                block.reset_inline(&ranges, self.palette, cx);
-                Some(left)
+                let suffix = next.editor.read(cx).value();
+                if suffix.is_empty() { None } else {
+                    block.editor.update(cx, |state, cx| state.replace_ranges([(offset..offset, suffix)], window, cx));
+                    block.reset_inline(&ranges, self.palette, cx);
+                    Some(left)
+                }
             };
             self.text_rich_focus_index(left, offset, window, cx);
-            self.text_sync_rich_source(changed, window, cx);
+            self.text_sync_rich_source(changed, cx);
             cx.notify();
             return true;
         }
-        if plain && key == "up" && !value[..cursor].contains('\n') && index > 0 {
+        if plain && index > 0 && ((key == "up" && value.offset_to_point(cursor).row == 0)
+            || (key == "left" && selection.is_empty() && cursor == 0)) {
             let prev_len = self.text.rich.as_ref().and_then(|doc| doc.blocks.get(index - 1))
-                .map(|block| block.editor.read(cx).value().len()).unwrap_or(0);
+                .map(|block| block.editor.read(cx).text().len()).unwrap_or(0);
             self.text_rich_focus_index(index - 1, prev_len, window, cx);
             return true;
         }
-        if plain && key == "down" && !value[cursor..].contains('\n')
-            && self.text.rich.as_ref().is_some_and(|doc| index + 1 < doc.blocks.len())
-        {
-            self.text_rich_focus_index(index + 1, 0, window, cx);
-            return true;
-        }
-        if plain && key == "left" && selection.is_empty() && cursor == 0 && index > 0 {
-            let prev_len = self.text.rich.as_ref().and_then(|doc| doc.blocks.get(index - 1))
-                .map(|block| block.editor.read(cx).value().len()).unwrap_or(0);
-            self.text_rich_focus_index(index - 1, prev_len, window, cx);
-            return true;
-        }
-        if plain && key == "right" && selection.is_empty() && cursor == value.len()
+        if plain && ((key == "down" && value.offset_to_point(cursor).row + 1 == value.lines_len())
+            || (key == "right" && selection.is_empty() && cursor == value.len()))
             && self.text.rich.as_ref().is_some_and(|doc| index + 1 < doc.blocks.len())
         {
             self.text_rich_focus_index(index + 1, 0, window, cx);
@@ -150,4 +146,14 @@ impl CreationPanel {
         }
         false
     }
+}
+
+#[test]
+fn split_removes_only_the_tail_and_rebases_styles_after_the_selection() {
+    let value = Rope::from("甲🙂乙");
+    let ranges = InlineRanges { bold: vec![0..10], ..Default::default() };
+    let (tail, left, right) = split_block(&value, 3..7, &ranges);
+    assert_eq!(tail, 3..10);
+    assert_eq!(right.text, "乙");
+    assert_eq!(append_ranges(&left, &right.ranges, tail.start).bold, vec![0..6]);
 }

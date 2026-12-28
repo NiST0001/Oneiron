@@ -603,7 +603,7 @@ for (;;) {
             owner.borrow_mut().connect(paths).unwrap();
             let mut workspace = None;
             let mut content = None;
-            let window = cx.open_window(WindowOptions::default(), |window, cx| {
+            let window = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 let dialog = cx.new(|cx| MediaDialog::new(window, cx, false));
                 let auth = cx.new(|cx| InteractionPanel::new(window, cx));

@@ -296,7 +296,7 @@ fn rail_paints_clipped_marks_and_owns_pointer_input_without_stealing_focus() {
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
             point(px(0.), px(0.)), size(px(400.), px(300.)),
         ))), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|cx| Probe {
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|cx| Probe {
             frame: snapshot.clone(), state: Rc::new(RefCell::new(State {
                 owner: Some(1), size: (96., 100.), ..State::default()
             })), jump: Default::default(), gesture: Rc::new(Cell::new(Some(HistoryReadingGesture::default()))),

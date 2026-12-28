@@ -119,7 +119,7 @@ fn with_status_peer(peer: &str, exercise: impl FnOnce(&mut Workspace, &Entity<Ma
         let startup = super::super::Startup::new(owner.clone(), paths.clone(), Some(root.to_str().unwrap().to_owned())).unwrap();
         owner.borrow_mut().connect(paths).unwrap();
         let mut fixture = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Default::default(), false, Default::default()));
             let panel = cx.new(|cx| InteractionPanel::new(window, cx));
             view.update(cx, |view, cx| {
@@ -227,7 +227,7 @@ for (;;) {"#, pump].concat().replace("assert.equal(count, operations.length);", 
 #[test]
 #[ignore = "isolated Node stdio peer; no real SDK"]
 fn cross_project_menu_waits_for_the_selected_worktrees_list_before_opening_once() {
-    use crate::sidebar::organizer::{FolderTarget, RowOrganizerAction, SessionMenuIntent, SessionMenuOperation};
+    use crate::sidebar::organizer::{RowOrganizerAction, SessionMenuIntent, SessionMenuOperation};
     let peer = STATUS_PEER.replace("case 'session.list': return reply(frame, []);", r#"
     case 'project.catalog': return reply(frame, {generation:params.generation, offset:0, nextOffset:null, items:[
       {kind:'project', cwd:'/other', name:'Other'}, {kind:'worktree', projectCwd:'/other', cwd:'/other', name:'main'},
@@ -246,10 +246,9 @@ fn cross_project_menu_waits_for_the_selected_worktrees_list_before_opening_once(
         pump_until(w, cx, |w| w.chat.draft_selection_ready() && w.chat.catalog.snapshot().is_some_and(|s| !s.projects.is_empty()));
         let source = w.chat.selection().unwrap();
         let row = &w.chat.catalog.snapshot().unwrap().projects[0].branches[0].sessions[0];
-        let folder = FolderTarget { id: Some("docs".into()), label: "资料".into() };
         let intent = SessionMenuIntent { epoch: w.chat.epoch(), cwd: w.chat.cwd().into(),
             selection: Some((source.revision, source.target.clone())), route: row.route.clone(), target: row.target.clone(),
-            label: row.label.clone(), operation: SessionMenuOperation::Organize(RowOrganizerAction::Move), drop_target: Some(folder.clone()) };
+            label: row.label.clone(), operation: SessionMenuOperation::Organize(RowOrganizerAction::Rename), drop_target: None };
         w.start_session_menu(&intent, true, view, window, cx);
         assert!(w.take_session_action(true).is_none() && w.session_menu_pending());
         pump_until(w, cx, |w| w.chat.cwd() == "/other" && w.chat.draft_selection_ready());
@@ -262,7 +261,7 @@ fn cross_project_menu_waits_for_the_selected_worktrees_list_before_opening_once(
         assert!(w.session_menu_pending(), "same row survived an unrelated refresh");
         release_peer(w, 1);
         pump_until(w, cx, |w| w.chat.listed());
-        assert_eq!(w.take_session_action(true), Some((RowOrganizerAction::Move, intent.label, Some(folder))));
+        assert_eq!(w.take_session_action(true), Some((RowOrganizerAction::Rename, intent.label, None)));
         assert!(w.take_session_action(true).is_none() && !w.chat.advance_row_open());
     });
 }

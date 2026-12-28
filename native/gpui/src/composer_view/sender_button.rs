@@ -64,11 +64,6 @@ struct GlowLabel {
     scratch: ChatFrameState,
 }
 
-impl IntoElement for GlowLabel {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 // Proxy the original plain text element without adding a layout or paint node.
 impl Element for GlowLabel {
     type RequestLayoutState = <&'static str as Element>::RequestLayoutState;

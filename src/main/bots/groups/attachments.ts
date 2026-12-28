@@ -49,22 +49,22 @@ export function estimateGroupImages(attachments: GroupAttachment[] = []): ImageC
   return attachments.filter(a => a.kind === 'image').map(({ mimeType }) => ({ type: 'image', mimeType, data: '' }))
 }
 
-export async function groupImages(attachments: GroupAttachment[] = [], mediaFiles: string[] = []): Promise<ImageContent[]> {
+export async function groupImages(attachments: GroupAttachment[] = [], mediaFiles: string[] = [], signal?: AbortSignal): Promise<ImageContent[]> {
   const images: ImageContent[] = []
   const paths = attachments.filter(a => a.kind === 'image' || a.kind === 'file').map(a => a.path)
   for (const file of paths.concat(mediaFiles)) {
     const mimeType = desktopAttachmentMimeType(file)
-    if (mimeType) images.push({ type: 'image', mimeType, data: await readFile(file, 'base64') })
+    if (mimeType) images.push({ type: 'image', mimeType, data: await readFile(file, { encoding: 'base64', signal }) })
   }
   return images
 }
 
-export async function prepareReferences(attachments: GroupAttachment[]) {
+export async function prepareReferences(attachments: GroupAttachment[], signal?: AbortSignal) {
   let prepared = attachments
   for (const [i, a] of attachments.entries()) {
     if (a.kind !== 'text' || a.reference !== undefined) continue
     if (prepared === attachments) prepared = attachments.slice()
-    const content = new TextDecoder().decode(await readFile(a.path))
+    const content = new TextDecoder().decode(await readFile(a.path, { signal }))
     prepared[i] = { ...a, reference: `[文件参考 @${a.name.replace(/\s+/g, '_')}]\n<reference-content>\n${content}\n</reference-content>` }
   }
   return prepared

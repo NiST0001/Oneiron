@@ -87,7 +87,7 @@ fn session_slots_keep_measured_positions_across_values_and_pending() {
             ..SessionControls::default()
         };
         for width in [800., 960., 220.] {
-            let window = cx.open_window(WindowOptions {
+            let window = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(100.))))),
                 ..Default::default()
             }, |_, cx| cx.new(|_| Header { controls: initial.clone(), ..Header::default() })).unwrap();

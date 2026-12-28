@@ -291,8 +291,15 @@ impl WheelAxis {
 
 /// Keep Base's caret, IME and scrollbar on the same retained offset.
 pub fn textarea(window: &mut Window, cx: &mut gpui::Context<gpui_base::input::TextareaState>) -> gpui_base::input::TextareaState {
+    let state = gpui_base::input::TextareaState::new(window, cx);
+    with_editor_scroll(state, cx)
+}
+
+pub fn with_editor_scroll<M: gpui_base::input::InputModeKind>(
+    mut state: gpui_base::input::InputBaseState<M>,
+    cx: &mut gpui::Context<gpui_base::input::InputBaseState<M>>,
+) -> gpui_base::input::InputBaseState<M> {
     use gpui::EntityInputHandler;
-    let mut state = gpui_base::input::TextareaState::new(window, cx);
     let editor = cx.weak_entity();
     let scroll = SmoothScrollHandle::editor();
     state.set_scrollbar_renderer(Some(Rc::new(move |context, window, cx| {
@@ -714,7 +721,7 @@ mod tests {
         }
 
         gpui_platform::headless().run(|cx| {
-            let win = cx.open_window(WindowOptions::default(), |_, cx|
+            let win = cx.open_window_sync(WindowOptions::default(), |_, cx|
                 cx.new(|_| Probe(ScrollHandle::new(), ScrollHandle::new(), None))).unwrap();
             let view = win.entity(cx).unwrap();
             AnyWindowHandle::from(win).update(cx, |_, window, cx| {
@@ -898,7 +905,7 @@ mod tests {
         gpui_platform::headless().run(|cx| {
             let handle = ScrollHandle::new();
             let smooth = SmoothScrollHandle::new(handle.clone());
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(320.), px(200.))))),
                 ..Default::default()
             }, |_, cx| cx.new(|_| Probe(smooth))).unwrap();

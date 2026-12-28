@@ -1,4 +1,4 @@
-import { bench, describe } from 'vitest'
+import { test } from 'vitest'
 import { NativeHistoryReader, type NativeHistorySourceSnapshot } from '../../../../src/host/native/conversation/history-reader'
 import { historyPublications } from '../../../../src/host/native/conversation/history-transfer'
 import type { NativeHistoryPageResponse } from '../../../../src/shared/desktop-protocol/native-history'
@@ -19,19 +19,21 @@ const root = (reader: NativeHistoryReader, baseRevision: string | null = null) =
 
 // Compare cold root/complete and warm unchanged refresh separately on the
 // same fixture in both revisions. No profile, filesystem or SDK provider.
-describe('synthetic 12k-row native history', () => {
-  bench('first chunk (trusted SDK membership)', async () => {
-    const reader = new NativeHistoryReader('/unused', async () => source)
-    try { await root(reader) } finally { await reader.shutdown() }
-  })
+test('synthetic 12k-row native history', async ({ bench }) => {
+  await bench.compare(
+    bench('first chunk (trusted SDK membership)', async () => {
+      const reader = new NativeHistoryReader('/unused', async () => source)
+      try { await root(reader) } finally { await reader.shutdown() }
+    }),
 
-  // Same implementation and fixture; isolates the defensive deep-copy cost.
-  // This control is not a historical-build or real-disk timing comparison.
-  bench('first chunk (defensive clone control)', async () => {
-    const { immutableEntries: _marker, ...untrusted } = source
-    const reader = new NativeHistoryReader('/unused', async () => untrusted)
-    try { await root(reader) } finally { await reader.shutdown() }
-  })
+    // Same implementation and fixture; isolates the defensive deep-copy cost.
+    // This control is not a historical-build or real-disk timing comparison.
+    bench('first chunk (defensive clone control)', async () => {
+      const { immutableEntries: _marker, ...untrusted } = source
+      const reader = new NativeHistoryReader('/unused', async () => untrusted)
+      try { await root(reader) } finally { await reader.shutdown() }
+    }),
+  )
 
   async function complete(reader: NativeHistoryReader) {
     let page = await root(reader)
@@ -43,19 +45,21 @@ describe('synthetic 12k-row native history', () => {
     historyPublications.get(page)!.publishedLast()
     return page
   }
-  bench('complete branch', async () => {
-    const reader = new NativeHistoryReader('/unused', async () => source)
-    try { await complete(reader) } finally { await reader.shutdown() }
-  })
+  await bench.compare(
+    bench('complete branch', async () => {
+      const reader = new NativeHistoryReader('/unused', async () => source)
+      try { await complete(reader) } finally { await reader.shutdown() }
+    }),
 
-  bench('complete prime plus 10 unchanged refreshes', async () => {
-    const reader = new NativeHistoryReader('/unused', async () => source)
-    try {
-      const base = await complete(reader)
-      for (let i = 0; i < 10; i++) {
-        const page = await root(reader, base.sourceRevision)
-        historyPublications.get(page)!.publishedLast()
-      }
-    } finally { await reader.shutdown() }
-  })
+    bench('complete prime plus 10 unchanged refreshes', async () => {
+      const reader = new NativeHistoryReader('/unused', async () => source)
+      try {
+        const base = await complete(reader)
+        for (let i = 0; i < 10; i++) {
+          const page = await root(reader, base.sourceRevision)
+          historyPublications.get(page)!.publishedLast()
+        }
+      } finally { await reader.shutdown() }
+    }),
+  )
 })

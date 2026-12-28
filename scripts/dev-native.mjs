@@ -111,7 +111,7 @@ function nodeInputSnapshot() {
   }
 }
 
-async function checkLocalChatDependencies() {
+function checkLocalChatDependencies() {
   const sdkPath = 'node_modules/@earendil-works/pi-coding-agent'
   const reinstall = `From this worktree (${root}), run:\n  npm ci --include=dev --ignore-scripts=false\nThen retry your launch.`
   try { localFile(nativeViteEntry) } catch (error) {
@@ -120,10 +120,10 @@ async function checkLocalChatDependencies() {
 
   // Runtime keeps the SDK's fourth pipe; startup only requires its actual files.
   for (const file of ['package.json', 'dist/modes/rpc/rpc-client.js']) localFile(`${sdkPath}/${file}`)
-  return { inputs: nodeInputSnapshot(), configEntry: localFile(`${sdkPath}/dist/config.js`) }
+  return localFile(`${sdkPath}/dist/config.js`)
 }
 
-let stage, directories, inputs, cacheKey, esbuild, stageQuiescent = true, launched = false, appClosed = false
+let stage, directories, cacheKey, esbuild, stageQuiescent = true, launched = false, appClosed = false
 const pending = []
 try {
   const { creation = nativeDevCreation(), args } = nativeCreationArguments(process.argv.slice(2))
@@ -136,16 +136,12 @@ try {
   if (usesDefaultWorkspace || launch.mode === 'interactive' || launch.mode === 'read-only') requireNativeNodeVersion()
   if (usesDefaultWorkspace) {
     log('SDK dependencies: checking local files')
-    const checked = await checkLocalChatDependencies()
-    inputs = checked.inputs
+    const configEntry = checkLocalChatDependencies()
     log('SDK dependencies: ready')
     try { esbuild = nativeEsbuildOverride(root, process.env.ESBUILD_BINARY_PATH) }
     catch (error) { log(`${error.message}; using the installed esbuild`) }
-    const skipReason = esbuild ? 'explicit ESBUILD_BINARY_PATH' : inputs.skipReason
-    if (skipReason) log(`Node backend: bypassing cache (${skipReason})`)
-    else cacheKey = `${inputs.snapshot}:${creation ? 'creation' : 'base'}`
     // Import only the SDK path helpers, not its entrypoint, settings manager or auth storage.
-    const { getAgentDir } = await import(pathToFileURL(checked.configEntry))
+    const { getAgentDir } = await import(pathToFileURL(configEntry))
     directories = nativeOneironDirectories(getAgentDir)
   }
   checkInterrupted()
@@ -158,6 +154,10 @@ try {
   const rust = build ? cargoBinary(build, creation) : Promise.resolve({ executable: launch.binary })
   pending.push(rust)
   const backend = stage && (async () => {
+    // Cargo is already running while the launcher hashes the Node sources.
+    const inputs = esbuild ? { skipReason: 'explicit ESBUILD_BINARY_PATH' } : nodeInputSnapshot()
+    if (inputs.skipReason) log(`Node backend: bypassing cache (${inputs.skipReason})`)
+    else cacheKey = `${inputs.snapshot}:${creation ? 'creation' : 'base'}`
     const cacheHit = !!cacheKey && restoreNativeDevCache(stage, cacheKey)
     if (!cacheHit) {
       stage.check()
@@ -182,12 +182,13 @@ try {
     }
     log(`Node backend: ready (${prepared.cacheHit ? 'cache hit' : cacheUpdated ? 'built and cached' : cacheKey ? 'built, cache unavailable' : 'built, uncached'})`)
     log('Using the regular Oneiron profile and Pi agent directory.')
-    launch.argv.splice(1, 0, ...nativeDefaultWorkspace(prepared.outputs, directories))
+    launch.argv.splice(1, 0, ...nativeDefaultWorkspace(prepared.outputs, directories, launch.argv))
   }
   log(`starting ${launch.mode === 'interactive' ? 'Oneiron development window' : launch.mode}`)
   // Interactive workspaces inherit the ordinary desktop/agent environment, as main does.
   // Diagnostics and read-only launches retain their minimal environment.
   const env = nativeWindowEnvironment(launch, directories)
+  env.ONEIRON_NATIVE_DESKTOP_STARTUP = usesDefaultWorkspace ? '1' : '0'
   checkInterrupted()
   stage?.check()
   await new Promise((resolve, reject) => {

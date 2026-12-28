@@ -447,7 +447,7 @@ mod tests {
                     ]});
                     p
                 });
-                let win = cx.open_window(WindowOptions {
+                let win = cx.open_window_sync(WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(width), px(1024.))))),
                     ..Default::default()
                 }, |window, cx| {

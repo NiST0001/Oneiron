@@ -29,6 +29,7 @@ pub(super) struct Board {
     project: String,
     pub(super) canvas: String,
     views: BTreeMap<String, View>,
+    index: board::BoardIndex,
     opening: Option<String>,
     requested_canvas: Option<(u64, String)>,
     rect: Rc<Cell<Bounds<Pixels>>>,
@@ -263,6 +264,7 @@ impl CreationPanel {
         let nodes = &project["nodes"];
         if self.data["project"]["nodeCanvases"] != project["nodeCanvases"] { self.video.stop(); }
         self.board.attach(project);
+        self.board.index = Default::default();
         if let Some(history) = &mut self.board.history {
             history.refresh(&self.data["project"], project, &self.selected);
         }

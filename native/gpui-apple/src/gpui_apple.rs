@@ -1,8 +1,9 @@
 #![cfg(any(target_os = "macos", target_os = "ios"))]
 //! Oneiron uses GPUI's dispatcher and system services; WGPU owns Metal rendering.
 mod dispatcher;
+pub mod display_link;
 pub mod keychain;
-pub mod thermal;
+pub mod process_info;
 
 use objc2::MainThreadMarker;
 

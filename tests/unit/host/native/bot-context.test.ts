@@ -71,7 +71,7 @@ it.each(['length', 'aborted', 'error'] as const)('keeps only visible private con
 async function round(mode: 'direct' | 'cognition', search: boolean,
   options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
-    perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
+    questions?: string[]; perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
     onReview?: (task: SubagentTask) => Promise<void>; onAction?: (index: number) => Promise<void>
     answer?: string | string[]; stopReason?: 'length' | 'aborted' | 'error'; afterUser?: ContextEvent['messages'] } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bot-turn-'))
@@ -130,6 +130,23 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
         const tool = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memorySearch)!
         await tool.execute('search', { query: 'specific' }, undefined, undefined, {} as any)
       }
+      if (task.name === 'understanding' && stages.understanding.priorDecision) {
+        return { name: task.name, status: 'completed', text: JSON.stringify({ dialogue: [stages.understanding.user] }) }
+      }
+      if (task.name === 'decision' && stages.decision.understanding.includes('暂停整理')) {
+        return { name: task.name, status: 'completed', text: '{"goal":"停止操作"}' }
+      }
+      if (options.questions && task.name === 'decision') {
+        const perceptionRequest = options.questions.shift()
+        if (perceptionRequest) return { name: task.name, status: 'completed',
+          text: JSON.stringify({ perceptionRequest, contacts: { people: [{ id: 'discard' }] }, memoryRequest: 'discard' }) }
+      }
+      if (task.name === 'understanding' && stages.understanding.perceptionRequest) {
+        expect(stages.understanding.prior).toContain('原记录')
+        return { name: task.name, status: 'completed', text: JSON.stringify({
+          dialogue: ['补查结果' + stages.understanding.perceptionRequest], memoryIds: ['extra']
+        }) }
+      }
       if (options.people && task.name === 'decision') {
         const contacts = stages.decision.understanding.includes('介绍') ? {
           people: [{ id: 'visitor', name: '未央', expectation: '等待介绍' }],
@@ -166,12 +183,17 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       expect(profile).toBeGreaterThanOrEqual(priorCalls)
       expect(calls.slice(profile).some(op => op.action === 'recall' || (op.action === 'activity' && op.run.role !== 'memory'))).toBe(false)
       await hooks.agent_start!({}, ctx)
+      await hooks.message_start!({ message: user(prompt) }, ctx)
+      for (const message of options.afterUser ?? []) await hooks.message_start!({ message }, ctx)
       await options.onAction?.(i)
       projected = hooks.context!({ messages: [...branch.map(entry => entry.message), user(prompt), ...options.afterUser ?? []] })
       if (options.request === true || (Array.isArray(options.request) && options.request.includes(i))) {
         await request!.execute('request', { task: '记下偏好' }, undefined, undefined, {} as any)
       }
-      const message = { role: 'assistant', content: [options.answer ?? []].flat().map(text => ({ type: 'text', text })),
+      const local = { streamFunction: (..._args: unknown[]): any => { throw new Error('unexpected action request') } }
+      runtime.bindPrivateStream(local)
+      const message = options.thinking === '{"endTurn":true}' ? await local.streamFunction(model, {}).result()
+        : { role: 'assistant', content: [options.answer ?? []].flat().map(text => ({ type: 'text', text })),
         stopReason: options.stopReason ?? 'stop', usage: emptyUsage() }
       const replacement = await hooks.message_end!({ message }, ctx)
       if (replacement) Object.assign(message, replacement.message)
@@ -200,7 +222,7 @@ dbTest('remembers an introduction without claiming contact or requiring an embed
   const options = { people: db, noEmbedding: true }
   const { calls, stages } = await round('cognition', false, { ...options, count: 2 })
   expect(calls.filter(op => op.action === 'people')[0]).toMatchObject({ source: { turn: 'u1' } })
-  expect(stages.decision).not.toHaveProperty('contacts')
+  expect(stages.decision.contacts).toEqual(stages.understanding.contacts)
   expect(stages.understanding.contacts.people).toMatchObject([
     { name: '呱呱' }, { name: '长乐' }, { name: '未央', met: false, expectation: '等待介绍' }
   ])
@@ -211,6 +233,17 @@ dbTest('remembers an introduction without claiming contact or requiring an embed
   expect((await round('cognition', false, { ...options, aborted: true })).calls.some(c => c.action === 'people')).toBe(false)
 })
 
+it('rechecks twice before one action, accumulating notes and unique memories without applying provisional edits', async () => {
+  const result = await round('cognition', true, { contacts: true, questions: ['甲', '乙'],
+    perception: '{"dialogue":["原记录"],"memoryIds":["match"]}', thinking: '{"goal":"最终方案"}' })
+  expect(result.stages.decision.understanding).toMatch(/原记录[\s\S]*补查结果甲[\s\S]*补查结果乙/)
+  expect(result.stages.decision.memorySearchResults.map((f: { id: string }) => f.id)).toEqual(['match', 'extra'])
+  expect(result.action.decision).toContain('最终方案')
+  expect(JSON.stringify(result.action)).not.toMatch(/补查结果|原记录|discard/)
+  expect(result.calls.filter(c => c.action === 'people')).toMatchObject([{ update: {} }])
+  expect(result.calls.filter(c => c.action === 'activity' && c.run.role === 'action' && c.run.status === 'running')).toHaveLength(1)
+})
+
 it('keeps all three stages but skips memory and inactive personality input', async () => {
   const { calls, stages, projected } = await round('cognition', true, { offlineMind: true, interval: 1 })
   expect(stages.understanding).toBeDefined()
@@ -218,6 +251,14 @@ it('keeps all three stages but skips memory and inactive personality input', asy
   expect(JSON.stringify([stages, projected])).not.toMatch(/休眠的设定|memorySearchResults|botState/)
   expect(calls.filter(c => ['recall', 'commit', 'learn', 'reflect'].includes(c.action))).toEqual([])
   expect(stages.memory).toBeUndefined()
+})
+
+it('ends private cognition after a targeted check without an action or a reply in memory', async () => {
+  const result = await round('cognition', false, { interval: 1, auto: true, questions: ['甲'],
+    perception: '{"dialogue":["原记录"]}', thinking: '{"endTurn":true}' })
+  expect(result.calls.filter(c => c.action === 'activity' && c.run.role === 'action')).toEqual([])
+  expect(result.stages.memory.turn.map((m: BotTurnEntry) => m.role)).toEqual(['user'])
+  expect(result.action).toEqual({ endTurn: true })
 })
 
 it('passes selected perception facts only to thinking and keeps the complete record for status', async () => {
@@ -278,6 +319,10 @@ it('keeps a failed worker result visible to action alongside the plan', async ()
   expect(action.decision).toBe('待执行：核对文件')
   expect(JSON.parse(projected.messages[0].content)).toEqual(action)
   expect(projected.messages.slice(1)).toEqual(afterUser)
+  const steered = await round('cognition', false, { afterUser: [...afterUser, user('暂停整理')], budget: 1 })
+  expect(steered.action.decision).toBe('目标：停止操作')
+  expect(steered.projected.messages.slice(1, -1)).toEqual(afterUser)
+  expect(JSON.stringify(steered.projected)).not.toMatch(/暂停整理|hello/)
 })
 
 it('accepts explicitly empty stage fields without reporting a parse failure', async () => {
@@ -296,7 +341,7 @@ it('drops free-form draft replies from default thinking and preserves explicit c
   expect(plain.projected.messages[0].content).not.toContain('hello')
   const custom = await round('cognition', false, { customFormat: '逐行摘录', perception: '用户：hello',
     thinkingFormat: '单行方案', thinking: '用英语问候' })
-  expect(custom.stages.understanding.outputFormat).toBe('逐行摘录')
+  expect(custom.stages.understanding.outputFormat).toBe('逐行摘录 选中记忆的编号列入 memoryIds。')
   for (const role of ['understanding', 'decision']) {
     expect(custom.calls).toContainEqual({ action: 'activity', run: expect.objectContaining({ role, status: 'completed' }) })
   }

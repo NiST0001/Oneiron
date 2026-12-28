@@ -1,7 +1,7 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
 import { replyLines } from '../channels/replies'
 import { recentLinkPeers } from '../cognition/people'
-import type { GroupTurn } from '../groups'
+import type { GroupRunner, GroupTurn } from '../groups'
 import { afterContinue, CONTINUE, groupContext, replyBody } from './context'
 export type { GroupCommand, GroupReporter } from './activity'
 
@@ -9,7 +9,7 @@ type Context = Awaited<ReturnType<typeof groupContext>>
 interface MemberRuntime {
   call: BotChannel
   history(context: Context): Promise<Context['recent']>
-  prepare(context: Context & { query: string }): Promise<{ waitSeconds?: number; details: object; contacts?: PeopleUpdate; prompt?: string }>
+  prepare(context: Context & { query: string }): Promise<{ endTurn?: boolean; waitSeconds?: number; details: object; contacts?: PeopleUpdate; prompt?: string }>
   respond(label: string, prompt: string, payload: object, project: (raw: string, usedTools: boolean) => string, images?: Context['images']): Promise<string>
   remember(entries: BotTurnEntry[], multiple: boolean): Promise<void>
 }
@@ -21,9 +21,9 @@ export function readingDelay(seconds?: number) {
 
 // Only the public answer leaves the member runtime. Memory and relationship
 // updates use the same group evidence, independently of the private SDK branch.
-export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSignal, runtime: MemberRuntime) {
+export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSignal, runtime: MemberRuntime, preparedContext?: Context): ReturnType<GroupRunner> {
   const serial = bot.settings.mode === 'cognition'
-  const context = await groupContext(turn, serial)
+  const context = preparedContext ?? await groupContext(turn, serial, signal)
   signal.throwIfAborted()
   const { user, currentIndex, room, system, sourceId } = context
   const batch = new Set(turn.channelBatch ?? [user.seq])
@@ -38,9 +38,10 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const transcript = speakers.map(m => `${m.name} [${m.id}]：${m.text}`)
   const recentDialogue = turn.reading ? recent : recent.with(prior.length,
     { ...recent[prior.length]!, text: '（本轮原文见顶层 user 字段）' })
-  const { details, contacts, prompt, waitSeconds } = await runtime.prepare({ ...context, recent: recentDialogue,
+  const prepared = await runtime.prepare({ ...context, recent: recentDialogue,
     query: turn.reading && transcript.length ? transcript.join('\n') : user.text })
   signal.throwIfAborted()
+  const { details, prompt, waitSeconds } = prepared
   if (waitSeconds) return { text: '', waitSeconds }
   const directReading = turn.reading && bot.settings.mode === 'direct'
   const label = [room.name, !serial && turn.messages[currentIndex]!.text].filter(Boolean).join(' · ')
@@ -53,7 +54,8 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
     ? details.replySeq : undefined
   const readingPrompt = directReading && 'recentDialogue 中每条发言分别标注 name、id、time。inBatch 表示本轮消息，mention 表示点名，seq 是消息序号，replyTarget 仅表示投递触发消息，media 为从 1 开始的附件编号。' +
     '最低阅读时间已到。若还需等对方补充，在调用工具前只输出 [[WAIT:秒数]]，例如 [[WAIT:5]]。到时重读，room.reading.waitedSeconds 是已额外等待的秒数。'
-  const text = await runtime.respond(label, [prompt, system, readingPrompt].filter(Boolean).join('\n'),
+  if (prepared.endTurn && turn.externalChannel) silence = 'pass'
+  const text = prepared.endTurn ? '' : await runtime.respond(label, [prompt, system, readingPrompt].filter(Boolean).join('\n'),
     serial ? details : { room: { name: room.name, announcement: room.announcement, roster, speaker: room.speaker,
       reading: room.reading }, recentDialogue, user: turn.reading ? undefined : user.text, ...details },
     (raw, usedTools) => {
@@ -75,7 +77,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
     }, serial ? undefined : context.images)
   signal.throwIfAborted()
   if (delay) return { text: '', waitSeconds: delay }
-  if (!text && !turn.externalChannel) return { text }
+  if (!text && !turn.externalChannel && !prepared.endTurn) return { text }
 
   const warnings: string[] = []
   const peers = turn.externalChannel ? [...new Set(speakers.map(m => m.id))]
@@ -83,6 +85,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const mind = mindOf(bot.settings)
   const linkPeers = mind.network ? recentLinkPeers(recent).filter(id => !peers.includes(id)) : []
   const evidence = { peers, ...(linkPeers.length && { linkPeers }) }
+  const { contacts } = prepared
   if (contacts && mind.people) {
     await runtime.call({ action: 'people', update: contacts, source: { turn: sourceId + ':' + turn.id, ...evidence } })
       .catch(error => warnings.push(String(error)))
@@ -95,7 +98,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
         const id = mind.people && m.id.startsWith('bot:') ? ` [${m.id}]` : ''
         return i ? `${m.name}${id}：${m.text}` : `【群聊：${room.name}】${id}${user.text}`
       })
-    const entries: BotTurnEntry[] = [{ id: sourceId, parentId: null, role: 'user', text: input.join('\n'), ...evidence }]
+    const entries: BotTurnEntry[] = [{ id: sourceId, parentId: null, time: user.time, role: 'user', text: input.join('\n'), ...evidence }]
     const lines = turn.externalChannel ? undefined : replyLines(text)
     if (text) entries.push({ id: turn.id, parentId: sourceId, role: 'assistant', text: lines?.map(line => line.text).join('\n') ?? text })
     await runtime.remember(entries, (lines?.length ?? 0) > 1).catch(error => warnings.push(String(error)))

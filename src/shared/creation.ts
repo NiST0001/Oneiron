@@ -153,4 +153,4 @@ export interface CreationGrant extends CreationActor { directGeneration?: boolea
 export interface CreationCommand { op: string; args: Record<string, unknown> }
 export type CreationGuard = () => void
 export const creationInstalled = typeof __ONEIRON_CREATION__ === 'undefined' || __ONEIRON_CREATION__
-declare const __ONEIRON_CREATION__: boolean
+declare global { const __ONEIRON_CREATION__: boolean }

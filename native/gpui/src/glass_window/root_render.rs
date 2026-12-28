@@ -258,7 +258,8 @@ impl Render for RootView {
         history_preview_glass.set(None);
         let session_menu_glass = self.graphics.borrow().session_menu_glass.clone();
         session_menu_glass.set(None);
-        let row_menu = self.sidebar.update(cx, |view, cx| view.row_menu_overlay(&session_menu_glass, window, cx));
+        let stack = self.graphics.borrow().deferred_glass.clone();
+        let row_menu = self.sidebar.update(cx, |view, cx| view.row_menu_overlay(&session_menu_glass, &stack, window, cx));
         if row_menu.is_some() { self.content.update(cx, |view, cx| view.dismiss_slash(window, cx)); }
         let chat_pane = self.sync_chat_page(window, cx);
         let bot_directory = chat_pane == ChatPane::BotDirectory;

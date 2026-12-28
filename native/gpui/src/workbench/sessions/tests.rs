@@ -171,7 +171,7 @@ fn archive_restore_waits_for_confirmation_and_committed_snapshot() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let tickets = Rc::new(Cell::new(0));
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let pane = cx.new(|cx| RustSessionsPanel::new(tickets.clone(), window, cx));
             pane.update(cx, |view, cx| {
                 let scope = BusinessScope { target: Some(ConversationTarget::new_session("/work".into())),
@@ -236,7 +236,7 @@ fn archive_rows_scroll_in_the_workbench_and_only_the_mounted_query_holds_ime() {
         gpui_base::init(cx);
         let scroll = ScrollHandle::new();
         let mut panel = None;
-        let win = cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let pane = cx.new(|cx| RustSessionsPanel::new(Rc::new(Cell::new(0)), window, cx));
             pane.update(cx, |view, cx| {
                 let mut value = payload();
@@ -282,7 +282,7 @@ fn archive_reentry_waits_for_the_real_flight_and_publishes_late_restores() {
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         let tickets = Rc::new(Cell::new(0));
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             let pane = cx.new(|cx| RustSessionsPanel::new(tickets.clone(), window, cx));
             cx.subscribe(&pane, move |_, event: &OrganizerProjection, _| {
                 observed.set(Some((event.epoch, event.revision, event.archived_paths.is_empty())));

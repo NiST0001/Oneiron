@@ -31,7 +31,7 @@ fn opening_draw_cost() {
     gpui_platform::headless().run(|cx| {
         let bounds = Bounds::new(point(px(0.), px(0.)), size(px(1714.), px(1382.)));
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|_| Probe(None))).unwrap();
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|_| Probe(None))).unwrap();
         cx.update_window(win.into(), |root, window, cx| {
             let view = root.downcast::<Probe>().ok().unwrap();
             for stage in [None, Some(Stage::Gather), Some(Stage::Hold), Some(Stage::Dissolve)] {

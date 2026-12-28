@@ -48,11 +48,12 @@ impl CreationPanel {
         controls
     }
 
-    pub(super) fn library_band<F>(&self, keys: Vec<String>, side: SquareSide, mut build: F,
-        window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<F>
-    where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
+    pub(super) fn library_band<K, F>(&self, count: usize, key: K, side: SquareSide, mut build: F,
+        window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<K, F>
+    where K: Fn(&Value, usize) -> String + 'static,
+        F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
     {
-        let count = keys.len();
+        let owner = cx.weak_entity();
         let mode = self.asset_grid.layout.mode;
         let state = self.asset_grid.layout.frame.clone();
         let placed = state.clone();
@@ -60,6 +61,7 @@ impl CreationPanel {
         let policy = motion::timing(175, self.palette, window, cx);
         let anchor = self.asset_grid.library.anchor.get().map(|(i, _)| i);
         let children = move |range: Range<usize>, grid: RowGrid, window: &mut Window, cx: &mut App| {
+            let Some(owner) = owner.upgrade() else { return Vec::new() };
             let mut frame = state.borrow_mut();
             // Animate only changes of slot, in cell units. Pixel sizes already
             // follow the live zoom transition, and scrolling must stay immediate.
@@ -75,7 +77,7 @@ impl CreationPanel {
             let dx = zero.size.width + dy - zero.size.height;
             for i in range.clone() {
                 let target = point(px((i % grid.columns) as f32), px(((i / grid.columns) as isize - frame.bias) as f32));
-                let id = format!("library-placement:{project}:{}:{}", mode as usize, keys[i]);
+                let id = format!("library-placement:{project}:{}:{}", mode as usize, key(&owner.read(cx).data, i));
                 let position = gpui_base::motion::transition(id, target, policy.clone(), window, cx);
                 let delta = position - target;
                 frame.origins.push(grid.bounds(i).origin + point(dx * delta.x.as_f32(), dy * delta.y.as_f32()));

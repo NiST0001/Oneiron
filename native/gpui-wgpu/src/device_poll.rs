@@ -1,7 +1,7 @@
 //! Shared by the local GPUI backend and standalone raytrace renderer.
 use std::{fmt, sync::OnceLock};
 
-// wgpu 30.0.1's native backend (wgpu_core.rs:1916–1925) only maps
+// wgpu 31.0.1's native backend (wgpu_core.rs:1711–1721) only maps
 // Timeout/WrongSubmissionIndex to PollError. The underlying core device and
 // its typed WaitIdleError are not accessible through the public Device. Keep
 // this exact fatal payload in sync with handle_error_fatal/format_error and

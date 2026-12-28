@@ -229,13 +229,13 @@ export class BotChannels extends JsonSettingsStore {
 
   async blockSender(botId: string, turnId: string) {
     const login = [...this.logins.values()].find(l => l.account.botId === botId &&
-      qqProvider(l.account.provider) && l.current?.id === turnId)
-    const turn = login?.current
+      qqProvider(l.account.provider) && l.current.has(turnId))
+    const turn = login?.current.get(turnId)
     if (!login || !turn) throw new Error('渠道消息已结束')
     const save = this.enqueue(async () => {
       const accounts = await this.accounts()
       const existing = accounts.find(a => accountId(a) === accountId(login.account))
-      if (!existing || turn.signal.aborted || login.current !== turn) throw new Error('渠道消息已结束')
+      if (!existing || turn.signal.aborted || login.current.get(turnId) !== turn) throw new Error('渠道消息已结束')
       await this.savePeer(accounts, existing, { kind: 'user', id: turn.sender, enabled: true })
       this.notify(botId)
     })

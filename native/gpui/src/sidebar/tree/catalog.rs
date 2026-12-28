@@ -280,6 +280,8 @@ impl Tree {
         let mut branch = CatalogBranch { cwd: project.into(), name: String::new(), git_branch: false, sessions, unavailable: false };
         let changed = if let Some(worktree) = tree.worktrees.get_mut(&cwd) {
             branch.name.clone_from(&worktree.name);
+            branch.git_branch = worktree.git_branch;
+            branch.unavailable = worktree.unavailable;
             worktree.update(&cwd, &branch)
         } else {
             tree.worktrees.insert(cwd.clone(), CatalogWorktree::new(cwd.clone(), &cwd, &branch));

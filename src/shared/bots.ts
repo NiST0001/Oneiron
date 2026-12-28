@@ -87,10 +87,10 @@ export interface Bot extends BotDraft {
   cwd: string; sessionId: string | null; sessionPath: string | null
 }
 export interface Fact {
-  id: string; content: string; weight: number; confidence: number; revision: number
+  id: string; content: string; weight: number; confidence: number; revision: number; evidenceAt?: number | null
 }
 export type MemoryChange = { operation: 'remember' | 'update' | 'forget'; id?: string; content: string; weight: number; confidence: number }
-export interface BotTurnEntry { id: string; peers?: string[]; linkPeers?: string[]; parentId: string | null; role: 'user' | 'assistant'; text: string; error?: 'assistant-error' }
+export interface BotTurnEntry { id: string; time?: number; peers?: string[]; linkPeers?: string[]; parentId: string | null; role: 'user' | 'assistant'; text: string; error?: 'assistant-error' }
 export interface BotRun {
   channelTurn?: string
   role: Stage | 'wakeup' | 'memory' | 'worker' | 'daily' | 'retain'
@@ -111,9 +111,9 @@ export interface BotRun {
 }
 export interface PeopleUpdate {
   people?: { id: string; name?: string; aliases?: string[]; identity?: string; impression?: string; expectation?: string;
-    event?: string; met?: boolean }[]
+    event?: string; reassessment?: string; met?: boolean }[]
   links?: { from: string; to: string; label: string; status: 'proposed' | 'reported' | 'confirmed' | 'ended'
-    familiarity?: string; trust?: string; feeling?: string; event?: string }[]
+    familiarity?: string; trust?: string; feeling?: string; event?: string; reassessment?: string }[]
 }
 export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
 export interface GroupHistory {
@@ -136,15 +136,16 @@ export type BotOperation =
   | { action: 'workers' }
   | { action: 'worker.save'; session: string; worker: WorkerRecord }
   | { action: 'cognition'; query: string }
+  | { action: 'relationship.history'; person: string; offset: number }
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
   | { action: 'reflect' }
-  | { action: 'people'; update: PeopleUpdate; source: ({ turn: string } | { extraction: string } | { memory: string; revision: number }) & { peers?: string[]; linkPeers?: string[] } }
+  | { action: 'people'; update: PeopleUpdate; source: ({ turn: string } | { extraction: string; evidenceAt?: number } | { memory: string; revision: number; evidenceAt?: number }) & { peers?: string[]; linkPeers?: string[] } }
   | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }
   | { action: 'recall'; query: string }
   | { action: 'retain'; entries: BotTurnEntry[] }
   | { action: 'daily' }
   | { action: 'pauseDaily' }
-  | { action: 'commit'; changes: MemoryChange[]; sources?: Pick<Fact, 'id' | 'revision'>[] }
+  | { action: 'commit'; changes: MemoryChange[]; evidenceAt?: number; sources?: Pick<Fact, 'id' | 'revision'>[] }
 export type BotChannel = (operation: BotOperation, signal?: AbortSignal) => Promise<unknown>

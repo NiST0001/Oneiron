@@ -41,6 +41,7 @@ impl WallpaperGallery {
             format: DotMatrix::FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&Default::default());
         let pixels = device.create_buffer(&wgpu::BufferDescriptor {
@@ -118,7 +119,7 @@ impl WallpaperGallery {
             let _ = tx.send(result);
         });
         move || {
-            wait(submission)?;
+            wait(submission.ok_or("wallpaper gallery: submission failed")?)?;
             rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
             let data = {
                 let mapped = pixels.get_mapped_range(..).map_err(|e| e.to_string())?;

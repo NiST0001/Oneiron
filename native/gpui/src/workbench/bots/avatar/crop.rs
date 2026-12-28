@@ -164,7 +164,7 @@ fn crop_preview_tracks_drag_and_cancel_preserves_the_profile() {
             p.avatar.crop = Some(Crop::new(Crop::load(source.get_ref()).unwrap(), cx));
             p
         });
-        let window = cx.open_window(Default::default(), |window, cx|
+        let window = cx.open_window_sync(Default::default(), |window, cx|
             cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
         gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
             window.refresh();

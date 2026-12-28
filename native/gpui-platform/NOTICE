@@ -1,0 +1,9 @@
+GPUI desktop platform entry — gpui_platform 0.3.0
+Zed https://github.com/zed-industries/gpui at 531fd5df2f7fb9c6f8406f885c5254dfa5755ba9
+Crate SHA-256: 7efcdfacb024cdf0e542353fb81900d74208ccf616cae844d9e7442a106d42d1
+Apache License 2.0; see LICENSE-APACHE.
+
+Oneiron keeps the upstream library source. The manifest selects desktop targets,
+omitting Web and iOS dependencies, examples and benches. The Web backend pins
+unicode-properties 0.1.3 while desktop emoji selection uses 0.1.5. Windows
+uses the app's GPUI features; macOS platform tests enable GPUI test support.

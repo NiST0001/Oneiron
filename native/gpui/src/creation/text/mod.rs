@@ -1,5 +1,6 @@
 //! Text workbench: project text assets share the asset folders, tags, links and history.
 mod editor;
+mod find;
 mod library;
 mod outline;
 mod rich;
@@ -8,7 +9,7 @@ use outline::*;
 
 use super::*;
 use gpui::Focusable;
-use gpui_base::input::TextareaState;
+use gpui_base::input::{EditorState, RopeExt as _};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -158,7 +159,9 @@ pub(in crate::creation) struct Desk {
     pub(super) drafts: BTreeMap<String, String>,
     pub(super) dirty: bool,
     pub(super) mode: Mode,
-    pub(super) editor: Option<Entity<TextareaState>>,
+    pub(super) editor: Option<Entity<EditorState>>,
+    folds: BTreeMap<String, Vec<(usize, String)>>,
+    no_wrap: bool,
     pub(super) rich: Option<Box<rich::RichDoc>>,
     pub(super) style_palette: Option<NativePalette>,
     pub(super) editor_pending: Option<(String, String)>,
@@ -169,6 +172,7 @@ pub(in crate::creation) struct Desk {
     pub(super) preview_scroll: ScrollHandle,
     pub(super) font_size: TextSize,
     pub(super) focus_mode: bool,
+    source_lines: Vec<outline::Line>,
     stats: WritingStats,
     outline: Vec<OutlineItem>,
     pub(super) outline_open: bool,
@@ -181,11 +185,38 @@ impl Default for Desk {
         Self { project: String::new(), folder: "text".into(), expanded: BTreeSet::new(),
             search_query: String::new(), search_root: String::new(), selected: String::new(), loaded: String::new(),
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
-            editor: None, rich: None, style_palette: None, editor_pending: None, need_read: false,
+            editor: None, folds: BTreeMap::new(), no_wrap: false, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
             preview_scroll: ScrollHandle::new(), font_size: TextSize::default(), focus_mode: false,
-            stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
+            source_lines: Vec::new(), stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
             outline_scroll: ScrollHandle::new() }
+    }
+}
+
+impl Desk {
+    fn unload(&mut self) {
+        self.loaded.clear();
+        self.dirty = false;
+        self.editor_pending = None;
+        self.rich = None;
+        self.source_lines.clear();
+        self.stats = WritingStats::default();
+        self.outline.clear();
+        self.outline_active = None;
+    }
+
+    fn clear_saved_draft(&mut self, id: &str) {
+        if let Some(draft) = self.drafts.get(id) && self.docs.get(id).is_some_and(|doc| *draft == doc.content) {
+            self.drafts.remove(id);
+        }
+    }
+
+    fn invalidate(&mut self, id: &str) {
+        self.folds.remove(id);
+        self.docs.remove(id);
+        self.drafts.remove(id);
+        if self.loaded == id { self.unload(); }
+        if self.selected == id { self.need_read = true; }
     }
 }
 
@@ -193,7 +224,6 @@ impl CreationPanel {
     pub(super) fn text_reset(&mut self) {
         self.text = Desk::default();
         self.mention = None;
-        self.bodies.remove("text.editor");
     }
 
     pub(super) fn text_step_font(&mut self, size: Option<TextSize>, cx: &mut Context<Self>) {
@@ -211,7 +241,8 @@ impl CreationPanel {
     }
 
     fn text_analyze(&mut self, content: &str) {
-        (self.text.stats, self.text.outline) = summarize(lines(content));
+        self.text.source_lines = lines(content).collect();
+        (self.text.stats, self.text.outline) = summarize(self.text.source_lines.iter().cloned());
         if self.text.outline_active.is_some_and(|index| index >= self.text.outline.len()) {
             self.text.outline_active = None;
         }
@@ -230,7 +261,10 @@ impl CreationPanel {
             return;
         }
         let Some(editor) = self.text.editor.clone() else { return; };
-        editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
+        editor.update(cx, |state, cx| {
+            state.unfold_at(state.text().offset_to_position(offset), cx);
+            state.set_selected_range(offset..offset, cx);
+        });
         let focus = editor.focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
@@ -281,57 +315,27 @@ impl CreationPanel {
         if self.text.docs.is_empty() && self.text.selected.is_empty() && self.text.loaded.is_empty() && self.text.pending_read.is_none() {
             return;
         }
-        let assets = rows(&self.data["project"]["assets"]);
-        let ids: BTreeSet<_> = assets.iter().filter(|a| a["kind"] == "text")
-            .map(|a| label(&a["id"]).to_owned()).collect();
-        let missing: Vec<_> = self.text.docs.keys().filter(|id| !ids.contains(*id)).cloned().collect();
-        for id in missing {
-            self.text.docs.remove(&id);
-            self.text.drafts.remove(&id);
-            if self.text.loaded == id {
-                self.text.loaded.clear();
-                self.text.dirty = false;
-                self.text.editor_pending = None;
-            }
-            if self.text.selected == id { self.text.need_read = true; }
-        }
+        let assets: BTreeMap<_, _> = rows(&self.data["project"]["assets"]).iter()
+            .filter(|asset| asset["kind"] == "text").map(|asset| (studio::id(asset), asset)).collect();
         let mut stale = Vec::new();
-        for asset in assets.iter().filter(|a| a["kind"] == "text") {
-            let id = label(&asset["id"]).to_owned();
+        for (id, doc) in &mut self.text.docs {
+            let Some(asset) = assets.get(id.as_str()) else {
+                stale.push(id.clone());
+                continue;
+            };
+            let format = label(&asset["textFormat"]);
+            if !format.is_empty() && doc.format != format { doc.format = format.to_owned(); }
             let updated = asset["updatedAt"].as_u64().unwrap_or(0);
-            let changed = if let Some(doc) = self.text.docs.get_mut(&id) {
-                let format = label(&asset["textFormat"]).to_owned();
-                if !format.is_empty() { doc.format = format; }
-                updated != 0 && doc.updated_at != updated
-            } else { false };
-            if changed {
-                let dirty = id == self.text.loaded && self.text.dirty;
-                if !dirty && !self.text.drafts.contains_key(&id) { stale.push(id); }
+            let editing = self.text.loaded == *id && self.text.dirty;
+            let saving = self.text.pending_save.as_ref().is_some_and(|(key, _)| key == id);
+            if updated != 0 && doc.updated_at != updated && !editing && !saving && !self.text.drafts.contains_key(id) {
+                stale.push(id.clone());
             }
         }
-        for id in stale {
-            self.text.docs.remove(&id);
-            if self.text.loaded == id {
-                self.text.loaded.clear();
-                self.text.dirty = false;
-                self.text.editor_pending = None;
-            }
-            if self.text.selected == id { self.text.need_read = true; }
-        }
-        if !self.text.selected.is_empty() && !ids.contains(&self.text.selected) {
+        for id in stale { self.text.invalidate(&id); }
+        if !self.text.selected.is_empty() && !assets.contains_key(self.text.selected.as_str()) {
             self.text.selected.clear();
             self.text.need_read = false;
-        }
-        if self.text.selected.is_empty() && !self.text.loaded.is_empty() && !ids.contains(&self.text.loaded) {
-            self.text.loaded.clear();
-            self.text.dirty = false;
-            self.text.editor_pending = None;
-        }
-        if self.text.selected == self.text.loaded && self.text.dirty && !self.text.docs.contains_key(&self.text.loaded) {
-            self.text.drafts.remove(&self.text.loaded);
-            self.text.loaded.clear();
-            self.text.dirty = false;
-            self.text.editor_pending = None;
         }
         if !self.text.selected.is_empty() && !self.text.docs.contains_key(&self.text.selected)
             && self.text.pending_read.is_none() && self.text.pending_save.is_none() {
@@ -343,9 +347,9 @@ impl CreationPanel {
     }
 
     fn text_load_cached(&mut self, id: &str) {
-        let Some(doc) = self.text.docs.get(id).cloned() else { return; };
+        let Some(doc) = self.text.docs.get(id) else { return; };
         let (value, dirty) = match self.text.drafts.get(id) {
-            Some(draft) => (draft.clone(), true),
+            Some(draft) => (draft.clone(), *draft != doc.content),
             None => (doc.content.clone(), false),
         };
         self.text.loaded = id.to_owned();
@@ -362,18 +366,27 @@ impl CreationPanel {
     // Before the next render the shared editor still belongs to the preceding document.
     fn text_current_value(&self, cx: &App) -> Option<String> {
         if let Some((_, value)) = &self.text.editor_pending { return Some(value.clone()); }
+        if let Some(doc) = &self.text.rich && doc.loaded == self.text.loaded { return Some(doc.source()); }
         self.text.editor.as_ref().map(|editor| editor.read(cx).value().to_string())
     }
 
     pub(super) fn text_store_current(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.text.docs.get(&self.text.loaded) else { return; };
         let Some(value) = self.text_current_value(cx) else { return; };
-        if value == doc.content {
-            self.text.drafts.remove(&self.text.loaded);
-            self.text.dirty = false;
-        } else {
+        if self.text.editor_pending.is_none() && let Some(editor) = &self.text.editor {
+            let lines = editor.read(cx).display_map().folded_ranges().iter()
+                .map(|range| range.start_line).collect::<BTreeSet<_>>();
+            let saved = self.text.outline.iter().filter(|h| lines.contains(&h.line))
+                .map(|h| (h.line, h.title.clone())).collect();
+            self.text.folds.insert(self.text.loaded.clone(), saved);
+        }
+        // An undo to the old disk value can still differ from an in-flight save.
+        let saving = self.text.pending_save.as_ref().is_some_and(|(key, _)| key == &self.text.loaded);
+        self.text.dirty = value != doc.content;
+        if self.text.dirty || saving {
             self.text.drafts.insert(self.text.loaded.clone(), value);
-            self.text.dirty = true;
+        } else {
+            self.text.drafts.remove(&self.text.loaded);
         }
     }
 
@@ -383,21 +396,16 @@ impl CreationPanel {
         self.selected = id.to_owned();
         self.mention = None;
         if self.text.selected != id {
+            self.text_close_find(cx);
             self.text_store_current(cx);
             self.text.selected = id.to_owned();
-            self.text.rich = None;
         }
-        if self.text.docs.contains_key(id) {
-            if self.text.loaded != id {
-                self.text_load_cached(id);
-            }
+        if self.text.loaded == id {
+            self.text.need_read = false;
+        } else if self.text.docs.contains_key(id) {
+            self.text_load_cached(id);
         } else {
-            self.text.loaded.clear();
-            self.text.dirty = false;
-            self.text.editor_pending = None;
-            self.text.stats = WritingStats::default();
-            self.text.outline.clear();
-            self.text.outline_active = None;
+            self.text.unload();
             self.text.need_read = true;
             self.text_request_read(cx);
         }
@@ -408,11 +416,7 @@ impl CreationPanel {
         if !self.ready() || self.page != CreationPage::Text || !self.text.need_read
             || self.text.selected.is_empty() || self.text.pending_read.is_some() { return; }
         let id = self.text.selected.clone();
-        if !self.text.docs.contains_key(&id) {
-            self.text.loaded.clear();
-            self.text.dirty = false;
-            self.text.editor_pending = None;
-        }
+        if !self.text.docs.contains_key(&id) && !self.text.loaded.is_empty() { self.text.unload(); }
         self.text.need_read = false;
         self.text.pending_read = Some(id.clone());
         self.send("text.read", json!({"assetId": id}), cx);
@@ -446,18 +450,7 @@ impl CreationPanel {
         if !self.ready() || self.text.selected.is_empty() { return; }
         self.mention = None;
         let id = self.text.selected.clone();
-        self.text.drafts.remove(&id);
-        self.text.docs.remove(&id);
-        self.text.rich = None;
-        if self.text.loaded == id {
-            self.text.loaded.clear();
-            self.text.dirty = false;
-            self.text.editor_pending = None;
-        }
-        self.text.stats = WritingStats::default();
-        self.text.outline.clear();
-        self.text.outline_active = None;
-        self.text.need_read = true;
+        self.text.invalidate(&id);
         self.text_request_read(cx);
         cx.notify();
     }
@@ -466,17 +459,14 @@ impl CreationPanel {
         let folder = studio::find(&self.data["project"]["assets"], id)
             .and_then(|asset| asset["folderId"].as_str()).filter(|folder| self.text_folder_in(folder)).map(str::to_owned);
         if self.page != CreationPage::Text {
-            self.switch_page(CreationPage::Text, id, None);
+            self.switch_page(CreationPage::Text, "", None);
         }
         if self.text.project.is_empty() && let Some(project) = self.data["project"]["id"].as_str() {
             self.text.project = project.to_owned();
         }
         if let Some(folder) = folder { self.text.folder = folder; }
         self.form["assetIds"] = json!({(id):true});
-        self.text.selected = id.to_owned();
-        self.text.need_read = true;
         self.text_select(id, cx);
-        cx.notify();
     }
 
     pub(super) fn text_after_reply(&mut self, op: &str, cx: &mut Context<Self>) {
@@ -502,31 +492,21 @@ impl CreationPanel {
                 let pending = self.text.pending_save.take();
                 let value = std::mem::take(&mut self.data["text"]);
                 let Some((id, sent)) = pending else { return; };
-                let asset = rows(&self.data["project"]["assets"]).iter()
-                    .find(|a| label(&a["id"]) == id.as_str()).cloned();
-                if value.is_object() {
-                    if let Some(doc) = self.text.docs.get_mut(&id) {
-                        doc.content = sent.clone();
-                        let hash = label(&value["hash"]).to_owned();
-                        if !hash.is_empty() { doc.hash = hash; }
-                        let ending = label(&value["lineEnding"]).to_owned();
-                        if !ending.is_empty() { doc.line_ending = ending; }
-                        if let Some(asset) = &asset {
-                            doc.updated_at = asset["updatedAt"].as_u64().unwrap_or(doc.updated_at);
-                            let format = label(&asset["textFormat"]).to_owned();
-                            if !format.is_empty() { doc.format = format; }
-                        }
+                if !value.is_object() { return; }
+                if let Some(doc) = self.text.docs.get_mut(&id) {
+                    doc.content = sent;
+                    let hash = label(&value["hash"]);
+                    if !hash.is_empty() { doc.hash = hash.to_owned(); }
+                    let ending = label(&value["lineEnding"]);
+                    if !ending.is_empty() { doc.line_ending = ending.to_owned(); }
+                    if let Some(asset) = studio::find(&self.data["project"]["assets"], &id) {
+                        doc.updated_at = asset["updatedAt"].as_u64().unwrap_or(doc.updated_at);
                     }
                 }
                 if self.text.loaded == id {
-                    let current = self.text_current_value(cx);
-                    if current.as_deref() == Some(sent.as_str()) {
-                        self.text.dirty = false;
-                        self.text.drafts.remove(&id);
-                    } else if let Some(current) = current {
-                        self.text.dirty = true;
-                        self.text.drafts.insert(id, current);
-                    }
+                    self.text_store_current(cx);
+                } else {
+                    self.text.clear_saved_draft(&id);
                 }
             }
             "text.create" => {
@@ -535,9 +515,7 @@ impl CreationPanel {
                 if id.is_empty() { return; }
                 self.form["textNew"] = Value::Null;
                 self.form["assetIds"] = json!({(id.clone()):true});
-                self.text_store_current(cx);
-                self.text.selected = id;
-                self.text.need_read = true;
+                self.text_select(&id, cx);
             }
             _ => {}
         }
@@ -546,24 +524,34 @@ impl CreationPanel {
     pub(super) fn text_failed(&mut self, op: &str) {
         match op {
             "text.read" => {
-                self.text.pending_read = None;
-                self.text.need_read = false;
+                if self.text.pending_read.take().as_ref() == Some(&self.text.selected) {
+                    self.text.need_read = false;
+                }
             }
-            "text.save" => { self.text.pending_save = None; }
+            "text.save" => {
+                if let Some((id, _)) = self.text.pending_save.take() {
+                    self.text.clear_saved_draft(&id);
+                }
+            }
             _ => {}
         }
     }
 
-    pub(super) fn text_editor_events(&mut self, editor: &Entity<TextareaState>, cx: &mut Context<Self>) {
-        if self.text.editor.as_ref() != Some(editor) { return; }
+    fn text_editor_events(&mut self, editor: &Entity<EditorState>, event: &gpui_base::input::InputEditsEvent,
+        cx: &mut Context<Self>) {
+        if self.text.editor.as_ref() != Some(editor) || self.text.rich.is_some() || self.text.editor_pending.is_some() { return; }
         if self.text.loaded.is_empty() || self.text.loaded != self.text.selected { return; }
-        let (value, cursor) = {
-            let state = editor.read(cx);
-            (state.value().to_string(), state.selected_range().start)
-        };
-        self.text_analyze(&value);
+        let state = editor.read(cx);
+        let cursor = state.selected_range().start;
+        let edits = event.edits();
+        let value = edits.last().map_or(state.text(), |(_, after)| after);
+        self.text.dirty = self.text.docs.get(&self.text.loaded).is_some_and(|doc|
+            doc.content.len() != value.len() || value != doc.content.as_str());
+        if !update_lines(&mut self.text.source_lines, &mut self.text.stats, &mut self.text.outline, edits) {
+            self.text_analyze(&value.to_string());
+            editor.update(cx, |state, cx| state.apply_highlighter_fold_candidates(fold_ranges(&self.text.outline), cx));
+        }
         self.text.outline_active = active_outline(&self.text.outline, cursor);
-        self.text.dirty = self.text.docs.get(&self.text.loaded).is_some_and(|doc| doc.content != value);
         cx.notify();
     }
 }
@@ -597,6 +585,61 @@ pub(super) fn is_code_format(format: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn opening_text_from_assets_parks_edits_and_keeps_newer_read_and_save_intents() {
+        gpui_platform::headless().run(|cx| {
+            let panel = cx.new(|_| CreationPanel::new(Default::default()));
+            panel.update(cx, |p, cx| {
+                p.data = json!({"project":{"id":"p","assets":[
+                    {"id":"a","kind":"text"}, {"id":"b","kind":"text"}, {"id":"c","kind":"text"}
+                ]}});
+                for id in ["a", "b"] {
+                    p.text.docs.insert(id.into(), Document {
+                        format: "markdown".into(), content: id.into(), hash: "h".into(),
+                        line_ending: "lf".into(), updated_at: 1,
+                    });
+                }
+                p.open_text_asset("a", cx);
+                p.text.editor_pending = Some(("a".into(), "草稿".into()));
+                p.switch_page(CreationPage::Assets, "", None);
+                p.open_text_asset("a", cx);
+                assert!(!p.text.need_read);
+                assert_eq!(p.text_current_value(cx).as_deref(), Some("草稿"));
+                p.switch_page(CreationPage::Assets, "", None);
+                p.open_text_asset("b", cx);
+                assert_eq!(p.text.drafts["a"], "草稿");
+                assert_eq!(p.text_current_value(cx).as_deref(), Some("b"));
+                p.open_text_asset("a", cx);
+                assert_eq!(p.text_current_value(cx).as_deref(), Some("草稿"));
+
+                // Undo while saving, then switch before the receipt arrives.
+                p.text.pending_save = Some(("a".into(), "草稿".into()));
+                p.text.editor_pending = Some(("a".into(), "a".into()));
+                p.open_text_asset("b", cx);
+                p.data["text"] = json!({"assetId":"a","hash":"saved"});
+                p.text_after_reply("text.save", cx);
+                p.open_text_asset("a", cx);
+                assert_eq!(p.text_current_value(cx).as_deref(), Some("a"));
+                assert!(p.text.dirty);
+                p.text.pending_save = Some(("a".into(), "a".into()));
+                p.open_text_asset("b", cx);
+                p.data["text"] = json!({"assetId":"a","hash":"saved-again"});
+                p.text_after_reply("text.save", cx);
+                assert!(!p.text.drafts.contains_key("a"));
+
+                p.text.pending_read = Some("old".into());
+                p.open_text_asset("c", cx);
+                p.text_failed("text.read");
+                assert!(p.text.need_read);
+                p.text.pending_read = Some("c".into());
+                p.text_failed("text.read");
+                assert!(!p.text.need_read);
+            });
+            cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+    }
 
     #[test]
     fn writing_stats_count_chars_lines_paragraphs_and_reading_time() {

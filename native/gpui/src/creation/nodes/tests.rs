@@ -53,7 +53,7 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
         });
         for (w, h) in [(1240., 768.), (430., 1100.)] {
             let mut entity = None;
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(Point::default(), size(px(w), px(h))))), ..Default::default()
             }, |window, cx| {
                 let panel = cx.new(|_| {
@@ -163,7 +163,8 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
                 draw(cx);
                 assert!(cx.global::<Faces>().editor.get().is_none());
                 assert!(requests.borrow().is_empty());
-                let lines = panel.read(cx).wiring();
+                let view = panel.read(cx);
+                let lines = view.wiring(&view.board_cards());
                 assert_eq!(lines.len(), 1);
                 let tip = if from == out { lines[0].1 } else { lines[0].0 };
                 assert_eq!(tip, to - rect.origin);
@@ -171,7 +172,8 @@ fn canvas_tracks_real_plates_pins_and_committed_prompts() {
             let blank = rect.origin + point(px(16.), px(16.));
             follow(out, blank, cx);
             drag(blank, blank, false, cx);
-            assert!(panel.read(cx).wiring().is_empty());
+            let view = panel.read(cx);
+            assert!(view.wiring(&view.board_cards()).is_empty());
             assert!(requests.borrow().is_empty());
             draw(cx);
             if w > 800. {

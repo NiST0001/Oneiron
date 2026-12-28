@@ -558,7 +558,7 @@ fn indicator_crosses_real_nav_regions_without_losing_its_source() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let shared = TopbarState::default();
-        let win = cx.open_window(gpui::WindowOptions {
+        let win = cx.open_window_sync(gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), gpui::size(px(680.), px(480.))))),
             ..Default::default()

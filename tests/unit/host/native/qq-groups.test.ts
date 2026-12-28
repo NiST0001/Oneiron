@@ -31,7 +31,7 @@ it('syncs room state, keeps gateway overrides over late requests and deduplicate
   const reply = vi.fn(), send = vi.fn(async () => 'posted')
   const pending = Promise.withResolvers<{ joined: boolean; proactive: boolean }>()
   const groupState = vi.fn(async () => ({ joined: true, proactive: true })).mockImplementationOnce(() => pending.promise)
-  const service = new BotChannels(root, { list: async () => [bot], open: async () => bot },
+  const service = new BotChannels(root, { list: async () => [{ botId: bot.botId, name: bot.name, status: bot.status, mode: bot.settings.mode }], open: async () => bot },
     async (_, turn) => ({ text: turn.messages.at(-1)?.quote?.text ?? 'no quote' }),
     { qq: () => ({ async run(e) { events = e; e.state('online') }, reply, send, groupState }) },
     { async store() { return 'abc' }, async read() { return 'test' }, async remove() {} })

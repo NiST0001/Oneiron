@@ -519,9 +519,9 @@ impl Playback {
         self.surface(0)
     }
 
-    pub(super) fn update(&mut self, source: Option<&Value>, seq: &Value, cursor: &mut i64, error: &mut Option<String>,
+    pub(super) fn update(&mut self, source: Option<&Value>, seq: &Value, length: i64, cursor: &mut i64, error: &mut Option<String>,
         window: &mut Window, cx: &mut App) {
-        if let Some(Target::Still(frame)) = self.target && (frame != *cursor || frame >= extent(seq)) {
+        if let Some(Target::Still(frame)) = self.target && (frame != *cursor || frame >= length) {
             self.stop();
             return;
         }

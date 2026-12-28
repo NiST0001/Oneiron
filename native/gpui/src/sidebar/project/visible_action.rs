@@ -16,10 +16,6 @@ impl ClipAction for Button {
     fn in_scroll_clip(self) -> VisibleAction { VisibleAction(crate::p4_models::panel_style::Projected(self).into_any_element()) }
 }
 
-impl IntoElement for VisibleAction {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
 
 impl Element for VisibleAction {
     type RequestLayoutState = ();
@@ -67,7 +63,7 @@ mod tests {
         gpui_platform::headless().run(move |cx| {
             gpui_base::init(cx);
             let handles = [(); 3].map(|_| cx.focus_handle());
-            let window = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Actions(handles.clone()))).unwrap();
+            let window = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| Actions(handles.clone()))).unwrap();
             AnyWindowHandle::from(window).update(cx, |_, window, cx| {
                 window.draw(cx).clear(cx);
                 window.focus(&handles[0], cx);

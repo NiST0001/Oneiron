@@ -16,7 +16,6 @@ import { installPermissionExecutionBoundary } from './permission-runtime'
 import { runDesktopCommand } from './desktop-commands'
 import { openPermissionRuntimeChannel } from '../../host/policy-pipe'
 import type { PermissionRuntimeChannel } from '../../shared/desktop-protocol/policy-runtime'
-import { creationInstalled } from '../../shared/creation'
 import { createConversationTiming } from './conversation-timing'
 import { autoNameSession } from './session-auto-name'
 import { botSessionSettings } from '../bots/context'
@@ -230,8 +229,9 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
       customTools.push(previousSpeech.tool)
     }
     // A capability refresh rebuilds this factory on the same FD3 connection.
-    const creation = creationInstalled && !options.noExtensions ? policy?.creation : undefined
-    if (creation && await creation.enabled()) {
+    const creation = options.noExtensions ? undefined : policy?.creation
+    // Keep the compile-time flag at the dynamic import so Lite drops the entire chunk.
+    if ((typeof __ONEIRON_CREATION__ === 'undefined' || __ONEIRON_CREATION__) && creation && await creation.enabled()) {
       const { createCreationTool } = await import('./creation-tool')
       customTools.push(createCreationTool((id, command) => {
         assertPolicyEpoch()
@@ -252,6 +252,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     // SDK initial subset before RPC session_start can auto-activate MCP helpers.
     if (!capabilityPolicy) loadout.initialize(created.session.getActiveToolNames())
     parent = created.session
+    bot?.bindPrivateStream(parent.agent)
     compactBot = bot?.compact
     reflectBot = bot?.reflect
     wakeBot = bot?.wake

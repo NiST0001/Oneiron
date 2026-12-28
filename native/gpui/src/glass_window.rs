@@ -32,6 +32,7 @@ mod page_motion;
 pub(crate) mod project_picker;
 pub(crate) mod session_dialog;
 mod replay_layout;
+pub(crate) use replay_layout::DeferredGlass;
 mod reflection_task;
 mod root_render;
 mod shutdown;
@@ -250,6 +251,8 @@ pub(super) fn workspace_tab_bindings() -> Vec<gpui::KeyBinding> {
         })
     }).chain([
         gpui::KeyBinding::new("ctrl-c", gpui::NoAction, Some("OneironTerminal")),
+        #[cfg(not(target_os = "macos"))]
+        gpui::KeyBinding::new("shift-delete", gpui_base::input::Delete, Some("Input")),
         #[cfg(target_os = "macos")]
         gpui::KeyBinding::new("cmd-c", gpui::NoAction, Some("OneironTerminal")),
         #[cfg(target_os = "macos")]
@@ -695,7 +698,7 @@ fn ms(duration: std::time::Duration) -> f64 { duration.as_secs_f64() * 1000. }
 struct CloseGuard(Option<Box<dyn FnOnce()>>);
 impl Drop for CloseGuard { fn drop(&mut self) { if let Some(close) = self.0.take() { close(); } } }
 
-pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, background: Option<DecodedBackground>, video: Option<VideoConfig>, ui_preferences: Option<PathBuf>, backend: Option<backend_workspace::Startup>, inbox: Option<crate::installed::Inbox>, installed: bool, on_close: impl FnOnce() + 'static) -> Result<(), String> {
+pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, background: Option<DecodedBackground>, video: Option<VideoConfig>, ui_preferences: Option<PathBuf>, backend: Option<backend_workspace::Startup>, inbox: Option<crate::installed::Inbox>, desktop_startup: bool, on_close: impl FnOnce() + 'static) -> Result<(), String> {
     let _close = CloseGuard(Some(Box::new(on_close)));
     let configured_workspace = backend.is_some();
     // The development launcher already allowlists ONEIRON_FRAME_PROFILE. Its `1`
@@ -737,7 +740,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
         renderer: None, gpu_watch: None, gpu_paused: None, window: None, background, wallpaper_settings, oneiron, pending_wallpaper: None, svg: None, svg_task_running: false, video, pending_video: None, video_has_frame: false, video_frame_reports: 0, tick_pending: false, gpu_errors: None, gpu_device: None, gpu_identity_changed: false, registration_error: None, error_generation: 0, error: None, format: None,
         bounds: bounds.clone(), chat_frame: chat_frame.clone(), content_glass: Default::default(), divider_glass: Default::default(),
         dock_close_lights: Default::default(), project_glass: OverlayGlass::default(), project_picker_open: false, media_glass: OverlayGlass::default(), history_bottom_glass: Default::default(), selected_session_glass: Default::default(), session_card_glass: Default::default(), creation_card_glass: Default::default(), session_menu_glass: Default::default(), history_preview_glass: Default::default(), deferred_glass: Default::default(), composer_hidden: false, page_animating: false, attachment: attachment.clone(), picker: picker.clone(), sidebar: sidebar_state.clone(), sidebar_glass: Default::default(), topbar: topbar_state.clone(), logical_size: (1280, 800), scale: 1.0, active: true, paused: false,
-        closing: false, finished: false, early_opening: installed && play_opening, material_task: None, reported_frame: false, startup_probe, started: Instant::now(), clock: MotionClock::default(), preferences, options,
+        closing: false, finished: false, early_opening: desktop_startup && play_opening, material_task: None, reported_frame: false, startup_probe, started: Instant::now(), clock: MotionClock::default(), preferences, options,
         lights_need_prepaint: false, slider: None, ui_store, ui_store_ready: false, ui_save_error: None, panel_edit_notice: None, drag_snapshot: None,
         pending_reflections: None, reflection_task: None,
     }));
@@ -794,7 +797,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
             ..Default::default()
         };
         crate::installed::stage("opening native window and GPU surface");
-        let result = cx.open_window(window_options, move |window, cx| {
+        let result = cx.open_window_sync(window_options, move |window, cx| {
             crate::installed::stage(if window.is_visible() {
                 "window visible; building workspace"
             } else {
@@ -953,7 +956,7 @@ pub fn run_with_preferences(options: RenderOptions, preferences: Preferences, ba
                 if let Some(panel) = interactions {
                     subscriptions::interactions(&panel, &sidebar, &content, backend.as_ref(), request_close, window, cx);
                     owner_pump::start(backend.as_ref().and_then(backend_workspace::Workspace::attach_history_wake), inbox, window, cx);
-                    if installed && let Some(workspace) = &mut backend { workspace.start_services(); }
+                    if desktop_startup && let Some(workspace) = &mut backend { workspace.start_services(); }
                 }
                 let opening = play_opening.then(|| (opening_config, opening::Player::new(opening::Stage::Gather)));
                 RootView { terminal, content, sidebar, topbar, dock, graphics_settings, opening_editor, ui_font, emoji_fonts, opening, graphics: root_graphics, panel_focus: cx.focus_handle(),

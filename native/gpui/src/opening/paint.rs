@@ -43,7 +43,7 @@ pub(super) fn veil_blocks(bounds: Bounds<Pixels>, veil: f64, mut draw: impl FnMu
 }
 
 fn paint(frame: Frame, preview: bool, bounds: Bounds<Pixels>, window: &mut Window) {
-    window.paint_layer(bounds, |window| {
+    window.paint_layer(|window| {
         veil_blocks(bounds, frame.veil(), |tile, alpha| window.paint_quad(fill(tile, ink(DAWN_GRAPHITE, alpha))));
     });
     let scale = window.scale_factor();
@@ -55,7 +55,7 @@ fn paint(frame: Frame, preview: bool, bounds: Bounds<Pixels>, window: &mut Windo
     let centre = bounds.center();
     let cx = (f32::from(centre.x) * scale).round() / scale;
     let cy = (f32::from(centre.y) * scale).round() / scale;
-    window.paint_layer(bounds, |window| {
+    window.paint_layer(|window| {
         let half = [bounds.size.width, bounds.size.height].map(|s| f64::from(s.as_f32() * 0.5 / cell));
         motion::draw(frame, half, |dot| {
             let x = cx + dot.x as f32 * cell;

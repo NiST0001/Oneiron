@@ -98,6 +98,7 @@ struct FrameResources {
     lens_resolve: wgpu::BindGroup,
     frost: lens::FrostFrame,
     background_view: wgpu::TextureView,
+    wallpaper_filter: Option<(wgpu::BindGroup, wgpu::BindGroup)>,
     // The native backdrop is accepted only after the normal frame validation and poll.
     background_valid: bool,
     // Accepted same-frame ink, including sidebar-only frames without an atlas.
@@ -124,10 +125,32 @@ pub struct Optics {
     lens_input_uniform: wgpu::Buffer,
     ui_style_buffer: wgpu::Buffer,
     ui_material_buffer: wgpu::Buffer,
+    accepted_uniforms: Option<FrameUniforms>,
     ui_lights_buffer: wgpu::Buffer,
     ui_lights_capacity: usize,
     buffers: SceneBuffers,
     frame: FrameResources,
+}
+
+// The chat patches and poses start after the global header and upload separately.
+struct FrameUniforms {
+    style: GpuUiStyle,
+    material: GpuUiMaterial,
+    source: [[u32; 4]; 5],
+    global: GpuUniforms,
+}
+
+impl FrameUniforms {
+    fn changes(&self, accepted: Option<&Self>) -> [Option<&[u8]>; 4] {
+        fn changed<'a, T: bytemuck::Pod>(value: &'a T, old: Option<&T>) -> Option<&'a [u8]> {
+            let bytes = bytemuck::bytes_of(value);
+            (old.map(bytemuck::bytes_of) != Some(bytes)).then_some(bytes)
+        }
+        [changed(&self.style, accepted.map(|a| &a.style)),
+         changed(&self.material, accepted.map(|a| &a.material)),
+         changed(&self.source, accepted.map(|a| &a.source)),
+         changed(&self.global, accepted.map(|a| &a.global))]
+    }
 }
 
 /// Passive fault breadcrumbs for the ordinary material command buffers on the
@@ -190,6 +213,7 @@ pub struct Renderer {
     glass_roughness: f32,
     background_blur: f32,
     blur_quality: u32,
+    wallpaper_blur: f32,
     glass_dispersion: f32,
     // Presence of sparse v1 global fields, independent of their values.
     global_appearance_mask: u64,
@@ -317,7 +341,7 @@ impl Renderer {
             scene, errors, device_loss, options, startup_options: options, glass: defaults.glass,
             exposure_ev: defaults.exposure, reflection_strength: defaults.reflection_strength,
             glass_roughness: defaults.reflection_roughness, background_blur: defaults.background_blur,
-            blur_quality: defaults.blur_quality,
+            blur_quality: defaults.blur_quality, wallpaper_blur: defaults.wallpaper_blur,
             glass_dispersion: defaults.glass_dispersion, global_appearance_mask: 0,
             glass_edge_width: defaults.glass_edge_width, glass_surface: None, composer_visible: true, composer_clip: None, oneiron_ui: false, glass_color: defaults.glass_color,
             glass_opacity: defaults.glass_opacity, sharpen: defaults.sharpen, geometry_dirty: false,
@@ -348,7 +372,7 @@ impl Renderer {
         if (self.config.width, self.config.height) == (width, height) { return Ok(()); }
         self.check_error()?;
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let frame = FrameResources::new(&self.device, &optics.pipelines, &optics.uniform, &optics.lens_input_uniform, &optics.ui_material_buffer, &optics.ui_lights_buffer, &optics.ui_style_buffer, &optics.buffers, size, self.image_background.as_ref().map(|image|image.view()));
+        let frame = FrameResources::new(&self.device, &optics.pipelines, &optics.uniform, &optics.lens_input_uniform, &optics.ui_material_buffer, &optics.ui_lights_buffer, &optics.ui_style_buffer, &optics.buffers, size, self.direct_media());
         let mut config = self.config.clone();
         config.width = width; config.height = height;
         let validation = pollster::block_on(scope.pop());
@@ -479,6 +503,8 @@ impl Renderer {
         }
         let background_dirty = background_dirty(&optics.frame, image_background, self.dot_matrix.as_ref(), self.scene_seconds);
         let frost_dirty = needs_frost_dispatch(background_dirty, optics.frame.frost_valid);
+        // Queued writes can outlive a failed frame. Only restore the baseline after validation.
+        let accepted = optics.accepted_uniforms.take();
         let chat_upload = self.glass && self.chat_dirty;
         if chat_upload { self.chat_glass.upload(&self.queue, &optics.uniform); }
         // The GPUI paint span belongs only to this scene. Refresh it even when all
@@ -493,7 +519,11 @@ impl Renderer {
         // Like media, wallpapers use SDR resolve and the finite rear wall.
         // Procedural and contained SVG canvases already match the viewport here;
         // direct sight, Frost and reflection share that raster.
-        self.write_uniforms(optics, image_background || dots_active, &lens_slots, crops, foreground_id, transcript_frost);
+        let uniforms = self.frame_uniforms(optics, image_background || dots_active, &lens_slots, crops, foreground_id, transcript_frost);
+        let buffers = [&optics.ui_style_buffer, &optics.ui_material_buffer, &optics.lens_input_uniform, &optics.uniform];
+        for (buffer, change) in buffers.into_iter().zip(uniforms.changes(accepted.as_ref())) {
+            if let Some(bytes) = change { self.queue.write_buffer(buffer, 0, bytes); }
+        }
         // Intermediate post-tone coatings depend on exposure and local tint.
         let lens_dirty = optical_invalid || self.ui_lights_upload.is_some() || (layered_frame && self.display_dirty);
         let optics = self.optics.as_mut().expect("optical target");
@@ -504,21 +534,36 @@ impl Renderer {
             recipe: u32::from(self.options.glass_reflections) * 2 + u32::from(self.options.ui_lights),
         }));
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("raytrace-frame") });
+        // HDR is scratch until optics runs. Only raw wallpaper enters this pass;
+        // the resulting wall is shared by direct sight, replay and every glass layer.
+        let blur = self.wallpaper_blur > 0.0;
+        let raw = if blur { &optics.frame.hdr_view } else { &optics.frame.background_view };
         if background_dirty {
             if let Some(dots) = &self.dot_matrix {
-                dots.encode(&self.queue, &mut encoder, &optics.frame.background_view, optics.frame.size,
+                dots.encode(&self.queue, &mut encoder, raw, optics.frame.size,
                     self.scene_seconds, gpu_frame.as_mut().map(|frame| frame.render_writes(Stage::DotBackground)));
             } else {
                 let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("clear empty backdrop"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &optics.frame.background_view, depth_slice: None, resolve_target: None,
+                        view: raw, depth_slice: None, resolve_target: None,
                         ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                     })], ..Default::default()
                 });
             }
         }
         if frost_dirty {
+            if blur {
+                let frame = &mut optics.frame;
+                let input = self.image_background.as_ref().map_or(&frame.hdr_view, |image| image.view());
+                let p = &optics.pipelines.frost;
+                let (seed, filter) = frame.wallpaper_filter.get_or_insert_with(|| {
+                    frame.frost.wallpaper_groups(&self.device, p, &optics.uniform,
+                        &optics.lens_input_uniform, input, &frame.background_view)
+                });
+                frame.frost.encode_from(&mut encoder, p, seed, None);
+                compute(&mut encoder, &p.wallpaper, filter, frame.size, None);
+            }
             optics.frame.frost.encode(&mut encoder, &optics.pipelines.frost,
                 gpu_frame.as_mut().map(|frame| frame.compute_writes(Stage::FrostPyramid)));
         }
@@ -540,7 +585,7 @@ impl Renderer {
         }
         if layered_frame {
             if lens_dirty { if let Err(error) = optics.encode_layered(&self.device, &mut encoder, &layered_seats, foreground_seat, transcript, transcript_frost,
-                self.image_background.as_ref().map(|image| image.view()), gpu_frame.as_mut()) {
+                self.image_background.as_ref().filter(|_| !blur).map(|image| image.view()), gpu_frame.as_mut()) {
                 optics.frame.lens_valid = false;
                 let validation = pollster::block_on(scope.pop());
                 return Err(validation.map_or(error.clone(), |gpu| format!("{error}; GPU validation: {gpu}")));
@@ -602,6 +647,7 @@ impl Renderer {
         // Publish only work accepted after validation and the existing device poll.
         let optics = self.optics.as_mut().expect("optical target");
         optics.buffers.accepted_lens_slots = Some(lens_slots);
+        optics.accepted_uniforms = Some(uniforms);
         self.last_accepted_optics_dispatch = Some(lens_dirty);
         if background_dirty {
             if let Some(dots) = &mut self.dot_matrix { dots.accept(optics.frame.size, self.scene_seconds); }
@@ -633,8 +679,8 @@ impl Renderer {
         [r, g, b, values.glass_opacity].map(f32::to_bits)
     }
 
-    fn write_uniforms(&self, optics: &Optics, image_background: bool, slots: &LensPrimitiveSlots,
-        crops: ReplayCrops, foreground_id: u32, transcript_frost: ReplayFrost) {
+    fn frame_uniforms(&self, optics: &Optics, image_background: bool, slots: &LensPrimitiveSlots,
+        crops: ReplayCrops, foreground_id: u32, transcript_frost: ReplayFrost) -> FrameUniforms {
 
         let image_mode = u32::from(image_background);
         let hard_pixels = image_background && self.dot_matrix.as_ref().is_some_and(DotMatrix::is_procedural);
@@ -648,7 +694,7 @@ impl Renderer {
         let reflections: [crate::panel::PanelValues; 4] = std::array::from_fn(|slot| self.element_values(3000 + slot as u64));
         let global_reflection = self.element_values(0);
         for (slot, appearance) in style.appearances.iter_mut().enumerate() {
-            let v = self.element_values(3000 + slot as u64);
+            let v = reflections[slot];
             let color = v.glass_color.map(oneiron_ui::color::srgb_to_linear);
             *appearance = crate::ui_style::GpuUiAppearance {
                 coating: [color[0], color[1], color[2], v.glass_opacity],
@@ -661,16 +707,14 @@ impl Renderer {
                     if slot == 0 && self.oneiron_ui { 1.0 } else { 0.0 }, crate::ui_style::dispersion_ior_delta(v.glass_dispersion)],
             };
         }
-        self.queue.write_buffer(&optics.ui_style_buffer, 0, bytemuck::bytes_of(&style));
         let mut ui = GpuUiMaterial::from_snapshot(self.ui_material_snapshot, index_attachment);
         ui.indices[3] = self.ui_lights.len() as u32;
-        self.queue.write_buffer(&optics.ui_material_buffer, 0, bytemuck::bytes_of(&ui));
         let aa = self.aa.uniform();
         let chat_count = if self.glass { self.chat_glass.count() } else { 0 };
         let mut chat_optical = [0; 4];
         let mut chat_extra = [0; 4];
         if chat_count != 0 {
-            let values = self.element_values(0);
+            let values = global_reflection;
             chat_optical = [values.reflection_strength, values.reflection_roughness,
                 32.0*values.background_blur*values.background_blur*self.options.render_scale, values.glass_edge_width].map(f32::to_bits);
             chat_extra[0] = values.glass_brightness.to_bits();
@@ -683,19 +727,19 @@ impl Renderer {
             // style uniforms and chat always reads the global values.
             viewport: [optics.frame.size.0, optics.frame.size.1, chat_count,
                 if chat_count != 0 { (self.scene.materials.len() - 4) as u32 } else { 0 }],
-            look: [self.exposure_ev.exp2(), self.element_values(3001).light_attenuation,
+            look: [self.exposure_ev.exp2(), reflections[1].light_attenuation,
                 global_reflection.reflection_exposure, global_reflection.reflection_attenuation],
             background: reflections.map(|v| v.reflection_exposure),
             // Bits 0/1/2: manual sRGB, display-referred SDR, native hard pixel art.
             counts: [self.scene.primitives.len() as u32, 0, 0,
-                u32::from(!self.config.format.is_srgb()) | (image_mode << 1) | (u32::from(hard_pixels) << 2)],
+                u32::from(!self.config.format.has_srgb_suffix()) | (image_mode << 1) | (u32::from(hard_pixels) << 2)],
             reserved0: [self.chat_coating(), chat_optical],
             quality: [reflections[3].reflection_attenuation,
                 self.chat_viewport_height.unwrap_or(optics.frame.size.1 as f32 / self.options.render_scale), self.sharpen, aa[0]],
             reserved1: chat_extra,
             reserved2: [self.blur_quality as f32, reflections[0].reflection_attenuation,
                 reflections[1].reflection_attenuation, reflections[2].reflection_attenuation],
-            post: [0.0, aa[1], aa[2], aa[3]],
+            post: [32.0 * self.wallpaper_blur.powi(2) * self.options.render_scale, aa[1], aa[2], aa[3]],
             glass_optics: [crate::ui_style::dispersion_ior_delta(self.glass_dispersion), foreground_id as f32,
                 if foreground_id != 0 { self.foreground_transcript_sigma() } else { 0.0 }, transcript_frost as u32 as f32],
             ..GpuUniforms::zeroed()
@@ -706,8 +750,7 @@ impl Renderer {
             [x(l), y(b), x(r), y(t)]
         });
         let source = [lens_input, crops.lower, crops.topbar, crops.foreground, clip.map(f32::to_bits)];
-        self.queue.write_buffer(&optics.lens_input_uniform, 0, bytemuck::bytes_of(&source));
-        self.queue.write_buffer(&optics.uniform, 0, bytemuck::bytes_of(&uniforms));
+        FrameUniforms { style, material: ui, source, global: uniforms }
     }
     /// Ok means this device's submitted work completed; a retained GPU error is
     /// reported separately. Err means completion is unknown and the owner must

@@ -1,5 +1,6 @@
 use super::*;
-use crate::controls::reference_link::{Link, overlay};
+use crate::controls::reference_link::{Link, overlay_shared};
+use gpui_base::input::{InputBaseState, InputModeKind, Rope};
 use studio::id;
 use std::ops::Range;
 
@@ -126,16 +127,57 @@ fn rename_only_changes_resolved_file_labels() {
     assert_eq!(result, text.replacen("旧.png", "新#名.png", 1));
 }
 
-impl CreationPanel {
-    pub(super) fn mention_links(&self, input: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let owner = cx.weak_entity();
-        let text = input.read(cx).value();
-        let mut hits = links(&self.data["project"], &text);
-        if refresh_titles(input, &text, &hits, input.read(cx).selected_range(), window, cx,
-            |state, range, cx| state.set_selected_range(range, cx)) {
-            hits = links(&self.data["project"], &input.read(cx).value());
+// One slot per mounted input. DisplayMap advances on every edit (including IME)
+// and also on reflow; only compare rope contents when that version changes.
+struct Parsed {
+    project: Value,
+    revision: Value,
+    version: usize,
+    text: Rope,
+    hits: Rc<[(Range<usize>, Link)]>,
+    pending_titles: Option<String>,
+}
+
+impl Parsed {
+    fn read(slot: &mut Option<Self>, project: &Value, version: usize, text: &Rope) -> Rc<[(Range<usize>, Link)]> {
+        if let Some(old) = slot && old.project == project["id"] && old.revision == project["revision"]
+            && (old.version == version || old.text == *text) {
+            old.version = version;
+            return old.hits.clone();
         }
-        overlay(input, hits, move |id, window, cx| {
+        let mut pending_titles = None;
+        let hits = if text.chunks().any(|chunk| chunk.contains('@')) {
+            let value = text.to_string();
+            let hits = links(project, &value);
+            if !renamed_titles(&value, &hits).is_empty() { pending_titles = Some(value); }
+            hits
+        } else { Vec::new() };
+        let hits: Rc<[_]> = hits.into();
+        *slot = Some(Self { project: project["id"].clone(), revision: project["revision"].clone(),
+            version, text: text.clone(), hits: hits.clone(), pending_titles });
+        hits
+    }
+}
+
+impl CreationPanel {
+    pub(super) fn mention_links<M: InputModeKind>(&self, input: &Entity<InputBaseState<M>>, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let owner = cx.weak_entity();
+        let cache = window.use_keyed_state(("creation-links", input.entity_id()), cx, |_, _| None::<Parsed>);
+        let hits = cache.update(cx, |slot, cx| {
+            let parse = |slot: &mut Option<Parsed>, cx: &App| {
+                let editor = input.read(cx);
+                Parsed::read(slot, &self.data["project"], editor.display_map().version(), editor.text())
+            };
+            let hits = parse(slot, cx);
+            // A marked range delays a rename. Retry even when only IME state changed.
+            if let Some(text) = slot.as_ref().and_then(|p| p.pending_titles.as_deref())
+                && refresh_titles(input, text, &hits, input.read(cx).selected_range(), window, cx,
+                    |state, range, cx| state.set_selected_range(range, cx)) {
+                return parse(slot, cx);
+            }
+            hits
+        });
+        overlay_shared(input, hits, move |id, window, cx| {
             let _ = owner.update(cx, |this, cx| this.view_original(id, window, cx));
         })
     }
@@ -165,6 +207,24 @@ impl CreationPanel {
             }
         }))
     }
+}
+
+#[test]
+fn parsed_links_follow_equal_length_edits_reflow_and_project_renames() {
+    let mut project = json!({"id":"p","revision":1,"assets":[{"id":"a","path":"/A"},{"id":"b","path":"/B"}]});
+    let mut slot = None;
+    let a = Rope::from("@【A#a】");
+    let b = Rope::from("@【B#b】");
+    let first = Parsed::read(&mut slot, &project, 1, &a);
+    assert!(Rc::ptr_eq(&first, &Parsed::read(&mut slot, &project, 2, &a)));
+    assert_eq!(Parsed::read(&mut slot, &project, 3, &b)[0].1.id, "b");
+    project["revision"] = json!(2);
+    project["assets"][1]["path"] = json!("/新");
+    assert_eq!(Parsed::read(&mut slot, &project, 3, &b)[0].1.title, "新");
+    assert!(slot.as_ref().unwrap().pending_titles.is_some());
+    project["id"] = json!("other");
+    project["assets"] = json!([]);
+    assert!(Parsed::read(&mut slot, &project, 3, &b).is_empty());
 }
 
 #[test]

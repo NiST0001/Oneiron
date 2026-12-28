@@ -8,7 +8,7 @@ mod transcript_replay;
 
 use gpui::{
     AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, ContentMask, DevicePixels,
-    MonochromeSprite, Path, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, SubpixelSprite,
+    MonochromeSprite, PaintedPath, PathBuilder, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, SubpixelSprite,
     TileId, TransformationMatrix, Underline, point, px, size, white,
 };
 use text_outline::{MONO_GLYPH_TAG, SenderGlow, TextOutline, TitleGlow};
@@ -33,22 +33,27 @@ fn underline(order: u32, y: f32) -> Underline {
     }
 }
 
-fn path(order: u32, x: f32, y: f32) -> Path<ScaledPixels> {
+fn path(order: u32, x: f32, y: f32) -> PaintedPath {
     let at = |x, y| point(px(x), px(y));
-    let mut path = Path::new(at(x, y));
+    let mut path = PathBuilder::fill();
+    path.move_to(at(x, y));
     path.line_to(at(x + 10., y));
     path.line_to(at(x + 10., y + 6.));
-    let mut path = path.scale(1.);
-    path.order = order;
-    path.content_mask = clip();
-    path.color = white().into();
-    path
+    path.close();
+    let mut scene = Scene::default();
+    for _ in 1..order {
+        scene.insert_primitive(Quad { bounds: clip().bounds, content_mask: clip(),
+            border_color: gpui::Hsla { h: 0.5, ..Default::default() }, ..Default::default() });
+    }
+    scene.insert_primitive(PaintedPath::new(path.build().unwrap(), 1.,
+        ContentMask { bounds: Bounds::new(at(0., 0.), size(px(200.), px(200.))) }, white().into()));
+    scene.paths.pop().unwrap()
 }
 
 fn mono(order: u32, atlas: u32, y: f32) -> MonochromeSprite {
     MonochromeSprite {
         order,
-        pad: 0,
+        animation: Default::default(),
         tile: AtlasTile {
             texture_id: AtlasTextureId { index: atlas, kind: AtlasTextureKind::Monochrome },
             tile_id: TileId(0),
@@ -75,7 +80,7 @@ fn fixed_scene_keeps_batch_order_and_only_draws_the_selected_bands() {
     scene.monochrome_sprites = vec![mono(5, 1, 61.), mono(8, 2, 23.), mono(8, 3, 76.)];
     let barriers = [1, 5];
     let old: Vec<_> = source_batches(&scene, barriers).collect();
-    let two: Vec<_> = replay_batches(&scene, barriers, [LOWER, TOP], None).collect();
+    let two: Vec<_> = replay_batches(&projected_text::ProjectedScene::new(&scene), barriers, [LOWER, TOP], None).collect();
     assert_eq!(old.len(), 8);
     assert_eq!(old.iter().filter(|b| matches!(b, PrimitiveBatch::Paths(_))).count(), 2);
     assert_eq!(two.len(), 5);
@@ -90,10 +95,10 @@ fn fixed_scene_keeps_batch_order_and_only_draws_the_selected_bands() {
     assert_eq!(old.len() as u32 * 2 - draws, 10);
     assert_eq!(two.iter().filter(|(b, _)| matches!(b, PrimitiveBatch::Paths(_))).count(), 1);
 
-    let lower: Vec<_> = replay_batches(&scene, barriers, [LOWER, None], None).collect();
+    let lower: Vec<_> = replay_batches(&projected_text::ProjectedScene::new(&scene), barriers, [LOWER, None], None).collect();
     assert!(matches!(lower.as_slice(), [(PrimitiveBatch::Underlines(_), 1), (PrimitiveBatch::Quads(r), 1),
         (PrimitiveBatch::Paths(p), 1)] if *r == (3..5) && *p == (1..2)));
-    let top: Vec<_> = replay_batches(&scene, barriers, [TOP, None], None).collect();
+    let top: Vec<_> = replay_batches(&projected_text::ProjectedScene::new(&scene), barriers, [TOP, None], None).collect();
     assert_eq!(top.len(), 3);
     assert!(top.iter().all(|(_, mask)| *mask == 1));
 }
@@ -116,13 +121,13 @@ fn edge_ink_from_outline_glow_shadow_and_unknown_geometry_is_retained() {
         color: g.color, transformation: g.transformation,
     }];
     scene.shadows = vec![Shadow {
-        order: 6, blur_radius: ScaledPixels(3.), bounds: bounds(20., 84., 10., 10.),
+        order: 6, blur_radius: ScaledPixels(3.), bounds: bounds(20., 84., 10., 10.).dilate(ScaledPixels(9.)),
         corner_radii: Default::default(), content_mask: clip(), color: white(),
-        element_bounds: bounds(20., 84., 10., 10.), element_corner_radii: Default::default(), inset: 0, pad: 0,
+        shape_bounds: bounds(20., 84., 10., 10.), shape_corner_radii: Default::default(), inset: false.into(), pad: 0,
     }];
     scene.underlines = vec![underline(7, f32::NAN)];
     let replay = |style| {
-        replay_batches(&scene, [0, 1], crops, style).map(|(batch, mask)| {
+        replay_batches(&projected_text::ProjectedScene::new(&scene), [0, 1], crops, style).map(|(batch, mask)| {
             let id = match batch {
                 PrimitiveBatch::MonochromeSprites { texture_id, .. } => texture_id.index,
                 PrimitiveBatch::SubpixelSprites { .. } => 6,
@@ -144,16 +149,18 @@ fn edge_ink_from_outline_glow_shadow_and_unknown_geometry_is_retained() {
 }
 
 #[test]
-fn path_sampling_edge_and_mixed_order_union_keep_the_whole_path_batch() {
+fn path_sampling_edge_and_mixed_order_tile_gaps() {
     let crop = [Some([70, 100, 20, 20]), None];
     let mut scene = Scene::default();
     scene.quads = vec![quad(0, 100.), quad(4, 100.)];
     scene.paths = vec![path(1, 75., 92.5)]; // ends at 98.5, within the extra path sampling pad
-    let edge: Vec<_> = replay_batches(&scene, [0, 1], crop, None).collect();
+    let edge: Vec<_> = replay_batches(&projected_text::ProjectedScene::new(&scene), [0, 1], crop, None).collect();
     assert!(matches!(edge.as_slice(), [(PrimitiveBatch::Paths(r), 1)] if *r == (0..1)));
     scene.paths = vec![path(1, 15., 105.), path(1, 130., 105.)];
-    assert_eq!(replay_batches(&scene, [0, 1], crop, None).count(), 0); // separate path sprites
-    scene.paths[1].order = 2;
-    let merged: Vec<_> = replay_batches(&scene, [0, 1], crop, None).collect();
+    assert_eq!(replay_batches(&projected_text::ProjectedScene::new(&scene), [0, 1], crop, None).count(), 0); // separate path sprites
+    scene.paths[1] = path(2, 130., 105.);
+    assert_eq!(replay_batches(&projected_text::ProjectedScene::new(&scene), [0, 1], crop, None).count(), 0);
+    scene.paths[1] = path(2, 75., 105.);
+    let merged: Vec<_> = replay_batches(&projected_text::ProjectedScene::new(&scene), [0, 1], crop, None).collect();
     assert!(matches!(merged.as_slice(), [(PrimitiveBatch::Paths(r), 1)] if *r == (0..2)));
 }

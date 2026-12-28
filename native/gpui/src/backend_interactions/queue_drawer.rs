@@ -207,7 +207,7 @@ mod tests {
             content_glass::install(cx);
             let frame = content_glass::Frame::default();
             let clip = Rc::new(Cell::new(None));
-            let win = cx.open_window(WindowOptions::default(), |window, cx| {
+            let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 cx.new(|_| Drawer(panel, frame.clone(), clip.clone()))
             }).unwrap();
@@ -282,7 +282,7 @@ mod tests {
     fn recovery_detail_stays_present_without_an_unknown_or_empty_summary() {
         gpui_platform::headless().run(|cx| {
             gpui_base::init(cx);
-            cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));
                 for count in [None, Some(0)] {
                     panel.update(cx, |panel, cx| panel.set_controls(Some(WorkspaceControls {

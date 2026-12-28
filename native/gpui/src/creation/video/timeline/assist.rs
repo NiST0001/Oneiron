@@ -24,7 +24,7 @@ impl VideoState {
 }
 
 impl CreationPanel {
-    pub(in crate::creation::video) fn assist_timeline(&mut self, seq:&Value, window:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::creation::video) fn assist_timeline(&mut self, seq:&Rc<Value>, window:&mut Window,cx:&mut Context<Self>) {
         let point = window.mouse_position();
         let bounds = self.video.timeline.bounds().intersect(&self.video.desk.tracks.bounds());
         let now = Instant::now();
@@ -45,8 +45,8 @@ impl CreationPanel {
             && self.video.scrub.is_none() && self.video.shuttle.is_none() && self.video.playing.is_none()
             && !self.video.playback.playing() && self.video.menu.is_none() && bounds.contains(&point);
         let at = self.video.time_at(point.x, fps(seq));
-        let state = &mut self.video.assist;
-        if enabled && (0..extent(seq)).contains(&at) {
+        if enabled && (0..self.geometry(seq).length).contains(&at) {
+            let state = &mut self.video.assist;
             if !state.candidate.is_some_and(|(n,_)|n==at) { state.candidate=Some((at,now)); }
             if state.preview!=Some(at) {
                 if state.candidate.unwrap().1.elapsed()>=Duration::from_millis(100) {

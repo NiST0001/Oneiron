@@ -9,11 +9,11 @@ export function startsTurn(m: Message) { return !m.botId || m.memberPost === tru
 
 // Only the current user row carries reference bodies across the member pipe.
 // Keep the transcript and the original prompt used for activity labels intact.
-export async function prepareMessages(rows: Message[]): Promise<Message[]> {
+export async function prepareMessages(rows: Message[], signal?: AbortSignal): Promise<Message[]> {
   const index = rows.findLastIndex(startsTurn)
   const current = rows[index]
   if (!current?.attachments?.length) return rows
-  const attachments = await prepareReferences(current.attachments)
+  const attachments = await prepareReferences(current.attachments, signal)
   if (attachments === current.attachments) return rows
   const prepared = rows.slice()
   prepared[index] = { ...current, attachments }
@@ -73,16 +73,16 @@ function planningTask(turn: GroupTurn) {
   }
 }
 
-export async function groupContext(turn: GroupTurn, serial = false) {
+export async function groupContext(turn: GroupTurn, serial = false, signal?: AbortSignal) {
   const { group, member, phase } = turn
-  const messages = await prepareMessages(turn.messages)
+  const messages = await prepareMessages(turn.messages, signal)
   const roster = group.members.map(m => ({ id: m.botId === member.botId ? 'self' : `bot:${m.botId}`,
     name: m.name, duty: m.duty, host: group.host === m.botId }))
   const currentIndex = messages.findLastIndex(startsTurn)
   const current = messages[currentIndex]!
   const content = messageText(current, true)
   const user = { ...current, text: current.memberPost ? `【群成员 ${current.name}】${content}` : content }
-  const images = await groupImages(current.attachments, turn.mediaFiles)
+  const images = await groupImages(current.attachments, turn.mediaFiles, signal)
   const batch = new Set(turn.channelBatch ?? [user.seq])
   const mentions = new Set(turn.reading?.mentions)
   const media = turn.reading?.mediaSeq

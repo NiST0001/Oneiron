@@ -170,7 +170,7 @@ fn model_handoff_real_send_and_models_receipts() {
             let startup = Startup::new(owner.clone(), paths.clone(), Some(root.to_str().unwrap().to_owned())).unwrap();
             owner.borrow_mut().connect(paths).unwrap();
             let mut fixture = None;
-            let win = cx.open_window(WindowOptions::default(), |window, cx| {
+            let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                 let content = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Default::default(), false, Default::default()));
                 let sidebar = cx.new(|cx| SidebarView::new(window, cx, Default::default(), false));
                 let panel = cx.new(|cx| InteractionPanel::new(window, cx));

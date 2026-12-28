@@ -62,6 +62,8 @@ macro_rules! placeholder_binding {
     };
 }
 placeholder_binding!(placeholder, gpui_base::input::InputState);
+#[cfg(feature = "creation")]
+placeholder_binding!(editor_placeholder, gpui_base::input::EditorState);
 placeholder_binding!(textarea_placeholder, gpui_base::input::TextareaState);
 
 /// Keep format checking and argument evaluation in the selected language.

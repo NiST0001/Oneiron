@@ -138,7 +138,7 @@ fn entering_the_editor_refreshes_the_current_service_once_and_keeps_model_option
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut view = None;
-        let win = cx.open_window(Default::default(), |window, cx| {
+        let win = cx.open_window_sync(Default::default(), |window, cx| {
             let panel = cx.new(|cx| {
                 let mut p = CreationPanel::new(Default::default());
                 p.bind(BusinessScope { target: None, epoch: 1, selection: 1, active: true }, cx);

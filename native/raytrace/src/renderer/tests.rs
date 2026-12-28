@@ -328,13 +328,28 @@ fn speed_changes_settle_prior_interval_and_resume_without_replay() {
     assert_eq!(phase_step(frozen, 1.0, 0.5), 2.5);
 }
 #[test]
+fn frame_uniforms_compare_independent_buffer_bytes() {
+    let frame = || FrameUniforms {
+        style: GpuUiStyle::zeroed(), material: GpuUiMaterial::zeroed(),
+        source: [[0; 4]; 5], global: GpuUniforms::zeroed(),
+    };
+    let old = frame();
+    let mut next = frame();
+    assert!(next.changes(None).iter().all(Option::is_some));
+    assert!(next.changes(Some(&old)).iter().all(Option::is_none));
+    next.source[4][3] = 1;
+    next.global.look[0] = -0.0;
+    assert_eq!(next.changes(Some(&old)).map(|v| v.is_some()), [false, false, true, true]);
+}
+
+#[test]
 fn backdrop_and_frost_precede_optics_and_commit_after_validation() {
     let source = include_str!("../renderer.rs");
-    let render = source.split("fn render_target(").nth(1).unwrap().split("fn write_uniforms(").next().unwrap();
+    let render = source.split("fn render_target(").nth(1).unwrap().split("fn frame_uniforms(").next().unwrap();
     let order = ["dots.encode(", "wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)", ".frost.encode(",
         "&optics.pipelines.lens.compute", "raytrace-resolve",
         "optics.frame.background_valid = false", "self.queue.submit(Some(commands))",
-        "self.poll_device(wgpu::PollType::Poll, \"material frame poll\")", "dots.accept(",
+        "self.poll_device(wgpu::PollType::Poll, \"material frame poll\")", "optics.accepted_uniforms = Some(uniforms)", "dots.accept(",
         "optics.frame.background_valid = true", "optics.frame.frost_valid = true"];
     for pair in order.windows(2) { assert!(render.find(pair[0]).unwrap() < render.find(pair[1]).unwrap()); }
 }

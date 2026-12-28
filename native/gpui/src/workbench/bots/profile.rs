@@ -81,23 +81,22 @@ impl BotPanel {
 
     pub(super) fn choice(&self, id: impl Into<ElementId>, title: &str, selected: bool, window: &mut Window, cx: &mut Context<Self>,
         change: impl Fn(&mut Self) + 'static) -> style::Projected<Button> {
-        let label = if selected && self.palette == NativePalette::Contrast { format!("✓ {title}") } else { title.to_owned() };
-        self.action(id, label, window, cx, move |p, _| change(p))
+        self.action(id, title.to_owned(), window, cx, move |p, _| change(p))
+            .when(selected && self.palette == NativePalette::Contrast, |b| b.underline())
             .selected(selected).when(selected, |b| b.text_color(gpui::rgb(self.palette.selection_ink())))
     }
 
     fn fold_button(&self, key: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let open = self.agent_folds.get(key).is_some_and(|f| f.open);
-        let arrow = if open { "▾" } else { "›" };
         let key = key.to_owned();
-        self.action(key.clone(), format!("{title}  {arrow}"), window, cx, move |p, cx| {
+        self.action(key.clone(), title.to_owned(), window, cx, move |p, cx| {
             if !open && ADVANCED.contains(&key.as_str()) {
                 for &other in ADVANCED {
                     if p.agent_folds.get(other).is_some_and(|f| f.open) { p.toggle_fold(other.into(), cx); }
                 }
             }
             p.toggle_fold(key.clone(), cx);
-        }).aria_expanded(open)
+        }).aria_expanded(open).gap_1().child(Self::fold_arrow(open))
     }
 
     fn reveal(&self, key: &str, content: Div) -> impl IntoElement + use<> {
@@ -148,12 +147,12 @@ impl BotPanel {
             if !tools.is_empty() {
                 let fold = self.agent_folds.get(&key);
                 let amount = fold.map_or(0., |f| f.amount);
-                let arrow = if fold.is_some_and(|f| f.open) { "▾" } else { "›" };
+                let open = fold.is_some_and(|f| f.open);
                 let count = tools.len();
-                let title = if server.is_some() { format!("{count} {arrow}") } else { format!("{name} {count} {arrow}") };
+                let title = if server.is_some() { count.to_string() } else { format!("{name} {count}") };
                 let target = key.clone();
                 pair = pair.child(self.action(format!("bot-fold-{key}"), title, window, cx,
-                    move |p, cx| p.toggle_fold(target.clone(), cx))
+                    move |p, cx| p.toggle_fold(target.clone(), cx)).aria_expanded(open).gap_1().child(Self::fold_arrow(open))
                     .accessibility_label(format!("{name} · {} {count}", crate::i18n::tr("工具"))));
                 if amount > 0. {
                     let buttons = style::actions().children(tools.into_iter().map(|i| self.capability(i, &prefix, window, cx)));
@@ -716,7 +715,7 @@ fn profile_actions_float_over_the_scroll_and_clear_the_last_card() {
             p.show(Page::Profile, json!({"botId":"a","name":"旅伴","settings":{"mode":"direct"}}));
             p
         });
-        let handle = cx.open_window(Default::default(), |window, cx| {
+        let handle = cx.open_window_sync(Default::default(), |window, cx| {
             let host = cx.new(|_| Host(panel.clone(), frame.clone()));
             cx.new(|cx| gpui_base::Root::new(host, window, cx))
         }).unwrap();
@@ -761,7 +760,7 @@ fn creation_directory_belongs_to_the_original_form_and_only_the_create_request()
             panel.show(Page::Profile, draft.clone());
             panel
         });
-        let window = cx.open_window(Default::default(), |window, cx|
+        let window = cx.open_window_sync(Default::default(), |window, cx|
             cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
         gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
             window.refresh();

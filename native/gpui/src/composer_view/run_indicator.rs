@@ -262,7 +262,7 @@ fn run_pixels_register_local_lights_only_when_enabled() {
         let frame = content_glass::Frame::default();
         let bounds = Bounds::new(point(px(0.), px(0.)), gpui::size(px(320.), px(100.)));
         let options = gpui::WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|_| Probe(frame.clone(), 0.))).unwrap();
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|_| Probe(frame.clone(), 0.))).unwrap();
         gpui::AnyWindowHandle::from(win).update(cx, |view, window, cx| {
             let view = view.downcast::<Probe>().ok().unwrap();
             for (enabled, voice) in [(false, 0.), (true, 0.), (true, 1.), (false, 1.)] {

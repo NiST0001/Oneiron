@@ -67,12 +67,13 @@ pub(super) fn insertion_line(face: Bounds<Pixels>, after: bool) -> Bounds<Pixels
 enum Landing { Order(usize), Folder(FolderTarget) }
 
 impl Hold {
-    fn landing(&self, pointer: Point<Pixels>) -> Option<(Landing, Bounds<Pixels>)> {
+    fn landing(&self, tree: &super::tree::Tree, pointer: Point<Pixels>) -> Option<(Landing, Bounds<Pixels>)> {
         let (row, face) = self.faces.iter().find(|(_, face)| face.contains(&pointer))?;
         let group = self.group.as_ref()?;
         let h = px(2.).min(face.size.height);
         let offset = pointer.y - face.center().y;
-        if offset.abs() < face.size.height * 0.2 && let Some(target) = group.folder_destination(row) {
+        if let Some(target) = group.folder_destination(row).or_else(|| group.session_destination(tree, row))
+            && (offset.abs() < face.size.height * 0.2 || !group.same_parent(row)) {
             // A short underline marks the folder itself. Full lines mark insertion slots.
             let w = face.size.width * 0.6;
             let line = Bounds::new(point(face.center().x - w * 0.5, face.bottom() - h), size(w, h));
@@ -195,10 +196,10 @@ impl SidebarView {
         if hold.start.elapsed() < HOLD { return; }
         let Some((source, _)) = self.row_press.take() else { return; };
         if !self.can_sort(&source) || !self.row_activation_allowed(window, cx) { return; }
-        if !self.session_order_manual() { self.set_sorting(true, cx); return; }
+        if !self.session_order_manual() { self.choose_sort(super::tree::SessionSort::Manual, cx); }
         self.sorting.enabled = true;
         if hold.group.is_none() { hold.group = Siblings::capture(&self.tree, &hold.plan, &source); }
-        let Some((landing, _)) = hold.landing(event.position) else { return; };
+        let Some((landing, _)) = hold.landing(&self.tree, event.position) else { return; };
         let Some(group) = hold.group else { return; };
         let current = self.tree.row_plan("", window.scale_factor());
         if !Rc::ptr_eq(&current, &hold.plan) && !group.current(&self.tree, &current) { return; }
@@ -220,7 +221,9 @@ impl SidebarView {
             self.cancel_row_hold(cx);
         }
         if !self.session_order_manual() && self.row_drag.as_ref().is_some_and(|h| h.start.elapsed() >= HOLD) {
-            self.set_sorting(true, cx);
+            self.choose_sort(super::tree::SessionSort::Manual, cx);
+            let plan = self.tree.row_plan("", window.scale_factor());
+            if let Some(hold) = &mut self.row_drag { hold.plan = plan; }
         }
         if self.row_drag.as_ref().is_some_and(|h| h.start.elapsed() < HOLD)
             || self.bots.drag.as_ref().is_some_and(|h| h.start.elapsed() < HOLD) {
@@ -245,7 +248,7 @@ impl SidebarView {
                 drag.landing(drag.pointer)?.1
             } else {
                 let hold = view.row_drag.as_ref()?;
-                hold.landing(hold.pointer)?.1
+                hold.landing(&view.tree, hold.pointer)?.1
             };
             if view.forced_colors || !view.ui_lights { return Some(line); }
             let y = line.center().y;

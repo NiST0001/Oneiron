@@ -45,8 +45,7 @@ impl BotPanel {
             (View::Rounds, "room-round-usage", tr("轮次用量")),
             (View::Relations, "room-relations", tr("群内关系与印象"))] {
             let selected = open && view == Some(tab);
-            let arrow = if selected { "▾" } else { "›" };
-            bar = bar.child(self.action(id, format!("{title} {arrow}"), window, cx, move |p, cx| {
+            bar = bar.child(self.action(id, title, window, cx, move |p, cx| {
                 if !open || selected { p.toggle_fold(FOLD.into(), cx); }
                 p.rooms.insights.view = Some(tab);
                 if !selected {
@@ -54,7 +53,7 @@ impl BotPanel {
                     if tab == View::Relations { p.group_request("group.relations", cx); }
                     else { p.rooms.sync.dirty = true; }
                 }
-            }).aria_expanded(selected).selected(selected).px_2().h(px(32.))
+            }).aria_expanded(selected).selected(selected).px_2().h(px(32.)).gap_1().child(Self::fold_arrow(selected))
                 .when(selected, |b| b.text_color(rgb(self.palette.selection_ink()))));
         }
         if self.rooms.usage.is_object() {
@@ -85,7 +84,7 @@ impl BotPanel {
         let pages = usage["pages"].as_u64().unwrap_or_default();
         if pages > 1 {
             let page = usage["page"].as_u64().unwrap_or_default();
-            let mut nav = style::actions().child(format!("{} / {pages}", page + 1));
+            let mut nav = style::actions();
             for (id, title, target) in [
                 ("room-usage-prev", tr("上一页"), page.checked_sub(1)),
                 ("room-usage-next", tr("下一页"), (page + 1 < pages).then_some(page + 1)),
@@ -95,9 +94,11 @@ impl BotPanel {
                         p.rooms.insights.page = target as usize;
                         p.group_request("group.read", cx);
                     }));
+                } else {
+                    nav = nav.child(style::action(id, title, false, self.wire.scope().epoch, self.palette, window, cx));
                 }
             }
-            body = body.child(nav);
+            body = body.child(nav.child(format!("{} / {pages}", page + 1)));
         }
         for entry in entries {
             let title = if by_round {

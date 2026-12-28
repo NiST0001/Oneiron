@@ -204,7 +204,7 @@ fn read_frame(r: &Renderer, target: &wgpu::Texture) -> Vec<Pixel> {
             },
         }, texture.size());
     }
-    let submission = r.queue.submit([encoder.finish()]);
+    let submission = r.queue.submit([encoder.finish()]).expect("composer test submission");
     let (tx, rx) = mpsc::channel();
     buffer.map_async(wgpu::MapMode::Read, .., move |result| { let _ = tx.send(result); });
     r.device.poll(wgpu::PollType::Wait {

@@ -25,7 +25,7 @@ it('keeps the attributed channel transcript in perception and passes only the pr
   const root = await mkdtemp(join(tmpdir(), 'channel-serial-'))
   try {
     await mkdir(join(root, 'runtime'))
-    const model = { provider: 'fixture', id: 'one' }, settings = botSettings('cognition')
+    const model = { provider: 'fixture', id: 'one', input: ['text', 'image'] }, settings = botSettings('cognition')
     settings.qqIndependentContext = true
     settings.customStages.enabled = true
     settings.customStages.stages.action = { prompt: '自定行动', outputSchema: '自定格式' }
@@ -55,6 +55,7 @@ it('keeps the attributed channel transcript in perception and passes only the pr
       messages: [line(1, '旧消息', 1), line(2, '原始点名', 1), line(3, '触发原文', 2)],
       channelBatch: [2, 3, 4], reading: { mentions: [2], waitedSeconds: 3, updates: [line(4, '补充原文', 3)] } }
     const result = JSON.parse(await runtime.group(JSON.stringify(request), false))
+    expect(result.error).toBeUndefined()
     expect(result.text).toBe('收到')
     expect(tasks.map(t => t.name)).toEqual(['understanding', 'decision', 'group'])
     const [observation, plan, action] = tasks.map(t => JSON.parse(t.task))

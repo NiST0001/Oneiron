@@ -30,7 +30,7 @@ const GLASS: &[Section] = &[
 ];
 const RENDER: &[Section] = &[
     Section { label: "效果", controls: &[UiLights, GlassReflections] },
-    Section { label: "清晰度与采样", controls: &[Sharpen, BlurQuality] },
+    Section { label: "清晰度与采样", controls: &[Sharpen, BlurQuality, WallpaperBlur] },
     Section { label: "抗锯齿", controls: &[AntiAlias, AaStrength, AaThreshold, AaRadius] },
     Section { label: "曝光", controls: &[Exposure, UiBrightness, LightExposure, LightAttenuation] },
     Section { label: "光源颜色", controls: &[UiRed, UiGreen, UiBlue] },

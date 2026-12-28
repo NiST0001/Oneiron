@@ -322,11 +322,6 @@ struct ComposerSlide {
     corner: Option<(Rc<RefCell<oneiron::CornerFocus>>, gpui::EntityId)>,
 }
 
-impl IntoElement for ComposerSlide {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 impl Element for ComposerSlide {
     type RequestLayoutState = ();
     type PrepaintState = ();

@@ -119,7 +119,7 @@ export function botState(root: string, call: BotChannel) {
         const peers = memoryPeers(fact.content)
         const update = { people: group.flatMap(d => Array.isArray(d.people) ? d.people : []),
           links: group.flatMap(d => Array.isArray(d.links) ? d.links : []) }
-        await call({ action: 'people', update, source: { memory: fact.id, revision: fact.revision, ...(peers.length && { peers }) } })
+        await call({ action: 'people', update, source: { memory: fact.id, revision: fact.revision, evidenceAt: fact.evidenceAt ?? undefined, ...(peers.length && { peers }) } })
       }
     }
     if (change.message && allowMessage && idle()) {

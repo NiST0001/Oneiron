@@ -18,7 +18,7 @@ export interface EncodedHistoryRow {
   /** Open slot shell and encoded message separately, to append receipts without re-encoding text. */
   slot: string
   message?: string
-  bytes: number
+  bytes?: number
   imageField?: string
   output?: ReturnType<typeof historyToolSummary>
   /** Serialized full-page preview, shared by byte admission and publication. */
@@ -34,9 +34,7 @@ export function encodeHistoryRow(row: WireEntry, output?: ReturnType<typeof hist
   const slot = JSON.stringify(rest).slice(0, -1)
   const messagePrefix = message === undefined ? undefined : member('message', message).slice(0, -1)
   const outputField = messagePrefix && output?.output ? member(NATIVE_TOOL_OUTPUT, output.output) : undefined
-  return { row, slot, message: messagePrefix,
-    bytes: bytes(slot) + (messagePrefix ? bytes(messagePrefix) + 1 : 0) + 1 + (outputField ? bytes(outputField) : 0),
-    output, outputField }
+  return { row, slot, message: messagePrefix, output, outputField }
 }
 
 function splitPage({ page: { entries: _, ...page }, ...rest }: NativeHistoryPageResponse) {
@@ -48,6 +46,9 @@ export function historyFrameBudget(seed: NativeHistoryPageResponse) {
   const shellBytes = splitPage(seed).reduce((sum, fragment) => sum + bytes(fragment), envelopeBytes)
   let used = shellBytes + 1 // `done: false` is a byte longer than a terminal seed.
   return (row: EncodedHistoryRow, count: number, liveBytes: number, mediaBytes: number) => {
+    // Exact SDK windows go straight to G1 without sizing every body twice.
+    row.bytes ??= bytes(row.slot) + (row.message ? bytes(row.message) + 1 : 0) + 1
+      + (row.outputField ? bytes(row.outputField) : 0)
     used += row.bytes + Number(count !== 0) + liveBytes
     // A required first message may span multiple response chunks.
     return count === 0 || used + mediaBytes <= frameBytes
@@ -56,27 +57,28 @@ export function historyFrameBudget(seed: NativeHistoryPageResponse) {
 
 export function registerEncodedHistoryPage(response: NativeHistoryPageResponse, rows: readonly EncodedHistoryRow[],
   checkImages?: () => void, windowKeys?: readonly string[]): void {
-  let plain = rows.map(row => `${row.slot}${row.message ? `${row.message}}` : ''}}`)
-  for (const [position, { message, contextToolName, output, outputField }] of rows.entries()) {
-    if (!message) continue
+  let plain = rows.map(({ slot, message, contextToolName, output, outputField }) => {
+    if (!message) return slot + '}'
     let fields = ''
     if (contextToolName !== undefined) {
       fields += member('toolName', contextToolName)
       if (output) fields += member(NATIVE_TOOL_SUMMARY, output.text)
     }
     if (output?.output) fields += outputField ?? member(NATIVE_TOOL_OUTPUT, output.output)
-    if (fields) plain[position] = plain[position]!.slice(0, -2) + fields + '}}'
-  }
+    return slot + message + fields + '}}'
+  })
   // Hash the admitted wire row, including timing, privacy and file receipts.
   // A media row always travels with its current optional image publication.
   const held = windowKeys && new Set(windowKeys)
   if (held) {
     const keys = response.rowKeys = plain.map((row, i) => rows[i]!.imageField ? null
       : createHash('sha256').update(row).digest('base64url'))
-    const missing = (_: unknown, i: number) => !keys[i] || !held.has(keys[i]!)
-    response.page.entries = response.page.entries.filter(missing)
-    rows = rows.filter(missing)
-    plain = plain.filter(missing)
+    if (held.size) {
+      const missing = (_: unknown, i: number) => !keys[i] || !held.has(keys[i]!)
+      response.page.entries = response.page.entries.filter(missing)
+      rows = rows.filter(missing)
+      plain = plain.filter(missing)
+    }
   }
   const [head, tail] = splitPage(response)
   const json = head + plain.join(',') + tail

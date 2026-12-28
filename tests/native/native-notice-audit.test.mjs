@@ -34,18 +34,42 @@ test('Oneiron packages carry the pinned MITNC license', () => {
   assert.equal(fixture.verify().status, 'license-evidence-checked')
 })
 
-test('the local GPUI WGPU fork needs both notice files and validates their actual bytes', () => {
-  const fork = { ecosystem: 'project', name: 'gpui-pre-wgpu', version: '0.3.10', declared: 'Apache-2.0', selected: 'Apache-2.0' }
-  const assemble = includeMicrosoft => snapshot(fork, add => {
-    const notices = [{ ...add('licenses/gpui-apache.txt', 'license', text('native/gpui-wgpu/LICENSE-APACHE')), license: 'Apache-2.0' }]
+test('GPUI pins Microsoft Terminal and the 0.3.0 WGPU renderer also pins Slug', () => {
+  const assemble = (name, version, ecosystem, includeMicrosoft, includeSlug) => snapshot({
+    ecosystem, name, version, declared: 'Apache-2.0', selected: 'Apache-2.0',
+  }, add => {
+    const apache = text(`native/licenses/rust/pkg/${name}-${version}/LICENSE-APACHE`)
+    const notices = [{ ...add('licenses/gpui-apache.txt', 'license', apache), license: 'Apache-2.0' }]
     if (includeMicrosoft) notices.push({ ...add('licenses/ms.txt', 'license', text('native/licenses/assets/microsoft-terminal-MIT.txt')), license: 'MIT', supplemental: true })
+    if (includeSlug) notices.push({ ...add('licenses/slug.txt', 'license', text('native/licenses/assets/slug-MIT.txt')), license: 'MIT', supplemental: true })
     return { notices }
   })
-  assert.throws(() => assemble(false).verify(), /missing pinned notice.*Microsoft Terminal/)
-  const fixture = assemble(true)
-  assert.equal(fixture.verify().status, 'license-evidence-checked')
-  fixture.bytes.set('licenses/ms.txt', Buffer.from('substituted text'))
-  assert.throws(fixture.verify, /Invalid evidence bytes: licenses\/ms.txt/)
+  for (const [name, version] of [
+    ['gpui-pre-wgpu', '0.3.10'], ['gpui-pre-wgpu', '0.3.16'],
+    ['gpui', '0.3.0'], ['gpui_renderer_wgpu', '0.3.0'],
+  ]) {
+    const slug = name === 'gpui_renderer_wgpu'
+    for (const ecosystem of ['project', 'cargo']) {
+      assert.throws(assemble(name, version, ecosystem, false, slug).verify, /missing pinned notice.*Microsoft Terminal/)
+      if (slug) assert.throws(assemble(name, version, ecosystem, true, false).verify, /missing pinned notice.*Slug/)
+      const fixture = assemble(name, version, ecosystem, true, slug)
+      assert.equal(fixture.verify().status, 'license-evidence-checked')
+      fixture.bytes.set('licenses/ms.txt', Buffer.from('substituted text'))
+      assert.throws(fixture.verify, /Invalid evidence bytes: licenses\/ms.txt/)
+    }
+  }
+})
+
+test('Naga 31.0.1 pins the selected license, including the updated MIT copyright', () => {
+  const assemble = (ecosystem, selected, path) => snapshot({
+    ecosystem, name: 'naga', version: '31.0.1', declared: 'MIT OR Apache-2.0', selected,
+  }, add => ({ notices: [{ ...add('licenses/naga.txt', 'license', text(path)), license: selected }] }))
+  for (const ecosystem of ['project', 'cargo']) {
+    assert.equal(assemble(ecosystem, 'MIT', 'native/naga/LICENSE.MIT').verify().status, 'license-evidence-checked')
+    assert.equal(assemble(ecosystem, 'Apache-2.0', 'native/naga/LICENSE.APACHE').verify().status, 'license-evidence-checked')
+    assert.throws(assemble(ecosystem, 'MIT', 'native/licenses/rust/pkg/naga-30.0.1/LICENSE.MIT').verify, /missing pinned notice.*Naga MIT/)
+    assert.throws(assemble(ecosystem, 'Apache-2.0', 'native/gpui-wgpu/LICENSE-APACHE').verify, /missing pinned notice.*Naga Apache/)
+  }
 })
 
 test('WLR layer-shell file terms are separate from the crate MIT notice', () => {
@@ -68,4 +92,8 @@ test('Linux GPUI uses only the Wayland background effect for blur', () => {
   }
   assert.match(text('native/gpui-linux/src/linux/wayland/window.rs').toString(), /effect\.set_blur_region/)
   assert.equal(snapshot({ name: 'gpui-pre-linux', version: '0.3.10' }, () => ({})).verify().status, 'license-evidence-checked')
+  const linux = snapshot({ name: 'gpui_platform_linux', version: '0.3.0', declared: 'Apache-2.0', selected: 'Apache-2.0' }, add => ({
+    notices: [{ ...add('licenses/linux.txt', 'license', text('native/licenses/rust/pkg/gpui_platform_linux-0.3.0/LICENSE-APACHE')), license: 'Apache-2.0' }],
+  }))
+  assert.equal(linux.verify().status, 'license-evidence-checked')
 })

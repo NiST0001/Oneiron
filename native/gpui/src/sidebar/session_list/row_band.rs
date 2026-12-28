@@ -241,10 +241,3 @@ impl SlotProjection {
 
 #[cfg(test)]
 mod tests;
-
-impl gpui::IntoElement for RowBand {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}

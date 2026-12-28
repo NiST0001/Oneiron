@@ -100,7 +100,7 @@ fn group_requests_follow_speakers_and_keep_the_parked_session_separate() {
     use std::cell::RefCell;
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             cx.new(|cx| InteractionPanel::new(window, cx))
         }).unwrap();
         let panel = win.entity(cx).unwrap();

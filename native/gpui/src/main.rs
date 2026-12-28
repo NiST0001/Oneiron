@@ -203,6 +203,8 @@ fn launch_render_options(probe: bool, read: impl Fn(&str) -> Option<std::ffi::Os
 fn run(args: &[String], started: std::time::Instant) -> Result<(), String> {
     let Some(launch) = installed::arguments(args, started)? else { return Ok(()); };
     let DevArguments { inbox, node, entry, probe, background_image, background_video, background_mode, ui_preferences, read_only_paths, read_only_cwd, interactive } = launch;
+    let desktop_startup = args.is_empty() || (interactive
+        && std::env::var_os("ONEIRON_NATIVE_DESKTOP_STARTUP").as_deref() == Some(std::ffi::OsStr::new("1")));
     let preferences = if probe { Preferences::default() } else { Preferences::from_env()? };
     let render_options = launch_render_options(probe, |name| std::env::var_os(name));
     if !probe {
@@ -228,7 +230,7 @@ fn run(args: &[String], started: std::time::Instant) -> Result<(), String> {
         let close_owner = Rc::clone(&business_owner);
         { glass_window::run_with_preferences(render_options, preferences, background, background_video.map(|video| background_video::VideoConfig {
             path: video.path, ffmpeg_path: video.ffmpeg_path, ffprobe_path: video.ffprobe_path,
-        }), ui_preferences, backend, inbox, args.is_empty(), move || {
+        }), ui_preferences, backend, inbox, desktop_startup, move || {
             close_owner.borrow_mut().request_shutdown();
         }) }
     };

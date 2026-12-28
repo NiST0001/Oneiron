@@ -191,8 +191,7 @@ impl CreationPanel {
                 let key = label(&request["assetId"]);
                 self.collaboration_show(Text, cx);
                 if self.text.selected != key {
-                    self.text_store_current(cx);
-                    self.view_original(key, window, cx);
+                    self.open_text_asset(key, cx);
                 } else { self.text_resume(cx); }
             }
             "ui.compare" | "ui.select" if request["assetIds"].is_array() => {

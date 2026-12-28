@@ -134,6 +134,7 @@ impl DotMatrix {
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     }
     pub(crate) fn new_dawn_procedural(device: &wgpu::Device, seed: u32) -> Self {

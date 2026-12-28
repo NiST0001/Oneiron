@@ -6,7 +6,7 @@ use serde_json::json;
 fn newer_interaction_push_retires_captured_snapshot_for_both_domains() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let panel = cx.new(|cx| InteractionPanel::new(window, cx));
             panel.update(cx, |view, cx| {
                 view.set_scope("/work".into(), Some("/sdk/a.jsonl".into()), 1, 1, true, cx);

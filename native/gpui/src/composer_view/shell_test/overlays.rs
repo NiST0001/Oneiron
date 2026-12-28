@@ -111,7 +111,7 @@ fn oneiron_composer_overlays_history_and_the_tail_clears_it() {
         let slab = ComposerBounds::default();
         let chat = ChatFrameState::default();
         let mut main = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(530.), px(410.))))),
             ..Default::default()
         }, |window, cx| {
@@ -154,7 +154,7 @@ fn main_view_shares_one_measured_glass_with_the_live_editor() {
         let attachment = AttachmentControl::default();
         let chat = ChatFrameState::default();
         let mut page = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             // Leave room for visible message glass above the full drawer and multiline editor.
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(2900.), px(840.))))),
             ..Default::default()

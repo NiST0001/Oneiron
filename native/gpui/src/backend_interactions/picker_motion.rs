@@ -258,10 +258,6 @@ impl Aperture {
         Self { child: child.into_any_element(), offset, fresh: None }
     }
 }
-impl IntoElement for Aperture {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
 impl Element for Aperture {
     type RequestLayoutState = ();
     type PrepaintState = (ContentMask<Pixels>, Option<Hitbox>);

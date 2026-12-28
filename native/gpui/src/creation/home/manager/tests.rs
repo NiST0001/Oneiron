@@ -47,7 +47,7 @@ fn floating_cards_keep_home_in_place_and_route_open_and_manage_separately() {
                 p.data = json!({"entries":entries,"recent":[{"projectId":"p1","kind":"video","id":"film","name":"短片"}]});
                 p
             });
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(width), px(height))))),
                 ..Default::default()
             }, |window, cx| cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();

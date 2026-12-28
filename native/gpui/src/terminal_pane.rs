@@ -335,7 +335,7 @@ fn terminal_clipboard_keeps_interrupt_and_only_pastes_text() {
 fn terminal_activation_focuses_the_measured_grid_before_the_project_arrives() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        let win = cx.open_window(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
+        let win = cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
             let mut pane = TerminalPane::new(1, true, cx);
             pane.activate(window, cx);
             pane.set_surface(true, true, false, cx);

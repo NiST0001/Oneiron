@@ -9,7 +9,8 @@ use raw_window_handle as rwh;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    sync::{Arc, Weak},
+    rc::{Rc, Weak},
+    sync::Arc,
 };
 
 // The instance retains a clone as its display source. AppKit's display handle
@@ -107,7 +108,7 @@ impl MacWindow {
             None,
         )?;
         self.0.lock().renderer = Some(renderer);
-        WINDOWS.with(|windows| windows.borrow_mut().insert(handle, Arc::downgrade(&self.0)));
+        WINDOWS.with(|windows| windows.borrow_mut().insert(handle, Rc::downgrade(&self.0)));
         Ok(())
     }
 
@@ -128,7 +129,7 @@ impl MacWindowState {
         rwh::AppKitWindowHandle::new(self.native_view.cast())
     }
 
-    fn backing_layer(&self) -> Option<Retained<AnyObject>> {
+    pub(super) fn backing_layer(&self) -> Option<Retained<AnyObject>> {
         // SAFETY: GPUIView's makeBackingLayer returns a CAMetalLayer. AppKit
         // may notify us of scale changes before mounting its backing layer.
         unsafe { msg_send![self.native_view.as_ptr(), layer] }

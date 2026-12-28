@@ -30,7 +30,9 @@ fn history_spacers_keep_unique_hints_without_certifying_changed_rows() {
     }).collect::<Vec<_>>().into();
     let mut cache = HistoryMeasurements::default();
     assert_eq!(cache.extent(), px(32.));
-    assert!(cache.sync(&rows, &MergeRowIndex::new(&rows.base)));
+    let index = Rc::new(MergeRowIndex::new(&rows.base));
+    assert!(cache.sync(&rows, &index));
+    assert!(Rc::ptr_eq(&cache.index, &index));
     assert_eq!(cache.heights, vec![px(96.); 3]);
     assert_eq!(cache.next_gap(1..=2), Some(1));
     for (i, height) in [31.25, 418.5, 79.125].into_iter().enumerate() {
@@ -39,7 +41,7 @@ fn history_spacers_keep_unique_hints_without_certifying_changed_rows() {
     assert_eq!(cache.tops(), &[px(18.), px(67.25), px(503.75)]);
     assert_eq!(cache.extent(), px(596.875));
     assert_eq!(cache.index_at(px(400.)), 1);
-    assert!(!cache.sync(&rows, &MergeRowIndex::new(&rows.base)));
+    assert!(!cache.sync(&rows, &index));
     cache.invalidate_exact();
     for (i, height) in [31.25, 418.5, 79.125].into_iter().enumerate() {
         cache.set_measured(i, px(height));
@@ -51,7 +53,7 @@ fn history_spacers_keep_unique_hints_without_certifying_changed_rows() {
     let changed: TranscriptRows = vec![rows[2].clone(), rows[0].clone(), BackendRow {
         text: "height changed".into(), ..rows[1].clone()
     }].into();
-    cache.sync(&changed, &MergeRowIndex::new(&changed.base));
+    cache.sync(&changed, &Rc::new(MergeRowIndex::new(&changed.base)));
     assert_eq!(cache.evicted.len(), 1);
     assert!(cache.evicted.contains_key(&1), "only unchanged text retains its cursor after moving");
     assert_eq!(cache.heights, vec![px(79.125), px(31.25), px(418.5)]);
@@ -59,9 +61,49 @@ fn history_spacers_keep_unique_hints_without_certifying_changed_rows() {
     assert_eq!(cache.tops(), &[px(18.), px(115.125), px(164.375)]);
     assert_eq!(cache.extent(), px(596.875));
     let duplicate: TranscriptRows = vec![rows[0].clone(), rows[0].clone()].into();
-    cache.sync(&duplicate, &MergeRowIndex::new(&duplicate.base));
+    cache.sync(&duplicate, &Rc::new(MergeRowIndex::new(&duplicate.base)));
     assert!(cache.evicted.is_empty());
     assert_eq!(cache.exact, vec![false, false]);
+}
+
+#[test]
+fn streaming_keeps_only_preloaded_heights_from_the_unchanged_prefix() {
+    let rows: TranscriptRows = vec![content_row("question", true), BackendRow {
+        render_key: Some(2), ..content_row("answer", false)
+    }].into();
+    let index = Rc::new(MergeRowIndex::new(&rows.base));
+    let mut cache = HistoryMeasurements::default();
+    cache.sync(&rows, &index);
+    cache.preload = Some(HistoryPreload {
+        heights: vec![(0, px(120.)), (1, px(180.))], merge: None, generation: 0,
+        gesture: HistoryViewport::default().gesture, selection: None, following: true,
+        viewport: Default::default(), clip: Default::default(), offset: Default::default(),
+        max_y: px(0.), window_size: Default::default(), clearance: px(0.), top_inset: px(0.),
+    });
+    let next = TranscriptRows(Rc::new(crate::chat_view::Transcript {
+        base: rows.base.clone(), tail: Some(BackendRow { text: "answer extended".into(), ..rows[1].clone() }),
+    }));
+    assert!(!cache.sync(&next, &index));
+    assert_eq!(cache.preload.unwrap().heights, [(0, px(120.))]);
+}
+
+#[test]
+fn incremental_height_changes_match_dense_fractional_geometry() {
+    let mut cache = HistoryMeasurements::default();
+    cache.heights = (0..1025).map(|i| px(79.125 + (i % 19) as f32 / 7.)).collect();
+    cache.exact.resize(cache.heights.len(), true);
+    cache.extent();
+    for i in [1024, 1023, 768, 767, 256, 0, 1024] {
+        cache.set_measured(i, cache.heights[i] + px(17.73));
+        assert_eq!(cache.height_prefixes.len(), i / HistoryMeasurements::HEIGHT_CHUNK);
+        let sum: Pixels = cache.heights.iter().copied().sum();
+        assert_eq!(cache.extent(), px(32.) + sum + px(18.) * 1024.);
+        let mut top = px(18.);
+        for (&y, &height) in cache.tops.iter().zip(&cache.heights) {
+            assert_eq!(y, top);
+            top += height + px(18.);
+        }
+    }
 }
 
 #[test]

@@ -19,56 +19,58 @@ oneiron-files = { path = "../files" }
 oneiron-ui = { path = "../ui" }
 oneiron-raytrace-lab = { path = "../raytrace" }
 # GPUI owns the development window, input/IME and the shared GPU frame.
-gpui = { package = "gpui-pre", version = "=0.3.10", default-features = false }
-gpui-base = "=0.8.1"
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.10", default-features = false, features = ["wayland"] }
-gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.10" }
-anyhow = "=1.0.104"
-pollster = "=0.4.0"
+gpui = { version = "=0.3.0", default-features = false }
+gpui-base = "=1.2.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+gpui_wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0" }
+anyhow = "=1.0.105"
+pollster = "=1.0.3"
 raw-window-handle = "=0.6.2"
 # Same XML parser already locked by GPUI's SVG rasterizer.
-roxmltree = "=0.21.2"
+roxmltree = "=0.21.3"
 
 # Fixed-byte replay only; no PTY or shell is constructed.
 alacritty_terminal = "=0.26.0"
 
 # G1 wire parsing; already pinned transitive packages, no runtime/SDK loading.
-serde = "=1.0.229"
+serde = "=1.0.230"
 # Layout CAS must preserve the host's exact f64 split ratios.
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "unbounded_depth"] }
-url = "=2.5.8"
+serde_json = { version = "=1.0.157", features = ["float_roundtrip", "unbounded_depth"] }
+url = "=2.5.9"
 
 # Existing locked dependency; format proven SDK timestamps in the local timezone.
-chrono = "=0.4.45"
+chrono = "=0.4.46"
 
 # Bytes-only preview helper: existing locked raster codecs, no default codecs.
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "ico", "tiff", "webp"] }
-libc = "=0.2.191"
+libc = "=0.2.192"
 # Load the local HEIF codec only inside the image worker.
-libloading = "=0.8.9"
+libloading = "=0.9.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui_windows = { package = "gpui-pre-windows", version = "=0.3.10", default-features = false }
+gpui_windows = { package = "gpui_platform_windows", version = "=0.3.0", default-features = false }
 windows-sys = { version = "=0.61.2", features = ["Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "=3.0.12"
 image = { version = "=0.25.10", default-features = false, features = ["png", "ico"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui_macos = { package = "gpui-pre-macos", version = "=0.3.10", default-features = false }
+gpui_macos = { package = "gpui_platform_macos", version = "=0.3.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_linux = { package = "gpui-pre-linux", version = "=0.3.10", default-features = false, features = ["wayland"] }
+gpui_linux = { package = "gpui_platform_linux", version = "=0.3.0", default-features = false, features = ["wayland"] }
 
 [patch.crates-io]
+gpui = { path = "../gpui-core" }
+gpui_platform = { path = "../gpui-platform" }
 # Vulkan buffer/value layout fix; same pinned compiler as the standalone renderer.
 naga = { path = "../naga" }
-gpui-pre-wgpu = { path = "../gpui-wgpu" }
-gpui-pre-linux = { path = "../gpui-linux" }
-gpui-pre-windows = { path = "../gpui-windows" }
-gpui-pre-macos = { path = "../gpui-macos" }
+gpui_renderer_wgpu = { path = "../gpui-wgpu" }
+gpui_platform_linux = { path = "../gpui-linux" }
+gpui_platform_windows = { path = "../gpui-windows" }
+gpui_platform_macos = { path = "../gpui-macos" }
 
 [profile.dev]
 debug = 0
@@ -77,11 +79,11 @@ debug = 0
 # Retain the dev profile's debug assertions and overflow checks.
 [profile.dev.package.oneiron]
 opt-level = 2
-[profile.dev.package.gpui-pre]
+[profile.dev.package.gpui]
 opt-level = 2
 [profile.dev.package.gpui-base]
 opt-level = 2
-[profile.dev.package.gpui-pre-wgpu]
+[profile.dev.package.gpui_renderer_wgpu]
 opt-level = 2
 # Command encoding and submission run in these crates on every native frame.
 # Keep dev assertions/overflow checks; shader quality and frame pacing are unchanged.

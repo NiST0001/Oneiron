@@ -13,7 +13,7 @@ use oneiron_raytrace_lab::{glass_surface::ChatGlassSurface, scene::GLASS_FRONT_Z
 use oneiron_ui::animation::ScalarTransition;
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, Div, ElementId, Entity, FillOptions, FocusHandle, HitboxBehavior,
+    AnyElement, Bounds, Context, CursorStyle, Div, ElementId, Entity, FillOptions, FillRule, FocusHandle, HitboxBehavior,
     KeyDownEvent, MouseDownEvent, Path, PathBuilder, PathStyle, Pixels, Point, Rgba, Role, Size, bounds,
     canvas, div, point, prelude::*, px, relative, rgb, rgba,
 };
@@ -24,7 +24,7 @@ pub(crate) const TERMINAL_PANE_KEYS: &str = "OneironDockTerminal";
 const FULL: Rect = Rect { x: 0., y: 0., w: 1., h: 1. };
 const DIVIDER_RADIUS: f32 = 1.5;
 const CLOSE_ARROW_STROKE: f32 = 1.4;
-// A small allowance for tessellation keeps the whole optical core in the opening.
+// A small allowance for antialiasing keeps the whole optical core in the opening.
 const CLOSE_ARROW_OPENING: f32 = CLOSE_ARROW_STROKE * 0.5 + 0.1;
 const CLOSE_ARROW_OUTLINE: f32 = 1.;
 pub(crate) type DividerGlass = Rc<Cell<[Option<ChatGlassSurface>; MAX_DIVIDERS]>>;
@@ -323,7 +323,7 @@ fn close_arrow_points(center: Point<Pixels>, axis: Axis, second: bool) -> [Point
 
 /// Follow the union of the two rounded arms. The even-odd inner contour cuts
 /// a real opening in the foreground so the underlay's red core remains visible.
-fn close_arrow_path([a, tip, b]: [Point<Pixels>; 3], outer: f32, inner: Option<f32>) -> Option<Path<Pixels>> {
+fn close_arrow_path([a, tip, b]: [Point<Pixels>; 3], outer: f32, inner: Option<f32>) -> Option<Path> {
     let unit = |p: Point<Pixels>, q: Point<Pixels>| {
         let (x, y) = (f32::from(q.x - p.x), f32::from(q.y - p.y));
         let length = x.hypot(y);
@@ -336,7 +336,7 @@ fn close_arrow_path([a, tip, b]: [Point<Pixels>; 3], outer: f32, inner: Option<f
     let join = 1. + ax * bx + ay * by;
     let bisector = [(u[0] + v[0]) / join, (u[1] + v[1]) / join];
     let shifted = |p: Point<Pixels>, [x, y]: [f32; 2], r| point(p.x + px(x * r), p.y + px(y * r));
-    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::even_odd().with_tolerance(0.03)));
+    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions { fill_rule: FillRule::EvenOdd }));
     for r in [Some(outer), inner].into_iter().flatten() {
         let arc = point(px(r), px(r));
         let start = shifted(a, u, r);
@@ -353,7 +353,7 @@ fn close_arrow_path([a, tip, b]: [Point<Pixels>; 3], outer: f32, inner: Option<f
     path.build().ok()
 }
 
-fn close_arrow_outline(points: [Point<Pixels>; 3]) -> Option<Path<Pixels>> {
+fn close_arrow_outline(points: [Point<Pixels>; 3]) -> Option<Path> {
     close_arrow_path(points, CLOSE_ARROW_OPENING + CLOSE_ARROW_OUTLINE, Some(CLOSE_ARROW_OPENING))
 }
 
@@ -581,12 +581,15 @@ mod fade_tests {
     }
 
     #[test]
-    fn arrow_stroke_turns_red_instead_of_fading_into_the_emitter() {
+    fn arrow_stroke_blends_to_alert_color_instead_of_fading_into_the_emitter() {
+        let alert = rgb(crate::theme::Role::Alert.rgb());
         for lamps in [false, true] {
             let [idle, mid, lit] = [0., 0.5, 1.].map(|mix| arrow_ink(mix, lamps));
             assert!(idle.a < mid.a && mid.a < lit.a && lit.a > 0.8);
-            assert!(idle.g > mid.g && mid.g > lit.g);
-            assert!((0.85..0.90).contains(&lit.r) && lit.g < 0.2 && lit.b < 0.2);
+            assert_eq!([lit.r, lit.g, lit.b], [alert.r, alert.g, alert.b]);
+            for (start, half, end) in [(idle.r, mid.r, lit.r), (idle.g, mid.g, lit.g), (idle.b, mid.b, lit.b)] {
+                assert!((half - (start + end) * 0.5).abs() <= f32::EPSILON);
+            }
         }
     }
 
@@ -611,17 +614,24 @@ mod fade_tests {
         for axis in [Axis::X, Axis::Y] {
             for second in [false, true] {
                 let points = close_arrow_points(center, axis, second);
-                let outline = close_arrow_outline(points).expect("chevron band tessellates");
-                let covers = |p: Point<Pixels>| outline.vertices.chunks_exact(3).any(|vertices| {
-                    let a = vertices[0].xy_position;
-                    let b = vertices[1].xy_position;
-                    let c = vertices[2].xy_position;
-                    let side = |a: Point<Pixels>, b: Point<Pixels>, p: Point<Pixels>| {
-                        f32::from(b.x - a.x) * f32::from(p.y - a.y) - f32::from(b.y - a.y) * f32::from(p.x - a.x)
-                    };
-                    let area = side(a, b, c);
-                    area != 0. && [side(a, b, p), side(b, c, p), side(c, a, p)].iter().all(|d| d * area >= 0.)
-                });
+                let outline = close_arrow_outline(points).expect("chevron band builds");
+                let mask = gpui::ContentMask { bounds: bounds(point(px(0.), px(0.)), size(px(64.), px(64.))) };
+                let path = gpui::PaintedPath::new(outline, 1., mask, rgb(0xffffff).into());
+                let (mut paints, mut curves, mut tiles) = (vec![], vec![], vec![]);
+                path.append_to(&mut paints, &mut curves, &mut tiles);
+                assert!(paints[0].even_odd.as_bool());
+                // The entire chevron fits one tile. Count horizontal ray crossings of its y-monotone curves.
+                assert_eq!(tiles.len(), 1);
+                let covers = |p: Point<Pixels>| curves.iter().filter(|c| {
+                    let y = p.y.as_f32();
+                    if y < c.p0.y || y >= c.p1.y { return false; }
+                    let (mut lo, mut hi) = (0., 1.);
+                    for _ in 0..16 {
+                        let t = (lo + hi) * 0.5;
+                        if c.p0.y + t * (c.b.y + t * c.a.y) < y { lo = t; } else { hi = t; }
+                    }
+                    c.p0.x + lo * (c.b.x + lo * c.a.x) > p.x.as_f32()
+                }).count() % 2 == 1;
                 let r = px(CLOSE_ARROW_STROKE * 0.5);
                 for p in points {
                     for (dx, dy) in [(px(0.), px(0.)), (r, px(0.)), (-r, px(0.)), (px(0.), r), (px(0.), -r)] {
@@ -786,7 +796,7 @@ mod tests {
             let close_slots = Rc::<Cell<_>>::default();
             let close_lights = DockCloseLights::default();
             let topbar_inset = Rc::new(Cell::new(px(0.)));
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(1440.), px(800.))))),
                 ..Default::default()
             }, |_, cx| cx.new(|_| SplitFixture {

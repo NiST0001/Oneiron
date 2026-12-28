@@ -291,6 +291,13 @@ describe('NativeHistoryReader ordinary Node source', () => {
     const reading = requireHistoryPage(await reader.page(manual, () => {}))
     expect([reading.page.start, reading.page.end]).toEqual([1, 85])
     expect(reading.page.entries.at(-1)?.id).toBe('done')
+    const overlap = requireHistoryPage(await reader.page({ ...manual, windowKeys: refresh.windowKeys,
+      liveProbes: ['sdk:done', 'sdk:question', 'sdk:reply'] }, () => {}))
+    expect(overlap.rowKeys).toEqual(reading.rowKeys)
+    const wire = JSON.parse(encodedHistoryPages.get(overlap)!.plain)
+    expect(wire.liveMatches).toEqual([{ entryId: 'question', position: 0 },
+      { entryId: 'reply', position: 1 }, { entryId: 'done', position: 84 }])
+    expect(wire.page.entries.map((row: { id: string }) => row.id)).toEqual(['call39', 'result39', 'call40', 'result40', 'done'])
     const moved = requireHistoryPage(await reader.page({ ...manual, throughEntryId: 'other-branch' }, () => {}))
     expect([moved.page.start, moved.page.end]).toEqual([1, 81])
 

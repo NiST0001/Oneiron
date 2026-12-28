@@ -94,7 +94,7 @@ fn cold_status_fold_keeps_the_measured_footer_and_detail_insets_stable() {
                 let frame = ChatFrameState::default();
                 let shell = ComposerBounds::default();
                 let footer = Rc::new(RefCell::new(Bounds::default()));
-                let window = cx.open_window(options(width, height), |_, cx| cx.new(|_| FoldLayout {
+                let window = cx.open_window_sync(options(width, height), |_, cx| cx.new(|_| FoldLayout {
                     chat, header, editor, frame: frame.clone(), shell: shell.clone(), footer: footer.clone(),
                     forced: false, blocked: false, header_effects: true, drawer_effects: true, picker_detail: None,
                 })).unwrap();
@@ -292,7 +292,7 @@ fn long_activity_drawer_preserves_scroll_extent_during_disclosure() {
             message_time: None, turn_time: None, user_images: None,
             tool_group: None, reasoning_summary: summary.clone(),
         }).collect();
-        let handle = cx.open_window(options(1280., 800.), |_, cx| cx.new(|_| FoldLayout {
+        let handle = cx.open_window_sync(options(1280., 800.), |_, cx| cx.new(|_| FoldLayout {
             chat, header: HEADER_HEIGHT, editor: 102., frame: ChatFrameState::default(),
             shell: ComposerBounds::default(), footer: Rc::default(), forced: false, blocked: false,
             header_effects: true, drawer_effects: true, picker_detail: None,
@@ -353,7 +353,7 @@ fn empty_backend_drawer_has_a_focus_target_and_body_when_height_allows() {
             let frame = ChatFrameState::default();
             let shell = ComposerBounds::default();
             let footer = Rc::new(RefCell::new(Bounds::default()));
-            let window = cx.open_window(options(width, height), |_, cx| cx.new(|_| FoldLayout {
+            let window = cx.open_window_sync(options(width, height), |_, cx| cx.new(|_| FoldLayout {
                 chat, header, editor: 102., frame: frame.clone(), shell: shell.clone(), footer: footer.clone(),
                 forced: false, blocked: false, header_effects: true, drawer_effects: true, picker_detail: None,
             })).unwrap();
@@ -404,7 +404,7 @@ fn picker_header_keeps_both_tab_stops_without_actual_drawer_room_or_effects() {
         let shell = ComposerBounds::default();
         let footer = Rc::new(RefCell::new(Bounds::default()));
         // Above the 138 px draft there are only 8 px; a 102 px row leaves 44 px.
-        let window = cx.open_window(options(768., 313.), |_, cx| cx.new(|_| FoldLayout {
+        let window = cx.open_window_sync(options(768., 313.), |_, cx| cx.new(|_| FoldLayout {
             chat, header: HEADER_HEIGHT, editor: 138., frame: frame.clone(), shell: shell.clone(), footer: footer.clone(),
             forced: false, blocked: false, header_effects: true, drawer_effects: false, picker_detail: Some(44.),
         })).unwrap();
@@ -442,7 +442,7 @@ fn ordinary_activity_drawer_keeps_the_editor_and_list_position() {
             let frame = ChatFrameState::default();
             let shell = ComposerBounds::default();
             let footer = Rc::new(RefCell::new(Bounds::default()));
-            let window = cx.open_window(options(768., height), |_, cx| cx.new(|_| FoldLayout {
+            let window = cx.open_window_sync(options(768., height), |_, cx| cx.new(|_| FoldLayout {
                 chat, header: HEADER_HEIGHT, editor: 174., frame: frame.clone(), shell: shell.clone(), footer: footer.clone(),
                 forced: false, blocked: false, header_effects: true, drawer_effects: true, picker_detail: None,
             })).unwrap();

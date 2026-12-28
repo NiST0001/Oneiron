@@ -51,7 +51,8 @@ fn command_roots_display_retirement_keeps_real_flights_until_own_completion() {
 #[test]
 fn command_roots_workspace_consumers_route_real_roots_and_keep_queue_independent() {
     let slash = include_str!("slash_business.rs");
-    assert!(slash.contains("self.commands.owner_event_for(ticket, event, current, idle, cx)"));
+    assert!(slash.contains("current.is_some_and(|selection| self.slash_saved_source_current(selection))"));
+    assert!(slash.contains("self.commands.owner_event_for(ticket, event, current, saved_selection_current, cx)"));
     assert!(slash.contains("!self.commands.ticket_pending(ticket)"));
     let settings = include_str!("settings_commands.rs");
     assert!(settings.contains("self.command_intents.get_mut(&ticket)"));

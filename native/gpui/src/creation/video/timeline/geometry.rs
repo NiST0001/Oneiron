@@ -158,6 +158,28 @@ fn moves_share_static_data_but_reproject_lanes_and_reset_on_revision() {
 }
 
 #[test]
+fn playback_extent_follows_the_displayed_sequence_and_reuses_cursor_only_frames() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.data["project"] = json!({"id":"p", "revision":1, "sequences":[{
+        "id":"s", "compositions":[{"duration":20}], "tracks":[
+            {"id":"empty", "duration":24},
+            {"id":"v", "clips":[{"start":4,"duration":5}], "generations":[{"start":12,"duration":18}]}
+        ]
+    }]});
+    panel.sync_video_position();
+    let seq = panel.video_snapshot().unwrap();
+    let base = panel.geometry(&seq);
+    assert_eq!(base.length, 30);
+    panel.video.cursor = 29;
+    assert!(Rc::ptr_eq(&base, &panel.geometry(&seq)));
+    let mut trim = (*seq).clone();
+    trim["tracks"][1]["generations"][0]["duration"] = json!(6);
+    let trim = Rc::new(trim);
+    assert_eq!(panel.geometry(&trim).length, 24);
+    assert_eq!(panel.geometry(&seq).length, extent(&seq));
+}
+
+#[test]
 fn earlier_overlapping_clip_stays_in_view() {
     let lane = Lane::project(&json!({"clips":[{"start":0,"duration":80},{"start":4,"duration":2},{"start":100,"duration":8}]}), None);
     assert_eq!(lane.groups[0], [(0,80,80),(4,6,80),(100,108,108)]);

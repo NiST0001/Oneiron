@@ -37,10 +37,9 @@ fn paint_span(window: &mut Window, source: Bounds<Pixels>, target: Bounds<Pixels
     let [mut open, close] = markers(source, target, window.scale_factor());
     open.border_color.h = kind;
     // Reserve both footprints: sorted batches must respect overlaps introduced by the lift.
-    let footprint = open.bounds.union(&target);
-    window.paint_layer(footprint, |w| w.paint_quad(open));
+    window.paint_quad(open);
     paint(window);
-    window.paint_layer(footprint, |w| w.paint_quad(close));
+    window.paint_quad(close);
 }
 
 pub(crate) fn markers(source: Bounds<Pixels>, target: Bounds<Pixels>, scale: f32) -> [gpui::PaintQuad; 2] {
@@ -48,11 +47,32 @@ pub(crate) fn markers(source: Bounds<Pixels>, target: Bounds<Pixels>, scale: f32
     let sy = target.size.height / source.size.height;
     let tx = f32::from(target.origin.x - source.origin.x * sx) * scale;
     let ty = f32::from(target.origin.y - source.origin.y * sy) * scale;
-    let bounds = source.dilate(px(1.) / scale);
+    let bounds = source.union(&target).dilate(px(1.) / scale);
     let marker = |h, s, l| fill(bounds, Hsla::default())
         .border_color(Hsla { h, s, l, a: 0. })
         .corner_radii(bounds.size.width.max(bounds.size.height));
     [marker(OPEN, sx, sy), marker(CLOSE, tx, ty)]
+}
+
+/// One immutable paint snapshot shared by admission, replay and foreground.
+/// No scene or device resources survive the draw.
+pub(crate) struct ProjectedScene<'a> {
+    scene: &'a gpui::Scene,
+    pub(crate) text: Projections,
+    pub(crate) panels: Projections,
+}
+
+impl<'a> ProjectedScene<'a> {
+    pub(crate) fn new(scene: &'a gpui::Scene) -> Self {
+        let text = Projections::read(&scene.quads);
+        let panels = text.panels();
+        Self { scene, text, panels }
+    }
+}
+
+impl std::ops::Deref for ProjectedScene<'_> {
+    type Target = gpui::Scene;
+    fn deref(&self) -> &Self::Target { self.scene }
 }
 
 #[derive(Clone)]
@@ -60,6 +80,7 @@ struct Span {
     panel: bool,
     start: u32,
     end: u32,
+    latest_end: u32,
     area: Bounds<ScaledPixels>,
     clip: Bounds<ScaledPixels>,
     matrix: TransformationMatrix,
@@ -71,6 +92,7 @@ impl Projections {
     pub(crate) fn read(quads: &[Quad]) -> Self {
         let mut spans = Vec::new();
         let mut cover = None;
+        let mut latest_end = 0;
         for (i, q) in quads.iter().enumerate() {
             if q.border_color.h == TOOLTIP && q.border_color.a == 0. {
                 cover = Some((q.order, q.bounds.intersect(&q.content_mask.bounds)));
@@ -81,9 +103,11 @@ impl Projections {
                 && e.border_color.a == 0. && e.bounds == q.bounds && e.content_mask == q.content_mask)
                 else { continue; };
             let b = end.border_color;
+            latest_end = latest_end.max(end.order);
             spans.push(Span {
                 panel: a.h == PANEL,
-                start: q.order, end: end.order, area: q.bounds, clip: q.content_mask.bounds,
+                start: q.order, end: end.order, latest_end,
+                area: q.bounds.intersect(&q.content_mask.bounds), clip: q.content_mask.bounds,
                 matrix: TransformationMatrix { rotation_scale: [[a.s, 0.], [0., a.l]], translation: [b.s, b.l] },
             });
         }
@@ -94,15 +118,16 @@ impl Projections {
         Self(self.0.iter().filter(|span| span.panel).cloned().collect(), None)
     }
 
-    pub(crate) fn for_replay(mut self) -> Self {
-        self.1 = None;
-        self
-    }
-
     fn owner(&self, order: u32, bounds: Rect, mask: Rect) -> Option<&Span> {
         // An atlas quad can overhang a neighbouring scrollport. Only its visible ink belongs to a span.
-        self.0.iter().rev().find(|s| s.start < order && order < s.end
-            && s.area.intersect(&s.clip).intersects(&bounds.intersect(&mask)))
+        // Scene::finish sorts quads by order. An earlier enclosing panel may
+        // still be open after a nested label ends, hence the prefix maximum.
+        let stop = self.0.partition_point(|s| s.start < order);
+        let candidates = &self.0[..stop];
+        if order >= candidates.last()?.latest_end { return None; }
+        let visible = bounds.intersect(&mask);
+        candidates.iter().rev().take_while(|s| order < s.latest_end)
+            .find(|s| order < s.end && s.area.intersects(&visible))
     }
 
     pub(crate) fn geometry(&self, order: u32, bounds: Rect, mask: Rect) -> (Rect, Rect) {
@@ -112,11 +137,12 @@ impl Projections {
         }
     }
 
-    pub(crate) fn apply<'a, T: Copy>(&self, items: &'a [T],
+    pub(crate) fn apply<'a, T: Copy>(&self, items: &'a [T], replay: bool,
         fields: impl Fn(&mut T) -> (u32, &mut Rect, &mut Rect, Option<&mut TransformationMatrix>),
     ) -> Cow<'a, [T]> {
         let mut result = Cow::Borrowed(items);
-        if self.0.is_empty() && self.1.is_none() { return result; }
+        let cover = if replay { None } else { self.1 };
+        if self.0.is_empty() && cover.is_none() { return result; }
         for (i, mut item) in items.iter().copied().enumerate() {
             let (order, bounds, mask, transform) = fields(&mut item);
             let span = self.owner(order, *bounds, *mask);
@@ -129,7 +155,7 @@ impl Projections {
                 }
                 *mask = span.mask(*mask);
             }
-            if let Some((_, cover)) = self.1.filter(|(end, _)| order < *end)
+            if let Some((_, cover)) = cover.filter(|(end, _)| order < *end)
                 && area.intersects(&cover) {
                 // Retain the exposed portion at the nearest tooltip edge.
                 let mut clip = *mask;
@@ -189,12 +215,12 @@ mod tests {
         let clip = Projections(Vec::new(), Some((5, cover)));
         let items = [(3, rect(60., 32., 10., 14.), mask), (3, rect(35., 32., 10., 14.), mask),
             (6, rect(60., 32., 10., 14.), mask), (3, rect(30., 70., 12., 10.), mask)];
-        let apply = |p: &Projections| p.apply(&items, |v| (v.0, &mut v.1, &mut v.2, None)).into_owned();
-        let visible = apply(&clip);
+        let apply = |replay| clip.apply(&items, replay, |v| (v.0, &mut v.1, &mut v.2, None));
+        let visible = apply(false);
         assert!(visible[0].1.intersect(&visible[0].2).is_empty());
         assert_eq!(visible[1].2.right(), cover.left());
         assert_eq!(visible[2..], items[2..]);
-        assert_eq!(apply(&clip.for_replay()), items);
+        assert!(matches!(apply(true), Cow::Borrowed(_)));
     }
 
     #[test]
@@ -225,6 +251,12 @@ mod tests {
         assert_eq!(projections.geometry(4, label, clip), (label, clip));
         assert_eq!(projections.panels().geometry(2, label, clip), (label, clip));
         a.border_color.h = PANEL;
+        let [inner, end] = markers(rect(22., 17., 108., 25.), to, scale);
+        let nested = Projections::read(&[marker(a.clone(), 1), marker(inner, 2), marker(end, 4), marker(b.clone(), 6)]);
+        assert_eq!(nested.owner(3, label, clip).unwrap().start, 2);
+        assert_eq!(nested.owner(5, label, clip).unwrap().start, 1);
+        assert_eq!(nested.panels().owner(3, label, clip).unwrap().start, 1);
+        assert!(nested.owner(6, label, clip).is_none());
         let panels = Projections::read(&[marker(a, 1), marker(b, 3)]).panels();
         assert_eq!(panels.geometry(2, label, clip), projections.geometry(2, label, clip));
         assert_eq!(panels.geometry(4, label, clip), (label, clip));

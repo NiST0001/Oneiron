@@ -1,5 +1,6 @@
 pub(crate) mod appearance;
 pub(crate) mod reference_link;
+
 pub(crate) mod media_viewport;
 pub(crate) mod content_glass;
 mod corner_lights;
@@ -23,6 +24,24 @@ use crate::theme::NativePalette;
 use gpui::{Div, Rgba, div, prelude::*, px, relative, rgb};
 
 use std::time::Duration;
+use gpui_base::input::{InputBaseState, InputModeKind, Rope, RopeExt};
+
+pub(crate) fn to_utf16(text: &Rope, bytes: std::ops::Range<usize>) -> Option<std::ops::Range<usize>> {
+    (bytes.start <= bytes.end && bytes.end <= text.len()
+        && text.is_char_boundary(bytes.start) && text.is_char_boundary(bytes.end))
+        .then(|| text.offset_to_offset_utf16(bytes.start)..text.offset_to_offset_utf16(bytes.end))
+}
+
+// A completion, reference or paste stays separate from typing on either side.
+pub(crate) fn replace_explicit_text<M: InputModeKind>(
+    input: &mut InputBaseState<M>, range_utf16: Option<std::ops::Range<usize>>, text: &str,
+    window: &mut gpui::Window, cx: &mut gpui::Context<InputBaseState<M>>,
+) {
+    use gpui::EntityInputHandler;
+    input.begin_undo_group();
+    input.replace_text_in_range(range_utf16, text, window, cx);
+    input.end_undo_group();
+}
 
 pub(crate) const MEDIA_THUMB_SIZE: f32 = 48.;
 

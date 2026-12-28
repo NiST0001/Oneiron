@@ -17,7 +17,7 @@ export function emptyAudit() {
 /** No whole-repository grep and no comment-based import closure claim. */
 export async function auditSources(inputs = []) {
   const layer = { status: 'pending', investigated: [], findings: [], uncovered: ['computed loaders, loader aliases and worker URLs', 'transitive source closure', 'Rust cfg/macros/build scripts', 'configuration/interaction acceptance'] }
-  let ts
+  let parser
   for (const item of inputs) {
     if (!categories.includes(item.category)) throw new Error('Explicit source classification required')
     const bytes = await readCandidateFile(absolutePath(item.path))
@@ -27,34 +27,33 @@ export async function auditSources(inputs = []) {
     if (mentions.length) layer.findings.push({ path: item.path, category: item.category, kind: 'text-mention-review', mentions })
     if (item.category !== 'active-native') continue
     if (/\.[cm]?[jt]sx?$/.test(item.path)) {
-      ts ??= (await import('typescript')).default
-      const ast = ts.createSourceFile(item.path, source, ts.ScriptTarget.Latest, true)
-      if (ast.parseDiagnostics.length) throw new Error(`Source syntax unavailable: ${item.path}`)
-      function visit(node) {
-        let specifier
-        if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly || ts.isExportDeclaration(node) && !node.isTypeOnly) {
-          specifier = node.moduleSpecifier
-        } else if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)) {
-          specifier = node.moduleReference.expression
-        } else if (ts.isCallExpression(node)) {
-          const callee = node.expression
-          if (callee.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(callee) && callee.text === 'require' ||
-            ts.isPropertyAccessExpression(callee) && callee.name.text === 'resolve' &&
-            (ts.isIdentifier(callee.expression) && callee.expression.text === 'require' ||
-              ts.isMetaProperty(callee.expression) && callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword)) {
-            specifier = node.arguments[0]
-          }
+      parser ??= await import('rolldown/utils')
+      const { program, errors } = parser.parseSync(item.path, source)
+      if (errors.length) throw new Error(`Source syntax unavailable: ${item.path}`)
+      function check(specifier) {
+        const id = specifier?.type === 'TemplateLiteral' && !specifier.expressions.length
+          ? specifier.quasis[0].value.cooked : specifier?.value
+        if (typeof id !== 'string') return
+        if (forbiddenComponent(id) || retiredUiSource(id) || id.startsWith('.') && retiredUiSource(resolve(dirname(item.path), id))) {
+          layer.status = 'fail'
+          layer.findings.push({ path: item.path, category: item.category, kind: 'active-forbidden-import', dependency: id })
         }
-        if (specifier && ts.isStringLiteralLike(specifier)) {
-          const id = specifier.text
-          if (forbiddenComponent(id) || retiredUiSource(id) || id.startsWith('.') && retiredUiSource(resolve(dirname(item.path), id))) {
-            layer.status = 'fail'
-            layer.findings.push({ path: item.path, category: item.category, kind: 'active-forbidden-import', dependency: id })
-          }
-        }
-        ts.forEachChild(node, visit)
       }
-      visit(ast)
+      const reexport = node => { if (node.exportKind !== 'type') check(node.source) }
+      new parser.Visitor({
+        ImportDeclaration(node) { if (node.importKind !== 'type') check(node.source) },
+        ExportNamedDeclaration: reexport,
+        ExportAllDeclaration: reexport,
+        TSImportEqualsDeclaration(node) { if (node.importKind !== 'type') check(node.moduleReference.expression) },
+        ImportExpression(node) { check(node.source) },
+        CallExpression(node) {
+          const { callee } = node
+          if (callee.name === 'require' || callee.type === 'MemberExpression' && !callee.computed &&
+            callee.property.name === 'resolve' && (callee.object.name === 'require' || callee.object.meta?.name === 'import')) {
+            check(node.arguments[0])
+          }
+        }
+      }).visit(program)
     } else layer.findings.push({ path: item.path, kind: 'non-JS-source-needs-platform-review' })
   }
   return layer

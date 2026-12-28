@@ -35,10 +35,11 @@ function readRegular(path, before, length) {
   } finally { closeSync(fd) }
 }
 
-// Vite 7's installed compiler pieces (including nested Vite/esbuild and native variants).
-// These are metadata-stamped, not loaded on a warm hit. Source/config bytes are hashed.
-const toolchain = ['vite', 'esbuild', 'rollup', '@esbuild', '@rollup', 'fdir', 'picomatch', 'postcss',
-  'tinyglobby', 'nanoid', 'picocolors', 'source-map-js', 'es-module-lexer']
+// Vite 8: @rolldown includes pluginutils and the installed native bindings.
+// Stamp installed tools without loading them on warm hits; hash source/config bytes.
+const toolchain = ['vite', 'rolldown', '@rolldown', '@oxc-project/types', 'lightningcss', 'detect-libc',
+  'esbuild', '@esbuild', 'fdir', 'picomatch', 'postcss', 'tinyglobby', 'nanoid', 'picocolors',
+  'source-map-js', 'es-module-lexer', 'fsevents']
 const sdk = 'node_modules/@earendil-works/pi-coding-agent'
 const files = ['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.node.json', 'node_modules/.package-lock.json',
   'scripts/dev-native.mjs', 'scripts/native-dev-runtime.mjs', 'scripts/native-dev-cache.mjs', 'scripts/apply-sdk-patches.mjs',
@@ -103,6 +104,9 @@ export function nativeDevInputs(root) {
   for (const path of files) file(path, true)
   tree('src', true)
   for (const name of toolchain) tree(`node_modules/${name}`, false)
+  for (const name of readdirSync(join(root, 'node_modules')).filter(name => name.startsWith('lightningcss-')).sort()) {
+    tree(`node_modules/${name}`, false)
+  }
   return { snapshot: hash.digest('hex'), skipReason }
 }
 

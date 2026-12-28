@@ -108,7 +108,7 @@ fn full_history_real_root_preserves_tracked_range_and_mounts_early_rail() {
         gpui_base::init(cx);
         let frame = ChatFrameState::default();
         let mut main = None;
-        let win = cx.open_window(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
+        let win = cx.open_window_sync(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
             point(px(0.), px(0.)), size(px(900.), px(680.))))), ..Default::default() }, |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(),
                 Picker::default(), false, frame.clone()));
@@ -190,7 +190,7 @@ fn full_history_wheel_and_click_place_the_visible_sdk_user() {
         let frame = ChatFrameState::default();
         let jump = Rc::new(RefCell::new(None));
         let mut main = None;
-        let win = cx.open_window(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
+        let win = cx.open_window_sync(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds(
             point(px(0.), px(0.)), size(px(900.), px(680.))))), ..Default::default() }, |window, cx| {
             let view = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(),
                 Picker::default(), false, frame.clone()));

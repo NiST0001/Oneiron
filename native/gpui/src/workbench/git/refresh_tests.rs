@@ -35,7 +35,7 @@ fn review_panes_use_the_dock_height_and_wrap_in_a_narrow_split() {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(w), px(h))))),
                 ..Default::default()
             };
-            let win = cx.open_window(options, |window, cx| cx.new(|cx| {
+            let win = cx.open_window_sync(options, |window, cx| cx.new(|cx| {
                 let mut panel = GitPanel::new(Rc::new(Cell::new(0)), window, cx);
                 panel.set_dock(Some((true, false)), cx);
                 panel.set_scope(BusinessScope { target: Some(ConversationTarget::new_session("/fixture".into())),
@@ -83,7 +83,7 @@ fn git_auto_refresh_split_panes_retain_selection_and_retire_old_projects() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut panel = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| cx.new(|cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| cx.new(|cx| {
             let entity = cx.new(|cx| GitPanel::new(Rc::new(Cell::new(0)), window, cx));
             panel = Some(entity.clone());
             Split(entity)

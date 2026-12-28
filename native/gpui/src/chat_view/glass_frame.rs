@@ -152,11 +152,6 @@ struct ChatGlassTree {
     published: ChatFrameState,
 }
 
-impl IntoElement for ChatGlassTree {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 impl Element for ChatGlassTree {
     type RequestLayoutState = ();
     type PrepaintState = ();

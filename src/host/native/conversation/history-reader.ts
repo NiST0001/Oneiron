@@ -484,11 +484,15 @@ export class NativeHistoryReader {
         upper = through + 1
       }
     }
-    const seed = responseFor([], upper, upper)
-    const evidence = new Map(seed.liveMatches?.map(match => [match.entryId, match.inputId]))
+    // Jumps and overlaps keep the complete interval. Only byte-limited pages
+    // need speculative live evidence, frame accounting and anchor retries.
+    const windowed = !!(p.windowed && this.source)
+    const exactWindow = windowed && (p.before !== null || anchor !== undefined)
+    const seed = exactWindow ? undefined : responseFor([], upper, upper)
+    const evidence = seed?.liveMatches && new Map(seed.liveMatches.map(match => [match.entryId, match.inputId]))
     const liveCost = (index: number) => {
       const match = liveIndex?.pagePositions.get(index)
-      return match && evidence.get(match.entryId) !== match.inputId ? 1 + Buffer.byteLength(JSON.stringify({
+      return match && evidence?.get(match.entryId) !== match.inputId ? 1 + Buffer.byteLength(JSON.stringify({
         entryId: match.entryId, position: match.position, inputId: match.inputId
       })) : 0
     }
@@ -509,17 +513,13 @@ export class NativeHistoryReader {
     const checkImages = (derived || preview) && images
       ? historyGuard(historyGuard(publicationCheck, transfer?.assertCurrent), images.assertSelected) : undefined
     let projectionLost = false
-    const prepared = new Map<number, EncodedHistoryRow>()
-    // Keep the entire requested interval on jumps and overlaps: trimming
-    // its front could skip unseen entries. G1 chunks the logical response.
-    const windowed = !!(p.windowed && this.source)
-    const exactWindow = windowed && (p.before !== null || anchor !== undefined)
+    const prepared = !exactWindow && anchor !== undefined ? new Map<number, EncodedHistoryRow>() : undefined
     // An append can push the entire visible conversation out of the last
     // 80 SDK entries. Locate its top in this snapshot, never by old offsets.
     const tailFrom = p.tailFromEntryId === undefined ? undefined : derived?.positions.get(p.tailFromEntryId)
     if (tailFrom !== undefined) lower = Math.min(lower, tailFrom)
     const pack = async (forward: boolean, from: number) => {
-      const fit = historyFrameBudget(seed)
+      const fit = seed && historyFrameBudget(seed)
       let mediaBytes = 0
       const rows: EncodedHistoryRow[] = []
       let pendingRow: HistoryTransfer['pendingRow']
@@ -527,12 +527,11 @@ export class NativeHistoryReader {
       let index = forward ? from : upper - 1
       while (index >= lower && index < upper) {
         const pause = checkpoint(); if (pause) await pause
-        const row = prepared.get(index) ?? project(index)
-        const cost = liveCost(index)
-        if (anchor !== undefined) prepared.set(index, row)
+        const row = prepared?.get(index) ?? project(index)
+        prepared?.set(index, row)
         // A trailing timing receipt or tool result alone would leave Latest
         // blank. Include its nearest message even when that row spans frames.
-        if (!exactWindow && !fit(row, rows.length, cost, mediaBytes) && !needsMessage
+        if (fit && !fit(row, rows.length, liveCost(index), mediaBytes) && !needsMessage
           && (tailFrom === undefined || index < tailFrom)) {
           pendingRow = { index, row }
           break
@@ -551,7 +550,7 @@ export class NativeHistoryReader {
           } catch { check(); projectionLost = true }
           row.media = false
         }
-        if (row.imageField) mediaBytes += Buffer.byteLength(row.imageField)
+        if (fit && row.imageField) mediaBytes += Buffer.byteLength(row.imageField)
         rows.push(row)
         index += forward ? 1 : -1
       }
@@ -685,8 +684,8 @@ export class NativeHistoryReader {
 
   private async liveIndex(snapshot: Snapshot, target: NativeHistoryTarget, check: () => void, checkpoint: HistoryCheckpoint) {
     if (snapshot.liveIndex) return snapshot.liveIndex
-    const { positions } = await this.ancestry(snapshot, check, checkpoint)
-    const index = await batchHistory(scanHistoryLiveEvidence(snapshot.entries, snapshot.branch, target, positions), checkpoint)
+    const ancestry = await this.ancestry(snapshot, check, checkpoint)
+    const index = await batchHistory(scanHistoryLiveEvidence(snapshot.entries, snapshot.branch, target, ancestry), checkpoint)
     check()
     return snapshot.liveIndex ??= index
   }

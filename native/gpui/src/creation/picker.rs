@@ -128,7 +128,7 @@ fn multi_file_import_waits_for_input_and_stays_with_the_original_form() {
             p.page = CreationPage::Assets;
             p
         });
-        let win = cx.open_window(Default::default(), |window, cx| {
+        let win = cx.open_window_sync(Default::default(), |window, cx| {
             cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))
         }).unwrap();
         let win = gpui::AnyWindowHandle::from(win);

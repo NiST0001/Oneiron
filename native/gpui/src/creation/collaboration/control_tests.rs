@@ -15,7 +15,7 @@ fn controls_use_the_pane_search_inspector_board_and_program_transport() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut view = None;
-        let win = cx.open_window(Default::default(), |window, cx| {
+        let win = cx.open_window_sync(Default::default(), |window, cx| {
             let panel = cx.new(|_| CreationPanel::new(Default::default()));
             view = Some(panel.clone());
             cx.new(|cx| gpui_base::Root::new(panel, window, cx))

@@ -170,9 +170,6 @@ impl CreationPanel {
             window.focus(&menu.trigger, cx);
             return;
         }
-        let fullscreen_text = menu.target.as_deref()
-            .and_then(|id| studio::find(&self.data["project"]["assets"], id))
-            .is_some_and(|asset| asset["kind"] == "text");
         match (command, menu.target.as_deref()) {
             (Command::NewText, _) => {
                 window.focus(&menu.trigger, cx);
@@ -215,9 +212,7 @@ impl CreationPanel {
                 self.form["assetReference"] = json!(id);
                 self.scroll.set_offset(Default::default());
             }
-            (Command::Fullscreen, Some(id)) => {
-                if fullscreen_text { self.open_text_asset(id, cx); } else { self.view_original(id, window, cx); }
-            }
+            (Command::Fullscreen, Some(id)) => self.view_original(id, window, cx),
             (Command::Reveal, Some(id)) => {
                 if let Some(path) = studio::find(&project["assets"], id).and_then(|asset| self.original_path(asset)) {
                     cx.reveal_path(&path);

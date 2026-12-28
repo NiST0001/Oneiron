@@ -1,7 +1,7 @@
 //! Full-height virtual slots inside an existing scroll viewport.
 //! Materialize only rows inside the current, already translated aperture.
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, relative, size};
+    InspectorElementId, LayoutId, Pixels, Style, Window, point, px, relative, size};
 use std::ops::Range;
 
 #[path = "row_band/waterfall.rs"]
@@ -185,13 +185,6 @@ fn visible_rows(count: usize, top: impl Fn(usize) -> Pixels, height: Pixels, cli
         lo
     };
     partition(&|i| top(i) + height <= clip.top())..partition(&|i| top(i) < clip.bottom())
-}
-
-impl<F> IntoElement for RowBand<F>
-where F: FnMut(Range<usize>, RowGrid, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
-{
-    type Element = Self;
-    fn into_element(self) -> Self { self }
 }
 
 impl<F> Element for RowBand<F>

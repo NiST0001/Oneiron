@@ -8,7 +8,7 @@ fn model_search_edits_never_change_the_original_composer_receipt_or_selection() 
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut composer = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let editor = cx.new(|cx| ComposerView::new(window, cx, Default::default(), Picker::default(), false));
             composer = Some(editor.clone());
             cx.new(|cx| gpui_base::Root::new(editor, window, cx))
@@ -315,7 +315,7 @@ fn measured_multiline_draft_allows_immediate_picker_escape_and_drains_ime_on_res
         const TOO_SHORT: f32 = 144.; // The first card is fully outside the viewport.
         let requests = Rc::new(RefCell::new(Vec::new()));
         let mut main = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(1000.), px(680.))))),
             ..Default::default()
         }, |window, cx| {
@@ -492,7 +492,7 @@ fn measured_multiline_draft_allows_immediate_picker_escape_and_drains_ime_on_res
 fn temporary_panel_close_preserves_focus_still_owned_by_the_workspace() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let main = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
             let navigation = cx.focus_handle();
             navigation.focus(window, cx);
@@ -518,7 +518,7 @@ fn pending_thinking_projection_keeps_the_drawer_and_parked_draft_through_blur_an
         const OPENING: ModelSearch = ModelSearch { opening: 7, kind: ModelSearchKind::Thinking };
         let mut main = None;
         let slab = ComposerBounds::default();
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(1000.), px(680.))))),
             ..Default::default()
         }, |window, cx| {
@@ -677,7 +677,7 @@ fn model_search_keeps_ime_keys_local_and_admits_navigation_after_unmark() {
         cx.bind_keys(crate::glass_window::workspace_tab_bindings());
         let fallback = Rc::new(Cell::new(0));
         let mut editor = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let main = cx.new(|cx| MainView::new(window, cx, Default::default(), Default::default(), Picker::default(), false, Default::default()));
             let composer = main.read(cx).composer.clone();
             let panel = cx.new(|cx| InteractionPanel::new(window, cx));

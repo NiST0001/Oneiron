@@ -77,10 +77,6 @@ impl<E: IntoElement> Projected<E> {
 }
 
 pub struct LabelScope(AnyElement, bool);
-impl IntoElement for LabelScope {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
 impl Element for LabelScope {
     type RequestLayoutState = ();
     type PrepaintState = Option<Projection>;

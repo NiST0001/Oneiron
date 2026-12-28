@@ -1,5 +1,5 @@
-// A chat keeps its order through delivery. The shared agent slot covers only
-// inference: one slow HTTP reply never holds up another conversation.
+// A chat keeps its order through delivery. Shared cognition gathers independent
+// chat lanes in the permanent session; other modes serialize inference by bot.
 export class ChannelScheduler {
   private tails = new Map<string, Promise<void>>()
 

@@ -116,10 +116,10 @@ impl CreationPanel {
         if pages > 1 {
             bar = bar.child(self.action("compare-prev", tr("上一页"), window, cx, move |this, _| {
                 this.asset_grid.compare.page = (page + pages - 1) % pages;
-            })).child(format!("{} / {pages}", page + 1))
+            }))
                 .child(self.action("compare-next", tr("下一页"), window, cx, move |this, _| {
                     this.asset_grid.compare.page = (page + 1) % pages;
-                }));
+                })).child(format!("{} / {pages}", page + 1));
         }
         let state = &mut self.asset_grid.compare;
         let frame = state.frame.clone();

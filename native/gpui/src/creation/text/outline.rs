@@ -12,6 +12,8 @@ pub(super) struct OutlineItem {
     pub(super) title: String,
     pub(super) level: u8,
     pub(super) offset: usize,
+    pub(super) line: usize,
+    end: usize,
     pub(super) words: usize,
 }
 
@@ -108,18 +110,103 @@ pub(super) fn summarize(lines: impl Iterator<Item = Line>) -> (WritingStats, Vec
             // The heading counts towards its parents, but not its own section.
             while let Some(&(index, start)) = open.last() {
                 if outline[index].level < level { break; }
+                outline[index].end = stats.lines - 1;
                 outline[index].words = before - start;
                 open.pop();
             }
             open.push((outline.len(), stats.chars));
-            outline.push(OutlineItem { title, level, offset, words: 0 });
+            outline.push(OutlineItem { title, level, offset, line: stats.lines - 1, end: 0, words: 0 });
         }
         offset += line.bytes + 1;
     }
-    for (index, start) in open { outline[index].words = stats.chars - start; }
+    for (index, start) in open {
+        outline[index].words = stats.chars - start;
+        outline[index].end = stats.lines;
+    }
     stats.lines -= usize::from(trailing_blank);
     stats.minutes = stats.chars.div_ceil(300);
     (stats, outline)
+}
+
+// Ordinary typing changes one line. Keep the section tree and its folded ranges;
+// only the containing sections' counts and subsequent byte offsets move.
+pub(super) fn update_lines(cache: &mut [Line], stats: &mut WritingStats, outline: &mut [OutlineItem],
+    edits: &[(gpui_base::input::InputEdit, gpui_base::input::Rope)]) -> bool {
+    use gpui_base::input::RopeExt;
+    let [(edit, after)] = edits else { return false; };
+    let row = edit.start_position.row;
+    if row != edit.old_end_position.row || row != edit.new_end_position.row || cache.len() != after.lines_len() {
+        return false;
+    }
+    let last = row + 1 == cache.len();
+    let old = &mut cache[row];
+    let new = lines(&after.slice_line(row).to_string()).next().unwrap();
+    if new.heading != old.heading || new.fence != old.fence { return false; }
+    stats.chars = stats.chars - old.chars + new.chars;
+    stats.paragraphs = stats.paragraphs - usize::from(old.chars > 0) + usize::from(new.chars > 0);
+    if last { stats.lines = row + usize::from(new.bytes > 0); }
+    stats.minutes = stats.chars.div_ceil(300);
+    for h in outline {
+        if h.line > row { h.offset = h.offset - old.bytes + new.bytes; }
+        else if h.line < row && row < h.end { h.words = h.words - old.chars + new.chars; }
+    }
+    *old = new;
+    true
+}
+
+#[cfg(test)]
+fn single_line_edit(before: &str, after: &str, row: usize) -> (gpui_base::input::InputEdit, gpui_base::input::Rope) {
+    use gpui_base::input::{InputEdit, Rope, RopeExt};
+    let (old, new) = (Rope::from(before), Rope::from(after));
+    let start_byte = old.line_start_offset(row);
+    let old_end_byte = old.line_end_offset(row);
+    let new_end_byte = new.line_end_offset(row);
+    (InputEdit { start_byte, old_end_byte, new_end_byte, start_position: old.offset_to_point(start_byte),
+        old_end_position: old.offset_to_point(old_end_byte), new_end_position: new.offset_to_point(new_end_byte) }, new)
+}
+
+#[test]
+fn line_updates_keep_parent_counts_and_following_offsets() {
+    let before = "# 总览\n## 章节\n内容\n## 下一章\n";
+    let mut cache: Vec<_> = lines(before).collect();
+    let (mut stats, mut outline) = summarize(lines(before));
+    let mut old = before.to_owned();
+    for (row, value) in [(2, "a🐟b c"), (2, ""), (4, "末尾"), (4, "")] {
+        let mut parts: Vec<_> = old.split('\n').collect();
+        parts[row] = value;
+        let new = parts.join("\n");
+        assert!(update_lines(&mut cache, &mut stats, &mut outline, &[single_line_edit(&old, &new, row)]));
+        assert_eq!((stats.clone(), outline.clone()), summarize(lines(&new)));
+        old = new;
+    }
+    let heading = old.replace("\n\n", "\n# 新章\n");
+    assert!(!update_lines(&mut cache, &mut stats, &mut outline, &[single_line_edit(&old, &heading, 2)]));
+}
+
+#[test]
+#[ignore = "synthetic CPU comparison of full and incremental writing statistics"]
+fn writing_stats_cost() {
+    use std::{hint::black_box, time::Instant};
+    let a = "# 开始\n".to_owned() + &"## 小节\n普通正文示例与计数。\n".repeat(5000);
+    let b = a.replacen("普通正文", "修改的正文", 1);
+    let edits = [single_line_edit(&a, &b, 2), single_line_edit(&b, &a, 2)];
+    let mut cache: Vec<_> = lines(&a).collect();
+    let (mut stats, mut outline) = summarize(lines(&a));
+    let start = Instant::now();
+    for i in 0..100 { black_box(summarize(lines([&b, &a][i % 2]))); }
+    let full = start.elapsed();
+    let start = Instant::now();
+    for i in 0..100 {
+        assert!(update_lines(&mut cache, &mut stats, &mut outline, std::slice::from_ref(&edits[i % 2])));
+        black_box((&stats, &outline));
+    }
+    eprintln!("100 edits: full={full:?} incremental={:?}", start.elapsed());
+    assert_eq!((stats, outline), summarize(lines(&a)));
+}
+
+pub(super) fn fold_ranges(outline: &[OutlineItem]) -> Vec<gpui_base::input::FoldRange> {
+    outline.iter().filter(|h| h.end > h.line + 1)
+        .map(|h| gpui_base::input::FoldRange::new(h.line, h.end)).collect()
 }
 
 pub(super) fn active_outline(outline: &[OutlineItem], cursor: usize) -> Option<usize> {

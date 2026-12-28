@@ -201,7 +201,7 @@ mod tests {
             let frame = Frame::default();
             let slot = ToolSlot { part_index: 1, dimensions: Some((2, 3)), thumbnail: None, pending: true };
             let strip = |slot| ToolStrip::new(std::iter::once(slot), None).unwrap();
-            let window = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Preview {
+            let window = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| Preview {
                 frame: frame.clone(), forced: false, tracked: false, strip: strip(slot.clone()), extent: Rc::default(),
             })).unwrap();
             AnyWindowHandle::from(window).update(cx, |view, window, cx| {

@@ -437,7 +437,7 @@ mod tests {
         }
         gpui_platform::headless().run(|cx| {
             gpui_base::init(cx);
-            let win = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|cx| {
+            let win = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|cx| {
                 let mut picker = PanelPicker::default();
                 picker.open((), Rc::new(()));
                 Catalog { picker, focus: cx.focus_handle(), choices: (0..4096).map(|i|
@@ -486,7 +486,7 @@ mod tests {
             gpui_base::init(cx);
             let view = cx.new(|cx| Catalog { picker: Default::default(), focus: cx.focus_handle(), chosen: None,
                 rows: (0..500).map(|i| PickerChoice { label: format!("model-{i}"), value: i }).collect() });
-            let win = cx.open_window(WindowOptions::default(), |window, cx|
+            let win = cx.open_window_sync(WindowOptions::default(), |window, cx|
                 cx.new(|cx| gpui_base::Root::new(view.clone(), window, cx))).unwrap();
             let win = AnyWindowHandle::from(win);
             let key = |name, cx: &mut App| win.update(cx, |_, window, cx| {
@@ -562,7 +562,7 @@ mod tests {
                 }),
             });
             let view = cx.new(|cx| Catalog { picker: Default::default(), focus: [cx.focus_handle(), cx.focus_handle()], opened: 0 });
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(Default::default(), size(px(480.), px(800.))))),
                 ..Default::default()
             }, |window, cx| cx.new(|cx| gpui_base::Root::new(view.clone(), window, cx))).unwrap();

@@ -95,7 +95,7 @@ fn graph_receives_wheel_pan_and_reset_in_the_library() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut view = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::bounds(Pos::default(), size(px(1100.), px(840.))))),
             ..Default::default()
         }, |window, cx| {

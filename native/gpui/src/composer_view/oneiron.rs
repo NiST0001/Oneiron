@@ -92,7 +92,7 @@ pub(crate) fn editor_style(enabled: bool, forced: bool) -> InputEditorStyle {
     }
 }
 
-fn face(bounds: Bounds<Pixels>, stroke: bool) -> Option<gpui::Path<Pixels>> {
+fn face(bounds: Bounds<Pixels>, stroke: bool) -> Option<gpui::Path> {
     let inset = if stroke { px(0.5) } else { px(0.) };
     let l = bounds.left() + inset;
     let r = bounds.right() - inset;
@@ -184,11 +184,6 @@ pub(super) struct FloatingConversation {
     pub clearance: Rc<Cell<Pixels>>,
     pub bounds: ComposerBounds,
     pub topbar_inset: Pixels,
-}
-
-impl IntoElement for FloatingConversation {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
 }
 
 impl Element for FloatingConversation {

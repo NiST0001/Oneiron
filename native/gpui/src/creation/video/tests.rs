@@ -69,7 +69,7 @@ fn studio_wraps_without_squeezing_the_preview_and_mounts_one_tool_at_a_time() {
         });
         for (width, height) in [(1260., 1100.), (1260., 768.), (430., 1100.)] {
             let mut view = None;
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(width), px(height))))),
                 ..Default::default()
             }, |window, cx| {

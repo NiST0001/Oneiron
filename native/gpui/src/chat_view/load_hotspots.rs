@@ -94,7 +94,7 @@ fn synthetic_chat_layout_hotspots() {
     }
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
-        cx.open_window(Default::default(), |_, cx| cx.new(|_| Probe(rows))).unwrap();
+        cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| Probe(rows))).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

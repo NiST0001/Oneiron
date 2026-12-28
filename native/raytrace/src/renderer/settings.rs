@@ -186,7 +186,7 @@ impl Renderer {
             glass_edge_width: self.glass_edge_width, glass_color: self.glass_color,
             glass_opacity: self.glass_opacity, sharpen: self.sharpen, reflection_strength: self.reflection_strength,
             reflection_roughness: self.glass_roughness, background_blur: self.background_blur, glass_dispersion: self.glass_dispersion,
-            blur_quality: self.blur_quality,
+            blur_quality: self.blur_quality, wallpaper_blur: self.wallpaper_blur,
             exposure: self.exposure_ev,
             light_exposure: self.light_exposure, light_attenuation: self.light_attenuation,
             reflection_exposure: self.reflection_exposure, reflection_attenuation: self.reflection_attenuation,
@@ -275,7 +275,7 @@ impl Renderer {
                 self.set_live_options(self.startup_options)?;
                 self.reset_global_appearance()
             }
-            Control::UiLights | Control::GlassReflections | Control::BlurQuality => unreachable!("global controls dispatched above"),
+            Control::UiLights | Control::GlassReflections | Control::BlurQuality | Control::WallpaperBlur => unreachable!("global controls dispatched above"),
         }
     }
     fn reset_global_appearance(&mut self) -> Result<(), String> {
@@ -317,7 +317,7 @@ impl Renderer {
                 optics.pipelines.alternate_lens.as_ref().expect("opposite lens recipe")
             } else { &optics.pipelines.lens });
             let frame = &optics.frame;
-            let media = self.image_background.as_ref().map(|image| image.view());
+            let media = self.direct_media();
             let optical = frame.optical_group(&self.device, lens, &optics.uniform, &optics.lens_input_uniform,
                 &optics.ui_material_buffer, &optics.ui_lights_buffer, &optics.ui_style_buffer, &optics.buffers, media);
             let resolve = frame.resolve_group(&self.device, lens, &optics.uniform, &optics.lens_input_uniform,
@@ -447,7 +447,7 @@ impl Renderer {
             self.check_error()?;
             return Ok(true);
         }
-        if !appearance::supported(3001, c) {
+        if c != Control::WallpaperBlur && !appearance::supported(3001, c) {
             if edit.inherit { return Err("global defaults have no parent override".into()); }
             return Ok(false);
         }
@@ -456,6 +456,7 @@ impl Renderer {
         apply_global_appearance_edit(&mut after, edit)?;
         if before.get(c) == after.get(c) && before.override_mask == after.override_mask { return Ok(true); }
         self.set_global_appearance(&after);
+        if c == Control::WallpaperBlur { return Ok(true); }
         // A source-only edit belongs to the snapshot even when every receiver
         // is masked or already displays this value. Chat uses raw globals.
         let visible_change = is_lamp_control(c)
@@ -476,6 +477,7 @@ impl Renderer {
         self.background_blur = v.background_blur;
         self.glass_dispersion = v.glass_dispersion;
         self.blur_quality = v.blur_quality;
+        self.set_wallpaper_blur(v.wallpaper_blur);
         self.glass_brightness = v.glass_brightness;
         self.ui_color = v.ui_color;
         self.ui_brightness = v.ui_brightness;

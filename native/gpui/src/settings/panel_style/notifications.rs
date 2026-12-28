@@ -114,7 +114,7 @@ fn repeated_frames_keep_one_measured_plate_and_new_receipts_replace_it() {
             let count = &cx.global::<Plates>().0;
             count.set(count.get() + 1);
         }, |_, _, _, _| {}).absolute().inset_0().into_any_element())));
-        let win = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| Page)).unwrap();
+        let win = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| Page)).unwrap();
         AnyWindowHandle::from(win).update(cx, |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);

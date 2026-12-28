@@ -133,7 +133,7 @@ fn session_slots_reserve_real_gap_without_changing_group_faces() {
 fn catalog_notice_preserves_selection_without_triggering_a_refresh() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
             let mut view = SidebarView::new(window, cx, Default::default(), false);
             let path = "/fixture/project/session.jsonl";
             view.set_backend_sessions("/fixture/project", vec![(path.into(), "已保存".into())]);
@@ -188,7 +188,7 @@ fn settled_session_list_clips_and_scrolls_above_the_measured_footer() {
                 ..Default::default()
             };
             let handle = cx
-                .open_window(options, |win, cx| {
+                .open_window_sync(options, |win, cx| {
                     cx.new(|cx| {
                         let mut view = SidebarView::new(win, cx, shared.clone(), forced);
                         view.start_in_sessions();
@@ -283,7 +283,7 @@ fn settled_session_list_clips_and_scrolls_above_the_measured_footer() {
                     assert_eq!(view.session_row_count(), 2);
                     assert_eq!(
                         view.preview_chat_route(),
-                        (false, "18:/demo/oneiron-feature/demo/sessions/sidebar".into())
+                        (false, "21:/demo/oneiron-feature/demo/sessions/sidebar".into())
                     );
                     view.tree.toggle(project);
                     assert_eq!(view.tree.selected(), Some(&key));
@@ -317,7 +317,7 @@ fn session_document_lights_follow_file_strokes_without_moving_the_title() {
         cx.set_global(Measurements::default());
         let frame = Frame::default();
         frame.borrow_mut().lighting = true;
-        let handle = cx.open_window(Default::default(), |win, cx| {
+        let handle = cx.open_window_sync(Default::default(), |win, cx| {
             let sidebar = cx.new(|cx| {
                 let mut view = SidebarView::new(win, cx, Default::default(), false);
                 view.start_in_sessions();
@@ -439,7 +439,7 @@ fn child_rows_follow_the_exact_parent_and_use_independent_fold_and_click_targets
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         cx.set_global(Measurements { record_slots: true, ..Default::default() });
-        let handle = cx.open_window(Default::default(), |win, cx| cx.new(|cx| {
+        let handle = cx.open_window_sync(Default::default(), |win, cx| cx.new(|cx| {
             let mut view = SidebarView::new(win, cx, Default::default(), false);
             view.start_in_sessions();
             view.set_shell_style(true, 0., cx);
@@ -501,7 +501,7 @@ fn expanded_catalog_builds_only_visible_rows_and_reuses_projection_on_scroll() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         cx.set_global(Measurements { record_slots: true, ..Default::default() });
-        let handle = cx.open_window(WindowOptions {
+        let handle = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::bounds(point(px(0.), px(0.)), size(px(1000.), px(800.))))),
             ..Default::default()
         }, |win, cx| cx.new(|cx| {
@@ -658,7 +658,7 @@ fn ordinary_selection_and_equal_directory_receipts_keep_scrolled_row_geometry() 
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         cx.set_global(Measurements { record_slots: true, ..Default::default() });
-        let handle = cx.open_window(WindowOptions {
+        let handle = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::bounds(point(px(0.), px(0.)), size(px(1000.), px(800.))))),
             ..Default::default()
         }, |win, cx| cx.new(|cx| {
@@ -744,7 +744,7 @@ fn mouse_routes_surviving_and_partly_revealed_rows_but_rejects_a_hidden_or_repla
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         cx.set_global(Measurements { record_slots: true, ..Default::default() });
-        let handle = cx.open_window(WindowOptions {
+        let handle = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui::bounds(point(px(0.), px(0.)), size(px(1000.), px(800.))))),
             ..Default::default()
         }, |win, cx| cx.new(|cx| {
@@ -950,6 +950,8 @@ fn mouse_routes_surviving_and_partly_revealed_rows_but_rejects_a_hidden_or_repla
         assert!(drag(cx, 2, 3, Some(true), false).is_empty());
         assert!(!sidebar.read(cx).sorting.enabled);
         assert!(drag(cx, 2, 4, Some(true), true).is_empty(), "different parent");
+        assert!(drag(cx, 4, 2, None, true).is_empty());
+        assert_eq!(moves.take(), vec![(ROOT_ROUTE.to_owned(), Some("folder".to_owned())), (ROUTE.to_owned(), None)]);
         assert!(sidebar.read(cx).sorting.enabled);
         let expected = serde_json::json!({"type":"reorderItems","cwd":CWD,"items":[
             {"kind":"folder","id":"folder"},{"kind":"session","path":"/fixture/root.jsonl"}]});

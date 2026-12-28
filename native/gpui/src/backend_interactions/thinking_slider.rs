@@ -563,10 +563,6 @@ impl PointerInput {
 
 /// Keep the track's layout slot while clipping it out of hit testing, Tab and a11y.
 struct Aperture { track: AnyElement, input: PointerInput, focus: FocusHandle }
-impl IntoElement for Aperture {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
 impl Element for Aperture {
     type RequestLayoutState = ();
     type PrepaintState = bool;

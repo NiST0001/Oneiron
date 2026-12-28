@@ -1,6 +1,14 @@
 //! CPU-only planning for replay into the admitted physical source rectangles.
+use crate::projected_text::ProjectedScene;
 use crate::text_outline::{MONO_GLYPH_TAG, TextOutline, params_bytes};
-use gpui::{AtlasTile, Bounds, Path, PrimitiveBatch, ScaledPixels, Scene, TransformationMatrix};
+use gpui::{AtlasTile, Bounds, PaintedPath, Primitive, PrimitiveBatch, ScaledPixels, Scene, TransformationMatrix};
+
+// PaintedPath shares its binned tiles via Rc. Primitive exposes their painted
+// extent and clip without copying the curves or packing a second GPU stream.
+pub(crate) fn path_geometry(path: &PaintedPath) -> (Bounds<ScaledPixels>, Bounds<ScaledPixels>) {
+    let primitive = Primitive::Path(path.clone());
+    (*primitive.bounds(), primitive.content_mask().bounds)
+}
 
 /// Slice only quad batches that contain a barrier. All other batches preserve
 /// the renderer's exact instance ranges, textures, and grouping (notably paths).
@@ -41,12 +49,12 @@ pub(crate) fn source_batches(
 /// One ordered traversal of the admitted source. Bit i marks a possible write
 /// to scissor i; a batch with no bits is absent. Plan whole batches, including
 /// any out-of-crop instances in a retained batch, especially path raster groups.
-pub(crate) fn replay_batches<const N: usize>(
-    scene: &Scene,
+pub(crate) fn replay_batches<'a, const N: usize>(
+    scene: &'a ProjectedScene<'_>,
     barriers: [usize; 2],
     scissors: [Option<[u32; 4]>; N],
     outline: Option<TextOutline>,
-) -> impl Iterator<Item = (PrimitiveBatch, u8)> + '_ {
+) -> impl Iterator<Item = (PrimitiveBatch, u8)> + 'a {
     let bytes = params_bytes(outline);
     let word = |i: usize| f32::from_ne_bytes(bytes[i..i + 4].try_into().unwrap());
     let radius = word(0);
@@ -59,10 +67,8 @@ pub(crate) fn replay_batches<const N: usize>(
         radius
     };
     let crops = Crops::new(scissors);
-    let projections = crate::projected_text::Projections::read(&scene.quads);
-    let panels = projections.panels();
     source_batches(scene, barriers).filter_map(move |batch| {
-        let mask = crops.for_batch(scene, &batch, glyph_radius, &projections, &panels);
+        let mask = crops.for_batch(scene, &batch, glyph_radius);
         (mask != 0).then_some((batch, mask))
     })
 }
@@ -72,7 +78,6 @@ pub(crate) fn replay_batches<const N: usize>(
 // f32 position math, raster edge setup and AA. Exceptional coordinates are
 // deliberately uncertified (None), including nonfinite / negative dimensions.
 const EDGE: f32 = 1.0;
-const PATH_EDGE: f32 = EDGE + 1.0; // allow the resolved path's sampling fringe
 const COORD_LIMIT: f32 = 65_536.0;
 type Rect = [f32; 4]; // left, top, right, bottom
 
@@ -149,8 +154,9 @@ impl<const N: usize> Crops<N> {
         hits
     }
 
-    fn for_batch(&self, scene: &Scene, batch: &PrimitiveBatch, glyph_radius: f32,
-        projections: &crate::projected_text::Projections, panels: &crate::projected_text::Projections) -> u8 {
+    fn for_batch(&self, scene: &ProjectedScene<'_>, batch: &PrimitiveBatch, glyph_radius: f32) -> u8 {
+        let projections = &scene.text;
+        let panels = &scene.panels;
         // Geometry alone suffices for these proofs. Do not narrow the GPU
         // masks, assume any alpha/atlas contents, or use an optical silhouette:
         // the complete admitted rectangle may provide donors for the lens.
@@ -159,15 +165,8 @@ impl<const N: usize> Crops<N> {
             PrimitiveBatch::Underlines(r) => self.any(scene.underlines[r.clone()].iter().map(|p| envelope(projections.geometry(p.order, p.bounds, p.content_mask.bounds).0, EDGE, EDGE))),
             PrimitiveBatch::PolychromeSprites { range, .. } => self.any(scene.polychrome_sprites[range.clone()].iter().map(|p| envelope(panels.geometry(p.order, p.bounds, p.content_mask.bounds).0, EDGE, EDGE))),
             PrimitiveBatch::Shadows(r) => self.any(scene.shadows[r.clone()].iter().map(|p| {
-                // Match vs_shadow's inset geometry and 3-sigma Gaussian tail.
-                if p.inset != 0 {
-                    envelope(p.element_bounds, EDGE, EDGE)
-                } else if p.blur_radius.0 >= 0.0 {
-                    let pad = EDGE + 3.0 * p.blur_radius.0;
-                    envelope(p.bounds, pad, pad)
-                } else {
-                    None
-                }
+                // GPUI supplies the full draw extent, including the Gaussian tail.
+                envelope(p.bounds, EDGE, EDGE)
             })),
             PrimitiveBatch::MonochromeSprites { range, .. } => self.any(scene.monochrome_sprites[range.clone()].iter().map(|p| {
                 let (bounds, _) = projections.geometry(p.order, p.bounds, p.content_mask.bounds);
@@ -180,30 +179,14 @@ impl<const N: usize> Crops<N> {
                 // only occupy a subset of this envelope.
                 glyph_envelope(bounds, p.tile, p.transformation, glyph_radius)
             })),
-            PrimitiveBatch::Paths(r) => self.paths(&scene.paths[r.clone()]),
-            PrimitiveBatch::Surfaces(_) => self.all, // no certified footprint
-        }
-    }
-
-    fn paths(&self, paths: &[Path<ScaledPixels>]) -> u8 {
-        let Some(first) = paths.first() else { return 0 };
-        let bounds = |path: &Path<ScaledPixels>| {
-            // Validate before GPUI's min/max intersection can hide invalid input.
-            envelope(path.bounds, 0.0, 0.0)?;
-            envelope(path.content_mask.bounds, 0.0, 0.0)?;
-            Some(path.clipped_bounds())
-        };
-        if paths.last().is_some_and(|p| p.order == first.order) {
-            self.any(paths.iter().map(|p| envelope(bounds(p)?, PATH_EDGE, PATH_EDGE)))
-        } else {
-            // Match draw_paths_from_intermediate: a mixed-order batch has
-            // one composite sprite for the union. Keep its complete raster
-            // pass if the sprite can sample the crop, even in a gap between
-            // two constituent paths. Never scissor the intermediate itself.
-            let union = bounds(first).and_then(|first| {
-                paths[1..].iter().try_fold(first, |acc, p| Some(acc.union(&bounds(p)?)))
-            });
-            self.hits(self.all, union.and_then(|r| envelope(r, PATH_EDGE, PATH_EDGE)))
+            // Tiles now draw directly; gaps between paths have no composite sprite.
+            PrimitiveBatch::Paths(r) => self.any(scene.paths[r.clone()].iter().map(|p| {
+                let (bounds, mask) = path_geometry(p);
+                envelope(bounds, 0.0, 0.0)?;
+                envelope(mask, 0.0, 0.0)?;
+                envelope(bounds.intersect(&mask), EDGE, EDGE)
+            })),
+            PrimitiveBatch::Surfaces(_) | PrimitiveBatch::NativeViews(_) => self.all,
         }
     }
 }

@@ -28,7 +28,8 @@ pub(super) fn buffer_types(module: &Module, version: u32) -> Option<HandleSet<Ty
     for (handle, ty) in module.types.iter().rev() {
         match ty.inner {
             TypeInner::BindingArray { .. } | TypeInner::CooperativeMatrix { .. }
-            | TypeInner::RayQuery { .. } | TypeInner::AccelerationStructure { .. } => return None,
+            | TypeInner::RayQuery { .. } | TypeInner::HitObject
+            | TypeInner::AccelerationStructure { .. } => return None,
             TypeInner::Matrix { rows: VectorSize::Bi, .. } if uniform.contains(handle) => return None,
             _ => {}
         }

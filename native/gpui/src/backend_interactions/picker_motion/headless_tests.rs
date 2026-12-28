@@ -47,7 +47,7 @@ fn long_catalog_lays_out_only_aperture_cards_and_ghost_has_no_input() {
         let requests = Rc::new(RefCell::new(Vec::new()));
         let glass = crate::controls::content_glass::Frame::default();
         let mut panel = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(500.), px(400.))))),
             ..Default::default()
         }, |window, cx| {
@@ -283,7 +283,7 @@ fn picker_push_pull_paints_at_prepaint_pose_and_isolates_real_wheel_packets() {
         let transcript = ScrollHandle::new();
         let painted = Rc::new(Cell::new(None));
         let mut fixture = None;
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(500.), px(400.))))),
             ..Default::default()
         }, |_, cx| {

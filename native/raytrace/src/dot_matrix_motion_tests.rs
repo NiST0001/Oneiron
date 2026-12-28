@@ -42,6 +42,7 @@ fn offscreen_draw<'a>(device: &'a wgpu::Device, queue: &'a wgpu::Queue, (width, 
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
     let row_bytes = width * PIXEL_BYTES as u32;

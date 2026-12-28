@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitest/config'
-import { version } from './package.json'
-import { TEST_FILE_PATTERNS } from './tests/test-files'
+import manifest from './package.json' with { type: 'json' }
+import { TEST_FILE_PATTERNS } from './tests/test-files.ts'
 
 export default defineConfig({
-  define: { __ONEIRON_APP_VERSION__: JSON.stringify(version) },
+  define: { __ONEIRON_APP_VERSION__: JSON.stringify(manifest.version) },
   test: {
     environment: 'node',
     setupFiles: ['./tests/pi-agent-dir.ts'],

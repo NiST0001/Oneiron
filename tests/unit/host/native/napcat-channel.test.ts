@@ -37,8 +37,11 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
     await expect(service.napcat('b', request)).rejects.toThrow()
     expect(await service.napcat('a', { operation: 'friends', appId: '123' })).toEqual([{ id: '42', name: 'B' }])
     expect(await service.napcat('a', request)).toEqual({ messageId: '17' })
-    expect(service.recentQQ(bot)[0]?.source).toContain('OneBot 12')
-    expect(service.recentQQ(bot)[0]?.messages).toMatchObject([{ botId: 'a', text: 'hello' }])
+    const history = service.recentQQ(bot)
+    expect(history).toMatchObject([
+      { source: expect.stringContaining('OneBot 12'), messages: [{ botId: null, text: 'hi' }] },
+      { source: expect.stringContaining('OneBot 12'), messages: [{ botId: 'a', text: 'hello' }] }
+    ])
     await service.update('a', { ...key, block: { kind: 'user', id: '42', enabled: true } })
     await expect(service.napcat('a', request)).rejects.toThrow('黑名单')
     expect(send).toHaveBeenCalledOnce()

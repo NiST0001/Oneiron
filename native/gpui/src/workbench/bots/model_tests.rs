@@ -53,13 +53,16 @@ fn bot_feed_requests_more_history_only_near_the_bottom() {
             p.wire.set_scope(BusinessScope { epoch: 1, selection: 1, target: None, active: true });
             p.selected = json!({"botId":"a","name":"A"});
             p.show(Page::Memories, Value::Null);
-            let items: Vec<_> = (0..20).map(|id| if id == 0 { json!({"id":id,"changes":[]}) }
-                else if id == 2 { json!({"id":id,"failure":"说明".repeat(100)}) }
-                else { json!({"id":id}) }).collect();
+            let items: Vec<_> = (0..20).map(|id| match id {
+                0 => json!({"id":id,"changes":[]}),
+                2 => json!({"id":id,"changes":[{"operation":"update","content":"说明".repeat(100)}]}),
+                3 => json!({"id":id,"failure":"失败"}),
+                _ => json!({"id":id,"changes":[{"operation":"update","content":"简述"}]}),
+            }).collect();
             p.facts = json!({"history":true,"items":items,"hasMore":true});
             p
         });
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(720.), px(480.))))),
             ..Default::default()
         }, |window, cx| cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
@@ -71,6 +74,7 @@ fn bot_feed_requests_more_history_only_near_the_bottom() {
             let scroll = p.scroll.clone();
             cx.update_window(win.into(), |_, window, _| {
                 assert!(flow.bounds(grid, 0, window).is_empty());
+                assert!(flow.bounds(grid, 3, window).is_empty());
                 let short = flow.bounds(grid, 1, window);
                 let tall = flow.bounds(grid, 2, window);
                 assert!(tall.size.height > short.size.height);
@@ -122,7 +126,7 @@ fn status_agent_headers_toggle_independently_during_refresh() {
             p.facts = json!({"agents":[{"role":"decision","run":{"status":"completed","output":"结果"}}],
                 "workers":[{"session":"w","run":{"status":"running","task":"检查文件"}}]});
         });
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(880.), px(800.))))),
             ..Default::default()
         }, |window, cx| cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
@@ -169,7 +173,7 @@ fn local_instances_join_all_profile_choices_without_blocking_or_overwriting_the_
         });
         let tickets = Rc::new(Cell::new(0));
         let panel = cx.new(|_| BotPanel::new(tickets.clone(), false));
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(880.), px(800.))))),
             ..Default::default()
         }, |window, cx| cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();

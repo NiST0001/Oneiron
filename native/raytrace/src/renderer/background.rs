@@ -79,10 +79,28 @@ impl Renderer {
         if let (Some(optics), Some((source, lens))) = (&mut self.optics, groups) {
             optics.frame.frost.source = source;
             optics.frame.lens_optics = lens;
+            optics.frame.wallpaper_filter = None;
         }
         self.invalidate_dot_background();
         Ok(())
     }
+    pub(super) fn direct_media(&self) -> Option<&wgpu::TextureView> {
+        self.image_background.as_ref().filter(|_| self.wallpaper_blur == 0.0).map(|image| image.view())
+    }
+
+    pub(super) fn set_wallpaper_blur(&mut self, value: f32) {
+        if self.wallpaper_blur == value { return; }
+        let switch = (self.wallpaper_blur == 0.0) != (value == 0.0);
+        self.wallpaper_blur = value;
+        if switch && let (Some(image), Some(optics)) = (&self.image_background, &mut self.optics) {
+            let media = (value == 0.0).then_some(image.view());
+            let (source, lens) = optics.background_bindings(&self.device, media);
+            optics.frame.frost.source = source;
+            optics.frame.lens_optics = lens;
+        }
+        self.invalidate_dot_background();
+    }
+
     fn invalidate_dot_background(&mut self) {
         if let Some(optics) = &mut self.optics {
             optics.frame.background_valid = false;
@@ -101,7 +119,8 @@ impl Renderer {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let created = crate::image_background::ImageBackground::new(&self.device, &self.queue, width, height, rgba)
             .map(|image| {
-                let groups = self.optics.as_ref().map(|optics| optics.background_bindings(&self.device, Some(image.view())));
+                let groups = self.optics.as_ref().map(|optics| optics.background_bindings(&self.device,
+                    (self.wallpaper_blur == 0.0).then_some(image.view())));
                 (image, groups)
             });
         if let Some(error) = pollster::block_on(scope.pop()) { return Err(format!("image background validation: {error}")); }
@@ -110,6 +129,7 @@ impl Renderer {
         if let (Some(optics), Some((source, lens))) = (&mut self.optics, groups) {
             optics.frame.frost.source = source;
             optics.frame.lens_optics = lens;
+            optics.frame.wallpaper_filter = None;
             optics.frame.frost_valid = false;
             optics.frame.lens_valid = false;
         }

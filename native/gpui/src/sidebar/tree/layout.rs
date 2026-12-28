@@ -112,6 +112,29 @@ impl Siblings {
         }
     }
 
+    pub(in crate::sidebar) fn same_parent(&self, target: &Row) -> bool {
+        self.rows.iter().any(|row| row.same_target(target))
+    }
+
+    pub(in crate::sidebar) fn session_destination(&self, tree: &Tree, target: &Row) -> Option<FolderTarget> {
+        let Row::Session { key: source, .. } = &self.rows[self.from] else { return None; };
+        let Row::Session { key, .. } = target else { return None; };
+        let row = tree.catalog_target(key)?;
+        if tree.catalog_target(source)?.cwd != row.cwd { return None; }
+        let layout = &tree.display_organizers.get(&row.cwd)?.layout;
+        let folder = layout.placements.get(row.session_path.as_deref()?).and_then(|p| p.folder.as_ref());
+        let current = match &self.parent {
+            Some(NodeKey::BackendFolder { id, .. }) => Some(id.as_ref()),
+            _ => None,
+        };
+        if current == folder.map(String::as_str) { return None; }
+        let label = match folder {
+            Some(id) => layout.folders.iter().find(|f| &f.id == id)?.name.clone(),
+            None => crate::i18n::tr("根目录").into(),
+        };
+        Some(FolderTarget { id: folder.cloned(), label })
+    }
+
     pub(in crate::sidebar) fn destination(&self, target: &Row, after: bool) -> Option<usize> {
         let at = self.rows.iter().position(|r| r.same_target(target))?;
         crate::sidebar::row_drag::destination(self.from, at, after)
@@ -125,6 +148,12 @@ impl Siblings {
 }
 
 impl Tree {
+    pub(in crate::sidebar) fn session_destinations(&self, cwd: &str, path: &str) -> Vec<FolderTarget> {
+        let Some(tree) = self.display_organizers.get(cwd) else { return Vec::new(); };
+        let parent = tree.layout.placements.get(path).and_then(|p| p.folder.as_deref());
+        crate::glass_window::session_dialog::destinations(&tree.layout.folders, None, parent)
+    }
+
     pub(in crate::sidebar) fn draggable(&self, row: &Row) -> bool {
         match row {
             Row::Group { key: NodeKey::BackendProject(_) | NodeKey::BackendBranch(_), .. } => true,

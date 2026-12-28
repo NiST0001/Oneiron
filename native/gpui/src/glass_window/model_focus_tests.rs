@@ -22,7 +22,7 @@ fn f12_restore_consumes_the_original_search_and_respects_current_focus() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut page = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let focus_page = cx.new(|cx| FocusPage {
                 search: cx.new(|cx| TextareaState::new(window, cx)),
                 panel: cx.focus_handle(),

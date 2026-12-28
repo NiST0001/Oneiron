@@ -20,11 +20,6 @@ impl DrawerButton {
     }
 }
 
-impl IntoElement for DrawerButton {
-    type Element = Self;
-    fn into_element(self) -> Self { self }
-}
-
 impl Element for DrawerButton {
     type RequestLayoutState = ();
     type PrepaintState = bool;

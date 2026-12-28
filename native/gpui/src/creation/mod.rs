@@ -231,7 +231,7 @@ fn long_creation_hint_wraps_inside_its_panel() {
         gpui_base::init(cx);
         let measured = Rc::new(Cell::new(None));
         let probe = measured.clone();
-        let win = cx.open_window(WindowOptions {
+        let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(400.), px(300.))))),
             ..Default::default()
         }, move |_, cx| cx.new(|_| Probe(probe))).unwrap();

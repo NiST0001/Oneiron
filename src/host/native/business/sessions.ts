@@ -128,17 +128,21 @@ export function createNativeP4SessionsDomain(ports: NativeP4SessionsPorts): Nati
           if (edit.type !== 'setFolderCollapsed') {
             if (!ports.captureWorktree) throw new Error('Sidebar worktree unavailable')
             guard = await ports.captureWorktree(cwd, assertCurrent)
-            if (edit.type === 'archiveSession' || edit.type === 'reorderItems') {
+            if (edit.type === 'archiveSession' || edit.type === 'moveSession' || edit.type === 'reorderItems') {
               rows = rowsFor(cwd, await ports.listSessions(cwd))
             }
           }
           let change: SessionOrganizationChange
-          if (edit.type === 'archiveSession') {
+          if (edit.type === 'archiveSession' || edit.type === 'moveSession') {
             const row = rows.find(item => item.path === edit.path && item.sessionId === edit.sessionId)
             if (!row) throw new Error('Sidebar session changed')
-            const saved = organization.sessions.find(item => item.cwd === cwd && item.path === row.path)
-            const title = saved?.title ?? row.title
-            change = { type: 'setSession', cwd, path: row.path, archived: true, ...(title ? { title } : {}) }
+            if (edit.type === 'moveSession') {
+              change = { type: 'setSession', cwd, path: row.path, folderId: edit.folderId }
+            } else {
+              const saved = organization.sessions.find(item => item.cwd === cwd && item.path === row.path)
+              const title = saved?.title ?? row.title
+              change = { type: 'setSession', cwd, path: row.path, archived: true, ...(title ? { title } : {}) }
+            }
           } else change = edit
           scopedChange(change, organization, cwd, rows)
           guard()

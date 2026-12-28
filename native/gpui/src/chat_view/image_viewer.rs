@@ -60,43 +60,44 @@ pub(super) fn enlarge_part(source: impl Into<ImageSource>, original: Option<Orig
     move |event, window, cx| {
         if event.click_count() == 2 && primary_activation(event) {
             cx.stop_propagation();
-            open(source.clone(), original.clone().map(|read| (read, part)), window, cx);
+            open(source.clone(), original.clone().map(|read| (read, part)), window, cx).detach();
         }
     }
 }
 
-fn open(source: ImageSource, original: Option<(Original, u64)>, window: &mut Window, cx: &mut App) {
+fn open(source: ImageSource, original: Option<(Original, u64)>, window: &mut Window, cx: &mut App) -> gpui::Task<()> {
     let display_id = window.display(cx).map(|d| d.id());
     let bounds = Bounds::centered(display_id, window.viewport_size(), cx);
     let options = WindowOptions { display_id, window_bounds: Some(WindowBounds::Fullscreen(bounds)),
         app_id: Some("dev.oneiron.native".into()), ..Default::default() };
     let parent = window.window_handle();
-    cx.defer(move |cx| {
-        if let Err(error) = cx.open_window(options, move |w, cx| {
-            w.set_window_title(crate::i18n::tr("消息中的图像"));
-            cx.new(|cx| {
-                let focus = cx.focus_handle();
-                w.focus(&focus, cx);
-                cx.on_release(move |_: &mut Viewer, cx| {
-                    let _ = parent.update(cx, |_, w, _| w.activate_window());
+    let opening = cx.open_window(options, move |w, cx| {
+        w.set_window_title(crate::i18n::tr("消息中的图像"));
+        cx.new(|cx| {
+            let focus = cx.focus_handle();
+            w.focus(&focus, cx);
+            cx.on_release(move |_: &mut Viewer, cx| {
+                let _ = parent.update(cx, |_, w, _| w.activate_window());
+            }).detach();
+            if let Some((read, part)) = original {
+                cx.spawn(async move |viewer, cx| {
+                    let full = cx.background_executor().spawn(read.read(part)).await;
+                    let _ = viewer.update(cx, |viewer: &mut Viewer, cx| {
+                        if let Some(full) = full {
+                            viewer.source = full.into();
+                            cx.notify();
+                        }
+                    });
                 }).detach();
-                if let Some((read, part)) = original {
-                    cx.spawn(async move |viewer, cx| {
-                        let full = cx.background_executor().spawn(read.read(part)).await;
-                        let _ = viewer.update(cx, |viewer: &mut Viewer, cx| {
-                            if let Some(full) = full {
-                                viewer.source = full.into();
-                                cx.notify();
-                            }
-                        });
-                    }).detach();
-                }
-                Viewer { source, focus, viewport: Default::default() }
-            })
-        }) {
+            }
+            Viewer { source, focus, viewport: Default::default() }
+        })
+    });
+    cx.spawn(async move |_| {
+        if let Err(error) = opening.await {
             eprintln!("[oneiron] image viewer: {error}");
         }
-    });
+    })
 }
 
 impl Render for Viewer {
@@ -128,12 +129,12 @@ impl Render for Viewer {
 fn chat_image_viewer_closes_only_the_preview() {
     use gpui::{AnyWindowHandle, Keystroke, PlatformInput, RenderImage};
     gpui_platform::headless().run(|cx| {
-        let parent = AnyWindowHandle::from(cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
+        let parent = AnyWindowHandle::from(cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| gpui::Empty)).unwrap());
         cx.to_async().spawn(async move |cx| {
             cx.update(|cx| parent.update(cx, |_, w, cx| {
                 let image = RenderImage::new([image::Frame::new(image::RgbaImage::new(3, 5))]);
-                open(std::sync::Arc::new(image).into(), None, w, cx);
-            }).unwrap());
+                open(std::sync::Arc::new(image).into(), None, w, cx)
+            }).unwrap()).await;
             cx.update(|cx| {
                 let child = cx.windows().into_iter().find(|w| *w != parent).unwrap();
                 child.update(cx, |root, w, cx| {

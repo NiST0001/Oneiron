@@ -141,6 +141,7 @@ export async function checkSdkPatch(path) {
   const inheritedRecord = join(root, 'app-inherited-env')
   await executable(binary, `#!/bin/sh
 pwd -P > '${cwdRecord}'
+printf '%s' "\${ONEIRON_NATIVE_DESKTOP_STARTUP-}" > '${join(root, 'desktop-startup')}'
 printf '%s\\n' "\${HOME-}" "\${XDG_CONFIG_HOME-}" "\${XDG_DATA_HOME-}" "\${XDG_CACHE_HOME-}" > '${envRecord}'
 printf '%s\\n' "\${OPENAI_API_KEY+x}" "\${CUSTOM_PROVIDER_TOKEN+x}" "\${HTTPS_PROXY+x}" "\${http_proxy+x}" "\${WAYLAND_DISPLAY+x}" "\${DISPLAY+x}" "\${DBUS_SESSION_BUS_ADDRESS+x}" "\${ONEIRON_NATIVE_UI_LIGHTS-unset}" "\${ONEIRON_NATIVE_GLASS_REFLECTIONS-unset}" "\${ONEIRON_NATIVE_GLASS_QUALITY-unset}" > '${inheritedRecord}'
 printf '%s\\n' "$@" > '${record}'
@@ -200,11 +201,11 @@ import { appendFileSync, existsSync, lstatSync, realpathSync, writeFileSync } fr
 import { dirname, join } from 'node:path'
 export async function build(config) {
   const main = config.build.outDir, stage = dirname(main), cwd = realpathSync(process.cwd())
-  const { input, external, preserveEntrySignatures, output } = config.build.rollupOptions
+  const { input, external, preserveEntrySignatures, output } = config.build.rolldownOptions
   assert.equal(config.root, cwd)
   assert.equal(config.mode, 'production')
   assert.equal(config.configFile, false)
-  assert.equal(config.envFile, false)
+  assert.equal(config.envDir, false)
   assert.equal(config.publicDir, false)
   assert.equal(config.cacheDir, join(stage, '.vite-cache'))
   assert.equal(main, join(stage, 'main'))
@@ -471,7 +472,7 @@ console.log(JSON.stringify({ argv, mode: process.env.NODE_ENV, token: process.en
   const config = windows ? 'roaming' : process.platform === 'darwin' ? 'Library/Application Support' : '.config'
   assert.deepEqual(app.argv.slice(4), ['--interactive', ...workspace(join(stage, 'main/agent-sidecar.mjs'),
     join(home, config, 'oneiron'), join(home, '.pi/agent'), join(stage, 'main/agent-runtime.mjs')),
-    '--ui-preferences', join(root, 'native/gpui/ui-preferences.local.json')])
+    '--ui-preferences', join(home, config, 'oneiron/ui-preferences.local.json')])
   assert.equal(app.mode, 'development')
   assert.equal(app.token, 'fixture')
   await assert.rejects(lstat(stage), { code: 'ENOENT' })
@@ -496,7 +497,7 @@ linuxTest('default launches warm reuse per checkout, with distinct stages and un
       const profile = join(home, '.config/oneiron'), sdk = join(home, '.pi/agent')
       const expected = stage => ['--interactive', ...workspace(
         join(stage, 'main/agent-sidecar.mjs'), profile, sdk, join(stage, 'main/agent-runtime.mjs')
-      ), '--ui-preferences', join(root, 'native/gpui/ui-preferences.local.json')]
+      ), '--ui-preferences', join(profile, 'ui-preferences.local.json')]
 
       const { stderr } = await launch()
       assert.match(stderr, /starting Oneiron development window/)
@@ -693,6 +694,53 @@ linuxTest('a fallback stage accepts an equivalent dependency link during the bui
       await assert.rejects(lstat(stage), { code: 'ENOENT' })
     }
   } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+linuxTest('Cargo starts before the Node cache scans sources, including warm hits', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-scan-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { launchWithCargo, env } = await recordingLauncher(root)
+  await stubBundler(root)
+  await mkdir(join(root, 'src'), { recursive: true })
+  const trace = join(root, 'trace.mjs')
+  await writeFile(trace, `import fs from 'node:fs'
+import cp from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+const spawn = cp.spawn
+cp.spawn = (file, ...args) => {
+  const child = spawn(file, ...args)
+  if (file.endsWith('/cargo') && child.pid) console.error('spawned cargo')
+  return child
+}
+const read = fs.readdirSync
+fs.readdirSync = (path, ...args) => {
+  if (path === ${JSON.stringify(join(root, 'src'))}) console.error('scanning sources')
+  return read(path, ...args)
+}
+syncBuiltinESMExports()
+`)
+  env.NODE_OPTIONS = `--import=${pathToFileURL(trace).href}`
+  for (const result of ['built and cached', 'cache hit']) {
+    const { stderr } = await launchWithCargo()
+    const start = stderr.indexOf('spawned cargo')
+    assert.ok(start >= 0 && start < stderr.indexOf('scanning sources'), stderr)
+    assert.ok(stderr.includes(`Node backend: ready (${result})`), stderr)
+  }
+})
+
+linuxTest('Vite 8 compiler and native binding changes invalidate the Node snapshot', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-toolchain-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { nativeDevInputs } = await import('../../scripts/native-dev-cache.mjs')
+  for (const path of ['rolldown/dist/index.mjs', '@rolldown/pluginutils/index.js',
+    '@rolldown/binding-linux-x64-gnu/rolldown.node', 'lightningcss-linux-x64-gnu/lightningcss.node', '@esbuild/linux-x64/bin/esbuild']) {
+    const file = join(root, 'node_modules', path)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, 'v1')
+    const { snapshot } = nativeDevInputs(root)
+    await writeFile(file, 'changed')
+    assert.notEqual(nativeDevInputs(root).snapshot, snapshot, path)
+  }
 })
 
 linuxTest('source, manifests, toolchain, branch and additions invalidate the one prepared bundle', async () => {
@@ -960,6 +1008,28 @@ linuxTest('a spawned app that exits unsuccessfully keeps its Node stage', async 
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
+linuxTest('default workspace resolves UI preferences from the selected profile, then config and CLI overrides', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oneiron-native-preferences-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const profile = join(root, 'custom profile')
+  const { launch, recorded } = await recordingLauncher(root, root, { overrides: { ONEIRON_USER_DATA_DIR: profile } })
+  await stubBundler(root)
+  await launch()
+  const args = await recorded()
+  assert.equal(await readFile(join(root, 'desktop-startup'), 'utf8'), '1')
+  assert.equal(args[args.indexOf('--read-only-user-data') + 1], profile)
+  assert.deepEqual(args.slice(-2), ['--ui-preferences', join(profile, 'ui-preferences.local.json')])
+
+  const uiPreferences = join(root, 'config override.json'), cli = join(root, 'CLI override.json')
+  await writeFile(join(root, 'native/gpui/dev-runtime.local.json'), JSON.stringify({ uiPreferences }))
+  await launch()
+  assert.deepEqual((await recorded()).slice(-2), ['--ui-preferences', uiPreferences])
+  await launch('--ui-preferences', cli)
+  assert.deepEqual((await recorded()).slice(-2), ['--ui-preferences', cli])
+  await launch('--probe-only')
+  assert.deepEqual(await recorded(), ['--probe-only'])
+})
+
 linuxTest('diagnostic, probe and explicit workspace modes bypass the SDK check, bundler and default state', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-native-bypass-'))
   try {
@@ -969,12 +1039,14 @@ linuxTest('diagnostic, probe and explicit workspace modes bypass the SDK check, 
     const manual = workspace('/explicit paths/sidecar.mjs', '/isolated/profile', '/isolated/sdk', '/explicit/runtime.mjs')
     await assert.rejects(launch(...manual.slice(0, -2)), /missing --read-only-runtime-entry/)
     await assert.rejects(lstat(record), { code: 'ENOENT' })
+    const local = ['--ui-preferences', join(root, 'native/gpui/ui-preferences.local.json')]
     await launch(...manual)
-    assert.deepEqual((await recorded()).slice(0, -2), manual)
+    assert.deepEqual(await recorded(), [...manual, ...local])
     await launch('--interactive', ...manual)
-    assert.deepEqual((await recorded()).slice(0, -2), ['--interactive', ...manual])
+    assert.deepEqual(await recorded(), ['--interactive', ...manual, ...local])
+    assert.equal(await readFile(join(root, 'desktop-startup'), 'utf8'), '0')
     await launch('--diagnostics')
-    assert.deepEqual((await recorded()).slice(0, -2), [])
+    assert.deepEqual(await recorded(), local)
     await launch('--probe-only')
     assert.deepEqual(await recorded(), ['--probe-only'])
     await assert.rejects(lstat(buildRecord), { code: 'ENOENT' })
@@ -1045,7 +1117,7 @@ linuxTest('default launch uses the regular roots and leaves markers present befo
       const [stage] = await stagedBuilds(root, build)
       assert.deepEqual(await recorded(), ['--interactive', ...workspace(
         join(stage, 'main/agent-sidecar.mjs'), profile, sdk, join(stage, 'main/agent-runtime.mjs')
-      ), '--ui-preferences', join(root, 'native/gpui/ui-preferences.local.json')])
+      ), '--ui-preferences', join(profile, 'ui-preferences.local.json')])
       if (timing === 'before') assert.equal(await readlink(marker), target)
       else assert.equal(await readFile(marker, 'utf8'), 'fixture marker\n')
       assert.deepEqual(await readdir(profile), ['.oneiron-profile-writer.lock'])
@@ -1137,7 +1209,7 @@ linuxTest('branch handoff uses the checked-out native entry without running the 
       assert.deepEqual(await app.recorded(), ['--interactive', ...workspace(
         join(stage, 'main/agent-sidecar.mjs'), join(configHome, 'oneiron'), sdk,
         join(stage, 'main/agent-runtime.mjs')
-      ), '--ui-preferences', join(target, 'native/gpui/ui-preferences.local.json')])
+      ), '--ui-preferences', join(configHome, 'oneiron/ui-preferences.local.json')])
       const cargoArgs = await readFile(app.cargoRecord, 'utf8')
       assert.equal(cargoArgs, `build\n--offline\n--locked\n--manifest-path\n${join(target, 'native/gpui/Cargo.toml')}\n--bin\noneiron\n--message-format=json-render-diagnostics\n`)
       await assert.rejects(lstat(stage), { code: 'ENOENT' })

@@ -110,7 +110,7 @@ fn star_track_measures_live_lights_only_on_the_covered_side_and_retires_them() {
         let frame = content_glass::Frame::default();
         let bounds = Bounds::new(point(px(0.), px(0.)), gpui::size(px(500.), px(128.)));
         let options = WindowOptions { window_bounds: Some(gpui::WindowBounds::Windowed(bounds)), ..Default::default() };
-        let win = cx.open_window(options, |_, cx| cx.new(|_| Probe(frame.clone(), 0., 0.5))).unwrap();
+        let win = cx.open_window_sync(options, |_, cx| cx.new(|_| Probe(frame.clone(), 0., 0.5))).unwrap();
         AnyWindowHandle::from(win).update(cx, |view, window, cx| {
             let view = view.downcast::<Probe>().ok().unwrap();
             let draw = |seconds, x, enabled, reduced, window: &mut Window, cx: &mut App| {
@@ -172,7 +172,7 @@ fn command_drawer_thinking_slider_previews_and_commits_real_gpui_input() {
         gpui_base::init(cx);
         let requests = Rc::new(RefCell::new(Vec::new()));
         let mut entities = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let panel = cx.new(|cx| InteractionPanel::new(window, cx));
             panel.update(cx, |panel, cx| {
                 panel.headless_input = true;

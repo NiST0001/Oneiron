@@ -331,8 +331,10 @@ impl CreationPanel {
     }
 
     pub(super) fn selected_assets(&self) -> Vec<String> {
+        let ids = &self.form["assetIds"];
+        if !ids.as_object().is_some_and(|ids| !ids.is_empty()) { return Vec::new(); }
         rows(&self.data["project"][self.tag_items()]).iter().map(|a| label(&a["id"]))
-            .filter(|&id| self.form["assetIds"][id] == true).map(str::to_owned).collect()
+            .filter(|&id| ids[id] == true).map(str::to_owned).collect()
     }
 
     // A secondary click inside a batch keeps the batch. Outside it, target just that card.
@@ -487,8 +489,6 @@ impl CreationPanel {
             self.visit_asset_folder("");
         }
         let focus = window.use_keyed_state("asset-page-keys", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        let counts = folder_counts(rows(&self.data["project"]["assets"]).iter());
-        let children = child_counts(rows(&self.data["assetTree"]));
         let selected = self.selected_assets();
         let mut page = self.library_page(&focus, selected.len(), window, cx);
         page = self.navigation_keys(page, cx);
@@ -496,6 +496,11 @@ impl CreationPanel {
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
         use crate::i18n::tr;
         let query = self.value("asset-search", cx).trim().to_lowercase();
+        let (entities, visible) = self.library_items(&query);
+        let (counts, children) = {
+            let index = self.asset_grid.index.borrow();
+            (index.counts.clone(), index.children.clone())
+        };
         let regular = self.page != CreationPage::Entities || self.recursive_results();
         let open = self.asset_grid.toolbar;
         let mut bar = style::actions().gap_1().child(self.navigation_bar(window, cx))
@@ -541,12 +546,11 @@ impl CreationPanel {
         let tree = rows(&self.data["assetTree"]);
         let flat = self.recursive_results();
         let folders = matching_folders(tree, parent, &self.form, &query);
-        let (entities, visible) = self.library_items(&query);
         if !flat && self.page == CreationPage::Entities {
             let area = if entities.is_empty() && folders.is_empty() {
                 area.child(creation_hint(crate::i18n::tr("没有匹配的实体。"), self.palette))
             } else {
-                area.child(self.entity_grid(entities, None, Some((folders, children, focus)), window, cx))
+                area.child(self.entity_grid(entities, None, Some((folders, (*children).clone(), focus)), window, cx))
             };
             let area = self.library_motion(area, window, cx);
             let area = self.with_inspector(area, window, cx);
@@ -563,10 +567,20 @@ impl CreationPanel {
         let side = self.asset_grid.library.sample(Surface::Library, &self.scroll, count, self.palette, window, cx);
         let status = self.library_status(count, &visible, window, cx);
         let first = folders.len() + entities.len();
-        let keys = folders.iter().map(|&i| format!("folder:{}", studio::id(&tree[i])))
-            .chain(entities.iter().map(|&(i, start)| format!("entity:{}:{start:?}", studio::id(&self.data["project"]["entities"][i]))))
-            .chain(visible.iter().map(|&i| studio::id(&self.data["project"]["assets"][i]).to_owned())).collect();
-        let grid = self.library_band(keys, side, move |range, grid, window, cx| {
+        let folders = Rc::new(folders);
+        let key = {
+            let (folders, entities, visible) = (folders.clone(), entities.clone(), visible.clone());
+            move |data: &Value, i: usize| {
+                if let Some(&index) = folders.get(i) {
+                    format!("folder:{}", studio::id(&data["assetTree"][index]))
+                } else if let Some(&(index, start)) = entities.get(i - folders.len()) {
+                    format!("entity:{}:{start:?}", studio::id(&data["project"]["entities"][index]))
+                } else {
+                    studio::id(&data["project"]["assets"][visible[i - first]]).to_owned()
+                }
+            }
+        };
+        let grid = self.library_band(count, key, side, move |range, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 view.asset_grid.library.measured = Some((grid, count, view.scroll.offset().y));
                 view.marquee_layout(grid, first, visible.clone(), window, cx);

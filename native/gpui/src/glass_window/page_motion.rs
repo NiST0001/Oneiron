@@ -199,7 +199,7 @@ mod tests {
             let geometry = Rc::new(Cell::new(None));
             let clicks = Rc::new(Cell::new(0));
             let mut page = None;
-            let win = cx.open_window(WindowOptions::default(), |window, cx| {
+            let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
                 let view = cx.new(|cx| Fixture {
                     editor: cx.new(|cx| TextareaState::new(window, cx)),
                     offset: 0., target: 1, geometry: geometry.clone(), clicks: clicks.clone(),

@@ -77,7 +77,7 @@ impl Optics {
         let buffers = SceneBuffers::new(device, scene)?;
         let frame = FrameResources::new(device, &pipelines, &uniform, &lens_input_uniform, &ui_material_buffer,
             &ui_lights_buffer, &ui_style_buffer, &buffers, size, None);
-        Ok(Self { pipelines, uniform, lens_input_uniform, ui_style_buffer, ui_material_buffer, ui_lights_buffer,
+        Ok(Self { pipelines, uniform, lens_input_uniform, ui_style_buffer, ui_material_buffer, accepted_uniforms: None, ui_lights_buffer,
             ui_lights_capacity: 1, buffers, frame })
     }
 
@@ -133,6 +133,7 @@ pub(super) fn frame_texture(device: &wgpu::Device, label: &str, size: (u32, u32)
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label), size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -142,7 +143,7 @@ impl FrameResources {
         size: (u32, u32), media: Option<&wgpu::TextureView>) -> Self {
         use wgpu::TextureUsages as Usage;
         let background_texture = frame_texture(device, "native backdrop", size, BACKGROUND_FORMAT,
-            Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING | Usage::COPY_SRC | Usage::COPY_DST);
+            Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING | Usage::STORAGE_BINDING | Usage::COPY_SRC | Usage::COPY_DST);
         let background_view = background_texture.create_view(&Default::default());
         let source = media.unwrap_or(&background_view);
         let frost = lens::FrostFrame::new(device, &pipelines.frost, size, uniform, lens_input, source);
@@ -162,7 +163,7 @@ impl FrameResources {
             lens_input, material, lights, style, &frost);
         let lens_resolve = pipelines.lens.resolve_group(device, uniform, &hv, &gv, &rv,
             lens_input, buffers, material, lights, style);
-        Self { lens_optics, lens_resolve, frost, background_view,
+        Self { lens_optics, lens_resolve, frost, background_view, wallpaper_filter: None,
             background_valid: false, replay_active: false, transcript: None, layered: None, hdr, hdr_view: hv,
             #[cfg(test)] reflected,
             reflected_view: rv,

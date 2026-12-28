@@ -5,8 +5,9 @@ import type { BotTurnEntry } from '../../shared/bots'
 export function dialogueEntry(entry: SessionEntry): BotTurnEntry | undefined {
   if (entry.type !== 'message') return
   const { role } = entry.message
+  if (role === 'assistant' && 'oneironEndTurn' in entry.message && entry.message.oneironEndTurn) return
   if (role === 'user' || role === 'assistant') {
-    return { id: entry.id, parentId: entry.parentId, role, text: contentText(entry.message.content),
+    return { id: entry.id, parentId: entry.parentId, time: entry.message.timestamp, role, text: contentText(entry.message.content),
       ...(role === 'assistant' && entry.message.stopReason === 'error' ? { error: 'assistant-error' as const } : {}) }
   }
 }

@@ -2,7 +2,7 @@
 use super::*;
 use crate::controls::{RowBand, primary_activation};
 use gpui::{AnyElement, Focusable, FontWeight, KeyDownEvent};
-use gpui_base::input::{InputAccessibility, InputEditorStyle, InputEvent, Textarea};
+use gpui_base::input::{InputAccessibility, InputEditorStyle, InputEditsEvent, Editor};
 use oneiron_native_dev::scroll::SmoothViewport;
 use std::rc::Rc;
 
@@ -31,27 +31,37 @@ impl CreationPanel {
             }
         } else {
             let editor = cx.new(|cx| {
-                let mut state = oneiron_native_dev::scroll::textarea(window, cx)
-                    .submit_on_enter(false)
-                    .placeholder(crate::i18n::textarea_placeholder("开始写作…", window, cx));
+                let state = EditorState::new(window, cx)
+                    .auto_close(false).smart_indent(false)
+                    .searchable(false).replaceable(true)
+                    .indent_guides(true).folding(true).soft_wrap(!self.text.no_wrap)
+                    .placeholder(crate::i18n::editor_placeholder("开始写作…", window, cx));
+                let mut state = oneiron_native_dev::scroll::with_editor_scroll(state, cx);
                 state.set_editor_style(text_editor_style(palette));
                 state.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput))
                     .with_label(Some(crate::i18n::tr("文本内容").into())));
                 state
             });
-            cx.subscribe(&editor, |this, editor, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) { this.text_editor_events(&editor, cx); }
+            cx.subscribe(&editor, |this, editor, event: &InputEditsEvent, cx| {
+                this.text_editor_events(&editor, event, cx);
             }).detach();
             Self::watch_mentions("text.editor", &editor, window, cx);
             self.text.editor = Some(editor);
             self.text.style_palette = Some(palette);
         }
-        if let Some(editor) = self.text.editor.clone() {
-            self.bodies.insert("text.editor".into(), editor);
-        }
         if let Some((id, value)) = self.text.editor_pending.take() {
+            self.text_close_find(cx);
             if self.text.loaded == id && let Some(editor) = self.text.editor.clone() {
-                editor.update(cx, |state, cx| state.set_value(value, window, cx));
+                let outline = &self.text.outline;
+                let folded = self.text.folds.remove(&id).unwrap_or_default();
+                editor.update(cx, |state, cx| {
+                    state.set_value(value, window, cx);
+                    state.apply_highlighter_fold_candidates(fold_ranges(outline), cx);
+                    state.set_initial_folded_lines(folded.into_iter().filter_map(|(line, title)| {
+                        let index = outline.binary_search_by_key(&line, |h| h.line).ok()?;
+                        (outline[index].title == title).then_some(line)
+                    }), cx);
+                });
             }
         }
     }
@@ -173,11 +183,27 @@ impl CreationPanel {
         let body = if self.text.mode == Mode::Render && markdown {
             self.text_rich_body(window, cx)
         } else {
+            let find = style::action("text-find", crate::i18n::tr("查找"), self.ready(), self.wire.scope().epoch, p, window, cx)
+                .h(px(32.)).px_2().on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if primary_activation(event) { this.text_open_find(window, cx); }
+                }));
+            let wrap = style::action("text-wrap", crate::i18n::tr("自动换行"), self.ready(), self.wire.scope().epoch, p, window, cx)
+                .h(px(32.)).px_2().on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if primary_activation(event) && let Some(editor) = &this.text.editor {
+                        this.text.no_wrap = !this.text.no_wrap;
+                        editor.update(cx, |state, cx| state.set_soft_wrap(!this.text.no_wrap, window, cx));
+                        cx.notify();
+                    }
+                }));
+            let actions = div().w_full().flex_none().flex().flex_wrap().gap_1().child(find)
+                .child(studio::active(wrap, !self.text.no_wrap, p, window, cx));
+            let bar = self.text_find_bar(window, cx);
             let links = self.mention_links(&editor, window, cx);
             let column = div().relative().w_full().min_h_0().flex().flex_col().flex_1()
-                .child(div().flex_1().min_h_0().flex().flex_col().child(Textarea::new(&editor)))
+                .child(div().flex_1().min_h_0().flex().flex_col().child(Editor::new(&editor)))
                 .children(links);
-            self.mention_drop(column, "text.editor", editor, cx)
+            div().flex_1().min_h_0().flex().flex_col().gap_1()
+                .child(actions).children(bar).child(self.mention_drop(column, "text.editor", editor, cx))
         };
         let wide_render = self.text.mode == Mode::Render && markdown;
         let column = div().w_full().when(!wide_render, |d| d.max_w(px(READING_COLUMN))).flex_1().min_h_0().flex().flex_col().gap_2()
@@ -268,10 +294,12 @@ impl CreationPanel {
             };
             let reload = self.action("text-reload", crate::i18n::tr("重新读取"), window, cx,
                 |this, cx| this.text_reload_selected(cx)).h(px(32.)).px_2().text_size(type_px(15.));
-            let outline = (!self.text.outline.is_empty()).then(|| studio::active(
-                self.action("text-outline", crate::i18n::tr("大纲"), window, cx, |this, cx| this.text_toggle_outline(cx))
-                    .h(px(32.)).px_2().text_size(type_px(15.)),
-                self.text.outline_open, p, window, cx));
+            let outline = if self.text.outline.is_empty() {
+                style::action("text-outline", crate::i18n::tr("大纲"), false, self.wire.scope().epoch, p, window, cx)
+            } else {
+                let button = self.action("text-outline", crate::i18n::tr("大纲"), window, cx, |this, cx| this.text_toggle_outline(cx));
+                studio::active(button, self.text.outline_open, p, window, cx)
+            }.h(px(32.)).px_2().text_size(type_px(15.));
             let focus = style::action_on(None, "text-focus", crate::i18n::tr("专注"), self.ready(),
                 self.wire.scope().epoch, p, window, cx)
                 .h(px(32.)).px_2().text_size(type_px(15.))
@@ -295,7 +323,7 @@ impl CreationPanel {
                 .child(div().min_w_0().flex_1().truncate().text_size(type_px(20.)).font_weight(FontWeight::SEMIBOLD)
                     .child(name))
                 .when(can_save, |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(rgb(p.selection_ink()))))
-                .child(mode_code).child(mode_render).children(outline)
+                .child(mode_code).child(mode_render).child(outline)
                 .child(focus).child(save).child(reload);
         }
         let content_area = if asset.is_none() {

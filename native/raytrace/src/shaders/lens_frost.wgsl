@@ -15,6 +15,7 @@ struct LensInput { base: vec4u, crop: vec4u, topbar_crop: vec4u, foreground_crop
 @group(0) @binding(3) var out_scene: texture_storage_2d_array<rgba16float, write>;
 @group(0) @binding(4) var composer_crop: texture_2d<f32>;
 @group(0) @binding(5) var in_scene: texture_2d_array<f32>;
+@group(0) @binding(6) var wall: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var frost_linear: sampler;
 
 fn frost_media_texel(p: vec2i) -> vec3f {
@@ -93,6 +94,29 @@ fn frost_source_pixel(pixel: vec2i, view: vec2f, dimensions: vec2u, cover_scale:
     let d = textureLoad(raster_background, min(i + 1, hi), 0);
     let rgba = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     return rgba.rgb * rgba.a;
+}
+
+// Reconstruct the raw pyramid before it is reused for glass transmission.
+@compute @workgroup_size(8, 8)
+fn wallpaper_blur(@builtin(global_invocation_id) gid: vec3u) {
+    if (any(gid.xy >= u.viewport.xy)) { return; }
+    let size = vec2f(u.viewport.xy);
+    let sigma = u.post.x;
+    let uv = (vec2f(gid.xy) + 0.5) / size;
+    let radius = vec2f(0.5 * max(sigma, 1.0)) / size;
+    let lod = max(log2(max(sigma, 1.0)) - 1.0, 0.0);
+    let other = vec2f(radius.x, -radius.y);
+    var rgb = 0.25 * (textureSampleLevel(in_scene, frost_linear, uv + radius, 0, lod).rgb
+        + textureSampleLevel(in_scene, frost_linear, uv - radius, 0, lod).rgb
+        + textureSampleLevel(in_scene, frost_linear, uv + other, 0, lod).rgb
+        + textureSampleLevel(in_scene, frost_linear, uv - other, 0, lod).rgb);
+    if (sigma < 1.0) {
+        let dims = textureDimensions(raster_background);
+        let cover = size / vec2f(dims);
+        let raw = frost_source_pixel(vec2i(gid.xy), size, dims, max(cover.x, cover.y));
+        rgb = mix(raw, rgb, sigma * sigma);
+    }
+    textureStore(wall, vec2i(gid.xy), vec4f(rgb, 1.0));
 }
 
 struct BinomialTaps { low: vec2f, high: vec2f }

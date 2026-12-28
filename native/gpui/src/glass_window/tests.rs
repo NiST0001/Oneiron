@@ -56,7 +56,7 @@ fn chat_binding_keeps_the_source_draft_until_the_backend_adopts_a_route() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);
         let mut entities = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let page = cx.new(|cx| {
                 let mut view = MainView::new(window, cx, Default::default(), Default::default(),
                     Picker::default(), false, Default::default());
@@ -126,7 +126,7 @@ fn bot_directory_and_profile_retire_the_chat_frame_before_another_prepaint() {
         bots.update(cx, |p, cx| p.set_scope(BusinessScope { epoch: 1, target: None, selection: 1, active: true }, cx));
         respond(json!({"items":[{"botId":"echo","name":"Echo","status":"active"}]}), cx);
         let mut entities = None;
-        let win = cx.open_window(WindowOptions::default(), |window, cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| {
             let page = cx.new(|cx| {
                 let mut view = MainView::new(window, cx, shell.clone(), Default::default(), Picker::default(), false, frame.clone());
                 view.present_history_layout_for_test();
@@ -201,7 +201,7 @@ fn hidden_terminal_checks_only_rendered_workspace_descendants() {
         }
     }
     gpui_platform::headless().run(|cx| {
-        let win = cx.open_window(WindowOptions::default(), |window, cx| cx.new(|cx| {
+        let win = cx.open_window_sync(WindowOptions::default(), |window, cx| cx.new(|cx| {
             let tree = FocusTree(cx.focus_handle(), cx.focus_handle(), cx.focus_handle());
             window.focus(&tree.1, cx);
             assert!(!terminal_has_workspace_focus(&tree.0, window, cx));

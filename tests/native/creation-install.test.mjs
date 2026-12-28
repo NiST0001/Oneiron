@@ -67,10 +67,9 @@ async function creationFixture(t) {
       export { ONEIRON_TOOLS } from '../shared/capabilities'
       export { events } from '../shared/events'
       export { createCreationDomain } from './native/business/creation'`,
-    'agent-runtime': `import { creationInstalled } from '../shared/creation'
-      export async function loadTool(options, policy) {
-        const creation = creationInstalled && !options.noExtensions ? policy?.creation : undefined
-        if (creation && await creation.enabled()) {
+    'agent-runtime': `export async function loadTool(options, policy) {
+        const creation = options.noExtensions ? undefined : policy?.creation
+        if ((typeof __ONEIRON_CREATION__ === 'undefined' || __ONEIRON_CREATION__) && creation && await creation.enabled()) {
           const { createCreationTool } = await import('./agent/creation-tool')
           return createCreationTool(creation.call)
         }

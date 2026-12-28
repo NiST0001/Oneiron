@@ -335,6 +335,11 @@ impl BotPanel {
         cx.notify();
     }
     fn ready(&self) -> bool { self.enabled && self.wire.scope().active && !self.wire.busy() }
+    // Arrow glyphs have different advances in proportional fonts.
+    fn fold_arrow(open: bool) -> Div {
+        div().flex_none().w(px(18.)).text_center().child(if open { "▾" } else { "›" })
+    }
+
     fn action(&self, id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, window: &mut Window, cx: &mut Context<Self>,
         f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button> {
         style::action(id, title, self.ready(), self.wire.scope().epoch, self.palette, window, cx)

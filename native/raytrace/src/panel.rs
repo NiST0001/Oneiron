@@ -7,7 +7,7 @@ use crate::ramps::{RampSet, RampTarget};
 // Keep the legacy discriminants as well as the keys in appearance.rs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum Control { CurveBrightnessRamp, CurveWidthRamp, CurveSaturationRamp, ParticleBrightnessRamp, ParticleSizeRamp, ParticleSaturationRamp, Paused, CurveBrightness, CurveWidth, CurveSaturation, ParticleBrightness, ParticleSize, ParticleSaturation, MotionSpeed, AntiAlias, AaStrength, AaThreshold, AaRadius, Glass, EdgeWidth, GlassRed, GlassGreen, GlassBlue, Opacity, ReflectionStrength, ReflectionRoughness, BackgroundBlur, Exposure, Sharpen, UiRed, UiGreen, UiBlue, Defaults, Target, UiBrightness, GlassBrightness, GlassDispersion, UiLights, GlassReflections, BlurQuality, LightExposure = 40, LightAttenuation = 41, ReflectionExposure = 42, ReflectionAttenuation = 43 }
+pub enum Control { CurveBrightnessRamp, CurveWidthRamp, CurveSaturationRamp, ParticleBrightnessRamp, ParticleSizeRamp, ParticleSaturationRamp, Paused, CurveBrightness, CurveWidth, CurveSaturation, ParticleBrightness, ParticleSize, ParticleSaturation, MotionSpeed, AntiAlias, AaStrength, AaThreshold, AaRadius, Glass, EdgeWidth, GlassRed, GlassGreen, GlassBlue, Opacity, ReflectionStrength, ReflectionRoughness, BackgroundBlur, Exposure, Sharpen, UiRed, UiGreen, UiBlue, Defaults, Target, UiBrightness, GlassBrightness, GlassDispersion, UiLights, GlassReflections, BlurQuality, LightExposure = 40, LightAttenuation = 41, ReflectionExposure = 42, ReflectionAttenuation = 43, WallpaperBlur = 44 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelValues {
     pub ramps: RampSet,
@@ -19,7 +19,7 @@ pub struct PanelValues {
     pub glass_edge_width: f32, pub glass_color: [f32; 3], pub glass_opacity: f32, pub sharpen: f32,
     pub ui_brightness: f32, pub ui_color: [f32; 3], pub glass_brightness: f32,
     pub ui_lights: bool, pub glass_reflections: bool,
-    pub blur_quality: u32,
+    pub blur_quality: u32, pub wallpaper_blur: f32,
     pub light_exposure: f32, pub light_attenuation: f32,
     pub reflection_exposure: f32, pub reflection_attenuation: f32,
     /// Selected global or measured element target.
@@ -46,7 +46,7 @@ impl Default for PanelValues {
             reflection_exposure: 4.500_001, reflection_attenuation: 3.650_000_8,
             glass_edge_width: crate::scene::GLASS_EDGE_WIDTH_DEFAULT,
             glass_color: [1.0; 3], glass_opacity: 0.0, sharpen: 0.0, ui_brightness: 4.0, ui_color: [1.0; 3],
-            glass_brightness: 1.0, ui_lights: true, glass_reflections: true, blur_quality: Self::BLUR_QUALITY_DEFAULT, target_index: 0, override_mask: 0 }
+            glass_brightness: 1.0, ui_lights: true, glass_reflections: true, blur_quality: Self::BLUR_QUALITY_DEFAULT, wallpaper_blur: 0.0, target_index: 0, override_mask: 0 }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,7 +67,7 @@ impl Control {
     pub fn has_sparse_default(self) -> bool {
         self.has_theme_default() || matches!(self, Self::Opacity | Self::ReflectionStrength | Self::ReflectionRoughness
             | Self::GlassBrightness | Self::GlassDispersion | Self::LightExposure | Self::LightAttenuation
-            | Self::ReflectionExposure | Self::ReflectionAttenuation)
+            | Self::ReflectionExposure | Self::ReflectionAttenuation | Self::WallpaperBlur)
     }
 
     #[cfg(test)]
@@ -94,7 +94,7 @@ pub fn label(c: Control) -> &'static str { match c {
     Control::AaThreshold => "AA 阈值", Control::AaRadius => "AA 半径",
     Control::Glass => "玻璃", Control::EdgeWidth => "光学边宽",
     Control::GlassRed => "玻璃颜色 R", Control::GlassGreen => "玻璃颜色 G", Control::GlassBlue => "玻璃颜色 B",
-    Control::Opacity => "玻璃不透明度", Control::Sharpen => "锐化", Control::ReflectionStrength => "反射强度",
+    Control::Opacity => "玻璃不透明度", Control::Sharpen => "锐化", Control::WallpaperBlur => "背景模糊", Control::ReflectionStrength => "反射强度",
     Control::ReflectionRoughness => "反射粗糙度", Control::BackgroundBlur => "毛玻璃模糊", Control::GlassDispersion => "色散强度",
     Control::Exposure => "曝光", Control::Defaults => "恢复默认",
     Control::LightExposure => "光源曝光(EV)", Control::LightAttenuation => "光源衰减",
@@ -112,7 +112,7 @@ fn value(c: Control, v: &PanelValues) -> f32 { match c {
     Control::Glass => v.glass as u8 as f32,
     Control::EdgeWidth => v.glass_edge_width, Control::GlassRed => v.glass_color[0],
     Control::GlassGreen => v.glass_color[1], Control::GlassBlue => v.glass_color[2],
-    Control::Opacity => v.glass_opacity, Control::Sharpen => v.sharpen,
+    Control::Opacity => v.glass_opacity, Control::Sharpen => v.sharpen, Control::WallpaperBlur => v.wallpaper_blur,
     Control::ReflectionStrength => v.reflection_strength, Control::ReflectionRoughness => v.reflection_roughness,
     Control::BackgroundBlur => v.background_blur, Control::GlassDispersion => v.glass_dispersion,
     Control::Exposure => v.exposure,
@@ -155,7 +155,7 @@ mod numeric_tests {
             light_exposure: tick(LightExposure, 1.0), light_attenuation: 0.0, reflection_exposure: tick(ReflectionExposure, 4.5),
             reflection_attenuation: tick(ReflectionAttenuation, 3.65),
             ui_brightness: 4.0, ui_color: [1.0; 3], glass_brightness: 1.0,
-            ui_lights: true, glass_reflections: true, blur_quality: 3, target_index: 0, override_mask: 0,
+            ui_lights: true, glass_reflections: true, blur_quality: 3, wallpaper_blur: 0.0, target_index: 0, override_mask: 0,
         });
     }
 }

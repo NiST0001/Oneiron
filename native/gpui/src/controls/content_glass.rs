@@ -497,7 +497,6 @@ impl Transcript {
     }
 }
 
-impl IntoElement for Transcript { type Element = Self; fn into_element(self) -> Self { self } }
 impl Element for Transcript {
     type RequestLayoutState = Option<Lease>;
     type PrepaintState = ();
@@ -526,7 +525,6 @@ pub(crate) fn collect(child: impl IntoElement, frame: Frame, enabled: bool) -> i
 
 struct LayerTree { child: AnyElement, frame: Frame, enabled: bool }
 
-impl IntoElement for LayerTree { type Element = Self; fn into_element(self) -> Self { self } }
 impl Element for LayerTree {
     type RequestLayoutState = Lease;
     type PrepaintState = ();

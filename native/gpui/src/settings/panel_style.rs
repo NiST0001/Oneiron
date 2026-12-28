@@ -286,7 +286,7 @@ pub(crate) fn selection_gain(id: ElementId, selected: bool, palette: NativePalet
     value
 }
 
-pub(crate) fn selection_text(id: impl Into<ElementId>, selected: bool, palette: NativePalette, window: &mut Window, cx: &mut App) -> gpui::Rgba {
+pub fn selection_text(id: impl Into<ElementId>, selected: bool, palette: NativePalette, window: &mut Window, cx: &mut App) -> gpui::Rgba {
     let gain = selection_gain(id.into(), selected, palette, window, cx);
     rgb(palette.colors().text).blend(rgb(palette.selection_ink()).opacity(gain))
 }
@@ -376,7 +376,7 @@ mod tests {
             }
         }
         gpui_platform::headless().run(|cx| {
-            let win = cx.open_window(WindowOptions {
+            let win = cx.open_window_sync(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds(point(px(0.), px(0.)), size(px(400.), px(240.))))),
                 ..Default::default()
             }, |_, cx| cx.new(|_| Layout { inset: px(91.), scroll: ScrollHandle::default(), header_y: Rc::new(Cell::new(px(0.))) })).unwrap();

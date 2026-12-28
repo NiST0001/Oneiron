@@ -162,7 +162,7 @@ impl Renderer {
             let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ui-lights"),
                 size: capacity as u64 * stride, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-            let lens = optics.optical_group(&self.device, &buffer, self.image_background.as_ref().map(|image| image.view()));
+            let lens = optics.optical_group(&self.device, &buffer, self.direct_media());
             let resolve = optics.frame.resolve_group(&self.device, &optics.pipelines.lens, &optics.uniform,
                 &optics.lens_input_uniform, &optics.buffers, &optics.ui_material_buffer, &buffer, &optics.ui_style_buffer);
             if let Some(error) = pollster::block_on(scope.pop()) { return Err(format!("UI lights validation: {error}")); }

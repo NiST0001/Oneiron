@@ -68,11 +68,13 @@ node --test tests/native/dev-sidecar.test.mjs
 
 `--branch` 调用所选工作树的 `scripts/dev-native.mjs`；原生入口缺失、参数无效或启动失败会报错，无 Electron 或诊断预览回退。`--binary` 只复用指定的 Rust 开发构件，普通启动仍准备相配的 Node 后端。
 
-Wayland 开发入口首次布局直接准备完整工作区；在首帧绘制时，窗口线程用原设备同步创建所选材质。冷缓存编译期间窗口可能较晚出现，关闭事件也会延后处理。首个完整帧提交、`present` 返回且通过设备状态检查后，才单次启动已配置的业务 sidecar。正常退出仍等 GPU 和实际子进程收尾。
+默认交互开发启动（含 `--branch`）与安装版无参启动一样，开窗时就准备业务连接。启用开场时先显示百合，同一设备在后台准备材质。完整工作区首帧提交、`present` 返回且通过设备状态检查后，才处理业务回包和 SDK 选择。诊断、探针及显式隔离业务路径保留原启动流程。正常退出等待材质任务、GPU 和实际子进程收尾。
 
 看终端阶段日志：`Cargo: ready` 和 `Node backend: ready` 表示构建产物已就绪（`cache hit` 表示复用）；`high-contrast GPUI frame submitted` 或 `shared glass/GPUI frame submitted` 分别标记高对比或常规材质首个完整帧的提交。`warning:` / `WARN` 是告警；若出现 `error:` / `ERROR`、`graphics stopped`、`startup failed` 或启动非零退出，保留首条具体错误及前后的阶段日志。隔离冷暖样本与关闭耗时见[启动收据](native/history/gpui-dev-startup-cold-warm.md)。
 
-启动器会读取当前工作树 Git 忽略的 `native/gpui/dev-runtime.local.json`，Rust 缓存路径 `CARGO_HOME`、`RUSTUP_HOME`、`CARGO_TARGET_DIR` 须为绝对路径，显式环境变量优先。媒体与外观路径也须为绝对路径：本地 `backgroundVideo`、`ffmpegPath`、`ffprobePath` 分别对应 `--background-video`、`--ffmpeg`、`--ffprobe`，视频与图片互斥；`uiPreferences` 对应 `--ui-preferences`。按当前工作树的 `Cargo.lock` 准备缓存，复用已装 Rust 工具链。构建保持离线并关闭 rustup 自动安装；缓存缺失或配置损坏会报错，需单独准备依赖，不自动联网补装。缓存被清理后须另行获准恢复并更新本机配置。
+启动器会读取当前工作树 Git 忽略的 `native/gpui/dev-runtime.local.json`，Rust 缓存路径 `CARGO_HOME`、`RUSTUP_HOME`、`CARGO_TARGET_DIR` 须为绝对路径，显式环境变量优先。媒体与外观路径也须为绝对路径：本地 `backgroundVideo`、`ffmpegPath`、`ffprobePath` 分别对应 `--background-video`、`--ffmpeg`、`--ffprobe`，视频与图片互斥；`uiPreferences` 对应 `--ui-preferences`。默认交互开发启动（含 `--branch`）和安装版无参启动共用当前 profile 下的 `ui-preferences.local.json`。开发时 `--ui-preferences` 优先于 `uiPreferences`，两者都优先于默认路径。旧文件 `native/gpui/ui-preferences.local.json` 原地保留，跳过自动迁移；诊断预览和显式隔离业务路径仍默认使用该文件，探针跳过偏好。
+
+按当前工作树的 `Cargo.lock` 准备缓存，复用已装 Rust 工具链。构建保持离线并关闭 rustup 自动安装；缓存缺失或配置损坏会报错，需单独准备依赖，不自动联网补装。缓存被清理后须另行获准恢复并更新本机配置。
 
 GPUI 开发 profile 对应用、GPUI 核心、现成组件、前景编码、布局库及 WGPU API/core/HAL 定向使用 `opt-level=2`，覆盖逐帧命令校验、编码和提交；原 UI/光追优化保留，开发断言与溢出检查沿 dev 默认开启。依赖版本、shader、渲染尺度、采样和帧时钟保持；首次会重编译受影响构件，后续复用同一离线增量缓存。同源码实窗 CPU 对照及验证边界见[开发热路径记录](native/history/gpui-dev-profile-optimization.md)。
 
@@ -88,9 +90,9 @@ GPUI 开发 profile 对应用、GPUI 核心、现成组件、前景编码、布�
 
 `native/ui/` 提供纯 color/material/ValueRange/ScalarRamp/effects/Tidal/Bezier/Track/Arc，库无 IO、timer 或 GPU；旧 GPUI renderer、Slider 和 gizmo 已退出。[库说明](../native/ui/README.md)与[历史性能记录](gpui-ui-background-reset.md#背景性能优化)分账。
 
-「设置 → 外观 → 启动动画」可开关首页开场。点击聚拢、驻留、消散中的一段，选择方向、拖动速度滑杆看单段循环；「组合预览」从头连播，也可暂停和继续。「保存开场」写入当前工作树的 `native/gpui/ui-preferences.local.json`（显式路径沿 `--ui-preferences`），下次启动采用。点击开场或按 Esc、空格、Enter 跳过。开场从首个完整帧呈现确认后计时，冷编译仍在此前。启动时三段各播一次，默认共 3.95 秒；会话列表并行加载。消散粒子按窗口或预览画布的实际宽高飞出边界。减少动效或强制色彩下直接进首页，设置内静态展示徽标；显式媒体和 `startup-once` 探针保持原流程。
+「设置 → 外观 → 启动动画」可开关首页开场。点击聚拢、驻留、消散中的一段，选择方向、拖动速度滑杆看单段循环；「组合预览」从头连播，也可暂停和继续。「保存开场」写入本次选用的偏好文件，下次启动采用。点击开场或按 Esc、空格、Enter 跳过。提前开场时，若完整工作区首帧尚未呈现，百合会延长驻留，待首帧确认后再消散。启动时三段各播一次，默认共 3.95 秒；会话列表并行加载。消散粒子按窗口或预览画布的实际宽高飞出边界。减少动效或强制色彩下直接进首页，设置内静态展示徽标；显式媒体和 `startup-once` 探针保持原流程。
 
-F12 直达「设置 → 外观 → 画面参数」，再次按 F12 返回工作区。新安装无偏好时与「恢复全局默认」共用[内置画面参数](../native/raytrace/README.md)，已有偏好按字段优先。启动动画、背景、页面字体、输入框和画面参数可分别折叠，共用一个滚动区，默认展开背景。折叠保留编辑内容，F12 展开并定位到画面参数。侧栏保持原分类。「场景」「玻璃」「渲染」分别折叠，默认展开「渲染」。选择全局或具体对象后只显示适用参数，单项可恢复默认或继承。滑杆支持方向键、Home／End，拖动即时预览，松开确认；右键、Esc、窗口失焦、尺寸变化或离页回滚。Delete 清除局部覆盖或可重置的全局字段。确认值沿原工作树偏好保存，显式 0、稀疏继承和未知字段保留。
+F12 直达「设置 → 外观 → 画面参数」，再次按 F12 返回工作区。新安装无偏好时与「恢复全局默认」共用[内置画面参数](../native/raytrace/README.md)，已有偏好按字段优先。启动动画、背景、页面字体、输入框和画面参数可分别折叠，共用一个滚动区，默认展开背景。折叠保留编辑内容，F12 展开并定位到画面参数。侧栏保持原分类。「场景」「玻璃」「渲染」分别折叠，默认展开「渲染」。选择全局或具体对象后只显示适用参数，单项可恢复默认或继承。滑杆支持方向键、Home／End，拖动即时预览，松开确认；右键、Esc、窗口失焦、尺寸变化或离页回滚。Delete 清除局部覆盖或可重置的全局字段。确认值写入本次选用的偏好文件，显式 0、稀疏继承和未知字段保留。
 
 `ONEIRON_NATIVE_REDUCED_MOTION` 显式设置时严格接受 `0`/`1`；启用后冻结动效。GPU 完成未知时保留原资源；剪贴板及系统输入各守独立授权。`cosmic-text` 0.19 只使用运行时系统字体，无字体捆绑、上传或联网；G7 发行许可/构件保门。
 
@@ -282,7 +284,7 @@ AI 提问等待设置独立保存到 `userData/oneiron-questions.json`，默认 
 
 私有入口只接收 Oneiron 发送的 RPC、项目批准、扩展路径及会话路径参数，不作为完整 pi CLI 对外使用。跨项目替换必须由主进程重新核对目标项目信任并选择对应后端，不能把原项目批准直接带入另一目录。独立项目验证仍按原命令发现和派发机制执行。
 
-当前 Vite 仅构建 Node 服务和 SDK 子进程，保留 `.mjs` 入口及共享块的相对布局。旧 `out/main/**/*` 的 asar 解包属于切换前打包。运行时接线、RPC 与候选构件分别验收。
+当前 Vite 通过 Rolldown 构建 Node 服务和 SDK 子进程，保留 `.mjs` 入口及共享块的相对布局。创作工作台和工具的动态导入在调用处判断 `__ONEIRON_CREATION__`，让 Lite 构建直接移除相关分块。源码审计复用 Rolldown 的 TypeScript 解析器。旧 `out/main/**/*` 的 asar 解包属于切换前打包。运行时接线、RPC 与候选构件分别验收。
 
 ## 使用总览与账期筛选
 
