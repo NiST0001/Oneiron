@@ -424,6 +424,8 @@ Screen 保 wall 与 Composer／Topbar／Popup 独立源 Frost、guide／去重�
 
 - 设置 → 工具与能力按编码工具、子代理、MCP 服务与工具、技能和扩展分组。整项点击切换，名义宽 222 logical px，按可用宽度换行。开启名称用橙色，关闭用次级文字，强制色彩用勾选；保留辅助开关状态和「当前不可用」提示。MCP 服务按名称归组，子工具按最长的 `tool:mcp__服务名__` 前缀匹配，未匹配置于「其他 MCP 工具」。外组和各服务沿宿主时钟独立折展，服务与工具分别开关。分组仅改变展示，单项保存仍用原始 ID、目录及设置修订。整套预设只依赖设置修订及原所属，极简切回标准时跳过瞬时运行目录刷新。模式沿状态栏与斜杠命令控制，设置页移除会话模式区。
 
+- 智能体配置 → 工具与能力 → 工具中，外部渠道七项默认收在 `oneiron_channel` 下。展开后连接项显示「Agent Channel Control」，其余显示英文工具名，分别沿原 ID 保存，工具计数、全局目录和调用权限保持原样。
+
 - 内置工具统一按 `src/shared/capabilities.ts` 的 `ONEIRON_TOOLS` 注册。任务、提问、子代理和创作分别使用 `oneiron_task`、`oneiron_ask_user`、`oneiron_subagents`、`oneiron_creation`。智能体按模式提供 `oneiron_sessions`、`oneiron_plugin_tool`、`oneiron_cognition_memory_search`、`oneiron_cognition_memory_request`。
 - 会话结果、能力单项开关、Pi `defaultTools`（含排除规则）和计划模式保存的工具列表按实际工具名匹配。历史展示、调用、结果、权限与图片沿用原始身份。
 - 「设置 → 工具与能力」使用独立 `userData/oneiron-capabilities.json`，不改写 Pi settings、MCP 配置、包、Skill 文件或凭证。保存 revision、tool/mcp/skill/extension 四组默认偏好及单项 overrides；初始 inherit 保留原有选择，子代理只有 `tool:oneiron_subagents` 一个全局开关。原会话子代理 opt-in 与全局开关取交集，能力替换不将全局关闭写成用户的会话偏好。

@@ -42,6 +42,12 @@ fn mcp_tool(item: &Value) -> bool {
     item["kind"] == "tool" && (item["origin"] == "mcp" || label(&item["id"]).starts_with("tool:mcp__"))
 }
 
+fn channel_tool(item: &Value) -> bool {
+    matches!(label(&item["id"]), "tool:oneiron_channel_connection" | "tool:oneiron_channel_read"
+        | "tool:oneiron_qq_manage" | "tool:oneiron_qq_chat" | "tool:oneiron_reply_image"
+        | "tool:oneiron_block_sender" | "tool:oneiron_outreach")
+}
+
 fn mcp_groups(items: &[Value]) -> Vec<(Option<usize>, String, Vec<usize>)> {
     let mut groups: Vec<_> = items.iter().enumerate().filter(|(_, item)| item["kind"] == "mcp")
         .map(|(i, item)| (Some(i), format!("mcp__{}__", label(&item["label"]).replace('-', "_")), Vec::new()))
@@ -125,7 +131,13 @@ impl BotPanel {
         let item = &self.capabilities[index];
         let id = item["id"].clone();
         let selected = !rows(&self.form["settings"]["disabledCapabilities"]).contains(&id);
-        let title = label(&item["label"]);
+        let title = if id == "tool:oneiron_channel_connection" {
+            "Agent Channel Control"
+        } else if channel_tool(item) {
+            label(&item["name"])
+        } else {
+            label(&item["label"])
+        };
         let mut title = title.strip_prefix(prefix).unwrap_or(title).to_owned();
         if selected && item["enabled"] == false { title.push_str(crate::i18n::tr(" · 当前关闭")); }
         self.choice(("bot-cap", index), &title, selected, window, cx,
@@ -502,8 +514,25 @@ impl BotPanel {
                     let count = indices.iter().filter(|&&i| !disabled.contains(&self.capabilities[i]["id"])).count();
                     groups = groups.child(self.fold_button(kind, &format!("{}  {count}/{}", crate::i18n::tr(title), indices.len()), window, cx));
                     if self.showing(kind) {
-                        let choices = style::actions().children(indices.into_iter().map(|i| self.capability(i, "", window, cx)));
-                        panels.push(self.reveal(kind, div().flex().flex_col().gap_2().child(crate::i18n::tr(title)).child(choices)));
+                        let mut choices = style::actions();
+                        let mut channels = Vec::new();
+                        let key = "oneiron_channel";
+                        for i in indices {
+                            if channel_tool(&self.capabilities[i]) {
+                                if channels.is_empty() {
+                                    choices = choices.child(self.fold_button(key, key, window, cx));
+                                }
+                                channels.push(i);
+                            } else {
+                                choices = choices.child(self.capability(i, "", window, cx));
+                            }
+                        }
+                        let mut panel = div().flex().flex_col().gap_2().child(crate::i18n::tr(title)).child(choices);
+                        if !channels.is_empty() && self.showing(key) {
+                            let tools = style::actions().children(channels.into_iter().map(|i| self.capability(i, "", window, cx)));
+                            panel = panel.child(self.reveal(key, tools));
+                        }
+                        panels.push(self.reveal(kind, panel));
                     }
                 }
                 let selected = rows(&self.form["pluginIds"]);
@@ -645,6 +674,16 @@ fn memory_triggers_preserve_legacy_choices_and_toggle_independently() {
         assert_eq!(memory_triggers(&mut settings), (!auto, !auto));
         settings["modelMemory"] = json!(auto);
         assert_eq!(memory_triggers(&mut settings), (!auto, auto));
+    }
+}
+
+#[test]
+fn channel_group_only_collects_external_tools() {
+    for name in ["channel_connection", "channel_read", "qq_manage", "qq_chat", "reply_image", "block_sender", "outreach"] {
+        assert!(channel_tool(&json!({"id": format!("tool:oneiron_{name}")})));
+    }
+    for id in ["tool:oneiron_group", "tool:oneiron_wakeup", "skill:oneiron_qq_chat"] {
+        assert!(!channel_tool(&json!({"id": id})));
     }
 }
 
