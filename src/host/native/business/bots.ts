@@ -101,7 +101,7 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
           const previous = (await repo?.read())?.settings.disabledCapabilities ?? []
           const wakeEnabled = repo && (await bots.schedule(repo.identity.botId).read()).enabled
           const bot = repo ? await repo.save(draft) : await bots.create(draft, input.directory)
-          channels?.setYolo(bot.botId, bot.settings.channelYolo === true)
+          channels?.setAccess(bot.botId, bot.settings.channelYolo === true, bot.settings.qqOwners ?? '')
           if (repo && bot.sessionPath && input.resetConversationModel) {
             await bots.resetConversationModel(bot.sessionPath, input.resetConversationModel, context.assertCurrent)
           }
@@ -127,6 +127,10 @@ export function createBotsDomain(bots: BotCollection, visibility: Pick<ProviderV
             return channels.history(input.botId, operation, args as import('../../../main/bots/channels').HistoryAction)
           }
           const { provider, appId, secret, kind, id, enabled, name } = input
+          if (operation === 'channel.connection') {
+            await channels.connection(input.botId, provider, appId, enabled, 'user')
+            return { channels: await channels.update(input.botId) }
+          }
           if (operation === 'channel.groupState') {
             await channels.checkGroup(input.botId, appId, input.room)
             return { channels: await channels.update(input.botId) }

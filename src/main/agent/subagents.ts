@@ -1,4 +1,4 @@
-import { ONEIRON_TOOLS } from '../../shared/capabilities'
+import { ONEIRON_TOOLS, QQ_CHANNEL_TOOLS } from '../../shared/capabilities'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { groupMediaPrompt } from '../multimodal/runtime'
@@ -35,7 +35,7 @@ export interface SubagentTask {
   workerPlugins?: string
   workerPrompt?: string
   botWakeup?: boolean
-  botGroup?: { externalChannel?: boolean; qq?: boolean; replyImage?: boolean; native?: ImageContent[]; images?: ImageContent[] }
+  botGroup?: { externalChannel?: boolean; owner?: boolean; guest?: (name: string, args: Record<string, unknown>) => Promise<void>; qq?: boolean; replyImage?: boolean; native?: ImageContent[]; images?: ImageContent[] }
   botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]; native?: ImageContent[]
     readEvidence?: (query: string) => Promise<AgentToolResult<unknown>> }
 }
@@ -301,7 +301,9 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const available = new Set(metadata.filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
     const stage = task.botStage
     const memorySearch = (name: string) => (stage?.memorySearch || task.botGroup) && name === ONEIRON_TOOLS.memorySearch
-    const boundary = task.workerSession && !stage ? getBoundary?.() : undefined
+    const guest = task.botGroup?.externalChannel && !task.botGroup.owner
+    const memberTools = !!task.botGroup || !!task.botWakeup
+    const boundary = task.workerSession && !stage && !guest ? getBoundary?.() : undefined
     const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
     const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
     // Script calls hold their own lease; their nested writes take the sibling slot individually.
@@ -310,13 +312,13 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name) || wakeWorkers(name)
     const tools = parent.agent.state.tools.filter(({ name }) => stage
       ? memorySearch(name)
+      : guest ? !!task.workerSession && !!task.botGroup?.qq && QQ_CHANNEL_TOOLS.has(name) &&
+        (task.botGroup.replyImage || name === ONEIRON_TOOLS.channelRead || name === ONEIRON_TOOLS.outreach)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
-        ((name === ONEIRON_TOOLS.relationship && (task.botWakeup || (task.botGroup && !task.botGroup.externalChannel))) ||
-          (task.botGroup?.externalChannel && task.botGroup.replyImage && name === ONEIRON_TOOLS.replyImage) ||
+        ((memberTools && (QQ_CHANNEL_TOOLS.has(name) || name === ONEIRON_TOOLS.channelConnection || name === ONEIRON_TOOLS.relationship || name === ONEIRON_TOOLS.group ||
+          name === ONEIRON_TOOLS.avatar || name === ONEIRON_TOOLS.wakeup || name === ONEIRON_TOOLS.memorySearch ||
+          name === ONEIRON_TOOLS.memoryRequest)) || wakeWorkers(name) ||
           (task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
-          (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.avatar)) ||
-          (task.botWakeup && (name === ONEIRON_TOOLS.wakeup || wakeWorkers(name) || name === ONEIRON_TOOLS.memorySearch ||
-            name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.channelRead || name === ONEIRON_TOOLS.outreach || name === ONEIRON_TOOLS.avatar)) ||
           name === ONEIRON_TOOLS.creation || name === ONEIRON_TOOLS.speech || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
           (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
     const active = new Set(parent.getActiveToolNames())
@@ -380,6 +382,11 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       // SDK tool_call handlers may mutate validated input. Gate and execution
       // must share that object so approval never describes different arguments.
       const args = context.args
+      if (guest) {
+        if (!task.botGroup?.guest) return { block: true, reason: '缺少外部聊天身份' }
+        try { await task.botGroup.guest(context.toolCall.name, args as Record<string, unknown>) }
+        catch (error) { return { block: true, reason: String(error) } }
+      }
       const gateSignal = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
       Object.defineProperty(args, Symbol.for('oneiron.subagent.abort'), { value: gateSignal })
       if (!parent.agent.beforeToolCall) return { block: true, reason: '主会话权限钩子不可用' }

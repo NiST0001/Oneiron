@@ -188,12 +188,22 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       await send()
       bot.wakeup.enabled = false
       await expect(send()).rejects.toThrow('自主活动已关闭')
+      const connection = runtime.tools.find(t => t.name === 'oneiron_channel_connection')!
+      const connect = () => connection.execute('connect', { operation: 'connect', provider: 'onebot11', appId: '123' } as never, signal, undefined, {} as any)
+      await expect(connect()).rejects.toThrow('自主活动已关闭')
+      const manage = runtime.tools.find(t => t.name === 'oneiron_qq_manage')!
+      const list = () => manage.execute('list', { operation: 'get_group_list', appId: '123' } as never, signal, undefined, {} as any)
+      await expect(list()).rejects.toThrow('自主活动已关闭')
       const qq = runtime.tools.find(t => t.name === 'oneiron_outreach')!
       await expect(qq.execute('send', { operation: 'send', appId: '123', kind: 'user', id: '42', text: 'ready' } as never,
         undefined, undefined, {} as any)).rejects.toThrow('自主活动已关闭')
       const official = { operation: 'send', provider: 'qq', appId: '123', kind: 'group', id: 'GROUP_OPENID', text: 'hi' }
       await expect(qq.execute('send', official as never, signal, undefined, {} as any)).rejects.toThrow('自主活动已关闭')
       bot.wakeup.enabled = true
+      await connect()
+      expect(commands.at(-1)).toBe('channelConnection')
+      await list()
+      expect(commands.at(-1)).toBe('qqManage')
       await qq.execute('send', official as never, signal, undefined, {} as any)
       expect(commands.at(-1)).toBe('napcat')
       expect(outreachSignal).toBe(signal)

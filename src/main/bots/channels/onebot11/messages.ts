@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { Account, ChannelMedia, IncomingText, Outgoing } from '../adapter'
 import { qqMedia, qqMediaLabel } from '../qq-media'
 import { groupSettings } from '../settings'
+import { channelEvent } from './events'
 
 export { withQQMedia as withMedia } from '../qq-media'
 
@@ -14,6 +15,10 @@ function decode(text: string, parameter = false) {
 }
 
 // Split before decoding: escaped CQ markup stays literal, as does every array text segment.
+export function messageSegments(message: unknown): Segment[] {
+  return Array.isArray(message) ? message : [...cq(typeof message === 'string' ? message : '')]
+}
+
 function* cq(message: string): Generator<Segment> {
   let start = 0
   for (const match of message.matchAll(/\[CQ:(\w+)(,[^[\]]*)?\]/g)) {
@@ -41,7 +46,14 @@ function attachment({ type, data }: Segment) {
   }
   const file = String(data.file || '')
   const filename = String(data.file_name || data.name || file).split(/[?#]/)[0]!.split(/[\\/]/).pop()
-  if (content_type !== 'image') return url ? qqMedia([{ url, content_type, filename }])[0] : undefined
+  if (content_type !== 'image') {
+    if (url) return qqMedia([{ url, content_type, filename }])[0]
+    const fileId = String(data.file_id || file)
+    if (fileId && (type === 'record' || type === 'video')) {
+      return { fileId, url: '', name: filename || fileId, mime: type === 'record' ? 'audio/wav' : 'video/mp4' }
+    }
+    return
+  }
   // Remote cache names are opaque OneBot handles, never host filesystem paths.
   const fileId = String(data.file_id || (file !== url && !/[\\/]/.test(file) ? file : ''))
   if (!url && !fileId) return
@@ -55,7 +67,9 @@ function attachment({ type, data }: Segment) {
 }
 
 export function parseMessage(data: any, account: Account): IncomingText | undefined {
-  if (data?.post_type !== 'message' || (data.self_id != null && String(data.self_id) !== account.appId)) return
+  if (!data || (data.self_id != null && String(data.self_id) !== account.appId)) return
+  if (data.post_type === 'notice' || data.post_type === 'request') return channelEvent(data)
+  if (data.post_type !== 'message') return
   const group = data.message_type === 'group'
   if (!group && data.message_type !== 'private') return
   const sender = String(data.user_id ?? data.sender?.user_id ?? '')
@@ -79,7 +93,7 @@ export function parseMessage(data: any, account: Account): IncomingText | undefi
 
 export function messageParts(message: unknown, account: Account) {
   const forwards: string[] = []
-  const parts: Iterable<Segment> = Array.isArray(message) ? message : cq(typeof message === 'string' ? message : '')
+  const parts = messageSegments(message)
   const media: ChannelMedia[] = []
   let quoteId: string | undefined
   let text = '', mentioned = false
@@ -110,7 +124,8 @@ export function messageParts(message: unknown, account: Account) {
         if (item) {
           media.push(item)
           text += qqMediaLabel(item) + (part.type === 'mface' && d.summary ? String(d.summary) : '')
-        } else if (part.type === 'mface') text += d.summary || '[表情]'
+        } else if (part.type === 'file') text += '[文件 ' + (d.name || d.file_name || d.file || '') + ']'
+        else if (part.type === 'mface') text += d.summary || '[表情]'
       }
     }
   }

@@ -209,6 +209,7 @@ impl BotPanel {
         cx.notify();
     }
     fn edit_profile(&mut self, mut form: Value, cx: &mut Context<Self>) {
+        if !form["settings"]["qqOwners"].is_string() { form["settings"]["qqOwners"] = json!(""); }
         if form["settings"]["mode"] == "cognition" { Self::init_mind(&mut form["settings"]); }
         self.show(Page::Profile, form);
         self.sync_local_models(cx);

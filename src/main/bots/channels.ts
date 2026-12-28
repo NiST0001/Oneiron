@@ -71,7 +71,7 @@ export class BotChannels extends JsonSettingsStore {
 
   // A replacement gets its own credential reference. Only release the old one
   // after publication, and discard staged credentials if publication fails.
-  private async commit(accounts: Binding[], migrate = false) {
+  private async commit(accounts: Binding[], migrate = false, beforePublish?: () => void) {
     const staged: string[] = []
     try {
       const next: Binding[] = []
@@ -92,7 +92,7 @@ export class BotChannels extends JsonSettingsStore {
         delete saved.secret
         next.push(saved)
       }
-      if (!migrate || staged.length) await writeAtomicJson(this.file, next)
+      if (!migrate || staged.length) await writeAtomicJson(this.file, next, beforePublish)
       this.bindings = next
       return next
     } catch (error) {
@@ -101,9 +101,17 @@ export class BotChannels extends JsonSettingsStore {
     }
   }
 
+  private async prepareLogin(a: Binding, supplied?: string) {
+    const secret = supplied ?? (a.ref === 'env' ? (process.env[variable(a)] ?? '') : a.ref ? await this.credentials.read(a.ref).catch(() => '') : '')
+    if (this.retired || (!secret && (!qqBridge(a.provider) || a.ref || a.secret))) return
+    const account = { ...a, secret }
+    const adapter = this.factories[a.provider]!(account)
+    return () => new Login(account, adapter, this.bots, this.runner, this.journal, this.scheduler, () => this.notify(a.botId))
+  }
+
   private async sync(accounts: Binding[]) {
     this.active = new Set(accounts.length ? (await this.bots.list()).filter(b => b.status === 'active').map(b => b.botId) : [])
-    const wanted = new Map(accounts.filter(a => !a.detached && this.active.has(a.botId)).map(a => [accountId(a), a]))
+    const wanted = new Map(accounts.filter(a => !a.detached && !a.disconnectedBy && this.active.has(a.botId)).map(a => [accountId(a), a]))
     for (const [id, login] of this.logins) {
       if (wanted.has(id)) continue
       await login.stop()
@@ -111,17 +119,16 @@ export class BotChannels extends JsonSettingsStore {
     }
     for (const [id, a] of wanted) {
       if (this.retired || this.logins.has(id)) continue
-      const secret = a.ref === 'env' ? (process.env[variable(a)] ?? '') : a.ref ? await this.credentials.read(a.ref).catch(() => '') : ''
-      if (this.retired || (!secret && (!qqBridge(a.provider) || a.ref || a.secret))) continue
-      const account = { ...a, secret }
-      this.logins.set(id, new Login(account, this.factories[a.provider]!(account), this.bots, this.runner,
-        this.journal, this.scheduler, () => this.notify(a.botId)))
+      const start = await this.prepareLogin(a)
+      if (start && !this.retired) this.logins.set(id, start())
     }
   }
 
-  setYolo(botId: string, enabled: boolean) {
+  setAccess(botId: string, enabled: boolean, owners: string) {
     for (const login of this.logins.values()) {
-      if (login.account.botId === botId) login.channelYolo = enabled
+      if (login.account.botId !== botId) continue
+      login.channelYolo = enabled
+      login.setOwners(owners)
     }
   }
 
@@ -129,6 +136,7 @@ export class BotChannels extends JsonSettingsStore {
     // The collection hides this Bot from sync until removal settles. Keep its
     // bindings and journal intact while delivery and memory receipts drain.
     return this.enqueue(async () => {
+      this.active.delete(botId)
       const stops = [...this.logins].filter(([, login]) => login.account.botId === botId).map(([id, login]) => {
         this.logins.delete(id)
         return login.stop()
@@ -160,7 +168,7 @@ export class BotChannels extends JsonSettingsStore {
     }
     return { provider: a.provider, appId: a.appId, endpoint: a.endpoint, ...settingsSnapshot(a),
       groupIds, qqGroups: groups && Object.fromEntries(groups), blocked: a.blocked, aliases: a.aliases, recent, activity,
-      pending: this.journal.pending(id), state: login?.state ?? (a.detached ? 'detached' : a.secret ? 'migration'
+      pending: this.journal.pending(id), disconnectedBy: a.disconnectedBy, state: a.disconnectedBy ? 'disconnected' : login?.state ?? (a.detached ? 'detached' : a.secret ? 'migration'
         : this.active.has(a.botId) ? 'credential' : 'paused'), detail: login?.detail, problem: login?.problem }
   }
 
@@ -220,19 +228,94 @@ export class BotChannels extends JsonSettingsStore {
     const provider = request.provider ?? 'napcat'
     if (request.operation === 'accounts') {
       return (this.bindings ?? []).filter(a => a.botId === botId && qqProvider(a.provider) && (!request.provider || a.provider === provider) && !a.detached)
-        .map(a => ({ provider: a.provider, appId: a.appId, groupMode: a.groupMode, state: this.logins.get(accountId(a))?.state ?? 'offline' }))
+        .map(a => ({ provider: a.provider, appId: a.appId, groupMode: a.groupMode, state: a.disconnectedBy ? 'disconnected' : this.logins.get(accountId(a))?.state ?? 'offline', disconnectedBy: a.disconnectedBy }))
     }
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
     if (!login || login.state !== 'online') throw new Error('请先连接对应的渠道账号')
     return login.outreach(request, signal)
   }
 
-  async replyImage(botId: string, turnId: string, request: import('../../shared/bots').ChannelPictureRequest, signal?: AbortSignal) {
+  private oneBotTurn(botId: string, turnId: string) {
     const login = [...this.logins.values()].find(l => l.account.botId === botId &&
       l.account.provider === 'onebot11' && l.current.has(turnId))
     const turn = login?.current.get(turnId)
     if (!turn || login?.state !== 'online') throw new Error('渠道消息已结束或账号已离线')
-    return turn.replyImage(request, signal)
+    return turn
+  }
+
+  private targetLogin(botId: string, appId: string) {
+    const login = this.logins.get(accountId({ botId, provider: 'onebot11', appId }))
+    if (!login || login.state !== 'online') throw new Error('请先连接对应的 OneBot 11 账号')
+    return login
+  }
+
+  async replyImage(botId: string, turnId: string, request: import('../../shared/bots').ChannelPictureRequest, signal?: AbortSignal) {
+    if (request.target) return this.targetLogin(botId, request.target.appId).targetAction({ picture: request }, request.target, signal)
+    return this.oneBotTurn(botId, turnId).replyImage(request, signal)
+  }
+
+  async qqManage(botId: string, request: import('../../shared/bots').QQManageRequest, signal?: AbortSignal) {
+    const provider = 'onebot11'
+    if (request.operation === 'accounts') return this.napcat(botId, { provider, operation: 'accounts' }, signal)
+    const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
+    if (!login) throw new Error('请选择已绑定的 OneBot 11 账号')
+    return login.manage(request, signal)
+  }
+
+  async qqChat(botId: string, turnId: string, request: import('../../shared/bots').QQChatRequest, signal?: AbortSignal) {
+    if (request.target) return this.targetLogin(botId, request.target.appId).targetAction({ chat: request }, request.target, signal)
+    return this.oneBotTurn(botId, turnId).chat(request, signal)
+  }
+
+  async connection(botId: string, provider: string, appId: string, enabled: boolean,
+    actor: 'user' | 'agent', turnId?: string, signal?: AbortSignal) {
+    const source = turnId ? [...this.logins.values()].find(l => l.account.botId === botId && l.current.has(turnId)) : undefined
+    const turn = turnId && source ? source.current.get(turnId) : undefined
+    if (turnId && !turn?.owner) throw new Error('仅主人可操作消息渠道')
+    const id = accountId({ botId, provider, appId })
+    const check = () => {
+      if (this.retired) throw new Error('消息渠道已关闭')
+      if (turn && (turn.signal.aborted || source?.current.get(turnId!) !== turn)) throw new Error('渠道消息已结束')
+      signal?.throwIfAborted()
+    }
+    let selfStop = false
+    const change = this.enqueue(async () => {
+      const accounts = await this.accounts()
+      const binding = accounts.find(a => accountId(a) === id && !a.detached)
+      if (!binding) throw new Error('请选择已绑定账号')
+      check()
+      if (actor === 'agent' && binding.disconnectedBy === 'user') throw new Error('此账号已手动断开，请在界面恢复连接')
+      const disconnectedBy = enabled ? undefined : actor
+      const next = { ...binding, disconnectedBy }
+      const login = this.logins.get(id)
+      // Only startup, archive and binding changes reconcile the whole directory.
+      let start
+      if (enabled && !login) {
+        if (!this.active.has(botId)) throw new Error('智能体未启用')
+        start = await this.prepareLogin(next)
+        if (!start) throw new Error('请检查系统凭据库或环境变量')
+        check()
+      }
+      if (binding.disconnectedBy !== disconnectedBy) {
+        await this.commit(accounts.map(a => a === binding ? next : a), false, check)
+      }
+      if (!enabled && login) {
+        selfStop = login === source
+        await login.stop()
+        this.logins.delete(id)
+      } else if (start) {
+        if (this.retired) throw new Error('消息渠道已关闭')
+        this.logins.set(id, start())
+      }
+      this.notify(botId)
+    })
+    // A self-disconnect drains this very tool. Only the operation that published
+    // that disconnect may complete on abort; the queue still owns login.stop().
+    if (source && turn) {
+      await Promise.race([change, aborted(source.controller.signal, turn)])
+      if (!selfStop) source.controller.signal.throwIfAborted()
+    } else await change
+    return { provider, appId, enabled, disconnectedBy: enabled ? undefined : actor }
   }
 
   async blockSender(botId: string, turnId: string) {
@@ -276,6 +359,8 @@ export class BotChannels extends JsonSettingsStore {
       const affected = accounts.filter(a => a.botId === botId && (change === 'delete' ||
         (a.appId === change.appId.trim() && a.provider === change.provider)))
       const existing = affected[0]
+      let replacement: Binding | undefined
+      let start
       if (change === 'delete') {
         if (!existing) return []
         accounts = accounts.filter(a => a.botId !== botId)
@@ -303,7 +388,7 @@ export class BotChannels extends JsonSettingsStore {
           if (accounts.some(a => !a.detached && a.provider === provider && a.appId === appId && a.botId !== botId)) {
             throw new Error('该机器人已绑定其他智能体')
           }
-          const next: Binding = { botId, provider, appId, settings: existing?.settings, rooms: existing?.rooms,
+          const next: Binding = { botId, provider, appId, disconnectedBy: existing?.disconnectedBy, settings: existing?.settings, rooms: existing?.rooms,
             groupMode: change.groupMode ?? existing?.groupMode, blocked: existing?.blocked, aliases: existing?.aliases }
           if (bridge) {
             next.endpoint = change.endpoint
@@ -311,6 +396,17 @@ export class BotChannels extends JsonSettingsStore {
           }
           if (secret.trim() === 'env') next.ref = 'env'
           else if (secret.trim()) next.secret = secret.trim()
+          // Resolve only this binding before publishing or retiring its previous login.
+          if (!this.active.has(botId)) {
+            const bot = (await this.bots.list()).find(b => b.botId === botId)
+            if (!bot) throw new Error('请选择智能体')
+            if (bot.status === 'active') this.active.add(botId)
+          }
+          if (this.active.has(botId) && !next.disconnectedBy) {
+            start = await this.prepareLogin(next, next.secret)
+            if (!start) throw new Error('请检查系统凭据库或环境变量')
+            replacement = next
+          }
           accounts = existing ? accounts.map(a => a === existing ? next : a) : [...accounts, next]
         } else if (existing) {
           accounts = accounts.map(a => a === existing ? { botId, provider, appId, detached: true,
@@ -325,7 +421,7 @@ export class BotChannels extends JsonSettingsStore {
         if (change === 'delete') this.journal.clear(id, true)
         await this.release(a.ref)
       }
-      await this.sync(accounts)
+      if (replacement && start && !this.retired) this.logins.set(accountId(replacement), start())
       return this.rows(accounts, botId)
     })
   }

@@ -12,7 +12,7 @@ export const adapters: Record<string, AdapterFactory> = {
   llbot: account => new LLBotAdapter(account),
   milky: account => new MilkyAdapter(account)
 }
-export type Binding = Omit<Account, 'secret'> & { ref?: string; secret?: string; detached?: boolean }
+export type Binding = Omit<Account, 'secret'> & { ref?: string; secret?: string; detached?: boolean; disconnectedBy?: 'user' | 'agent' }
 export type ChannelKey = Pick<Account, 'botId' | 'provider' | 'appId'>
 export const accountId = (a: ChannelKey) => JSON.stringify([a.botId, a.provider, a.appId])
 export const variable = (a: ChannelKey) => `ONEIRON_${a.provider.toUpperCase()}_SECRET_${a.appId}`

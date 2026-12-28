@@ -39,6 +39,10 @@ export class ChannelJournal extends ImageJournal {
       time INTEGER, name TEXT, body TEXT, answer TEXT DEFAULT '', rest TEXT DEFAULT '',
       state TEXT, detail TEXT DEFAULT '', quoteId TEXT, replyId TEXT, UNIQUE(account, kind, room, sender, message));
       ${pictureSchema};
+      CREATE TABLE IF NOT EXISTS channel_notice (
+        seq INTEGER PRIMARY KEY, account TEXT, time INTEGER, kind TEXT, room TEXT, sender TEXT, detail TEXT, payload TEXT,
+        UNIQUE(account,time,room,sender,payload));
+      CREATE INDEX IF NOT EXISTS channel_notice_account ON channel_notice(account,seq);
       CREATE TABLE IF NOT EXISTS qq_group (account TEXT, room TEXT, state TEXT, PRIMARY KEY(account, room));
       CREATE TABLE IF NOT EXISTS reply_part (
         deliverySeq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, partId TEXT, partText TEXT, refIdx TEXT,
@@ -225,10 +229,23 @@ export class ChannelJournal extends ImageJournal {
       FROM delivery WHERE turnId=? AND json_extract(account,'$[0]')=?`).get(turn, botId)
   }
 
+  recordNotice(account: string, m: IncomingText) {
+    return this.statement('INSERT OR IGNORE INTO channel_notice(account,time,kind,room,sender,detail,payload) VALUES(?,?,?,?,?,?,?)')
+      .run(account, m.timestamp!, m.kind, m.conversation, m.sender, m.text, JSON.stringify(m.notice)).changes
+  }
+
+  notifications(account: string, count = 30, before = Number.MAX_SAFE_INTEGER) {
+    return this.statement('SELECT seq,time,kind,room,sender,detail,payload FROM channel_notice WHERE account=? AND seq<? ORDER BY seq DESC LIMIT ?')
+      .all(account, before, count).map(({ payload, ...row }) => ({ ...row, ...JSON.parse(String(payload)) }))
+  }
+
   activity(account: string) {
     return this.statement(`SELECT seq,time,kind,room,sender,name,state,detail,tokens,cost,partial,
       answer<>'' AS hasAnswer,replyId IS NOT NULL AS receipt FROM delivery
       LEFT JOIN channel_usage USING(seq) WHERE account=? ORDER BY seq DESC LIMIT 20`).all(account)
+      .concat(this.statement(`SELECT seq,time,kind,room,sender,detail,'notice' AS state FROM channel_notice
+        WHERE account=? ORDER BY seq DESC LIMIT 20`).all(account))
+      .sort((a, b) => Number(b.time) - Number(a.time)).slice(0, 20)
   }
 
   pending(account: string) {
@@ -238,7 +255,8 @@ export class ChannelJournal extends ImageJournal {
   async export(account: string, directory: string) {
     const file = join(directory, `oneiron-channel-${randomUUID()}.json`)
     const messages = this.statement(`SELECT * FROM delivery LEFT JOIN channel_usage USING(seq) WHERE account=? ORDER BY seq`).all(account)
-    await writeAtomicJson(file, { account: JSON.parse(account), messages }, undefined, true)
+    const notices = this.notifications(account, -1)
+    await writeAtomicJson(file, { account: JSON.parse(account), messages, ...(notices.length && { notices }) }, undefined, true)
     return file
   }
 
@@ -252,6 +270,7 @@ export class ChannelJournal extends ImageJournal {
   }
 
   clear(account: string, forgetGroups = false) {
+    this.statement('DELETE FROM channel_notice WHERE account=?').run(account)
     if (forgetGroups) this.statement('DELETE FROM qq_group WHERE account=?').run(account)
     return this.statement(`DELETE FROM delivery WHERE account=? AND state NOT IN (${active})`).run(account).changes
   }

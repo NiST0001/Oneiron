@@ -1,29 +1,79 @@
 import { resolve } from 'node:path'
 import { defineTool } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
-import type { BotChannel, ChannelPictureRequest } from '../../../shared/bots'
+import { pictureOperations, qqChatOperations, type BotChannel, type ChannelPictureRequest, type QQChatRequest } from '../../../shared/bots'
 import { ONEIRON_TOOLS } from '../../../shared/capabilities'
+
+const target = Type.Optional(Type.Object({
+  appId: Type.String(), kind: Type.Union([Type.Literal('user'), Type.Literal('group')]), id: Type.String()
+}))
+const targeting = 'OneBot 11. Omit target for current QQ reply. For proactive use pass target:{appId,kind:user|group,id} from oneiron_outreach. Ordinary QQ senders can target another chat on the same account for send/qqSend only, without message or local picture IDs. '
+
+export function qqChatTool(call: BotChannel, current: () => string | undefined) {
+  return defineTool({
+    name: ONEIRON_TOOLS.qqChat, label: 'QQ 聊天、文件与消息操作',
+    description: targeting + 'message defaults to trigger; history takes optional count and QQ messageId cursor. send text/face/mention or local file + media; messageId quotes. forward one messageId or merge messageIds. download non-image attachment (1-based) to new output file. recall your messageId. poke userId (defaults to sender). react with emojiId (remove=true to undo), reactions lists group reactions. read marks messageId or entire chat read. friends/groups list account contacts; members, member and profile look up contacts. Keep other contacts private. For pictures and QQ favorites use oneiron_reply_image. Do not repeat uncertain sends.',
+    parameters: Type.Object({
+      target, operation: Type.Union(qqChatOperations.map(key => Type.Literal(key))),
+      messageId: Type.Optional(Type.String()), messageIds: Type.Optional(Type.Array(Type.String())),
+      userId: Type.Optional(Type.String()), text: Type.Optional(Type.String()), face: Type.Optional(Type.Integer({ minimum: 0 })),
+      mention: Type.Optional(Type.String()), emojiId: Type.Optional(Type.String()), remove: Type.Optional(Type.Boolean()),
+      media: Type.Optional(Type.Union(['record', 'video', 'file'].map(kind => Type.Literal(kind)))),
+      file: Type.Optional(Type.String()), output: Type.Optional(Type.String()),
+      count: Type.Optional(Type.Integer({ minimum: 1 })), attachment: Type.Optional(Type.Integer({ minimum: 1 }))
+    }),
+    async execute(_, input, signal, _update, ctx) {
+      signal?.throwIfAborted()
+      const turnId = current()
+      if (!turnId && !input.target) throw new Error('请指定 OneBot 11 账号和聊天目标 target')
+      const request = { ...input, file: input.file && resolve(ctx.cwd, input.file),
+        output: input.output && resolve(ctx.cwd, input.output) } as QQChatRequest
+      const result = await call({ action: 'qqChat', turnId: turnId ?? '', request }, signal)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: {} }
+    }
+  })
+}
 
 export function replyImageTool(call: BotChannel, current: () => string | undefined) {
   return defineTool({
     name: ONEIRON_TOOLS.replyImage, label: '向当前渠道对话回复图片、回看与收藏',
-    description: 'Current OneBot 11 chat only. list recent pictures (30 newest, before=id for older, favorites=true for saved). view a listed id to inspect it. save an id to retain its original locally; forget removes the saved copy. send (default) posts one message with file/files (local paths), then id/ids in order and optional caption text. Market stickers use their original segment unless asImage=true. Never repeat uncertain sends.',
+    description: targeting + 'list current chat pictures (before=id, favorites=true for local saves); view by numeric id. qqSave adds id or local file to the QQ account sticker collection. qqList/qqDetails return QQ emojiIds (count defaults to 30). qqView, qqSend to current chat, qqPin, qqRename (description), qqDelete use string emojiId. save/forget affect Oneiron local copies ONLY. download writes id or emojiId to a new local output path. send (default) posts file/files then id/ids together with optional text; market stickers stay native unless asImage=true. Never replay uncertain writes.',
     parameters: Type.Object({
-      operation: Type.Optional(Type.Union(['list', 'view', 'save', 'forget', 'send'].map(key => Type.Literal(key)))),
+      target, operation: Type.Optional(Type.Union(pictureOperations.map(key => Type.Literal(key)))),
+      emojiId: Type.Optional(Type.String()), count: Type.Optional(Type.Integer({ minimum: 1 })),
+      description: Type.Optional(Type.String()), output: Type.Optional(Type.String()),
       favorites: Type.Optional(Type.Boolean()), before: Type.Optional(Type.Integer()), id: Type.Optional(Type.Integer()),
       ids: Type.Optional(Type.Array(Type.Integer())), asImage: Type.Optional(Type.Boolean()),
       file: Type.Optional(Type.String()), files: Type.Optional(Type.Array(Type.String())), text: Type.Optional(Type.String())
     }),
-    prepareLoadout: () => ({ hiddenDeclarations: [ONEIRON_TOOLS.replyImage] }),
     async execute(_, input, signal, _update, ctx) {
       signal?.throwIfAborted()
       const turnId = current()
-      if (!turnId) throw new Error('仅在回复 OneBot 11 消息时可发图')
-      const request = { ...input, file: input.file && resolve(ctx.cwd, input.file),
+      if (!turnId && !input.target) throw new Error('请指定 OneBot 11 账号和聊天目标 target')
+      const request = { ...input, output: input.output && resolve(ctx.cwd, input.output), file: input.file && resolve(ctx.cwd, input.file),
         files: input.files?.map(file => resolve(ctx.cwd, file)) } as ChannelPictureRequest
-      const receipt = await call({ action: 'replyImage', turnId, request }, signal)
-      if (input.operation === 'view') return { content: [receipt as { type: 'image'; data: string; mimeType: string }], details: {} }
+      const receipt = await call({ action: 'replyImage', turnId: turnId ?? '', request }, signal)
+      if (input.operation === 'view' || input.operation === 'qqView') return { content: [receipt as { type: 'image'; data: string; mimeType: string }], details: {} }
       return { content: [{ type: 'text', text: JSON.stringify(receipt) }], details: {} }
+    }
+  })
+}
+
+export function connectionTool(call: BotChannel, current: () => string | undefined) {
+  return defineTool({
+    name: ONEIRON_TOOLS.channelConnection, label: '消息渠道连接',
+    description: 'List your bound messaging accounts and their state. Use provider and appId from list to disconnect or reconnect one account. Disconnect stops incoming messages and outgoing replies immediately, including this turn on that account. It persists across restarts and keeps credentials and history. Only the user in the app may restore disconnectedBy=user. To come back later, schedule a wake before disconnecting if autonomous activity is enabled. Connecting enables login; check list for actual online state.',
+    parameters: Type.Object({
+      operation: Type.Union(['list', 'connect', 'disconnect'].map(op => Type.Literal(op))),
+      provider: Type.Optional(Type.String()), appId: Type.Optional(Type.String())
+    }),
+    async execute(_, { operation, provider, appId }, signal) {
+      signal?.throwIfAborted()
+      if (operation !== 'list' && (!provider || !appId)) throw new Error('请先用 list 查询渠道和账号')
+      const result = await call({ action: 'channelConnection', turnId: current(),
+        request: operation === 'list' ? { operation } : { operation, provider: provider!, appId: appId! }
+      }, signal)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: {} }
     }
   })
 }

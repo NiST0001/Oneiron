@@ -146,6 +146,30 @@ it('settles only confirmed messages from a single group action and quotes each r
   }
 })
 
+it('delivers a question, a QQ continuation and a later mention in order within one collection window', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-group-continue-'))
+  const journal = new ChannelJournal(root)
+  const account = { provider: 'qq', appId: 'app', botId: 'a', secret: 'test', settings: { mentionSeconds: 5 } }
+  const bot = { botId: 'a', name: 'A', settings: botSettings('direct') } as Bot
+  const message = { kind: 'group' as const, conversation: 'room', sender: 'speaker', id: 'first', text: 'hello' }
+  const id = accountId(account)
+  journal.mark(journal.receive(id, message)!, 'more', '', 'head', 'tail')
+  let events!: ChannelEvents
+  const sent: string[] = []
+  const login = new Login(account, {
+    async run(e) { events = e },
+    async reply(m, text) { sent.push(m.id + ':' + text); return { messageId: 'r' + m.id } }
+  }, { open: async () => bot }, async (_, turn) => ({ text: turn.messages.at(-1)!.text }),
+  journal, new ChannelScheduler(), () => {})
+  try {
+    events.receive({ ...message, sender: 'other', id: '2', text: 'question' })
+    events.receive({ ...message, id: '3', text: '继续' })
+    events.receive({ ...message, sender: 'third', id: '4', text: 'later' })
+    login.configure({ settings: { mentionSeconds: 0 } })
+    await vi.waitFor(() => expect(sent).toEqual(['2:question', '3:tail', '4:later']))
+  } finally { await login.stop(); journal.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 it.each(['cancel', 'clear'] as const)('keeps confirmed channel parts and attributes late memory usage across %s', async action => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-channel-delivery-'))
   const journal = new ChannelJournal(root)

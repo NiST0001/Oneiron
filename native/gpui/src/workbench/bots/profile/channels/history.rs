@@ -60,7 +60,7 @@ impl BotPanel {
             let state = tr(match label(&event["state"]) {
                 "queued" => "已排队", "busy" => "等待智能体空闲", "running" => "正在回复", "sending" => "正在发送",
                 "observed" => "已记录", "merged" => "已合并",
-                "outbound" => "主动发送",
+                "outbound" => "主动发送", "notice" => "通知",
                 "sent" | "ignored" | "more" | "blocked" | "expired" | "failed" => super::super::super::status::delivery_label(event),
                 "cancelled" => "已取消", "interrupted" => "已中断", "pending" => continue, _ => "失败",
             });

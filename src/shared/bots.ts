@@ -30,6 +30,7 @@ export interface BotSettings {
   disabledCapabilities?: string[]
   qqIndependentContext?: boolean
   channelYolo?: boolean
+  qqOwners?: string
   contextTurns: number
   contextTokens: number
   /** Turn caps for the bot's own child sessions. Independent of subagent limits. */
@@ -56,7 +57,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, qqIndependentContext: false, channelYolo: false, ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, qqIndependentContext: false, channelYolo: false, qqOwners: '', ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }
@@ -124,8 +125,44 @@ export interface GroupHistory {
   messages: import('./desktop-protocol/bot-groups').Message[]
 }
 export interface AvatarImage { path: string; x: number; y: number; zoom: number }
+export interface QQManageRequest {
+  appId: string
+  operation: string
+  params?: Record<string, unknown>
+  files?: string[]
+  output?: string
+}
+
+export const qqChatOperations = ['send', 'forward', 'download', 'recall', 'poke', 'react', 'reactions', 'read',
+  'history', 'message', 'friends', 'groups', 'members', 'member', 'profile'] as const
+export interface QQTarget { appId: string; kind: 'user' | 'group'; id: string }
+export interface QQChatRequest {
+  target?: QQTarget
+  operation: typeof qqChatOperations[number]
+  messageId?: string
+  messageIds?: string[]
+  userId?: string
+  text?: string
+  face?: number
+  mention?: string
+  media?: 'record' | 'video' | 'file'
+  file?: string
+  output?: string
+  attachment?: number
+  emojiId?: string
+  remove?: boolean
+  count?: number
+}
+
+export const pictureOperations = ['list', 'view', 'save', 'forget', 'send', 'download',
+  'qqSave', 'qqList', 'qqDetails', 'qqView', 'qqSend', 'qqDelete', 'qqPin', 'qqRename'] as const
 export interface ChannelPictureRequest {
-  operation?: 'list' | 'view' | 'save' | 'forget' | 'send'
+  target?: QQTarget
+  operation?: typeof pictureOperations[number]
+  emojiId?: string
+  count?: number
+  description?: string
+  output?: string
   favorites?: boolean
   before?: number
   id?: number
@@ -138,7 +175,10 @@ export interface ChannelPictureRequest {
 
 export type BotOperation =
   | { action: 'channelRead'; request: import('./desktop-protocol/bot-channels').ChannelReadRequest }
+  | { action: 'qqManage'; request: QQManageRequest }
+  | { action: 'qqChat'; turnId: string; request: QQChatRequest }
   | { action: 'replyImage'; turnId: string; request: ChannelPictureRequest }
+  | { action: 'channelConnection'; turnId?: string; request: { operation: 'list' } | { operation: 'connect' | 'disconnect'; provider: string; appId: string } }
   | { action: 'blockSender'; turnId: string }
   | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
   | { action: 'avatar'; image: AvatarImage | null }

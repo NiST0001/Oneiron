@@ -1,7 +1,7 @@
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createAssistantMessageEventStream, contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type Usage } from '@earendil-works/pi-ai'
 import { defineTool, type SessionManager, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
@@ -35,10 +35,12 @@ import { botState, reviews, structured } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
 import { qqProvider } from '../../shared/desktop-protocol/bot-channels'
+import { guestOperations } from './channels/onebot11/manage'
+import { manageGuidance, manageTool } from './channels/manage-tool'
 import { outreachGuidance, outreachTool } from './channels/outreach'
 import { channelReadGuidance, channelReadTool } from './channels/read-tool'
 import { pauseReply, replyGuidance, replyLines, replyPreview } from './channels/replies'
-import { blockSenderTool, replyImageTool } from './channels/tool'
+import { blockSenderTool, connectionTool, qqChatTool, replyImageTool } from './channels/tool'
 import { remainingProposals, relationshipGuidance, relationshipTool, type RelationshipReceipt } from './cognition/relationship-tool'
 import { avatarTool } from './avatar-tool'
 import { groupGuidance, groupTool } from './groups/tool'
@@ -76,14 +78,32 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   const splitReplies = new WeakSet<AssistantMessage>()
   let qqTurn: string | undefined
   const imageTurn = new AsyncLocalStorage<GroupTurn>()
+  const oneBotTurn = () => {
+    const turn = imageTurn.getStore()
+    return turn?.channelProvider === 'onebot11' && turn.externalChannel ? turn.id : undefined
+  }
   let wakeActive = false
   const social: BotChannel = async (operation, signal) => {
-    if (wakeActive && (operation.action === 'group' || operation.action === 'napcat') && operation.request.operation === 'send') {
+    const turn = imageTurn.getStore()
+    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqManage' || operation.action === 'napcat') &&
+      operation.request.operation === 'accounts') return [{ provider: turn.channelProvider, appId: turn.channelAppId }]
+    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'qqManage' &&
+      !Object.hasOwn(guestOperations, operation.request.operation)) {
+      throw new Error('此操作仅供主人和内部会话使用')
+    }
+    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'channelConnection') throw new Error('仅主人可操作消息渠道')
+    if (wakeActive && (operation.action === 'channelConnection' || operation.action === 'qqManage' || operation.action === 'replyImage' || operation.action === 'qqChat' ||
+      ((operation.action === 'group' || operation.action === 'napcat') && operation.request.operation === 'send'))) {
       const { wakeup } = await profile()
       if (!wakeup?.enabled) throw new Error('自主活动已关闭')
     }
     signal?.throwIfAborted()
-    return call(operation, signal)
+    const result = await call(operation, signal)
+    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqChat' || operation.action === 'replyImage') &&
+      operation.request.operation === 'download' && operation.request.output) {
+      return { ...result as object, path: basename(operation.request.output) }
+    }
+    return result
   }
   const cognitive = bot.settings.mode === 'cognition'
   let endPrivateTurn = false
@@ -183,7 +203,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let previousModel = conversationModel(), previousLevel = botThinkingLevel(bot.settings, 'action')
 
     const stages = stageRunner(call, models, runChild,
-      () => ({ bot, foreground, signal: controller.signal, member, qqTurn }), appendUsage)
+      () => ({ bot, foreground, signal: controller.signal, member, qqTurn, runtime: paths.runtime }), appendUsage)
     const { runStage, memberAction } = stages
     const report = (ctx: ExtensionContext, e: unknown) => {
       const text = e instanceof Error ? e.message : String(e)
@@ -435,7 +455,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     // in an in-memory conversation, with a single usage and activity receipt.
     const inbox = new ReadyWindows()
     const isolatedChannel = (turn: GroupTurn) => !!turn.externalChannel &&
-      (!!bot.settings.qqIndependentContext || (!turn.channelRoom && !qqProvider(turn.channelProvider)))
+      (!turn.channelOwner || !!bot.settings.qqIndependentContext || (!turn.channelRoom && !qqProvider(turn.channelProvider)))
     const waiting = new Map<string, () => void>()
     group = async (argument, stop, progress) => {
       if (stop) {
@@ -517,7 +537,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           })
           return { text: '' }
         }
-        const plugins = await preparePlugins()
+        const plugins = turn.externalChannel && !turn.channelOwner ? '' : await preparePlugins()
         let action: SessionManager | undefined
         let native = ticket.context ? (await ticket.reading)?.native : undefined
         let channelMemory: ChannelMemory | undefined
@@ -649,6 +669,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           pi.getActiveTools().includes(ONEIRON_TOOLS.relationship) && relationshipGuidance,
           pi.getActiveTools().includes(ONEIRON_TOOLS.group) && groupGuidance,
           pi.getActiveTools().includes(ONEIRON_TOOLS.channelRead) && channelReadGuidance,
+          pi.getActiveTools().includes(ONEIRON_TOOLS.qqManage) && manageGuidance,
           pi.getActiveTools().includes(ONEIRON_TOOLS.outreach) && outreachGuidance,
           outputFormat].filter(Boolean).join('\n')
         if (cognitive) await workers.beginTurn()
@@ -926,6 +947,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const hints = [replyGuidance, active.includes(ONEIRON_TOOLS.relationship) && relationshipGuidance, bot.wakeup?.enabled && active.includes(ONEIRON_TOOLS.wakeup) && wakeupGuidance,
           active.includes(ONEIRON_TOOLS.group) && groupGuidance,
           active.includes(ONEIRON_TOOLS.channelRead) && channelReadGuidance,
+          active.includes(ONEIRON_TOOLS.qqManage) && manageGuidance,
           active.includes(ONEIRON_TOOLS.outreach) && outreachGuidance].filter(Boolean).map(text => '\n' + text).join('')
         if (!cognitive) return { systemPrompt: `${event.systemPrompt}\n${bot.instructions}\n个人工具箱：${join(paths.files, 'tools')}${hints}` }
         return { systemPrompt: [bot.instructions, bot.rule, prompt('action')].filter(Boolean).join('\n') + hints }
@@ -1027,10 +1049,10 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social, () => {
       const turn = imageTurn.getStore()
       return turn?.externalChannel ? undefined : turn
-    }), replyImageTool(call, () => {
+    }), replyImageTool(social, oneBotTurn), qqChatTool(social, oneBotTurn), channelReadTool(call), outreachTool(social), manageTool(social, () => {
       const turn = imageTurn.getStore()
-      return turn?.channelProvider === 'onebot11' && turn.externalChannel ? turn.id : undefined
-    }), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
+      return !!turn?.externalChannel && !turn.channelOwner
+    }), connectionTool(social, () => qqTurn), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = selectModel(runtime, conversationModel())

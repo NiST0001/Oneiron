@@ -204,7 +204,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     }, root, [], () => true)
     await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
     const member = { botId: 'a', name: 'A', duty: '' }
-    const turn = { phase: 'direct', externalChannel: true, channelProvider: 'qq', member,
+    const turn = { phase: 'direct', externalChannel: true, channelProvider: 'qq', channelOwner: true, member,
       group: { id: 'qq', name: 'QQ', members: [member], host: 'a', mode: 'mention' } }
     const all = ['桌面私聊', '内部群', '当前用户上文', '另一个 QQ 账号']
     const send = async (seq: number, text: string, sent = answer) => {
@@ -215,7 +215,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
       expect(result.warning ?? '').toBe('')
       if (result.text) {
         expect(result.channelMemory.input.role).toBe('user')
-        expect(result.channelMemory.independent).toBe(settings.qqIndependentContext)
+        expect(result.channelMemory.independent).toBe(!turn.channelOwner || settings.qqIndependentContext)
         // Save a different setting while the platform is delivering this independent turn.
         if (seq === 6) settings.qqIndependentContext = false
         const receipt = await runtime.group(JSON.stringify({ ...request,
@@ -235,6 +235,10 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
       expect(prompts.at(-1)?.botGroup).toMatchObject({ externalChannel: true, qq: true })
       return result.text
     }
+    turn.channelOwner = false
+    expect(await send(4, '普通来信')).toBe('ok')
+    for (const task of prompts) expect(task.task).not.toMatch(/桌面私聊|内部群|另一个 QQ 账号/)
+    turn.channelOwner = true
     for (const [index, independent] of [false, true, false].entries()) {
       settings.qqIndependentContext = independent
       expect(await send(5 + index, '接着说')).toBe('ok')

@@ -42,7 +42,7 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
       subscribe: () => () => {}, abort: vi.fn(async () => {}), dispose,
       getLastAssistantText: () => 'child result',
       prompt: async (task: string) => {
-        const toolCall = { type: 'toolCall' as const, id: 'call-1', name: task === 'read' ? 'read' : 'write', arguments: args }
+        const toolCall = { type: 'toolCall' as const, id: 'call-1', name: task.startsWith('oneiron_') ? task : task === 'read' ? 'read' : 'write', arguments: args }
         // Use the installed SDK pipeline: validated args identity, blocked-call
         // semantics, thrown execution errors and result-hook overrides are real.
         results.push(await runToolCall(toolCall, {
@@ -71,27 +71,43 @@ it('shares avatar and relationship editing with the member action but keeps it o
       new AbortController().signal, () => {})
   }
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_avatar', 'oneiron_relationship'], ['write'], ['write'], ['write', 'oneiron_avatar', 'oneiron_relationship']])
+    ['write', 'oneiron_avatar', 'oneiron_relationship'], [], ['write'], ['write', 'oneiron_avatar', 'oneiron_relationship']])
 })
 
-it('exposes blocking only to the QQ member action', async () => {
-  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender', 'oneiron_reply_image'])
-  for (const mode of [{ botGroup: { externalChannel: true, qq: true, replyImage: true } }, { botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
+it('keeps indirect and local controls out of ordinary QQ actions, independently of YOLO', async () => {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_qq_chat'])
+  for (const mode of [{ botGroup: { externalChannel: true, qq: true, replyImage: true, owner: true } }, { botGroup: { externalChannel: true, qq: true, replyImage: true } }, { botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'reply', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_block_sender', 'oneiron_reply_image'], ['write', 'oneiron_block_sender'], ['write'], ['write'], ['write'], ['write']])
+    ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_qq_chat'], ['oneiron_reply_image', 'oneiron_qq_chat'], [], [],
+    ['write', 'oneiron_reply_image', 'oneiron_qq_chat'], ['write'], ['write', 'oneiron_reply_image', 'oneiron_qq_chat']])
 })
 
-it('offers the group tool to autonomous wakes and local replies only', async () => {
-  const tools = ['write', 'oneiron_group', 'oneiron_outreach', 'oneiron_channel_read']
+it('checks guest operations before approval and delivers only approved arguments to the tool', async () => {
+  const h = setup(false, 'off', undefined, ['oneiron_qq_manage', 'bash', 'read', 'edit', 'codemode', 'tool_search', 'mcp__demo', 'oneiron_sessions'])
+  const guest = vi.fn(async (_name: string, args: Record<string, unknown>) => { args.path = 'scoped' })
+  const run = () => h.run({ name: 'group', task: 'oneiron_qq_manage', workerSession: SessionManager.inMemory('/project'),
+    botGroup: { externalChannel: true, qq: true, replyImage: true, guest } }, new AbortController().signal, () => {})
+  guest.mockRejectedValueOnce(new Error('restricted'))
+  await run()
+  expect(mocks.create.mock.calls[0][0].tools).toEqual(['oneiron_qq_manage'])
+  expect(h.execute).not.toHaveBeenCalled()
+  expect(h.before).not.toHaveBeenCalled()
+  await run()
+  expect(h.before.mock.calls[0][0].args).toMatchObject({ path: 'scoped' })
+  expect(h.execute.mock.calls[0][1]).toMatchObject({ path: 'scoped' })
+})
+
+it('limits channel connection control to internal actions, wakes and owner QQ', async () => {
+  const tools = ['write', 'oneiron_group', 'oneiron_outreach', 'oneiron_channel_read', 'oneiron_qq_manage', 'oneiron_channel_connection']
   const h = setup(false, 'off', undefined, tools)
-  for (const mode of [{ botWakeup: true }, { botGroup: {} }, { botGroup: { externalChannel: true, qq: true } }, {}]) {
+  for (const mode of [{ botWakeup: true }, { botGroup: {} }, { botGroup: { externalChannel: true, qq: true, owner: true } }, { botGroup: { externalChannel: true, qq: true } }, {}]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
-  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, ['write', 'oneiron_group'], ['write'], ['write']])
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, tools, tools, ['oneiron_outreach', 'oneiron_channel_read'], ['write']])
 })
 
 it('exposes the active creation tool only in a managed bot work session, never a delegated coding child', async () => {

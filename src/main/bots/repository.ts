@@ -70,6 +70,7 @@ export class BotRepository {
     }
     data.settings.qqIndependentContext ??= false
     data.settings.channelYolo ??= false
+    data.settings.qqOwners ??= ''
     data.settings.contextTurns ??= defaultBotWindow.contextTurns
     data.settings.contextTokens ??= defaultBotWindow.contextTokens
     data.settings.stageMaxTurns ??= defaultBotLimits.stageMaxTurns
@@ -117,8 +118,8 @@ export class BotRepository {
     const { paths } = this
     const direct = await this.pg.use('oneiron_core', db => transaction(db, async () => {
       const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM oneiron.bots WHERE id=$1`, [id])).rows[0].mode
-      const { contextTurns, contextTokens, mainThinkingLevel, qqIndependentContext, channelYolo } = draft.settings
-      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, channelYolo, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
+      const { contextTurns, contextTokens, mainThinkingLevel, qqIndependentContext, channelYolo, qqOwners } = draft.settings
+      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, channelYolo, qqOwners, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
       const args = [id, org, draft.name, draft.description, draft.instructions, draft.model, JSON.stringify(draft.tools), settings]
       if (create) {
         const workspace = randomUUID()

@@ -2,10 +2,25 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { blockSenderTool } from '../../../../src/main/bots/channels/tool'
+import { manageTool } from '../../../../src/main/bots/channels/manage-tool'
+import { blockSenderTool, qqChatTool, replyImageTool } from '../../../../src/main/bots/channels/tool'
 import { BotChannels } from '../../../../src/main/bots/channels'
 import type { ChannelEvents } from '../../../../src/main/bots/channels/adapter'
 import { botSettings, type Bot } from '../../../../src/shared/bots'
+
+it('routes native favorites and chat commands through the captured turn with resolved file paths', async () => {
+  const call = vi.fn(async () => ({ emojiId: 'ok' }))
+  const ctx = { cwd: tmpdir() } as any
+  await manageTool(call).execute('m', { operation: 'upload_group_file', appId: '123', params: { group_id: 9 }, files: ['sample'] }, undefined, undefined, ctx)
+  expect(call).toHaveBeenCalledWith({ action: 'qqManage', request: expect.objectContaining({
+    appId: '123', operation: 'upload_group_file', params: { group_id: 9 }, files: [join(tmpdir(), 'sample')]
+  }) }, undefined)
+  await replyImageTool(call, () => 'qq').execute('a', { operation: 'qqSave', id: 1 }, undefined, undefined, ctx)
+  expect(call).toHaveBeenCalledWith({ action: 'replyImage', turnId: 'qq', request: expect.objectContaining({ operation: 'qqSave', id: 1 }) }, undefined)
+  await qqChatTool(call, () => 'qq').execute('b', { operation: 'send', file: 'sample', media: 'file' }, undefined, undefined, ctx)
+  expect(call).toHaveBeenCalledWith({ action: 'qqChat', turnId: 'qq', request: expect.objectContaining({ file: join(tmpdir(), 'sample') }) }, undefined)
+  await expect(qqChatTool(call, () => undefined).execute('c', { operation: 'read' }, undefined, undefined, ctx)).rejects.toThrow()
+})
 
 it('uses the captured turn rather than a model-provided target', async () => {
   const call = vi.fn(async () => null)
@@ -30,12 +45,24 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
     list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
   }, async (_, turn) => {
     turnId = turn.id
+    await expect(service.qqChat('other', turnId, { operation: 'history' })).rejects.toThrow()
+    expect(await service.qqChat('a', turnId, { operation: 'message' })).toBe('42')
     await service.replyImage('a', turnId, { file: '/tmp/cat.gif', text: '猫' })
     return { text: failText ? '补充' : '[[PASS]]' }
-  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply, send }) })
+  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply, send,
+    async chat(message) { return { result: message.conversation } } }) })
   try {
     await service.update('a', { ...account, secret: '', endpoint: 'ws://localhost:3001' })
     await service.update('a', { ...account, preferences: { room: '42', settings: { mentionSeconds: 0 } } })
+    if (kind === 'direct') {
+      events.receive({ id: 'f', kind, text: '好友申请', conversation: '42', sender: '42', timestamp: 123,
+        notice: { type: 'friend', flag: 'f' } })
+      const request = { appId: account.appId, operation: 'notifications' }
+      await expect(service.qqManage('other', request)).rejects.toThrow()
+      await expect(service.qqManage('a', { ...request, appId: '999' })).rejects.toThrow()
+      expect(await service.qqManage('a', request)).toMatchObject([{ flag: 'f' }])
+      expect(turnId).toBe('')
+    }
     events.receive({ id: '1', kind, text: '发图', conversation: '42', sender: kind === 'group' ? '99' : '42' })
     await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]).toMatchObject({
       state: failText ? 'failed' : 'sent', receipt: 1, hasAnswer: 1
@@ -44,6 +71,181 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
       { kind: 'image', file: '/tmp/cat.gif', text: '猫' }, expect.any(AbortSignal), expect.any(Function))
     expect(reply).toHaveBeenCalledTimes(failText ? 1 : 0)
     await expect(service.replyImage('a', turnId, { file: '/tmp/cat.gif' })).rejects.toThrow()
+    await expect(service.qqChat('a', turnId, { operation: 'read' })).rejects.toThrow()
+    const target = { appId: '123', kind: 'user' as const, id: '77' }
+    await expect(service.qqChat('other', '', { operation: 'history', target })).rejects.toThrow()
+    expect(await service.qqChat('a', '', { operation: 'history', target })).toBe('77')
+    send.mockResolvedValueOnce('photo-2')
+    await service.replyImage('a', '', { target, file: '/tmp/cat.gif' })
+    expect(await service.replyImage('a', '', { target, operation: 'list' })).toMatchObject([{ messageId: 'photo-2' }])
+    expect((await service.update('a'))[0]?.activity[0]).toMatchObject({ state: 'outbound' })
+  } finally {
+    await service.shutdown()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('switches only the selected login, preserves manual state on credential failure and retries a missing login', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-isolated-login-'))
+  const list = vi.fn(async () => ['a', 'b'].map(botId => ({ botId, name: botId, status: 'active' as const, mode: 'direct' as const })))
+  const sessions = new Map<string, AbortSignal>()
+  const read = vi.fn(async () => 'test')
+  const service = new BotChannels(root, { list, open: vi.fn() }, vi.fn(), {
+    onebot11: ({ appId }) => ({
+      async run(e, signal) { sessions.set(appId, signal); e.state('online') }, reply: vi.fn()
+    })
+  }, { async store() { return 'ref' }, read, remove: vi.fn(async () => {}) })
+  const toggle = (enabled: boolean) => service.connection('a', 'onebot11', '123', enabled, 'user')
+  try {
+    for (const [botId, appId] of [['a', '123'], ['b', '456']] as const) {
+      await service.update(botId, { provider: 'onebot11', appId, secret: 'test', endpoint: 'ws://localhost:3001' })
+    }
+    const initial = sessions.get('123')!, other = sessions.get('456')!
+    list.mockClear().mockRejectedValue(new Error('directory unavailable'))
+    const rebind = () => service.update('a', { provider: 'onebot11', appId: '123', secret: 'test' })
+    read.mockRejectedValueOnce(new Error('locked'))
+    await expect(rebind()).rejects.toThrow('locked')
+    expect(initial.aborted).toBe(false)
+    expect((await rebind())[0]?.state).toBe('online')
+    expect(initial.aborted).toBe(true)
+    const replacement = sessions.get('123')!
+    expect(replacement.aborted).toBe(false)
+    await toggle(false)
+    expect(replacement.aborted).toBe(true)
+    await expect(service.napcat('a', { provider: 'onebot11', appId: '123', operation: 'friends' })).rejects.toThrow('请先连接')
+    read.mockRejectedValueOnce(new Error('locked'))
+    await expect(toggle(true)).rejects.toThrow('凭据')
+    expect((await service.update('a'))[0]).toMatchObject({ state: 'disconnected', disconnectedBy: 'user' })
+    await toggle(true)
+    expect(sessions.get('123')!.aborted).toBe(false)
+    expect(sessions.get('456')).toBe(other)
+    expect(other.aborted).toBe(false)
+    expect(list).not.toHaveBeenCalled()
+    list.mockResolvedValue([{ botId: 'a', name: 'a', status: 'active', mode: 'direct' }])
+    await service.stopBot('a')
+    read.mockRejectedValueOnce(new Error('locked'))
+    await service.start()
+    expect((await service.update('a'))[0]?.state).toBe('credential')
+    await toggle(true)
+    expect((await service.update('a'))[0]?.state).toBe('online')
+  } finally { await service.shutdown(); await rm(root, { recursive: true, force: true }) }
+})
+
+it('rechecks queued owner rights and cancels an active owner when the saved list changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-owner-revoke-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  let owners = '42', events!: ChannelEvents
+  const first = Promise.withResolvers<void>()
+  const open = vi.fn(async () => ({ ...bot, settings: { ...bot.settings, qqOwners: owners } }))
+  const runs: boolean[] = [], results: string[] = []
+  const service: BotChannels = new BotChannels(root, {
+    list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open
+  }, async (_, turn, signal) => {
+    runs.push(!!turn.channelOwner)
+    if (runs.length === 1) await first.promise
+    else {
+      if (runs.length === 3) {
+        service.setAccess('a', true, '42,88')
+        results.push(signal.aborted ? 'unexpected cancellation' : 'still owner')
+        service.setAccess('a', true, '88')
+        results.push(signal.aborted ? 'revoked' : 'still active')
+      }
+      await service.connection('a', 'onebot11', '123', false, 'agent', turn.id)
+        .then(() => results.push('allowed'), () => results.push('denied'))
+    }
+    return { text: 'ok' }
+  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply: vi.fn() }) })
+  const receive = (id: string, sender: string) => events.receive({ id, sender, conversation: sender, kind: 'direct', text: 'test' })
+  try {
+    await service.update('a', { provider: 'onebot11', appId: '123', secret: '', endpoint: 'ws://localhost:3001' })
+    receive('1', '23')
+    await vi.waitFor(() => expect(runs).toEqual([false]))
+    receive('2', '42')
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
+    owners = ''
+    first.resolve()
+    await vi.waitFor(() => expect(results).toEqual(['denied']))
+    owners = '42'
+    receive('3', '42')
+    await vi.waitFor(() => expect(results).toEqual(['denied', 'still owner', 'revoked', 'denied']))
+    expect(runs).toEqual([false, false, true])
+    expect((await service.update('a'))[0]?.state).toBe('online')
+  } finally { first.resolve(); await service.shutdown(); await rm(root, { recursive: true, force: true }) }
+})
+
+it('never credits a queued owner command for a concurrent manual disconnect', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-disconnect-race-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), qqOwners: '42' } } as Bot
+  let events!: ChannelEvents
+  const results: string[] = []
+  const service: BotChannels = new BotChannels(root, {
+    list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
+  }, async (_, turn) => {
+    const manual = service.connection('a', 'onebot11', '123', false, 'user')
+    void manual.then(() => results.push('manual'))
+    await service.connection('a', 'onebot11', '123', false, 'agent', turn.id)
+      .then(() => results.push('false success'), () => results.push('cancelled'))
+    return { text: 'ok' }
+  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply: vi.fn() }) })
+  try {
+    await service.update('a', { provider: 'onebot11', appId: '123', secret: '', endpoint: 'ws://localhost:3001' })
+    events.receive({ id: '1', sender: '42', conversation: '42', kind: 'direct', text: 'off' })
+    await vi.waitFor(() => expect(results).toEqual(['cancelled', 'manual']))
+    expect((await service.update('a'))[0]?.disconnectedBy).toBe('user')
+  } finally { await service.shutdown(); await rm(root, { recursive: true, force: true }) }
+})
+
+it('keeps manual disconnects across restarts and lets an owner action disconnect its own login without waiting on itself', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-switch-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), qqOwners: '42' } } as Bot
+  const events = new Map<string, ChannelEvents>(), stopped: string[] = [], receipts: string[] = []
+  const remove = vi.fn(async () => {})
+  const create = (): BotChannels => new BotChannels(root, {
+    list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
+  }, async (_, turn) => {
+    try {
+      await service.connection('a', 'onebot11', '123', false, 'agent', turn.id)
+      receipts.push('off')
+    } catch { receipts.push('denied') }
+    return { text: 'ok' }
+  }, { onebot11: ({ appId }) => ({
+    async run(e, signal) {
+      events.set(appId, e)
+      e.state('online')
+      signal.addEventListener('abort', () => stopped.push(appId))
+    },
+    async reply() { return { messageId: 'r' } }
+  }) }, { async store() { return 'ref' }, async read() { return 'test' }, remove })
+  let service = create()
+  const set = (enabled: boolean, actor: 'user' | 'agent') => service.connection('a', 'onebot11', '123', enabled, actor)
+  const binding = { provider: 'onebot11', appId: '123', endpoint: 'ws://localhost:3001', secret: 'test' }
+  try {
+    await service.update('a', binding)
+    await service.update('a', { ...binding, appId: '456' })
+    const receive = (sender: string) => events.get('123')!.receive({ sender, id: sender, conversation: sender, kind: 'direct', text: 'off' })
+    receive('23')
+    await vi.waitFor(() => expect(receipts).toEqual(['denied']))
+    receive('42')
+    await vi.waitFor(() => expect(receipts).toEqual(['denied', 'off']))
+    expect(stopped).toEqual(['123'])
+    expect((await service.update('a'))[0]).toMatchObject({ state: 'disconnected', disconnectedBy: 'agent' })
+    await set(true, 'agent')
+    await set(false, 'agent')
+    await set(false, 'user')
+    expect(stopped).toEqual(['123', '123'])
+    expect(remove).not.toHaveBeenCalled()
+    await service.shutdown()
+    events.clear()
+    service = create()
+    await service.start()
+    expect([...events.keys()]).toEqual(['456'])
+    await expect(set(true, 'agent')).rejects.toThrow('手动断开')
+    await expect(set(false, 'agent')).rejects.toThrow('手动断开')
+    await service.update('a', binding)
+    expect(events.has('123')).toBe(false)
+    await set(true, 'user')
+    expect(events.has('123')).toBe(true)
+    expect((await service.update('a'))[0]?.activity.length).toBeGreaterThan(0)
   } finally {
     await service.shutdown()
     await rm(root, { recursive: true, force: true })

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { downloadFile } from './download'
 import type { ChannelPictureRequest } from '../../../../shared/bots'
 import { nativeAttachmentMimeType } from '../../../../shared/desktop-protocol/native-attachments'
 import type { Account, ChannelMedia, IncomingText, Outgoing, ReplyPicture, TextAdapter } from '../adapter'
@@ -43,6 +45,35 @@ export async function pictureAction(request: ChannelPictureRequest, account: Acc
       id: row.id, sender: row.author, messageId: row.source, time: row.time, position: row.position + 1, mime: row.mime,
       favorite: row.saved, sticker: row.face?.summary, current: row.source === message.id
     }))
+  }
+  const emojiId = request.emojiId?.trim()
+  if (operation === 'qqList' || operation === 'qqDetails') {
+    return adapter.favorite!({ operation, count: request.count }, signal)
+  }
+  if (operation === 'qqDelete' || operation === 'qqPin' || operation === 'qqRename' || operation === 'qqSend') {
+    if (!emojiId) throw new Error('请用 qqList 查询 QQ 表情编号 emojiId')
+    if (operation === 'qqSend') return send({ emojiId }, 1)
+    if (operation === 'qqRename' && request.description === undefined) throw new Error('请填写表情描述 description')
+    return adapter.favorite!({ operation, emojiId, description: request.description }, signal)
+  }
+  if (operation === 'qqSave') {
+    if (!!request.file === (id != null)) throw new Error('请指定一张聊天图片 id 或本机图片 file')
+    if (request.file && !nativeAttachmentMimeType(request.file)) throw new Error('请选择本机图片')
+    const bytes = request.file ? await readFile(request.file, { signal }) : (await load(find(id))).bytes
+    if (id != null) find(id)
+    if (!allowed()) throw new Error('渠道消息已结束')
+    return adapter.favorite!({ operation, bytes }, signal)
+  }
+  if (operation === 'qqView' || operation === 'download') {
+    if (operation === 'qqView' && !emojiId) throw new Error('请指定 QQ 表情编号 emojiId')
+    if (emojiId && id != null) throw new Error('请只选择一个图片来源')
+    const { bytes, mime } = emojiId ? await adapter.favoriteImage!(emojiId, signal) : await load(find(id))
+    if (id != null) find(id)
+    if (!allowed()) throw new Error('渠道消息已结束')
+    if (operation === 'qqView') return { type: 'image' as const, data: bytes.toString('base64'), mimeType: mime }
+    if (!request.output) throw new Error('请指定下载文件路径 output')
+    await downloadFile(request.output, bytes, signal)
+    return { path: request.output, mime, bytes: bytes.length }
   }
   if (operation !== 'send') {
     const row = find(id)

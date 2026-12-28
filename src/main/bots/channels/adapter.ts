@@ -4,7 +4,7 @@ import type { ChannelSettings, GroupReception } from '../../../shared/desktop-pr
 export type MarketFace = { emoji_id: string; emoji_package_id: string; key: string; summary: string }
 export type ReplyPicture = { file: string } | { bytes: Buffer } | { face: MarketFace }
 
-export interface Outgoing { pictures?: ReplyPicture[]; text?: string; file?: string; kind?: 'image' | 'video' | 'record'; face?: number }
+export interface Outgoing { emojiId?: string; pictures?: ReplyPicture[]; text?: string; file?: string; kind?: 'image' | 'video' | 'record'; face?: number }
 export interface Peer { kind: 'user' | 'group'; id: string }
 
 export interface Account {
@@ -23,6 +23,7 @@ export interface Account {
 export interface ChannelMedia { face?: MarketFace; author?: string; origin?: string; fileId?: string; url: string; name: string; mime: string }
 
 export interface IncomingText {
+  notice?: Record<string, unknown>
   forwards?: string[]
   media?: ChannelMedia[]
   channelId?: string
@@ -55,6 +56,11 @@ export interface ChannelEvents {
 
 // Each instance owns one platform login. run settles after its socket has closed.
 export interface TextAdapter {
+  manage?(request: import('../../../shared/bots').QQManageRequest, signal: AbortSignal): Promise<unknown>
+  chat?(message: IncomingText, request: import('../../../shared/bots').QQChatRequest, signal: AbortSignal,
+    active: () => boolean): Promise<import('./onebot11/chat').ChatResult>
+  favorite?(request: import('./onebot11/favorites').FavoriteAction, signal: AbortSignal): Promise<unknown>
+  favoriteImage?(emojiId: string, signal: AbortSignal): Promise<{ bytes: Buffer; mime: string }>
   expand?(message: IncomingText, signal: AbortSignal): Promise<void>
   messageImages?(message: IncomingText, id: string, signal: AbortSignal): Promise<ChannelMedia[]>
   image?(item: ChannelMedia, signal: AbortSignal): Promise<{ bytes: Buffer; mime: string }>

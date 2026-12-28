@@ -522,6 +522,35 @@ describe('SDK path permission semantics (mock)', () => {
 })
 
 describe('external SDK tools retain execution permissions (mock)', () => {
+  it('checks all Qzone uploads and the group download destination', () => {
+    const h = extensionRuntime({ [PROJECT]: { read: 'allow', network: 'allow', external: 'allow', shell: 'deny', write: 'allow' } })
+    for (const input of [{ operation: 'send_qzone_msg', files: ['ok.jpg', '../.env'] },
+      { operation: 'download_group_file', output: '../.env' }]) {
+      const item = h.api.classify({ toolName: 'oneiron_qq_manage', toolCallId: 'm', input }, h.ctx)
+      expect(item.risks).toEqual(['outside-workspace', 'sensitive-path'])
+    }
+  })
+
+  it('separates QQ lookups from uploads, account changes, read markers and downloads', async () => {
+    const h = extensionRuntime({ [PROJECT]: { read: 'allow', network: 'allow', external: 'allow', shell: 'deny', write: 'deny' } })
+    for (const [toolName, reads, writes] of [
+      ['oneiron_qq_manage', ['get_group_root_files', '_get_group_notice', 'get_qzone_msg_list', 'nc_get_user_status'],
+        ['delete_friend', 'set_group_ban', 'set_group_leave', 'set_group_add_request', 'send_qzone_msg', 'upload_group_file', 'download_group_file']],
+      ['oneiron_qq_chat', ['history', 'message', 'members', 'member', 'friends', 'profile', 'groups', 'reactions'],
+        ['send', 'forward', 'poke', 'read', 'react', 'recall', 'download']],
+      ['oneiron_reply_image', ['qqList', 'qqDetails', 'qqView'], ['qqSave', 'qqDelete', 'qqRename', 'qqPin', 'qqSend', 'download']]
+    ] as const) {
+      for (const operation of reads) {
+        expect(h.api.classify({ toolName, toolCallId: operation, input: { operation } }, h.ctx).policyCategories)
+          .toEqual(['network', 'read', 'external'])
+      }
+      for (const operation of writes) {
+        const event = { toolName, toolCallId: operation, input: { operation, output: 'copy.gif' } }
+        expect(await h.gate(event, h.ctx)).toMatchObject({ block: true })
+      }
+    }
+  })
+
   it.each(['network', 'write', 'read', 'external'])('requires %s permission to reply with an image', async category => {
     const h = extensionRuntime({ [PROJECT]: {
       read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow', [category]: 'deny'
@@ -531,6 +560,16 @@ describe('external SDK tools retain execution permissions (mock)', () => {
       policyCategories: ['network', 'write', 'read', 'external'], detail: expect.stringContaining('cat.gif')
     })
     expect(await h.gate(event, h.ctx)).toMatchObject({ block: true })
+  })
+
+  it('separates listing from changes to the channel connection', async () => {
+    const h = extensionRuntime({ [PROJECT]: { read: 'allow', write: 'deny', shell: 'deny', network: 'allow', external: 'allow' } })
+    for (const operation of ['list', 'connect', 'disconnect']) {
+      const event = { toolName: 'oneiron_channel_connection', toolCallId: operation, input: { operation, provider: 'onebot11', appId: '123' } }
+      const result = await h.gate(event, h.ctx)
+      if (operation === 'list') expect(result).toBeUndefined()
+      else expect(result).toMatchObject({ block: true })
+    }
   })
 
   it.each(['allow', 'ask', 'deny'] as const)('uses only local write policy (%s) for blocking the current QQ sender', async write => {

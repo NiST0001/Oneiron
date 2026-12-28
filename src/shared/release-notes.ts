@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.52',
+    changes: [
+      '消息渠道可按账号断开和恢复连接，保留绑定、凭据和历史。手动断开的账号需在界面重新连接。',
+      '区分主人 QQ 和普通 QQ 的工具权限。普通 QQ 来信默认只自动带入当前聊天的近期原文，长期记忆和人物档案仍共享。',
+      'OneBot 11 新增群文件、群管理、好友、个人资料和 QQ 空间操作，具体功能取决于服务端支持和账号权限。发说说省略可见范围时默认公开。'
+    ]
+  },
+  {
     version: '0.2.51',
     changes: [
       'OneBot 11 私聊和群聊支持回看、收藏和发送图片、GIF 与表情，可读取引用和合并转发中的图片。收藏原件保存在本机。',

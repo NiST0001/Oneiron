@@ -110,6 +110,7 @@ impl BotPanel {
         if !expanded { return card; }
         let yolo = self.form["settings"]["channelYolo"] == true;
         let mut list = div().flex().flex_col().gap_3()
+            .child(self.field("/settings/qqOwners", tr("QQ 主人账号（多个用逗号分隔）"), false, window, cx))
             .child(style::actions().child(self.choice("channel-yolo", tr("外部渠道 YOLO"), yolo, window, cx,
                 move |p| p.form["settings"]["channelYolo"] = json!(!yolo))))
             .child(style::settings_hint(tr("开启并保存后，本智能体所有外部账号的私聊和群聊可免审批调用已授权工具。"), self.palette));
@@ -126,6 +127,8 @@ impl BotPanel {
             let numeric = uses_qq_number(&provider);
             let state = tr(match label(&row["state"]) {
                 "detached" => "已解绑", "online" => "已连接",
+                "disconnected" if row["disconnectedBy"] == "user" => "手动断开",
+                "disconnected" => "智能体已断开",
                 "authError" if provider == "llbot" => "认证失败，请检查机器人账号和 Satori Token",
                 "authError" if provider == "milky" => "认证失败，请检查机器人账号和 Milky Token",
                 "authError" if numeric => "认证失败，请检查机器人账号和 Access Token",
@@ -137,7 +140,22 @@ impl BotPanel {
             let account = format!("account-{provider}-{app}");
             let title = format!("{} · {app}", binding::provider_name(&provider));
             let mut summary = style::actions().items_center()
-                .child(self.fold_button(&account, &title, window, cx)).child(state);
+                .child(self.fold_button(&account, &title, window, cx));
+            if row["state"] != "detached" {
+                let mut args = self.channel_args(row);
+                let connect = row["state"] == "disconnected";
+                args["enabled"] = json!(connect);
+                summary = summary.child(self.action(format!("connection-{account}"),
+                    tr(if connect { "连接" } else { "断开" }), window, cx,
+                    move |p,cx| p.send("channel.connection", args.clone(), cx)));
+            }
+            summary = summary.child(state);
+            if row["disconnectedBy"] == "agent" {
+                let mut args = self.channel_args(row);
+                args["enabled"] = json!(false);
+                summary = summary.child(self.action(format!("manual-{account}"), tr("保持断开"), window, cx,
+                    move |p,cx| p.send("channel.connection", args.clone(), cx)));
+            }
             if row["state"] != "detached" && let Some(mode) = binding::mode_name(label(&row["settings"]["mode"])) {
                 summary = summary.child(style::settings_hint(mode, self.palette));
             }

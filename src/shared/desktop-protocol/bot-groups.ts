@@ -26,6 +26,8 @@ export interface GroupTurn {
   optionalReply?: boolean
   channelRoom?: { provider: string; appId: string; room: string }
   channelProvider?: string
+  channelAppId?: string
+  channelOwner?: boolean
   mediaFiles?: string[]
   expires?: number
   id: string; group: Group; member: GroupMember; messages: Message[]; round?: number

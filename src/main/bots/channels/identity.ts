@@ -1,4 +1,14 @@
 import type { Account, IncomingText } from './adapter'
+import { qqBridge } from '../../../shared/desktop-protocol/bot-channels'
+
+export function ownerBatch(owners: string | undefined, account: Account, input: { message: IncomingText }[]) {
+  if (!owners || !input.length) return false
+  const ids = new Set(owners.split(/[\s,，;；、]+/).filter(Boolean))
+  return input.every(({ message }) => {
+    if (account.provider === 'qq') return ids.has(channelPersonId(account, message))
+    return qqBridge(account.provider) && /^[1-9]\d*$/.test(message.sender) && ids.has(message.sender)
+  })
+}
 
 export function channelTopic(account: Pick<Account, 'provider' | 'appId'>,
   message: Pick<IncomingText, 'kind' | 'conversation' | 'sender'>) {

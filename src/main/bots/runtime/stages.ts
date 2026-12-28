@@ -5,6 +5,7 @@ import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 import type { SubagentSettings } from '../../../shared/subagents'
 import type { createSubagentRunner, SubagentResult } from '../../agent/subagents'
 import { groupReplyLines, replyLines } from '../channels/replies'
+import { guestDirectory, guestInput } from '../channels/guest'
 import type { GroupTurn } from '../groups'
 import type { groupActivity } from '../groups/activity'
 import type { evidenceReader } from '../memory-evidence'
@@ -80,7 +81,7 @@ export interface MemoryJob {
 }
 
 export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChild: ReturnType<typeof createSubagentRunner>,
-  currentTurn: () => { bot: Bot; foreground?: AbortSignal; signal: AbortSignal; member: Member; qqTurn?: string },
+  currentTurn: () => { bot: Bot; foreground?: AbortSignal; signal: AbortSignal; member: Member; qqTurn?: string; runtime?: string },
   appendUsage: (record: UsageRecord, coverage?: SubagentResult['costCoverage'], owner?: Member | null) => void) {
   let answeredBy: SubagentResult['answeredBy']
   const runStage = async <T extends { output: string; formatError?: string }>(role: Stage | 'memory', systemPrompt: string, payload: object,
@@ -118,13 +119,16 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
 
   async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
     payload: object, signal: AbortSignal, project: (raw: string, usedTools: boolean, toolCompleted?: boolean) => string | undefined, images?: ImageContent[], channel?: GroupTurn, native?: ImageContent[]) {
-    const { bot, member, qqTurn } = currentTurn()
+    const { bot, member, qqTurn, runtime } = currentTurn()
+    const guest = channel && !channel.channelOwner && runtime
+      ? (tool: string, args: Record<string, unknown>) => guestInput(channel, guestDirectory(runtime, channel), tool, args)
+      : undefined
     const externalChannel = !!channel
     const model = actionModel(bot), level = botThinkingLevel(bot.settings, 'action')
     const { done, progress } = trackRun(call, { role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level,
       ...(channel && { channelTurn: channel.id }) })
     const workerSession = SessionManager.inMemory(bot.cwd)
-    const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: { images, externalChannel, native, qq: !!qqTurn, replyImage: channel?.channelProvider === 'onebot11' } } : { botWakeup: true }),
+    const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: { images, externalChannel, owner: channel?.channelOwner, guest, native, qq: !!qqTurn, replyImage: channel?.channelProvider === 'onebot11' } } : { botWakeup: true }),
       workerSession, workerPlugins, workerPrompt, task: JSON.stringify(payload)
     }, signal, progress, stageLimits(level, bot.settings), member?.observer('action')).catch(error => { done('failed', [], String(error)); throw error })
     if (reply.usage) appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage }, reply.costCoverage)

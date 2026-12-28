@@ -96,7 +96,10 @@ export class OneBotSocket {
         if (typeof frame?.echo === 'string' || (this.version === 11 && frame?.echo != null)) {
           const finish = this.pending.get(String(frame.echo))
           if (frame.status === 'ok' && frame.retcode === 0) finish?.(undefined, frame.data)
-          else finish?.(new DeliveryError(`OneBot ${this.version} API ${Number(frame.retcode)}`))
+          else {
+            const code = this.version === 11 && typeof frame.wording === 'string' ? frame.wording.match(/^NERONET_[A-Z0-9_]+/)?.[0] : undefined
+            finish?.(new DeliveryError(`OneBot ${this.version} API ${Number(frame.retcode)}` + (code ? ' ' + code : '')))
+          }
         } else if (this.version === 11) {
           if (online) receive(frame)
         } else if (!connected) {

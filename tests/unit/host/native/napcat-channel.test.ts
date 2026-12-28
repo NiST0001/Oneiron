@@ -43,6 +43,8 @@ it('scopes OneBot 12 contacts, silent decisions, proactive history and blocks to
       { source: expect.stringContaining('OneBot 12'), messages: [{ botId: 'a', text: 'hello' }] }
     ])
     await service.update('a', { ...key, block: { kind: 'user', id: '42', enabled: true } })
+    expect(await service.napcat('a', { operation: 'friends', appId: '123' })).toEqual([])
+    expect(await service.napcat('a', { operation: 'groups', appId: '123' })).toEqual([{ id: '42', name: 'B' }])
     await expect(service.napcat('a', request)).rejects.toThrow('黑名单')
     expect(send).toHaveBeenCalledOnce()
     const ll = { provider: 'llbot', appId: '123' } as const

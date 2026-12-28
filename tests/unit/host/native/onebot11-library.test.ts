@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -31,7 +31,16 @@ it('keeps originals only on save, scopes lookups and sends native stickers and i
     expect(JSON.stringify(await act({ operation: 'list' }))).not.toContain(face.key)
     expect(await act({ operation: 'view', id })).toMatchObject({ type: 'image', mimeType: 'image/gif' })
     expect(journal.pictures(scope, id)[0]?.bytes).toBeUndefined()
+    const favorite = vi.fn(async () => ({ savedTo: 'QQ', emojiId: 'native' }))
+    adapter.favorite = favorite
+    expect(await act({ operation: 'qqSave', id })).toEqual({ savedTo: 'QQ', emojiId: 'native' })
+    expect(favorite).toHaveBeenCalledWith({ operation: 'qqSave', bytes: Buffer.from('GIF89a') }, expect.any(AbortSignal))
+    const output = join(root, 'download.gif')
+    await act({ operation: 'download', id, output })
+    expect(await readFile(output, 'utf8')).toBe('GIF89a')
+    expect(journal.pictures(scope, id)[0]?.saved).toBe(false)
     await act({ operation: 'save', id })
+    expect(favorite).toHaveBeenCalledTimes(1)
     journal.close()
     journal = new ChannelJournal(root)
     image.mockClear()

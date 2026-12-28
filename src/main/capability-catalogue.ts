@@ -95,7 +95,10 @@ function fixedTools(defaultTools: readonly string[], resources: ResolvedPaths): 
     origin: 'pi', enabled: defaults.has(name), available: true
   }))
   for (const [name, label] of [
+    [ONEIRON_TOOLS.channelConnection, '消息渠道连接'],
     [ONEIRON_TOOLS.channelRead, '读取外部群聊记录'],
+    [ONEIRON_TOOLS.qqManage, 'QQ 群管理、好友与空间'],
+    [ONEIRON_TOOLS.qqChat, 'QQ 聊天、文件与消息操作'],
     [ONEIRON_TOOLS.replyImage, '向当前渠道对话回复图片、回看与收藏'],
     [ONEIRON_TOOLS.blockSender, '拉黑当前发言者'],
     [ONEIRON_TOOLS.outreach, '查询渠道联系人与主动发送'],

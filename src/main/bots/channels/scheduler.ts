@@ -3,7 +3,7 @@
 export class ChannelScheduler {
   private tails = new Map<string, Promise<void>>()
 
-  async run<T>(key: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  async run<T>(key: string, signal: AbortSignal, work: (waited: boolean) => Promise<T>): Promise<T> {
     const previous = this.tails.get(key)
     let release!: () => void
     const done = new Promise<void>(resolve => { release = resolve })
@@ -19,7 +19,7 @@ export class ChannelScheduler {
         finally { signal.removeEventListener('abort', cancel) }
       }
       signal.throwIfAborted()
-      return await work()
+      return await work(!!previous)
     } finally { release() }
   }
 }

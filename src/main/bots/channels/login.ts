@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import type { ChannelPictureRequest } from '../../../shared/bots'
+import type { ChannelPictureRequest, QQChatRequest } from '../../../shared/bots'
 import { nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
 import { pictureAction } from './onebot11/library'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
-import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type Outgoing, type Peer, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
 import { attributedReply, type ReplyLink } from './journal/groups'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
 import { QQGroups } from './qq-groups'
-import { channelPersonId, channelTopic } from './identity'
+import { channelPersonId, channelTopic, ownerBatch } from './identity'
 import { GroupBatches } from './group-batch'
 import { groupMedia, groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
@@ -29,12 +29,19 @@ export class Login {
   private id: string
   private expanded = new WeakSet<IncomingText>()
   private replied = new Map<string, number>()
-  private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries, true))
+  private batches: GroupBatches
   readonly current = new Map<string, {
-    sender: string; signal: AbortSignal
+    sender: string; signal: AbortSignal; owner: boolean; revokeIfNeeded: (owners: string) => void
+    chat: (request: QQChatRequest, signal?: AbortSignal) => Promise<unknown>
     replyImage: (request: ChannelPictureRequest, signal?: AbortSignal) => ReturnType<typeof pictureAction>
   }>()
   channelYolo?: boolean
+  private owners?: string
+
+  setOwners(owners: string) {
+    this.owners = owners
+    for (const turn of this.current.values()) if (turn.owner) turn.revokeIfNeeded(owners)
+  }
   state: ConnectionState = 'connecting'
   detail?: string
   problem?: 'agent' | 'send' | 'journal'
@@ -43,6 +50,7 @@ export class Login {
     private runner: GroupRunner, private journal: ChannelJournal, private scheduler: ChannelScheduler,
     private changed: () => void) {
     this.id = accountId(account)
+    this.batches = new GroupBatches(room => groupSettings(account, room), entries => this.schedule(entries, true), account.provider === 'qq')
     if (account.provider === 'qq') this.groups = new QQGroups(journal, this.id, revokedRoom => {
       if (revokedRoom) for (const refresh of this.sends) refresh(revokedRoom)
       changed()
@@ -71,6 +79,11 @@ export class Login {
       receive: message => {
         if (this.controller.signal.aborted || !permitted(account, message)) return
         try {
+          if (message.notice) {
+            if (message.kind === 'group' && groupSettings(account, message.conversation).mode === 'off') return
+            if (journal.recordNotice(this.id, message)) changed()
+            return
+          }
           if (message.kind === 'group' && this.groups) {
             const info = this.groups.rooms.get(message.conversation)
             if (info?.joined === false) {
@@ -171,6 +184,85 @@ export class Login {
     try { return await task } finally { this.outgoing.delete(task) }
   }
 
+  private indexSent(seq: number, messageId: string, input: Outgoing, count: number) {
+    this.journal.indexPictures(seq, messageId, Array.from({ length: count }, (_, i) => {
+      const picture = input.pictures?.[i]
+      const file = picture && 'file' in picture ? picture.file : input.file
+      const mime = file ? nativeAttachmentMimeType(file) : picture && 'face' in picture ? 'image/gif' : undefined
+      return { url: '', name: '', mime: mime ?? 'image/jpeg', author: this.account.appId,
+        face: picture && 'face' in picture ? picture.face : undefined }
+    }))
+  }
+
+  async targetAction(action: { chat: QQChatRequest } | { picture: ChannelPictureRequest }, peer: Peer, toolSignal?: AbortSignal) {
+    const signal = toolSignal ? AbortSignal.any([this.controller.signal, toolSignal]) : this.controller.signal
+    const group = peer.kind === 'group'
+    if (!/^[1-9]\d*$/.test(peer.id) || !Number.isSafeInteger(Number(peer.id))) throw new Error('请指定 QQ 号或群号')
+    const current: IncomingText = { kind: group ? 'group' : 'direct', conversation: peer.id, sender: group ? '' : peer.id, id: '', text: '' }
+    const chat = 'chat' in action ? action.chat : undefined
+    const reading = chat ? ['history', 'message', 'download'].includes(chat.operation) : 'picture' in action &&
+      (action.picture.id != null || !!action.picture.ids?.length || action.picture.operation === 'list')
+    const sending = chat ? ['send', 'forward', 'poke', 'react'].includes(chat.operation) : 'picture' in action &&
+      (!action.picture.operation || ['send', 'qqSend'].includes(action.picture.operation))
+    const active = () => {
+      if (signal.aborted || this.state !== 'online' || this.account.blocked?.some(p => samePeer(p, peer))) return false
+      if (!group) return true
+      const settings = groupSettings(this.account, peer.id)
+      return settings.mode !== 'off' && (!reading || settings.proactiveRead) && (!sending || settings.mode !== 'silent')
+    }
+    const check = () => { if (!active()) throw new Error('目标离线、已屏蔽或群设置未开放该操作') }
+    const record = (part: ReplyPart, input?: Outgoing, count = 0) => {
+      if (group) this.replied.set(peer.id, Date.now())
+      try {
+        const seq = this.journal.outgoing(this.id, peer, part.id, part.text)
+        if (input) this.indexSent(seq, part.id, input, count)
+        this.changed()
+      } catch { this.problem = 'journal'; this.changed() }
+    }
+    const run = async () => {
+      check()
+      if ('chat' in action) {
+        const { result, sent } = await this.adapter.chat!(current, action.chat, signal, active)
+        if (sent) record(sent)
+        else check()
+        return result
+      }
+      return pictureAction(action.picture, this.account, current, this.journal, this.adapter, signal, active, async (input, count) => {
+        check()
+        const receipt = await this.adapter.send!(peer, input, signal, active)
+        const messageId = typeof receipt === 'string' ? receipt : receipt.id
+        record({ id: messageId, text: '[图片]'.repeat(count) + (input.text ? ' ' + input.text : '') }, input, count)
+        return { messageId }
+      })
+    }
+    const task = run()
+    this.outgoing.add(task)
+    try { return await task } finally { this.outgoing.delete(task) }
+  }
+
+  async manage(request: import('../../../shared/bots').QQManageRequest, toolSignal?: AbortSignal) {
+    const signal = toolSignal ? AbortSignal.any([this.controller.signal, toolSignal]) : this.controller.signal
+    signal.throwIfAborted()
+    if (request.operation === 'notifications') {
+      const { count, before } = request.params ?? {}
+      return this.journal.notifications(this.id, Number(count ?? 30), Number(before ?? Number.MAX_SAFE_INTEGER))
+    }
+    if (this.state !== 'online' || !this.adapter.manage) throw new Error('请先连接对应的 OneBot 11 账号')
+    const download = request.operation === 'download_group_file' ? new AbortController() : undefined
+    const refresh = () => {
+      if (this.account.blocked?.some(p => p.kind === 'group' && p.id === String(request.params?.group_id))) {
+        download?.abort(new Error('此群在账号黑名单中'))
+      }
+    }
+    const task = this.adapter.manage(request, download ? AbortSignal.any([signal, download.signal]) : signal)
+    if (download) this.sends.add(refresh)
+    this.outgoing.add(task)
+    try { return await task } finally {
+      if (download) this.sends.delete(refresh)
+      this.outgoing.delete(task)
+    }
+  }
+
   async outreach(request: Exclude<QQOutreachRequest, { operation: 'accounts' }>, toolSignal?: AbortSignal) {
     const cancel = new AbortController()
     const signal = AbortSignal.any([this.controller.signal, cancel.signal, ...(toolSignal ? [toolSignal] : [])])
@@ -188,7 +280,12 @@ export class Login {
               proactive: info?.proactive, mode: groupSettings(this.account, id).mode }
           })
       }
-      if (request.operation !== 'send') return this.adapter.contacts!(request.operation === 'groups' ? 'group' : 'user', signal)
+      if (request.operation !== 'send') {
+        const kind = request.operation === 'groups' ? 'group' : 'user'
+        const contacts = await this.adapter.contacts!(kind, signal)
+        const blocked = new Set(this.account.blocked?.filter(p => p.kind === kind).map(p => p.id))
+        return contacts.filter(peer => !blocked.has(peer.id))
+      }
       const { id, kind, text, face, file, media } = request
       const peer = { id, kind }
       const muted = () => kind === 'group' && ['off', 'silent'].includes(groupSettings(this.account, id).mode)
@@ -273,8 +370,8 @@ export class Login {
     }
     let turnId: string | undefined
     let links: ReplyLink[] | undefined
-    const images: ReplyPart[] = []
-    const withImages = (text = '') => images.length ? [...images.map(part => part.text), text].filter(Boolean).join('\n') : text
+    const toolReplies: ReplyPart[] = []
+    const withToolReplies = (text = '') => toolReplies.length ? [...toolReplies.map(part => part.text), text].filter(Boolean).join('\n') : text
     const mark = (state: Delivery, detail?: string, answer?: string, rest?: string | ReplyLine[], replyId?: string | ReplyPart[]) => {
       if (stage === 'queued') {
         for (const entry of batch) {
@@ -283,7 +380,7 @@ export class Login {
             : state === 'pending' ? 'pending' : state === 'running' ? { mergedInto: seq } : 'observed')
         }
       }
-      this.journal.mark(seq, state, detail, withImages(answer), rest, replyId ?? images[0]?.id, links, turnId)
+      this.journal.mark(seq, state, detail, withToolReplies(answer), rest, replyId ?? toolReplies[0]?.id, links, turnId)
       stage = state
       this.changed()
     }
@@ -306,6 +403,7 @@ export class Login {
       const member = { botId: bot.botId, name: bot.name, duty: '' }
       let room = grouped ? groupWindow(this.journal, this.account, bot, batch, target) : undefined
       let additions: Entry[] = []
+      let refreshedOwners: string | undefined
       const makeTurn = (): GroupTurn => {
         const input = additions.length ? [...batch, ...additions] : batch
         if (room && this.adapter.expand) {
@@ -319,6 +417,8 @@ export class Login {
           text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
         return { id: randomUUID(), group, member, messages, phase: 'direct', externalChannel: true,
           channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
+          channelAppId: this.account.appId, channelOwner: ownerBatch(bot.settings.qqOwners, this.account, input) &&
+            ownerBatch(this.owners ?? refreshedOwners ?? bot.settings.qqOwners, this.account, input),
           optionalReply: grouped && input.some(e => !e.message.optionalReply) ? false : m.optionalReply, expires,
           reading: room && { updates: room.updates, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
             waitedSeconds, mediaSeq: room.mediaSeq } }
@@ -332,15 +432,20 @@ export class Login {
         reading = false
         turn = makeTurn()
         const user = turn.messages.at(-1)!, person = user.personId!
-        memory = { independent: !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
+        memory = { independent: !turn.channelOwner || !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
           input: { id: `group:${turn.group.id}:${user.seq}`, parentId: null, time: user.time, role: 'user', peers: [person],
             text: `【渠道：${turn.group.name}】\n${user.name} [${person}]：${m.text}` } }
       } else {
         let media = room?.media ?? m.media ?? []
         // The runtime gathers ready shared windows; the outer chat lane still owns delivery order.
         const lane = bot.settings.mode === 'cognition' && !bot.settings.qqIndependentContext ? bot.botId + ':' + chat : bot.botId
-        const dispatch = (mediaFiles: string[], positions?: number[]) => this.scheduler.run(lane, signal, async () => {
+        const dispatch = (mediaFiles: string[], positions?: number[]) => this.scheduler.run(lane, signal, async waited => {
           if (stopped()) return
+          // A queue wait may revoke the initial grant, never upgrade an ordinary message.
+          if (waited && this.owners === undefined && ownerBatch(bot.settings.qqOwners, this.account, batch)) {
+            refreshedOwners = (await this.bots.open(this.account.botId)).settings.qqOwners ?? ''
+            if (stopped()) return
+          }
           if (grouped) {
             const old = media
             room = groupWindow(this.journal, this.account, bot, batch, target)
@@ -369,20 +474,28 @@ export class Login {
               const receipt = await this.adapter.send!(peer, input, sending, allowed)
               const messageId = typeof receipt === 'string' ? receipt : receipt.id
               const part = { id: messageId, text: '[图片]'.repeat(count) + (input.text ? ' ' + input.text : '') }
-              images.push(part)
+              toolReplies.push(part)
               if (grouped) this.replied.set(m.conversation, Date.now())
               mark('running', '', '', '', [part])
-              this.journal.indexPictures(seq, messageId, Array.from({ length: count }, (_, i) => {
-                const picture = input.pictures?.[i]
-                const file = picture && 'file' in picture ? picture.file : input.file
-                const mime = file ? nativeAttachmentMimeType(file) : picture && 'face' in picture ? 'image/gif' : undefined
-                return { url: '', name: '', mime: mime ?? 'image/jpeg', author: this.account.appId,
-                  face: picture && 'face' in picture ? picture.face : undefined }
-              }))
+              this.indexSent(seq, messageId, input, count)
               return { messageId }
             })
           }
-          this.current.set(id, { sender: m.sender, signal, replyImage })
+          const chatAction = async (request: QQChatRequest, toolSignal?: AbortSignal) => {
+            const sending = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
+            const allowed = () => !sending.aborted && this.current.has(id) && active() && !expired()
+            const { result, sent } = await this.adapter.chat!(m, request, sending, allowed)
+            if (sent) {
+              toolReplies.push(sent)
+              if (grouped) this.replied.set(m.conversation, Date.now())
+              mark('running', '', '', '', [sent])
+            }
+            return result
+          }
+          const revokeIfNeeded = (latest: string) => {
+            if (!ownerBatch(latest, this.account, [...batch, ...additions])) cancel.abort()
+          }
+          this.current.set(id, { sender: m.sender, signal, owner: turn.channelOwner === true, revokeIfNeeded, replyImage, chat: chatAction })
           try {
             const result = await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
               if (event.stage === 'busy') mark('busy')
@@ -463,11 +576,11 @@ export class Login {
       const confirmed = (sent: string, parts?: ReplyPart[], messageId?: string) => {
         if (!routed.length || !sent) return
         const receipts = parts?.length ? parts : [{ id: messageId, text: sent }]
-        links = [...images.map(part => ({ partId: part.id, length: part.text.length })),
+        links = [...toolReplies.map(part => ({ partId: part.id, length: part.text.length })),
           ...receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))]
       }
       const settleMemory = async (text: string) => {
-        const sent = withImages(text)
+        const sent = withToolReplies(text)
         if (!memory || !active() || (!sent && memory.continuation)) return
         const delivery = { memory, sent, ...(links && { attributed: attributedReply(sent, links) }) }
         try {
@@ -479,7 +592,7 @@ export class Login {
         } catch { if (active()) console.warn('[oneiron] 渠道消息记忆登记失败') }
       }
       if (!lines.length) {
-        if (images.length) mark('sent')
+        if (toolReplies.length) mark('sent')
         else mark('ignored', silence ?? (!answer ? 'empty' : bot.settings.mode === 'direct' && typeof answer === 'string' && answer.trim() === '[[PASS]]' ? 'pass' : 'control'))
         if (memory) await settleMemory('')
         return

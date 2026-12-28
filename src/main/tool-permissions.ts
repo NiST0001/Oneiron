@@ -54,9 +54,20 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
   if (toolName === 'oneiron_avatar') return input.operation === 'remove' ? ['write', 'external'] : ['read', 'write', 'external']
   if (toolName === 'oneiron_relationship') return input.operation === 'update' ? ['write'] : ['read']
   if (toolName === 'oneiron_channel_read') return ['read']
+  if (toolName === 'oneiron_channel_connection') return input.operation === 'list' ? ['read']
+    : input.operation === 'connect' ? ['network', 'write', 'external'] : ['write', 'external']
+  if (toolName === 'oneiron_qq_manage') {
+    const operation = String(input.operation)
+    if (['accounts', 'notifications', 'help'].includes(operation)) return ['read', 'external']
+    return /^(?:_?get_|nc_get_)/.test(operation) ? ['network', 'read', 'external'] : ['network', 'write', 'read', 'external']
+  }
+  if (toolName === 'oneiron_qq_chat') {
+    if (['history', 'message', 'friends', 'groups', 'members', 'member', 'profile', 'reactions'].includes(String(input.operation))) return ['network', 'read', 'external']
+    return ['network', 'write', 'read', 'external']
+  }
   if (toolName === 'oneiron_reply_image') {
     if (input.operation === 'list') return ['read', 'external']
-    if (input.operation === 'view') return ['network', 'read', 'external']
+    if (['view', 'qqList', 'qqDetails', 'qqView'].includes(String(input.operation))) return ['network', 'read', 'external']
     if (input.operation === 'forget') return ['write', 'read', 'external']
     return ['network', 'write', 'read', 'external']
   }
@@ -628,7 +639,11 @@ function sdkToolPath(path, cwd, lookup) {
 }
 
 function toolPath(input, cwd, toolName) {
-  if (toolName === "oneiron_reply_image") return input.file ? resolve(cwd, input.file) : undefined;
+  if (toolName === "oneiron_qq_manage") return input.output ? resolve(cwd, input.output) : undefined;
+  if (toolName === "oneiron_reply_image" || toolName === "oneiron_qq_chat") {
+    const file = input.operation === "download" ? input.output : input.file;
+    return file ? resolve(cwd, file) : undefined;
+  }
   if (toolName === "oneiron_outreach") {
     return input.operation === "send" && typeof input.file === "string" && input.file ? resolve(cwd, input.file) : undefined;
   }
@@ -664,11 +679,11 @@ function classify(event, ctx) {
 
   const root = canonical(ctx.cwd);
   const projectRoot = projectRootOf(ctx.cwd);
-  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) || toolName === "oneiron_outreach" || toolName === "oneiron_reply_image" ? ctx.cwd : root;
+  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) || toolName === "oneiron_outreach" || toolName === "oneiron_reply_image" || toolName === "oneiron_qq_chat" || toolName === "oneiron_qq_manage" ? ctx.cwd : root;
   const path = privateInput ? undefined : toolPath(input, toolCwd, toolName);
   const risks = [];
   const paths = path ? [path] : [];
-  if (toolName === "oneiron_reply_image" && Array.isArray(input.files)) {
+  if ((toolName === "oneiron_reply_image" || toolName === "oneiron_qq_manage") && Array.isArray(input.files)) {
     for (const file of input.files) paths.push(resolve(toolCwd, file));
   }
   if (toolName === "oneiron_group" && input.operation === "send" && Array.isArray(input.images)) {
@@ -736,11 +751,31 @@ function classify(event, ctx) {
   } else if (toolName === "oneiron_channel_read") {
     summary = "读取本机外部群聊记录 · " + input.operation;
     detail = safeJson(input) + (input.operation === "unread" ? "\n从最早未读开始，推进本机阅读位置。" : "");
+  } else if (toolName === "oneiron_qq_manage") {
+    const op = input.operation;
+    const action = op === "set_group_leave" ? (input.params?.is_dismiss ? "解散群" : "退出群")
+      : op === "send_qzone_msg" ? "发表说说（默认公开）" : op === "delete_friend" ? "删除好友"
+      : op === "delete_msg" ? "撤回群消息" : op === "set_group_kick" || op === "set_group_kick_members" ? "移出群成员" : op;
+    summary = "QQ 管理 · " + (input.appId || "") + " · " + action;
+    detail = (input.files?.length ? "将上传本机文件。\n" : "") + safeJson({ ...input, paths });
+  } else if (toolName === "oneiron_qq_chat") {
+    const labels = { send: "发送消息或文件", forward: "转发消息", recall: "撤回自己的消息", download: "下载附件到电脑",
+      poke: "戳一戳", react: input.remove ? "取消回应" : "添加表情回应", reactions: "查看表情回应", read: "标记已读",
+      message: "查看消息", history: "查看聊天历史", friends: "查询好友列表", groups: "查询群列表",
+      members: "查询本群成员", member: "查看群成员资料", profile: "查看联系人资料" };
+    summary = (input.target ? "OneBot 11 · " + input.target.appId + " → " + input.target.id : "当前 OneBot 11 对话") + " · " + labels[input.operation];
+    detail = (input.operation === "send" && path ? "将上传本机文件，接收方可查看和保存。\n" : "") + safeJson({ ...input, paths });
   } else if (toolName === "oneiron_reply_image") {
     const operation = input.operation || "send";
-    const label = { list: "列出图片", view: "查看图片", save: "收藏图片原件到本机", forget: "移除收藏的本机原件", send: "回复图片" };
-    summary = "当前 OneBot 11 对话 · " + label[operation];
-    detail = (operation === "send" ? "图片将上传到当前对话，接收方可查看和保存。\n" : "") + safeJson({ ...input, paths });
+    const label = { list: "列出图片", view: "查看图片", save: "收藏图片原件到本机", forget: "移除收藏的本机原件", send: "回复图片",
+      qqList: "查看 QQ 表情收藏", qqDetails: "查询 QQ 收藏详情", qqSave: "上传并收藏到 QQ 账号", qqView: "查看 QQ 表情",
+      qqSend: "发送 QQ 收藏表情", qqPin: "置顶 QQ 表情", qqDelete: "从 QQ 账号删除收藏表情", qqRename: "修改 QQ 表情描述", download: "下载图片到电脑" };
+    summary = (input.target ? "OneBot 11 · " + input.target.appId + " → " + input.target.id : "当前 OneBot 11 对话") + " · " + label[operation];
+    detail = (["send", "qqSend"].includes(operation) ? "图片将发送到目标对话，接收方可查看和保存。\n" : "") + safeJson({ ...input, paths });
+  } else if (toolName === "oneiron_channel_connection") {
+    summary = input.operation === "list" ? "查看消息渠道连接" :
+      (input.operation === "connect" ? "连接" : "断开") + " · " + input.provider + " · " + input.appId;
+    detail = input.operation === "disconnect" ? "停止该账号收发，保留绑定、凭据与历史，重启后仍断开。" : safeJson(input);
   } else if (toolName === "oneiron_block_sender") {
     summary = "拉黑本轮发言者";
     detail = "仅加入当前机器人账号的本机黑名单，后续消息将被忽略。平台设置保持原样。";
@@ -766,7 +801,7 @@ async function checkpointGate(event, ctx, request) {
   // Delegated tools re-enter this gate individually with the parent's context.
   if (event.toolName === "oneiron_subagents" || CHECKPOINT_READ_ONLY.has(event.toolName)) return;
   if (event.toolName === "oneiron_relationship" && event.input.operation !== "update") return;
-  if (["oneiron_creation", "oneiron_group", "oneiron_outreach", "oneiron_reply_image", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
+  if (["oneiron_creation", "oneiron_group", "oneiron_channel_connection", "oneiron_outreach", "oneiron_reply_image", "oneiron_qq_chat", "oneiron_qq_manage", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
   // Native discovery loads schemas, not the discovered tools' side effects.
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;
   if (!ctx.hasUI) return;

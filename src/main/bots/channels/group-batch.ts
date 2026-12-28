@@ -12,7 +12,12 @@ type Batch = {
 export class GroupBatches {
   private rooms = new Map<string, Batch>()
   private reading = new Set<string>()
-  constructor(private settings: (room: string) => ChannelSettings, private flush: (entries: Entry[]) => void) {}
+  constructor(private settings: (room: string) => ChannelSettings, private flush: (entries: Entry[]) => void,
+    private continuations = false) {}
+
+  private boundary(batch: Batch) {
+    return this.continuations ? batch.entries.findIndex(({ message }) => message.text === '继续' && !message.media?.length) : -1
+  }
 
   push(entry: Entry) {
     const room = entry.message.conversation, arrived = Date.now()
@@ -46,7 +51,8 @@ export class GroupBatches {
     const batch = this.rooms.get(room)
     if (!batch) return []
     const visible = new Set(updates.map(row => row.seq))
-    return batch.entries.filter(e => visible.has(e.seq * 2) && e.message.text !== '继续')
+    const end = this.boundary(batch)
+    return batch.entries.filter((e, i) => (end < 0 || i < end) && visible.has(e.seq * 2) && e.message.text !== '继续')
   }
 
   consume(room: string, entries: Entry[]) {
@@ -73,8 +79,11 @@ export class GroupBatches {
     const first = batch.firstMention ?? batch.entries[0]!.arrived
     const delay = first + wait * 1000 - Date.now()
     if (delay <= 0) {
-      this.rooms.delete(room)
-      this.flush(batch.entries)
+      // A continuation consumes only its sender's remainder. Keep later entries for the next reader.
+      const end = this.boundary(batch)
+      const entries = batch.entries.splice(0, end < 0 ? batch.entries.length : end || 1)
+      this.flush(entries)
+      this.rearm(room, batch)
     } else batch.timer = setTimeout(() => this.arm(room, batch), Math.min(delay, 2_147_483_647))
   }
 

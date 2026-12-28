@@ -55,7 +55,7 @@ export function qqMediaLabel({ mime }: ChannelMedia) {
 
 export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[], positions?: number[]) => Promise<T>,
   getFile?: (id: string) => Promise<{ name: string; data: string }>,
-  getImage?: (item: ChannelMedia) => Promise<{ bytes: Buffer; mime: string }>): Promise<T> {
+  resolveMedia?: (item: ChannelMedia) => Promise<{ bytes: Buffer; mime: string }>): Promise<T> {
   signal.throwIfAborted()
   if (!media.length) return use([])
   const dir = await mkdtemp(join(tmpdir(), 'oneiron-qq-'))
@@ -63,9 +63,9 @@ export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal,
     const files: string[] = [], positions: number[] = []
     for (const [index, item] of media.entries()) {
       positions.push(index)
-      if (getImage && item.mime.startsWith('image/')) {
+      if (resolveMedia && (item.mime.startsWith('image/') || !item.url)) {
         // An expired embedded picture must not discard the surrounding conversation.
-        const image = await getImage(item).catch(error => {
+        const image = await resolveMedia(item).catch(error => {
           if (item.author === undefined || signal.aborted) throw error
           return undefined
         })

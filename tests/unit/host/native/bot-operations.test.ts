@@ -12,7 +12,7 @@ it('registers every shared bots operation as a valid native request', () => {
     async () => [], async () => [], async () => [])
   const registered = registerNativeBusinessDomains([domain]).get('bots')!.operations
   expect(registered).toEqual(new Set(BOT_OPERATIONS))
-  expect(BOT_OPERATIONS).toEqual(expect.arrayContaining(['mind.edit', 'group.retry', 'group.relations', 'group.seen', 'channel.settings']))
+  expect(BOT_OPERATIONS).toEqual(expect.arrayContaining(['mind.edit', 'group.retry', 'group.relations', 'group.seen', 'channel.settings', 'channel.connection']))
   expect(nativeBusinessLane('bots', 'channel.settings', null)).toBe('bots')
   for (const operation of registered) {
     const request = { domain: 'bots', operation, target: null, args: {}, intentRevision: 1 }

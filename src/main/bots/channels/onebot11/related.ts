@@ -7,9 +7,9 @@ type Node = {
   user_id?: number; sender?: { user_id?: number; nickname?: string; card?: string }
   message?: unknown; content?: unknown; data?: Node
 }
-type Message = Node & { message_type: string; group_id?: number; target_id?: number; message_id: number }
+export type Message = Node & { time?: number; message_type: string; group_id?: number; target_id?: number; message_id: number }
 
-const blocked = (account: Account, id: string) => account.blocked?.some(p => p.kind === 'user' && p.id === id)
+export const blocked = (account: Account, id: string) => account.blocked?.some(p => p.kind === 'user' && p.id === id)
 const pictures = (items: ChannelMedia[], author: string) => items.filter(item => item.mime.startsWith('image/')).map(item => ({ ...item, author }))
 
 async function forwarded(socket: Source, account: Account, ids: string[], signal: AbortSignal) {
@@ -37,12 +37,22 @@ async function forwarded(socket: Source, account: Account, ids: string[], signal
   return { media, lines }
 }
 
-export async function messageImages(socket: Source, account: Account, current: IncomingText, id: string, signal: AbortSignal) {
-  const original = await socket.call<Message>('get_msg', { message_id: Number(id) }, signal)
+export function inConversation(original: Message, account: Account, current: IncomingText) {
   const sender = String(original.user_id ?? original.sender?.user_id)
   const group = original.message_type === 'group'
   const room = group ? original.group_id : sender === account.appId ? original.target_id : sender
-  if (String(original.message_id) !== id || group !== (current.kind === 'group') || String(room) !== current.conversation || blocked(account, sender)) return []
+  return group === (current.kind === 'group') && String(room) === current.conversation && !blocked(account, sender)
+}
+
+export async function getMessage(socket: Source, account: Account, current: IncomingText, id: string, signal: AbortSignal) {
+  const original = await socket.call<Message>('get_msg', { message_id: Number(id) }, signal)
+  if (String(original.message_id) !== id || !inConversation(original, account, current)) throw new Error('当前聊天中未找到该消息')
+  return original
+}
+
+export async function messageImages(socket: Source, account: Account, current: IncomingText, id: string, signal: AbortSignal) {
+  const original = await getMessage(socket, account, current, id, signal)
+  const sender = String(original.user_id ?? original.sender?.user_id)
   const part = messageParts(original.message, account)
   const nested = await forwarded(socket, account, part.forwards, signal)
   return [...pictures(part.media, sender), ...nested.media]
