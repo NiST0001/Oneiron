@@ -522,6 +522,17 @@ describe('SDK path permission semantics (mock)', () => {
 })
 
 describe('external SDK tools retain execution permissions (mock)', () => {
+  it.each(['network', 'write', 'read', 'external'])('requires %s permission to reply with an image', async category => {
+    const h = extensionRuntime({ [PROJECT]: {
+      read: 'allow', write: 'allow', shell: 'allow', network: 'allow', external: 'allow', [category]: 'deny'
+    } })
+    const event = { toolName: 'oneiron_reply_image', toolCallId: 'reply', input: { file: 'cat.gif' } }
+    expect(h.api.classify(event, h.ctx)).toMatchObject({
+      policyCategories: ['network', 'write', 'read', 'external'], detail: expect.stringContaining('cat.gif')
+    })
+    expect(await h.gate(event, h.ctx)).toMatchObject({ block: true })
+  })
+
   it.each(['allow', 'ask', 'deny'] as const)('uses only local write policy (%s) for blocking the current QQ sender', async write => {
     const h = extensionRuntime({ [PROJECT]: { read: 'deny', write, shell: 'deny', network: 'deny', external: 'deny' } })
     const event = { toolName: 'oneiron_block_sender', toolCallId: 'block-sender', input: {} }

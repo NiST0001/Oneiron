@@ -2,7 +2,7 @@ import { ONEIRON_TOOLS } from '../../shared/capabilities'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { createAssistantMessageEventStream, contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type ImageContent, type Usage } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream, contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type Usage } from '@earendil-works/pi-ai'
 import { defineTool, type SessionManager, type AgentSession, type ExtensionContext, type ExtensionFactory, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { botThinkingLevel, mindOf } from '../../shared/bots'
@@ -38,7 +38,7 @@ import { qqProvider } from '../../shared/desktop-protocol/bot-channels'
 import { outreachGuidance, outreachTool } from './channels/outreach'
 import { channelReadGuidance, channelReadTool } from './channels/read-tool'
 import { pauseReply, replyGuidance, replyLines, replyPreview } from './channels/replies'
-import { blockSenderTool } from './channels/tool'
+import { blockSenderTool, replyImageTool } from './channels/tool'
 import { remainingProposals, relationshipGuidance, relationshipTool, type RelationshipReceipt } from './cognition/relationship-tool'
 import { avatarTool } from './avatar-tool'
 import { groupGuidance, groupTool } from './groups/tool'
@@ -87,6 +87,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   }
   const cognitive = bot.settings.mode === 'cognition'
   let endPrivateTurn = false
+  let privateToolsOnly = false
   // Pi has accepted the user message by agent_start. Finish its loop locally
   // without a provider request, tool calls, or a cancellation receipt.
   function bindPrivateStream(agent: Pick<AgentSession['agent'], 'streamFunction'>) {
@@ -354,7 +355,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         wakeActive && mind.people && '结合已有约定、对方近况和交流边界，判断是否适合跟进、关心或修复误会。计划联系与实际互动分开记录。',
         (combined || room) && mind.people && '沿用发言人的完整身份编号，区分本人和转述。',
         (channelRequest || (combined && bot.embedding && modelMemory())) && '外部渠道可用 memoryRequest 申请本轮记忆提炼。',
-        (reading || combined?.targets.some(t => t.targets)) && '对有 targets 的群明确回复或静默。回复时给 replySeq（首条引用序号，全群填 null），多人分别在步骤中注明序号。'
+        (reading || combined?.targets.some(t => t.targets)) && '回复时给 replySeq（首条引用序号，全群填 null），多人分别在步骤中注明序号。'
       ].filter(Boolean).join(' ')
       let botState = mind.mood ? await state.emotion() : undefined
       const waits = new Map<number, number>()
@@ -365,7 +366,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           seconds = true
           observed.currentTime = localTime(new Date(), true)
           const output = '本机时间：' + observed.currentTime
-          return { output, notes: output, selected: [], waitSeconds: undefined }
+          return { output, notes: output, selected: [], discard: [], waitSeconds: undefined }
         }
         if (question && mind.people) {
           searches.push(question)
@@ -426,7 +427,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (!reusable) await writeAtomicJson(file('cognition'), { understanding: result.output, decision: result.plan.output,
         time: Date.now(), recalled: facts.map(({ id, revision }) => ({ id, revision })) })
       if (plan.endTurn) return { endTurn: true } as const
-      return { ...identity, botState, currentTime: localTime(new Date(), seconds), decision: plan.output, outputFormat: get('action')?.outputSchema,
+      return { ...identity, botState, currentTime: localTime(new Date(), seconds), decision: plan.output, ...(plan.toolsOnly && { toolsOnly: true }), outputFormat: get('action')?.outputSchema,
         ...(reading && { targets: reading.targets, replySeq: plan.replySeq }) }
     }
 
@@ -553,7 +554,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             const prompt = [bot.instructions, bot.rule, bot.soul, instruction].filter(Boolean).join('\n')
             if (turn.externalChannel && qqProvider(turn.channelProvider)) qqTurn = turn.id
             const run = () => memberAction('group', label, plugins, prompt, payload, signal, project, images, turn.externalChannel ? turn : undefined, cognitive ? undefined : native)
-            const { reply, text, workerSession } = await (turn.externalChannel ? run() : imageTurn.run(turn, run))
+            const { reply, text, workerSession } = await imageTurn.run(turn, run)
             action = workerSession
             if (reply.status !== 'completed') throw new Error(reply.text)
             return text
@@ -824,6 +825,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const revised = await think(media.text, window.recent, { images, native: media.files, pictures: media.pictures,
           priorDecision: source?.decision ?? '' })
         endPrivateTurn = revised.endTurn === true
+        privateToolsOnly = 'toolsOnly' in revised && revised.toolsOnly === true
         if (!endPrivateTurn && !actionDone) beginAction()
         input = JSON.stringify({ ...revised, amendment: '以这份修订方案为准，核对已有工具回执后继续。' })
         plans.push(input)
@@ -915,6 +917,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           relationshipScope = { turn: randomUUID(), linkPeers: privateLinkPeers }
           const decision = await think(text, window.recent, { images: event.images, native: media?.files, pictures: media?.pictures })
           endPrivateTurn = decision.endTurn === true
+          privateToolsOnly = 'toolsOnly' in decision && decision.toolsOnly === true
           input = JSON.stringify(decision)
           plans.push(input)
           if (!endPrivateTurn) beginAction()
@@ -935,7 +938,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const interrupted = ['length', 'aborted', 'error'].includes(message.stopReason)
       if (!interrupted && message.stopReason !== 'stop') return
       const text = contentText(message.content, '')
-      if (!text.includes(interrupted ? '[[N' : '[[NEXT')) return
+      if (!text.includes(interrupted ? '[[N' : '[[NEXT') && !(cognitive && text.trim() === '[[PASS]]')) return
       const [first, ...tail] = replyLines(text, interrupted)
       if (first?.text === text) return
       if (!interrupted && tail.length) tails.set(message, tail)
@@ -962,13 +965,18 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       await workers.close()
       const ended = endPrivateTurn
       endPrivateTurn = false
-      const replies = actionDone || ended ? turnEntries(ctx, priorLeaf).flatMap(e =>
-        e.type === 'message' && e.message.role === 'assistant' ? [e.message] : []) : []
+      const records = actionDone || ended ? turnEntries(ctx, priorLeaf) : []
+      const replies = records.flatMap(e =>
+        e.type === 'message' && e.message.role === 'assistant' ? [e.message] : [])
       const answer = replies.findLast(m => !splitReplies.has(m))
       if (actionDone) {
-        actionDone.done(event.aborted || answer?.stopReason === 'aborted' ? 'aborted' : answer?.stopReason === 'stop' ? 'completed' : 'failed',
-          replies.map(m => m.usage), answer?.errorMessage ?? (answer?.stopReason === 'length' ? '达到输出长度上限' : undefined),
-          answer && replies.slice(replies.lastIndexOf(answer)).map(m => contentText(m.content, '')).join('\n'))
+        const output = answer && replies.slice(replies.lastIndexOf(answer)).map(m => contentText(m.content, '')).join('\n')
+        const missing = cognitive && !ended && !event.aborted && answer?.stopReason === 'stop' && !output?.trim() &&
+          !(privateToolsOnly && records.slice(records.findLastIndex(e => e.type === 'message' && e.message.role === 'user') + 1)
+            .some(e => e.type === 'message' && e.message.role === 'toolResult' && !e.message.isError))
+        actionDone.done(event.aborted || answer?.stopReason === 'aborted' ? 'aborted' : answer?.stopReason === 'stop' && !missing ? 'completed' : 'failed',
+          replies.map(m => m.usage), answer?.errorMessage ?? (answer?.stopReason === 'length' ? '达到输出长度上限' : missing ? '行动没有返回回复正文' : undefined),
+          output)
         actionDone = undefined
       }
       const turnHistory = privateHistory
@@ -978,7 +986,6 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       input = ''
       if (!cognitive) scheduleDaily(ctx)
       if (!completed || answer?.stopReason !== 'stop') return
-      const records = turnEntries(ctx, priorLeaf)
       const history = dialogue(records), user = history.findIndex(m => m.role === 'user')
       if (user < 0) return
       const turn = history.slice(user)
@@ -1017,7 +1024,13 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     runReflection = reflectNow
   }
   return { extension, bindPrivateStream, perceptionMedia, splitReplies, replyPreview, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string, stop?: boolean) => wake(id, stop), compact: () => compact(), reflect: () => runReflection
-    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social, () => imageTurn.getStore()), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
+    ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: [groupTool(social, () => {
+      const turn = imageTurn.getStore()
+      return turn?.externalChannel ? undefined : turn
+    }), replyImageTool(call, () => {
+      const turn = imageTurn.getStore()
+      return turn?.channelProvider === 'onebot11' && turn.externalChannel ? turn.id : undefined
+    }), channelReadTool(call), outreachTool(social), blockSenderTool(call, () => qqTurn), avatarTool(call), wakeupTool(call, () => !!bot.wakeup?.enabled), plugins.tool, ...(cognitive ? [search, memoryTool, relationships, workers.tool] : [])],
     async selection(runtime: ModelRuntime) {
       await register(runtime)
       const model = selectModel(runtime, conversationModel())

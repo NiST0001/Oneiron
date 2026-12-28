@@ -75,13 +75,13 @@ it('shares avatar and relationship editing with the member action but keeps it o
 })
 
 it('exposes blocking only to the QQ member action', async () => {
-  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender'])
-  for (const mode of [{ botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender', 'oneiron_reply_image'])
+  for (const mode of [{ botGroup: { externalChannel: true, qq: true, replyImage: true } }, { botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'reply', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_block_sender'], ['write'], ['write'], ['write'], ['write']])
+    ['write', 'oneiron_block_sender', 'oneiron_reply_image'], ['write', 'oneiron_block_sender'], ['write'], ['write'], ['write'], ['write']])
 })
 
 it('offers the group tool to autonomous wakes and local replies only', async () => {

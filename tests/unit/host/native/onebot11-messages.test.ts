@@ -2,7 +2,8 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { Account } from '../../../../src/main/bots/channels/adapter'
+import { expand } from '../../../../src/main/bots/channels/onebot11/related'
+import type { Account, IncomingText } from '../../../../src/main/bots/channels/adapter'
 import { parseMessage, segments, withMedia } from '../../../../src/main/bots/channels/onebot11/messages'
 
 const account: Account = { botId: 'bot', provider: 'onebot11', appId: '123', secret: '' }
@@ -56,6 +57,22 @@ it('decodes CQ parameters once and preserves reply, face and media order like ar
   expect(fromCQ?.quoteId).toBe('-4')
   expect(fromCQ?.text).toBe('[引用消息 -4]A&B[x]&#91;[表情 0][GIF]')
   expect(fromCQ?.media?.[0]?.mime).toBe('image/gif')
+})
+
+it('expands nested forwards and same-chat quotes without treating forwarded mentions as triggers', async () => {
+  const source = { call: vi.fn(async (action, params) => {
+    if (action === 'get_msg') return { message_id: 7, message_type: 'group', group_id: 789, user_id: 42, message: '[CQ:image,file=q.jpg]' }
+    return { messages: [{ sender: { user_id: 51, nickname: '小王' }, message: params.id === 'a'
+      ? '[CQ:at,qq=123][CQ:forward,id=b]' : '[CQ:image,file=inner.gif][CQ:forward,id=a]' }] }
+  }) }
+  const message: IncomingText = { ...parseMessage({ ...group, message: '[CQ:at,qq=123][CQ:reply,id=7][CQ:forward,id=a]' }, account)! }
+  await expand(source as any, account, message, new AbortController().signal)
+  expect(message.media?.map(m => m.fileId)).toEqual(['inner.gif', 'q.jpg'])
+  expect(message.text).toContain('小王')
+  expect(source.call).toHaveBeenCalledTimes(3)
+  const other = { ...message, conversation: '1', forwards: [], media: [] }
+  await expand(source as any, account, other, new AbortController().signal)
+  expect(other.media).toEqual([])
 })
 
 it('uses only remote media addresses and releases the temporary files after use', async () => {

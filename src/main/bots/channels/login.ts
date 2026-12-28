@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import type { ChannelPictureRequest } from '../../../shared/bots'
+import { nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
+import { pictureAction } from './onebot11/library'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
@@ -24,9 +27,13 @@ export class Login {
   private outgoing = new Set<Promise<unknown>>()
   private sends = new Set<(revokedRoom?: string) => void>()
   private id: string
+  private expanded = new WeakSet<IncomingText>()
   private replied = new Map<string, number>()
   private batches = new GroupBatches(room => groupSettings(this.account, room), entries => this.schedule(entries, true))
-  readonly current = new Map<string, { sender: string; signal: AbortSignal }>()
+  readonly current = new Map<string, {
+    sender: string; signal: AbortSignal
+    replyImage: (request: ChannelPictureRequest, signal?: AbortSignal) => ReturnType<typeof pictureAction>
+  }>()
   channelYolo?: boolean
   state: ConnectionState = 'connecting'
   detail?: string
@@ -90,6 +97,7 @@ export class Login {
             if (official && !observe && !message.optionalReply) this.batches.mention(message)
             return
           }
+          if (account.provider === 'onebot11' && message.media?.length) journal.indexPictures(seq, message.id, message.media)
           if (!observe) {
             if (settings) this.batches.push({ message, seq })
             else this.schedule([{ message, seq }])
@@ -204,7 +212,11 @@ export class Login {
       const summary = [text, face != null && '[表情 ' + face + ']', media && '[' + media + ']'].filter(Boolean).join(' ')
       try {
         if (kind === 'group') this.replied.set(id, Date.now())
-        this.journal.outgoing(this.id, peer, messageId, summary, refIdx)
+        const seq = this.journal.outgoing(this.id, peer, messageId, summary, refIdx)
+        if (this.account.provider === 'onebot11' && media === 'image' && file) {
+          this.journal.indexPictures(seq, messageId, [{ name: '', url: '', author: this.account.appId,
+            mime: nativeAttachmentMimeType(file) ?? 'image/jpeg' }])
+        }
         this.changed()
       } catch { this.problem = 'journal'; this.changed() }
       return { messageId }
@@ -261,6 +273,8 @@ export class Login {
     }
     let turnId: string | undefined
     let links: ReplyLink[] | undefined
+    const images: ReplyPart[] = []
+    const withImages = (text = '') => images.length ? [...images.map(part => part.text), text].filter(Boolean).join('\n') : text
     const mark = (state: Delivery, detail?: string, answer?: string, rest?: string | ReplyLine[], replyId?: string | ReplyPart[]) => {
       if (stage === 'queued') {
         for (const entry of batch) {
@@ -269,7 +283,7 @@ export class Login {
             : state === 'pending' ? 'pending' : state === 'running' ? { mergedInto: seq } : 'observed')
         }
       }
-      this.journal.mark(seq, state, detail, answer, rest, replyId, links, turnId)
+      this.journal.mark(seq, state, detail, withImages(answer), rest, replyId ?? images[0]?.id, links, turnId)
       stage = state
       this.changed()
     }
@@ -294,6 +308,10 @@ export class Login {
       let additions: Entry[] = []
       const makeTurn = (): GroupTurn => {
         const input = additions.length ? [...batch, ...additions] : batch
+        if (room && this.adapter.expand) {
+          const expanded = new Map(input.filter(e => this.expanded.has(e.message)).map(e => [e.seq * 2, e.message.text]))
+          for (const row of [...room.messages, ...room.updates]) row.text = expanded.get(row.seq) ?? row.text
+        }
         const name = grouped ? this.account.aliases?.['group:' + m.conversation] || m.conversation : m.kind
         const provider = channelName(this.account.provider)
         const group = { id: channelTopic(this.account, m), name: `${provider} · ${name}`, host: bot.botId, members: [member], mode: 'mention' as const, announcement: '' }
@@ -321,13 +339,15 @@ export class Login {
         let media = room?.media ?? m.media ?? []
         // The runtime gathers ready shared windows; the outer chat lane still owns delivery order.
         const lane = bot.settings.mode === 'cognition' && !bot.settings.qqIndependentContext ? bot.botId + ':' + chat : bot.botId
-        const dispatch = (mediaFiles: string[]) => this.scheduler.run(lane, signal, async () => {
+        const dispatch = (mediaFiles: string[], positions?: number[]) => this.scheduler.run(lane, signal, async () => {
           if (stopped()) return
           if (grouped) {
             const old = media
             room = groupWindow(this.journal, this.account, bot, batch, target)
             if (reader) {
               additions = this.batches.visible(m.conversation, room.updates)
+              if (this.adapter.expand && groupSettings(this.account, m.conversation).images &&
+                additions.some(({ message }) => (message.quoteId || message.forwards?.length) && !this.expanded.has(message))) return 'refresh' as const
               if (additions.length) Object.assign(room, groupMedia(this.account, [...batch, ...additions], room.messages, room.updates))
             }
             media = room.media
@@ -335,10 +355,34 @@ export class Login {
             if (media.length !== old.length || media.some((item, i) => item !== old[i])) return 'refresh' as const
           }
           turn = makeTurn()
+          if (positions && turn.reading && room) turn.reading.mediaSeq = positions.map(index => room!.mediaSeq[index]!)
           turnId = turn.id
           reading = false
           mark('running')
-          this.current.set(turn.id, { sender: m.sender, signal })
+          const id = turn.id
+          const replyImage = async (request: ChannelPictureRequest, toolSignal?: AbortSignal) => {
+            const sending = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
+            const allowed = () => !sending.aborted && this.current.has(id) && active() && !expired()
+            if (!allowed()) throw new Error('渠道消息已结束')
+            const peer = { kind: grouped ? 'group' as const : 'user' as const, id: m.conversation }
+            return pictureAction(request, this.account, m, this.journal, this.adapter, sending, allowed, async (input, count) => {
+              const receipt = await this.adapter.send!(peer, input, sending, allowed)
+              const messageId = typeof receipt === 'string' ? receipt : receipt.id
+              const part = { id: messageId, text: '[图片]'.repeat(count) + (input.text ? ' ' + input.text : '') }
+              images.push(part)
+              if (grouped) this.replied.set(m.conversation, Date.now())
+              mark('running', '', '', '', [part])
+              this.journal.indexPictures(seq, messageId, Array.from({ length: count }, (_, i) => {
+                const picture = input.pictures?.[i]
+                const file = picture && 'file' in picture ? picture.file : input.file
+                const mime = file ? nativeAttachmentMimeType(file) : picture && 'face' in picture ? 'image/gif' : undefined
+                return { url: '', name: '', mime: mime ?? 'image/jpeg', author: this.account.appId,
+                  face: picture && 'face' in picture ? picture.face : undefined }
+              }))
+              return { messageId }
+            })
+          }
+          this.current.set(id, { sender: m.sender, signal, replyImage })
           try {
             const result = await this.runner(bot, mediaFiles.length ? { ...turn, mediaFiles } : turn, signal, event => {
               if (event.stage === 'busy') mark('busy')
@@ -348,7 +392,20 @@ export class Login {
             return result
           } finally { this.current.delete(turn.id) }
         })
-        const prepare = () => media.length ? this.adapter.withMedia!(media, signal, dispatch) : dispatch([])
+        const prepare = async () => {
+          if (this.adapter.expand && (!grouped || groupSettings(this.account, m.conversation).images)) {
+            for (const { message, seq: original } of [...batch, ...additions]) {
+              if ((!message.quoteId && !message.forwards?.length) || this.expanded.has(message) || !permitted(this.account, message)) continue
+              await this.adapter.expand(message, signal)
+              this.expanded.add(message)
+              if (message.media) this.journal.indexPictures(original, message.id, message.media)
+            }
+            if (stopped()) return
+            if (room) media = groupMedia(this.account, [...batch, ...additions], room.messages, room.updates).media
+            else media = m.media ?? []
+          }
+          return media.length ? this.adapter.withMedia!(media, signal, dispatch) : dispatch([])
+        }
         while (true) {
           const result = await prepare()
           if (!result) return
@@ -406,9 +463,11 @@ export class Login {
       const confirmed = (sent: string, parts?: ReplyPart[], messageId?: string) => {
         if (!routed.length || !sent) return
         const receipts = parts?.length ? parts : [{ id: messageId, text: sent }]
-        links = receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))
+        links = [...images.map(part => ({ partId: part.id, length: part.text.length })),
+          ...receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))]
       }
-      const settleMemory = async (sent: string) => {
+      const settleMemory = async (text: string) => {
+        const sent = withImages(text)
         if (!memory || !active() || (!sent && memory.continuation)) return
         const delivery = { memory, sent, ...(links && { attributed: attributedReply(sent, links) }) }
         try {
@@ -420,7 +479,8 @@ export class Login {
         } catch { if (active()) console.warn('[oneiron] 渠道消息记忆登记失败') }
       }
       if (!lines.length) {
-        mark('ignored', silence ?? (!answer ? 'empty' : typeof answer === 'string' && answer.trim() === '[[PASS]]' ? 'pass' : 'control'))
+        if (images.length) mark('sent')
+        else mark('ignored', silence ?? (!answer ? 'empty' : bot.settings.mode === 'direct' && typeof answer === 'string' && answer.trim() === '[[PASS]]' ? 'pass' : 'control'))
         if (memory) await settleMemory('')
         return
       }

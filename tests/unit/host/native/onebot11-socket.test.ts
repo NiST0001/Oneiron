@@ -76,6 +76,44 @@ it('checks OneBot 11 login, routes contacts by echo and returns the quoted reply
   expect(socket.readyState).toBe(3)
 })
 
+it('resolves opaque images, expired CQ links and market GIFs in message order, then removes the files', async () => {
+  const { adapter, events, socket, signal, stop } = start()
+  try {
+    await socket.login()
+    const fetch = vi.fn(async (url: string) => url.endsWith('/expired')
+      ? new Response('expired', { status: 403 }) : new Response(Buffer.from('GIF89a'), { headers: { 'content-type': 'image/gif' } }))
+    vi.stubGlobal('fetch', fetch)
+    socket.emit({ post_type: 'message', message_type: 'private', user_id: 42, message_id: 1,
+      message: '[CQ:image,file=opaque][CQ:image,file=old.jpg,url=https://cdn.invalid/expired][CQ:mface,emoji_id=0123456789abcdef0123456789abcdef]' })
+    const media = events.receive.mock.calls[0]![0].media
+    const files = adapter.withMedia(media, signal, async paths => {
+      expect(paths.map(path => path.split('.').pop())).toEqual(['png', 'gif', 'gif'])
+      expect(await readFile(paths[0]!)).toEqual(Buffer.from('89504e47', 'hex'))
+      return paths
+    })
+    await vi.waitFor(() => expect(socket.frames[1]).toMatchObject({ action: 'get_image', params: { file: 'opaque' } }))
+    socket.ack(1, { file: 'base64://iVBORw==', url: '' })
+    await vi.waitFor(() => expect(socket.frames[2]).toMatchObject({ action: 'get_image', params: { file: 'old.jpg' } }))
+    socket.ack(2, { url: 'https://cdn.invalid/fresh', content_error: 'size' })
+    await expect(readFile((await files)[0]!)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(fetch.mock.calls[2]?.[0]).toContain('/raw200.gif')
+  } finally { await stop() }
+})
+
+it('retains the original source positions when an embedded image has expired', async () => {
+  const { adapter, signal, socket, stop } = start()
+  try {
+    await socket.login()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('old')
+      ? new Response(null, { status: 404 }) : new Response(Buffer.from('GIF89a'))))
+    const media = ['old', 'new'].map(name => ({ author: '42', name, mime: 'image/gif', url: 'https://cdn.invalid/' + name }))
+    await adapter.withMedia(media, signal, async (files, positions) => {
+      expect(files).toHaveLength(1)
+      expect(positions).toEqual([1])
+    })
+  } finally { await stop() }
+})
+
 it('sends inline media to a friend only while the request is active', async () => {
   const { adapter, socket, signal, stop } = start()
   try {

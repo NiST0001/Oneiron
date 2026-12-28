@@ -1,3 +1,4 @@
+import { desktopAttachmentMimeType } from '../../../../shared/desktop-protocol/native-attachments'
 import { readFile } from 'node:fs/promises'
 import type { Account, ChannelMedia, IncomingText, Outgoing } from '../adapter'
 import { qqMedia, qqMediaLabel } from '../qq-media'
@@ -33,11 +34,24 @@ const mediaTypes = new Map(Object.entries({ image: 'image', mface: 'image', vide
 function attachment({ type, data }: Segment) {
   const content_type = mediaTypes.get(type)
   if (!content_type) return
-  // A OneBot file can be a cache path on a different machine. Only use it as a format hint.
-  const url = [data.url, data.file].find((value): value is string => typeof value === 'string' && /^(?:https?:)?\/\//i.test(value))
-  if (!url) return
-  const filename = String(data.name || data.file || '').split(/[?#]/)[0]!.split(/[\\/]/).pop()
-  return qqMedia([{ url, content_type, filename }])[0]
+  let url = [data.url, data.file].find((value): value is string => typeof value === 'string' && /^(?:https?:)?\/\//i.test(value))
+  const emoji = String(data.emoji_id ?? '')
+  if (!url && type === 'mface' && /^[a-f0-9]{32}$/i.test(emoji)) {
+    url = `https://gxh.vip.qq.com/club/item/parcel/item/${emoji.slice(0, 2)}/${emoji}/raw200.gif`
+  }
+  const file = String(data.file || '')
+  const filename = String(data.file_name || data.name || file).split(/[?#]/)[0]!.split(/[\\/]/).pop()
+  if (content_type !== 'image') return url ? qqMedia([{ url, content_type, filename }])[0] : undefined
+  // Remote cache names are opaque OneBot handles, never host filesystem paths.
+  const fileId = String(data.file_id || (file !== url && !/[\\/]/.test(file) ? file : ''))
+  if (!url && !fileId) return
+  const item: ChannelMedia = url ? qqMedia([{ url, content_type, filename }])[0]!
+    : { url: '', name: filename || fileId, mime: desktopAttachmentMimeType(filename || fileId) ?? 'image/jpeg' }
+  if (fileId) item.fileId = fileId
+  if (type === 'mface' && emoji && data.emoji_package_id && data.key) {
+    item.face = { emoji_id: emoji, emoji_package_id: String(data.emoji_package_id), key: String(data.key), summary: String(data.summary ?? '') }
+  }
+  return item
 }
 
 export function parseMessage(data: any, account: Account): IncomingText | undefined {
@@ -51,7 +65,20 @@ export function parseMessage(data: any, account: Account): IncomingText | undefi
 
   const mode = group ? groupSettings(account, conversation).mode : undefined
   if (mode === 'off') return
-  const message = data.message ?? data.raw_message
+  const { text: body, media, forwards, quoteId, mentioned } = messageParts(data.message ?? data.raw_message, account)
+  const optionalReply = group && !mentioned
+  if (optionalReply && mode === 'mention') return
+  const text = body.trim() || (group && mentioned ? '[提及机器人]' : '')
+  if (!text) return
+  return { id, kind: group ? 'group' : 'direct', conversation, sender, text,
+    nickname: data.sender?.card?.trim() || data.sender?.nickname || undefined,
+    timestamp: Number.isFinite(data.time) ? data.time * 1000 : Date.now(),
+    ...(forwards.length ? { forwards } : {}),
+    ...(quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
+}
+
+export function messageParts(message: unknown, account: Account) {
+  const forwards: string[] = []
   const parts: Iterable<Segment> = Array.isArray(message) ? message : cq(typeof message === 'string' ? message : '')
   const media: ChannelMedia[] = []
   let quoteId: string | undefined
@@ -65,6 +92,12 @@ export function parseMessage(data: any, account: Account): IncomingText | undefi
         if (String(d.qq) === account.appId) mentioned = true
         else text += `@${d.qq === 'all' ? '全体成员' : d.qq}`
         break
+      case 'forward': {
+        const id = String(d.id || d.res_id || d.forward_id || '')
+        if (id) forwards.push(id)
+        text += '[合并转发]'
+        break
+      }
       case 'reply': {
         const reply = String(d.id ?? '')
         if (reply) quoteId ??= reply
@@ -76,19 +109,12 @@ export function parseMessage(data: any, account: Account): IncomingText | undefi
         const item = attachment(part)
         if (item) {
           media.push(item)
-          text += qqMediaLabel(item)
+          text += qqMediaLabel(item) + (part.type === 'mface' && d.summary ? String(d.summary) : '')
         } else if (part.type === 'mface') text += d.summary || '[表情]'
       }
     }
   }
-  const optionalReply = group && !mentioned
-  if (optionalReply && mode === 'mention') return
-  text = text.trim() || (group && mentioned ? '[提及机器人]' : '')
-  if (!text) return
-  return { id, kind: group ? 'group' : 'direct', conversation, sender, text,
-    nickname: data.sender?.card?.trim() || data.sender?.nickname || undefined,
-    timestamp: Number.isFinite(data.time) ? data.time * 1000 : Date.now(),
-    ...(quoteId ? { quoteId } : {}), ...(optionalReply ? { optionalReply } : {}), ...(media.length ? { media } : {}) }
+  return { text, media, quoteId, mentioned, forwards }
 }
 
 export async function segments(input: Outgoing): Promise<unknown[]> {
@@ -98,6 +124,13 @@ export async function segments(input: Outgoing): Promise<unknown[]> {
   if (input.file) {
     const file = `base64://${await readFile(input.file, 'base64')}`
     result.push({ type: input.kind ?? 'image', data: { file } })
+  }
+  for (const picture of input.pictures ?? []) {
+    if ('face' in picture) result.push({ type: 'mface', data: picture.face })
+    else {
+      const bytes = 'file' in picture ? await readFile(picture.file) : picture.bytes
+      result.push({ type: 'image', data: { file: 'base64://' + bytes.toString('base64') } })
+    }
   }
   return result
 }

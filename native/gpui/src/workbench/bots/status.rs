@@ -8,6 +8,7 @@ pub(super) fn delivery_label(event: &Value) -> &'static str {
     crate::i18n::tr(match label(&event["state"]) {
         "ignored" => match label(&event["detail"]) {
             "pass" => "主动静默",
+            "tools" => "工具已执行，无需正文",
             "empty" => "未发送：行动没有正文",
             "control" => "未发送：仅有控制标记",
             _ => "已忽略",

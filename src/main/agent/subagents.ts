@@ -35,7 +35,7 @@ export interface SubagentTask {
   workerPlugins?: string
   workerPrompt?: string
   botWakeup?: boolean
-  botGroup?: { externalChannel?: boolean; qq?: boolean; native?: ImageContent[]; images?: ImageContent[] }
+  botGroup?: { externalChannel?: boolean; qq?: boolean; replyImage?: boolean; native?: ImageContent[]; images?: ImageContent[] }
   botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]; native?: ImageContent[]
     readEvidence?: (query: string) => Promise<AgentToolResult<unknown>> }
 }
@@ -312,6 +312,7 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       ? memorySearch(name)
       : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
         ((name === ONEIRON_TOOLS.relationship && (task.botWakeup || (task.botGroup && !task.botGroup.externalChannel))) ||
+          (task.botGroup?.externalChannel && task.botGroup.replyImage && name === ONEIRON_TOOLS.replyImage) ||
           (task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
           (task.botGroup && !task.botGroup.externalChannel && (memorySearch(name) || name === ONEIRON_TOOLS.memoryRequest || name === ONEIRON_TOOLS.group || name === ONEIRON_TOOLS.avatar)) ||
           (task.botWakeup && (name === ONEIRON_TOOLS.wakeup || wakeWorkers(name) || name === ONEIRON_TOOLS.memorySearch ||

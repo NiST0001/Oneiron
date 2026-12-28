@@ -54,6 +54,12 @@ function executionCategories(reads: readonly string[], toolName: string, value: 
   if (toolName === 'oneiron_avatar') return input.operation === 'remove' ? ['write', 'external'] : ['read', 'write', 'external']
   if (toolName === 'oneiron_relationship') return input.operation === 'update' ? ['write'] : ['read']
   if (toolName === 'oneiron_channel_read') return ['read']
+  if (toolName === 'oneiron_reply_image') {
+    if (input.operation === 'list') return ['read', 'external']
+    if (input.operation === 'view') return ['network', 'read', 'external']
+    if (input.operation === 'forget') return ['write', 'read', 'external']
+    return ['network', 'write', 'read', 'external']
+  }
   if (toolName === 'oneiron_block_sender') return ['write']
   if (toolName === 'oneiron_outreach') {
     if (input.operation === 'accounts') return ['read']
@@ -622,6 +628,7 @@ function sdkToolPath(path, cwd, lookup) {
 }
 
 function toolPath(input, cwd, toolName) {
+  if (toolName === "oneiron_reply_image") return input.file ? resolve(cwd, input.file) : undefined;
   if (toolName === "oneiron_outreach") {
     return input.operation === "send" && typeof input.file === "string" && input.file ? resolve(cwd, input.file) : undefined;
   }
@@ -657,10 +664,13 @@ function classify(event, ctx) {
 
   const root = canonical(ctx.cwd);
   const projectRoot = projectRootOf(ctx.cwd);
-  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) || toolName === "oneiron_outreach" ? ctx.cwd : root;
+  const toolCwd = READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName) || toolName === "oneiron_outreach" || toolName === "oneiron_reply_image" ? ctx.cwd : root;
   const path = privateInput ? undefined : toolPath(input, toolCwd, toolName);
   const risks = [];
   const paths = path ? [path] : [];
+  if (toolName === "oneiron_reply_image" && Array.isArray(input.files)) {
+    for (const file of input.files) paths.push(resolve(toolCwd, file));
+  }
   if (toolName === "oneiron_group" && input.operation === "send" && Array.isArray(input.images)) {
     for (const file of input.images) if (typeof file === "string") paths.push(resolve(root, file.replace(/^@/, "")));
   }
@@ -726,6 +736,11 @@ function classify(event, ctx) {
   } else if (toolName === "oneiron_channel_read") {
     summary = "读取本机外部群聊记录 · " + input.operation;
     detail = safeJson(input) + (input.operation === "unread" ? "\n从最早未读开始，推进本机阅读位置。" : "");
+  } else if (toolName === "oneiron_reply_image") {
+    const operation = input.operation || "send";
+    const label = { list: "列出图片", view: "查看图片", save: "收藏图片原件到本机", forget: "移除收藏的本机原件", send: "回复图片" };
+    summary = "当前 OneBot 11 对话 · " + label[operation];
+    detail = (operation === "send" ? "图片将上传到当前对话，接收方可查看和保存。\n" : "") + safeJson({ ...input, paths });
   } else if (toolName === "oneiron_block_sender") {
     summary = "拉黑本轮发言者";
     detail = "仅加入当前机器人账号的本机黑名单，后续消息将被忽略。平台设置保持原样。";
@@ -751,7 +766,7 @@ async function checkpointGate(event, ctx, request) {
   // Delegated tools re-enter this gate individually with the parent's context.
   if (event.toolName === "oneiron_subagents" || CHECKPOINT_READ_ONLY.has(event.toolName)) return;
   if (event.toolName === "oneiron_relationship" && event.input.operation !== "update") return;
-  if (["oneiron_creation", "oneiron_group", "oneiron_outreach", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
+  if (["oneiron_creation", "oneiron_group", "oneiron_outreach", "oneiron_reply_image", "oneiron_speech"].includes(event.toolName) && !request.policyCategories.includes("write")) return;
   // Native discovery loads schemas, not the discovered tools' side effects.
   if (event.toolName === "tool_search" && isNativeTool(event.toolName)) return;
   if (!ctx.hasUI) return;

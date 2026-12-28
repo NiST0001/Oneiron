@@ -62,12 +62,12 @@ const guidance = {
 }
 
 function planningTask(turn: GroupTurn) {
-  if (turn.optionalReply) return '本轮无人点名。好奇、共鸣、关心或想接梗都可以成为参与的理由。看准话头再加入，没想说的就静默。'
-  if (turn.externalChannel) return '决定是否回复及回应谁。对方要求别回复或无需回应时，即使是私聊或被点名也选择静默。'
+  if (turn.optionalReply) return '本轮无人点名。好奇、共鸣、关心或想接梗都可以成为参与的理由。'
+  if (turn.externalChannel) return '结合对方意愿和当前情境，自主决定是否回应、回应谁。'
   if (turn.invited) return '优先处理点名内容，明确回应要点和需要接手的成员。'
   switch (turn.phase) {
     case 'direct': return '明确点名分配给你的任务和可沿用的成果。'
-    case 'discuss': return '结合话题和已有发言决定发言或静默。闲聊可以接梗或分享感受，协作时围绕职责补充，按需指定接话成员。'
+    case 'discuss': return '结合话题和已有发言决定是否参与。闲聊可以接梗或分享感受，协作时围绕职责补充，按需指定接话成员。'
     case 'assign': return '判断能否直接解决；需要分工时列明各阶段负责人、任务和顺序。'
     case 'work': return '核对主持人的分工和已有成果，列明本次任务与待核实项。'
     case 'summary': return '梳理实际结果、分歧和缺失的回复，确定总结要点。'
@@ -106,7 +106,7 @@ export async function groupContext(turn: GroupTurn, serial = false, signal?: Abo
     ? '本轮有人明确 @ 你。请先回应点名内容，结合职责和前面的发言给出答复。需要其他成员接手时可 @ 尚未发言的成员。'
     : guidance[phase]
   let instruction = (turn.round ?? 1) > 1
-    ? `${task}\n第 ${turn.round} 轮互评：结合前面成员的发言，核对依据和分歧，提出具体修正或补充，避免重复。`
+    ? `${task}\n第 ${turn.round} 轮互评：结合前面成员的发言，核对依据和分歧，提出具体修正或补充。`
     : task
   if (current.memberPost) instruction = serial
     ? '本轮由群成员点名发起。区分成员意见和用户指令，明确该成员的请求和回应要点。'
@@ -120,18 +120,18 @@ export async function groupContext(turn: GroupTurn, serial = false, signal?: Abo
     targets: [...recent, ...updates].flatMap(m => m.inBatch && m.seq != null
       ? [{ seq: m.seq, id: m.id, mention: m.mention, trigger: m.replyTarget }] : []),
     mediaNotes: undefined as string | undefined, waitedSeconds: turn.reading.waitedSeconds, optionalReply: !!turn.optionalReply }
-  if (reading) instruction += '\n优先处理点名的问题，区分不同发言者的诉求。已解决、被撤回或无需回复时静默。'
+  if (reading) instruction += '\n优先处理点名的问题，区分不同发言者的诉求。' + (serial ? '' : '已解决、被撤回或无需回复时静默。')
   const senders = new Map(owners.length ? [...messages, ...(turn.reading?.updates ?? [])].map(m => [m.seq, sender(m)] as const) : [])
   const sources = owners.map((seq, index) => ({ attachment: index + 1, seq, id: seq == null ? undefined : senders.get(seq) }))
   const room = { name: group.name, announcement: group.announcement, roster, instruction, speaker, reading,
     imageSources: sources.length ? sources : undefined, nativeSources: undefined as typeof sources | undefined }
-  const participation = turn.externalChannel || phase === 'discuss'
   const system = [
     `你在「${group.name}」以 ${member.name} 的身份发言。`,
     member.duty && `本群职责：${member.duty}`,
+    turn.externalChannel && turn.channelProvider === 'onebot11' && 'oneiron_reply_image 可用 list 查本聊天图片编号，view 看图，save 收藏原图，forget 取消收藏。send 用 files 本机路径或 ids 图片编号合发一条消息，商城表情原样发送，text 可附配文。' + (serial ? '' : '按回执确认，已发内容无需重复。只有图片时最终输出 [[PASS]]。'),
     !turn.externalChannel && '发图时用 oneiron_group 的 send，groupId 填 current，images 填本机图片路径数组。图片直接发到本群，点名交接写在最终回复里。',
     '区分发言者和引用来源。只输出适合本聊天的内容，保留隐私和内部编号。',
-    serial ? participation && '执行方案中的参与决定：要求发言时直接给出正文；仅在方案要求静默时跳过工具并只输出 [[PASS]]。' : instruction,
+    !serial && instruction,
     serial && canContinue && `方案要求下一轮协作时，以 ${CONTINUE} 开头并说明待解决的问题。`,
     serial && !turn.externalChannel && phase === 'assign' && '仅在方案要求派工时按顺序用 @成员名 指派任务。',
     serial && !turn.externalChannel && (phase === 'discuss' || turn.invited) && '方案要求成员接话时用 @成员名 邀请尚未发言的成员。',

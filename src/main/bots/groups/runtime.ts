@@ -11,7 +11,7 @@ interface MemberRuntime {
   call: BotChannel
   history(context: Context): Promise<Context['recent']>
   prepare(context: Context & { query: string }): Promise<{ endTurn?: boolean; waitSeconds?: number; details: object; contacts?: PeopleUpdate; prompt?: string }>
-  respond(label: string, prompt: string, payload: object, project: (raw: string, usedTools: boolean) => string, images?: Context['images']): Promise<string>
+  respond(label: string, prompt: string, payload: object, project: (raw: string, usedTools: boolean, toolCompleted?: boolean) => string, images?: Context['images']): Promise<string>
   remember(entries: BotTurnEntry[], multiple: boolean): Promise<void>
 }
 
@@ -50,7 +50,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const roster = room.roster.map(m => m.id === 'self' ? { ...m, duty: undefined } : m)
   let continueDiscussion = false
   let delay: number | undefined
-  let silence: 'pass' | 'empty' | 'control' | undefined
+  let silence: Awaited<ReturnType<GroupRunner>>['silence']
   const replySeq = serial && 'replySeq' in details && (typeof details.replySeq === 'number' || details.replySeq === null)
     ? details.replySeq : undefined
   const readingPrompt = directReading && 'recentDialogue 中每条发言分别标注 name、id、time。inBatch 表示本轮消息，mention 表示点名，seq 是消息序号，replyTarget 仅表示投递触发消息，media 为从 1 开始的附件编号。' +
@@ -59,7 +59,7 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   const text = prepared.endTurn ? '' : await runtime.respond(label, [prompt, system, readingPrompt].filter(Boolean).join('\n'),
     serial ? details : { room: { name: room.name, announcement: room.announcement, roster, speaker: room.speaker,
       reading: room.reading, imageSources: context.images.length ? room.imageSources : undefined, nativeSources: room.nativeSources }, recentDialogue: dialogueTime(recentDialogue), user: turn.reading ? undefined : user.text, ...details },
-    (raw, usedTools) => {
+    (raw, usedTools, toolCompleted) => {
       let answer = replyBody(raw.trimEnd())
       if (turn.reading) {
         const wait = directReading && !usedTools && /^\[\[WAIT:(\d+)\]\]$/.exec(answer.trimStart())
@@ -67,8 +67,8 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
         answer = replyBody(answer.replace(/\[\[WAIT\s*:[^\]]*\]\]/gi, '').trimEnd())
       }
       const head = answer.trimStart()
-      if (turn.externalChannel && (!head || head === '[[PASS]]')) {
-        silence = head ? 'pass' : raw.trim() ? 'control' : 'empty'
+      if ((serial || turn.externalChannel) && (!head || head === '[[PASS]]')) {
+        silence = serial && toolCompleted ? 'tools' : !serial && head ? 'pass' : raw.trim() ? 'control' : 'empty'
         return ''
       }
       if (turn.phase === 'discuss' && head === '[[PASS]]') return ''
@@ -78,7 +78,9 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
     }, serial ? undefined : context.images)
   signal.throwIfAborted()
   if (delay) return { text: '', waitSeconds: delay }
-  if (!text && !turn.externalChannel && !prepared.endTurn) return { text }
+  if (!text && !turn.externalChannel && !prepared.endTurn && silence !== 'tools') {
+    return serial ? { text, error: '行动没有返回回复正文' } : { text }
+  }
 
   const warnings: string[] = []
   const peers = turn.externalChannel ? [...new Set(speakers.map(m => m.id))]

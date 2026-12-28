@@ -88,7 +88,7 @@ export function botState(root: string, call: BotChannel) {
       mind.organize && 'refinements 数组，每项 {keepId, content, mergeIds}，仅用本轮 ID，保留全部独有事实、冲突与时间变化。已简洁则给空数组。',
       mind.mood && '可选字符串 emotion、state。',
       allowMessage && '有时效且有新价值才写 message 主动提醒。',
-      modules.length && 'insights 数组，每项 {kind, name, context, summary, reason, sourceIds, left, right, target, impact}。kind 限 focus 的键。沿用已有名称、情境与左右极，通用情境填空串。target 从左 -1 到右 1，impact 为 0~1。仅引用本轮记忆 ID，新项至少两次独立经历。区分反例与情境差异，同义项归一，摘要体现累积趋势。自述和推测仅作背景，禁止循环佐证。'
+      modules.length && 'insights 数组，每项 {kind, name, context, summary, reason, sourceIds, left, right, target, impact}。kind 限 focus 的键。沿用已有名称、情境与左右极，通用情境填空串。target 从左 -1 到右 1，impact 为 0~1。仅引用本轮记忆 ID。以独立经历为判断依据，新项至少需要两次独立经历。区分反例与情境差异，同义项归一，摘要体现累积趋势。'
     ].filter(Boolean).join(' ')
     const query = memories.map(m => m.content).join(' ')
     const { revision, social, strategy, character, contacts } = await load(query)

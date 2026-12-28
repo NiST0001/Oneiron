@@ -149,13 +149,13 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
       ({ operation: 'remember', content, weight: 60, confidence: 92 })) })
     const state = botState(repo.paths.runtime, async op => {
       if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim' || op.action === 'group' || op.action === 'recentGroups' || op.action === 'avatar'
-        || op.action === 'channelRead' || op.action === 'blockSender' || op.action === 'napcat') throw new Error(op.action)
+        || op.action === 'channelRead' || op.action === 'blockSender' || op.action === 'replyImage' || op.action === 'napcat') throw new Error(op.action)
       return memory.execute(bot, op)
     })
     const publish = vi.fn()
     const review = () => state.review(async (role, prompt, input) => {
       const { memories } = input as { memories: Fact[] }
-      expect(prompt).toContain('每轮')
+      expect(prompt).toContain({ understanding: '重复、冗余和冲突', decision: '保留独有事实', action: '仅合并完全覆盖的重复项' }[role])
       if (role !== 'action') return '整理例会记录'
       const keep = memories.find(m => m.content.includes('三楼'))!
       const duplicate = memories.find(m => m.content === '周一九点例会')

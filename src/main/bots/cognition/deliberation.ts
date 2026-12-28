@@ -59,11 +59,11 @@ export function perceptionNotes(text: string, time: Date, memories: Fact[], cust
 
 export interface Decision {
   output: string; question?: string; reviewImages?: boolean; endTurn?: boolean; formatError?: string
-  replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; mood?: { emotion?: string; state?: string }
+  toolsOnly?: boolean; replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; mood?: { emotion?: string; state?: string }
 }
 
 export function thinkingNotes(text: string, custom: boolean): Decision {
-  const plan = structured<{ endTurn?: boolean; perceptionRequest?: string; reviewImages?: boolean; intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
+  const plan = structured<{ endTurn?: boolean; toolsOnly?: boolean; perceptionRequest?: string; reviewImages?: boolean; intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
     replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; botStateUpdate?: { emotion?: string; state?: string } }>(text)
   const endTurn = plan?.endTurn === true
   const question = typeof plan?.perceptionRequest === 'string' ? plan.perceptionRequest.trim() : ''
@@ -74,7 +74,7 @@ export function thinkingNotes(text: string, custom: boolean): Decision {
     || [plan?.constraints, plan?.steps, plan?.questions].some(Array.isArray)
   const formatError = endTurn || custom || hasPlan || plan?.contacts || plan?.botStateUpdate || plan?.memoryRequest
     ? undefined : '思考结果缺少可用的 JSON 字段，已跳过本阶段的方案。'
-  return { output, endTurn, replySeq: plan?.replySeq, contacts: plan?.contacts, memoryRequest: plan?.memoryRequest, mood: plan?.botStateUpdate, formatError }
+  return { output, endTurn, ...(plan?.toolsOnly === true && { toolsOnly: true }), replySeq: plan?.replySeq, contacts: plan?.contacts, memoryRequest: plan?.memoryRequest, mood: plan?.botStateUpdate, formatError }
 }
 
 // Reuse the original turn and stage runner. Intermediate plans have no side effects.

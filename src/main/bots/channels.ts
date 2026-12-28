@@ -227,6 +227,14 @@ export class BotChannels extends JsonSettingsStore {
     return login.outreach(request, signal)
   }
 
+  async replyImage(botId: string, turnId: string, request: import('../../shared/bots').ChannelPictureRequest, signal?: AbortSignal) {
+    const login = [...this.logins.values()].find(l => l.account.botId === botId &&
+      l.account.provider === 'onebot11' && l.current.has(turnId))
+    const turn = login?.current.get(turnId)
+    if (!turn || login?.state !== 'online') throw new Error('渠道消息已结束或账号已离线')
+    return turn.replyImage(request, signal)
+  }
+
   async blockSender(botId: string, turnId: string) {
     const login = [...this.logins.values()].find(l => l.account.botId === botId &&
       qqProvider(l.account.provider) && l.current.has(turnId))

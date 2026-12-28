@@ -96,6 +96,7 @@ function fixedTools(defaultTools: readonly string[], resources: ResolvedPaths): 
   }))
   for (const [name, label] of [
     [ONEIRON_TOOLS.channelRead, '读取外部群聊记录'],
+    [ONEIRON_TOOLS.replyImage, '向当前渠道对话回复图片、回看与收藏'],
     [ONEIRON_TOOLS.blockSender, '拉黑当前发言者'],
     [ONEIRON_TOOLS.outreach, '查询渠道联系人与主动发送'],
     [ONEIRON_TOOLS.speech, 'Oneiron 语音服务'], [ONEIRON_TOOLS.task, 'Oneiron 任务'], [ONEIRON_TOOLS.askUser, 'Oneiron 提问'], [ONEIRON_TOOLS.subagents, 'Oneiron 子代理'],

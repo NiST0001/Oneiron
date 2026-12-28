@@ -3,16 +3,16 @@ import { botSettings, type Bot } from '../../../../src/shared/bots'
 import { runGroupTurn } from '../../../../src/main/bots/groups/runtime'
 import { perceptionNotes } from '../../../../src/main/bots/runtime'
 
-async function read(answer: string, usedTools = false, endTurn = false) {
+async function read(answer: string, usedTools = false, endTurn = false, cognitive = endTurn, toolCompleted = false) {
   const member = { botId: 'me', name: '星', duty: '' }
   const remember = vi.fn(async () => {})
   const result = await runGroupTurn({ id: 't', phase: 'direct', member, externalChannel: true,
     group: { id: 'g', name: '群', mode: 'free', rounds: 1, announcement: '', host: 'me', members: [member] },
     messages: [{ seq: 1, time: 2, botId: null, name: '甲', text: '稍等', notice: 0 }],
     reading: { updates: [], mentions: [1], waitedSeconds: 0 } },
-  { settings: botSettings(endTurn ? 'cognition' : 'direct') } as Bot, new AbortController().signal, {
+  { settings: botSettings(cognitive ? 'cognition' : 'direct') } as Bot, new AbortController().signal, {
     history: async () => [], prepare: async () => ({ details: {}, endTurn }), call: async () => {}, remember,
-    respond: async (_, __, ___, project) => project(answer, usedTools)
+    respond: async (_, __, ___, project) => project(answer, usedTools, toolCompleted)
   })
   return { result, remember }
 }
@@ -46,6 +46,13 @@ test('distinguishes explicit silence, an empty result and stripped reading contr
   expect((await read('[[PASS]]')).result.silence).toBe('pass')
   expect((await read('  ')).result.silence).toBe('empty')
   expect((await read('[[WAIT:0]]')).result.silence).toBe('control')
+})
+
+test('only thinking may opt out in cognition mode', async () => {
+  expect((await read('[[PASS]]', false, false, true)).result).toMatchObject({ text: '', silence: 'control' })
+  expect((await read('', true, false, true)).result.silence).toBe('empty')
+  expect((await read('', true, false, true, true)).result.silence).toBe('tools')
+  expect((await read('收到', false, false, true)).result.text).toBe('收到')
 })
 
 test('preserves the first indented code line in a channel answer', async () => {

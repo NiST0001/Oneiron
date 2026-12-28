@@ -15,7 +15,7 @@ const link = Type.Object({
   familiarity: optional, trust: optional, feeling: optional, event: optional
 })
 
-export const relationshipGuidance = `可用 ${ONEIRON_TOOLS.relationship} 查人物、回顾经历，有新证据时补记印象与关系。只记录实际发生的事。`
+export const relationshipGuidance = `可用 ${ONEIRON_TOOLS.relationship} 查人物、回顾经历，依据实际经历更新印象与关系。`
 
 export interface RelationshipReceipt {
   people: string[]

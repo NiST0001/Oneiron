@@ -8,6 +8,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.51',
+    changes: [
+      'OneBot 11 私聊和群聊支持回看、收藏和发送图片、GIF 与表情，可读取引用和合并转发中的图片。收藏原件保存在本机。',
+      '心智智能体可从工具结果中提炼操作经验，在类似任务中查阅步骤和适用条件。',
+      '外部渠道只需执行工具时，成功后可省略文字回复，状态页显示执行结果。'
+    ]
+  },
+  {
     version: '0.2.50',
     changes: [
       '智能体群聊支持直接粘贴截图和发送纯图片。智能体可向群里发送本机图片，支持配文和引用。',

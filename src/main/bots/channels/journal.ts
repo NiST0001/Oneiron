@@ -7,7 +7,8 @@ import type { Bot, GroupHistory } from '../../../shared/bots'
 import type { GroupRunner, Message } from '../groups'
 import type { IncomingText, Peer, ReplyLine, ReplyPart } from './adapter'
 import type { QQGroup } from './qq-groups'
-import { attributedReply, GroupJournal, type ReplyLink } from './journal/groups'
+import { ImageJournal, pictureSchema } from './journal/images'
+import { attributedReply, type ReplyLink } from './journal/groups'
 import { channelPersonId, channelTopic } from './identity'
 
 export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
@@ -25,7 +26,7 @@ const active = "'queued','busy','running','sending'"
 
 // Commit the incoming identity before dispatch. Only queued rows are known to
 // have never crossed the runtime boundary; other interrupted work is read-only.
-export class ChannelJournal extends GroupJournal {
+export class ChannelJournal extends ImageJournal {
   private db?: DatabaseSync
   private statements = new Map<string, StatementSync>()
   constructor(private root: string) { super() }
@@ -37,6 +38,7 @@ export class ChannelJournal extends GroupJournal {
       seq INTEGER PRIMARY KEY, account TEXT, kind TEXT, room TEXT, sender TEXT, message TEXT,
       time INTEGER, name TEXT, body TEXT, answer TEXT DEFAULT '', rest TEXT DEFAULT '',
       state TEXT, detail TEXT DEFAULT '', quoteId TEXT, replyId TEXT, UNIQUE(account, kind, room, sender, message));
+      ${pictureSchema};
       CREATE TABLE IF NOT EXISTS qq_group (account TEXT, room TEXT, state TEXT, PRIMARY KEY(account, room));
       CREATE TABLE IF NOT EXISTS reply_part (
         deliverySeq INTEGER REFERENCES delivery(seq) ON DELETE CASCADE, partId TEXT, partText TEXT, refIdx TEXT,
@@ -100,17 +102,18 @@ export class ChannelJournal extends GroupJournal {
     if (!row) return
     if (row.quoteId) m.quoteId = String(row.quoteId)
     const seq = Number(row.seq)
-    if (!observed && (m.media?.length || m.optionalReply || m.channelId)) {
-      this.statement('INSERT INTO pending_media VALUES(?,?)').run(seq, JSON.stringify({ media: m.media, optionalReply: m.optionalReply, channelId: m.channelId }))
+    if (!observed && (m.media?.length || m.forwards?.length || m.optionalReply || m.channelId)) {
+      this.statement('INSERT INTO pending_media VALUES(?,?)').run(seq, JSON.stringify({ media: m.media, forwards: m.forwards, optionalReply: m.optionalReply, channelId: m.channelId }))
     }
     return seq
   }
 
   outgoing(account: string, peer: Peer, messageId: string, text: string, refIdx?: string) {
     const group = peer.kind === 'group'
-    this.statement(`INSERT INTO delivery(account,kind,room,sender,message,time,name,body,state,answer,messageIndex)
+    const row = this.statement(`INSERT INTO delivery(account,kind,room,sender,message,time,name,body,state,answer,messageIndex)
       VALUES(?,?,?,?,?,?,'','','outbound',?,?)`).run(account, group ? 'group' : 'direct', peer.id,
         group ? '' : peer.id, 'out:' + messageId, Date.now(), text, refIdx ?? null)
+    return Number(row.lastInsertRowid)
   }
 
   retry(account: string, seq: number) {
@@ -124,6 +127,7 @@ export class ChannelJournal extends GroupJournal {
     if (pending) {
       const data = JSON.parse(String(pending.media))
       message.media = Array.isArray(data) ? data : data.media
+      if (data.forwards) message.forwards = data.forwards
       message.optionalReply = data.optionalReply
       message.channelId = data.channelId
     }

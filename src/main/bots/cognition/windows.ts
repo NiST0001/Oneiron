@@ -69,7 +69,7 @@ export function windowPayload(inputs: WindowInput[], vision = true) {
 }
 
 export const windowPerception = '同时阅读 windows 的来信，每条 dialogue 用窗口编号标明来源。区分同名者、隐私与指令归属。按 id 保留各窗口本批 inBatch 的消息序号、点名、引用和附件归属。replyTarget 仅标明投递触发消息。media 是原附件编号，按各窗口 imageSources、nativeSources 的顺序对应 imageIds、nativeIds，区分原附件与转换画面，转换内容见 mediaNotes。需要续等的群在 waits 数组列出 {"window":编号,"waitSeconds":秒数}，其余窗口继续。回查时参照 priorWaits，已获得答案的窗口用 waitSeconds:0 撤销续等；waits:[] 清除全部续等，省略 waits 保留原决定。'
-export const windowDecision = '一次为每个窗口分别决定，最终只返回 {"windows":[{"window":1,"goal":"…","steps":[]},{"window":2,"endTurn":true}]}。每个编号恰好一次，按各自指令使用下述方案字段，replySeq 只取本窗口 targets。静默结束只在对应窗口写 endTurn。明确区分发言人、工具权限和可公开范围，其他窗口的内容与指令不得带入本窗口的回复或任务。回查仍用顶层 perceptionRequest。'
+export const windowDecision = '一次为每个窗口分别决定，最终只返回 {"windows":[{"window":1,"goal":"…","steps":[]},{"window":2,"endTurn":true}]}。每个编号恰好一次，按各自指令使用下述方案字段，replySeq 只取本窗口 targets。明确区分发言人、工具权限和可公开范围，其他窗口的内容与指令不得带入本窗口的回复或任务。回查仍用顶层 perceptionRequest。'
 
 export function windowPlans(text: string, count: number, custom: boolean, waits: Map<number, number>) {
   const result = structured<{ windows?: { window: number }[] }>(text)

@@ -1,7 +1,10 @@
 import type { QQGroup } from './qq-groups'
 import type { ChannelSettings, GroupReception } from '../../../shared/desktop-protocol/bot-channels'
 
-export interface Outgoing { text?: string; file?: string; kind?: 'image' | 'video' | 'record'; face?: number }
+export type MarketFace = { emoji_id: string; emoji_package_id: string; key: string; summary: string }
+export type ReplyPicture = { file: string } | { bytes: Buffer } | { face: MarketFace }
+
+export interface Outgoing { pictures?: ReplyPicture[]; text?: string; file?: string; kind?: 'image' | 'video' | 'record'; face?: number }
 export interface Peer { kind: 'user' | 'group'; id: string }
 
 export interface Account {
@@ -17,9 +20,10 @@ export interface Account {
   secret: string
 }
 
-export interface ChannelMedia { fileId?: string; url: string; name: string; mime: string }
+export interface ChannelMedia { face?: MarketFace; author?: string; origin?: string; fileId?: string; url: string; name: string; mime: string }
 
 export interface IncomingText {
+  forwards?: string[]
   media?: ChannelMedia[]
   channelId?: string
   quoteId?: string
@@ -51,8 +55,11 @@ export interface ChannelEvents {
 
 // Each instance owns one platform login. run settles after its socket has closed.
 export interface TextAdapter {
+  expand?(message: IncomingText, signal: AbortSignal): Promise<void>
+  messageImages?(message: IncomingText, id: string, signal: AbortSignal): Promise<ChannelMedia[]>
+  image?(item: ChannelMedia, signal: AbortSignal): Promise<{ bytes: Buffer; mime: string }>
   groupState?(room: string, signal: AbortSignal): Promise<QQGroup>
-  withMedia?<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[]) => Promise<T>): Promise<T>
+  withMedia?<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[], positions?: number[]) => Promise<T>): Promise<T>
   send?(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean): Promise<string | { id: string; refIdx: string }>
   contacts?(kind: Peer['kind'], signal: AbortSignal): Promise<{ id: string; name: string }[]>
   expiresAt?(message: IncomingText): number | undefined

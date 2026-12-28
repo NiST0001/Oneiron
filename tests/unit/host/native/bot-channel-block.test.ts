@@ -19,6 +19,37 @@ it('uses the captured turn rather than a model-provided target', async () => {
   expect(call).toHaveBeenCalledExactlyOnceWith({ action: 'blockSender', turnId: 'active' })
 })
 
+it.each([['direct', false], ['group', false], ['group', true]] as const)(
+  'sends images only to the active OneBot 11 %s, preserving receipts on text failure: %s', async (kind, failText) => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-image-'))
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
+  const account = { provider: 'onebot11', appId: '123' }
+  const send = vi.fn(async () => 'photo-id'), reply = vi.fn(async () => { throw new Error('send failed') })
+  let events!: ChannelEvents, turnId = ''
+  const service: BotChannels = new BotChannels(root, {
+    list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
+  }, async (_, turn) => {
+    turnId = turn.id
+    await service.replyImage('a', turnId, { file: '/tmp/cat.gif', text: '猫' })
+    return { text: failText ? '补充' : '[[PASS]]' }
+  }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply, send }) })
+  try {
+    await service.update('a', { ...account, secret: '', endpoint: 'ws://localhost:3001' })
+    await service.update('a', { ...account, preferences: { room: '42', settings: { mentionSeconds: 0 } } })
+    events.receive({ id: '1', kind, text: '发图', conversation: '42', sender: kind === 'group' ? '99' : '42' })
+    await vi.waitFor(async () => expect((await service.update('a'))[0]?.activity[0]).toMatchObject({
+      state: failText ? 'failed' : 'sent', receipt: 1, hasAnswer: 1
+    }))
+    expect(send).toHaveBeenCalledExactlyOnceWith({ kind: kind === 'group' ? 'group' : 'user', id: '42' },
+      { kind: 'image', file: '/tmp/cat.gif', text: '猫' }, expect.any(AbortSignal), expect.any(Function))
+    expect(reply).toHaveBeenCalledTimes(failText ? 1 : 0)
+    await expect(service.replyImage('a', turnId, { file: '/tmp/cat.gif' })).rejects.toThrow()
+  } finally {
+    await service.shutdown()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('blocks only the current QQ sender on the active account and cancels their running and queued replies', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-channel-block-'))
   const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot

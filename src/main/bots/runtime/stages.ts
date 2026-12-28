@@ -1,6 +1,7 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type ImageContent, type Usage } from '@earendil-works/pi-ai'
 import { SessionManager, type ExtensionAPI, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { botThinkingLevel, childTurnLimit, mindOf, type Bot, type BotChannel, type BotModel, type BotRun, type Stage } from '../../../shared/bots'
+import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 import type { SubagentSettings } from '../../../shared/subagents'
 import type { createSubagentRunner, SubagentResult } from '../../agent/subagents'
 import { groupReplyLines, replyLines } from '../channels/replies'
@@ -116,20 +117,25 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
     (await runStage(role, prompt, payload, output => ({ output }))).output
 
   async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
-    payload: object, signal: AbortSignal, project: (raw: string, usedTools: boolean) => string | undefined, images?: ImageContent[], channel?: GroupTurn, native?: ImageContent[]) {
+    payload: object, signal: AbortSignal, project: (raw: string, usedTools: boolean, toolCompleted?: boolean) => string | undefined, images?: ImageContent[], channel?: GroupTurn, native?: ImageContent[]) {
     const { bot, member, qqTurn } = currentTurn()
     const externalChannel = !!channel
     const model = actionModel(bot), level = botThinkingLevel(bot.settings, 'action')
     const { done, progress } = trackRun(call, { role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level,
       ...(channel && { channelTurn: channel.id }) })
     const workerSession = SessionManager.inMemory(bot.cwd)
-    const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: { images, externalChannel, native, qq: !!qqTurn } } : { botWakeup: true }),
+    const reply = await runChild({ name, model, ...(name === 'group' ? { botGroup: { images, externalChannel, native, qq: !!qqTurn, replyImage: channel?.channelProvider === 'onebot11' } } : { botWakeup: true }),
       workerSession, workerPlugins, workerPrompt, task: JSON.stringify(payload)
     }, signal, progress, stageLimits(level, bot.settings), member?.observer('action')).catch(error => { done('failed', [], String(error)); throw error })
     if (reply.usage) appendUsage({ kind: 'bot_' + name, provider: model.provider, model: model.id, usage: reply.usage }, reply.costCoverage)
     // Each action has a fresh SDK session. Keep tool receipts even across compaction.
-    const usedTools = externalChannel && workerSession.getEntries().some(e => e.type === 'message' && e.message.role === 'toolResult')
-    const text = reply.status === 'completed' ? project(reply.text, usedTools) : ''
+    const receipts = name === 'group' ? workerSession.getEntries().flatMap(e =>
+      e.type === 'message' && e.message.role === 'toolResult' ? [e.message] : []) : []
+    // Inside a group oneiron_group only accepts an image send to this group.
+    // External sends are confirmed separately by the channel adapter.
+    const toolCompleted = receipts.some(m => !m.isError &&
+      (('toolsOnly' in payload && payload.toolsOnly === true) || (!externalChannel && m.toolName === ONEIRON_TOOLS.group)))
+    const text = reply.status === 'completed' ? project(reply.text, receipts.length > 0, toolCompleted) : ''
     if (text === undefined) {
       reply.status = 'failed'
       reply.text = '唤醒结果格式错误：需要非空 summary 和可选的文字 message。'

@@ -124,8 +124,21 @@ export interface GroupHistory {
   messages: import('./desktop-protocol/bot-groups').Message[]
 }
 export interface AvatarImage { path: string; x: number; y: number; zoom: number }
+export interface ChannelPictureRequest {
+  operation?: 'list' | 'view' | 'save' | 'forget' | 'send'
+  favorites?: boolean
+  before?: number
+  id?: number
+  file?: string
+  files?: string[]
+  ids?: number[]
+  text?: string
+  asImage?: boolean
+}
+
 export type BotOperation =
   | { action: 'channelRead'; request: import('./desktop-protocol/bot-channels').ChannelReadRequest }
+  | { action: 'replyImage'; turnId: string; request: ChannelPictureRequest }
   | { action: 'blockSender'; turnId: string }
   | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
   | { action: 'avatar'; image: AvatarImage | null }

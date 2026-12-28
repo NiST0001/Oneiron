@@ -62,7 +62,7 @@ it('routes interleaved FD3 progress by command id through cancellation and final
   }
 })
 
-it.each([true, false])('passes source images only to perception, meters each stage once and streams public fields (priced: %s)', async priced => {
+it.each([true, false])('passes source images to perception and visual thinking only, meters each stage once and streams public fields (priced: %s)', async priced => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-member-'))
   try {
     const image = join(root, 'a.png'), file = join(root, 'notes.md')
@@ -126,7 +126,7 @@ it.each([true, false])('passes source images only to perception, meters each sta
       usage: { ...usage, totalTokens: 14, cost: { ...usage.cost, total: priced ? 0.25 : 0.125 } } })
     expect(appendUsage.mock.calls.map(([r]) => r.kind)).toEqual(['bot_understanding', 'bot_decision', 'bot_group', 'bot_memory'])
     const images = [{ type: 'image', mimeType: 'image/png', data: Buffer.from('image-bytes').toString('base64') }]
-    expect(prompts.map(p => p.images)).toEqual([images, undefined, undefined, undefined])
+    expect(prompts.map(p => p.images)).toEqual([images, images, undefined, undefined])
     expect(prompts[2]!.text).not.toMatch(/引文|file-body/)
     expect(JSON.parse(prompts[0]!.text).user).toMatch(/引文[\s\S]*file-body/)
     expect(events.filter(e => e.text || e.thinking || e.tool !== undefined)).toEqual([

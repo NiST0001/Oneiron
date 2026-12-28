@@ -269,7 +269,7 @@ it('delivers private originals through text perception to visual thinking withou
   expect(result.perception?.images).toBeUndefined()
   expect(result.thinking?.images).toEqual(images)
   expect(result.stages.understanding.user).toContain('思考直接查看')
-  expect(result.calls.find(c => c.action === 'recall').query).not.toContain('[媒体 ')
+  expect(result.calls.find(c => c.action === 'recall')!.query).not.toContain('[媒体 ')
 })
 
 it.each([true, false])('keeps both pictures in order through a recheck for vision-capable thinking (text only: %s)', async textOnly => {
@@ -327,7 +327,7 @@ it('passes selected perception facts only to thinking and keeps the complete rec
   const result = await round('cognition', true, { perception })
   const input = result.stages.understanding
   expect(Object.keys(input).sort()).toEqual(['currentTime', 'memorySearchResults', 'outputFormat', 'recentDialogue', 'user'])
-  expect(result.perception).toMatchObject({ perception: true, memorySearch: true, systemPrompt: expect.stringContaining('禁止向用户回复') })
+  expect(result.perception).toMatchObject({ perception: true, memorySearch: true, systemPrompt: expect.stringContaining('将感知结果交给思考代理') })
   const notes = '时间线索：昨天\n对话：用户提到颜色'
   expect(input.currentTime).toMatch(/ 星期. \d\d:\d\d$/)
   expect(result.action.currentTime).toMatch(/ 星期. \d\d:\d\d$/)
@@ -352,7 +352,7 @@ it('hands the action agent a plan and current mood without a draft answer or soc
     reply: '已经检查完毕', contacts, botStateUpdate: { emotion: '好奇' } })
   const result = await round('cognition', false, { thinking, mood: true, contacts: true, count: 2,
     perception: JSON.stringify({ dialogue: ['提过颜色'], memoryIds: [] }) })
-  expect(result.thinking).toMatchObject({ memorySearch: false, systemPrompt: expect.stringContaining('禁止代拟回复') })
+  expect(result.thinking).toMatchObject({ memorySearch: false, systemPrompt: expect.stringContaining('输出行动方案和必要依据') })
   expect(result.stages.decision.outputFormat).toContain('contacts')
   expect(result.stages.decision.outputFormat).toContain('botStateUpdate')
   expect(result.stages.understanding.recentDialogue[0].text).toBe('我喜欢蓝色')
@@ -368,6 +368,14 @@ it('hands the action agent a plan and current mood without a draft answer or soc
   expect(result.actionPrompt).toContain('实际工具回执')
   expect(result.calls).toContainEqual({ action: 'people', update: contacts, source: { turn: 'u2' } })
   expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity', run: expect.objectContaining({ role: 'decision', output: plan }) }))
+})
+
+it('reports an action opt-out as missing text and requires a receipt for tools-only plans', async () => {
+  const result = await round('cognition', false, { thinking: '{"goal":"安排提醒","toolsOnly":true}', answer: '[[PASS]]' })
+  expect(result.action.toolsOnly).toBe(true)
+  expect(JSON.stringify(result.branch)).not.toContain('[[PASS]]')
+  expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity',
+    run: expect.objectContaining({ role: 'action', status: 'failed' }) }))
 })
 
 it('keeps a failed worker result visible to action alongside the plan', async () => {

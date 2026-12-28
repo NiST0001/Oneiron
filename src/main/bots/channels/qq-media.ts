@@ -53,14 +53,29 @@ export function qqMediaLabel({ mime }: ChannelMedia) {
   return mime.startsWith('video/') ? '[视频]' : '[PDF]'
 }
 
-export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[]) => Promise<T>,
-  getFile?: (id: string) => Promise<{ name: string; data: string }>): Promise<T> {
+export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[], positions?: number[]) => Promise<T>,
+  getFile?: (id: string) => Promise<{ name: string; data: string }>,
+  getImage?: (item: ChannelMedia) => Promise<{ bytes: Buffer; mime: string }>): Promise<T> {
   signal.throwIfAborted()
   if (!media.length) return use([])
   const dir = await mkdtemp(join(tmpdir(), 'oneiron-qq-'))
   try {
-    const files: string[] = []
-    for (const item of media) {
+    const files: string[] = [], positions: number[] = []
+    for (const [index, item] of media.entries()) {
+      positions.push(index)
+      if (getImage && item.mime.startsWith('image/')) {
+        // An expired embedded picture must not discard the surrounding conversation.
+        const image = await getImage(item).catch(error => {
+          if (item.author === undefined || signal.aborted) throw error
+          return undefined
+        })
+        if (!image) { positions.pop(); continue }
+        const { bytes, mime } = image
+        const file = join(dir, `${files.length + 1}.${extensions.get(mime)}`)
+        await writeFile(file, bytes, { signal })
+        files.push(file)
+        continue
+      }
       if (item.fileId && getFile) {
         const { name, data } = await getFile(item.fileId)
         const ext = extensions.get(desktopAttachmentMimeType(name) ?? item.mime)
@@ -81,7 +96,7 @@ export async function withQQMedia<T>(media: ChannelMedia[], signal: AbortSignal,
       files.push(file)
     }
     signal.throwIfAborted()
-    return await use(files)
+    return await (positions.length === media.length ? use(files) : use(files, positions))
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

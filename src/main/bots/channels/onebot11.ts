@@ -1,11 +1,29 @@
-import { DeliveryError, type IncomingText, type Outgoing, type Peer, type TextAdapter } from './adapter'
+import { DeliveryError, type ChannelMedia, type IncomingText, type Outgoing, type Peer, type TextAdapter } from './adapter'
 import { QQBridge } from './bridge'
+import { imageContent } from './onebot11/images'
+import { withQQMedia } from './qq-media'
 import { OneBotSocket } from './onebot/socket'
+import { expand, messageImages } from './onebot11/related'
 import { parseMessage, segments } from './onebot11/messages'
 
 export class OneBot11Adapter extends QQBridge<OneBotSocket> implements TextAdapter {
   protected connect() { return new OneBotSocket(this.account.endpoint!, this.account.secret, this.account.appId, 11) }
   protected parse(event: unknown) { return parseMessage(event, this.account) }
+
+  expand(message: IncomingText, signal: AbortSignal) {
+    return expand(this.connection(signal), this.account, message, signal)
+  }
+
+  messageImages(message: IncomingText, id: string, signal: AbortSignal) {
+    return messageImages(this.connection(signal), this.account, message, id, signal)
+  }
+
+  image(item: ChannelMedia, signal: AbortSignal) {
+    return imageContent(item, signal, file => this.connection(signal).call('get_image', { file }, signal))
+  }
+
+  override withMedia = <T>(media: ChannelMedia[], signal: AbortSignal, use: (files: string[], positions?: number[]) => Promise<T>) =>
+    withQQMedia(media, signal, use, undefined, item => this.image(item, signal))
 
   async contacts(kind: Peer['kind'], signal: AbortSignal) {
     const socket = this.connection(signal)
