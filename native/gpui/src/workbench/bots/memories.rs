@@ -131,15 +131,20 @@ impl BotPanel {
         self.scroll.set_offset(gpui::point(px(0.), self.memory_return));
     }
 
+    pub(super) fn memory_history(&self) -> Value {
+        if self.facts["history"] == "wakeup" { json!("wakeup") } else { json!(self.facts["history"] == true) }
+    }
+
     pub(super) fn memories(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let history = self.facts["history"] == true;
+        let current = self.memory_history();
+        let history = current == true;
         let mut tabs = style::actions().w_full().min_w_0();
-        for (show_history, title) in [(false, "长期记忆"), (true, "提炼历史")] {
-            let active = history == show_history;
+        for (view, title) in [(json!(false), "长期记忆"), (json!(true), "反思"), (json!("wakeup"), "主动行动记录")] {
+            let active = current == view;
             let ink = style::selection_text(title, active, self.palette, window, cx);
             tabs = tabs.child(self.action(title, tr(title), window, cx, move |p, cx| {
-                if show_history != (p.facts["history"] == true) {
-                    p.send("memory", json!({"botId": p.selected["botId"], "history": show_history, "offset": 0}), cx);
+                if view != p.memory_history() {
+                    p.send("memory", json!({"botId": p.selected["botId"], "history": view, "offset": 0}), cx);
                 }
             }).selected(active).text_color(ink).when(active && self.palette == NativePalette::Contrast, |b| b.underline()));
         }
@@ -167,6 +172,7 @@ impl BotPanel {
             .child(self.action("refresh", tr("刷新"), window, cx, |p,cx| p.read_page(0,cx)));
         let mut body = div().w_full().min_w_0().flex().flex_col().gap_3().p_4()
             .text_color(gpui::rgb(self.palette.colors().text)).child(header).child(tabs);
+        if current == "wakeup" { return self.wake_records(body, &self.facts, cx); }
         if self.facts["cognitive"] == true {
             body = body.child(self.field("/query", tr("记忆关键词"), false, window, cx))
                 .child(style::actions().child(self.action("search-facts", tr("搜索"), window, cx, |p,cx| {
@@ -193,7 +199,7 @@ impl BotPanel {
         if count == 0 || (history && reveal == 0. && self.memory_cards.iter().all(|c| c.folded)) {
             return body.when(self.facts["items"].is_array() && self.facts["hasMore"] != true, |d| d.child(style::settings_hint(
                 tr(if count > 0 { "暂无可见记录，点「无变更与失败」查看全部。" }
-                    else if history { "暂无提炼记录。" } else { "暂无本地记忆。" }), self.palette)));
+                    else if history { "暂无反思记录。" } else { "暂无本地记忆。" }), self.palette)));
         }
         let flow = self.memory_zoom.waterfall.get_or_insert_with(|| {
             let cards = self.memory_cards.clone();

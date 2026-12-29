@@ -50,6 +50,9 @@ impl ProviderForm {
 impl ModelsPanel {
     pub(super) fn render_provider_form(&mut self, mut body: Div, editable: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let generation = Rc::as_ptr(&self.stamp) as usize as u64;
+        if panel_style::locate::expand(window, cx, |key| key == "接口类型" || FIELDS.iter().any(|f| f.0 == key)).is_some() {
+            self.provider_form.get_or_insert_with(|| ProviderForm::new(window, cx));
+        }
         if self.provider_form.is_none() {
             return body.child(panel_style::action("models-add-provider", crate::i18n::tr("添加自定义提供商"), editable, generation, self.palette, window, cx)
                 .on_click(cx.listener(|this, _, window, cx| { this.provider_form = Some(ProviderForm::new(window, cx)); cx.notify(); })));

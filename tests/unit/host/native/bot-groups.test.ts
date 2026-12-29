@@ -34,6 +34,43 @@ afterEach(async () => {
 })
 const idle = (store: BotGroups, id: string) => vi.waitFor(() => expect(store.read(id).runningMode).toBeUndefined(), { interval: 2 })
 
+it('drains Tab messages per room after the entire discussion, preserving quotes and image copies', async () => {
+  const gate = Promise.withResolvers<void>()
+  const calls: string[] = []
+  const { store, root } = await setup(async (_, turn) => {
+    const prompt = turn.messages.at(-1)!.text
+    calls.push(prompt)
+    if (prompt === '@小白 等待') await gate.promise
+    return { text: '完成' }
+  })
+  const group = { ...room, mode: 'mention' as const }
+  const id = store.save(group, directory).id
+  const other = store.save({ ...group, name: '另一群' }, directory).id
+  const queue = (text: string, paths?: string[], quote?: number) => store.send(id, text, paths, quote, undefined, true)
+  const png = await encodeNativePreviewPng({ width: 1, height: 1, rgba: Uint8Array.of(4, 5, 6, 255) })
+  try {
+    await queue('@小白 等待')
+    const first = store.read(id).messages[0]!.seq
+    const path = join(root, '截图.png')
+    await writeFile(path, png)
+    await queue('', [path], first)
+    await rm(path)
+    await queue('@小白 第二条')
+    await queue('@小白 第三条')
+    expect(store.read(id)).toMatchObject({ queued: { count: 3, next: '截图.png' }, messages: [{ seq: first }] })
+    expect(() => store.send(id, '插队')).toThrow('发言')
+    store.send(other, '独立', [], undefined, undefined, true)
+    expect(store.read(other).messages[0]?.text).toBe('独立')
+  } finally { gate.resolve() }
+  await idle(store, id)
+  const page = store.read(id)
+  expect(page.queued).toBeUndefined()
+  expect(calls).toEqual(['@小白 等待', '@小白 第二条', '@小白 第三条'])
+  expect(page.messages.map(m => m.text)).toEqual(['@小白 等待', '完成', '', '@小白 第二条', '完成', '@小白 第三条', '完成'])
+  expect(page.messages[2]?.quote?.text).toBe('@小白 等待')
+  expect(await readFile(page.messages[2]!.attachments![0]!.path)).toEqual(Buffer.from(png))
+})
+
 it('posts image-only snapshots and hands off current-turn images without recursively dispatching', async () => {
   const calls: string[] = [], received: string[][] = []
   let active: GroupTurn | undefined

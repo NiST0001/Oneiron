@@ -99,7 +99,7 @@ impl BotPanel {
                 info["thinkingLevel"].as_str().unwrap_or(crate::i18n::tr("默认"))));
         }
         if let Some(start) = run["started"].as_f64() {
-            let mut line = format!("{} · {}", if run["reflection"] == true { crate::i18n::tr("空闲反思") } else { crate::i18n::tr("开始") }, absolute(start));
+            let mut line = format!("{} · {}", if run["reflection"] == true { crate::i18n::tr("自发思维") } else { crate::i18n::tr("开始") }, absolute(start));
             let end = if run["status"] == "running" { &self.facts["now"] } else { &run["ended"] };
             if let Some(end) = end.as_f64() { line.push_str(&crate::tr_format!(" · 耗时 {}", " · Elapsed {}", duration_label(end - start))); }
             if let Some(tokens) = run["tokens"].as_u64() { line.push_str(&format!(" · {tokens} Token")); }
@@ -163,7 +163,11 @@ impl BotPanel {
         let page = &self.facts["wakeup"]["history"];
         let actions = style::actions().child(self.action("wake-back", tr("返回"), window, cx,
             |p, cx| p.status_view(Value::Null, cx)));
-        let mut body = style::settings_page(self.palette).child(actions);
+        self.wake_records(style::settings_page(self.palette).child(actions), page, cx)
+    }
+
+    pub(super) fn wake_records(&self, mut body: Div, page: &Value, cx: &mut Context<Self>) -> Div {
+        use crate::i18n::tr;
         if page.is_object() && rows(&page["items"]).is_empty() {
             body = body.child(tr("暂无唤醒记录"));
         }
@@ -187,6 +191,7 @@ impl BotPanel {
     }
 
     pub(super) fn status(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        use crate::i18n::tr;
         self.advance_folds(window, cx);
         if self.form["wakeOffset"].is_u64() { return self.wake_history(window, cx); }
         if self.form["page"]["person"].is_string() { return self.people_page(window, cx); }
@@ -195,19 +200,105 @@ impl BotPanel {
         let mut body = style::settings_page(palette).child(style::settings_header(label(&self.selected["name"]), crate::i18n::tr("智能体状态"), palette)
             .child(self.action("refresh-status", crate::i18n::tr("刷新"), window, cx, Self::read_status)));
         let wake = &s["wakeup"];
-        if wake.is_object() {
+        let review = &s["reflection"];
+        if wake.is_object() || review.is_object() {
             let next = &wake["next"];
             let time = next["at"].as_f64().map(absolute).unwrap_or_else(|| {
                 crate::i18n::tr(if wake["enabled"] == true { "暂无唤醒计划" } else { "已暂停" }).to_owned()
             });
-            let mut card = style::settings_card(crate::i18n::tr("下次唤醒"), "", palette, cx).child(time);
+            let mut card = style::settings_card(crate::i18n::tr("自发思维"), "", palette, cx)
+                .child(style::settings_row(crate::i18n::tr("下次唤醒"), &time, palette));
             if label(&next["id"]).starts_with("initial:") {
                 card = card.child(crate::i18n::tr("根据目标和记忆安排下一步"));
             } else if let Some(intent) = next["intent"].as_str() {
                 card = card.child(intent.to_owned());
             }
-            body = body.child(card.child(style::actions().child(self.action("wake-history", crate::i18n::tr("唤醒历史"), window, cx,
-                |p, cx| p.status_view(json!({"wakeOffset":0}), cx)))));
+            card = card.child(style::actions().child(self.action("wake-history", crate::i18n::tr("唤醒历史"), window, cx,
+                |p, cx| p.status_view(json!({"wakeOffset":0}), cx))));
+            let affect = &review["affect"];
+            if affect.is_object() {
+                let key = "thought-affect";
+                card = card.child(self.fold_button(key, tr("心理状态"), window, cx));
+                if self.showing(key) {
+                    let scores = [
+                        ("energy", "精力"), ("curiosity", "好奇心"), ("social", "社交意愿"),
+                        ("sharing", "分享欲"), ("focus", "专注"), ("satisfaction", "满足感"),
+                        ("fatigue", "心理疲劳"),
+                    ].into_iter().filter_map(|(field, name)| {
+                        let value = affect[field].as_f64()?;
+                        Some(div().child(format!("{} {value:.0}%", tr(name))))
+                    });
+                    card = card.child(self.nested_reveal(key, style::actions().gap_3().children(scores)));
+                }
+            } else if let Some(fatigue) = review["fatigue"].as_f64() {
+                card = card.child(style::settings_row(tr("心理疲劳"), &format!("{fatigue:.0}%"), palette));
+            }
+            if s["reflecting"] == true && let Some(pace) = review["pace"].as_u64() {
+                let tempo = match pace { 0..=89 => "舒缓", 90..=110 => "平稳", _ => "活跃" };
+                card = card.child(style::settings_row(crate::i18n::tr("思考节奏"), crate::i18n::tr(tempo), palette));
+            }
+            for (key, title, field) in [
+                ("thought-motives", "挂念", "urges"),
+                ("thought-responses", "主动行为反馈", "responses"),
+                ("thought-interests", "长期兴趣", "interests"),
+            ] {
+                let items = rows(&review[field]);
+                if items.is_empty() { continue; }
+                card = card.child(self.fold_button(key, tr(title), window, cx));
+                if self.showing(key) {
+                    let list = div().flex().flex_col().gap_1().children(items.iter().map(|item| {
+                        let topic = label(&item["topic"]);
+                        if field == "responses" {
+                            let context = [label(&item["person"]), topic, tr(label(&item["behavior"]))]
+                                .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+                            return style::settings_row(&context, tr(label(&item["signal"])), palette);
+                        }
+                        if let Some(kind) = item["kind"].as_str() {
+                            let note = label(&item["note"]).trim();
+                            return if note.is_empty() || note == topic {
+                                style::settings_row(topic, tr(kind), palette)
+                            } else {
+                                style::settings_row(note, &format!("{topic} · {}", tr(kind)), palette)
+                            };
+                        }
+                        style::settings_row(topic, &format!("{}%", item["strength"]), palette)
+                    }));
+                    card = card.child(self.nested_reveal(key, list));
+                }
+            }
+            for (key, name) in [("lastReviewAt", crate::i18n::tr("最近自发思维")), ("lastMessageAt", crate::i18n::tr("最近主动发言"))] {
+                if let Some(at) = review[key].as_f64() { card = card.child(format!("{name}：{}", absolute(at))); }
+            }
+            let thoughts = rows(&review["thoughts"]);
+            if !thoughts.is_empty() {
+                let key = "recent-thoughts";
+                card = card.child(self.fold_button(key, crate::i18n::tr("近期念头与来源"), window, cx));
+                if self.showing(key) {
+                    let mut list = div().flex().flex_col().gap_3();
+                    for item in thoughts {
+                        let at = absolute(item["at"].as_f64().unwrap_or_default());
+                        let direction = crate::i18n::tr(label(&item["direction"]));
+                        let source = crate::i18n::tr(label(&item["source"]));
+                        let spoken = crate::i18n::tr(if item["activity"].is_string() { "已安排活动" }
+                            else if item["spoken"] == true { "已主动发言" } else { "保持安静" });
+                        let mut row = div().flex().flex_col().gap_1().w_full().min_w_0()
+                            .child(format!("{at} · {direction} · {source} · {spoken}"));
+                        if let Some(previous) = item["continuedFrom"].as_str().filter(|s| !s.is_empty()) {
+                            row = row.child(style::settings_hint(&format!("{} · {previous}", tr("延续自")), palette));
+                        }
+                        if let Some(summary) = item["summary"].as_str().filter(|s| !s.is_empty()) {
+                            row = row.child(summary.to_owned());
+                        }
+                        if let Some(intent) = item["activity"].as_str() { row = row.child(intent.to_owned()); }
+                        for memory in rows(&item["memories"]) {
+                            row = row.child(style::settings_hint(label(memory), palette));
+                        }
+                        list = list.child(row);
+                    }
+                    card = card.child(self.nested_reveal(key, list));
+                }
+            }
+            body = body.child(card);
         }
         let cognitive = s["cognitive"] == true;
         if cognitive {
@@ -240,14 +331,7 @@ impl BotPanel {
             body = body.child(self.agent_card(title, &Value::Null, run, window, cx));
         }
 
-        let review = &s["reflection"];
-        if review.is_object() {
-            let mut card = style::settings_card(crate::i18n::tr("空闲反思"), "", palette, cx);
-            for (key, name) in [("lastReviewAt", crate::i18n::tr("最近反思")), ("lastMessageAt", crate::i18n::tr("最近主动发言"))] {
-                if let Some(at) = review[key].as_f64() { card = card.child(format!("{name}：{}", absolute(at))); }
-            }
-            body = body.child(card);
-        }
+
         let daily = &s["daily"];
         if daily.is_object() {
             let progress = match label(&daily["state"]) {

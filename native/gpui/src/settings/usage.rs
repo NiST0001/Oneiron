@@ -236,7 +236,8 @@ impl UsagePanel {
         }).collect();
         let start = self.query["startDay"].as_u64().map_or_else(|| crate::i18n::tr("月起始日").into(), |day| crate::tr_format!("月起始日 · {day} 日", "Month starts on day {day}"));
         panel_style::actions().child(background)
-            .child(self.picker(Picker::StartDay, "usage-start", start, days, enabled && self.preference_available, window, cx))
+            .child(div().child(panel_style::locate::marker(crate::i18n::tr("月起始日"), self.palette))
+                .child(self.picker(Picker::StartDay, "usage-start", start, days, enabled && self.preference_available, window, cx)))
             .when(!self.preference_available && self.background.is_some(), |d| d.child(crate::i18n::tr("起始日偏好暂不可用")))
     }
 
@@ -361,15 +362,16 @@ impl Render for UsagePanel {
         let p = self.palette;
         let c = p.colors();
         let enabled = self.state.scope().active && !self.state.busy();
+        if !self.dock { panel_style::locate::bind(self.page_scroll.native(), self.topbar_inset, window, cx); }
         let refresh = panel_style::action("usage-refresh", crate::i18n::tr("采集并刷新"), enabled, 0, p, window, cx)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let actions = panel_style::actions()
             .children(self.checked_at.as_ref().map(|at| panel_style::settings_hint(&crate::tr_format!("最近核对 {at}", "Last checked {at}"), p)))
-            .child(refresh);
+            .child(panel_style::locate::marker(crate::i18n::tr("采集并刷新"), p)).child(refresh);
         let mut root = panel_style::settings_page(p).flex_none().gap_3()
             .child(panel_style::settings_header(crate::i18n::tr("使用总览"), crate::i18n::tr("全局本地账本 · SDK 美元估算"), p).child(actions))
-            .child(self.time_filters(window, cx))
-            .when(!self.dock, |root| root.child(self.collection_controls(window, cx)));
+            .child(self.time_filters(window, cx).child(panel_style::locate::marker(crate::i18n::tr("UTC 年份 日期 月账期"), p)))
+            .when(!self.dock, |root| root.child(self.collection_controls(window, cx).child(panel_style::locate::marker(crate::i18n::tr("后台自动采集"), p))));
         let note = |s: &str| panel_style::settings_hint(s, p).text_color(rgb(c.warm));
         panel_style::notifications::sync("usage-error", self.error, window, cx);
         if let Some(v) = self.snapshot.clone() {
@@ -384,8 +386,9 @@ impl Render for UsagePanel {
             let totals = &v["totals"];
             let daily = daily::Daily::view(&mut self.daily, v.clone(), self.metric, p, cx);
             root = root.child(panel_style::settings_card(&period_label(&v), &coverage_note(&v), p, cx)
+                .child(panel_style::locate::marker(crate::i18n::tr("全局本地账本"), p))
                 .child(charts::token_summary("ledger-tokens", totals, Some(amount(&totals["costUsd"])), p)).child(metrics))
-                .child(self.chart_options(window, cx))
+                .child(self.chart_options(window, cx).child(panel_style::locate::marker(crate::i18n::tr("每日明细"), p)))
                 .child(daily)
                 .child(div().w_full().min_w_0().flex().items_start().flex_wrap().gap_3()
                     .child(self.distribution(0, &v, window, cx))

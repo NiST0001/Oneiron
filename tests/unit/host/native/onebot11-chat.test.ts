@@ -120,6 +120,24 @@ it('limits recalls to self, marks read and handles group reactions and pokes', a
   await expect(fixture(false).run({ operation: 'reactions' })).rejects.toThrow('群聊')
 })
 
+it('reopens nested forwarded text and individual pictures from the quoted chat message', async () => {
+  const { run, call, current } = fixture()
+  current.quoteId = '8'
+  const request = { operation: 'message', messageId: 'quoted' } as const
+  const prepare = () => call.mockResolvedValueOnce({ message_type: 'group', message_id: 8, group_id: 9,
+    user_id: 42, message: '[CQ:forward,id=a]' } as any)
+    .mockResolvedValueOnce({ messages: [{ user_id: 5, message: 'hidden' }, { user_id: 42, message: 'outer[CQ:forward,id=b]' }] } as any)
+  prepare().mockRejectedValueOnce(new Error('private error'))
+  expect(JSON.stringify(await run(request))).toContain('合并转发读取失败')
+  const nested = { messages: [{ user_id: 42, message: 'inner[CQ:image,file=a.gif]' }] } as any
+  prepare().mockResolvedValueOnce(nested)
+  const result = await run(request)
+  expect(result.result).toMatchObject({ pictures: 1, forwarded: [expect.stringContaining('outer'), expect.stringContaining('inner')] })
+  prepare().mockResolvedValueOnce(nested).mockResolvedValueOnce({ base64: 'R0lGOA==' })
+  expect((await run({ ...request, attachment: 1 })).result).toMatchObject({ type: 'image', mimeType: 'image/gif' })
+  await expect(run({ ...request, messageId: '10' })).rejects.toThrow('当前聊天')
+})
+
 it('projects only matching chat history and available contacts', async () => {
   const { run } = fixture()
   await expect(run({ operation: 'history', messageId: '10' })).rejects.toThrow('当前聊天')

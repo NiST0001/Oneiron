@@ -21,6 +21,7 @@ it('stores integer scores for new, revised and forgotten memories in the same ba
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response(768))
   const writes: unknown[][] = []
   const db = { async query(sql: string, args?: unknown[]) {
+    if (sql.startsWith('SELECT')) return { rows: [{ weight: 80, confidence: 90 }] }
     if (args) writes.push(sql.startsWith('INSERT') || sql.includes('content=$5') ? args.slice(5, 7) : args.slice(4))
   } }
   const pg = { use: async (_db: string, run: (client: typeof db) => Promise<void>) => run(db) }
@@ -31,7 +32,7 @@ it('stores integer scores for new, revised and forgotten memories in the same ba
     { operation: 'forget', id: 'b', content: '', weight: 12.3, confidence: 0 },
     { operation: 'forget', id: 'c', content: '', weight: -1, confidence: 0 }
   ] })
-  expect(writes).toEqual([[76, 1], [100, 0], [12], [0]])
+  expect(writes).toEqual([[69, 1], [80, 0], [12], [0]])
 })
 
 it('preserves old index identities and uses the Qwen instruction by family, not width', () => {
@@ -151,7 +152,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
       if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim' || op.action === 'group' || op.action === 'recentGroups' || op.action === 'avatar'
         || op.action === 'channelRead' || op.action === 'blockSender' || op.action === 'replyImage' || op.action === 'napcat') throw new Error(op.action)
       return memory.execute(bot, op)
-    })
+    }, () => 0.5)
     const publish = vi.fn()
     const review = () => state.review(async (role, prompt, input) => {
       const { memories } = input as { memories: Fact[] }
@@ -173,7 +174,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
     expect(times).toEqual([...times].sort((a, b) => b - a))
     expect(page.items.at(-1)?.content).toBe('周三休息')
     expect(page.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ content: '每周一 9:00 三楼例会', weight: 60, confidence: 92 }),
+      expect.objectContaining({ content: '每周一 9:00 三楼例会', weight: 60, confidence: 87 }),
       expect.objectContaining({ content: '周一九点例会', weight: 0 }),
       expect.objectContaining({ content: '周三休息', revision: 1 })
     ]))
@@ -215,6 +216,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
     const recall = () => memory.execute(bot, { action: 'recall', query: 'test' })
     expect(await recall()).toHaveLength(3)
     for (const fact of ['three', 'four', 'five', 'six', 'seven']) await add(fact)
+    bot.settings.thoughts = { ...bot.settings.thoughts!, depth: 1 }
     bot.settings.reflectionSeedCount = 3
     bot.settings.reflectionFanout = 0
     expect(await memory.execute(bot, { action: 'reflect' })).toHaveLength(3)
@@ -223,10 +225,24 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
     const spread = await memory.execute(bot, { action: 'reflect' }) as Fact[]
     expect(spread).toHaveLength(5)
     expect(new Set(spread.map(f => f.id)).size).toBe(5)
+    bot.settings.thoughts = { depth: 3, randomness: 100, initiative: 50, moodSwing: 25 }
+    bot.settings.reflectionSeedCount = 1
+    for (const mode of ['weight', 'recent', 'mood', 'random', 'neglected'] as const) {
+      const chain = await memory.execute(bot, { action: 'reflect', mode, mood: 'three' }) as (Fact & { depth: number })[]
+      expect(chain.map(f => f.depth)).toEqual([0, 1, 1, 2, 2, 3, 3])
+      expect(new Set(chain.map(f => f.id)).size).toBe(7)
+      if (mode === 'mood') expect(chain[0]?.content).toBe('three')
+    }
     width = 2560
     expect(await recall()).toEqual([])
     await add('wide')
-    expect(await recall()).toMatchObject([{ content: 'wide' }])
+    const [fact] = await recall() as Fact[]
+    expect(fact).toMatchObject({ content: 'wide', weight: 10, confidence: 92 })
+    const input = { ...fact!, offset: 0, etag: '', weight: 100, confidence: 100 }
+    await memory.manage('update', input)
+    expect(await recall()).toMatchObject([{ weight: 100, confidence: 100 }])
+    await memory.execute(bot, { action: 'commit', changes: [{ ...input, operation: 'update' }] })
+    expect(await recall()).toMatchObject([{ weight: 99, confidence: 99 }])
     expect(await memory.execute({ ...bot, embedding: { ...encoder, modelRevision: 'v2' } }, { action: 'recall', query: 'test' })).toEqual([])
     expect(await repo.pg.use('oneiron_cognition', async db => (await db.query(
       'SELECT dimensions, oneiron_vector.vector_dims(embedding) AS actual FROM oneiron_cognition_memory.facts ORDER BY dimensions')).rows))

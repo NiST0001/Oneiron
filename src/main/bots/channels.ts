@@ -10,6 +10,7 @@ import { systemCredentials } from './channels/credentials'
 import { ChannelJournal } from './channels/journal'
 import { editSettings, groupSettings, settingsSnapshot } from './channels/settings'
 import { Login } from './channels/login'
+import { singlePost } from './channels/replies'
 import { bridgeEndpoint, identifyAccount } from './channels/identify'
 import { accountId, adapters, editPeer, samePeer, variable, type Binding } from './channels/registry'
 import { ChannelScheduler } from './channels/scheduler'
@@ -232,7 +233,7 @@ export class BotChannels extends JsonSettingsStore {
     }
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
     if (!login || login.state !== 'online') throw new Error('请先连接对应的渠道账号')
-    return login.outreach(request, signal)
+    return login.outreach(request.operation === 'send' ? singlePost(request) : request, signal)
   }
 
   private oneBotTurn(botId: string, turnId: string) {
@@ -250,6 +251,7 @@ export class BotChannels extends JsonSettingsStore {
   }
 
   async replyImage(botId: string, turnId: string, request: import('../../shared/bots').ChannelPictureRequest, signal?: AbortSignal) {
+    if (!request.operation || request.operation === 'send') request = singlePost(request)
     if (request.target) return this.targetLogin(botId, request.target.appId).targetAction({ picture: request }, request.target, signal)
     return this.oneBotTurn(botId, turnId).replyImage(request, signal)
   }
@@ -263,6 +265,7 @@ export class BotChannels extends JsonSettingsStore {
   }
 
   async qqChat(botId: string, turnId: string, request: import('../../shared/bots').QQChatRequest, signal?: AbortSignal) {
+    if (request.operation === 'send') request = singlePost(request)
     if (request.target) return this.targetLogin(botId, request.target.appId).targetAction({ chat: request }, request.target, signal)
     return this.oneBotTurn(botId, turnId).chat(request, signal)
   }

@@ -10,7 +10,7 @@ pub(super) const FIELDS: [(&str, &str); 4] = [
     ("frames", "视频抽帧数（1–32）"),
     ("pdfPages", "PDF 最大页数（1–100）"),
 ];
-const SWITCHES: [(&str, &str); 2] = [
+pub(super) const SWITCHES: [(&str, &str); 2] = [
     ("preferNative", "优先使用模型原生输入"),
     ("autoConvert", "自动转换"),
 ];
@@ -19,7 +19,7 @@ const SWITCHES: [(&str, &str); 2] = [
 pub(super) struct Form {
     pub(super) config: Value,
     pub(super) saved: bool,
-    open: bool,
+    pub(super) open: bool,
     edits: [Option<bool>; 2],
 }
 

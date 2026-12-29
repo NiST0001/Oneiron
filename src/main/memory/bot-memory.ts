@@ -1,25 +1,78 @@
+import type { Client } from 'pg'
 import { createHash, randomUUID } from 'node:crypto'
 import type { MindEdit } from '../bots/cognition/personality'
 import { CognitionStore } from '../bots/cognition/store'
-import { defaultBotLimits, type Bot, type BotOperation, type BotTurnEntry, type Fact, type MemoryChange } from '../../shared/bots'
+import { defaultBotLimits, thoughtDefaults, type Bot, type BotOperation, type BotTurnEntry, type Fact, type MemoryChange } from '../../shared/bots'
 import type { BotRepository } from '../bots/repository'
 import { digest } from '../bots/postgres-schema'
 import { transaction } from '../postgres/runtime'
 import { collectDaily, type RetainStatus } from './maintenance'
 import { embeddingOptions } from './embeddings'
 import type { Meter } from './extract'
+import { rateFact, score, visibleFact } from './scores'
 import { OrdinaryMemory } from './ordinary'
 import { extractionPage } from '../bots/memory-history'
+import { historyPage } from '../bots/operation-history'
 import { distillSoul } from '../bots/soul'
 
 const table = 'oneiron_cognition_memory.facts'
-const fields = 'id,content,weight,confidence,revision::integer AS revision'
+const fields = 'id,content,weight,confidence,revision::integer AS revision,scored_at::float8 AS "scoredAt"'
 const scope = 'organization_id=$1 AND bot_id=$2 AND workspace_binding_id=$3'
 const params = (bot: Bot) => [bot.organizationId, bot.botId, bot.workspaceBindingId]
 const evidence = `${scope} AND model_binding=$4 AND weight>0 AND substr(id::text,15,1)<>'8'`
 
-// Model scores use the same 0–100 integer scale as the memory editor.
-const memoryScore = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : value
+const displayed = (row: Fact & { scoredAt?: number | null }) => visibleFact(row)
+
+type ReflectionRequest = Extract<BotOperation, { action: 'reflect' }>
+type Visit = Fact & { depth: number }
+
+// Reuse the stored vectors. Each extra hop follows one new association per
+// starting point, so growing the depth never multiplies the fanout recursively.
+async function sample(db: Client, bot: Bot, request: ReflectionRequest) {
+  const { reflectionSeedCount = defaultBotLimits.reflectionSeedCount, reflectionFanout = defaultBotLimits.reflectionFanout, thoughts = thoughtDefaults } = bot.settings
+  const key = [...params(bot), embeddingOptions(bot.embedding!).binding()]
+  const mode = request.mode ?? 'weight'
+  const args = [...key, reflectionSeedCount]
+  let order = '-ln(1-random())/weight'
+  if (mode === 'random') order = 'random()'
+  if (mode === 'neglected') order = 'COALESCE(reflected_at, to_timestamp(evidence_at/1000.0), updated_at) ASC NULLS FIRST, random()'
+  if (mode === 'mood' && request.mood) {
+    args.push(request.mood)
+    order = 'CASE WHEN strpos(content,$6)>0 THEN 0 ELSE 1 END, ' + order
+  }
+  const anchor = mode === 'recent' ? `WITH anchor AS MATERIALIZED (
+    SELECT id,embedding,dimensions FROM ${table} WHERE ${evidence}
+    ORDER BY evidence_at DESC NULLS LAST, updated_at DESC NULLS LAST, id LIMIT 1)` : ''
+  if (mode === 'recent') order = `CASE WHEN dimensions=(SELECT dimensions FROM anchor) AND id<>(SELECT id FROM anchor)
+    THEN (embedding OPERATOR(oneiron_vector.<=>) (SELECT embedding FROM anchor)) + random()*0.08 END NULLS LAST`
+  const projection = `${fields}, evidence_at::float8 AS "evidenceAt"`
+  const { rows } = await db.query(`${anchor} SELECT ${projection} FROM ${table} WHERE ${evidence} ORDER BY ${order} LIMIT $5`, args)
+  const visits: Visit[] = rows.map(row => ({ ...displayed(row), depth: 0 }))
+  let frontier = visits.map(row => row.id)
+  const seen = new Set(frontier)
+  const depth = thoughts.depth
+  for (let hop = 1; reflectionFanout && frontier.length && hop <= depth; hop++) {
+    if (hop > 1 && Math.random() >= (thoughts.randomness / 100) ** (hop - 1)) break
+    const { rows: links } = await db.query(`SELECT s.id AS parent, neighbor.* FROM
+      (SELECT * FROM ${table} WHERE ${evidence} AND id=ANY($5::uuid[])) s CROSS JOIN LATERAL (
+        WITH nearby AS MATERIALIZED (
+          SELECT ${projection}, embedding OPERATOR(oneiron_vector.<=>) s.embedding AS distance
+          FROM ${table} WHERE ${evidence} AND dimensions=s.dimensions AND NOT (id=ANY($6::uuid[]))
+        ) SELECT * FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT $7
+      ) neighbor ORDER BY neighbor.distance,neighbor.id`, [...key, frontier, [...seen], reflectionFanout])
+    const next = new Map<string, string>()
+    for (const { distance, parent, ...row } of links) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      visits.push({ ...displayed(row as Fact), depth: hop })
+      if (!next.has(parent)) next.set(parent, row.id)
+    }
+    frontier = [...next.values()]
+  }
+  if (visits.length) await db.query(`UPDATE ${table} SET reflected_at=clock_timestamp()
+    WHERE ${scope} AND id=ANY($4::uuid[])`, [...params(bot), [...seen]])
+  return visits
+}
 
 // The same source set names a single derived note, even after it was removed.
 function noteId(key: (string | number)[], ids: string[]) {
@@ -52,7 +105,7 @@ async function vector(agentDir: string, bot: Bot, text: string, query = false) {
 export interface MemoryInput {
   id: string; offset: number; etag: string; content: string; weight: number; confidence: number
   query?: string
-  history?: boolean
+  history?: boolean | 'wakeup'
 }
 
 export class BotMemory {
@@ -88,10 +141,11 @@ export class BotMemory {
       SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) $6::oneiron_vector.vector AS distance
       FROM ${table} WHERE ${scope} AND model_binding=$4 AND dimensions=$5 AND weight>0 ORDER BY distance,id LIMIT 24
     ) SELECT * FROM nearest ORDER BY distance-weight/1000.0::double precision,distance,id LIMIT 8`,
-    [...params(bot), binding, dimensions, encoded])).rows)
+    [...params(bot), binding, dimensions, encoded])).rows.map(displayed))
   }
 
-  private async change(bot: Bot, changes: MemoryChange[], sources: Pick<Fact, 'id' | 'revision'>[] = [], evidenceAt?: number) {
+  private async change(bot: Bot, changes: MemoryChange[], sources: Pick<Fact, 'id' | 'revision'>[] = [], evidenceAt?: number, manual = false) {
+    const at = evidenceAt ?? Date.now()
     const prepared = await Promise.all(changes.map(async change => {
       if (change.operation === 'forget') return { change }
       const { binding, dimensions, encoded } = await vector(this.agentDir, bot, change.content)
@@ -101,21 +155,34 @@ export class BotMemory {
       for (const { id, revision } of sources) {
         const current = await db.query(`SELECT id FROM ${table} WHERE ${scope} AND id=$4 AND revision=$5 FOR UPDATE`,
           [...params(bot), id, revision])
-        if (!current.rowCount) throw new Error('反思期间原记忆已更新，本轮精简已跳过')
+        if (!current.rowCount) throw new Error('自发思维期间原记忆已更新，本轮精简已跳过')
       }
       for (const { change, binding, dimensions, encoded } of prepared) {
         const id = change.operation === 'remember' ? randomUUID() : change.id
-        const weight = memoryScore(change.weight)
-        const values = [...params(bot), id, change.content, weight, memoryScore(change.confidence), encoded, binding, dimensions, evidenceAt]
+        const key = [...params(bot), id]
+        if (change.operation === 'forget') {
+          await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
+            [...key, score(change.weight ?? 0)])
+          continue
+        }
+        if (sources.length) {
+          // Reflection rewrites wording, not evidence or scores.
+          await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),revision=revision+1,content=$5,
+            embedding=$6::oneiron_vector.vector,model_binding=$7,dimensions=$8 WHERE ${scope} AND id=$4`,
+            [...key, change.content, encoded, binding, dimensions])
+          continue
+        }
+        const prior = !manual && change.operation === 'update'
+          ? (await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND id=$4 FOR UPDATE`, key)).rows[0] : undefined
+        const rating = manual ? { weight: score(change.weight), confidence: score(change.confidence), scoredAt: null }
+          : rateFact(change, prior, at)
+        const values = [...key, change.content, rating.weight, rating.confidence, encoded, binding, dimensions, evidenceAt, rating.scoredAt]
         if (change.operation === 'remember') {
-          await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions,evidence_at)
-            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10,$11)`, values)
+          await db.query(`INSERT INTO ${table} (organization_id,bot_id,workspace_binding_id,id,content,revision,weight,confidence,embedding,model_binding,dimensions,evidence_at,scored_at)
+            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8::oneiron_vector.vector,$9,$10,$11,$12)`, values)
         } else if (change.operation === 'update') {
           await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),revision=revision+1,content=$5,weight=$6,confidence=$7,embedding=$8::oneiron_vector.vector,
-            model_binding=$9,dimensions=$10,evidence_at=COALESCE($11,evidence_at) WHERE ${scope} AND id=$4`, values)
-        } else if (change.operation === 'forget') {
-          await db.query(`UPDATE ${table} SET updated_at=clock_timestamp(),weight=$5,revision=revision+1 WHERE ${scope} AND id=$4 AND weight>$5`,
-            [...values.slice(0, 4), weight ?? 0])
+            model_binding=$9,dimensions=$10,evidence_at=COALESCE($11,evidence_at),scored_at=$12 WHERE ${scope} AND id=$4`, values)
         }
       }
     }))
@@ -140,23 +207,7 @@ export class BotMemory {
       switch (operation.action) {
         case 'recall': return this.recall(bot, operation.query)
         case 'commit': return this.change(bot, operation.changes, operation.sources, operation.evidenceAt)
-        case 'reflect': {
-          const { binding } = embeddingOptions(bot.embedding!)
-          const { reflectionSeedCount = defaultBotLimits.reflectionSeedCount, reflectionFanout = defaultBotLimits.reflectionFanout } = bot.settings
-          return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH seeds AS MATERIALIZED (
-            SELECT * FROM ${table} WHERE ${evidence} ORDER BY -ln(1-random())/weight LIMIT $5
-          ), related AS (
-            SELECT neighbor.* FROM seeds s CROSS JOIN LATERAL (
-              WITH nearby AS MATERIALIZED (
-                SELECT ${fields}, evidence_at, embedding OPERATOR(oneiron_vector.<=>) s.embedding AS distance
-                FROM ${table} WHERE ${evidence} AND dimensions=s.dimensions AND id NOT IN (SELECT id FROM seeds)
-              )
-              SELECT * FROM nearby WHERE distance<=0.20 ORDER BY distance,id LIMIT $6
-            ) neighbor
-          ) SELECT ${fields}, evidence_at::float8 AS "evidenceAt" FROM seeds UNION ALL
-            (SELECT ${fields}, evidence_at::float8 FROM related GROUP BY id,content,weight,confidence,revision,evidence_at ORDER BY min(distance),id)`,
-          [...params(bot), binding(), reflectionSeedCount, reflectionFanout])).rows)
-        }
+        case 'reflect': return this.repo.pg.use('oneiron_cognition', db => sample(db, bot, operation))
         case 'note': {
           const { binding, dimensions } = embeddingOptions(bot.embedding!)
           const key = [...params(bot), binding()]
@@ -204,6 +255,9 @@ export class BotMemory {
 
   async manage(operation: string, input: MemoryInput) {
     const offset = input.offset ?? 0, limit = 20
+    if (operation === 'memory' && input.history === 'wakeup') {
+      return { ...historyPage(this.repo.paths.runtime, 'wakeup', offset, limit), history: 'wakeup' as const }
+    }
     if (operation === 'memory' && input.history) return extractionPage(this.repo.paths.runtime, offset, limit)
     return this.request(async () => {
       const bot = await this.repo.read()
@@ -221,15 +275,15 @@ export class BotMemory {
           WHERE ${scope} AND id=$4 AND weight>0`, target))
       } else if (operation === 'remember' || operation === 'update') {
         if (!bot.embedding) throw new Error('请先配置 LM Studio 嵌入模型')
-        await this.change(bot, [{ ...input, operation }])
+        await this.change(bot, [{ ...input, operation }], [], undefined, true)
       }
       return this.repo.pg.use('oneiron_cognition', async db => {
-        if (operation === 'detail') return { item: (await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND id=$4`, target)).rows[0] }
+        if (operation === 'detail') return { item: (await db.query(`SELECT ${fields} FROM ${table} WHERE ${scope} AND id=$4`, target)).rows.map(displayed)[0] }
         const query = input.query?.trim() ?? ''
         const { rows } = await db.query(`SELECT ${fields}, extract(epoch FROM updated_at)::float8 * 1000 AS "updatedAt"
           FROM ${table} WHERE ${scope} AND strpos(lower(content),lower($4))>0
           ORDER BY updated_at DESC NULLS LAST,id LIMIT $5 OFFSET $6`, [...params(bot), query, limit + 1, offset])
-        return { cognitive: true, query, items: rows.slice(0, limit), offset, hasMore: rows.length > limit }
+        return { cognitive: true, query, items: rows.slice(0, limit).map(displayed), offset, hasMore: rows.length > limit }
       })
     })
   }

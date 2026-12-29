@@ -70,9 +70,9 @@ async function learn(db: Client, op: Learn, mind: Mind) {
     const used = prior ? (await db.query('SELECT fact FROM personality.evidence WHERE feature=$1 AND fact=ANY($2::text[])',
       [prior.id,ids])).rows.map(row => row.fact) : []
     const sources = op.facts.filter(f => ids.includes(f.id) && !used.includes(f.id))
-    const next = evolve(prior, p, sources.length, at)
+    const next = evolve(prior, p, sources, at)
     if (!next) continue
-    await record(db, { at, before: prior, after: next, reason: p.reason || '空闲反思', sources })
+    await record(db, { at, before: prior, after: next, reason: p.reason || '自发思维', sources })
     await db.query('INSERT INTO personality.evidence SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING',
       [next.id,sources.flatMap(s => op.merged.find(group => group.includes(s.id)) ?? [s.id])])
     updated.add(next.id)

@@ -1,6 +1,6 @@
 # Node · production and optional lock entries
 
-Input: `package-lock.json` · SHA-256 `90921cce8c1267283c41fc50870ba87c57f7726337c0e6bd8a9c4947f1bb48b3`. Source inventory, not a linked binary SBOM or a grant of rights.
+Input: `package-lock.json` · SHA-256 `11e8264f70aaf2b163e8081c14047af5b69450f5d71a5afdf78b3f18b8bd08b5`. Source inventory, not a linked binary SBOM or a grant of rights.
 
 | Lock path | Version | Declared | Text / source |
 |---|---|---|---|

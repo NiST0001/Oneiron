@@ -70,6 +70,10 @@ it('expands nested forwards and same-chat quotes without treating forwarded ment
   expect(message.media?.map(m => m.fileId)).toEqual(['inner.gif', 'q.jpg'])
   expect(message.text).toContain('小王')
   expect(source.call).toHaveBeenCalledTimes(3)
+  const muted = { ...message, text: '[合并转发]', media: [] }
+  await expand(source as any, { ...account, settings: { images: false } }, muted, new AbortController().signal)
+  expect(muted.text).toContain('小王')
+  expect(muted.media).toEqual([])
   const other = { ...message, conversation: '1', forwards: [], media: [] }
   await expand(source as any, account, other, new AbortController().signal)
   expect(other.media).toEqual([])

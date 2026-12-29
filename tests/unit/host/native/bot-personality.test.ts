@@ -69,7 +69,7 @@ dbTest('reuses reflection for all modules and only projects enabled information 
     if (operation.action === 'cognition') return project(db, all, operation.query)
     if (operation.action === 'reflect') return op.facts
     if (operation.action === 'learn') await changeMind(db, operation, all)
-  })
+  }, () => 0.5)
   await state.review(async role => {
     roles.push(role)
     return JSON.stringify({ emotion: '好奇', refinements: [], insights:
@@ -99,7 +99,7 @@ dbTest('discovers people and links from cited memories without replacing newer o
     if (op.action === 'reflect') return [{ id: 'm', revision: 2, content: '青说小白是她的同学' }]
     if (op.action === 'cognition') return project(db, enabled, op.query)
     if (op.action === 'people') await observe(db, owner, enabled, op)
-  })
+  }, () => 0.5)
   await state.review(async () => JSON.stringify({ contacts: [
     { memoryId: 'unknown', people: [{ id: 'x', name: '未引用' }] },
     { memoryId: 'm', people: [{ id: 'p1', identity: '学生', impression: '旧印象' }, { id: 'b', name: '小白' }],
@@ -119,7 +119,7 @@ dbTest('reuses a cited bot ID through reflection, direct interaction and extract
     if (op.action === 'reflect') return [{ id: 'm', revision: 1, content: `青 [${id}] 参与了编剧` }]
     if (op.action === 'cognition') return project(db, enabled, op.query)
     if (op.action === 'people') await observe(db, owner, enabled, op)
-  })
+  }, () => 0.5)
   await state.review(async () => JSON.stringify({ contacts: { memoryId: 'm', peers: ['bot:member'],
     people: [{ id, name: '青', identity: '编剧' }, { id: 'bot:member', name: '错引' }] } }), false, () => {}, () => true, enabled)
   await observe(db, owner, enabled, { action: 'people', source: { turn: 'g', peers: [id] },
@@ -195,7 +195,7 @@ dbTest('combines discoveries for one memory and derives its channel peers from t
       { id: 'other', revision: 1, content: `[${b}] 打招呼` }]
     if (op.action === 'cognition') return project(db, enabled, op.query)
     if (op.action === 'people') await observe(db, owner, enabled, op)
-  })
+  }, () => 0.5)
   await state.review(async () => JSON.stringify({ contacts: [
     { memoryId: 'm', peers: [b], people: [{ id: a, name: '白' }, { id: b, name: '错引' },
       { id: a.slice(0,-1), name: '前缀' }, { id: 'user', impression: '错认' }] },
@@ -215,7 +215,7 @@ dbTest('runs one three-stage reflection and ignores disabled mood, speech and me
     if (op.action === 'cognition') return project(db, mind, op.query)
     if (op.action === 'reflect') return sample(0, 1).facts
     if (op.action === 'learn') await changeMind(db, op, mind)
-  })
+  }, () => 0.5)
   await state.review(async role => {
     roles.push(role)
     return JSON.stringify({ insights: sample(0, 1).insights, emotion: '好奇', message: '主动',

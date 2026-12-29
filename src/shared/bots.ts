@@ -6,6 +6,9 @@ export interface RoleProfile { model: BotModel | null; thinkingLevel: ThinkingLe
 export const defaultBotWindow = { contextTurns: 32, contextTokens: 128_000 }
 /** 0 leaves a child session unbounded. */
 export const defaultBotLimits = { stageMaxTurns: 0, workerMaxTurns: 0, reflectionSeedCount: 1, reflectionFanout: 3 }
+export const thoughtDefaults = { randomness: 65, depth: 3, moodSwing: 25, initiative: 50 }
+export type ThoughtSettings = typeof thoughtDefaults
+export type RecallMode = 'weight' | 'recent' | 'mood' | 'neglected' | 'random'
 export const childTurnLimit = (turns: number | undefined) => turns && turns > 0 ? turns : Number.MAX_SAFE_INTEGER
 export const toolMind = {
   memory: true, organize: true, strategy: true, preference: true, people: false, network: false,
@@ -42,6 +45,7 @@ export interface BotSettings {
   reflection?: 'quiet' | 'proactive'
   reflectionSeedCount?: number
   reflectionFanout?: number
+  thoughts?: ThoughtSettings
   autoMemory?: boolean
   /** Older cognition profiles used autoMemory alone, with the two triggers mutually exclusive. */
   modelMemory?: boolean
@@ -57,7 +61,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, qqIndependentContext: false, channelYolo: false, qqOwners: '', ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, thoughts: { ...thoughtDefaults }, qqIndependentContext: false, channelYolo: false, qqOwners: '', ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }
@@ -192,7 +196,7 @@ export type BotOperation =
   | { action: 'relationship.history'; person: string; offset: number }
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
-  | { action: 'reflect' }
+  | { action: 'reflect'; mode?: RecallMode; mood?: string }
   | { action: 'people'; update: PeopleUpdate; source: ({ turn: string } | { extraction: string; evidenceAt?: number } | { memory: string; revision: number; evidenceAt?: number }) & { peers?: string[]; linkPeers?: string[] } }
   | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }

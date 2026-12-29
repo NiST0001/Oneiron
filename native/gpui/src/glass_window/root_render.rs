@@ -118,10 +118,10 @@ impl Render for RootView {
         }
         self.sync_project_picker(window, cx);
         let project_picker_open = self.project_modal.is_some();
-        let (request, section_request) = {
+        let (request, section_request, hit) = {
             let mut sidebar = sidebar.borrow_mut();
             sidebar.settings_business = self.backend.as_ref().and_then(|b| b.workbench()).is_some();
-            (sidebar.settings_request.take(), sidebar.settings_section_request.take())
+            (sidebar.settings_request.take(), sidebar.settings_section_request.take(), sidebar.settings_hit.take())
         };
         let settings_allowed = eligible && !self.modal_context() && !self.archive_composing(window, cx) && self.workbench_overlay_clear(window, cx);
         let mut entered = false;
@@ -140,6 +140,8 @@ impl Render for RootView {
         let refresh_current = refresh_section.is_some_and(|section| section == sidebar.borrow().section);
         if let Some(section) = refresh_section {
             sidebar.borrow_mut().section = section;
+            crate::p4_models::panel_style::locate::request(hit, window, cx);
+            if hit.is_some() { window.on_next_frame(|window, _| window.refresh()); }
         }
         let full_page = self.full_page();
         let (dialog_blocked, project_glass) = {
@@ -349,6 +351,16 @@ impl Render for RootView {
         let tuning = appearance && settings_allowed && !self.workbench_child_open(cx);
         self.opening_editor.update(cx, |editor, cx| editor.sync(tuning, palette, cx));
         let mut graphics = self.graphics.borrow_mut();
+        if !self.settings_open { crate::p4_models::panel_style::locate::request(None, window, cx); }
+        if appearance {
+            if let Some(label) = hit.filter(|_| refresh_section.is_some()) {
+                self.graphics_settings.update(cx, |view, cx| view.locate(label, &mut graphics, cx));
+            }
+            let values = graphics.renderer.as_ref().map(|r| r.global_panel_values(graphics.paused));
+            self.content.read(cx).wallpaper_editor.clone().update(cx, |view, cx| {
+                view.sync_blur(values.map(|v| (v.wallpaper_blur, v.has_override(oneiron_raytrace_lab::panel::Control::WallpaperBlur))), tuning, cx);
+            });
+        }
         if !tuning && graphics.slider.is_some() { graphics.cancel_panel(); }
         self.graphics_settings.update(cx, |view, cx| {
             view.sync(appearance.then(|| graphics.appearance_values()).flatten(), graphics.settings_notice(),

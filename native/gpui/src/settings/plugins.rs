@@ -1,5 +1,4 @@
 //! Retained P5 plugin store. The sidecar owns every effect and the actual drain.
-use oneiron_native_dev::scroll::SmoothViewport;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{ClickEvent, Context, ElementId, Entity, EntityInputHandler, EventEmitter, Focusable, Pixels, ScrollHandle, Window, div, prelude::*, px};
@@ -510,11 +509,15 @@ impl PluginsPanel {
 
 impl Render for PluginsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(key) = panel_style::locate::expand(window, cx, |k| matches!(k, "已安装" | "手工来源" | "获取官方目录")) {
+            let view = match key { "已安装" => View::Installed, "手工来源" => View::Manual, _ => View::Catalog };
+            self.apply_state(cx, |s| s.switch_view(view));
+        }
         let mut body = panel_style::settings_page(self.palette)
             .child(panel_style::settings_header(crate::i18n::tr("插件"), crate::i18n::tr("管理当前 Agent 用户级扩展与资源。官方目录仅在明确获取时联网。"), self.palette));
         let state = &self.state;
         let scroll = state.view as usize;
-        let scroller = div().id(("plugins-scroll", scroll)).size_full().flex().flex_col().smooth_y(window, cx, Some(&self.scroll[scroll]));
+        let scroller = div().id(("plugins-scroll", scroll)).size_full().flex().flex_col().map(|v| panel_style::locate::viewport(v, Some(&self.scroll[scroll]), self.topbar_inset, window, cx));
         if !state.scope.active { return scroller; }
         let finish = |body| scroller.child(panel_style::scroll_body(self.topbar_inset, body));
         let controls = panel_style::actions;
@@ -528,7 +531,7 @@ impl Render for PluginsPanel {
                 .when(state.view == view, |b| b.text_color(gpui::rgb(self.palette.selection_ink())).underline()));
         }
         let status_busy = state.busy(Lane::Status);
-        body = body.child(mode);
+        body = body.child(mode.child(panel_style::locate::marker(crate::i18n::tr(if state.view == View::Installed { "已安装" } else { "获取官方目录" }), self.palette)));
         if let Some(record) = &state.operation {
             let outcome = match record.state { Outcome::Succeeded => crate::i18n::tr("已完成"), Outcome::Failed => crate::i18n::tr("失败"), Outcome::Unknown => crate::i18n::tr("结果未知"), Outcome::Partial => crate::i18n::tr("部分完成") };
             body = body.child(format!("{} · {} · {} · {}", record.action.label(), outcome, record.source, record.operation_id));

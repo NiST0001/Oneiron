@@ -68,6 +68,7 @@ pub struct SidebarShared {
     pub section: usize,
     pub(crate) settings_business: bool,
     pub(crate) settings_section_request: Option<usize>,
+    pub(crate) settings_hit: Option<&'static str>,
 }
 impl SidebarShared {
     pub(crate) fn chat_requested(&self) -> bool {
@@ -706,6 +707,7 @@ impl Render for SidebarView {
         let count = navigation.len();
         if show_settings && count == 0 { choices = choices.child(div().p_3().child(crate::i18n::tr("无匹配设置"))); }
         for (visible_index, &(index, group, label)) in navigation.iter().enumerate() {
+            let hit = searching.then(|| settings_search::target(index, label));
             let label = crate::i18n::tr(label);
             let title = if searching { format!("{} · {label}", crate::i18n::tr(section_title(index))) } else { label.to_owned() };
             let pose = self.motion.pose(SidebarMode::Settings, visible_index, count, extent);
@@ -737,7 +739,9 @@ impl Render for SidebarView {
                 .map(crate::p4_models::panel_style::Projected)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.panel_open || (this.motion.mode() != SidebarMode::Settings && this.motion.destination() != SidebarMode::Settings) { return; }
-                    this.shared.borrow_mut().settings_section_request = Some(index);
+                    let mut shared = this.shared.borrow_mut();
+                    shared.settings_section_request = Some(index);
+                    shared.settings_hit = hit;
                     cx.notify(); window.refresh();
                 })).child(div().flex_1().min_w_0().truncate().text_left().child(title))
                 .when(selected, |b| b.child(div().flex_none().text_size(px(18.)).child("›"))));

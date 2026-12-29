@@ -6,7 +6,8 @@ import type { Account, IncomingText, ReplyPart } from '../adapter'
 import type { OneBotSocket } from '../onebot/socket'
 import { groupSettings } from '../settings'
 import { messageParts, messageSegments, segments } from './messages'
-import { blocked, getMessage, inConversation, type Message } from './related'
+import { imageContent } from './images'
+import { blocked, forwarded, getMessage, inConversation, type Message } from './related'
 
 export interface ChatResult { result: unknown; sent?: ReplyPart }
 type Socket = Pick<OneBotSocket, 'call'>
@@ -130,7 +131,26 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
     case 'read':
       await call('mark_msg_as_read', messageId ? { message_id: (await get()).message_id } : target)
       break
-    case 'message': return { result: describe(await get()) }
+    case 'message': {
+      if (messageId === 'quoted' && !current.quoteId) throw new Error('当前消息没有引用原消息')
+      const row = await get(messageId === 'quoted' ? current.quoteId : messageId)
+      const { forwards } = messageParts(row.message, account)
+      const images = () => !group || groupSettings(account, current.conversation).images
+      const { lines, media } = await forwarded(socket, account, forwards, signal)
+      check()
+      if (request.attachment != null) {
+        if (!images()) throw new Error('此群已关闭图片接收')
+        const item = media[request.attachment - 1]
+        if (!item) throw new Error('请重新查看合并转发并核对图片编号')
+        const { bytes, mime } = await imageContent(item, signal, file => call('get_image', { file }))
+        check()
+        if (!images()) throw new Error('此群已关闭图片接收')
+        return { result: { type: 'image', data: bytes.toString('base64'), mimeType: mime } }
+      }
+      return { result: { ...describe(row), ...(forwards.length && {
+        forwarded: lines.length ? lines : ['[无可见转发内容]'], pictures: images() ? media.length : '此群已关闭图片接收'
+      }) } }
+    }
     case 'history': {
       if (messageId) await get(messageId)
       const page = await call<{ messages: Message[] }>(group ? 'get_group_msg_history' : 'get_friend_msg_history', {

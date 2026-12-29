@@ -96,25 +96,49 @@ fn frost_source_pixel(pixel: vec2i, view: vec2f, dimensions: vec2u, cover_scale:
     return rgba.rgb * rgba.a;
 }
 
-// Reconstruct the raw pyramid before it is reused for glass transmission.
+// Cubic B-spline reconstruction. Each pair of adjacent positive weights
+// becomes one hardware linear tap. Compute the phase separately at each mip.
+fn cubic_axis(position: f32, extent: f32) -> vec3f {
+    let p = position * extent - 0.5;
+    let t = fract(p);
+    let s = 1.0 - t;
+    let a = s * s * s / 6.0;
+    let b = (4.0 - 6.0 * t * t + 3.0 * t * t * t) / 6.0;
+    let d = t * t * t / 6.0;
+    let left = a + b;
+    return vec3f((floor(p) + 0.5 + vec2f(-a / left, 1.0 + d / (1.0 - left))) / extent, left);
+}
+
+fn cubic_wall(uv: vec2f, level: u32) -> vec3f {
+    let dims = vec2f(textureDimensions(in_scene, level));
+    let x = cubic_axis(uv.x, dims.x);
+    let y = cubic_axis(uv.y, dims.y);
+    let lod = f32(level);
+    let a = textureSampleLevel(in_scene, frost_linear, vec2f(x.x, y.x), 0, lod).rgb;
+    let b = textureSampleLevel(in_scene, frost_linear, vec2f(x.y, y.x), 0, lod).rgb;
+    let c = textureSampleLevel(in_scene, frost_linear, vec2f(x.x, y.y), 0, lod).rgb;
+    let d = textureSampleLevel(in_scene, frost_linear, vec2f(x.y, y.y), 0, lod).rgb;
+    return mix(mix(d, c, x.z), mix(b, a, x.z), y.z);
+}
+
 @compute @workgroup_size(8, 8)
 fn wallpaper_blur(@builtin(global_invocation_id) gid: vec3u) {
     if (any(gid.xy >= u.viewport.xy)) { return; }
     let size = vec2f(u.viewport.xy);
     let sigma = u.post.x;
     let uv = (vec2f(gid.xy) + 0.5) / size;
-    let radius = vec2f(0.5 * max(sigma, 1.0)) / size;
-    let lod = max(log2(max(sigma, 1.0)) - 1.0, 0.0);
-    let other = vec2f(radius.x, -radius.y);
-    var rgb = 0.25 * (textureSampleLevel(in_scene, frost_linear, uv + radius, 0, lod).rgb
-        + textureSampleLevel(in_scene, frost_linear, uv - radius, 0, lod).rgb
-        + textureSampleLevel(in_scene, frost_linear, uv + other, 0, lod).rgb
-        + textureSampleLevel(in_scene, frost_linear, uv - other, 0, lod).rgb);
-    if (sigma < 1.0) {
+    let last = textureNumLevels(in_scene) - 1u;
+    let lod = clamp(log2(max(sigma, 1.0) / 1.5), 0.0, f32(last));
+    let level = u32(lod);
+    var rgb = cubic_wall(uv, level);
+    if (fract(lod) > 0.0) {
+        rgb = mix(rgb, cubic_wall(uv, level + 1u), (exp2(2.0 * fract(lod)) - 1.0) / 3.0);
+    }
+    if (sigma < 1.5) {
         let dims = textureDimensions(raster_background);
         let cover = size / vec2f(dims);
         let raw = frost_source_pixel(vec2i(gid.xy), size, dims, max(cover.x, cover.y));
-        rgb = mix(raw, rgb, sigma * sigma);
+        rgb = mix(raw, rgb, sigma * sigma / 2.25);
     }
     textureStore(wall, vec2i(gid.xy), vec4f(rgb, 1.0));
 }

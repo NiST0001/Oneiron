@@ -1,10 +1,9 @@
 import { mindOf } from '../../shared/bots'
 import type { BotCollection } from './collection'
 import { botReflectionIdleDelay } from './cognition-reflection-schedule'
-import { reviews } from './reflection'
 
 export interface BotReflectionSchedulerPort {
-  bots: Pick<BotCollection, 'list' | 'open'>
+  bots: Pick<BotCollection, 'list' | 'open'> & Partial<Pick<BotCollection, 'thoughtPace'>>
   reflect(cwd: string, sessionPath: string): Promise<string>
 }
 
@@ -13,6 +12,7 @@ export class BotReflectionScheduler {
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private readonly running = new Set<string>()
   private stopped = false
+  private active = new Set<string>()
 
   constructor(private readonly port: BotReflectionSchedulerPort) {}
 
@@ -29,12 +29,18 @@ export class BotReflectionScheduler {
     const rows = await this.port.bots.list()
     if (this.stopped) return
     const active = new Set(rows.filter(row => row.status === 'active' && row.mode === 'cognition').map(row => row.botId))
+    this.active = active
     for (const [botId, timer] of this.timers) {
       if (!active.has(botId)) { clearTimeout(timer); this.timers.delete(botId) }
     }
-    for (const botId of active) {
-      if (!this.timers.has(botId) && !this.running.has(botId)) this.schedule(botId)
-    }
+    await Promise.all([...active].map(async botId => {
+      if (this.timers.has(botId) || this.running.has(botId)) return
+      const pace = await this.port.bots.thoughtPace?.(botId).catch(error => {
+        console.warn('[oneiron] bot thought pace:', error)
+        return 100
+      })
+      if (this.active.has(botId) && !this.timers.has(botId) && !this.running.has(botId)) this.schedule(botId, pace)
+    }))
   }
 
   stop() {
@@ -43,7 +49,7 @@ export class BotReflectionScheduler {
     this.timers.clear()
   }
 
-  private schedule(botId: string) {
+  private schedule(botId: string, pace?: number) {
     if (this.stopped) return
     const timer = setTimeout(() => {
       this.timers.delete(botId)
@@ -53,7 +59,7 @@ export class BotReflectionScheduler {
         this.running.delete(botId)
         this.changed()
       })
-    }, botReflectionIdleDelay())
+    }, botReflectionIdleDelay(pace))
     timer.unref()
     this.timers.set(botId, timer)
   }
@@ -65,7 +71,7 @@ export class BotReflectionScheduler {
     const sessionPath = bot.sessionPath
     if (bot.settings.mode !== 'cognition' || !sessionPath) return
     const reflection = bot.settings.reflection
-    if (!reflection || !bot.embedding || !reviews(mindOf(bot.settings), reflection === 'proactive')) return
+    if (!reflection || !bot.embedding || !mindOf(bot.settings).memory) return
     await this.port.reflect(bot.cwd, sessionPath)
   }
 }

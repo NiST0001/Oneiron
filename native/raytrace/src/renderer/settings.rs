@@ -180,7 +180,7 @@ fn apply_override_edit(overrides: &mut UiOverrides, id: u64, edit: PanelEdit) ->
 }
 
 impl Renderer {
-    fn global_panel_values(&self, paused: bool) -> PanelValues {
+    pub fn global_panel_values(&self, paused: bool) -> PanelValues {
         PanelValues { ramps: crate::ramps::RampSet { scene: self.scene.ramps }, paused, glass: self.glass,
             ui_lights: self.options.ui_lights, glass_reflections: self.options.glass_reflections,
             glass_edge_width: self.glass_edge_width, glass_color: self.glass_color,
@@ -431,7 +431,7 @@ impl Renderer {
             self.target_index = edit.value as u32; return Ok(true);
         }
         let id = self.selected_target();
-        if id != 0 {
+        if id != 0 && c != Control::WallpaperBlur {
             let before = self.element_values(id);
             if apply_override_edit(&mut self.overrides, id, edit)? {
                 let after = self.element_values(id);

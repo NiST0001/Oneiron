@@ -92,7 +92,7 @@ impl BotPanel {
             .selected(selected).when(selected, |b| b.text_color(gpui::rgb(self.palette.selection_ink())))
     }
 
-    fn fold_button(&self, key: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+    pub(super) fn fold_button(&self, key: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let open = self.agent_folds.get(key).is_some_and(|f| f.open);
         let key = key.to_owned();
         self.action(key.clone(), title.to_owned(), window, cx, move |p, cx| {
@@ -110,7 +110,7 @@ impl BotPanel {
     }
 
     // Once open, let nested forms participate in the scroll layout at their current height.
-    fn nested_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
+    pub(super) fn nested_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
         if self.agent_folds[key].amount == 1. {
             content.w_full().flex_shrink_0().into_any_element()
         } else {
@@ -118,7 +118,7 @@ impl BotPanel {
         }
     }
 
-    fn showing(&self, key: &str) -> bool {
+    pub(super) fn showing(&self, key: &str) -> bool {
         self.agent_folds.get(key).is_some_and(|f| f.amount > 0.)
     }
 
@@ -201,10 +201,43 @@ impl BotPanel {
     fn wake_card(&mut self, cognitive: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use crate::i18n::tr;
         let enabled = self.form["wakeup"]["enabled"] == true;
-        let mut card = style::settings_card(tr("自主活动"), "", self.palette, cx)
-            .child(style::actions().child(self.choice("wake-enable", tr("允许自主活动"), enabled, window, cx,
+        let mut card = style::settings_card(tr("自发思维"), "", self.palette, cx);
+        let settings = &self.form["settings"];
+        let memory = cognitive && settings["mind"]["memory"] == true;
+        let reflect = memory && settings["reflection"].is_string();
+        if memory {
+            let proactive = settings["reflection"] == "proactive";
+            let mut actions = style::actions().child(self.choice("thought-master", tr("启用自发思维"), reflect || enabled, window, cx, Self::toggle_thoughts));
+            if reflect || enabled {
+                actions = actions.child(self.choice("reflection", tr("随机回忆与联想"), reflect, window, cx, Self::toggle_reflection));
+            }
+            if reflect {
+                actions = actions.child(self.choice("proactive", tr("允许主动发言"), proactive, window, cx, Self::toggle_proactive));
+            }
+            card = card.child(actions);
+            if reflect {
+                card = card.child(self.fold_button("thought-options", tr("自发思维设置"), window, cx));
+                if self.showing("thought-options") {
+                    let options = div().flex().flex_col().gap_2()
+                        .child(pair(
+                            self.field("/settings/reflectionSeedCount", tr("每次抽取的起点记忆条数"), false, window, cx),
+                            self.field("/settings/reflectionFanout", tr("每个起点每层联想条数（0 为关闭）"), false, window, cx)))
+                        .child(pair(
+                            self.field("/settings/thoughts/randomness", tr("随机程度（0–100）"), false, window, cx),
+                            self.field("/settings/thoughts/depth", tr("联想深度（0 为只看起点）"), false, window, cx)))
+                        .child(pair(
+                            self.field("/settings/thoughts/moodSwing", tr("情绪波动（0–100）"), false, window, cx),
+                            self.field("/settings/thoughts/initiative", tr("主动性（0–100）"), false, window, cx)))
+                        .child(style::settings_hint(tr("主动性影响发言和安排活动的机会。允许主动发言且已开启自主活动时，念头可转为唤醒计划。"), self.palette));
+                    card = card.child(self.nested_reveal("thought-options", options));
+                }
+            }
+        }
+        if !memory || reflect || enabled {
+            card = card.child(style::actions().child(self.choice("wake-enable", tr("允许自主活动"), enabled, window, cx,
                 move |p| p.form["wakeup"]["enabled"] = json!(!enabled))))
-            .child(tr("可自行唤醒、调用已授权工具、发送私聊和群消息，可能持续产生费用。开启时若无计划，约 1 分钟后唤醒一次，之后按计划执行。关闭后暂停计划，空闲反思保持独立。"));
+                .child(style::settings_hint(tr("可自行唤醒、调用已授权工具、发送私聊和群消息，可能持续产生费用。开启时若无计划，约 1 分钟后唤醒一次，之后按计划执行。"), self.palette));
+        }
         if enabled {
             if let Some(at) = self.form["wakeup"]["next"]["at"].as_f64() {
                 card = card.child(style::settings_row(tr("下次唤醒"), &oneiron_native_dev::conversation_time::absolute(at), self.palette));
@@ -212,21 +245,6 @@ impl BotPanel {
             card = card.child(pair(
                 self.field("/wakeup/quietStart", tr("免打扰开始（HH:MM，可留空）"), false, window, cx),
                 self.field("/wakeup/quietEnd", tr("免打扰结束（HH:MM，可留空）"), false, window, cx)));
-        }
-        let settings = &self.form["settings"];
-        if cognitive && settings["mind"]["memory"] == true {
-            let reflect = settings["reflection"].is_string();
-            let proactive = settings["reflection"] == "proactive";
-            let mut actions = style::actions().child(self.choice("reflection", tr("空闲反思"), reflect, window, cx, Self::toggle_reflection));
-            if reflect {
-                actions = actions.child(self.choice("proactive", tr("允许主动发言"), proactive, window, cx, Self::toggle_proactive));
-            }
-            card = card.child(actions);
-            if reflect {
-                card = card.child(pair(
-                    self.field("/settings/reflectionSeedCount", tr("每次反思抽取的起点记忆条数"), false, window, cx),
-                    self.field("/settings/reflectionFanout", tr("每条起点最多发散的记忆条数（0 为关闭）"), false, window, cx)));
-            }
         }
         let edit = &self.form["wakeup"]["edit"];
         if edit.is_null() && enabled && self.form["botId"].is_string() {
@@ -262,6 +280,15 @@ impl BotPanel {
         card
     }
 
+    fn toggle_thoughts(&mut self) {
+        if self.form["wakeup"]["enabled"] == true || self.form["settings"]["reflection"].is_string() {
+            self.form["wakeup"]["enabled"] = json!(false);
+            if self.form["settings"]["reflection"].is_string() { self.toggle_reflection(); }
+        } else {
+            self.toggle_reflection();
+        }
+    }
+
     fn toggle_reflection(&mut self) {
         let settings = &mut self.form["settings"];
         if settings["reflection"].is_string() {
@@ -285,7 +312,7 @@ impl BotPanel {
                 move |p| p.form["settings"]["mind"] = preset(i)));
         }
         if custom { presets = presets.child(crate::i18n::tr("自定义")); }
-        let mut card = style::settings_card(crate::i18n::tr("心智能力"), crate::i18n::tr("预设只切换能力，空闲反思和主动发言单独设置。关闭后保留记录。"), self.palette, cx)
+        let mut card = style::settings_card(crate::i18n::tr("心智能力"), crate::i18n::tr("预设只切换能力，自发思维和主动发言单独设置。关闭后保留记录。"), self.palette, cx)
             .child(presets);
         let mut choices = style::actions();
         for (key, title) in ABILITIES {
@@ -310,7 +337,7 @@ impl BotPanel {
             card = card.child(self.field("/settings/userName", crate::i18n::tr("我的称呼 · 留空时从自我介绍中识别"), false, window, cx));
             card = card.child(style::settings_hint(crate::i18n::tr("成功回复后按本轮对话更新人物档案。自定义思考阶段输出时需在 JSON 中提供 contacts。"), self.palette));
         }
-        card.child(style::settings_hint(crate::i18n::tr("学习和整理需长期记忆、嵌入模型与空闲反思。反思会调用模型，可能产生费用。"), self.palette))
+        card.child(style::settings_hint(crate::i18n::tr("学习和整理需长期记忆、嵌入模型与自发思维。自发思维会调用模型，可能产生费用。"), self.palette))
     }
 
     pub(super) fn file_button(&self, id: &'static str, title: &'static str, mode: Mode,
@@ -459,8 +486,15 @@ impl BotPanel {
                 options = options.child(self.fold_button(key, crate::i18n::tr(title), window, cx));
             }
         }
-        let wake = if self.form["wakeup"]["enabled"] == true { "已开启" } else { "已关闭" };
-        options = options.child(self.fold_button("bot-wake", &format!("{} · {}", crate::i18n::tr("自主活动"), crate::i18n::tr(wake)), window, cx))
+        let wake = self.form["wakeup"]["enabled"] == true;
+        let thought = cognitive && self.form["settings"]["mind"]["memory"] == true && self.form["settings"]["reflection"].is_string();
+        let summary = match (wake, thought) {
+            (true, true) => crate::i18n::tr("已开启"),
+            (true, false) => crate::i18n::tr("自主唤醒"),
+            (false, true) => crate::i18n::tr("随机回忆与联想"),
+            _ => crate::i18n::tr("已关闭"),
+        };
+        options = options.child(self.fold_button("bot-wake", &format!("{} · {summary}", crate::i18n::tr("自发思维")), window, cx))
             .child(self.fold_button("bot-memory", crate::i18n::tr("长期记忆"), window, cx))
             .child(self.fold_button("bot-tools", crate::i18n::tr("工具与能力"), window, cx));
         if !new {
@@ -470,7 +504,7 @@ impl BotPanel {
         body = body.child(style::settings_surface(palette, cx).child(options));
         if self.showing("bot-wake") {
             let wake = self.wake_card(cognitive, window, cx);
-            body = body.child(self.reveal("bot-wake", wake));
+            body = body.child(self.nested_reveal("bot-wake", wake));
         }
         if !new && self.showing("bot-project-links") {
             let linked = rows(&self.form["projects"]);
@@ -889,14 +923,33 @@ fn profile_save_keeps_the_default_separate_from_the_conversation_choice() {
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-fn reflection_and_proactive_save_independently() {
+fn spontaneous_thought_and_proactive_save_independently() {
     gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
         let panel = cx.new(|_| {
             let mut panel = BotPanel::new(Rc::new(Cell::new(0)), false);
             panel.wire.set_scope(BusinessScope { epoch: 1, target: None, selection: 1, active: true });
-            panel.show(Page::Profile, json!({"botId":"bot", "settings":{"mode":"cognition"}}));
+            panel.show(Page::Profile, json!({"botId":"bot", "settings":{"mode":"cognition", "mind":{"memory":true}, "reflection":"quiet",
+                "reflectionSeedCount":1, "reflectionFanout":3,
+                "thoughts":{"randomness":65,"depth":3,"moodSwing":25,"initiative":50}}}));
+            for key in ["bot-wake", "thought-options"] {
+                panel.agent_folds.insert(key.into(), oneiron_ui::animation::Disclosure::new(true));
+            }
             panel
         });
+        let window = cx.open_window_sync(Default::default(), |window, cx|
+            cx.new(|cx| gpui_base::Root::new(panel.clone(), window, cx))).unwrap();
+        gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            panel.update(cx, |p,cx| {
+                let Field::Line(input) = &p.fields["/settings/thoughts/initiative"] else { unreachable!() };
+                input.update(cx, |input,cx| input.set_value("0", window, cx));
+                p.form["wakeup"]["enabled"] = json!(true);
+                p.toggle_thoughts();
+                assert_eq!(p.form["wakeup"]["enabled"], false);
+            });
+        }).unwrap();
         let sent = Rc::new(Cell::new(None));
         let sink = sent.clone();
         let sub = cx.subscribe(&panel, move |_, req: &BusinessRequest, _| sink.set(Some(req.clone())));
@@ -911,9 +964,10 @@ fn reflection_and_proactive_save_independently() {
                 let settings = &req.params["args"]["draft"]["settings"];
                 assert_eq!(settings["mode"], "cognition");
                 assert_eq!(settings.get("reflection").cloned(), mode.map(|name| json!(name)));
+                assert_eq!(settings["thoughts"], json!({"randomness":65,"depth":3,"moodSwing":25,"initiative":0}));
                 cx.update(|cx| panel.update(cx, |p, _| {
                     p.wire.rejected(req.ticket);
-                    if mode == Some("quiet") { p.toggle_proactive(); } else { p.toggle_reflection(); }
+                    if mode == Some("quiet") { p.toggle_proactive(); } else { p.toggle_thoughts(); }
                 }));
             }
             cx.update(|cx| cx.quit());

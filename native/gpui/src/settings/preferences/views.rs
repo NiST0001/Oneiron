@@ -1,4 +1,3 @@
-use crate::scroll::SmoothViewport;
 use super::*;
 use gpui::{AnyElement, Div, ElementId, Render};
 use gpui_base::Button;
@@ -249,9 +248,9 @@ impl PreferencesPanel {
             .child(language_card)
             .child(metrics)
             .child(history)
-            .when(!self.multimodal.config.is_null(), |view| view.child(self.multimodal_settings(window, cx)))
-            .when(!self.speech.is_null(), |view| view.child(self.speech_settings(window, cx)))
-            .when(!self.tools.is_null(), |view| view.child(self.external_tools(window, cx)))
+            .when(!self.multimodal.config.is_null(), |view| view.child(self.multimodal_settings(window, cx).child(panel_style::locate::marker(crate::i18n::tr("多模态输入"), p))))
+            .when(!self.speech.is_null(), |view| view.child(self.speech_settings(window, cx).child(panel_style::locate::marker(crate::i18n::tr("语音服务"), p))))
+            .when(!self.tools.is_null(), |view| view.child(self.external_tools(window, cx).child(panel_style::locate::marker(crate::i18n::tr("外部工具"), p))))
             .child(links)
             .when_some(self.migration.as_deref(), |view, status| {
                 let mut section = card(crate::i18n::tr("配置迁移"), "", p, cx);
@@ -557,8 +556,8 @@ impl PreferencesPanel {
                 .flex()
                 .flex_wrap()
                 .gap_3()
-                .child(compact)
-                .child(export),
+                .child(div().child(panel_style::locate::marker(crate::i18n::tr("立即压缩"), p)).child(compact))
+                .child(div().child(panel_style::locate::marker(crate::i18n::tr("导出 HTML"), p)).child(export)),
         );
         if self.compact_confirmation {
             tools = tools
@@ -623,6 +622,7 @@ impl PreferencesPanel {
                 cx,
             )
             .child(hint(crate::i18n::tr("GPUI 原生工作台 · Node 业务服务 · Pi SDK"), p))
+            .child(panel_style::locate::marker(crate::i18n::tr("第三方声明与字体许可"), p))
             .child(self.action("emoji-license", crate::i18n::tr("第三方声明与字体许可"), self.scope.active,
                 self.emoji_license_open, |panel, _, cx| {
                     panel.emoji_license_open = !panel.emoji_license_open;
@@ -644,7 +644,7 @@ impl PreferencesPanel {
             return body;
         };
         let mut runtime = card(crate::i18n::tr("版本与本机路径"), "", p, cx);
-        runtime = runtime.child(row("Oneiron", &about.version, p)
+        runtime = runtime.child(row("Oneiron", &about.version, p).child(panel_style::locate::marker(crate::i18n::tr("检查更新"), p))
             .child(self.action("check-update", crate::i18n::tr("检查更新"), self.enabled() && !self.startup_check,
                 false, |panel, _, cx| panel.submit("update.check", json!({}), cx), window, cx)));
         if let Some(Update { latest, available }) = &self.update {
@@ -751,6 +751,17 @@ fn session_info(session: &Session, palette: NativePalette) -> Div {
 impl Render for PreferencesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_editors(window, cx);
+        let group = |key: &str| general_fields().find(|&(_, label)| label == key).map(|(group, _)| group);
+        if matches!(self.page, PreferencesPage::General | PreferencesPage::About)
+            && let Some(key) = panel_style::locate::expand(window, cx, |_| true) {
+            match group(key).unwrap_or(key) {
+                "多模态输入" => self.multimodal.open = true,
+                "语音服务" => self.speech_open = true,
+                "外部工具" => self.tools_open = true,
+                "第三方声明与字体许可" => self.emoji_license_open = true,
+                _ => {}
+            }
+        }
         let (title, detail) = match self.page {
             PreferencesPage::Shortcuts => (crate::i18n::tr("快捷键"), ""),
             PreferencesPage::General => (crate::i18n::tr("通用"), crate::i18n::tr("调整显示、列表与日常工作偏好。")),
@@ -783,7 +794,7 @@ impl Render for PreferencesPanel {
             PreferencesPage::Diagnostics => self.diagnostics_view(cx),
         };
         let mut body = panel_style::settings_page(self.palette)
-            .child(header(title, detail, self.palette).child(refresh));
+            .child(header(title, detail, self.palette).child(panel_style::locate::marker(title, self.palette)).child(refresh));
         if self.preview_about.is_some() {
             body = body.child(hint(crate::i18n::tr("本地诊断预览；主题与业务偏好仅供查看，点击背景预览即可切换。"), self.palette));
         }
@@ -792,8 +803,8 @@ impl Render for PreferencesPanel {
         div()
             .id(("preferences-scroll", self.page as usize))
             .size_full()
-            .smooth_y(window, cx, self.appearance_extra.as_ref().filter(|_| self.page == PreferencesPage::Appearance)
-                .map(|editors| &editors.scroll))
+            .map(|view| panel_style::locate::viewport(view, self.appearance_extra.as_ref().filter(|_| self.page == PreferencesPage::Appearance)
+                .map(|editors| &editors.scroll), self.topbar_inset, window, cx))
             .child(panel_style::scroll_body(self.topbar_inset, body))
     }
 }

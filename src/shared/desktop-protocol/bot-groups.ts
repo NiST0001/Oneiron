@@ -37,7 +37,7 @@ export interface GroupProgress { text?: string; thinking?: string; tool?: string
 export interface Speaker extends GroupProgress { botId: string; cwd?: string; sessionPath?: string }
 export interface GroupActivity { id: string; revision: number; last: number; unread: number; running: boolean; speaking?: string[] }
 export interface GroupSnapshot {
-  id: string; revision: number; speakers: readonly Speaker[]; runningMode?: GroupMode; problem?: string
+  id: string; revision: number; speakers: readonly Speaker[]; runningMode?: GroupMode; problem?: string; queued?: { count: number; next: string }
 }
 export type GroupEvent = { id: string; revision: number; activity: GroupActivity } & (
   GroupSnapshot | { base: number; deltas: readonly Speaker[] }
@@ -51,7 +51,7 @@ export type GroupRequest =
   | { operation: 'group.save'; args: { group: GroupForm } }
   | { operation: 'group.yolo'; args: GroupQuery & { enabled: boolean; confirmed: true } }
   | { operation: 'group.mode'; args: GroupQuery & { mode: GroupMode } }
-  | { operation: 'group.send'; args: GroupQuery & { text: string; paths?: string[]; quote?: number } }
+  | { operation: 'group.send'; args: GroupQuery & { text: string; paths?: string[]; quote?: number; queue?: boolean } }
   | { operation: 'group.retry'; args: GroupQuery & { seq: number } }
   | { operation: 'group.seen'; args: GroupQuery & { after: number } }
   | { operation: 'group.read' | 'group.stop' | 'group.relations' | 'group.delete'; args: GroupQuery }

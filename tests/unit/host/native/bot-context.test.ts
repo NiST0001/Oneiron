@@ -360,12 +360,14 @@ it('hands the action agent a plan and current mood without a draft answer or soc
   expect(result.stages.decision).not.toHaveProperty('recentDialogue')
   expect(result.projected.messages).toHaveLength(1)
   expect(JSON.stringify([result.projected, result.stages.decision])).not.toMatch(/我喜欢蓝色|hello/)
-  const plan = '意图：查询\n目标：核对本地资料\n约束：只读\n待执行：查看记录\n待确认：日期范围'
+  const plan = '意图：查询\n目标：核对本地资料\n约束：只读\n执行指令：查看记录\n待确认：日期范围'
   expect(result.action.decision).toBe(plan)
   expect(result.action.botState).toMatchObject({ emotion: '好奇', state: '良好' })
   expect(result.action).not.toHaveProperty('memorySearchResults')
   expect(JSON.stringify(result.action)).not.toMatch(/已经检查完毕|长乐|botStateUpdate|提过颜色/)
   expect(result.actionPrompt).toContain('实际工具回执')
+  expect(result.actionPrompt).toContain('以 decision 中的执行指令为本轮行动依据')
+  expect(result.actionPrompt).toContain('跳过已完成的步骤')
   expect(result.calls).toContainEqual({ action: 'people', update: contacts, source: { turn: 'u2' } })
   expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity', run: expect.objectContaining({ role: 'decision', output: plan }) }))
 })
@@ -388,7 +390,7 @@ it('keeps a failed worker result visible to action alongside the plan', async ()
   ]
   const { projected, actionPrompt, action } = await round('cognition', false, { afterUser, thinking: '{"steps":["核对文件"]}' })
   expect(actionPrompt).toContain(`${toolName}（operation: result）`)
-  expect(action.decision).toBe('待执行：核对文件')
+  expect(action.decision).toBe('执行指令：核对文件')
   expect(JSON.parse(projected.messages[0].content)).toEqual(action)
   expect(projected.messages.slice(1)).toEqual(afterUser)
   const steered = await round('cognition', false, { afterUser: [...afterUser, user('暂停整理')], budget: 1 })
@@ -402,6 +404,14 @@ it('accepts explicitly empty stage fields without reporting a parse failure', as
   for (const role of ['understanding', 'decision']) {
     expect(calls).toContainEqual({ action: 'activity', run: expect.objectContaining({ role, status: 'completed' }) })
   }
+})
+
+it('carries a semantic concern and a short-term change into the next ordinary decision only', async () => {
+  const psyche = { affect: { curiosity: 9 }, motive: { kind: '跟进', topic: '首演', note: '想知道首演顺不顺利' } }
+  const { stages, action } = await round('cognition', false, { count: 2, thinking: JSON.stringify({ goal: '问好', psyche }) })
+  expect(stages.decision.psyche.affect.curiosity).toBeGreaterThan(60)
+  expect(stages.decision.psyche.windows[0].speakers[0].thoughts[0]).toMatchObject(psyche.motive)
+  expect(JSON.stringify(action)).not.toContain('首演')
 })
 
 it('drops free-form draft replies from default thinking and preserves explicit custom formats', async () => {

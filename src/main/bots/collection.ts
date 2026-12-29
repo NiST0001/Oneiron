@@ -9,7 +9,7 @@ import { BotRepository, readJson, type BotSummary, type Identity } from './repos
 import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-layout'
 import type { CognitionPage } from './cognition/store'
 import { mindOf } from '../../shared/bots'
-import { readMood, reviews } from './reflection'
+import { readMood, thoughtStatus } from './reflection'
 import { WakeSchedule } from './wakeup'
 import { historyPage } from './operation-history'
 import { BotMemory } from '../memory/bot-memory'
@@ -107,6 +107,11 @@ export class BotCollection {
 
   private readonly schedules = new Map<string, WakeSchedule>()
   private wake?: (cwd: string, path: string, id: string, signal: AbortSignal) => Promise<string>
+
+  async thoughtPace(id: string) {
+    const entry = this.entries.get(id)
+    return entry ? (await thoughtStatus(entry.paths.runtime)).pace : 100
+  }
 
   schedule(id: string) {
     let schedule = this.schedules.get(id)
@@ -277,8 +282,8 @@ export class BotCollection {
     const workers = state.workers.map(({ session, worker: w }) => ({ session, model: w.model, thinkingLevel: w.thinkingLevel,
       closed: w.ended, runId: w.runId, run: runs?.get(session) }))
     const mind = mindOf(settings)
-    return { ...common, ...state, workers, mind, persona: settings.persona, reflecting: !!(settings.reflection && reviews(mind, settings.reflection === 'proactive') && bot.embedding),
-      emotion: mind.mood ? await readMood(repo.paths.runtime) : null, reflection: await meta('reflection'),
+    return { ...common, ...state, workers, mind, persona: settings.persona, reflecting: !!(settings.reflection && mind.memory && bot.embedding),
+      emotion: mind.mood ? await readMood(repo.paths.runtime) : null, reflection: await thoughtStatus(repo.paths.runtime),
       cognition: await meta('cognition') }
   }
 

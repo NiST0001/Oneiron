@@ -54,7 +54,7 @@ impl Section {
         }
         let header = heading(id.into(), title, detail, self.open(), 0, enabled, palette, window, cx)
             .on_click(cx.listener(move |this, _, window, cx| toggle(this, window, cx)));
-        let group = div().flex_none().w_full().min_w_0().flex().flex_col().child(header);
+        let group = div().flex_none().w_full().min_w_0().flex().flex_col().child(div().child(panel_style::locate::marker(title, palette)).child(header));
         let Some(body) = body.filter(|_| self.visible()) else {
             return group;
         };

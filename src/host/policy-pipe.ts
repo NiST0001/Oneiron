@@ -26,7 +26,7 @@ function exact(value: Record<string, any>, keys: string[]): void {
   if (Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw new Error('Invalid policy schema')
 }
 // Only public QQ diagnostics cross this pipe. Keep raw transport and host errors local.
-function reactionError(error: unknown) {
+function chatError(error: unknown, operation: string) {
   const reason = error instanceof Error ? error.message : ''
   if (/^OneBot 11 API -?\d+( NERONET_[A-Z0-9_]+)?$/.test(reason)) {
     if (reason.endsWith(' NERONET_MESSAGE_NOT_FOUND')) return 'QQ 消息不存在或已失效，请核对 messageId：' + reason
@@ -36,6 +36,10 @@ function reactionError(error: unknown) {
   if (['当前消息没有引用原消息', '当前聊天中未找到该消息', '仅支持群聊', '请指定回应表情编号', '请指定 QQ 消息编号',
     '渠道消息已结束或账号已离线', '渠道消息已结束', '目标离线、已屏蔽或群设置未开放该操作',
     'messageId 填成了发言者 QQ 号；回应当前消息请省略 messageId'].includes(reason)) return reason
+  if (operation === 'message') {
+    if (['此群已关闭图片接收', '请重新查看合并转发并核对图片编号'].includes(reason)) return reason
+    return 'QQ 消息或转发图片读取失败，请检查连接或原件是否已失效'
+  }
   return 'QQ 表情回应操作未确认，请核对消息和连接状态'
 }
 function bounded(value: unknown): value is string {
@@ -308,9 +312,8 @@ export function attachPolicyOwnerPipe(stream: Duplex, options: {
     const response = operation.then(
       value => io.write({ kind: 'response', id: message.id, ok: true, value }),
       error => {
-        const reaction = message.method === 'bot.request' && message.params?.action === 'qqChat' &&
-          ['react', 'reactions'].includes(message.params.request?.operation)
-        return io.write({ kind: 'response', id: message.id, ok: false, ...(reaction && { reason: reactionError(error) }) })
+        const op = message.method === 'bot.request' && message.params?.action === 'qqChat' && message.params.request?.operation
+        return io.write({ kind: 'response', id: message.id, ok: false, ...(['react', 'reactions', 'message'].includes(op) && { reason: chatError(error, op) }) })
       }
     ).catch(() => {})
     pending.add(response)

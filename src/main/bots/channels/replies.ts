@@ -16,10 +16,10 @@ function replySyntax() {
           if (marks.startsWith(fence) && !rest.trim()) fence = ''
         } else if (marks[0] === '~' || !rest.includes('`')) fence = marks
       }
-      return
+      return 'code'
     }
     // Four spaces or a tab introduce an indented code block.
-    if (/^(?: {4}| {0,3}\t)/.test(line)) return
+    if (/^(?: {4}| {0,3}\t)/.test(line)) return 'code'
     const token = line.trim()
     const match = /^\[\[NEXT(?::(\d+(?:\.\d+)?|\.\d+))?\]\]$/.exec(token)
     if (match) return complete ? Number(match[1] ?? 0) : 'pending'
@@ -43,7 +43,7 @@ export function replyPreview() {
       if (atStart || fenceLine) {
         const line = fenceLine + text.slice(offset, end < 0 ? undefined : end)
         const boundary = syntax(line, end >= 0)
-        if (boundary !== undefined) {
+        if (boundary !== undefined && boundary !== 'code') {
           if (boundary === 'pending') pending = line
           else done = true
           return text.slice(0, offset)
@@ -83,10 +83,40 @@ export function replyLines(answer: string, interrupted = false): ReplyLine[] {
 }
 
 // Read only leading group directives, including a marker adjacent to its body.
+// External models sometimes attach NEXT to prose or localize the punctuation.
+// Normalize only control tokens outside code; the existing splitter owns timing.
+function channelBoundaries(answer: string) {
+  if (!/next/i.test(answer)) return answer
+  const syntax = replySyntax()
+  const marker = /(`+)[^\n]*?\1(?!`)|\\\[\[|\[\[\s*next\s*(?:[:：]\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:s|秒)?)?\s*\]\](?!\()/gi
+  return answer.replace(/[^\n]+/g, line => {
+    if (syntax(line, true) === 'code' || !/\[\[\s*next/i.test(line)) return line
+    // A standalone malformed delay is still a boundary, never public text.
+    if (/^\s*\[\[\s*next\s*[:：][^\[\]]*\]\]\s*$/i.test(line) && !line.match(marker)) return '[[NEXT]]'
+    return line.replace(marker, (token, code, seconds, index) => {
+      if (code || token.startsWith('\\')) return token
+      const before = line.slice(0, index).trim() ? '\n' : ''
+      const after = line.slice(index + token.length).trim() ? '\n' : ''
+      return before + '[[NEXT:' + (seconds ?? 0) + ']]' + after
+    })
+  })
+}
+
+export function channelReplyLines(answer: string) {
+  return replyLines(channelBoundaries(answer))
+}
+
+// A single tool call has one receipt, even when its caption contains separators.
+export function singlePost<T extends { text?: string }>(request: T): T {
+  if (!request.text || !/\[\[\s*next/i.test(request.text)) return request
+  const text = channelReplyLines(request.text).map(line => line.text).join('\n')
+  return { ...request, text }
+}
+
 export function groupReplyLines(answer: string, initial?: number | null) {
   let quoteSeq = initial
   const lines: ReplyLine[] = []
-  for (const line of replyLines(answer)) {
+  for (const line of channelReplyLines(answer)) {
     const directive = /^(?:[ \t]*\r?\n)* {0,3}\[\[QUOTE:([^\]\r\n]*)\]\](?:[ \t]*\r?\n|[ \t]*)/i
     let header
     while ((header = directive.exec(line.text))) {
@@ -132,7 +162,8 @@ export async function sendReplies(adapter: TextAdapter, message: IncomingText, l
     const partial = error instanceof DeliveryError ? error : undefined
     if (partial?.sent) sent.push(partial.sent)
     if (partial?.parts) parts.push(...partial.parts)
-    throw new DeliveryError(partial?.message ?? 'send', sent.join('\n'), parts)
+    const reason = partial?.message ?? (error instanceof Error && /^OneBot 11 API -?\d+( NERONET_[A-Z0-9_]+)?$/.test(error.message) ? error.message : 'send')
+    throw new DeliveryError(`${reason} (${sent.length + 1}/${lines.length})`, sent.join('\n'), parts)
   }
   return { sent: sent.join('\n'), parts }
 }

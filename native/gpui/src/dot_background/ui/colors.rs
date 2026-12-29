@@ -71,7 +71,7 @@ impl WallpaperEditor {
             }
             let selected = active == role;
             let button = panel_style::action(("color-role", role as usize), tr(role.title()), enabled, 0, p, window, cx)
-                .selected(selected).gap_2()
+                .selected(selected).gap_2().child(panel_style::locate::marker(tr(role.title()), p))
                 .when(selected, |b| b.underline().text_color(rgb(p.selection_ink())))
                 .when(p != NativePalette::Contrast, |b| b.child(swatch(role.rgb())))
                 .on_click(cx.listener(move |view, _, window, cx| {

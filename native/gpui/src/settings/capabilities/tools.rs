@@ -70,7 +70,7 @@ impl CapabilitiesPanel {
             presets = presets.child(div().relative().flex_grow(1.).w(px(200.)).max_w(relative(1.)).rounded(px(11.))
                 .flex().child(panel_style::selection_feedback(button, id, stamp, enabled, 11., palette, window, cx)));
         }
-        page = page.child(panel_style::settings_surface(palette, cx).child(summary).child(presets));
+        page = page.child(panel_style::settings_surface(palette, cx).child(summary).child(presets.child(panel_style::locate::marker(crate::i18n::tr("预设"), palette))));
         for (kind, title) in GROUPS {
             let title = crate::i18n::tr(title);
             let items = snapshot.items.iter().filter(|item| item.group == kind);
@@ -81,7 +81,7 @@ impl CapabilitiesPanel {
             if mcp {
                 let id = ElementId::from("caps-mcp-fold");
                 let open = self.mcp.open;
-                let toggle = controls::button(id.clone(), title, palette)
+                let toggle = controls::button(id.clone(), title, palette).child(panel_style::locate::marker(title, palette))
                     .w_full().h(px(60.)).px_5().text_size(px(21.)).font_weight(FontWeight::SEMIBOLD)
                     .aria_expanded(open).cursor_pointer().gap_3()
                     .child(panel_style::settings_hint(&crate::tr_format!("已开启 {checked} / {count}", "Enabled {checked} / {count}"), palette).flex_1().text_right())
@@ -151,7 +151,7 @@ impl CapabilitiesPanel {
             let grid = grid.on_children_prepainted(|rows, _, cx| {
                 if let Some(measure) = cx.try_global::<ToolLayout>() { measure.0.replace(rows.to_vec()); }
             });
-            page = page.child(panel_style::settings_surface(palette, cx).child(heading).child(grid));
+            page = page.child(panel_style::settings_surface(palette, cx).child(heading.child(panel_style::locate::marker(title, palette))).child(grid));
         }
         page
     }
@@ -186,7 +186,8 @@ impl CapabilitiesPanel {
             .accessibility_label(format!("{}，{}", item.label, if item.available { crate::i18n::tr("可用") } else { crate::i18n::tr("当前不可用") }))
             .w(px(222.)).max_w(relative(1.)).min_w_0().h_auto().min_h(px(52.))
             .flex().items_center().text_left().rounded(px(10.)).px_3().py_2()
-            .when(enabled, |d| d.cursor_pointer()).focus_visible(|s| s.underline()).child(label);
+            .when(enabled, |d| d.cursor_pointer()).focus_visible(|s| s.underline())
+            .child(panel_style::locate::marker(item.id.trim_start_matches("tool:"), palette)).child(label);
         panel_style::panel_feedback(control, id, generation, enabled, false, palette, window, cx)
     }
 }

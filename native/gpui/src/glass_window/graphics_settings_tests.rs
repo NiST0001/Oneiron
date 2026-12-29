@@ -19,6 +19,7 @@ fn all_targets_show_only_their_editable_fields() {
         let visible: Vec<_> = CATEGORIES.into_iter().flat_map(|category| groups(category, id))
             .flat_map(|(_, fields)| fields).collect();
         assert!(!visible.is_empty());
+        assert!(!visible.contains(&Control::WallpaperBlur));
         for c in CATEGORIES.into_iter().flat_map(sections).flat_map(|s| s.controls.iter().copied()) {
             assert_eq!(visible.iter().filter(|&&field| field == c).count(), supported(id, c) as usize);
             if id != 0 && supported(id, c) {

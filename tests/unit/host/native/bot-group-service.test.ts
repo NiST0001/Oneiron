@@ -142,14 +142,19 @@ it('routes group attachments, quotes, live updates, retry, read cursors, relatio
     expect(await update()).toMatchObject({ speakers: [{ botId: '0' }], activity: { running: true } })
     const signal = reply.mock.calls.at(-1)![2]
     expect(signal.aborted).toBe(false)
+    expect(await request('group.send', { groupId, after: cursor, text: '排队笔记', queue: true })).toMatchObject({
+      messages: [], queued: { count: 1, next: '排队笔记' }
+    })
     expect(await request('group.stop', { groupId, after: cursor })).toMatchObject({
       after: cursor, messages: [], speakers: [], activity: { running: true }
     })
     expect(signal.aborted).toBe(true)
     // The runner still owns the turn until it returns. Its late reply must stay out of history.
     release()
-    expect(await update()).toMatchObject({ activity: { last: cursor, running: false } })
-    const next = await request<Page>('group.send', { groupId, after: cursor, text: '@作者 请继续' })
+    expect(await update()).toMatchObject({ activity: { running: false } })
+    const queued = await request<Page>('group.read', { groupId, after: cursor })
+    expect(queued.messages).toMatchObject([{ text: '排队笔记' }])
+    const next = await request<Page>('group.send', { groupId, after: queued.messages[0]!.seq, text: '@作者 请继续' })
     expect(next.messages).toMatchObject([{ text: '@作者 请继续' }])
     expect(await update()).toMatchObject({ speakers: [{ botId: '1' }] })
     release()

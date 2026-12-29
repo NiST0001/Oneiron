@@ -34,7 +34,11 @@ impl GroupDraft {
 
 impl BotPanel {
     pub(in crate::bots::groups) fn send_group_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::Group || !self.ready() || self.rooms.speaker().is_some() { return; }
+        self.submit_group(false, window, cx);
+    }
+
+    pub(super) fn submit_group(&mut self, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Group || !self.ready() || (!queue && self.rooms.speaker().is_some()) { return; }
         let room = label(&self.rooms.current["id"]);
         let Some(draft) = self.rooms.drafts.get(room) else { return; };
         let Some(input) = &draft.editor else { return; };
@@ -44,6 +48,7 @@ impl BotPanel {
         let sent = GroupSend { room: room.to_owned(), text: text.to_string(), paths: draft.attachments.clone(), _clipboard: draft.clipboard.clone(), quote: draft.quote };
         let mut args = self.group_args();
         args["text"] = json!(sent.text);
+        if queue { args["queue"] = json!(true); }
         args["paths"] = json!(sent.paths);
         if let Some(seq) = sent.quote { args["quote"] = json!(seq); }
         self.rooms.sent = Some(sent);

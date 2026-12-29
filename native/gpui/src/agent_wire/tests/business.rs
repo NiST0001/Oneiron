@@ -154,7 +154,7 @@ fn bot_edits_and_group_operations_reach_the_interactive_business_wire() {
         ("group.read", json!({"groupId":"room"})),
         ("group.yolo", json!({"groupId":"room","enabled":true,"confirmed":true})),
         ("group.mode", json!({"groupId":"room","mode":"host"})),
-        ("group.send", json!({"groupId":"room","text":"资料","quote":7,"paths":["/tmp/notes.md"]})),
+        ("group.send", json!({"groupId":"room","queue":true,"text":"资料","quote":7,"paths":["/tmp/notes.md"]})),
         ("group.stop", json!({"groupId":"room"})),
         ("group.retry", json!({"groupId":"room","seq":11,"after":12})),
         ("group.relations", json!({"groupId":"room"})),

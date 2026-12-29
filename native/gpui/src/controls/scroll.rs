@@ -215,6 +215,7 @@ struct State {
     motion: Motion,
     enabled: bool,
     pending: bool,
+    history_max: Option<Pixels>,
     host_focus: Option<Option<gpui::FocusHandle>>,
     editor_hitbox: Option<(WindowId, HitboxId)>,
     both_axes: bool,
@@ -231,7 +232,8 @@ impl State {
     }
 
     fn sync(&mut self, frame: Frame) {
-        if let Some((bounds, range, offset)) = self.target.viewport() {
+        if let Some((bounds, mut range, offset)) = self.target.viewport() {
+            range.y = self.history_max.unwrap_or(range.y);
             self.motion.sync(
                 Geometry {
                     bounds,
@@ -379,12 +381,19 @@ impl SmoothScrollHandle {
         s.sync(Frame::read(window));
         s.motion.wheel(event, window.line_height(), true, Instant::now())
     }
-    /// Only the history layout knows when an extent change is anchored.
-    pub fn rebase_history(&self, offset: Point<Pixels>, window: &Window) {
+    /// Keep input and ticks in the painted coordinate system until the
+    /// tracked Div adopts the measured row heights on its next layout.
+    pub fn rebase_history(&self, offset: Point<Pixels>, max: Pixels, anchored: bool, window: &Window) {
         let mut s = self.0.borrow_mut();
-        if let Some((bounds, range, _)) = s.target.viewport() {
+        if let Some((bounds, mut range, _)) = s.target.viewport() {
+            s.history_max = (range.y != max).then_some(max);
+            if !anchored { return; }
+            range.y = max;
             s.motion.rebase(Geometry { bounds, range, frame: Frame::read(window) }, offset);
         }
+    }
+    pub fn history_max(&self, native: Pixels) -> Pixels {
+        self.0.borrow().history_max.unwrap_or(native)
     }
     pub fn measure_host(&self, window: &Window, cx: &App) {
         let mut s = self.0.borrow_mut();
@@ -420,6 +429,7 @@ impl SmoothScrollHandle {
             motion: Motion::default(),
             enabled: false,
             pending: false,
+            history_max: None,
             host_focus: None,
             editor_hitbox: None,
             both_axes: false,

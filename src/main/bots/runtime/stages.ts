@@ -4,7 +4,7 @@ import { botThinkingLevel, childTurnLimit, mindOf, type Bot, type BotChannel, ty
 import { ONEIRON_TOOLS } from '../../../shared/capabilities'
 import type { SubagentSettings } from '../../../shared/subagents'
 import type { createSubagentRunner, SubagentResult } from '../../agent/subagents'
-import { groupReplyLines, replyLines } from '../channels/replies'
+import { channelReplyLines, groupReplyLines } from '../channels/replies'
 import { guestDirectory, guestInput } from '../channels/guest'
 import type { GroupTurn } from '../groups'
 import type { groupActivity } from '../groups/activity'
@@ -145,7 +145,7 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
       reply.text = '唤醒结果格式错误：需要非空 summary 和可选的文字 message。'
     }
     const visible = channel && text ? (channel.reading
-      ? groupReplyLines(text) : replyLines(text)).map(line => line.text).join('\n') : text
+      ? groupReplyLines(text) : channelReplyLines(text)).map(line => line.text).join('\n') : text
     done(reply.status, reply.usage ? [reply.usage] : [], reply.status === 'completed' ? undefined : reply.text, visible)
     return { reply, text: text ?? '', workerSession }
   }

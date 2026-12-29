@@ -40,7 +40,7 @@ GPUI 与 probe 共用用户确认性能达标的唯一 Screen 配方。`lens_scr
 
 `RenderOptions` 仅保 `render_scale`、`glass_reflections`、`ui_lights`；无 `screen_glass`、`reflection_quality`、`frost_sampling` 运行分叉和独立物理参考入口。旧实体出射、TIR、GGX／W 积分、Full／Coarse、Post／Kawase 与 lamp cache 退出，历史算法及收据见[透射成本](../../docs/native/history/gpui-glass-transmission-cost-cleanup.md)、[快速磨砂](../../docs/native/history/gpui-fast-frost-sampling.md)、[后模糊](../../docs/native/history/gpui-post-transmission-frost.md)和[顶栏对照](../../docs/native/history/gpui-topbar-line-pi-open-comparison.md)。历史未知 GPU owner、许可与验收范围保持。
 
-F12 → 渲染 → 清晰度与采样 →「背景模糊」使用全局稀疏键 `wallpaper_blur`。0 沿原路径；开启后在底图更新时借用光学写入前的 HDR 作为壁纸画布，媒体直接读原纹理。复用 wall Frost 金字塔，按 `32 × 值² × render_scale` 四点采样写回底图，再从该图生成玻璃用的 Frost。正文、玻璃和灯光在这之后合成。
+设置 → 外观 → 背景 →「背景模糊」使用全局稀疏键 `wallpaper_blur`。0 沿原路径；开启后在底图更新时借用光学写入前的 HDR 作为壁纸画布，媒体直接读原纹理。复用 wall Frost 金字塔，以 `32 × 值² × render_scale` 为模糊尺度，每级用四次线性采样重建三次 B 样条，按方差混合相邻层并写回底图，再从该图生成玻璃用的 Frost。正文、玻璃和灯光在这之后合成。
 
 F12 → 渲染 → 清晰度与采样 →「模糊质量」提供 1／2／3（低／中／高，4／8／16 tap），默认 3。`blur_quality` 为 global-only 稀疏偏好；Delete 清显式值并恢复继承，Defaults 回 3。质量只改变采样密度，零模糊精确旁路；`RenderOptions` 三项保持。旧 `frost_sampling` 仍作 opaque JSON 留存，无运行作用，旧控件保持退出；显式 0、未知 JSON、坏读保源及原保存生命周期保持。
 

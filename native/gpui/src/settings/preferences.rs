@@ -114,6 +114,13 @@ const TOOLS: [(&str, &str); 16] = [
     ("ffplay", "FFplay"), ("git", "Git"), ("python", "Python"),
 ];
 
+pub fn general_fields() -> impl Iterator<Item = (&'static str, &'static str)> {
+    multimodal::FIELDS.into_iter().chain(multimodal::SWITCHES).map(|(_, label)| ("多模态输入", label))
+        .chain(SPEECH.into_iter().filter(|(key, _)| !matches!(*key, "whisperCli" | "device" | "precision" | "recognitionUrl" | "synthesisUrl" | "piper"))
+            .map(|(_, label)| ("语音服务", label)))
+        .chain(TOOLS.into_iter().map(|(_, label)| ("外部工具", label)))
+}
+
 pub struct PersonalCard(pub gpui::AnyView);
 impl gpui::Global for PersonalCard {}
 

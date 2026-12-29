@@ -109,7 +109,7 @@ export function messageParts(message: unknown, account: Account) {
       case 'forward': {
         const id = String(d.id || d.res_id || d.forward_id || '')
         if (id) forwards.push(id)
-        text += '[合并转发]'
+        text += id ? '[合并转发]' : '[合并转发缺少资源编号]'
         break
       }
       case 'reply': {

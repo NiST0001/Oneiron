@@ -27,11 +27,13 @@ import type { GroupHistory } from '../../shared/bots'
 import { trackExtraction } from './memory-history'
 import { memoryBatch, type ExtractMemory } from './memory-batch'
 import { actionEvidence } from './memory-evidence'
+import { audience, sentReceipt, type Receipt } from './cognition/audience'
+import { psychePrompt, type Psyche } from './cognition/psyche'
 import { dialogueEntry } from './dialogue'
 import { botStoragePaths } from './storage-layout'
 import { PERCEPTION_FORMAT, thinkingFormat } from './prompts'
 import { recentLinkPeers } from './cognition/people'
-import { botState, reviews, structured } from './reflection'
+import { botState, structured, thoughtStatus } from './reflection'
 import { managedSessions } from './workers'
 import { registerLocalModels } from './local-models'
 import { qqProvider } from '../../shared/desktop-protocol/bot-channels'
@@ -45,6 +47,7 @@ import { remainingProposals, relationshipGuidance, relationshipTool, type Relati
 import { avatarTool } from './avatar-tool'
 import { groupGuidance, groupTool } from './groups/tool'
 import { appendHistory, historyPage } from './operation-history'
+import { wakeTime } from './wakeup'
 import { wakeupGuidance, wakeupTool } from './wakeup-tool'
 import { pluginDispatcher } from './plugins'
 import { actionModel, selectModel, stagePrompts, stageRunner, trackRun } from './runtime/stages'
@@ -83,6 +86,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     return turn?.channelProvider === 'onebot11' && turn.externalChannel ? turn.id : undefined
   }
   let wakeActive = false
+  let wakePsyche: Psyche | undefined
+  const wakeReceipts: Receipt[] = []
+  const privatePsyche: (Psyche | undefined)[] = []
   const social: BotChannel = async (operation, signal) => {
     const turn = imageTurn.getStore()
     if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqManage' || operation.action === 'napcat') &&
@@ -99,6 +105,10 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     }
     signal?.throwIfAborted()
     const result = await call(operation, signal)
+    if (wakeActive && cognitive) {
+      const receipt = sentReceipt(operation, result, bot.settings.qqOwners)
+      if (receipt) wakeReceipts.push(receipt)
+    }
     if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqChat' || operation.action === 'replyImage') &&
       operation.request.operation === 'download' && operation.request.output) {
       return { ...result as object, path: basename(operation.request.output) }
@@ -124,7 +134,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     }
   }
   const canReview = () => cognitive && bot.settings.reflection && bot.embedding &&
-    reviews(mindOf(bot.settings), bot.settings.reflection === 'proactive')
+    mindOf(bot.settings).memory
   const state = botState(paths.runtime, call)
   const conversationModel = () => bot.conversationModel ?? actionModel(bot)
   const register = (runtime: ModelRuntime) => registerLocalModels(runtime, [bot.conversationModel ?? null, bot.model, ...Object.values(bot.settings.models),
@@ -205,6 +215,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     const stages = stageRunner(call, models, runChild,
       () => ({ bot, foreground, signal: controller.signal, member, qqTurn, runtime: paths.runtime }), appendUsage)
     const { runStage, memberAction } = stages
+    const usedTool = (entries: ReturnType<typeof turnEntries>) => entries.some(e =>
+      e.type === 'message' && e.message.role === 'toolResult' && !e.message.isError)
     const report = (ctx: ExtensionContext, e: unknown) => {
       const text = e instanceof Error ? e.message : String(e)
       ctx.ui.notify(text, 'error')
@@ -368,15 +380,23 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       }
       const schema = get('decision')?.outputSchema?.trim()
       const channelRequest = (room?.speaker || reading) && bot.embedding && modelMemory()
-      const decisionFormat = [combined && windowDecision, schema || thinkingFormat(mind, !!combined),
+      const track = mind.memory && !reusable
+      const psyche = track && !wakeActive ? await state.outlook([ticket, ...others.map(row => row.ticket)]
+        .map(t => audience(t?.turn, bot.settings.qqOwners))).catch(error => {
+          console.warn('读取心理状态失败', error)
+          return undefined
+        }) : undefined
+      const decisionFormat = [track && !schema && psychePrompt, combined && windowDecision, schema || thinkingFormat(mind, !!combined),
         perceptionImages?.length && '普通回查省去图片。需要感知复核画面时，在 perceptionRequest 同级加 "reviewImages":true。',
         priorDecision !== undefined && '根据追加消息修订方案，以最新要求为准，已执行事项由行动核对工具回执，避免重复执行。',
-        wakeActive && '先核对唤醒意图和进展。结合兴趣、共同经历和对方近况，决定做什么、是否联系谁、何时再继续。可以只做事，也可以休息。',
+        wakeActive && '优先履行已安排的事项。结合兴趣、共同经历和近况，判断是否探索新问题、阅读获准群聊或维护联系。兴趣是倾向，疲劳高时减少额外活动与后续排期。',
         wakeActive && mind.people && '结合已有约定、对方近况和交流边界，判断是否适合跟进、关心或修复误会。计划联系与实际互动分开记录。',
         (combined || room) && mind.people && '沿用发言人的完整身份编号，区分本人和转述。',
         (channelRequest || (combined && bot.embedding && modelMemory())) && '外部渠道可用 memoryRequest 申请本轮记忆提炼。',
         (reading || combined?.targets.some(t => t.targets)) && '回复时给 replySeq（首条引用序号，全群填 null），多人分别在步骤中注明序号。'
       ].filter(Boolean).join(' ')
+      const drive = wakeActive && mind.memory ? await thoughtStatus(paths.runtime)
+        .catch(error => { console.warn('读取自发思维状态失败', error); return undefined }) : undefined
       let botState = mind.mood ? await state.emotion() : undefined
       const waits = new Map<number, number>()
       let plans: WindowPlan[] = []
@@ -411,7 +431,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           return perceptionNotes(text, observedAt, facts, !!format, !!reading && !combined, seconds)
         }, showImages ? perceptionImages : undefined, undefined, combined?.native ?? native)
       }, (understanding, selected) => runStage('decision', prompt('decision', !!combined), {
-        ...identity, instructions: bot.instructions, rules: bot.rule, botState, currentTime: observed.currentTime,
+        ...identity, instructions: bot.instructions, rules: bot.rule, botState,
+        psyche, ...(drive && { affect: drive.affect, interests: drive.interests, fatigue: drive.fatigue,
+          options: drive.options, activeThought: drive.urges.find(item => item.scheduled === currentWake), responses: drive.responses }), currentTime: observed.currentTime,
         understanding, ...(selected.length && { memorySearchResults: selected }),
         ...(mind.people && directory && { contacts: directory }),
         ...(strategy.length && { strategy }), outputFormat: decisionFormat,
@@ -441,6 +463,14 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (combined && plan.formatError) throw new Error(plan.formatError)
       if (plan.waitSeconds) return { waitSeconds: plan.waitSeconds }
       if (channelRequest && typeof plan.memoryRequest === 'string' && plan.memoryRequest.trim()) tasks.push(plan.memoryRequest.trim())
+      if (mind.memory) {
+        const change = plan.psyche as Psyche | undefined
+        if (wakeActive) wakePsyche = change
+        else if (ticket) {
+          ticket.controller.signal.throwIfAborted()
+          await state.observe('chat', change, audience(ticket.turn, bot.settings.qqOwners))
+        } else privatePsyche.push(change)
+      }
       if (mind.people) contacts = plan.contacts
       if (mind.mood && plan.mood) botState = await state.saveMood(plan.mood)
       source = { decision: plan.output, ...(!combined && !reusable && { understanding: result.understanding }) }
@@ -577,6 +607,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             const { reply, text, workerSession } = await imageTurn.run(turn, run)
             action = workerSession
             if (reply.status !== 'completed') throw new Error(reply.text)
+            if (cognitive && mindOf(bot.settings).memory && usedTool(workerSession.getBranch())) await state.observe('tool')
             return text
           },
           async remember(entries, multiple) {
@@ -622,6 +653,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (!ctx || !ctx.isIdle() || foreground || waking || review || background || daily) return 'busy'
       const active = controller, { signal } = active
       let record: { started: number; intent: string; scheduled: number; summary?: string; message?: string; error?: string } | undefined
+      let rested = false
       const run = async () => {
         const current = await profile()
         if (!current.wakeup?.enabled) return 'disabled'
@@ -657,6 +689,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           }
         }
         if ('endTurn' in details && details.endTurn) {
+          rested = true
           record.summary = '思考后主动结束本轮'
           await saveContacts()
           return 'completed'
@@ -696,12 +729,15 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         signal.throwIfAborted()
         if (!latest.wakeup?.enabled) return 'aborted'
         let entryId: string | undefined
+        if (cognitive && mindOf(latest.settings).memory && usedTool(workerSession.getBranch())) await state.observe('tool')
+        signal.throwIfAborted()
         if (text && !reply.answeredBy) {
           record.error = '缺少唤醒消息的模型信息，消息未发送。'
           return 'failed'
         }
         if (text && reply.answeredBy) {
           entryId = publish(text, reply.answeredBy, 'oneiron-bot-wakeup')
+          if (entryId) wakeReceipts.push({ id: entryId, person: 'user', text, at: Date.now() })
           record.message = text
         }
         await saveContacts()
@@ -724,6 +760,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         }
         return 'completed'
       }
+      wakePsyche = undefined
+      wakeReceipts.length = 0
       currentWake = id
       wakeActive = true
       waking = (async () => {
@@ -738,6 +776,10 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           if (record) {
             try { appendHistory(paths.runtime, 'wakeup', Date.now(), { ...record, planId: id, status, model: actionModel(bot) }) }
             catch (error) { console.warn('记录唤醒历史失败', error) }
+            if (cognitive && mindOf(bot.settings).memory) {
+              await state.observe(rested ? 'rest' : 'wake', status === 'completed' ? wakePsyche : undefined, [], wakeReceipts, { id, status })
+                .catch(error => console.warn('更新自主活动状态失败', error))
+            }
           }
         }
       })()
@@ -767,25 +809,45 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const active = controller
       try {
         const current = await profile()
-        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次反思'
+        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次自发思维'
         bot = current
-        if (!canReview()) return '当前未开启空闲反思或缺少嵌入模型'
-        if (!ctx.isIdle() || review || background || pendingMemory.size || daily) return '当前会话不空闲，跳过本次反思'
+        if (!canReview()) return '当前未开启自发思维或缺少嵌入模型'
+        if (!ctx.isIdle() || review || background || pendingMemory.size || daily) return '当前会话不空闲，跳过本次自发思维'
         await register(models())
-        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次反思'
-        const work = state.review(stages.stage, bot.settings.reflection === 'proactive', text => {
+        if (waking || foreground || active !== controller) return '当前会话不空闲，跳过本次自发思维'
+        const branch = ctx.sessionManager.getBranch()
+        const lastUser = branch.findLast(e => e.type === 'message' && e.message.role === 'user')
+        const idle = () => ctx.isIdle() && !active.signal.aborted && active === controller && !foreground && !waking
+        const mayAct = (current: Bot) => current.settings.reflection === 'proactive' &&
+          current.settings.thoughts?.initiative !== 0 && !!current.embedding && mindOf(current.settings).memory && idle()
+        const canPlan = (current: Bot) => current.wakeup?.enabled &&
+          !current.settings.disabledCapabilities?.includes(`tool:${ONEIRON_TOOLS.wakeup}`) &&
+          pi.getActiveTools().includes(ONEIRON_TOOLS.wakeup)
+        const work = state.review(stages.stage, bot.settings.reflection === 'proactive', async text => {
+          const latest = await profile()
+          const now = Date.now()
+          if (!mayAct(latest) || (latest.wakeup?.enabled && wakeTime(now, latest.wakeup) > now)) return false
           // The private action already reported its usage. Publish only its final
           // words in the permanent SDK branch, then notify the mounted reader.
-          publish(text, stages.answeredBy!, 'oneiron-bot-reflection')
-        }, () => ctx.isIdle() && !active.signal.aborted, mindOf(bot.settings), bot.settings.persona)
-        const outcome = work.then(() => '反思完成')
+          return publish(text, stages.answeredBy!, 'oneiron-bot-reflection')
+        }, idle, mindOf(bot.settings), bot.settings.persona, bot.settings.thoughts,
+          lastUser ? Date.parse(lastUser.timestamp) : undefined, canPlan(bot) ? {
+            plans: bot.wakeup?.plans?.map(p => p.intent) ?? [], ids: bot.wakeup?.plans?.map(p => p.id),
+            schedule: async plan => {
+              const latest = await profile()
+              if (!mayAct(latest) || !canPlan(latest) || latest.wakeup?.plans?.some(p => p.intent === plan.intent)) return false
+              const result = await call({ action: 'wakeup', edit: { operation: 'schedule', ...plan } }) as Bot['wakeup']
+              return result?.plans?.find(p => p.intent === plan.intent)?.id ?? true
+            }
+          } : undefined)
+        const outcome = work.then(() => '自发思维完成')
         const tracked = work.then(() => {}, () => {})
         review = tracked
         void tracked.finally(() => { if (review === tracked) review = undefined })
         return await outcome
       } catch (error) {
         if (!active.signal.aborted) { await report(ctx, error); throw error }
-        return '反思已中止'
+        return '自发思维已中止'
       }
     }
     workers.setUsageSink(usage => pi.appendUsage({ kind: 'bot_worker', ...usage }))
@@ -890,7 +952,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       privateLinkPeers = []
       firstUser = true
       endPrivateTurn = false
-      plans.length = earlierContacts.length = 0
+      privatePsyche.length = plans.length = earlierContacts.length = 0
       priorLeaf = ctx.sessionManager.getLeafId()
       foreground = ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal
       try {
@@ -1000,6 +1062,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           replies.map(m => m.usage), answer?.errorMessage ?? (answer?.stopReason === 'length' ? '达到输出长度上限' : missing ? '行动没有返回回复正文' : undefined),
           output)
         actionDone = undefined
+      }
+      if (!event.aborted && privatePsyche.length) {
+        const users = dialogue(records).filter(m => m.role === 'user')
+        for (const [i, row] of users.entries()) {
+          await state.observe('chat', privatePsyche[i], [{ person: 'user', replyId: row.id, at: row.time }])
+            .catch(error => report(ctx, error))
+        }
+        if (usedTool(records)) {
+          await state.observe('tool').catch(error => report(ctx, error))
+        }
       }
       const turnHistory = privateHistory
       privateHistory = []

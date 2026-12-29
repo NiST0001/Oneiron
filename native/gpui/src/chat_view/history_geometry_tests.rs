@@ -180,6 +180,24 @@ fn streaming_tail_leaves_manual_scroll_in_charge_through_wraps_and_reversal() {
                 assert!(!state.following);
                 if let Some(merge) = &state.merge_placement { assert_eq!(merge.rows[0].1, px(-300.) + shift); }
             }
+
+            // Prepaint discovers a tall code block above the viewport. The
+            // parent ScrollHandle still advertises its old range for one tick.
+            scroll.smooth.cancel();
+            let wheel = ScrollEvent { delta: ScrollDelta::Lines(point(0., 3.)), ..Default::default() };
+            assert!(scroll.smooth.host_wheel(&wheel, window));
+            let shifted = handle.offset() - point(px(0.), px(4200.));
+            let native = handle.max_offset().y;
+            scroll.smooth.rebase_history(shifted, native + px(4200.), true, window);
+            assert_eq!(scroll.smooth.history_max(native), native + px(4200.));
+            handle.set_offset(shifted);
+            scroll.smooth.measure_host(window, cx);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            assert!(scroll.smooth.advance_host(true).0);
+            let travel = handle.offset().y - shifted.y;
+            assert!(travel > px(0.) && travel <= window.line_height() * 3., "wheel travelled {travel:?}");
+            scroll.smooth.rebase_history(shifted + point(px(0.), px(4200.)), native, true, window);
+            assert_eq!(scroll.smooth.history_max(native), native);
         }).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });

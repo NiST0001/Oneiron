@@ -80,12 +80,17 @@ impl BotPanel {
                 .on_click(cx.listener(|p,_,window,cx| p.send_group_text(window,cx)))
         };
         let empty = rows(&self.rooms.current["members"]).is_empty();
-        let status = (empty || draft.quote.is_some() || !draft.attachments.is_empty()).then(|| {
+        let status = (empty || self.rooms.queued.is_some() || draft.quote.is_some() || !draft.attachments.is_empty()).then(|| {
             div().w_full().min_w_0().flex_none().flex().flex_col()
                 .when(empty, |d| d.child(div().flex().items_center().gap_2().px_4().pt_2()
                     .child(self.action("room-add-members", tr("添加成员"), window, cx,
                         |p,cx| p.edit_group(p.rooms.current.clone(),cx)).flex_none())
                     .child(style::settings_hint(tr("暂无成员，消息仅保存到群聊。"),p))))
+                .children(self.rooms.queued.as_ref().map(|(count, next)| {
+                    let preview = next.lines().next().unwrap_or_default();
+                    style::settings_hint(&format!("{} · {count}  {preview}", tr("已排队")), p)
+                        .mx_4().mt_2().truncate()
+                }))
                 .children(draft.quote.map(|seq| self.room_quote(&id, seq, window, cx)))
                 .children(self.room_attachments(&id, &draft.attachments, &input, window, cx))
                 .into_any_element()

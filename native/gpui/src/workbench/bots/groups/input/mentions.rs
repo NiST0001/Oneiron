@@ -52,12 +52,21 @@ impl BotPanel {
         (!members.is_empty()).then(|| matching(members,query))
     }
 
-    pub(super) fn mention_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::bots::groups) fn mention_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let room = label(&self.rooms.current["id"]);
         let Some(input) = self.rooms.drafts.get(room).and_then(|draft| draft.editor.as_ref()) else { return; };
         if !self.enabled || !input.focus_handle(cx).is_focused(window)
             || input.update(cx, |e,cx| e.marked_text_range(window,cx).is_some()) { return; }
-        let Some(indices) = self.matching_members(input,cx) else { return; };
+        let indices = self.matching_members(input,cx);
+        if key == "tab" && indices.as_ref().is_none_or(Vec::is_empty) {
+            let draft = &self.rooms.drafts[room];
+            if draft.attachments.is_empty() && input.read(cx).value().trim().is_empty() { return; }
+            window.prevent_default();
+            cx.stop_propagation();
+            self.submit_group(true, window, cx);
+            return;
+        }
+        let Some(indices) = indices else { return; };
         let menu = &mut self.rooms.extras.mentions;
         let count = indices.len();
         match key {

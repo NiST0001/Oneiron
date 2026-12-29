@@ -1,6 +1,5 @@
 //! Retained P4 model settings. Auth belongs to an independently mounted global
 //! owner/panel; this session-scoped panel never renders or retains auth secrets.
-use crate::scroll::SmoothViewport;
 use std::{cell::{Cell, OnceCell}, collections::HashSet, rc::Rc};
 use gpui::{div, prelude::*, px, rgb, Context, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Pixels, Role, Subscription, Window};
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
@@ -449,7 +448,7 @@ impl Render for ModelsPanel {
         let stamp = self.stamp.clone();
         let active = self.state.scope().active && !self.state.busy();
         let editable = active && self.fresh;
-        let scroller = div().id("p4-models-panel").size_full().flex().flex_col().smooth_y(window, cx, None).text_color(rgb(c.text));
+        let scroller = div().id("p4-models-panel").size_full().flex().flex_col().map(|v| panel_style::locate::viewport(v, None, self.topbar_inset, window, cx)).text_color(rgb(c.text));
         let topbar_inset = self.topbar_inset;
         let finish = |body| scroller.child(panel_style::scroll_body(topbar_inset, body));
         let title = match self.page { ModelsPage::Models => crate::i18n::tr("模型"), ModelsPage::Providers => crate::i18n::tr("提供商"), ModelsPage::Subagents => crate::i18n::tr("子代理") };
@@ -460,12 +459,12 @@ impl Render for ModelsPanel {
             }));
         let mut body = panel_style::settings_page(self.palette)
             .child(panel_style::settings_header(title, crate::i18n::tr("本机配置与模型目录"), self.palette).child(refresh))
-            .children(self.header.as_ref().filter(|_| self.page == ModelsPage::Providers).map(|header| div().flex_shrink_0().child(header())));
+            .children(self.header.as_ref().filter(|_| self.page == ModelsPage::Providers).map(|header| div().flex_shrink_0().child(panel_style::locate::marker(crate::i18n::tr("登录与登出"), self.palette)).child(header())));
         panel_style::notifications::sync("models-error", self.error, window, cx);
         let mut query = String::new();
         if let Some((input, value)) = self.directory_search(window, cx) {
             query = value;
-            body = body.child(panel_style::input(&input, self.palette, cx));
+            body = body.child(div().child(panel_style::locate::marker(crate::i18n::tr("模型目录"), self.palette)).child(panel_style::input(&input, self.palette, cx)));
         }
         if let Some(snapshot) = &self.snapshot {
             let runtime_available = snapshot.availability == "available";
@@ -493,10 +492,10 @@ impl Render for ModelsPanel {
             };
             if snapshot.subagent_models_availability != "available" { body = body.child(crate::i18n::tr("子模型目录暂时不可用，保留已保存的默认值。")); }
             let title = settings.default_model.as_ref().map(|m| crate::tr_format!("子模型：{}/{}", "Subagent model: {}/{}", m.provider, m.id)).unwrap_or_else(|| crate::i18n::tr("子模型：继承父模型").into());
-            let defaults = defaults.child(self.picker(Picker::Submodel, "p4-submodel", title, snapshot.submodel_choices(), editable && snapshot.subagent_models_availability == "available", window, cx));
+            let defaults = defaults.child(div().child(panel_style::locate::marker(crate::i18n::tr("默认模型"), self.palette)).child(self.picker(Picker::Submodel, "p4-submodel", title, snapshot.submodel_choices(), editable && snapshot.subagent_models_availability == "available", window, cx)));
             let mut levels = vec![Choice { label: crate::i18n::tr("明确继承父思考等级").into(), value: Value::Null }];
             for level in THINKING_LEVELS { levels.push(Choice { label: level.into(), value: json!(level) }); }
-            let defaults = defaults.child(self.picker(Picker::Subthinking, "p4-subthinking", crate::tr_format!("子代理思考：{}", "Subagent reasoning: {}", settings.default_thinking_level.as_deref().unwrap_or(crate::i18n::tr("继承父级"))), levels.into(), editable, window, cx));
+            let defaults = defaults.child(div().child(panel_style::locate::marker(crate::i18n::tr("思考等级"), self.palette)).child(self.picker(Picker::Subthinking, "p4-subthinking", crate::tr_format!("子代理思考：{}", "Subagent reasoning: {}", settings.default_thinking_level.as_deref().unwrap_or(crate::i18n::tr("继承父级"))), levels.into(), editable, window, cx)));
             body = body.child(defaults);
             let mut limits = panel_style::settings_card(crate::i18n::tr("执行限制"), "", self.palette, cx);
             self.sync_limits(settings.limits(), window, cx);

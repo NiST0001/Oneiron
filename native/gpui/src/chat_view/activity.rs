@@ -268,7 +268,7 @@ impl ChatView {
                         state.scroll_pending = true;
                         state.measure_edge_input(handle);
                         let toward_bottom = state.wheel_to_bottom;
-                        if state.follow_from_input(toward_bottom, handle.offset().y, handle.max_offset().y) {
+                        if state.follow_from_input(toward_bottom, handle.offset().y, scroll.smooth.history_max(handle.max_offset().y)) {
                             scroll.smooth.cancel();
                             ticking = false;
                         }

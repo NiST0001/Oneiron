@@ -60,21 +60,24 @@ export function perceptionNotes(text: string, time: Date, memories: Fact[], cust
 export interface Decision {
   output: string; question?: string; reviewImages?: boolean; endTurn?: boolean; formatError?: string
   toolsOnly?: boolean; replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; mood?: { emotion?: string; state?: string }
+  psyche?: unknown
 }
 
 export function thinkingNotes(text: string, custom: boolean): Decision {
   const plan = structured<{ endTurn?: boolean; toolsOnly?: boolean; perceptionRequest?: string; reviewImages?: boolean; intent?: string; goal?: string; constraints?: string[]; steps?: string[]; questions?: string[]
-    replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; botStateUpdate?: { emotion?: string; state?: string } }>(text)
+    replySeq?: number | null; contacts?: PeopleUpdate; memoryRequest?: string; botStateUpdate?: Decision['mood']; psyche?: unknown }>(text)
   const endTurn = plan?.endTurn === true
   const question = typeof plan?.perceptionRequest === 'string' ? plan.perceptionRequest.trim() : ''
   if (!endTurn && question) return { output: '回查：' + question, question, reviewImages: plan?.reviewImages === true }
-  const output = endTurn ? '主动结束本轮' : custom ? text : stageNotes(['意图', plan?.intent], ['目标', plan?.goal], ['约束', plan?.constraints],
-    ['待执行', plan?.steps], ['待确认', plan?.questions])
+  const output = endTurn ? '主动结束本轮' : custom
+    ? plan?.psyche === undefined ? text : JSON.stringify({ ...plan, psyche: undefined })
+    : stageNotes(['意图', plan?.intent], ['目标', plan?.goal], ['约束', plan?.constraints],
+    ['执行指令', plan?.steps], ['待确认', plan?.questions])
   const hasPlan = typeof plan?.intent === 'string' || typeof plan?.goal === 'string'
     || [plan?.constraints, plan?.steps, plan?.questions].some(Array.isArray)
   const formatError = endTurn || custom || hasPlan || plan?.contacts || plan?.botStateUpdate || plan?.memoryRequest
     ? undefined : '思考结果缺少可用的 JSON 字段，已跳过本阶段的方案。'
-  return { output, endTurn, ...(plan?.toolsOnly === true && { toolsOnly: true }), replySeq: plan?.replySeq, contacts: plan?.contacts, memoryRequest: plan?.memoryRequest, mood: plan?.botStateUpdate, formatError }
+  return { output, endTurn, ...(plan?.toolsOnly === true && { toolsOnly: true }), replySeq: plan?.replySeq, contacts: plan?.contacts, memoryRequest: plan?.memoryRequest, mood: plan?.botStateUpdate, psyche: plan?.psyche, formatError }
 }
 
 // Reuse the original turn and stage runner. Intermediate plans have no side effects.

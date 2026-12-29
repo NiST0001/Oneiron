@@ -8,7 +8,7 @@ import { DeliveryError, type ChannelEvents } from '../../../../src/main/bots/cha
 import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 import { Login } from '../../../../src/main/bots/channels/login'
 import { accountId } from '../../../../src/main/bots/channels/registry'
-import { groupReplyLines, replyLines, replyPreview, sendReplies } from '../../../../src/main/bots/channels/replies'
+import { channelReplyLines, groupReplyLines, replyLines, replyPreview, sendReplies, singlePost } from '../../../../src/main/bots/channels/replies'
 import { ChannelScheduler } from '../../../../src/main/bots/channels/scheduler'
 
 it('streams the first bubble even when the separator crosses delta boundaries', () => {
@@ -32,6 +32,15 @@ it.each(['````ts\n```\n[[NEXT:1]]\n  ````', '~~~\n[[NEXT:2]]\n~~~', '    [[NEXT:
     expect(replyLines(text)).toEqual([{ text: code, pause: 0 }, { text: '后文', pause: 250 }])
     expect(replyLines(code, true)).toEqual([{ text: code, pause: 0 }])
   })
+
+it('normalizes channel separators while preserving code and one receipt per tool post', () => {
+  const code = '`[[NEXT:1]]`\n~~~\n[[NEXT:1]]\n~~~'
+  const text = code + '\n甲[[next： .5 秒]]乙\n[[ NEXT: 0s ]]丙[[NEXT]]丁'
+  expect(channelReplyLines(text)).toEqual([{ text: code + '\n甲', pause: 0 }, { text: '乙', pause: 500 },
+    { text: '丙', pause: 0 }, { text: '丁', pause: 0 }])
+  expect(channelReplyLines('甲\n[[NEXT:1.]]\n乙')).toEqual([{ text: '甲', pause: 0 }, { text: '乙', pause: 0 }])
+  expect(singlePost({ text, file: 'a' })).toEqual({ text: code + '\n甲\n乙\n丙\n丁', file: 'a' })
+})
 
 it('sends a sequence in order, keeping ordinary line breaks and stopping during a pause', async () => {
   const lines = replyLines('a\nb\n[[NEXT:0.5]]\nc\n[[NEXT:2]]\nd')
@@ -127,7 +136,7 @@ it('settles only confirmed messages from a single group action and quotes each r
   }, { open: async () => bot }, async (_, turn) => {
     turns.push(turn)
     return turn.delivery ? { text: '' } : {
-      text: 'first\n[[NEXT:0]]\nsecond\n[[NEXT:0]]\nthird\n[[NEXT:0]]\nfourth',
+      text: 'first[[NEXT:0]]second\n[[next：0秒]]\nthird\n[[NEXT:0]]\nfourth',
       channelMemory: { independent: false, tasks: [], input: { id: turn.id, parentId: null, role: 'user', text: 'hello' } }
     }
   }, journal, new ChannelScheduler(), () => {})
@@ -136,6 +145,7 @@ it('settles only confirmed messages from a single group action and quotes each r
     await vi.waitFor(() => expect(turns).toHaveLength(2))
     expect(journal.deliveryStatus('a', turns[0]!.id)).toMatchObject({ state: 'failed', hasAnswer: 1 })
     expect(sent).toEqual(['first', 'second', 'third'])
+    expect(journal.activity(accountId(account))[0]).toMatchObject({ detail: 'send (3/4)' })
     expect(turns[1]?.delivery?.sent).toBe('first\nsecond')
     expect(turns[1]?.delivery?.attributed).toBe('【回复 #2 channel:milky:1:42】first\n【回复 #2 channel:milky:1:42】second')
     expect(journal.quote(accountId(account), '9', '2', [])?.answer).toBe('second')

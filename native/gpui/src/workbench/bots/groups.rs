@@ -33,6 +33,7 @@ pub(super) struct Rooms {
     earlier: bool,
     pending: Vec<(String, PendingGroup)>,
     running_mode: String,
+    queued: Option<(u64, String)>,
     sync: state::RoomSync,
     duties: BTreeMap<String, Entity<InputState>>,
     drafts: BTreeMap<String, input::GroupDraft>,

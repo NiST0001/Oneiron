@@ -47,10 +47,10 @@ impl ModelsPanel {
             let applying = self.state.pending_args("setProviderVisible") == Some(&args);
             let button = self.selection_button(key.clone(), label.into(), "setProviderVisible", args, enabled, cx)
                 .text_color(panel_style::selection_text(key.clone(), applying, p, window, cx))
-                .h(px(36.)).rounded_full().px_4().text_size(px(16.)).child(label);
+                .h(px(36.)).rounded_full().px_4().text_size(px(16.)).child(panel_style::locate::marker(label, p)).child(label);
             bar = bar.child(panel_style::card_feedback(button, key, generation, enabled, 18., p, window, cx));
         }
-        body = body.child(bar);
+        body = body.child(bar.child(panel_style::locate::marker(crate::i18n::tr("显示与隐藏提供商"), p)));
         let indices: Vec<_> = snapshot.providers.iter().enumerate()
             .filter(|(_, row)| query.is_empty() || row.name.to_lowercase().contains(query) || row.id.to_lowercase().contains(query))
             .map(|(index, _)| index).collect();

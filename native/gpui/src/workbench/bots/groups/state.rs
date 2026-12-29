@@ -40,6 +40,7 @@ impl Rooms {
         self.sync = RoomSync::default();
         self.speakers.clear();
         self.running_mode.clear();
+        self.queued = None;
         self.pending.clear();
     }
 
@@ -84,6 +85,8 @@ impl Rooms {
     pub(super) fn replace_live(&mut self, data: &Value) {
         self.speakers = Vec::deserialize(&data["speakers"]).unwrap_or_default();
         self.running_mode = label(&data["runningMode"]).to_owned();
+        self.queued = data["queued"]["count"].as_u64().map(|count|
+            (count, label(&data["queued"]["next"]).to_owned()));
         self.sync.revision = data["revision"].as_u64().unwrap_or_default();
         self.sync.updated = Some(Instant::now());
         self.pending.retain(|(id, group)| self.speakers.iter().any(|m|

@@ -532,7 +532,7 @@ impl BackendHistoryRows {
         // translate the active wheel trajectory along with the visible row.
         let scrolling = visible && state.direction.is_some() && !state.following
             && state.placement.is_none() && state.reading_placement.is_none();
-        if scrolling { self.scroll.smooth.rebase_history(offset, window); }
+        if visible { self.scroll.smooth.rebase_history(offset, range, scrolling, window); }
         if offset != handle.offset() {
             if !scrolling { self.scroll.smooth.cancel(); }
             handle.set_offset(offset);

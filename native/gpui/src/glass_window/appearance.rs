@@ -75,6 +75,7 @@ pub(super) fn subscribe(
         editor.update(cx, |editor, cx| editor.saved(result, !g.ui_store.disabled(), cx));
     }).detach();
     let font_editor = content.read(cx).wallpaper_editor.clone();
+    cx.subscribe_in(&font_editor, window, RootView::wallpaper_action).detach();
     cx.subscribe_in(&font_editor, window, |this, editor, colors: &UiColors, window, cx| {
         if !this.settings_open || this.graphics.borrow().closing { return; }
         let mut g = this.graphics.borrow_mut();

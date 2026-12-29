@@ -90,6 +90,7 @@ pub(crate) fn drag_value(range: ValueRange, bounds: Bounds<Pixels>, x: Pixels) -
     stepped(range, range.min + fraction * (range.max - range.min))
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Edit {
     Begin(Bounds<Pixels>, Pixels),
     Set(f32),

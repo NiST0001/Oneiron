@@ -237,6 +237,7 @@ impl Render for Editor {
             (true, true) => crate::i18n::tr("已开启"),
             (true, false) => crate::i18n::tr("已关闭"),
         };
+        if style::locate::expand(window, cx, |s| s == "启动动画").is_some() { self.section.reveal(); }
         let body = self.section.visible().then(|| self.controls(window, cx));
         self.section.render("appearance-opening", crate::i18n::tr("启动动画"), summary.into(), self.enabled, self.palette, body,
             |view, _, cx| {

@@ -8,6 +8,8 @@ use gpui_base::{animation::ease_out_cubic, input::{Input, InputState}, motion::I
 mod picker;
 #[path = "panel_style/notifications.rs"]
 pub mod notifications;
+#[path = "panel_style/locate.rs"]
+pub mod locate;
 #[path = "panel_style/projected.rs"]
 mod projected;
 pub use projected::{Projected, project_bounds, project_label, projected_icon};
@@ -43,7 +45,7 @@ pub fn settings_header(title: &str, detail: &str, palette: NativePalette) -> Div
 
 /// Raised optical card; callers append their existing controls with `.child(...)`.
 pub fn settings_card(title: &str, detail: &str, palette: NativePalette, cx: &App) -> Div {
-    settings_surface(palette, cx).child(heading(title, detail, palette, 22.))
+    settings_surface(palette, cx).child(locate::marker(title, palette)).child(heading(title, detail, palette, 22.))
 }
 
 pub fn settings_surface(palette: NativePalette, cx: &App) -> Div {
@@ -55,6 +57,7 @@ pub fn settings_surface(palette: NativePalette, cx: &App) -> Div {
 /// Wrapping label/detail row. Append the trailing control without fixed widths.
 pub fn settings_row(label: &str, detail: &str, palette: NativePalette) -> Div {
     div().w_full().min_w_0().flex().flex_wrap().items_center().justify_between().gap_3().py(px(5.))
+        .child(locate::marker(label, palette))
         .child(div().flex().flex_col().gap(px(3.)).flex_grow(1.).min_w_0()
             .child(div().text_size(px(19.)).line_height(px(27.)).font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(palette.colors().text)).child(label.to_owned()))

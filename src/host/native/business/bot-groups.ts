@@ -32,7 +32,7 @@ export async function executeGroupRequest(bots: BotCollection, groups: BotGroups
     case 'group.mode': groups.mode(id, request.args.mode); break
     case 'group.send': {
       const { paths, text, quote } = request.args
-      notice = await groups.send(id, text, paths, quote, current)
+      notice = await groups.send(id, text, paths, quote, current, request.args.queue === true)
       break
     }
     default: operation satisfies never

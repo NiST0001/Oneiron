@@ -23,6 +23,51 @@ const ITEMS: [&str; 16] = [
 
 pub(super) type Hit = (usize, Option<&'static str>, &'static str);
 
+// Keep aliases in the index; navigation uses the actual untranslated control key.
+pub(super) fn target(page: usize, label: &'static str) -> &'static str {
+    let key = label.split(" · ").next().unwrap();
+    match (page, key) {
+        (0, "历史导航条间距") => "历史导航条间距（px）",
+        (0, "迁移旧配置 配置迁移 oneiron oneiron") => "配置迁移",
+        (1, "输入框") if label == key => "调整对象 · 输入框",
+        (1, "输入框") if label.contains("运行提示") => "状态栏运行提示",
+        (1, "输入框") => "最大可见行数",
+        (1, "SVG 背景路径") => "本机 SVG 路径",
+        (1, "像素动态背景") => "背景",
+        (1, "画面参数 F12") => "画面参数",
+        (1, "强调色") if label.contains("选区") => "界面配色",
+        (1, "页面字体") => "界面字体",
+        (2, "OFL-1.1 字体许可" | "项目许可证") => "第三方声明与字体许可",
+        (2, "编译包信息") => "版本与本机路径",
+        (2, "GitHub Releases") => "检查更新",
+        (3, _) => "模型目录",
+        (4, "内置工具") => "编码工具",
+        (4, "技能 Skill") => "技能",
+        (4, "MCP 服务与工具") => key,
+        (4, "PowerShell") => "powershell",
+        (4, _) => key.split_whitespace().next().unwrap(),
+        (5, "手工来源" | "安装与移除") => "手工来源",
+        (5, "已安装") => "已安装",
+        (5, _) => "获取官方目录",
+        (7, "自定义提供商 ID") => "提供商 ID",
+        (7, "API 类型") => "接口类型",
+        (7, "模型 ID") => "模型 ID（逗号或换行分隔）",
+        (7, "API Key 密钥" | "登录与登出") => "登录与登出",
+        (9, "继承父级") => "思考等级",
+        (10, "项目信任") => "项目资源信任",
+        (10, _) => "项目权限",
+        (11, _) => "等待时间（分钟）",
+        (12, "系统通知") => "会话完成通知",
+        (12, _) => "系统投递",
+        (14, "最近项目与作品数量") => "最近工程数量",
+        (14, _) => "创作工作台",
+        (15, "键盘绑定") => "快捷键",
+        (15, _) => label,
+        _ if page == 1 && !ITEMS[1].split('|').any(|item| item == label) => label,
+        _ => key,
+    }
+}
+
 pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
     let query = query.to_lowercase();
     let mut hits = Vec::new();
@@ -31,6 +76,15 @@ pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
         if query.is_empty() {
             hits.push((index, group, title));
             continue;
+        }
+        if index == 0 {
+            for (section, label) in oneiron_native_dev::p4_preferences::general_fields() {
+                let key = format!("{title} {section} {label} {} {} {}", crate::i18n::tr(title),
+                    crate::i18n::tr(section), crate::i18n::tr(label)).to_lowercase();
+                if query.split_whitespace().all(|word| key.contains(word)) {
+                    hits.push((index, None, label));
+                }
+            }
         }
         let mut add = |label: &'static str| {
             let aliases = match label {
@@ -60,7 +114,7 @@ pub(super) fn results(business: bool, query: &str) -> Vec<Hit> {
                 }
             }
         } else if index == 1 {
-            for label in ["导入程序化壁纸", "移除当前壁纸", "界面配色", "强调色 · 选区 · 灯光", "文字与图标", "控件与状态灯", "消息与附件灯"] { add(label); }
+            for label in ["背景模糊", "导入程序化壁纸", "移除当前壁纸", "界面配色", "强调色 · 选区 · 灯光", "文字与图标", "控件与状态灯", "消息与附件灯"] { add(label); }
             for role in crate::theme::Role::ALL { add(role.title()); }
             crate::dot_background::ui::landscape_names().for_each(&mut add);
             for category in CATEGORIES {
@@ -81,8 +135,19 @@ fn settings_search_respects_navigation_and_indexes_renderer_fields() {
     for index in 0..ITEMS.len() {
         assert!(results(true, section_title(index)).iter().any(|hit| hit.0 == index));
     }
+    for (query, expected) in [
+        ("背景模糊", "背景模糊"), ("反光曝光", "反光曝光(EV)"), ("Maple Mono", "代码字体"),
+        ("最大可见行数", "最大可见行数"), ("状态栏 像素动画", "状态栏运行提示"),
+        ("历史导航条间距", "历史导航条间距（px）"), ("新会话 最下", "新会话位置"),
+    ] {
+        let (page, _, label) = results(true, query)[0];
+        assert_eq!(target(page, label), expected);
+    }
+    assert_eq!(target(1, "输入框"), "调整对象 · 输入框");
+    assert_eq!(target(4, "MCP 服务与工具"), "MCP 服务与工具");
     assert_eq!(results(true, "English language")[0].0, 0);
-    assert_eq!(results(true, "多模态 抽帧")[0].2, "多模态输入");
+    assert_eq!(results(true, "多模态 抽帧")[0].2, "视频抽帧数（1–32）");
+    assert_eq!(results(true, "外部工具 FFmpeg")[0].2, "FFmpeg");
     assert!(results(false, "自动压缩").is_empty());
     assert!(results(false, "创作").is_empty());
     assert_eq!(super::section_destination(results(true, "创作 视频")[0].0), Some(super::Destination::Creation));
@@ -100,5 +165,6 @@ fn settings_search_respects_navigation_and_indexes_renderer_fields() {
     assert_eq!(results(false, "发送 灯光")[0].0, 1);
     assert_eq!(results(false, "Maple Mono")[0].0, 1);
     assert_eq!(results(false, "Noto Color Emoji")[0].0, 1);
+    assert_eq!(results(true, "背景模糊").len(), 1);
     assert!(results(true, "反光曝光").iter().any(|hit| hit.0 == 1));
 }

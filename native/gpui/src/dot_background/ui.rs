@@ -1,6 +1,7 @@
 //! Appearance editor: drafts and explicit intents only; Root owns preparation and persistence.
 mod colors;
-use oneiron_native_dev::scroll::SmoothViewport;
+use crate::controls::slider::{Edit, Rail};
+use oneiron_raytrace_lab::panel::{Control, slider_range};
 use std::sync::Arc;
 use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitter, Focusable, FontWeight,
     Pixels, Render, RenderImage, Window, div, prelude::*, px, rgb};
@@ -117,6 +118,9 @@ pub(crate) struct WallpaperEditor {
     svg: Entity<InputState>,
     settings: WallpaperSettings,
     background: Section,
+    blur: Rail,
+    blur_value: Option<(f32, bool)>,
+    blur_enabled: bool,
     colors: colors::ColorEditor,
     fonts: Section,
     composer: Section,
@@ -130,6 +134,7 @@ pub(crate) struct WallpaperEditor {
     embedded: bool,
     palette: NativePalette,
 }
+impl EventEmitter<Edit> for WallpaperEditor {}
 impl EventEmitter<WallpaperSettings> for WallpaperEditor {}
 pub(crate) struct ImportPrint;
 impl EventEmitter<ImportPrint> for WallpaperEditor {}
@@ -175,6 +180,8 @@ impl WallpaperEditor {
             code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_CODE_FONT)),
             emoji_font: cx.new(|cx| InputState::new(window, cx).placeholder(gpui_wgpu::DEFAULT_EMOJI_FAMILY)),
             svg, settings: WallpaperSettings::default(),
+            blur: Rail::new(slider_range(Control::WallpaperBlur).unwrap(), 0., cx),
+            blur_value: None, blur_enabled: false,
             background: Section::new(true), fonts: Section::new(false), composer: Section::new(false),
             previews: vec![None; WallpaperGallery::BUILTINS], svg_preview: None,
             previews_started: false, pending_previews: Vec::new(),
@@ -305,6 +312,14 @@ impl WallpaperEditor {
         }
     }
 
+    pub(crate) fn sync_blur(&mut self, value: Option<(f32, bool)>, enabled: bool, cx: &mut Context<Self>) {
+        if (self.blur_value, self.blur_enabled) != (value, enabled) {
+            self.blur_value = value;
+            self.blur_enabled = enabled;
+            cx.notify();
+        }
+    }
+
     fn gallery(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let enabled = self.active && self.background.open();
@@ -327,7 +342,7 @@ impl WallpaperEditor {
                 .when(enabled, |b| b.cursor_pointer()).accessibility_label(label.clone())
                 .focus_visible(|s| s.underline()), selected, p)
                 .w(px(270.)).h_auto().flex_grow(1.).gap_2()
-                .child(preview)
+                .child(panel_style::locate::marker(&label, p)).child(preview)
                 .child(div().w_full().flex().items_center().gap_2().text_size(px(18.)).text_color(rgb(ink))
                     .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD).child("✓"))
                     .child(div().flex_1().min_w_0().whitespace_normal().text_left().child(label)));
@@ -354,7 +369,20 @@ impl WallpaperEditor {
                     cx.emit(settings);
                 })));
         }
-        div().w_full().flex().flex_col().gap_3().child(actions).child(grid)
+        let blur = self.blur_value.map(|(value, explicit)| {
+            let name = crate::i18n::tr("背景模糊");
+            let enabled = self.blur_enabled && self.background.open();
+            let rail = self.blur.render(name, value, p, enabled, true,
+                |view: &Self| view.blur_value.filter(|_| view.blur_enabled && view.background.open()).map(|v| v.0),
+                |_, edit, cx| cx.emit(edit), window, cx);
+            let reset = panel_style::action("wallpaper-blur-reset", crate::i18n::tr("重置"), enabled && explicit, 0, p, window, cx)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Edit::Reset)));
+            div().flex_none().flex().flex_col().child(panel_style::settings_row(name, "", p)
+                .child(panel_style::actions().child(format!("{value:.2}")).child(reset))).child(rail)
+        });
+        div().w_full().flex().flex_col().gap_3().children(blur).child(actions
+            .child(panel_style::locate::marker(crate::i18n::tr("导入程序化壁纸"), p))
+            .child(panel_style::locate::marker(crate::i18n::tr("移除当前壁纸"), p))).child(grid)
             .child(panel_style::settings_row(crate::i18n::tr("本机 SVG 路径"), "", p))
             .child(panel_style::input(&self.svg, p, cx))
     }
@@ -413,6 +441,16 @@ impl WallpaperEditor {
 impl Render for WallpaperEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
+        if let Some(key) = panel_style::locate::expand(window, cx, |key| key != "启动动画") {
+            match key {
+                "界面字体" | "代码字体" | "Emoji 字体" => self.fonts.reveal(),
+                "状态栏运行提示" | "最大可见行数" => self.composer.reveal(),
+                "界面配色" | "文字与图标" | "控件与状态灯" | "消息与附件灯" => self.colors.section.reveal(),
+                _ if crate::theme::Role::ALL.iter().any(|r| r.title() == key) => self.colors.section.reveal(),
+                _ if landscape_names().any(|s| s == key) || matches!(key, "背景" | "背景模糊" | "导入程序化壁纸" | "移除当前壁纸" | "本机 SVG 路径") => self.background.reveal(),
+                _ => {}
+            }
+        }
         let gallery = self.background.visible().then(|| self.gallery(window, cx));
         let colors = self.colors.section.visible().then(|| self.color_controls(window, cx));
         let fonts = self.fonts.visible().then(|| self.font_controls(window, cx));
@@ -438,7 +476,8 @@ impl Render for WallpaperEditor {
                 }, window, cx));
         if let Some(title) = self.status.take() { panel_style::notifications::show(&title, window, cx); }
         if self.embedded { return form.into_any_element(); }
-        div().id("wallpaper-editor").size_full().flex().flex_col().smooth_y(window, cx, None)
+        div().id("wallpaper-editor").size_full().flex().flex_col()
+            .map(|v| panel_style::locate::viewport(v, None, self.topbar_inset, window, cx))
             .child(panel_style::scroll_body(self.topbar_inset, panel_style::settings_page(p).child(form))).into_any_element()
     }
 }

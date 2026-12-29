@@ -440,12 +440,14 @@ impl CreationPanel {
         let enabled = self.available();
         let toggle = self.action("creation-enabled", if enabled { crate::i18n::tr("关闭创作") } else { crate::i18n::tr("开启创作") }, window, cx,
             move |this, cx| this.send("configure", json!({"enabled":!enabled}), cx));
+        style::locate::bind(self.scroll.clone(), px(0.), window, cx);
         let recent = self.settings["recentLimit"].to_string();
         let backups = self.settings["backupLimit"].as_u64().unwrap_or(20).to_string();
         body = body.child(style::settings_card(crate::i18n::tr("创作工作台"), "", p, cx)
             .child(style::settings_row(if enabled { crate::i18n::tr("已开启") } else { crate::i18n::tr("已关闭") }, crate::i18n::tr("关闭后保留工程、授权和任务记录。"), p).child(toggle))
             .child(style::actions().items_end()
                 .child(self.field("backups", crate::i18n::tr("最大备份份数（0 关闭）"), &backups, window, cx).w(px(248.)))
+                .child(style::locate::marker(crate::i18n::tr("最近工程数量"), p))
                 .child(self.field("recent", crate::i18n::tr("最近工程数量"), &recent, window, cx).w(px(180.)))
                 .child(self.action("creation-save-recent", crate::i18n::tr("保存"), window, cx, |this, cx| {
                     let count = |key| this.value(key, cx).trim().parse::<u64>();

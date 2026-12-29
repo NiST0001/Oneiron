@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 import { nativeAttachmentMimeType } from '../../shared/desktop-protocol/native-attachments'
 import type { Bot } from '../../shared/bots'
 import { startDiscussion } from './groups/discussion'
@@ -32,7 +33,11 @@ export type GroupRunner = (bot: Bot, turn: GroupTurn, signal: AbortSignal, progr
   Promise<{ text: string; silence?: 'pass' | 'empty' | 'control' | 'tools'; replySeq?: number | null; refresh?: boolean; waitSeconds?: number; channelMemory?: ChannelMemory; continueDiscussion?: boolean; warning?: string; error?: string; usage?: { tokens: number; cost?: number; partial?: boolean } }>
 type Directory = Pick<Bot, 'botId' | 'name' | 'status'>[]
 
+type PendingPost = { text: string; quote?: Message['quote']; attachments?: GroupAttachment[]; batch?: string }
+
 export class BotGroups {
+  private readonly queues = new Map<string, PendingPost[]>()
+  private retired = false
   private readonly store: GroupStore
   private readonly runs = new Map<string, ReturnType<typeof startDiscussion>>()
   private readonly yolo = new Set<string>()
@@ -56,7 +61,9 @@ export class BotGroups {
 
   private live(id: string): GroupSnapshot {
     const run = this.runs.get(id)
+    const queue = this.queues.get(id), first = queue?.[0]
     return { id, revision: this.streams.get(id)?.revision ?? 0, speakers: run?.speakers ?? [],
+      ...(first && { queued: { count: queue.length, next: first.text || first.attachments?.[0]?.name || '' } }),
       runningMode: run?.mode, problem: this.errors.get(id) }
   }
 
@@ -133,6 +140,7 @@ export class BotGroups {
     if (this.runs.has(id)) throw new Error('请先结束本轮讨论')
     this.store.room(id)
     this.store.remove(id)
+    this.queues.delete(id)
     this.yolo.delete(id)
     this.streams.delete(id)
     this.errors.delete(id)
@@ -192,26 +200,48 @@ export class BotGroups {
     })
   }
 
-  send(id: string, raw: string, paths?: string[], quoteSeq?: number, current?: () => void) {
-    const group = this.store.room(id), text = raw.trim()
-    if (this.runs.has(id)) throw new Error('本群还有成员在发言')
+  send(id: string, raw: string, paths?: string[], quoteSeq?: number, current?: () => void, queue = false) {
+    this.store.room(id)
+    const text = raw.trim()
+    if (!queue && this.runs.has(id)) throw new Error('本群还有成员在发言')
     if (!text && !paths?.length) throw new Error('请输入消息')
     const quote = this.quote(id, quoteSeq)
     if (quoteSeq && !quote) throw new Error('找不到引用消息')
-    const { targets, directed } = parseMentions(text, group.members)
-    const append = (attachments?: GroupAttachment[]) => {
+    const submit = (attachments?: GroupAttachment[], batch?: string) => {
       current?.()
-      if (attachments && this.runs.has(id)) throw new Error('本群还有成员在发言')
-      this.errors.delete(id)
-      return this.store.append(id, text, undefined, false, attachments || quote ? { attachments, quote } : undefined)
+      const group = this.store.room(id)
+      const post = { text, quote, attachments, batch }
+      if (!this.runs.has(id)) return this.dispatch(group, post)
+      if (!queue) throw new Error('本群还有成员在发言')
+      const pending = this.queues.get(id) ?? []
+      pending.push(post)
+      this.queues.set(id, pending)
+      this.stream(id).changed()
     }
-    const dispatch = (userSeq: number) => {
-      if (!group.members.length) return
-      if (!targets.length && directed) return '群聊已保存消息，未匹配到点名成员。'
-      if (!targets.length && group.mode === 'mention') return
-      this.start(group, targets, undefined, userSeq)
+    return paths?.length ? withAttachments(this.root, id, paths, submit) : submit()
+  }
+
+  private dispatch(group: Group, { text, quote, attachments }: PendingPost) {
+    const { id } = group
+    const { targets, directed } = parseMentions(text, group.members)
+    const seq = this.store.append(id, text, undefined, false, attachments || quote ? { attachments, quote } : undefined)
+    this.errors.delete(id)
+    if (!group.members.length) return
+    if (!targets.length && directed) return '群聊已保存消息，未匹配到点名成员。'
+    if (!targets.length && group.mode === 'mention') return
+    this.start(group, targets, undefined, seq)
+  }
+
+  private advance(id: string) {
+    const queue = this.queues.get(id)
+    if (!queue || this.retired) return
+    // A note without a recipient completes synchronously.
+    while (queue.length && !this.runs.has(id)) {
+      const notice = this.dispatch(this.store.room(id), queue[0]!)
+      queue.shift()
+      if (notice) this.errors.set(id, notice)
     }
-    return paths?.length ? withAttachments(this.root, id, paths, append).then(dispatch) : dispatch(append())
+    if (!queue.length) this.queues.delete(id)
   }
 
   retry(id: string, seq: number) {
@@ -239,14 +269,26 @@ export class BotGroups {
     const run = startDiscussion(group, targets, this.store, this.open, reply, stream.changed.bind(stream), retry, userSeq)
     this.runs.set(id, run)
     run.done = run.done.catch(error => { this.errors.set(id, String(error)) })
-      .finally(() => { this.runs.delete(id); stream.finish() })
+      .finally(() => {
+        this.runs.delete(id)
+        try { this.advance(id) }
+        catch (error) { this.errors.set(id, String(error)) }
+        stream.finish()
+      })
   }
 
   stop(id: string) { this.runs.get(id)?.controller.abort() }
-  retire() { for (const run of this.runs.values()) run.controller.abort() }
+  retire() {
+    this.retired = true
+    for (const run of this.runs.values()) run.controller.abort()
+  }
   async shutdown() {
     this.retire()
     await Promise.all([...this.runs.values()].map(run => run.done))
     this.store.close()
+    for (const queue of this.queues.values()) for (const { batch } of queue) {
+      if (batch) await rm(batch, { recursive: true, force: true })
+    }
+    this.queues.clear()
   }
 }

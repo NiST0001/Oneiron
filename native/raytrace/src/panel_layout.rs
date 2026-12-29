@@ -30,7 +30,7 @@ const GLASS: &[Section] = &[
 ];
 const RENDER: &[Section] = &[
     Section { label: "效果", controls: &[UiLights, GlassReflections] },
-    Section { label: "清晰度与采样", controls: &[Sharpen, BlurQuality, WallpaperBlur] },
+    Section { label: "清晰度与采样", controls: &[Sharpen, BlurQuality] },
     Section { label: "抗锯齿", controls: &[AntiAlias, AaStrength, AaThreshold, AaRadius] },
     Section { label: "曝光", controls: &[Exposure, UiBrightness, LightExposure, LightAttenuation] },
     Section { label: "光源颜色", controls: &[UiRed, UiGreen, UiBlue] },
@@ -49,7 +49,7 @@ mod tests {
         let actual: Vec<_> = CATEGORIES.iter().flat_map(|&category| sections(category).iter().flat_map(|section| section.controls.iter().copied())).collect();
         for &control in crate::appearance::persistent_controls().iter() {
             let matching = actual.iter().filter(|&&item| item == control).count();
-            assert_eq!(matching, (!control.is_legacy_background()) as usize, "{control:?}");
+            assert_eq!(matching, (!control.is_legacy_background() && control != WallpaperBlur) as usize, "{control:?}");
         }
     }
 

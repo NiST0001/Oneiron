@@ -157,7 +157,7 @@ impl BotPanel {
         cx.notify();
     }
     fn read_page(&mut self, offset: u64, cx: &mut Context<Self>) {
-        self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"], "history":self.facts["history"] == true}), cx);
+        self.send("memory", json!({"botId":self.selected["botId"], "offset":offset, "query":self.facts["query"], "history":self.memory_history()}), cx);
     }
     fn show(&mut self, page: Page, form: Value) {
         // A direct room switch also retires the previous visit, retaining its wire slot.
@@ -415,7 +415,7 @@ impl BotPanel {
                 "/settings/contextTurns" | "/settings/contextTokens" | "/settings/reflectionSeedCount" => match value.trim().parse::<u32>() {
                     Ok(n) if n > 0 => json!(n),
                     _ if *path == "/settings/reflectionSeedCount" => {
-                        self.error = Some(crate::i18n::tr("反思起点记忆条数请填写正整数。").into()); return;
+                        self.error = Some(crate::i18n::tr("起点记忆条数请填写正整数。").into()); return;
                     }
                     _ => { self.error = Some(crate::i18n::tr("近期对话轮数和 Token 预算请填写正整数。").into()); return; }
                 },
@@ -425,6 +425,14 @@ impl BotPanel {
                         self.error = Some(crate::i18n::tr("发散记忆条数请填写非负整数。").into()); return;
                     }
                     Err(_) => { self.error = Some(crate::i18n::tr("轮次上限请填写非负整数。").into()); return; }
+                },
+                "/settings/thoughts/depth" => match value.trim().parse::<u32>() {
+                    Ok(n) => json!(n),
+                    Err(_) => { self.error = Some(crate::i18n::tr("联想深度请填写非负整数。").into()); return; }
+                },
+                "/settings/thoughts/randomness" | "/settings/thoughts/moodSwing" | "/settings/thoughts/initiative" => match value.trim().parse::<u32>() {
+                    Ok(n) if n <= 100 => json!(n),
+                    _ => { self.error = Some(crate::i18n::tr("随机程度、情绪波动和主动性请填写 0–100 的整数。").into()); return; }
                 },
                 "/weight" | "/confidence" => match value.trim().parse::<u32>() {
                     Ok(n) => json!(n), Err(_) => { self.error = Some(crate::i18n::tr("权重和置信度请填写整数。").into()); return; }

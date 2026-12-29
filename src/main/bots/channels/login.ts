@@ -15,7 +15,7 @@ import { channelPersonId, channelTopic, ownerBatch } from './identity'
 import { GroupBatches } from './group-batch'
 import { groupMedia, groupWindow, type Entry } from './group-window'
 import { groupSettings } from './settings'
-import { groupReplyLines, pauseReply, replyLines, sendReplies } from './replies'
+import { channelReplyLines, groupReplyLines, pauseReply, sendReplies } from './replies'
 import type { ChannelScheduler } from './scheduler'
 
 export class Login {
@@ -287,6 +287,7 @@ export class Login {
         return contacts.filter(peer => !blocked.has(peer.id))
       }
       const { id, kind, text, face, file, media } = request
+      if (!text?.trim() && face == null && !file) throw new Error('请输入消息或选择媒体')
       const peer = { id, kind }
       const muted = () => kind === 'group' && ['off', 'silent'].includes(groupSettings(this.account, id).mode)
       const active = () => !muted() && !this.account.blocked?.some(p => samePeer(p, peer))
@@ -453,7 +454,7 @@ export class Login {
             room = groupWindow(this.journal, this.account, bot, batch, target)
             if (reader) {
               additions = this.batches.visible(m.conversation, room.updates)
-              if (this.adapter.expand && groupSettings(this.account, m.conversation).images &&
+              if (this.adapter.expand &&
                 additions.some(({ message }) => (message.quoteId || message.forwards?.length) && !this.expanded.has(message))) return 'refresh' as const
               if (additions.length) Object.assign(room, groupMedia(this.account, [...batch, ...additions], room.messages, room.updates))
             }
@@ -508,7 +509,7 @@ export class Login {
           } finally { this.current.delete(turn.id) }
         })
         const prepare = async () => {
-          if (this.adapter.expand && (!grouped || groupSettings(this.account, m.conversation).images)) {
+          if (this.adapter.expand) {
             for (const { message, seq: original } of [...batch, ...additions]) {
               if ((!message.quoteId && !message.forwards?.length) || this.expanded.has(message) || !permitted(this.account, message)) continue
               await this.adapter.expand(message, signal)
@@ -563,7 +564,7 @@ export class Login {
         }
       }
       const lines = typeof answer !== 'string' ? answer
-        : room && !memory?.continuation ? groupReplyLines(answer, initial) : replyLines(answer)
+        : room && !memory?.continuation ? groupReplyLines(answer, initial) : channelReplyLines(answer)
       const routed: ReplyLink[] = []
       const routedGroup = quotes.size > 0 && (lines.length > 1 || lines.some(item => item.quoteSeq !== undefined) || quotes.size > 1)
       const resolveQuote = (line: ReplyLine) => {

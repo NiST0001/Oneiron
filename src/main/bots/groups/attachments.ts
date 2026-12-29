@@ -15,7 +15,7 @@ export function captureAttachments(root: string, id: string, paths: string[]) {
   return withAttachments(root, id, paths, files => files)
 }
 
-export async function withAttachments<T>(root: string, id: string, paths: string[], commit: (files: GroupAttachment[]) => T): Promise<T> {
+export async function withAttachments<T>(root: string, id: string, paths: string[], commit: (files: GroupAttachment[], batch: string) => T): Promise<T> {
   const batch = join(folder(root, id), randomUUID())
   const attachments: GroupAttachment[] = []
   try {
@@ -33,7 +33,7 @@ export async function withAttachments<T>(root: string, id: string, paths: string
       if (mimeType) attachments.push({ name, path, kind: 'image', mimeType })
       else attachments.push({ name, path, kind: isNativeTextReferencePath(name) ? 'text' : 'file' })
     }
-    return commit(attachments)
+    return commit(attachments, batch)
   } catch (error) {
     await rm(batch, { recursive: true, force: true })
     throw error

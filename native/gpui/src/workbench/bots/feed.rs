@@ -102,14 +102,17 @@ mod tests {
     fn bot_feed_preserves_memory_position_and_stops_at_end() {
         let mut panel = BotPanel::new(Default::default(), true);
         panel.wire.set_scope(BusinessScope { epoch: 1, selection: 1, target: None, active: true });
-        for history in [false,true] {
+        for history in [json!(false), json!(true), json!("wakeup")] {
             panel.show(Page::Memories, Value::Null);
             panel.facts = json!({"items":[{"id":"a"}],"history":history,"hasMore":true});
             assert_eq!(panel.next_offset(), Some(1));
             panel.scroll.set_offset(gpui::point(px(0.),px(-240.)));
             panel.apply_feed(json!({"items":[{"id":"b"}],"history":history,"offset":1,"hasMore":false}));
-            panel.show(Page::Fact, panel.facts["items"][1].clone());
-            panel.back_to_memories();
+            assert_eq!(panel.memory_history(), history);
+            if history != "wakeup" {
+                panel.show(Page::Fact, panel.facts["items"][1].clone());
+                panel.back_to_memories();
+            }
             assert_eq!(panel.scroll.offset().y, px(-240.));
             assert_eq!(rows(&panel.facts["items"]).len(), 2);
             assert_eq!(panel.next_offset(), None);

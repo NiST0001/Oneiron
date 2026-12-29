@@ -133,6 +133,22 @@ fn group_editor_chat_and_mode_share_the_room_but_not_the_private_draft() {
         draw(cx);
         panel.update(cx, |p,cx| {
             assert!(p.rooms.drafts["room"].editor.as_ref().unwrap().read(cx).value().is_empty());
+        });
+        window.update(cx, |_,window,cx| panel.update(cx, |p,cx| {
+            let editor = p.rooms.drafts["room"].editor.clone().unwrap();
+            editor.update(cx, |e,cx| e.set_value("下一条",window,cx));
+            window.focus(&gpui::Focusable::focus_handle(&editor,cx),cx);
+            p.mention_key("tab",window,cx);
+            let args = p.wire.pending_args("group.send").unwrap();
+            assert_eq!(args["queue"],true);
+            assert_eq!(args["text"],"下一条");
+        })).unwrap();
+        respond(json!({"group":group,"after":2,"messages":[],"speakers":[{"botId":"b"}],"runningMode":"free",
+            "queued":{"count":1,"next":"下一条"}}),cx);
+        draw(cx);
+        panel.update(cx, |p,cx| {
+            assert_eq!(p.rooms.queued,Some((1,"下一条".into())));
+            assert!(p.rooms.drafts["room"].editor.as_ref().unwrap().read(cx).value().is_empty());
             let mut args = p.group_args();
             args["mode"] = json!("host");
             p.send("group.mode",args,cx);

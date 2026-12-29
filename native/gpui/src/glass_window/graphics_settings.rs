@@ -27,6 +27,16 @@ impl Drag {
 pub(super) enum Action { Commit(PanelEdit), Begin(Drag, Pixels) }
 impl EventEmitter<Action> for GraphicsSettings {}
 
+impl Action {
+    fn slider(control: Control, edit: Edit) -> Self {
+        match edit {
+            Edit::Begin(bounds, x) => Self::Begin(Drag { control, bounds }, x),
+            Edit::Set(next) => Self::Commit(PanelEdit::scalar(control, next)),
+            Edit::Reset => Self::Commit(PanelEdit::inherit(control)),
+        }
+    }
+}
+
 impl GraphicsState {
     pub(super) fn settings_notice(&self) -> Option<&'static str> {
         self.panel_edit_notice.or_else(|| {
@@ -52,6 +62,11 @@ impl GraphicsState {
 }
 
 impl RootView {
+    pub(super) fn wallpaper_action(&mut self, _: &Entity<crate::dot_background::ui::WallpaperEditor>,
+        edit: &Edit, window: &mut Window, cx: &mut Context<Self>) {
+        self.graphics_action(&self.graphics_settings.clone(), &Action::slider(Control::WallpaperBlur, *edit), window, cx);
+    }
+
     pub(super) fn graphics_action(&mut self, _: &Entity<GraphicsSettings>, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_destination() != Some(super::Destination::Appearance) || !self.workbench_overlay_clear(window, cx) { return; }
         let mut g = self.graphics.borrow_mut();
@@ -99,6 +114,22 @@ impl GraphicsSettings {
         Self { values: None, palette: Default::default(), enabled: false, notice: None, scroll,
             inset: px(0.), reveal: Rc::default(), shortcut: false, target: Default::default(), focus: cx.focus_handle().tab_stop(true),
             rails: Default::default(), section: Section::new(false), folds: CATEGORIES.map(|c| Disclosure::new(c == Category::Render)), last: None }
+    }
+
+    pub(super) fn locate(&mut self, key: &str, graphics: &mut GraphicsState, cx: &mut Context<Self>) {
+        let target = oneiron_raytrace_lab::appearance::visible_targets()
+            .find(|&(_, _, name)| name == key.strip_prefix("调整对象 · ").unwrap_or(key));
+        let group = CATEGORIES.into_iter().find(|&cat| cat.label() == key || sections(cat).iter().any(|s|
+            s.label == key || s.controls.iter().any(|&c| label(c) == key)));
+        if target.is_none() && group.is_none() && key != "画面参数" { return; }
+        self.section.reveal();
+        self.reveal.set(false);
+        if let Some(cat) = group { self.folds[cat.index()].set_open(true, true); }
+        if target.is_some() || group.is_some() {
+            let index = target.map_or(0, |(i, _, _)| i);
+            graphics.apply(Some(PanelEdit::scalar(Control::Target, index as f32)));
+        }
+        cx.notify();
     }
 
     pub(super) fn shortcut_open(&self) -> bool { self.shortcut }
@@ -163,11 +194,7 @@ impl GraphicsSettings {
         let rail = self.rails.entry(c as u32).or_insert_with(|| Rail::new(r, value, cx));
         let bar = rail.render(name, value, self.palette, enabled && self.enabled, resettable(&values, c),
             move |view: &Self| view.values.filter(|_| view.enabled).map(|v| v.get(c)),
-            move |_, edit, cx| cx.emit(match edit {
-                Edit::Begin(bounds, x) => Action::Begin(Drag { control: c, bounds }, x),
-                Edit::Set(next) => Action::Commit(PanelEdit::scalar(c, next)),
-                Edit::Reset => Action::Commit(PanelEdit::inherit(c)),
-            }), window, cx);
+            move |_, edit, cx| cx.emit(Action::slider(c, edit)), window, cx);
         div().id(("graphic-track", c as usize)).w_full().px(px(8.)).child(bar)
     }
 
@@ -273,7 +300,7 @@ impl GraphicsSettings {
             .when(p != NativePalette::Contrast, |d| panel_style::floating(d, 16., 0., cx));
         let mut body = div().relative().w_full().min_w_0().flex_none().flex().flex_col().gap_3()
             .child(backdrop(cx).flex().flex_wrap().items_center().justify_between().gap_2().px_4().py_2()
-                .child(target).children(swatch).child(reset));
+                .child(panel_style::locate::marker(if id == 3000 { crate::i18n::tr("调整对象 · 输入框") } else { name }, p)).child(target).children(swatch).child(reset));
         panel_style::notifications::sync("graphics-notice", self.notice, window, cx);
         for category in CATEGORIES {
             let i = category.index();
@@ -292,17 +319,18 @@ impl GraphicsSettings {
                     view.last = Some(cx.background_executor().now());
                     cx.notify();
                 }));
-            let mut card = div().w_full().min_w_0().flex_none().flex().flex_col().child(toggle);
+            let mut card = div().w_full().min_w_0().flex_none().flex().flex_col().child(div().child(panel_style::locate::marker(crate::i18n::tr(category.label()), p)).child(toggle));
             if amount > 0. {
                 let mut height = 0.;
                 let mut rows = backdrop(cx).flex().flex_col().overflow_hidden();
                 for (title, controls) in sections {
                     height += 38.;
                     rows = rows.child(div().h(px(38.)).flex_none().flex().items_center().text_size(px(17.))
-                        .text_color(rgb(p.colors().muted)).font_weight(FontWeight::SEMIBOLD).child(title));
+                        .text_color(rgb(p.colors().muted)).font_weight(FontWeight::SEMIBOLD).child(panel_style::locate::marker(title, p)).child(title));
                     for c in controls {
                         height += row_height(c);
-                        rows = rows.child(self.row(c, v, open && amount == 1., window, cx));
+                        rows = rows.child(self.row(c, v, open && amount == 1., window, cx)
+                            .child(panel_style::locate::marker(crate::i18n::tr(label(c)), p)));
                     }
                 }
                 card = card.child(rows.px(px(20.)).h(px(height * amount)).opacity(amount));

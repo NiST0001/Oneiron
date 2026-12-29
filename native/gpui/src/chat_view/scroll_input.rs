@@ -186,12 +186,12 @@ impl HistoryScrollInput {
     fn scroll_by(&self, dy: Pixels) {
         self.smooth.cancel();
         let old = self.handle.offset();
-        let max = self.handle.max_offset().y;
+        let max = self.smooth.history_max(self.handle.max_offset().y);
         self.handle.set_offset(gpui::point(old.x, (old.y + dy).clamp(-max, px(0.))));
     }
 
     fn maybe_follow(&self, state: &mut HistoryViewport, toward_bottom: bool) {
-        if state.follow_from_input(toward_bottom, self.handle.offset().y, self.handle.max_offset().y) {
+        if state.follow_from_input(toward_bottom, self.handle.offset().y, self.smooth.history_max(self.handle.max_offset().y)) {
             self.smooth.cancel();
         }
     }
