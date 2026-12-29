@@ -4,7 +4,8 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { writeAtomicJson } from '../../atomic-json-file'
 import { channelName } from '../../../shared/desktop-protocol/bot-channels'
 import type { Bot, GroupHistory } from '../../../shared/bots'
-import type { GroupRunner, Message } from '../groups'
+import type { Message } from '../groups'
+import { usageUpdate, type UsageReceipt } from '../feedback/usage'
 import type { IncomingText, Peer, ReplyLine, ReplyPart } from './adapter'
 import type { QQGroup } from './qq-groups'
 import { ImageJournal, pictureSchema } from './journal/images'
@@ -12,7 +13,11 @@ import { attributedReply, type ReplyLink } from './journal/groups'
 import { channelPersonId, channelTopic } from './identity'
 
 export type Delivery = 'queued' | 'busy' | 'running' | 'sending' | 'sent' | 'more' | 'ignored' | 'observed' | 'merged' | 'failed' | 'blocked' | 'expired' | 'pending' | 'interrupted'
-type Usage = Awaited<ReturnType<GroupRunner>>['usage']
+
+function deliveryKey(account: string, m: IncomingText) {
+  return [account, m.kind, m.conversation, m.sender, m.id] as const
+}
+
 function dialogue(row: Record<string, unknown>, botId: string, name: string, personId: string): Message[] {
   const seq = Number(row.seq) * 2, time = Number(row.time)
   if (row.state === 'outbound') return [{ seq, time, botId, name, text: String(row.answer), notice: 0, memberPost: true }]
@@ -100,7 +105,7 @@ export class ChannelJournal extends ImageJournal {
       ON CONFLICT(account,kind,room,sender,message) DO UPDATE SET state='queued',awaitMention=NULL,
         body=excluded.body,quoteId=coalesce(excluded.quoteId,delivery.quoteId),messageIndex=coalesce(excluded.messageIndex,delivery.messageIndex)
       WHERE delivery.state='observed' AND delivery.awaitMention=1 AND ?
-      RETURNING seq,quoteId`).get(account, m.kind, m.conversation, m.sender, m.id,
+      RETURNING seq,quoteId`).get(...deliveryKey(account, m),
         m.timestamp ?? Date.now(), m.nickname ?? '', m.text, observed ? 'observed' : 'queued', m.quoteId ?? null, m.messageIndex ?? null,
         official && observed && m.optionalReply ? 1 : null, Number(official && !observed && !m.optionalReply))
     if (!row) return
@@ -155,14 +160,12 @@ export class ChannelJournal extends ImageJournal {
     }
   }
 
-  record(seq: number, account: string, m: IncomingText, usage: Usage) {
+  record(seq: number, account: string, m: IncomingText, usage: UsageReceipt | undefined) {
     // History can be cleared and its rowid reused while delivery memory is running.
     if (usage) this.statement(`INSERT INTO channel_usage SELECT seq,?,?,? FROM delivery
       WHERE seq=? AND account=? AND kind=? AND room=? AND sender=? AND message=?
-      ON CONFLICT(seq) DO UPDATE SET tokens=tokens+excluded.tokens,
-        partial=partial OR excluded.partial OR ((cost IS NULL) <> (excluded.cost IS NULL)),
-        cost=CASE WHEN cost IS NULL THEN excluded.cost ELSE cost+coalesce(excluded.cost,0) END`)
-      .run(usage.tokens, usage.cost ?? null, Number(!!usage.partial), seq, account, m.kind, m.conversation, m.sender, m.id)
+      ON CONFLICT(seq) DO UPDATE SET ${usageUpdate.channel}`)
+      .run(usage.tokens, usage.cost ?? null, Number(!!usage.partial), seq, ...deliveryKey(account, m))
   }
 
   history(account: string, m: IncomingText, turns: number, botId: string, name: string, before: number) {

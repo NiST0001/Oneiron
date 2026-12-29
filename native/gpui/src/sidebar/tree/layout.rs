@@ -116,23 +116,11 @@ impl Siblings {
         self.rows.iter().any(|row| row.same_target(target))
     }
 
-    pub(in crate::sidebar) fn session_destination(&self, tree: &Tree, target: &Row) -> Option<FolderTarget> {
-        let Row::Session { key: source, .. } = &self.rows[self.from] else { return None; };
-        let Row::Session { key, .. } = target else { return None; };
-        let row = tree.catalog_target(key)?;
-        if tree.catalog_target(source)?.cwd != row.cwd { return None; }
-        let layout = &tree.display_organizers.get(&row.cwd)?.layout;
-        let folder = layout.placements.get(row.session_path.as_deref()?).and_then(|p| p.folder.as_ref());
-        let current = match &self.parent {
-            Some(NodeKey::BackendFolder { id, .. }) => Some(id.as_ref()),
-            _ => None,
-        };
-        if current == folder.map(String::as_str) { return None; }
-        let label = match folder {
-            Some(id) => layout.folders.iter().find(|f| &f.id == id)?.name.clone(),
-            None => crate::i18n::tr("根目录").into(),
-        };
-        Some(FolderTarget { id: folder.cloned(), label })
+    pub(in crate::sidebar) fn cross_session(&self, tree: &Tree, target: &Row) -> bool {
+        let (Row::Session { key: source, .. }, Row::Session { key, .. }) = (&self.rows[self.from], target)
+            else { return false; };
+        tree.catalog_target(source).zip(tree.catalog_target(key))
+            .is_some_and(|(a, b)| a.cwd == b.cwd && !self.same_parent(target))
     }
 
     pub(in crate::sidebar) fn destination(&self, target: &Row, after: bool) -> Option<usize> {
@@ -164,6 +152,31 @@ impl Tree {
         }
     }
 
+    pub(in crate::sidebar) fn insert_session(&self, plan: &RowPlan, source: &Row, target: &Row, after: bool) -> Option<SidebarPatch> {
+        let Row::Session { key, .. } = source else { return None; };
+        let session = self.catalog_target(key)?;
+        let mut destination = Siblings::capture(self, plan, target)?;
+        let at = destination.from + usize::from(after);
+        destination.rows.insert(at, source.clone());
+        let mut patch = self.item_order(&destination)?;
+        patch.change["moveSession"] = json!({"path":session.session_path.as_ref()?, "sessionId":session.session_id.as_ref()?});
+        Some(patch)
+    }
+
+    fn item_order(&self, group: &Siblings) -> Option<SidebarPatch> {
+        let (cwd, folder) = match group.parent.as_ref()? {
+            NodeKey::BackendBranch(cwd) | NodeKey::BackendProject(cwd) => (cwd, None),
+            NodeKey::BackendFolder { cwd, id } => (cwd, Some(id.as_ref())),
+            _ => return None,
+        };
+        let items = group.rows.iter().map(|r| match r {
+            Row::Group { key: NodeKey::BackendFolder { id, .. }, .. } => Some(Item::Folder(id.to_string())),
+            Row::Session { key, .. } => Some(Item::Session(self.display_path(key)?.to_owned())),
+            _ => None,
+        }).collect::<Option<Vec<_>>>()?;
+        Some(SidebarPatch { cwd: cwd.to_string(), change: Item::reorder(cwd, folder, &items) })
+    }
+
     // None means the sibling list no longer represents a complete saved group.
     pub(in crate::sidebar) fn reorder(&mut self, mut group: Siblings, to: usize) -> Option<Reorder> {
         let source = group.rows.remove(group.from);
@@ -173,19 +186,7 @@ impl Tree {
             Some(NodeKey::BackendProject(root)) if matches!(group.rows[0],
                 Row::Group { key: NodeKey::BackendBranch(_), .. }) =>
                     self.layout.branches.entry(root.to_string()).or_default(),
-            Some(parent) => {
-                let (cwd, folder) = match parent {
-                    NodeKey::BackendBranch(cwd) | NodeKey::BackendProject(cwd) => (cwd, None),
-                    NodeKey::BackendFolder { cwd, id } => (cwd, Some(id.as_ref())),
-                    _ => return None,
-                };
-                let items = group.rows.iter().map(|r| match r {
-                    Row::Group { key: NodeKey::BackendFolder { id, .. }, .. } => Some(Item::Folder(id.to_string())),
-                    Row::Session { key, .. } => Some(Item::Session(self.display_path(key)?.to_owned())),
-                    _ => None,
-                }).collect::<Option<Vec<_>>>()?;
-                return Some(Reorder::Organizer(SidebarPatch { cwd: cwd.to_string(), change: Item::reorder(cwd, folder, &items) }));
-            }
+            Some(_) => return self.item_order(&group).map(Reorder::Organizer),
         };
         *order = group.rows.iter().enumerate().filter_map(|(i, row)| match row {
             Row::Group { key: NodeKey::BackendProject(cwd) | NodeKey::BackendBranch(cwd), .. } => Some((cwd.to_string(), i)),

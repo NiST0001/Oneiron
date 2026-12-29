@@ -131,6 +131,15 @@ impl DeferredGlass {
             .map_or(bounds, |parent| bounds.union(&parent)))
     }
 
+    pub(crate) fn inline_menu(&self, corner: f32, child: Option<OverlayGlass>) -> impl IntoElement + use<> {
+        let parent = self.parent_menu.clone();
+        canvas(move |bounds, window, _| {
+            let measured = crate::chat_view::measure_local_glass(bounds, window, |w, h| corner.min(w.min(h) * 0.5));
+            if let Some(child) = &child { child.set(measured); }
+            else { parent.set(measured.map(|face| (face, GlassPose::default().context_menu()))); }
+        }, |_, _, _, _| {}).absolute().inset_0().size_full()
+    }
+
     pub fn layer(&self, corner: f32, menu: Option<GlassPose>) -> impl IntoElement + use<> {
         let face = if menu.is_some() { self.menu.clone() } else { self.tooltip.clone() };
         self.overlay_layer(corner, menu, face)
@@ -168,7 +177,7 @@ pub(super) fn foreground_faces(selected: Option<ChatGlassSurface>, popups: [Opti
         (deferred.menu.get(), 0.62), (deferred.notification.get(), 0.67), (deferred.tooltip.get(), 0.68)];
     // The renderer takes the last descriptor as replay owner. Z, not packing
     // order, still puts the tooltip above the menu and its raised controls.
-    if (deferred.tooltip.get().is_some() || deferred.notification.get().is_some() || deferred.requests.face.get().is_some()) && let Some(owner) = deferred.owner(popups)
+    if (deferred.parent_menu.get().is_some() || deferred.tooltip.get().is_some() || deferred.notification.get().is_some() || deferred.requests.face.get().is_some()) && let Some(owner) = deferred.owner(popups)
         && let Some(index) = faces[1..].iter().position(|(face, _)| *face == Some(owner)) {
         let last = faces.len() - 1;
         faces.swap(index + 1, last);
@@ -524,6 +533,20 @@ mod tests {
         stack.clear();
         assert_eq!(stack.owner([None; 5]), None);
         assert_eq!(stack.requests.transcript_bounds(composer), composer);
+    }
+
+    #[test]
+    fn inline_submenu_keeps_child_as_replay_tail() {
+        let stack = DeferredGlass::default();
+        let patch = |x| ChatGlassSurface { surface: GlassSurface {
+            x, y: 70., width: 200., height: 150., corner_radius: 12., viewport_width: 640., viewport_height: 480.,
+        }, clip: [0., 0., 640., 480.] };
+        let (parent, child) = (patch(10.), patch(240.));
+        stack.parent_menu.set(Some((parent, GlassPose::default().context_menu())));
+        let overlays = [None, None, Some(child), None, None];
+        assert_eq!(stack.owner(overlays), Some(child));
+        let (normal, _) = layout_foreground(&[], 0, foreground_faces(None, overlays, &stack));
+        assert_eq!(normal.collect::<Vec<_>>(), [(parent, 0.62, false), (child, 0.62, false)]);
     }
 
     #[test]

@@ -194,15 +194,19 @@ fn sidebar_archive_keeps_the_active_draft_and_skips_organizer_navigation() {
       const {args:{cwd, change}, ...envelope} = params;
       assert.equal(envelope.operation, 'sidebar.patch');
       assert.equal(envelope.target, null);
-      assert.deepEqual(change, {type:'archiveSession',path:'/row.jsonl',sessionId:'row'});
+      const folderId = count === 2 ? 'f' : null;
+      const action = count === 4 ? {type:'archiveSession'} : {type:'moveSession',folderId};
+      assert.deepEqual(change, {...action,path:'/row.jsonl',sessionId:'row'});
+      assert.equal(params.args.expectedRevision, count - 2);
+      const placement = count === 4 ? {archived:true} : folderId ? {folderId} : {};
       ++count;
       return reply(frame, {...envelope, payload:{cwd,sessions:[],unsupported:['copy','fork','revert','rename','delete','migrate'],
-        organization:{version:1,revision:1,folders:[],sessions:[{cwd,path:change.path,archived:true}]}}});
+        organization:{version:1,revision:count-2,folders:[{cwd,id:'f',name:'Folder'}],sessions:[{cwd,path:change.path,...placement}]}}});
     }
     default: throw new Error(method);
   }
 }
-for (;;) {"#, pump].concat().replace("assert.equal(count, operations.length);", "assert.equal(count, 3);");
+for (;;) {"#, pump].concat().replace("assert.equal(count, operations.length);", "assert.equal(count, 5);");
     with_status_peer(&peer, |workspace, view, _, window, cx| {
         pump_until(workspace, cx, |w| w.chat.listed());
         workspace.chat.select_draft(A).unwrap();
@@ -214,6 +218,16 @@ for (;;) {"#, pump].concat().replace("assert.equal(count, operations.length);", 
         let intent = SessionMenuIntent { epoch: workspace.chat.epoch(), cwd: workspace.chat.cwd().into(),
             selection: None, route: route.into(), target: target.clone(),
             label: "归档目标".into(), operation: SessionMenuOperation::Archive, drop_target: None };
+        use crate::sidebar::organizer::{FolderTarget, RowOrganizerAction};
+        for id in [Some("f".to_owned()), None] {
+            let moved = SessionMenuIntent {
+                operation: SessionMenuOperation::Organize(RowOrganizerAction::Move),
+                drop_target: Some(FolderTarget { id, label: "Folder".into() }), ..intent.clone()
+            };
+            workspace.start_session_menu(&moved, true, view, window, cx);
+            assert!(!workspace.session_menu_pending());
+            assert_eq!(workspace.notice, None);
+        }
         workspace.start_session_menu(&intent, true, view, window, cx);
         assert!(!workspace.session_menu_pending());
         assert!(workspace.take_session_action(true).is_none());

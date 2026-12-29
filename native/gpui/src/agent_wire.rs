@@ -558,9 +558,13 @@ fn business_params(p: &Value) -> bool {
                     && match p["args"]["change"]["type"].as_str() {
                         Some("setFolderCollapsed" | "reorderItems" | "createFolder" | "renameFolder" | "moveFolder") => true,
                         Some("deleteFolder") => closed(&p["args"]["change"], &["type", "id"]),
-                        Some("archiveSession") => {
+                        Some("archiveSession" | "moveSession") => {
                             let change = &p["args"]["change"];
-                            closed(change, &["type", "path", "sessionId"]) && text(&change["path"]) && text(&change["sessionId"])
+                            let shape = if change["type"] == "moveSession" {
+                                closed(change, &["type", "path", "sessionId", "folderId"])
+                                    && (change["folderId"].is_null() || text(&change["folderId"]))
+                            } else { closed(change, &["type", "path", "sessionId"]) };
+                            shape && text(&change["path"]) && text(&change["sessionId"])
                         }
                         _ => false,
                     },

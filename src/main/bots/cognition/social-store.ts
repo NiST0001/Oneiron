@@ -1,14 +1,20 @@
 import type { Client } from 'pg'
 import type { Mind } from '../../../shared/bots'
-import { isPeerId, memoryPeers, type Link, type Observation, type PeopleOwner, type Person, type PersonEvent } from './people'
+import { memoryPeers, observationScope } from '../thinking/identity'
+import { displayName, historyPageSize, profileText as text, type Link, type Observation, type PeopleOwner,
+  type Person, type PersonEvent, type RelationshipReceipt } from '../thinking/people'
 
-const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
-const profile = `SELECT id,name,profile,ARRAY(SELECT a.name FROM social.aliases a WHERE a.person=p.id ORDER BY a.name) aliases
+// Keep account identifiers out of model-facing person profiles and relationship tools.
+export async function userAccounts(db: Client, accounts?: string[]): Promise<string[] | null> {
+  const { rows } = accounts
+    ? await db.query("UPDATE social.people SET profile=jsonb_set(profile,'{myQQ}',$1::jsonb) WHERE id='user' RETURNING profile->'myQQ' AS ids", [JSON.stringify(accounts)])
+    : await db.query("SELECT profile->'myQQ' AS ids FROM social.people WHERE id='user'")
+  return rows[0].ids
+}
+
+const profile = `SELECT id,name,profile-'myQQ' AS profile,ARRAY(SELECT a.name FROM social.aliases a WHERE a.person=p.id ORDER BY a.name) aliases
   FROM social.people p`
 const order = ` ORDER BY CASE id WHEN 'self' THEN 0 WHEN 'user' THEN 1 ELSE 2 END, length(id),id`
-function displayName(owner: PeopleOwner, id: string, name: string) {
-  return id === 'self' ? owner.name : id === 'user' ? owner.userName?.trim() || name : name
-}
 async function persons(db: Client, owner: PeopleOwner, ids: string[]): Promise<Person[]> {
   const { rows } = await db.query(profile + ' WHERE id=ANY($1)' + order, [ids])
   return rows.map(({ id, name, profile, aliases }) => ({ ...profile, id, aliases, name: displayName(owner,id,name) }))
@@ -26,14 +32,25 @@ async function events(db: Client, where: string, args: unknown[], limit: number,
   }))
 }
 
+const withinRoster = 'src=ANY($1) AND dst=ANY($1)'
+
+// A directory page follows either endpoint; a context only includes edges within its roster.
+async function related(db: Client, network: boolean, target: string | string[], limit: number, offset?: number) {
+  const roster = Array.isArray(target)
+  const args = target ? [target] : []
+  const where = roster ? withinRoster : target ? '(src=$1 OR dst=$1)' : 'TRUE'
+  const history = roster ? 'src=ANY($1) AND (dst IS NULL OR dst=ANY($1))' : where
+  const graph = network ? await links(db, where, args) : undefined
+  const recent = await events(db, network ? history : `${history} AND dst IS NULL`, args, limit, offset)
+  return { links: graph, events: recent }
+}
+
 export async function peoplePage(db: Client, owner: PeopleOwner, person = '', offset = 0, network = true) {
   const selected = person ? (await persons(db, owner, [person]))[0] : undefined
   const index = await db.query<{id: string; name: string}>('SELECT id,name FROM social.people' + order)
   const people = index.rows.map(({ id, name }) => selected?.id === id ? selected : { id, name: displayName(owner,id,name) })
-  const where = person ? 'src=$1 OR dst=$1' : 'TRUE', args = person ? [person] : []
-  const recent = await events(db, network ? where : `(${where}) AND dst IS NULL`, args, 21, offset)
-  return { people, links: network ? await links(db, where, args) : [],
-    offset, events: recent.slice(0, 20), hasMore: recent.length > 20 }
+  const { links: graph, events: recent } = await related(db, network, person, historyPageSize + 1, offset)
+  return { people, links: graph ?? [], offset, events: recent.slice(0, historyPageSize), hasMore: recent.length > historyPageSize }
 }
 
 export async function peopleRelations(db: Client, ids: string[], network: boolean) {
@@ -41,7 +58,7 @@ export async function peopleRelations(db: Client, ids: string[], network: boolea
     SELECT p.id, p.profile->>'impression' AS impression, outgoing.links
     FROM social.people p LEFT JOIN (
       SELECT src, jsonb_agg(detail ORDER BY ordinal) AS links FROM social.links
-      WHERE $2 AND src=ANY($1) AND dst=ANY($1) GROUP BY src
+      WHERE $2 AND ${withinRoster} GROUP BY src
     ) outgoing ON outgoing.src=p.id WHERE p.id=ANY($1)`, [ids, network])
   return rows
 }
@@ -58,18 +75,15 @@ export async function peopleContext(db: Client, owner: PeopleOwner, mind: Mind, 
     UNION SELECT src FROM social.links WHERE $2 AND dst IN (SELECT id FROM mentioned)`, [query,mind.network,keys])
   const ids = rows.map(r => r.id)
   const people = await persons(db, owner, ids)
-  const graph = mind.network ? await links(db, 'src=ANY($1) AND dst=ANY($1)', [ids]) : undefined
-  const recent = await events(db, 'src=ANY($1) AND (dst IS NULL OR ($2 AND dst=ANY($1)))', [ids,mind.network], 6)
-  return { contacts: { people, links: graph, events: recent } }
+  return { contacts: { people, ...await related(db, mind.network, ids, 6) } }
 }
 
 // Load only the people referenced by this observation. Temporary IDs stay local to the turn.
 export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Observation, at = Date.now()) {
-  const saved = { people: [] as string[], links: [] as [string, string][] }
+  const saved: RelationshipReceipt = { people: [], links: [] }
   if (!mind.people) return saved
   const { source, update } = op, direct = 'turn' in source
-  const peers = new Set(source.peers), linkPeers = new Set(source.linkPeers)
-  const external = [...peers].some(id => id.startsWith('channel:'))
+  const scope = observationScope(source)
   const evidence = 'memory' in source ? { memory: source.memory, revision: source.revision }
     : 'extraction' in source ? { extraction: source.extraction } : { turn: source.turn, peers: source.peers }
   if (!direct && source.evidenceAt != null) at = source.evidenceAt
@@ -87,24 +101,22 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
   const items = Array.isArray(update.people) ? update.people : []
   const edges = mind.network && Array.isArray(update.links) ? update.links : []
   const ids = ['self','user',...items.map(p => text(p?.id)),...edges.flatMap(l => [text(l?.from),text(l?.to)])]
-  const awake = direct && source.turn.startsWith('wake:')
-  const allowed = (id: string) => isPeerId(id) ? peers.has(id) : !(external && id === 'user')
-  const endpoints = ids.filter(id => allowed(id) || (isPeerId(id) && linkPeers.has(id)))
+  const endpoints = ids.filter(scope.endpoint)
   const refs = new Map((await persons(db,owner,endpoints)).map(p => [p.id,p]))
   const created = new Set<string>()
-  if (direct && !external && !awake && !source.turn.includes(':tool:')) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
+  if (scope.localTurn) await db.query(`UPDATE social.people SET profile=profile || jsonb_build_object('lastInteraction',$1::bigint) WHERE id='user'`, [at])
   for (const item of items) {
     const id = text(item?.id), label = text(item?.name)
-    const review = awake && id.startsWith('channel:') && linkPeers.has(id) && refs.has(id)
-    if (!id || id === 'self' || !(allowed(id) || review)) continue
+    const review = scope.review(id) && refs.has(id)
+    if (!id || id === 'self' || !(scope.allowed(id) || review)) continue
     let p = refs.get(id)
-    const peer = peers.has(id)
+    const peer = scope.peers.has(id)
     if (!p && (label || peer)) {
       if (!peer && !id.startsWith('distinct:')) {
         const matches = (await db.query(`SELECT id FROM social.people WHERE lower(name)=lower($1)
           UNION SELECT person FROM social.aliases WHERE lower(name)=lower($1)`, [label])).rows.map(r => r.id)
         for (const key of ['self','user']) if (refs.get(key)?.name.toLowerCase() === label.toLowerCase() && !matches.includes(key)) matches.push(key)
-        if (matches.length > 1 || matches[0] === 'self' || (matches[0] && isPeerId(matches[0])) || (external && matches[0] === 'user')) continue
+        if (matches.length > 1 || (matches[0] && !scope.byName(matches[0]))) continue
         if (matches.length) p = refs.get(matches[0]) ?? (await persons(db,owner,matches))[0]
       }
       if (!p) {
@@ -131,7 +143,7 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     }
     if (direct) {
       p.lastMention = at
-      if (!awake && (p.id === 'user' || (peers.has(id) && id.startsWith('channel:')))) p.lastInteraction = at
+      if (scope.interacted(p.id)) p.lastInteraction = at
     }
     const reason = text(item.reassessment) && await canReassess(p.id, null) ? text(item.reassessment) : ''
     let changed = direct || fresh
@@ -144,7 +156,9 @@ export async function observe(db: Client, owner: PeopleOwner, mind: Mind, op: Ob
     if (!changed) continue
     const { id: key, name, aliases, ...detail } = p
     await db.query(`INSERT INTO social.people VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET
-      name=excluded.name,profile=excluded.profile,mentioned=excluded.mentioned`, [key,name,detail,p.lastMention])
+      name=excluded.name,profile=excluded.profile ||
+        CASE WHEN social.people.profile ? 'myQQ' THEN jsonb_build_object('myQQ',social.people.profile->'myQQ') ELSE '{}'::jsonb END,
+      mentioned=excluded.mentioned`, [key,name,detail,p.lastMention])
     if (aliases.length) await db.query('INSERT INTO social.aliases SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING', [key,aliases])
     saved.people.push(id)
     await record(key, reason || text(item.event) || text(item.impression) || text(item.identity) || `提到${name}`)

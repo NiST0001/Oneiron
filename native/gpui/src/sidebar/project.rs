@@ -800,11 +800,11 @@ fn note(text: impl Into<SharedString>) -> Div {
 fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
     use gpui::{WindowBounds, WindowOptions, bounds, point, size};
     use crate::controls::content_glass::{Frame, collect};
-    struct Host(Entity<SidebarView>, Frame, crate::glass_window::DeferredGlass);
+    struct Host(Entity<SidebarView>, Frame, crate::glass_window::DeferredGlass, crate::chat_view::OverlayGlass);
     impl gpui::Render for Host {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.2.clear();
-            let menu = self.0.update(cx, |view, cx| view.row_menu_overlay(&Default::default(), &self.2, window, cx));
+            let menu = self.0.update(cx, |view, cx| view.row_menu_overlay(&self.3, &self.2, window, cx));
             collect(div().size_full().child(self.0.clone()).children(menu), self.1.clone(), true)
         }
     }
@@ -824,12 +824,13 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
                     view.sync_project_catalog_notice(None, true);
                     view
                 });
-                cx.new(|_| Host(sidebar, Frame::default(), Default::default()))
+                cx.new(|_| Host(sidebar, Frame::default(), Default::default(), Default::default()))
             }).unwrap();
             let host = handle.read(cx).unwrap();
             let sidebar = host.0.clone();
             let frame = host.1.clone();
             let stack = host.2.clone();
+            let inline = host.3.clone();
             let tools = || frame.borrow().surfaces.iter().filter_map(|(face, level)| {
                 let s = face.surface;
                 (*level == SurfaceLevel::Raised && s.corner_radius == 8.).then_some((s.x, s.y, s.width, s.height))
@@ -915,12 +916,17 @@ fn oneiron_heading_has_no_actions_and_legacy_folds_keep_archive_visible() {
                 win.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: over, ..Default::default() }), cx);
                 win.refresh(); win.draw(cx).clear(cx);
                 let parent = stack.parent_menu.get().unwrap().0.surface;
-                let child = stack.menu.get().unwrap().surface;
+                assert!(stack.menu.get().is_none(), "clipped menu must leave closing marker at root");
+                let owner = inline.get().unwrap();
+                let child = owner.surface;
+                let crop = stack.replay_bounds(owner).unwrap();
+                assert!(crop.left() <= px(parent.x) && crop.right() >= px(parent.x + parent.width));
+                assert!(crop.left() <= px(child.x) && crop.right() >= px(child.x + child.width));
                 assert!(child.x >= parent.x + parent.width || child.x + child.width <= parent.x);
                 click(point(px(child.x + 18.), px(child.y + 20.)), MouseButton::Left, win, cx);
                 assert!(!sidebar.read(cx).row_menu_open(), "submenu click {width} at {} {} {}", child.x, child.y, child.height);
                 win.refresh(); win.draw(cx).clear(cx);
-                assert!(stack.menu.get().is_none() && stack.parent_menu.get().is_none());
+                assert!(inline.get().is_none() && stack.parent_menu.get().is_none());
                 click(position, MouseButton::Right, win, cx);
                 win.refresh(); win.draw(cx).clear(cx);
                 // Click the second item (取消收藏) while the main tree is filtered.

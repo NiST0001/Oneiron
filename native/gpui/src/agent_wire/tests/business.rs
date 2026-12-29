@@ -198,6 +198,10 @@ fn business_request_has_exact_bounded_envelope_and_stays_interactive() {
         json!({"type":"createFolder","cwd":"/other","id":"child","name":"草稿","parentId":"f"}),
         json!({"type":"renameFolder","id":"child","name":"归类"}),
         json!({"type":"moveFolder","id":"child"}),
+        json!({"type":"moveSession","path":"/saved.jsonl","sessionId":"id","folderId":"child"}),
+        json!({"type":"moveSession","path":"/saved.jsonl","sessionId":"id","folderId":null}),
+        json!({"type":"reorderItems","cwd":"/other","parentId":"child","expectedRevision":3,
+            "moveSession":{"path":"/saved.jsonl","sessionId":"id"},"items":[{"kind":"session","path":"/saved.jsonl"}]}),
         json!({"type":"deleteFolder","id":"child"}),
     ] {
         layout["args"]["change"] = change;

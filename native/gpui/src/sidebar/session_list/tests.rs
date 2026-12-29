@@ -949,9 +949,20 @@ fn mouse_routes_surviving_and_partly_revealed_rows_but_rejects_a_hidden_or_repla
         };
         assert!(drag(cx, 2, 3, Some(true), false).is_empty());
         assert!(!sidebar.read(cx).sorting.enabled);
-        assert!(drag(cx, 2, 4, Some(true), true).is_empty(), "different parent");
-        assert!(drag(cx, 4, 2, None, true).is_empty());
-        assert_eq!(moves.take(), vec![(ROOT_ROUTE.to_owned(), Some("folder".to_owned())), (ROUTE.to_owned(), None)]);
+        let root = serde_json::json!({"kind":"session","path":"/fixture/root.jsonl"});
+        let child = serde_json::json!({"kind":"session","path":PATH});
+        for after in [false, true] {
+            let items = if after { vec![&child, &root] } else { vec![&root, &child] };
+            assert_eq!(drag(cx, 2, 4, Some(after), true), vec![serde_json::json!({
+                "type":"reorderItems","cwd":CWD,"parentId":"folder","items":items,
+                "moveSession":{"path":"/fixture/root.jsonl","sessionId":"root"}
+            })]);
+        }
+        assert_eq!(drag(cx, 4, 2, Some(false), true), vec![serde_json::json!({
+            "type":"reorderItems","cwd":CWD,"items":[child, root, {"kind":"folder","id":"folder"}],
+            "moveSession":{"path":PATH,"sessionId":"sdk"}
+        })]);
+        assert!(moves.borrow().is_empty());
         assert!(sidebar.read(cx).sorting.enabled);
         let expected = serde_json::json!({"type":"reorderItems","cwd":CWD,"items":[
             {"kind":"folder","id":"folder"},{"kind":"session","path":"/fixture/root.jsonl"}]});

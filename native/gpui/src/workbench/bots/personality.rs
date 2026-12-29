@@ -7,29 +7,32 @@ const KINDS: [(&str, &str); 6] = [
     ("awareness", "自我认知"), ("preference", "用户偏好"), ("strategy", "工作经验"),
 ];
 
-fn radar(items: &[Value], palette: NativePalette) -> Div {
-    let scores = KINDS.map(|(key, _)| items.iter().filter(|t| t["kind"] == key)
-        .filter_map(|t| t["confidence"].as_f64()).fold(0_f64, f64::max) as f32);
+fn radar(growth: &Value, palette: NativePalette) -> Div {
+    let scores = KINDS.map(|(key, _)| growth[key].as_f64().unwrap_or_default() as f32);
+    radar_chart(KINDS.map(|(_, name)| name), scores, "从顶部顺时针 · 综合成长：特征数、记忆来源数、平均置信度与稳定性", palette)
+}
+
+pub(super) fn radar_chart<const N: usize>(names: [&str; N], scores: [f32; N], hint: &str, palette: NativePalette) -> Div {
     let chart = canvas(|_, _, _| (), move |bounds, _, window, _| {
         let at = |i: usize, r: f32| {
-            let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / N as f32).sin_cos();
             point(bounds.center().x + px(72. * r * sin), bounds.center().y - px(72. * r * cos))
         };
         for layer in 0..3 {
             let mut line = PathBuilder::stroke(px(if layer == 2 { 2.5 } else { 1. }));
             let radius = |i| match layer { 0 => 0.5, 1 => 1., _ => scores[i] };
             line.move_to(at(0, radius(0)));
-            for i in 1..=6 { line.line_to(at(i, radius(i % 6))); }
+            for i in 1..=N { line.line_to(at(i, radius(i % N))); }
             if layer == 0 {
-                for i in 0..6 { line.move_to(at(i, 0.)); line.line_to(at(i, 1.)); }
+                for i in 0..N { line.move_to(at(i, 0.)); line.line_to(at(i, 1.)); }
             }
             let mut color = rgb(palette.selection_ink());
             if layer != 2 { color.a = 0.35; }
             if let Ok(path) = line.build() { window.paint_path(path, color); }
         }
     }).w_full().h(px(160.));
-    div().flex().flex_col().child(chart).child(style::settings_hint(crate::i18n::tr("从顶部顺时针 · 各类最高置信度 · 空项暂无样本"), palette))
-        .child(KINDS.iter().zip(scores).map(|((_, name), score)| format!("{} {:.0}%", crate::i18n::tr(name), score * 100.)).collect::<Vec<_>>().join("  ·  "))
+    div().flex().flex_col().child(chart).child(style::settings_hint(crate::i18n::tr(hint), palette))
+        .child(names.into_iter().zip(scores).map(|(name, score)| format!("{} {:.0}%", crate::i18n::tr(name), score * 100.)).collect::<Vec<_>>().join("  ·  "))
 }
 
 impl BotPanel {
@@ -87,7 +90,7 @@ impl BotPanel {
             summary = summary.child(crate::tr_format!("初始人格：{persona}", "Initial personality: {persona}"));
         }
         if !items.is_empty() {
-            summary = summary.child(radar(items, palette)).child(style::actions().child(self.action("mind-clear", crate::i18n::tr("重置全部…"), window, cx,
+            summary = summary.child(radar(&data["growthScores"], palette)).child(style::actions().child(self.action("mind-clear", crate::i18n::tr("重置全部…"), window, cx,
                 |p,_| p.begin_change("clear", &Value::Null))));
         } else { summary = summary.child(crate::i18n::tr("暂无学习记录")); }
         body = body.child(summary);

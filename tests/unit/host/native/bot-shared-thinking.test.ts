@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { botSettings } from '../../../../src/shared/bots'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
-import { ReadyWindows, windowPayload, windowPlans, windowWaits, type Ticket } from '../../../../src/main/bots/cognition/windows'
+import { perceptionContext, ReadyWindows, windowPayload, windowPlans, windowWaits, type Ticket } from '../../../../src/main/bots/perception/windows'
 
 const member = { botId: 'me', name: '编辑', duty: '' }
 function request(id: string, externalChannel = true, reading = false) {
-  return JSON.stringify({ id, phase: 'direct', member, externalChannel, channelProvider: externalChannel ? 'milky' : undefined,
+  return JSON.stringify({ id, phase: 'direct', member, externalChannel, channelOwner: externalChannel, channelProvider: externalChannel ? 'milky' : undefined,
     group: { id, name: id, announcement: '', mode: 'free', host: 'me', members: [member] },
     reading: reading ? { mentions: [2], waitedSeconds: 0, updates: [] } : undefined,
     messages: [{ seq: 2, botId: null, name: '甲', text: id + '原文', time: 1, notice: 0,
@@ -160,6 +160,34 @@ it('numbers attachments separately from reply IDs and excludes source content fr
   const text = windowPayload(mixed, false)
   expect(text.pictures).toEqual([])
   expect(JSON.stringify(text.targets)).not.toMatch(/imageIds|imageSources/)
+})
+
+it('reuses timed dialogue and keeps attachment ownership across text and image reviews', async () => {
+  const { groupContext } = await import('../../../../src/main/bots/groups/context')
+  const { room, recent } = await groupContext(JSON.parse(request('群', true, true)), true)
+  const image = { type: 'image' as const, mimeType: 'image/png', data: 'image' }
+  const source = { attachment: 3, seq: 2, id: recent[0]!.id }
+  room.imageSources = [source]
+  room.nativeSources = [{ ...source, attachment: 1 }]
+  const input = { room, recentDialogue: recent, user: '仅检索', images: [image], native: [image] }
+  for (const inputs of [[input], [input, { recentDialogue: [], user: '私聊' }]]) {
+    const context = perceptionContext(inputs, true)
+    const read = (show: boolean) => {
+      const payload = context.observe(show)
+      return 'windows' in payload ? payload.windows[0]! : payload
+    }
+    const first = read(true), text = read(false)
+    expect(first).not.toHaveProperty('user')
+    expect(first.recentDialogue[0]).toMatchObject({ time: expect.stringContaining('星期') })
+    expect(text.recentDialogue).toBe(first.recentDialogue)
+    expect(text.room?.imageSources).toBeUndefined()
+    expect(text.room?.nativeSources).toEqual(room.nativeSources)
+    expect(read(true).room?.imageSources).toEqual([source])
+    expect(context.decide(new Map())).not.toHaveProperty('recentDialogue')
+    expect(JSON.stringify(context.decide(new Map()))).not.toContain('群原文')
+  }
+  expect(recent[0]?.time).toBe(1)
+  expect(perceptionContext([{ recentDialogue: [], user: '计划' }], false, true).observe(false)).toMatchObject({ wakeIntent: '计划' })
 })
 
 it('keeps missing or conflicting decisions local to that slot', () => {

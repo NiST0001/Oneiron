@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { WakeSchedule, wakeDefaults, wakeTime } from '../../../../src/main/bots/wakeup'
-import { thoughtStatus } from '../../../../src/main/bots/reflection'
-import { historyPage } from '../../../../src/main/bots/operation-history'
+import { WakeSchedule, wakeDefaults, wakeTime } from '../../../../src/main/bots/autonomy/wakeup'
+import { thoughtStatus } from '../../../../src/main/bots/evolution/reflection'
+import { appendHistory, historyPage, wakeProgress } from '../../../../src/main/bots/operation-history'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
+import { WakeTurn, wakeContext } from '../../../../src/main/bots/autonomy/wake'
 import { botSettings } from '../../../../src/shared/bots'
 
 it('defers overnight plans to local quiet end and leaves daytime deadlines alone', () => {
@@ -14,6 +15,33 @@ it('defers overnight plans to local quiet end and leaves daytime deadlines alone
   expect(wakeTime(time(1, 22), hours)).toBe(time(2, 8))
   expect(wakeTime(time(2, 7), hours)).toBe(time(2, 8))
   expect(wakeTime(time(2, 12), hours)).toBe(time(2, 12))
+})
+
+it('reads only the linked step when unrelated goals run between two wakes', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-steps-'))
+  try {
+    appendHistory(home, 'wakeup', 1, { planId: 'a', summary: '星图' })
+    appendHistory(home, 'wakeup', 2, { planId: 'b', summary: '旅行' })
+    expect(historyPage(home, 'wakeup', 0, 1, 'a').items[0]?.summary).toBe('星图')
+    appendHistory(home, 'wakeup', 3, { planId: 'retry', previousId: 'a', status: 'failed' })
+    expect(wakeProgress(home, 'retry')).toMatchObject({ previous: { planId: 'retry', status: 'failed' }, summary: '星图' })
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('uses the saved successor for both goal feedback and execution history after edits', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-goal-'))
+  try {
+    const turn = new WakeTurn('a')
+    const next = { id: 'b', previousId: 'a', at: 12, intent: '下一步' }
+    const other = { ...next, id: 'c', previousId: 'other' }
+    turn.link({ plans: [next, other], changedId: next.id })
+    const sibling = { ...next, id: 'd' }
+    turn.link({ plans: [other, sibling, next], changedId: other.id })
+    const result = turn.finish(home, { scheduled: 1, started: 2, intent: '核对', summary: '已核对' }, 'completed', 'test')
+    expect(result).toMatchObject({ id: 'a', nextStep: 'b', summary: '已核对' })
+    expect(wakeContext(home, next)).toMatchObject({ intent: '下一步\n本目标最近进展：已核对',
+      progress: { previous: { planId: 'a', nextStep: 'b', at: result.at, started: 2, scheduled: 1 } } })
+  } finally { await rm(home, { recursive: true, force: true }) }
 })
 
 it('keeps edited intents across restart, waits for idle and consumes the exact plan once', async () => {
@@ -132,6 +160,9 @@ it('drops old idle deadlines, retries only before claim and keeps interrupted pl
     const resumed = await schedule.update({ operation: 'update', id: next!.id, seconds: 90 }, on)
     expect(resumed.next?.at).toBe(Date.now() + 90_000)
     expect(resumed.next?.id).not.toBe(next!.id)
+    expect(resumed.next?.previousId).toBe(next!.id)
+    await schedule.update({ operation: 'update', id: resumed.next!.id, intent: 'check again' })
+    expect((await schedule.read()).plans).toEqual([{ ...resumed.next, intent: 'check again' }])
   } finally {
     await schedule.shutdown()
     vi.useRealTimers()

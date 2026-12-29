@@ -1,6 +1,6 @@
 import type { BotSettings } from '../../../shared/bots'
 import { replyGuidance } from '../channels/replies'
-import { windowStart } from '../context'
+import { windowStart } from '../perception/context'
 import type { GroupTurn, Message } from '../groups'
 import { attachmentText, estimateGroupImages, groupImages, prepareReferences } from './attachments'
 

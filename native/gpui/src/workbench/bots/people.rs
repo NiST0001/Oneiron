@@ -1,5 +1,24 @@
 use super::*;
+use crate::i18n::tr;
+use gpui::{PathBuilder, canvas, point, rgb};
 use oneiron_native_dev::conversation_time::absolute;
+
+// Keep the link direction visible even when the description wraps.
+fn direction(palette: NativePalette, confirmed: bool) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| {
+        let y = bounds.center().y;
+        let end = bounds.right() - px(1.);
+        let mut arrow = PathBuilder::stroke(px(2.));
+        arrow.move_to(point(bounds.left(), y));
+        arrow.line_to(point(end, y));
+        arrow.move_to(point(end - px(6.), y - px(4.)));
+        arrow.line_to(point(end, y));
+        arrow.line_to(point(end - px(6.), y + px(4.)));
+        if let Ok(path) = arrow.build() {
+            window.paint_path(path, rgb(if confirmed { palette.selection_ink() } else { palette.colors().muted }));
+        }
+    }).w_full().h(px(10.))
+}
 
 impl BotPanel {
     pub(super) fn open_person(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -53,19 +72,45 @@ impl BotPanel {
         }
         let mut graph = style::settings_card(crate::i18n::tr("社会关系网络"), crate::i18n::tr("箭头从关系发出方指向对方。选择任一端可切换人物。"), palette, cx);
         if self.facts["mind"]["network"] != true { graph = graph.child(crate::i18n::tr("关系更新已暂停")); }
-        for (i, link) in rows(&directory["links"]).iter().enumerate() {
+        let links = rows(&directory["links"]);
+        if directory["links"].is_array() && links.is_empty() {
+            graph = graph.child(style::settings_hint(tr("暂无关系记录"), palette));
+        }
+        for (i, link) in links.iter().enumerate() {
             let from = label(&link["from"]).to_owned();
             let to = label(&link["to"]).to_owned();
             let state = match label(&link["status"]) {
                 "proposed" => crate::i18n::tr("意向"), "reported" => crate::i18n::tr("转述"), "confirmed" => crate::i18n::tr("已确认"), _ => crate::i18n::tr("已结束"),
             };
-            graph = graph.child(style::actions()
-                .child(self.action(("from",i), name(&from), window, cx, move |p,cx| p.open_person(&from,cx)))
-                .child(format!("→ {} · {state} →", label(&link["label"])))
-                .child(self.action(("to",i), name(&to), window, cx, move |p,cx| p.open_person(&to,cx))));
-            for (key, title) in [("familiarity", crate::i18n::tr("熟悉程度")), ("trust", crate::i18n::tr("信任")), ("feeling", crate::i18n::tr("情感倾向"))] {
-                if let Some(value) = link[key].as_str() { graph = graph.child(format!("{title}：{value}")); }
+            let confirmed = link["status"] == "confirmed";
+            let endpoint = |key: &'static str, id: String, cx: &mut Context<Self>, window: &mut Window| {
+                let current = id == selected;
+                div().min_w_0().flex_1().child(self.action((key, i), name(&id), window, cx,
+                    move |p,cx| p.open_person(&id,cx)).w_full().min_w_0().px_1()
+                    .selected(current).when(current, |b| b.text_color(rgb(palette.selection_ink()))))
+            };
+            let flow = div().flex().items_center().min_w_0().flex_basis(px(390.)).flex_grow(1.).gap_2()
+                .child(endpoint("from", from, cx, window))
+                .child(div().min_w_0().flex_1().flex().flex_col().text_center()
+                    .child(label(&link["label"]).to_owned())
+                    .child(direction(palette, confirmed))
+                    .child(style::settings_hint(state, palette).text_size(px(15.)).line_height(px(20.))
+                        .when(confirmed, |d| d.text_color(rgb(palette.selection_ink())))))
+                .child(endpoint("to", to, cx, window));
+            let mut row = div().w_full().min_w_0().flex().flex_wrap().gap_3().items_center().py_2().child(flow);
+            if i > 0 {
+                row = row.border_t_1().border_color(rgb(palette.colors().border));
             }
+            let fields = [("familiarity", "熟悉程度"), ("trust", "信任"), ("feeling", "情感倾向")];
+            if fields.iter().any(|(key, _)| link[*key].is_string()) {
+                let cells = fields.map(|(key, title)| {
+                    div().flex().flex_col().min_w_0().flex_1().gap_1()
+                        .child(style::settings_hint(tr(title), palette).text_size(px(15.)).line_height(px(20.)))
+                        .child(link[key].as_str().unwrap_or("—").to_owned())
+                });
+                row = row.child(div().flex().min_w_0().flex_basis(px(330.)).flex_grow(1.).gap_3().children(cells));
+            }
+            graph = graph.child(row);
         }
         body = body.child(graph);
         let mut events = style::settings_card(crate::i18n::tr("近期经历"), "", palette, cx);

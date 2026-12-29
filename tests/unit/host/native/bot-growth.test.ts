@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { evolve, halfLife, visible, type Feature } from '../../../../src/main/bots/cognition/personality'
+import { evolve, halfLife, visible, type Feature } from '../../../../src/main/bots/evolution/personality'
 import { rateFact, visibleFact } from '../../../../src/main/memory/scores'
 import type { Insight, MemoryChange } from '../../../../src/shared/bots'
 

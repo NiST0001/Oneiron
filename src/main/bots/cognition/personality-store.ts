@@ -1,33 +1,50 @@
 import type { Client } from 'pg'
 import type { Dimension, Mind } from '../../../shared/bots'
-import { evolve, halfLife, manual, visible, type Change, type Feature, type Learn, type MindEdit } from './personality'
+import { dimensions, evolve, halfLife, manual, visible, type Change, type Feature, type Learn, type MindEdit } from '../evolution/personality'
 
-const dimensions: Dimension[] = ['growth', 'values', 'relationship', 'awareness', 'preference', 'strategy']
 async function revision(db: Client, lock = false): Promise<number> {
   return (await db.query(`SELECT revision::float8 FROM personality.state ${lock ? 'FOR UPDATE' : ''}`)).rows[0].revision
 }
 
-// Rank only current features, keeping history, citations and evidence off the turn path.
-export async function project(db: Client, mind: Mind, query: string) {
+// Rank by the indexed evidence of semantic recalls, including consolidated aliases.
+export async function project(db: Client, mind: Mind, _query: string, memoryIds: string[] = []) {
   const now = Date.now()
   const { rows } = await db.query<{ item: Feature }>(`WITH ranked AS (
     SELECT kind, item, row_number() OVER (
       PARTITION BY CASE WHEN kind IN ('relationship','preference') THEN 'social' WHEN kind='strategy' THEN 'strategy' ELSE 'character' END
-      ORDER BY 2*(context<>'' AND strpos($1,context)>0)::int + (strpos($1,name)>0)::int +
+      ORDER BY EXISTS (SELECT 1 FROM personality.evidence e WHERE e.feature=features.id AND e.fact=ANY($1::text[])) DESC,
         (item->>'confidence')::float8 * CASE WHEN (item->>'locked')::boolean THEN 1 ELSE
           power(0.5::float8, greatest(0,$2::float8-(item->>'updated')::float8)/$4::float8) END DESC, ordinal) AS rank
     FROM personality.features WHERE kind=ANY($3::text[])) SELECT item FROM ranked WHERE rank<=12 ORDER BY rank`,
-  [query, now, dimensions.filter(k => mind[k]), halfLife])
+  [memoryIds, now, dimensions.filter(k => mind[k]), halfLife])
   const select = (...kinds: Dimension[]) => rows.filter(r => kinds.includes(r.item.kind)).map(r => {
-    const { kind, name, summary, context, left, right, value, confidence } = visible(r.item, now)
-    return { kind, name, summary, context, left, right, value, confidence }
+    const { kind, name, summary, context, left, right, value, confidence, stability } = visible(r.item, now)
+    return { kind, name, summary, context, left, right, value, confidence, stability }
   })
   return { revision: await revision(db), social: select('relationship', 'preference'),
     character: select('growth', 'values', 'awareness'), strategy: select('strategy') }
 }
 
+// Count cited memories, not the merge aliases kept in personality.evidence.
+async function growthScores(db: Client, traits: Feature[]) {
+  const { rows } = await db.query<{ kind: Dimension; memories: number }>(`
+    SELECT f.kind, count(DISTINCT c.fact)::float8 AS memories
+    FROM personality.features f JOIN personality.history h ON h.feature=f.id
+    JOIN personality.citations c ON c.change_id=h.id GROUP BY f.kind`)
+  return Object.fromEntries(rows.map(({ kind, memories }) => {
+    const group = traits.filter(t => t.kind === kind)
+    const n = group.length
+    const quality = group.reduce((sum, t) => sum + 0.6 * t.confidence + 0.4 * t.stability, 0) / n
+    // Three traits and eight distinct memories give half coverage.
+    const coverage = Math.sqrt(n / (n + 3) * memories / (memories + 8))
+    return [kind, quality * coverage]
+  }))
+}
+
 export async function snapshot(db: Client, offset = 0, filter = '', since = 0) {
+  const now = Date.now()
   const traits = (await db.query<{item: Feature}>('SELECT item FROM personality.features ORDER BY ordinal')).rows
+    .map(t => visible(t.item, now))
   const where = `at >= $1 ${filter ? 'AND feature=$2' : ''}`
   const args = filter ? [since, filter] : [since]
   const total: number = (await db.query(`SELECT count(*)::float8 AS total FROM personality.history WHERE ${where}`, args)).rows[0].total
@@ -36,7 +53,7 @@ export async function snapshot(db: Client, offset = 0, filter = '', since = 0) {
       FROM personality.citations c JOIN personality.sources s USING(fact,revision) WHERE c.change_id=h.id),'[]') AS sources
     FROM (SELECT * FROM personality.history WHERE ${where} ORDER BY at DESC,id DESC LIMIT 12 OFFSET $${args.length + 1}) h
     ORDER BY h.at DESC,h.id DESC`, [...args, offset])
-  return { revision: await revision(db), traits: traits.map(t => visible(t.item, Date.now())), offset, total, history }
+  return { revision: await revision(db), traits, growthScores: await growthScores(db, traits), offset, total, history }
 }
 
 async function record(db: Client, change: Change) {

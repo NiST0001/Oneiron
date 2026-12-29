@@ -37,7 +37,7 @@ export type SessionOrganizationChange =
   | { type: 'renameFolder'; id: string; name: string }
   | { type: 'moveFolder'; id: string; parentId?: string }
   | { type: 'reorderFolders'; cwd: string; parentId?: string; ids: string[] }
-  | { type: 'reorderItems'; cwd: string; parentId?: string; expectedRevision: number; items: SessionOrganizationItem[] }
+  | { type: 'reorderItems'; cwd: string; parentId?: string; expectedRevision: number; items: SessionOrganizationItem[]; moveSession?: { path: string; sessionId: string } }
   | { type: 'deleteFolder'; id: string }
   | { type: 'setFolderCollapsed'; id: string; collapsed: boolean }
   | { type: 'setSession'; cwd: string; path: string; folderId?: string | null; archiveFolderId?: string | null; archived?: boolean; title?: string }
@@ -216,10 +216,12 @@ export function validateSessionOrganizationChange(value: unknown): SessionOrgani
       return { type, cwd: text(raw.cwd), ...('parentId' in raw ? { parentId: text(raw.parentId) } : {}), ids }
     }
     case 'reorderItems': {
-      const raw = fields(value, ['type', 'cwd', 'parentId', 'expectedRevision', 'items'])
+      const raw = fields(value, ['type', 'cwd', 'parentId', 'expectedRevision', 'items', 'moveSession'])
+      const move = 'moveSession' in raw ? fields(raw.moveSession, ['path', 'sessionId']) : undefined
       const refs = items(raw.items, organizationItem)
       if (new Set(refs.map(sessionOrganizationItemKey)).size !== refs.length) return invalid()
-      return { type, cwd: text(raw.cwd), ...('parentId' in raw ? { parentId: text(raw.parentId) } : {}), expectedRevision: nonnegativeInteger(raw.expectedRevision), items: refs }
+      return { type, cwd: text(raw.cwd), ...('parentId' in raw ? { parentId: text(raw.parentId) } : {}), expectedRevision: nonnegativeInteger(raw.expectedRevision), items: refs,
+        ...(move ? { moveSession: { path: text(move.path), sessionId: text(move.sessionId) } } : {}) }
     }
     case 'deleteFolder': {
       const raw = fields(value, ['type', 'id'])
@@ -287,6 +289,21 @@ export function applyValidatedSessionOrganizationChange(value: SessionOrganizati
     const siblings = new Map(result.folders.filter((entry) => !entry.archiveOnly && entry.cwd === change.cwd && entry.parentId === change.parentId).map((entry) => [entry.id, entry]))
     const placements = new Map(result.sessions.filter((entry) => entry.cwd === change.cwd).map((entry) => [entry.path, entry]))
     const knownPaths = new Set(result.sessions.map((entry) => entry.path))
+    // A cross-folder drop moves just the dragged row before assigning the
+    // destination ranks. Both changes are published under one revision.
+    if (change.moveSession) {
+      const { path } = change.moveSession
+      if (!change.items.some(item => item.kind === 'session' && item.path === path)) return invalid()
+      let placement = placements.get(path)
+      if (!placement) {
+        if (knownPaths.has(path)) return invalid()
+        placement = { cwd: change.cwd, path }
+        placements.set(path, placement)
+        result.sessions.push(placement)
+      }
+      if (change.parentId === undefined) delete placement.folderId
+      else placement.folderId = change.parentId
+    }
     const folderRefs = change.items.filter((item) => item.kind === 'folder')
     if (folderRefs.length !== siblings.size || new Set(change.items.map(sessionOrganizationItemKey)).size !== change.items.length) return invalid()
     for (const [order, ref] of change.items.entries()) {

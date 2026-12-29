@@ -1,5 +1,5 @@
-import { DeliveryError, type IncomingText, type Outgoing, type Peer, type TextAdapter } from './adapter'
-import { QQBridge } from './bridge'
+import { DeliveryError, type Peer, type TextAdapter } from './adapter'
+import { QQBridge, type BridgeDelivery } from './bridge'
 import { parseMessage, content } from './llbot/messages'
 import { SatoriSocket } from './llbot/socket'
 
@@ -25,22 +25,12 @@ export class LLBotAdapter extends QQBridge<SatoriSocket> implements TextAdapter 
     return contacts
   }
 
-  async reply(message: IncomingText, text: string, signal: AbortSignal, active?: () => boolean, quoteId = message.id) {
-    const messageId = await this.deliver(this.connection(signal), message.channelId, { text }, signal, active, quoteId)
-    return { messageId }
-  }
-
-  async send(peer: Peer, input: Outgoing, signal: AbortSignal, active?: () => boolean) {
-    const socket = this.connection(signal)
-    const channel = peer.kind === 'group' ? peer : await socket.call<{ id: string }>('user.channel.create', { user_id: peer.id }, signal)
-    return this.deliver(socket, channel.id, input, signal, active)
-  }
-
-  private async deliver(socket: SatoriSocket, channelId: string | undefined, input: Outgoing, signal: AbortSignal,
-    active?: () => boolean, replyId?: string) {
+  protected async deliver({ socket, peer, input, signal, checkActive, reply }: BridgeDelivery<SatoriSocket>) {
+    const channelId = reply ? reply.channelId : peer.kind === 'group' ? peer.id
+      : (await socket.call<{ id: string }>('user.channel.create', { user_id: peer.id }, signal)).id
     if (!channelId) throw new DeliveryError('Satori missing channel_id')
-    const body = { channel_id: channelId, content: await content(input, replyId) }
-    if (active && !active()) throw new DeliveryError('cancelled')
+    const body = { channel_id: channelId, content: await content(input, reply?.quoteId) }
+    checkActive()
     const messages = await socket.call<{ id: string }[]>('message.create', body, signal)
     if (!messages[0]?.id) throw new DeliveryError('Satori missing message id')
     return messages[0].id

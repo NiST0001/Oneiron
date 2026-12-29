@@ -1,9 +1,8 @@
-import type { Usage } from '@earendil-works/pi-ai'
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import type { Stage } from '../../../shared/bots'
 import { responsesDisplaySummary } from '../../../shared/responses-display-summary'
 import type { SubagentSessionObserver } from '../../agent/subagent-session-observer'
-import type { SubagentResult } from '../../agent/subagents'
+import { usageMeter } from '../feedback/usage'
 import type { GroupProgress, GroupTurn } from '../groups'
 
 import { replyPreview } from '../channels/replies'
@@ -14,20 +13,12 @@ export type GroupCommand = (argument: string, stop: boolean, progress?: GroupRep
 
 /** One member invocation. Count only settled SDK receipts, including failed stages. */
 export function groupActivity(turn: GroupTurn, signal: AbortSignal, report?: GroupReporter) {
-  let usage: { tokens: number; cost?: number; partial?: boolean } | undefined
-  let unpriced = false
+  const meter = usageMeter()
   const emit = (event: GroupProgress) => { if (!signal.aborted) report?.(event) }
   return {
     id: turn.id,
-    get usage() { return usage },
-    record(sample: Usage, coverage?: SubagentResult['costCoverage']) {
-      usage ??= { tokens: 0 }
-      usage.tokens += sample.totalTokens
-      const priced = coverage !== 'unknown' && Number.isFinite(sample.cost?.total)
-      if (priced) usage.cost = (usage.cost ?? 0) + sample.cost.total
-      unpriced ||= !priced || coverage === 'partial'
-      if (unpriced && usage.cost !== undefined) usage.partial = true
-    },
+    get usage() { return meter.usage },
+    record: meter.record,
     observer(role: Stage | 'memory'): SubagentSessionObserver | undefined {
       if (!report) return
       let preview = replyPreview()

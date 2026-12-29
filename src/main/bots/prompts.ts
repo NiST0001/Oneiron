@@ -1,6 +1,6 @@
 import type { Mind, Stage } from '../../shared/bots'
 import { ONEIRON_TOOLS } from '../../shared/capabilities'
-import { peopleFormat, relationshipDecision, socialDecision, socialPerception } from './cognition/people'
+import { peopleFormat, relationshipDecision, socialDecision, socialPerception } from './thinking/people'
 
 export const PERCEPTION_FORMAT = '检索结束后只返回一个 JSON 对象 {"time":[],"dialogue":[],"memoryIds":[]}。字段名照写，无内容留空数组。各项为字符串数组：时间线索、注明来源的事实、选中记忆的原始 ID。'
 

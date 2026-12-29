@@ -8,7 +8,7 @@ import { BotChannels } from '../../../../src/main/bots/channels'
 import type { ChannelEvents, IncomingText } from '../../../../src/main/bots/channels/adapter'
 import { channelPersonId } from '../../../../src/main/bots/channels/identity'
 import { groupContext } from '../../../../src/main/bots/groups/context'
-import { sharedWindow } from '../../../../src/main/bots/shared-window'
+import { sharedWindow } from '../../../../src/main/bots/perception/shared-window'
 import type { GroupRunner, GroupTurn } from '../../../../src/main/bots/groups'
 
 // Advance the promise-based reading delay on the same clock as the group timers.

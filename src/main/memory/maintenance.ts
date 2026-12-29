@@ -1,6 +1,6 @@
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import type { Bot, BotTurnEntry } from '../../shared/bots'
-import { dialogueEntry } from '../bots/dialogue'
+import { dialogueEntry } from '../bots/perception/dialogue'
 import type { BotRepository, DailyProgress } from '../bots/repository'
 
 const dayMs = 86_400_000

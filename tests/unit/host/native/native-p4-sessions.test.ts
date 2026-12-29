@@ -74,6 +74,32 @@ describe('native P4 metadata sessions domain', () => {
     expect(f.listSessions).not.toHaveBeenCalled()
   })
 
+  it('inserts between sessions moving into, across and out of folders in one revision per drop', async () => {
+    const folders = ['a', 'b'].map(id => ({ cwd, id, name: id }))
+    const pairs = ['a', 'b', 'root'].map(id => [second + id + '1', second + id + '2'])
+    const f = fixture({ version: 1, revision: 0, folders, sessions: pairs.flatMap((pair, i) =>
+      pair.map((path, order) => ({ cwd, path, order, ...(i < 2 ? { folderId: folders[i].id } : {}) }))) })
+    const domain = createNativeP4SessionsDomain({ ...f, captureWorktree: async (_, guard) => guard,
+      listSessions: async () => [path, ...pairs.flat()].map(path => ({ cwd, path, sessionId: path })) })
+    const drop = (i: number, sessionId = path) => {
+      const items = [pairs[i][0], path, pairs[i][1]].map(path => ({ kind: 'session', path }))
+      const expectedRevision = f.state().revision
+      const change = { type: 'reorderItems', cwd, expectedRevision, moveSession: { path, sessionId },
+        ...(i < 2 ? { parentId: folders[i].id } : {}),
+        items: i < 2 ? items : [...items, ...folders.map(({ id }) => ({ kind: 'folder', id }))] }
+      return domain.execute('sidebar.patch', parseNativeP4SessionsArgs('sidebar.patch', { cwd, expectedRevision, change }),
+        { ...context(), target: null })
+    }
+    await expect(drop(0, 'stale')).rejects.toThrow()
+    for (const i of [0, 1, 2]) {
+      await drop(i)
+      const state = f.state()
+      expect(state.revision).toBe(i + 1)
+      expect(state.sessions.filter(s => s.folderId === folders[i]?.id).sort((a, b) => a.order! - b.order!).map(s => s.path))
+        .toEqual([pairs[i][0], path, pairs[i][1]])
+    }
+  })
+
   it('moves a saved sidebar row into a folder and back without selecting it', async () => {
     const f = fixture({ version: 1, revision: 0, folders: [{ id: 'f', name: 'Folder', cwd }],
       sessions: [{ cwd, path, title: 'Keep', order: 7 }] })

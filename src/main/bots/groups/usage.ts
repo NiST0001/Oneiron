@@ -1,32 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { GroupUsagePage } from '../../../shared/desktop-protocol/bot-groups'
+import { addAmount, usageAmount, usageSum, usageTotals, usageUpdate, type Amount, type UsageReceipt } from '../feedback/usage'
 
-// A known zero and an unpriced call must remain distinct even after a retry.
-const KNOWN = 1, UNKNOWN = 2
-type Amount = { tokens: number; cost: number; flags: number }
-type Totals = { tokens: number; cost: number | null; partial?: boolean }
+type Totals = ReturnType<typeof usageTotals>
 type Details = { members: (Totals & { botId: string })[]; rounds: (Totals & { userSeq: number; round: number })[] }
 
 const PAGE = 8
-const SUM = `coalesce(sum(tokens),0) AS tokens, total(cost) AS cost,
-  coalesce(max(flags&1)|max(flags&2),0) AS flags`
-
-function totals({ tokens, cost, flags }: Amount): Totals {
-  return { tokens, cost: flags === UNKNOWN ? null : cost, ...(flags === (KNOWN | UNKNOWN) && { partial: true }) }
-}
 
 function breakdown<K extends 'members' | 'rounds'>(db: DatabaseSync, view: K) {
   const keys = view === 'members' ? 'botId' : 'userSeq,round'
   const order = view === 'members' ? keys : 'userSeq DESC,round DESC'
   const source = `FROM group_usage WHERE room=? GROUP BY ${keys}`
   const count = db.prepare(`SELECT count(*) AS n FROM (SELECT 1 ${source})`)
-  const query = db.prepare(`SELECT ${keys},${SUM} ${source} ORDER BY ${order} LIMIT ? OFFSET ?`)
+  const query = db.prepare(`SELECT ${keys},${usageSum} ${source} ORDER BY ${order} LIMIT ? OFFSET ?`)
   return {
     pages: (id: string) => Math.ceil(Number(count.get(id)!.n) / PAGE),
     read(id: string, page?: number) {
       return query.all(id, page === undefined ? -1 : PAGE, (page ?? 0) * PAGE).map(row => {
         const { tokens, cost, flags, ...identity } = row
-        return { ...identity, ...totals({ tokens, cost, flags } as Amount) }
+        return { ...identity, ...usageTotals({ tokens, cost, flags } as Amount) }
       }) as Details[K]
     }
   }
@@ -52,22 +44,18 @@ export class GroupUsage {
       db.exec('ALTER TABLE group_usage ADD COLUMN flags INTEGER NOT NULL DEFAULT 1')
     }
     this.insert = db.prepare(`INSERT INTO group_usage VALUES(?,?,?,?,?,?,?)
-      ON CONFLICT(room,userSeq,round,botId) DO UPDATE SET tokens=tokens+excluded.tokens,
-      cost=cost+excluded.cost, flags=flags|excluded.flags`)
+      ON CONFLICT(room,userSeq,round,botId) DO UPDATE SET ${usageUpdate.group}`)
     this.exists = db.prepare('SELECT 1 FROM rooms WHERE id=?')
-    this.aggregate = db.prepare(`SELECT ${SUM} FROM group_usage WHERE room=?`)
+    this.aggregate = db.prepare(`SELECT ${usageSum} FROM group_usage WHERE room=?`)
     this.views = { members: breakdown(db, 'members'), rounds: breakdown(db, 'rounds') }
   }
 
-  record(id: string, userSeq: number, round: number, botId: string, usage: { tokens: number; cost?: number | null; partial?: boolean }) {
-    const flags = usage.cost == null ? UNKNOWN : usage.partial ? KNOWN | UNKNOWN : KNOWN
-    const delta = { tokens: usage.tokens, cost: usage.cost ?? 0, flags }
-    this.insert.run(id, userSeq, round, botId, delta.tokens, delta.cost, flags)
+  record(id: string, userSeq: number, round: number, botId: string, usage: UsageReceipt) {
+    const delta = usageAmount(usage)
+    this.insert.run(id, userSeq, round, botId, delta.tokens, delta.cost, delta.flags)
     const room = this.cache.get(id)
     if (room) {
-      room.total.tokens += delta.tokens
-      room.total.cost += delta.cost
-      room.total.flags |= flags
+      addAmount(room.total, delta)
       room.details = undefined
       room.pages = {}
     }
@@ -90,7 +78,7 @@ export class GroupUsage {
   summary(id: string, details: boolean | GroupUsagePage): Totals
   summary(id: string, details: boolean | GroupUsagePage = true) {
     const room = this.load(id)
-    const sum = totals(room.total)
+    const sum = usageTotals(room.total)
     if (!details) return sum
     if (details === true) {
       // Older clients expect both full lists, with rounds in chronological order.

@@ -64,14 +64,15 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
   return { run: createSubagentRunner(() => parent, () => models, '/project', '/agent'), execute, before, after, dispose, active, parent, prepared, results, args }
 }
 
-it('shares avatar and relationship editing with the member action but keeps it out of delegated and external sessions', async () => {
-  const h = setup(false, 'off', undefined, ['write', 'oneiron_avatar', 'oneiron_relationship'])
-  for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true } }, {}, { botWakeup: true }]) {
+it('shares member tools with owner QQ, internal groups and wakeups', async () => {
+  const tools = ['write', 'oneiron_avatar', 'oneiron_relationship', 'oneiron_wakeup', 'oneiron_cognition_memory_search', 'oneiron_cognition_memory_request']
+  const h = setup(false, 'off', undefined, tools)
+  for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true, owner: true, qq: true } },
+    { botGroup: { externalChannel: true } }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
-  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_avatar', 'oneiron_relationship'], [], ['write'], ['write', 'oneiron_avatar', 'oneiron_relationship']])
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, tools, [], ['write'], tools])
 })
 
 it('keeps indirect and local controls out of ordinary QQ actions, independently of YOLO', async () => {
@@ -83,6 +84,21 @@ it('keeps indirect and local controls out of ordinary QQ actions, independently 
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
     ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_qq_chat'], ['oneiron_reply_image', 'oneiron_qq_chat'], [], [],
     ['write', 'oneiron_reply_image', 'oneiron_qq_chat'], ['write'], ['write', 'oneiron_reply_image', 'oneiron_qq_chat']])
+})
+
+it('limits stages to requested memory search and reserves worker delegation for wakeups', async () => {
+  const search = 'oneiron_cognition_memory_search'
+  const tools = ['write', search, 'oneiron_sessions']
+  const h = setup(false, 'off', undefined, tools)
+  for (const memorySearch of [true, false]) {
+    await h.run({ name: 'stage', task: 'inspect', botStage: { systemPrompt: '', perception: false, memorySearch } },
+      new AbortController().signal, () => {})
+  }
+  for (const mode of [{ botGroup: { externalChannel: true, qq: true, owner: true } }, { botWakeup: true }, {}]) {
+    await h.run({ name: 'agent', task: 'inspect', workerSession: SessionManager.inMemory('/project'), ...mode },
+      new AbortController().signal, () => {})
+  }
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([[search], [], ['write', search], tools, ['write']])
 })
 
 it('checks guest operations before approval and delivers only approved arguments to the tool', async () => {
@@ -191,23 +207,30 @@ it('preserves group indentation and joins text deltas without inserting newlines
   expect(result.text).toBe('    [[NEXT]]\n正文')
 })
 
-it.each(['length', 'toolUse', 'perception'])('rejects unfinished output (%s) without copying pre-tool text', async kind => {
-  const stopReason = kind === 'perception' ? 'length' : kind
+it.each([
+  ['channel', 'length', { botGroup: { externalChannel: true } }],
+  ['group', 'toolUse', { botGroup: {} }],
+  ['wakeup', 'length', { botWakeup: true }],
+  ['understanding', 'length', { botStage: { systemPrompt: '感知', perception: true, memorySearch: true } }],
+  ['decision', 'length', { botStage: { systemPrompt: '思考', perception: false, memorySearch: false } }],
+  ['memory', 'toolUse', { botStage: { systemPrompt: '提炼', perception: false, memorySearch: true } }],
+  ['worker', 'length', {}],
+  ['worker', 'missing', {}]
+] as const)('rejects unfinished %s output (%s) without copying earlier text', async (name, stopReason, role) => {
   const h = setup()
   const getLastAssistantText = vi.fn(() => 'checking private data')
+  const messages: unknown[] = [{ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'checking private data' }] }]
   mocks.create.mockResolvedValueOnce({ session: {
-    agent: {}, messages: [
-      { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'checking private data' }] },
-      { role: 'toolResult' }, { role: 'assistant', stopReason, content: [] }
-    ], abort: async () => {}, dispose: h.dispose, subscribe: () => () => {}, prompt: async () => {}, getLastAssistantText
+    agent: {}, messages, abort: async () => {}, dispose: h.dispose, subscribe: () => () => {}, getLastAssistantText,
+    async prompt() {
+      messages.push({ role: 'user' })
+      if (stopReason !== 'missing') messages.push({ role: 'assistant', stopReason, content: [] })
+    }
   } })
-  const role = kind === 'perception'
-    ? { name: 'understanding', botStage: { systemPrompt: '感知', perception: true, memorySearch: true } }
-    : { name: 'group', botGroup: { externalChannel: true } }
-  const result = await h.run({ ...role, task: 'reply',
-    workerSession: SessionManager.inMemory('/project') }, new AbortController().signal, () => {})
+  const result = await h.run({ ...role, name, task: 'reply',
+    ...('botStage' in role ? {} : { workerSession: SessionManager.inMemory('/project') }) }, new AbortController().signal, () => {})
   expect(result.status).toBe('failed')
-  if (kind === 'perception') expect(result.text).toContain('输出长度上限')
+  expect(result.text).toContain(stopReason === 'length' ? '输出长度上限' : '最终回复')
   expect(result.text).not.toContain('checking private data')
   expect(getLastAssistantText).not.toHaveBeenCalled()
 })

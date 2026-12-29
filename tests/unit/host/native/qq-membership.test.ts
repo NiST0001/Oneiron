@@ -78,7 +78,7 @@ it('discards an old membership lookup even after a fresh join and records both n
     old.resolve(permitted)
     await expect(stale).rejects.toThrow('群成员资格')
     expect(send).not.toHaveBeenCalled()
-    await expect(login.outreach(request)).resolves.toEqual({ messageId: 'posted' })
+    await expect(login.outreach(request)).resolves.toEqual({ messageId: 'posted', refIdx: 'ref' })
     expect(outgoing).toHaveBeenCalledWith(expect.any(String), { kind: 'group', id: 'G' }, 'posted', 'test', 'ref')
   } finally { old.resolve(permitted); await close() }
 })

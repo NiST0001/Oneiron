@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oneiron · 智能体心智架构树表</title>
+<style>
+:root{color-scheme:dark light;--bg:#101618;--panel:#1a2428;--ink:#f4f0e5;--dim:#a8b8bb;--wire:#889ca1;--border:#35464c;--ok:#80d9bc;--todo:#ffc17d;--future:#c7afff;--root:#ffe1aa;--rootink:#382712}
+@media(prefers-color-scheme:light){:root{--bg:#f6f7f5;--panel:#fff;--ink:#1a3138;--dim:#52676d;--wire:#799097;--border:#cedcda;--ok:#08755e;--todo:#a35606;--future:#7253a6;--root:#194e48;--rootink:white}}
+*{box-sizing:border-box}body{margin:auto;padding:24px 3vw 36px;max-width:1860px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}header,nav,.controls,footer,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header,footer{justify-content:space-between}h1{margin:0;font-size:24px}h1 small{font:600 13px monospace;letter-spacing:2px;color:var(--ok);margin-right:14px}button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px 11px;cursor:pointer}input{width:min(225px,75vw);cursor:text}button:hover,button:focus-visible{border-color:var(--ok);color:var(--ok)}nav,footer{font-size:14px;color:var(--dim)}nav{border-top:1px solid var(--border);padding:14px 0;margin-top:17px}nav button{padding:2px 6px;background:none;border-color:transparent}nav button:last-of-type{color:var(--ink);font-weight:600}.legend{margin-left:auto;gap:16px}.dot:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tone);margin-right:7px;vertical-align:2px}.s0{--tone:var(--ok)}.s1{--tone:var(--todo)}.s2{--tone:var(--future)}.stage{overflow:auto;padding:12px 0 22px;text-align:center}.tree{min-width:var(--width);margin:auto}.root{display:inline-flex;align-items:center;gap:12px;background:var(--root);color:var(--rootink);border:none;padding:10px 28px;border-radius:10px;font-size:21px;font-weight:650}.root:hover{color:var(--rootink);outline:2px solid var(--wire)}.fan{display:flex;position:relative;padding-top:24px}.fan:before,.arm:after,.arm:before,.stem:before,.stem:after,.twig:before,.twig:after{content:'';position:absolute;background:var(--wire)}.fan:before,.arm:after{height:24px;width:1.5px;left:50%;top:0;transform:translateX(-50%)}.arm{flex:1;min-width:0;position:relative;padding:24px 6px 0}.arm:before{top:0;height:1.5px;left:0;right:0}.arm:first-child:before{left:50%}.arm:last-child:before{right:50%}.node{position:relative;width:100%;min-height:48px;display:flex;gap:6px;align-items:center;justify-content:center;padding:6px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.parent{font-size:18px;color:var(--ok);min-height:50px}.node i,.root i{font:12px monospace;font-style:normal;opacity:.76}.node:after{content:'';position:absolute;top:-6px;left:calc(50% - 5px);border-top:6px solid var(--wire);border-inline:5px solid transparent}.stem{position:relative;padding-top:13px;margin:0 4px}.stem:before{height:13px;width:1.5px;top:0;left:50%}.stem:after{height:1.5px;top:13px;left:4%;right:50%}.twig{position:relative;padding:10px 0 0 calc(4% + 13px)}.twig:before{width:1.5px;top:0;bottom:0;left:4%}.twig:last-child:before{height:calc(50% + 5px)}.twig:after{height:1.5px;width:13px;left:4%;top:calc(50% + 5px)}.twig .node{justify-content:flex-start;min-height:42px;font-weight:500;text-align:left;padding:6px 8px}.twig .node:after{display:none}.node.dot:before{margin:0 2px 0 0;flex:none}.twig .node i{color:var(--dim)}.leaf{font-size:14px;text-align:center;min-height:62px}.leaf .node{cursor:default}.detail{max-width:940px;margin:25px auto 0;text-align:left;border-top:1px solid var(--border);padding:16px 0}.detail p{margin:8px 0}.detail b{color:var(--ok);margin-right:12px}.detail button{margin-top:10px}footer{border-top:1px solid var(--border);padding-top:14px}.loop{color:var(--ok)}#notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);padding:9px 18px;background:var(--root);color:var(--rootink);border-radius:9px}#notice:empty{display:none}
+@media(max-width:800px){body{padding:16px}.legend{margin-left:0}h1{font-size:20px}.controls{gap:6px}input{width:150px}.stage{padding-bottom:18px}nav{gap:4px}.root{font-size:18px}}
+@media print{.controls,#notice{display:none}body{padding:0}.tree{zoom:.74}.stage{overflow:visible}@page{size:landscape;margin:7mm}}
+.ai{--blue:#a9d5ff;--wash:#162f48;--rim:#3e6a94}
+@media(prefers-color-scheme:light){.ai{--blue:#154f8b;--wash:#e4f1ff;--rim:#9bc5ee}}
+.node.ai,.root.ai,.legend .ai{background:var(--wash);color:var(--blue);border:1px solid var(--rim)}
+.ai .badge{font:700 11px/1.45 system-ui;border-radius:4px;padding:1px 5px;color:white;background:#2166ad;flex:none}
+.node.ai:hover,.root.ai:hover{border-color:var(--blue)}.legend .ai{padding:3px 8px;border-radius:6px;font-size:13px}
+.twig .ai .badge{margin-left:auto}.arm>.ai:not(.parent){flex-wrap:wrap}.node.ai i{color:inherit}.node i{flex:none;white-space:nowrap}.twig .node{gap:4px;padding-inline:6px;font-size:14px}.twig .badge{padding-inline:3px}
+.ai{--tag:#2166ad}.mixed{--tag:#7350ac;--wash:#2d2540;--rim:#735997;--blue:#e1cdff}.auto{--tag:#237664}.manual{--tag:#926021}.planned{--tag:#676e82}
+@media(prefers-color-scheme:light){.mixed{--blue:#573494;--wash:#f1ebff;--rim:#cfbbef}}
+.mixed.node,.mixed.root{background:var(--wash);border:1px solid var(--rim);color:var(--blue)}
+.badge,.ai .badge{font:600 11px/1.45 system-ui;padding:1px 4px;border-radius:4px;color:#fff;background:var(--tag);white-space:nowrap}
+.twig .badge{margin-left:auto}.node i{font-size:11px}.arm>.node:not(.parent){flex-wrap:wrap}.leaf{flex-direction:column}.twig .node{line-height:1.2}
+.legend{gap:12px}.legend span{white-space:nowrap}.node:hover{border-color:var(--ok)}
+.roles{display:block;font:500 12px/1.3 system-ui;color:inherit;white-space:normal;text-wrap:balance}
+.node:has(.roles),.root:has(.roles){display:flex;flex-wrap:wrap;align-content:center;row-gap:3px}
+.node .roles,.root .roles{flex:0 0 100%}
+.roles span{display:inline-block;white-space:nowrap}.roles span:not(:last-child)::after{content:' · ';white-space:pre}.twig .roles{text-align:left;padding-left:13px}.twig{padding-top:6px}.twig:after{top:calc(50% + 3px)}.twig:last-child:before{height:calc(50% + 3px)}.stage{padding:6px 0 16px}
+.root:has(.roles){display:inline-flex;max-width:460px;justify-content:center}
+.node.leaf{flex-direction:column;min-height:82px;gap:7px}
+.node.leaf .roles{flex:none;color:white;background:#2166ad;padding:3px 8px;border-radius:5px;font-weight:600}
+.parent{min-height:80px}.arm:has(>.parent){display:flex;flex-direction:column}.arm>.parent{height:82px}
+.assignments{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:6px 18px;margin:14px 0}
+.assignments p{margin:0;font-size:14px}.assignments .badge{display:inline-block;margin-right:4px}
+.legend .badge.ai{background:#2166ad;color:white}.leaf:not(.ai){background:var(--panel);border:1px solid var(--border)}
+
+.stage{position:relative;padding:0;overflow:hidden;height:clamp(420px,calc(100dvh - 224px),1000px);border-radius:16px;border:1px solid var(--border);background-image:radial-gradient(color-mix(in srgb,var(--wire) 28%,transparent) .8px,transparent 1px);background-size:19px 19px;cursor:grab;touch-action:none;user-select:none}
+.stage.focused{height:clamp(340px,52dvh,610px)}.tree{position:absolute;left:0;top:0;transform-origin:0 0;width:var(--width)}
+.stage.dragging{cursor:grabbing}.stage.dragging *{cursor:grabbing}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:3px;background:var(--panel);padding:4px;border-radius:10px;border:1px solid var(--border)}
+.zoom button{padding:3px 9px;border:0;font-size:14px}.zoom button:hover{background:var(--bg)}#scale{min-width:68px;font-variant-numeric:tabular-nums}
+.node.leaf{height:90px;padding:8px 10px}.twig .step{font-size:14px;min-height:48px;line-height:1.4;padding:7px 10px}
+.step:focus-visible,.node[aria-pressed=true],.node.hit{outline:2px solid var(--ok);outline-offset:1px}
+.step small{font:11px monospace;color:var(--dim)}.arm>.node:not(.leaf):not(.parent){min-height:84px}
+#tip{position:fixed;z-index:12;width:min(340px,calc(100vw - 24px));border:1px solid var(--border);border-radius:13px;background:var(--panel);box-shadow:0 12px 44px #0003;pointer-events:none;padding:14px 16px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+#tip small,#pin small{color:var(--accent,var(--ok));display:block;font-weight:600}#tip strong,#pin strong{display:block;font-size:17px;margin:3px 0}
+#tip p,#pin p{margin:5px 0}#tip .footnote,#pin .footnote{font-size:13px;color:var(--dim);border-top:1px solid var(--border);padding-top:7px;margin:8px 0 0}
+#pin{background:var(--panel);padding:14px 20px;border-left:3px solid var(--ok);border-radius:10px;margin:12px auto;max-width:940px}
+#pin .actions{float:right;display:flex;gap:6px;margin-left:12px}#pin button{font-size:13px}.detail{margin-top:12px}.detail a{overflow-wrap:anywhere}
+footer{margin-top:14px}.stage:fullscreen{height:100dvh;background-color:var(--bg)}
+@media(max-width:780px){.stage{height:62dvh}.zoom button{padding:4px 7px}.legend{gap:6px;font-size:12px}#pin .actions{float:none;margin:0 0 8px}.zoom{bottom:5px;right:6px}}
+@media print{.stage,.stage.focused{height:auto;overflow:visible;border:none}.tree{position:relative;transform:none!important;zoom:.65}.zoom,#tip{display:none}}
+.tree.full .root{font-size:46px;padding:14px 64px}
+.full .arm{padding-inline:18px}
+.full .arm>.parent{width:90%;align-self:center;height:104px;font-size:32px}
+.full .parent .roles{font-size:18px}
+.full .stem{padding:0;margin:0}.full .stem:before,.full .stem:after,.full .node:after{display:none}
+.cluster{position:relative;padding:24px 0 0 26px}
+.cluster:before,.cluster:after,.pairs:before,.pair:before,.pair:after,.steps:before,.step:before{content:'';position:absolute;background:var(--wire)}
+.cluster:before{top:0;bottom:0;left:0;width:3px}
+.cluster:last-child:before{height:57px}
+.cluster:after{top:56px;left:0;width:82px;height:3px}
+.full .arm>.stem{margin-top:22px;border-top:3px solid transparent}
+.full .arm>.stem:before,.full .arm>.stem:after{display:block;left:0;top:-3px;width:50%;height:3px}
+.full .arm>.stem:after{left:50%;width:3px;height:25px;top:-25px}
+.cluster>.node{width:86%;margin:auto;min-height:66px;font-size:24px;flex-wrap:wrap}
+.cluster>.node .roles{font-size:15px}.cluster>.node i{font-size:17px}
+.pairs{position:relative;display:grid;grid-template-columns:1fr 1fr;padding-top:14px}
+.pairs:before{width:2px;left:50%;top:0;bottom:0}
+.pair{position:relative;display:flex;align-items:center;gap:18px;padding:5px 0 5px 14px}
+.pair:nth-child(odd){flex-direction:row-reverse;padding:5px 14px 5px 0}
+.pair:before{width:14px;height:2px;left:0;top:50%}
+.pair:nth-child(odd):before{left:auto;right:0}
+.pair:after{height:2px;width:10px;left:184px;top:50%}
+.pair:nth-child(odd):after{left:auto;right:184px}
+.pair>.node.leaf{width:170px;flex:none;font-size:16px;height:auto;min-height:62px;gap:4px;text-align:center;padding:6px}
+.steps{position:relative;flex:1;display:grid;gap:4px}
+.steps:before{left:-9px;width:2px;top:16px;bottom:16px}
+.pair:nth-child(odd) .steps:before{left:auto;right:-9px}
+.steps .step{min-height:32px;padding:3px;font-size:14px;font-weight:500}
+.step:before{width:9px;height:2px;left:-10px;top:50%}
+.pair:nth-child(odd) .step:before{left:auto;right:-10px}
+.pairs:before{bottom:calc(var(--tail,0px))}
+.full.overview .arm>.parent{font-size:56px;gap:18px}
+.full.overview .arm>.parent .roles,.full.overview .cluster>.node .roles{display:none}
+.full.overview .cluster>.node{font-size:39px;gap:14px}
+.full.overview .cluster>.node i,.full.overview .parent i{font-size:31px}
+.full.overview .cluster>.node .badge{font-size:20px}
+.full .node:hover,.full .node:focus-visible{outline:3px solid var(--ok)}
+.tree [aria-expanded=false]+*{display:none}
+.pair:has(>.leaf[aria-expanded=false]):after{display:none}
+.node[aria-expanded=false]{outline:2px dashed var(--wire);outline-offset:1px}
+.node[aria-expanded=false]>span:first-of-type:before{content:'＋ '}
+.prompt-mark{background:#ffc455;color:#432900;border-radius:5px;font:800 12px/1 system-ui;padding:4px 6px;white-space:nowrap}
+.node>.prompt-mark{position:absolute;right:-4px;top:-4px;z-index:1;pointer-events:none}
+.overview .node>.prompt-mark{font-size:20px;right:0;top:0}
+.pair>.node.leaf:has(.prompt-mark){flex-direction:row;flex-wrap:wrap;align-content:center}
+.pair>.node.leaf>.prompt-mark{position:static;font-size:12px}
+.pair>.node.leaf>.roles{font-size:12px}
+.pair>.node.leaf>.mechanism-name{flex:0 0 100%}
+.prompt-note{border-left:3px solid #ffbf48;padding:4px 9px;background:color-mix(in srgb,#ffbf48 10%,transparent)}
+#prompt-filter[aria-pressed=true]{outline:2px solid #ffbf48}
+.prompts-only :is(.leaf,.node.dot,.parent):not(:has(.prompt-mark)),.prompts-only .pair:not(:has(.prompt-mark)) .steps{opacity:.28}
+.prompts-only .leaf:has(.prompt-mark){outline:4px solid #ffbf48}
+.state-mark{display:inline-block;background:#54e2c6;color:#073c39;border-radius:5px;font:800 12px/1 system-ui;padding:4px 6px;white-space:nowrap}
+.node:not(.leaf)>.state-mark{position:absolute;left:-4px;top:-4px;pointer-events:none}
+.overview .node:not(.leaf)>.state-mark{font-size:20px;left:0;top:0}
+.pair>.node.leaf:has(.state-mark){flex-direction:row;flex-wrap:wrap;align-content:center}
+.leaf:has(.state-mark)>.badge{margin:0}
+.pair>.node.leaf:has(.state-mark):has(.prompt-mark){column-gap:2px;padding-inline:2px}
+.pair>.leaf:has(.state-mark):has(.prompt-mark)>:is(.prompt-mark,.state-mark,.roles){font-size:11px;padding:4px}
+.state-note{border-left:3px solid #20b59e;padding:4px 9px;background:color-mix(in srgb,#20b59e 10%,transparent)}
+#state-filter[aria-pressed=true]{outline:2px solid #20b59e}
+.states-only :is(.leaf,.node.dot,.parent):not(:has(.state-mark)),.states-only .pair:not(:has(.state-mark)) .steps{opacity:.28}
+.states-only .leaf:has(.state-mark){outline:4px solid #20b59e}
+.legend button{padding:4px 6px}
+header .pages{order:3}.pages,#routes{display:flex;flex-wrap:wrap;gap:5px}.pages button,#routes button{font-size:14px;border-color:transparent;background:none;color:var(--dim)}
+.pages button[aria-pressed=true],#routes button[aria-pressed=true]{color:var(--ok);background:var(--panel);border-color:var(--ok)}
+.in-loop :is(header .controls,body>nav,.stage,#pin,.detail,footer){display:none}
+#routes{margin:16px 0;border-block:1px solid var(--border);padding:10px 0;justify-content:center}
+#circuit-map{container-type:inline-size;position:relative;aspect-ratio:1200/550;width:min(100%,calc((100dvh - 222px)*2.18));margin:auto;border:1px solid var(--border);border-radius:18px;background-image:radial-gradient(color-mix(in srgb,var(--wire) 22%,transparent) .8px,transparent 1px);background-size:18px 18px}
+#circuit-map svg{position:absolute;inset:0;width:100%;height:100%;color:var(--ok)}
+#circuit-map svg>path{stroke:currentColor;stroke-width:2;fill:none}
+.station,.edge-label,.circuit-center{position:absolute;transform:translate(-50%,-50%);text-align:center}
+.station{width:23%;height:28%;background:var(--wash,var(--panel));color:var(--blue,var(--ink));border:1.5px solid var(--rim,var(--border));border-radius:1.1cqw;display:grid;place-items:center;padding:1cqw .2cqw}
+.station:hover,.station:focus-visible{outline:2px solid var(--ok)}
+.station small,.circuit-center small{font:600 1.12cqw system-ui;letter-spacing:.03em}
+.station strong{font-size:1.68cqw}.station .badge{font-size:1cqw;padding:.22cqw .6cqw}
+.edge-label{font-size:1.14cqw;color:var(--ok);background:var(--bg);padding:.2cqw .55cqw;white-space:nowrap}
+.circuit-center{width:56%;left:50%;top:50%;font-size:1.2cqw;text-wrap:balance}.circuit-center small{color:var(--ok)}
+.circuit-center h2{font-size:1.9cqw;margin:.25cqw 0}.circuit-center p{margin:.25cqw 0;color:var(--dim)}
+.circuit-key{text-align:center;font-size:14px;color:var(--dim);margin:12px 0 0}
+@media(max-width:950px),(max-height:620px){.map-scroll{overflow:auto}#circuit-map{min-width:960px}#routes{justify-content:start}}
+</style>
+<header><h1><small>ONEIRON</small>智能体心智系统</h1><div class="pages"><button id="tree-tab">架构树</button><button id="loop-tab">闭环运行</button></div><div class="controls"><button id="home">全树</button><button id="fold">收起分支</button><input type="search" placeholder="搜索代理、编号或机制…" aria-label="搜索架构"><select aria-label="按状态筛选"><option value="">全部状态</option><option>已有</option><option>待统一</option><option>规划</option></select></div></header>
+<nav aria-label="当前位置"><span id="crumbs"></span><div class="legend"><button id="prompt-filter" aria-pressed="false" title="突出提示词作用点，上级标记汇总下属机制"><b class="prompt-mark">提示词</b> 突出作用点</button><button id="state-filter" aria-pressed="false" title="突出反馈或演化能更新的状态。悬停查看来源和变化。"><b class="state-mark">↻ 可变</b> 反馈与演化</button><span><b class="badge ai">代理名</b> 模型操作</span><span><b class="badge auto">自动</b> 代码执行</span><span><b class="badge mixed">混合</b> 代理与代码</span><span><b class="badge manual">手动</b> 用户操作</span><span class="dot s0">已有</span><span class="dot s1">待统一</span><span class="dot s2">规划</span></div></nav>
+<main><section id="circuits" hidden><div id="routes" aria-label="选择回路"></div><div class="map-scroll"><div id="circuit-map"></div></div><p class="circuit-key">实线：下一步　 ·　 虚线：反馈回到起点　 ·　 悬停看说明，点击节点定位架构树，浏览器返回可回到本图</p></section><div class="stage"><div class="tree"></div><div class="zoom" aria-label="画布缩放"><button id="minus" aria-label="缩小">−</button><button id="scale" title="还原到 100%">100%</button><button id="plus" aria-label="放大">＋</button><button id="fit">适配画布</button></div></div><aside id="tip" role="tooltip" hidden></aside><aside id="pin" aria-live="polite" hidden></aside><section class="detail" hidden></section></main>
+<footer><span>悬停看提示 · 左键展开／折叠 · 中键进入 · 点末端固定解说 · 拖动空白平移 · 滚轮缩放 · Esc 返回</span><span class="loop">感知 → 思考 → 行动 → 反馈 → 演化 ↺ 感知　｜　自主调度按时机触发</span></footer><div role="status" id="notice"></div>
+<script>
+// 单一数据源。一级：[编号,名称,问题,回路,子项]；子项：[固定编号,名称,状态,职责,反馈,下级机制（以 | 分隔）]。
+// 下级机制：*角色:步骤 标出实际执行代理或模型服务，! 为手动，其余为代码自动处理。规划项独立显示。父节点自动汇总，编号保持固定。
+const tree=[
+['P','感知','现在发生了什么？','向思考提供依据，随时接受回查。',[
+['P01','输入','已有','接收本机私聊、内部群与外部渠道消息。','发言者、引用、原文和附件进入对应窗口。','私聊追加|群内点名解析|群消息等待与合并|附件接收|*视觉模型:按配置生成画面说明|*语音识别服务:按配置转写语音'],
+['P02','上下文','已有','按轮数、Token 和聊天来源选取近期原文。','共享窗口可合批思考，各窗口分别行动。','共享近期窗口|独立渠道窗口|多窗口合批|引用与续文|普通 QQ 当前聊天'],
+['P03','经历','已有','按轮次关联私聊条目、群聊投递、唤醒结果和工具、工作代理证据。','向记忆、人格、关系、主题和目标提供证据。','私聊条目引用|群聊与渠道投递|工具调用与结果|工作代理答复|唤醒成果'],
+['P04','记忆','已有','按本轮内容召回长期事实、经验与方法。','感知可补查或撤下误选；自发思维可逐层联想。','*嵌入模型:向量生成|长期向量存取|相似度召回|定向检索|!手动查询|分级回想'],
+['P05','环境感知','已有','单窗口与多窗口共用时间、场景、参与者和附件归属。','让判断与现场一致，必要时复核时间和身份。','本机日期与时间|读取秒级时间|匹配聊天参与者|读取任务上下文'],
+['P06','感知整合','已有','结合原文、附件、人物资料和选中记忆理解当前情况。','思考发现缺口时可多次定向回查。','*感知:多模态理解|*感知:图片复核|*感知:证据选择|*感知:感知记录|*思考:提出回查问题|*感知:补充核查']]],
+['T','思考','我想达成什么？该如何回应？','依据不足时回查；也可等待、静默或行动。',[
+['T01','人格','已有','初始人格与已学到的稳定倾向共同参与判断。','影响选择与表达，反思可据新证据调整。','!初始人格设定|读取性格|读取价值观|读取自我认知|!人格模式选择'],
+['T02','当前状态','已有','分别保留心情、并存感受与七项短期心理读数。','影响表达、主动性和休息倾向，随经历与时间变化。','读取情绪|读取精力|读取好奇心|读取社交意愿|读取分享欲|读取专注|读取满足感|读取疲劳'],
+['T03','关系','已有','按原始身份读取人物与关系，关联账号共用交流经验。','调整对不同人物的判断、语气与联系时机。','匹配人物身份|*思考:理解账号归属|读取有向关系|读取熟悉度与信任|关联互动经验|*思考:镜中自我'],
+['T04','主题','已有','同一主题共享名称、别名与关联记忆，兴趣和挂念各自演化。','牵引联想和主动跟进，结果回写对应挂念。','*思考:识别同义主题|*行动:反思时归并兴趣|来源去重|兴趣累计|按人物和聊天区分挂念|关联计划'],
+['T05','目标','已有','挂念沿计划编号与前一步关联接续，记录执行摘要和状态。','按上次进展续排，或结束跟进。','记录事项意图|保存一次性计划|读取上次进度|关联续排|记录完成或取消'],
+['T06','动机','已有','汇总兴趣、挂念、疲劳与心理读数，调节探索、分享、社交与休息倾向。','影响探索方向、联系意愿和思考节奏。','汇总心理读数|估算休息倾向|选择思考方向|调节主动性|*思考:判断是否继续跟进'],
+['T07','策略','已有','参考用户偏好和可复用的工作经验。','指导工具选择与表达，实践结果供后续反思。','读取用户偏好|读取工作策略|*思考:决定表达方式'],
+['T08','决策','已有','综合证据、人格和状态，按窗口决定是否参与。','回查感知、继续等候、主动结束或给行动方案。','*感知:判断是否等待补充|*思考:静默结束|*思考:选择引用对象|*思考:目标与约束|*思考:表达指令|*思考:待确认项|*思考:选择表露程度'],
+['T09','长期目标','已有','私聊和自发反思可提出跨回合目标，列出有序阶段、完成标准与策略。','E06 保存目标和进度，S05 到期选取，F04 评估执行与策略。','*思考:私聊提出目标|*思考:反思提出目标|*思考:阶段顺序与完成标准|*思考:优先级与复查时机|*思考:选择策略']]],
+['A','行动','怎样把意图变成实际行为？','工具结果可当场改变下一步，投递回执进入反馈。',[
+['A01','表达','已有','按决策方案生成回复，处理分条和引用。','以实际发送片段接续上下文。','*行动:回复生成|*行动:角色与语气|分条与间隔|*思考:指定首条引用|*行动:逐条选择引用|余文续发'],
+['A02','工具','已有','按场景、身份和授权选择并执行工具。','核对工具结果，再补做、回复或按方案结束。','*行动:工具选择|*行动:构造调用参数|工具目录|权限核验|分派内置工具与 MCP|*行动:理解工具结果|核对完成状态'],
+['A03','工作代理','已有','心智私聊和自主唤醒可委派工作并续接已有工作会话。','成果返回行动阶段核实，真实工作结果进入经历。','*行动:工作委派|*工作:执行任务|独立会话|进展与用量|成果恢复|*工作:续聊|*行动:核实工作成果'],
+['A04','社交行动','已有','主动发送与聊天工具共用发送回执、图片索引和互动登记。','按实际聊天和发言者关联后续反馈。','*思考:主动联系决策|*行动:群聊回复生成|私聊发布|外部投递|群内互动投递'],
+['A05','计划执行','已有','领取后读取同一目标最近进度，重新判断，按实际结果续接。','执行摘要用于目标续接；已领取中断项留待核对。','领取计划|读取进展|*思考:制定执行方案|*行动:执行并总结|!中断后改期|保存续排'],
+['A06','渠道','已有','四个桥接协议共用连接和投递入口；官方 QQ 独立处理分段额度。','已发片段留下回执，新来信重新进入感知。','QQ 官方|Milky|OneBot 11|OneBot 12|Satori|连接与重连|投递记录']]],
+['F','反馈','实际做成了什么？对方如何回应？','把可核实结果送回经历、状态和下一次判断。',[
+['F06','记忆代理','已有','按轮数、窗口移出、模型申请或手动整理触发，结合原始经历提炼记忆。','提炼结果写入感知侧的记忆系统，供下轮召回与反思。','*记忆:证据回查|*记忆:记忆提炼|*记忆:更新与遗忘|*记忆:人物观察|批次调度|写入记忆'],
+['F01','行动结果','已有','按工具回执和实际答复区分执行结果、静默与缺答，投递另核回执。','为提炼和判断提供可核对的原始依据。','识别主动静默|核对工具完成|核对回复|记录部分投递|检测空答与截断|记录失败与中止'],
+['F02','社交反馈','已有','按聊天、身份、行动编号和引用理解后续回应。','结合 F04 的回应落差更新互动经验，调整下一次主动联系。','*思考:判断欢迎或延续|*思考:识别暂缓与拒绝|*思考:识别恢复意愿|匹配回应来源|登记待回应|计算暂停时间|调整主动倾向'],
+['F03','目标进展','已有','唤醒历史与挂念共用本次结果，沿计划链读取最近有效摘要。','把进度带回挂念；已绑定的长期目标由 F04 核对本次成果。','关联计划编号|查找上次摘要|记录执行结果|接续下一步'],
+['F04','偏差评估','已有','对照社交预期与回应、自我认识与实际选择、阶段标准与执行成果。','回应落差反馈给 F02、E03；自我修正为 E02 提供线索；执行和策略评估供 E06、T09 接续。','*思考:预估回应|结算回应落差|*思考:认知失调与自我修正|*行动:目标执行评估|*行动:策略效果评估|核对摘要证据'],
+['F05','用量','已有','群聊与外部渠道共用用量累计，分别记录已知、部分和未知费用。','用于归因、统计和群聊预算判断。','Token|费用|耗时|报价覆盖|运行归属']]],
+['E','演化','哪些经历会改变下一次判断？','协调更新时机；各项状态仍由对应系统维护。',[
+['E01','记忆演化','已有','自发反思按配置精简、合并已有记忆，可信度随时间变化。','改变后续召回的内容与排序。','*感知:反思整理：识别重复与冲突|*思考:核对原文，选保留项|*行动:输出精简与合并方案|写入已核对的变更|冗余降权|置信度衰减'],
+['E02','人格演化','已有','按反思与成长开关，从多条记忆学习稳定倾向。','结合 F04 的修正线索和成长证据更新人格；反例可降低稳定性和置信度。','*感知:梳理人格证据|*思考:判断变化及依据|*行动:提出性格变化|*行动:提出价值观变化|*行动:更新自我认知提议|计算证据间隔|!特征锁定'],
+['E03','心理演化','已有','结合互动、工具成功、思考与休息更新心理状态。','改变后续判断、表达和自发思维间隔。','事件变化|时间恢复|*思考:对话情绪调整|*行动:反思情绪调整|*思考:心理变化建议|疲劳变化|混合情绪与积压'],
+['E04','关系演化','已有','从对话、提炼和反思中补充人物与关系证据。','更新档案和有向关系，影响后续社交。','*思考:对话人物与关系提议|*记忆:提炼人物观察|*行动:反思补充人物与关系|写入关系和反馈'],
+['E05','主题演化','已有','累计独立兴趣依据，分别维护挂念的强度与生命周期。','兴趣和挂念影响联想；排期冻结淡忘，取消后恢复。','*思考:识别对话兴趣|*行动:提炼反思兴趣|*思考:挂念形成|兴趣积累|自然衰减|排期与接续|主题饱和'],
+['E06','目标演化','已有','按目标保存阶段、策略和复查时机，接收 T09 提议与 F04 评估。','达标推进，未达标保留差距；暂停、完成或放弃后退出调度候选。','保存目标|暂停与恢复|修订|阶段推进与完成|放弃'],
+['E07','策略演化','已有','反思与成长存储共用学习维度，按证据更新策略和偏好。','把可复用做法带回决策。','成功经验|*感知:整理实践证据|*思考:判断策略变化|*行动:提出偏好与策略修订|*记忆:提炼明确偏好']]],
+['S','自主调度','什么时候再想起或主动行动？','随机回忆与计划到期分别触发，重新进入感知和思考。',[
+['S01','自发思维','已有','空闲时从重要记忆、近期经历、心情、兴趣或挂念出发。','可休息、反思、发言或排期；发呆跳过模型。','随机回忆|分层联想|*感知:回顾经历|*思考:判断是否接续挂念|*行动:输出反思结果|发呆'],
+['S02','自主唤醒','已有','按一次性计划与免打扰安排执行时机，忙时等空闲。','到期读取进展，回到感知与思考。','!手动安排|*行动:调用唤醒工具|*思考:反思时提议排期|免打扰顺延|空闲派发'],
+['S03','节奏调节','已有','兴趣、挂念、疲劳、作息与体感时间调节随机思考间隔。','影响下次尝试时间，后续经历再改变节奏。','生成随机间隔|!主动性设置|计算兴趣与挂念影响|计算疲劳影响|活跃时段和主观时间'],
+['S04','主动行为调度','已有','自发发言与排期共用主动性和空闲判断，发送和唤醒共用发布回执。','发送后登记回执，再根据实际回应调整。','*思考:决定联系或排期|直接联系|安排唤醒|等待回应|暂缓与恢复'],
+['S05','长期目标调度','已有','自发思维按复查时机和优先级选出目标，思考代理决定是否安排一次活动。','排期成功才绑定计划；唤醒结果经 F03、F04 回到 E06。','筛选到期目标|*思考:提议一次性活动|绑定唤醒计划|接回执行结果']]]];
+
+const $=sel=>document.querySelector(sel),query=$('input'),filter=$('select'),canvas=$('.tree'),details=$('.detail');
+let group,item,folded=false,timer;
+function el(tag,cls='',txt=''){const n=document.createElement(tag);n.className=cls;n.textContent=txt;return n}
+function btn(text,action,cls=''){const b=el('button',cls,text);b.onclick=action;return b}
+function setOpen(n,open){
+ n.setAttribute('aria-expanded',String(open))
+ const pairs=n.closest('.pairs')
+ if(pairs)pairs.style.setProperty('--tail',pairs.lastChild.offsetHeight/2+'px')
+}
+function branchControl(n,g,r){
+ setOpen(n,true)
+ n.onclick=()=>{
+  if(folded){openOne(g);return}
+  const before=n.getBoundingClientRect()
+  clearPin();setOpen(n,n.getAttribute('aria-expanded')==='false')
+  const after=n.getBoundingClientRect()
+  tx+=before.left-after.left;ty+=before.top-after.top;apply()
+ }
+ enterOnMiddle(n,()=>go(g,r,n.classList.contains('leaf')?n.parentElement:null))
+}
+function enterOnMiddle(n,enter){
+ n.onmousedown=e=>{if(e.button===1)e.preventDefault()}
+ n.onauxclick=e=>{if(e.button===1){e.preventDefault();enter()}}
+}
+function openOne(g){
+ folded=false;render()
+ for(const n of canvas.querySelectorAll('.parent'))setOpen(n,n.parentElement.dataset.branch===g[0])
+ fit()
+}
+function go(g,r,focus){
+ if(folded&&g)openOne(g)
+ group=g;item=r;showDetails()
+ const target=r||g
+ if(!target){fit();return}
+ const branch=focus||canvas.querySelector('[data-branch="'+target[0]+'"]')
+ setOpen(branch.closest('.arm').firstChild,true)
+ if(r)setOpen(branch.closest('.cluster').firstChild,true)
+ if(focus)setOpen(focus.firstChild,true)
+ const b=branch.getBoundingClientRect(),c=canvas.getBoundingClientRect()
+ const x=(b.left-c.left)/scale,y=(b.top-c.top)/scale
+ scale=Math.min(1.3,(stage.clientWidth-36)/branch.offsetWidth,(stage.clientHeight-80)/Math.min(branch.offsetHeight,950))
+ tx=(stage.clientWidth-branch.offsetWidth*scale)/2-x*scale
+ ty=16-y*scale;apply()
+}
+function path(g,r){return (r||g)[0]+' 心智系统 / '+g[1]+(r?' / '+r[1]:'')}
+async function copy(g,r,tail){const p=path(g,r)+(tail?' / '+tail:'');try{await navigator.clipboard.writeText(p+'：');$('#notice').textContent='已复制 '+p;clearTimeout(timer);timer=setTimeout(()=>$('#notice').textContent='',2200)}catch{prompt('复制反馈路径',p+'：')}}
+// 路径相对 src/main/bots。列出当前入口，跨层引用使用完整相对路径。
+const folders={P:'perception',T:'thinking',A:'action',F:'feedback',E:'evolution',S:'autonomy'}
+const sources={
+ P01:'media dialogue', P02:'context shared-window', P03:'experience feedback/memory-evidence',
+ P04:'recall thinking/decision ../memory/bot-memory feedback/memory-policy', P05:'time windows', P06:'windows thinking/deliberation',
+ T01:'cognition/personality-store evolution/personality', T02:'psyche evolution/state evolution/feelings', T03:'mirror people identity cognition/social-store',
+ T04:'topic topic-state', T05:'goal motives', T06:'motivation', T07:'decision cognition/personality-store', T08:'evolution/feelings decision deliberation', T09:'long-term decision evolution/reflection',
+ A01:'runtime/stages channels/replies', A02:'tools availability', A03:'workers', A04:'channels/social-action groups/runtime',
+ A05:'autonomy/wake ./runtime', A06:'channels/bridge channels/login',
+ F01:'outcome private', F02:'thinking/psyche responses audience', F03:'thinking/goal ./operation-history autonomy/wake', F04:'deviation responses thinking/psyche evolution/dissonance evolution/reflection autonomy/wake', F05:'usage', F06:'extraction memory-batch memory-evidence',
+ E01:'reflection evidence', E02:'reflection personality cognition/personality-store', E03:'feelings affect rhythm state', E04:'evidence cognition/social-store',
+ E05:'thinking/topic thinking/motivation thinking/topic-state thinking/motives', E06:'goals state thinking/long-term feedback/deviation', E07:'personality reflection',
+ S01:'reflection-scheduler evolution/reflection', S02:'wakeup wake', S03:'evolution/tempo thinking/motivation reflection-cycle', S04:'initiative', S05:'goal-schedule initiative wake evolution/reflection'
+}
+const labels={ai:'AI',mixed:'混合',auto:'自动',manual:'手动',planned:'规划'};
+function parts(row){
+ return row[5].split('|').map(raw=>{
+  const split=raw.indexOf(':'), name=raw.slice(1,split)
+  const actor=raw.startsWith('*')?(/模型|服务/.test(name)?name:name+'代理'):''
+  const mode=row[2]==='规划'?'planned':actor?'ai':raw.startsWith('!')?'manual':'auto'
+  return {label:actor?raw.slice(split+1):raw.replace(/^!/,''),actor,mode}
+ })
+}
+// 同一次调用可以影响多个机制；反思和提炼使用各自的指令。
+function promptFor(id,{actor,label,mode}){
+ if(mode!=='ai')return ''
+ if(actor==='视觉模型')return '画面描述指令 · 按顺序描述文字、动作和变化，供感知使用。来源：multimodal/input.ts。'
+ if(actor==='工作代理')return '工作提示词 · 给出工作目录、个人工具箱和关联项目，结合委派任务执行。来源：action/workers.ts。'
+ if(actor==='记忆代理')return '提炼提示词 · 指导证据回查、价值与可信度评分、更新和遗忘。来源：feedback/extraction.ts、prompts.ts。'
+ if(!['感知代理','思考代理','行动代理'].includes(actor))return ''
+ if(id==='F04'&&label==='预估回应')return '主动联系提示词 · 参考既往反馈和当前情境预估回应，依据不足时留空。来源：thinking/psyche.ts。'
+ if(id==='F04'&&label==='认知失调与自我修正')return '思考与反思提示词 · 识别真实选择和自我认识的落差，后续用本组记忆判断存疑、试改或释怀。来源：feedback/deviation.ts、evolution/dissonance.ts。'
+ if(id==='F04'&&actor==='行动代理')return '唤醒行动提示词 · 对照阶段标准，从执行摘要摘录证据，报告差距与策略效果。来源：feedback/deviation.ts、autonomy/wake.ts。'
+ if(id==='T09')return '长期目标提示词 · 私聊或自发反思时，结合既有进度提出目标或修订建议。来源：thinking/long-term.ts。'
+ if(['E01','E02','E07','S01','S04','S05'].includes(id)||label.includes('反思')){
+  const role={感知代理:'梳理本组经历中的依据和矛盾。',思考代理:'结合方向、人格和情绪判断如何处理。',行动代理:'把判断转成整理建议、状态变化或主动行动方案。'}
+  return '反思提示词 · '+role[actor]+'来源：evolution/reflection.ts、prompts.ts。'
+ }
+ if(actor==='感知代理')return '感知提示词 · 指定关注哪些证据、如何补查和整理感知记录。自定义感知提示与内置职责一起使用。'
+ if(actor==='思考代理')return '思考提示词 · 结合感知、角色指令和规则作判断，给出行动方案或回查要求。可叠加自定义思考提示。'
+ return '行动提示词 · 结合角色指令、规则、阶段职责和本次方案执行。可叠加自定义行动提示。'+(id==='A02'?' 工具权限由程序单独核验。':'')
+}
+// 标记可被回写的状态及其读取位置。上级计数按机制，多个机制可以共用一份状态。
+const changes={
+ P04:[['长期向量存取','F06 提炼、E01 反思整理会增补或改写长期记忆，更新向量、权重与可信度，改变之后的召回结果。']],
+ T01:[['读取性格|读取价值观|读取自我认知','E02 人格演化按经历和反例更新已开启成长且未锁定的特征，影响下一轮判断。']],
+ T02:[['读取情绪','E03 对话与反思可更新情绪，后续思考读取最新状态。'],
+      ['读取精力|读取好奇心|读取社交意愿|读取分享欲|读取专注|读取满足感|读取疲劳','E03 互动、工具结果和休息会改变短期心理读数，各项随时间向日常水平恢复。']],
+ T03:[['读取有向关系|读取熟悉度与信任','E04 根据对话、记忆提炼与反思中的人物证据更新关系，影响下次对相同对象的判断。'],
+      ['镜中自我','T03 根据同一人的后续言行修正对方如何看待自己的印象。'],
+      ['关联互动经验','F02 后续回应会更新对这次主动行为的评价，供以后判断联系时机。']],
+ T04:[['兴趣累计','E05 新证据增强兴趣，时间推移降低强度，影响自发联想。'],
+      ['按人物和聊天区分挂念|关联计划','E05 经历可形成或强化挂念；F03 唤醒结果更新相应进展与续排关系。']],
+ T05:[['读取上次进度|关联续排|记录完成或取消','F03 记录执行摘要与计划状态，后续计划沿原编号链读取最近进度。']],
+ T07:[['读取用户偏好|读取工作策略','E07 反思从实际经历中修订学到的偏好和做法，供以后制定方案。']],
+ T09:[['阶段顺序与完成标准|优先级与复查时机|选择策略','E06 将目标修订和 F04 评估的差距带回下一次思考，供调整策略和复查安排。']],
+ A05:[['读取进展|保存续排','F03 执行结果更新目标进度。下一次唤醒可沿续排关系接着处理。']],
+ F02:[['调整主动倾向','F02 结合实际反馈与 F04 结算的落差调整后续联系倾向。'],
+      ['登记待回应|计算暂停时间','F02 发出后登记待回应状态，结合后续回应与等待时间，调整主动联系的暂停与恢复。']],
+ F03:[['查找上次摘要|记录执行结果|接续下一步','F03 新回执更新最近进度和下一步关联，后续执行继续引用。']],
+ F04:[['预估回应|结算回应落差','成功投递后登记预期，首次匹配的回应产生落差，供 F02 调整主动倾向、E03 调整情绪。'],
+      ['认知失调与自我修正','后续反思可凭记忆试改或释怀；E02 依据成长证据更新人格。'],
+      ['目标执行评估|策略效果评估|核对摘要证据','F03 提供实际摘要，F04 对照完成标准，E06 更新阶段和差距，供 T09 复查策略。']],
+ E01:[['写入已核对的变更|冗余降权|置信度衰减','F06、E01 分别通过提炼和整理调整记忆。重复项可降权，自动评分的置信度随时间衰减。']],
+ E02:[['判断变化及依据','F04 提供自我修正线索，E02 结合真实记忆和反例逐步修订已开启成长的特征。']],
+ E03:[['事件变化|时间恢复|疲劳变化|混合情绪与积压','E03 心理状态随实际事件累积变化，空闲时逐渐恢复。']],
+ E04:[['写入关系和反馈','E04 新的人物证据可补充档案和关系，F02 回应会更新互动经验。']],
+ E05:[['主题饱和','E05 反复接触提高饱和度，时间推移恢复新鲜感，影响下次自主选题。'],
+      ['兴趣积累|自然衰减|排期与接续','E05 兴趣与挂念分别演化；已排期的挂念保留至计划状态变化。']],
+ E06:[['保存目标|暂停与恢复|修订|阶段推进与完成|放弃','T09 提议改变目标及安排，F04 的达标证据决定阶段推进，S05 读取更新后的候选。']],
+ S03:[['活跃时段和主观时间','S03 从实际聊天时间学习活跃时段，后续据此调整自发思考间隔。']],
+ S04:[['等待回应|暂缓与恢复','F02 结合回应及等待时间调整后续主动联系的时机。']],
+ S05:[['筛选到期目标|绑定唤醒计划|接回执行结果','E06 的目标状态、优先级与复查时间影响候选；排期成功关联计划编号，执行结果供 F04 评估。']]
+}
+function changeFor(id,label){
+ return changes[id]?.find(([names])=>names.split('|').includes(label))?.[1]
+}
+function stateMark(n){
+ const badge=el('b','state-mark','↻ 可变');badge.setAttribute('aria-hidden','true');n.append(badge)
+}
+function promptMark(n){
+ const badge=el('b','prompt-mark','提示词');badge.setAttribute('aria-hidden','true');n.append(badge)
+}
+function actors(rows){return [...new Set(rows.flatMap(parts).map(p=>p.actor).filter(Boolean))]}
+function mode(rows){
+ const types=new Set(rows.flatMap(parts).map(p=>p.mode));
+ if(types.has('ai'))return types.has('auto')?'mixed':'ai';
+ return types.has('auto')?'auto':types.has('manual')?'manual':'planned'
+}
+const priority=['P06','T08','A01','F06'];
+const order=['ai','mixed','auto','manual','planned'];
+function rank(row){return priority.includes(row[0])?-1:order.indexOf(mode([row]))}
+function mark(n,type,roles=[]){
+ n.classList.add(type);
+ if(roles.length){
+  n.setAttribute('aria-label',n.textContent+' · '+roles.join(' · '))
+  const list=el('span','roles');for(const role of roles)list.append(el('span','',role));n.append(list)
+ }else if(type!=='planned'||n.classList.contains('leaf'))n.append(el('b','badge',labels[type]));
+ return n
+}
+function node(g,r,cls='node'){
+ const n=btn('',null,cls+(r?' dot s'+['已有','待统一','规划'].indexOf(r[2]):cls==='node'?' parent':''));
+ const id=el('i','',(r||g)[0]);id.title='复制反馈路径';id.onclick=e=>{e.stopPropagation();copy(g,r)};
+ n.append(id,el('span','',(r||g)[1]))
+ const rows=r?[r]:g[4],roles=actors(rows)
+ mark(n,mode(rows),roles)
+ const count=rows.reduce((sum,row)=>sum+parts(row).filter(p=>promptFor(row[0],p)).length,0)
+ if(count)promptMark(n)
+ const mutable=rows.reduce((sum,row)=>sum+parts(row).filter(p=>changeFor(row[0],p.label)).length,0)
+ if(mutable)stateMark(n)
+ branchControl(n,g,r)
+ if(folded)setOpen(n,false)
+ return info(n,(r?r[0]+' · '+r[2]:g[0]+' · '+rows.length+' 个子系统')+' / '+(roles.join('、')||labels[mode(rows)]),
+   (r||g)[1],r?r[3]:g[2],'反馈：'+(r?r[4]:g[3]),g,r,count?`下属 ${count} 个机制受提示词影响。悬停带金色标记的机制查看指令作用。`:'',
+   mutable?`↻ 下属 ${mutable} 个机制涉及可由反馈或演化更新的状态。悬停青绿色标记查看具体变化。`:'')
+
+}
+const stage=$('.stage'),tip=$('#tip'),pin=$('#pin')
+let scale=1,tx=0,ty=0,drag,hovered,pinned,wait
+let groups
+function hideTip(){clearTimeout(wait);tip.hidden=true;hovered=null}
+function clearPin(){pinned?.setAttribute('aria-pressed','false');pinned=null;pin.hidden=true}
+function info(n,trail,label,body,extra,g,r,promptNote='',change=''){
+ n.removeAttribute('title')
+ n.dataset.tip=label
+ n.setAttribute('aria-description',[trail,body,promptNote,change,extra].filter(Boolean).join('。'))
+ function fill(box){
+  box.replaceChildren(el('small','',trail),el('strong','',label),el('p','',body))
+  if(promptNote)box.append(el('p','prompt-note',promptNote))
+  if(change)box.append(el('p','state-note',change))
+  if(extra)box.append(el('p','footnote',extra))
+ }
+ function preview(){
+  if(drag||pinned===n)return
+  hideTip();hovered=n
+  wait=setTimeout(()=>{
+   fill(tip);tip.hidden=false
+   const r=n.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight
+   const y=r.bottom+9+h<innerHeight?r.bottom+9:r.top-9-h
+   tip.style.left=Math.max(10,Math.min(innerWidth-w-10,r.left+(r.width-w)/2))+'px'
+   tip.style.top=Math.max(8,Math.min(innerHeight-h-8,y))+'px'
+  },220)
+ }
+ n.onpointerenter=e=>{if(e.pointerType!=='touch')preview()}
+ n.onfocus=()=>{if(n.matches(':focus-visible'))preview()}
+ n.onpointerleave=n.onblur=()=>{if(hovered===n)hideTip()}
+ if(n.matches('.step')){
+  n.setAttribute('aria-pressed','false')
+  n.onclick=()=>{
+   hideTip();const close=pinned===n;clearPin();if(close)return
+   pinned=n;n.setAttribute('aria-pressed','true');fill(pin)
+   const actions=el('div','actions')
+   actions.append(btn('复制路径',()=>copy(g,r,n.dataset.path)),btn('关闭',clearPin))
+   pin.prepend(actions);pin.hidden=false;pin.scrollIntoView({block:'nearest'})
+  }
+  enterOnMiddle(n,()=>{go(g,r,n.closest('.pair'));n.click()})
+ }
+ return n
+}
+function apply(){
+ hideTip()
+ canvas.classList.toggle('overview',scale<.38)
+ canvas.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')'
+ $('#scale').textContent=Math.round(scale*100)+'%'
+}
+function fit(){
+ canvas.classList.remove('overview')
+ const w=stage.clientWidth,h=stage.clientHeight-52
+ scale=Math.min(1.12,(w-24)/canvas.offsetWidth,(h-20)/canvas.offsetHeight)
+
+ tx=canvas.offsetWidth*scale>w?10:(w-canvas.offsetWidth*scale)/2
+ ty=Math.max(12,(h-canvas.offsetHeight*scale)/2)
+ apply()
+}
+function zoom(factor,x=stage.clientWidth/2,y=stage.clientHeight/2){
+ const next=Math.min(3,Math.max(.01,scale*factor))
+ tx=x-(x-tx)*next/scale;ty=y-(y-ty)*next/scale;scale=next;apply()
+}
+$('#minus').onclick=()=>zoom(1/1.2);$('#plus').onclick=()=>zoom(1.2)
+$('#scale').onclick=()=>zoom(1/scale);$('#fit').onclick=fit
+stage.onwheel=e=>{
+ if(e.target.closest('.zoom'))return
+ e.preventDefault();const r=stage.getBoundingClientRect()
+ zoom(Math.exp(-e.deltaY*(e.deltaMode ? .045 : .0015)),e.clientX-r.left,e.clientY-r.top)
+}
+stage.onpointerdown=e=>{
+ if(e.target.closest('button')||e.button!==0)return
+ drag={id:e.pointerId,x:e.clientX-tx,y:e.clientY-ty};stage.setPointerCapture(e.pointerId)
+ stage.classList.add('dragging');hideTip()
+}
+stage.onpointermove=e=>{if(drag?.id===e.pointerId){tx=e.clientX-drag.x;ty=e.clientY-drag.y;apply()}}
+stage.onlostpointercapture=e=>{if(drag?.id===e.pointerId){drag=null;stage.classList.remove('dragging')}}
+stage.ondblclick=e=>{if(!e.target.closest('button'))fit()}
+stage.onfocusin=e=>{
+ if(!canvas.contains(e.target)||!e.target.matches(':focus-visible'))return
+ const r=e.target.getBoundingClientRect(),b=stage.getBoundingClientRect()
+ if(r.left<b.left||r.right>b.right)tx+=(b.left+b.right-r.left-r.right)/2
+ if(r.top<b.top||r.bottom>b.bottom-56)ty+=(b.top+b.bottom-r.top-r.bottom)/2
+ stage.scrollLeft=stage.scrollTop=0;apply()
+}
+window.addEventListener('resize',()=>{if(circuitPage.hidden)go(group,item)})
+window.addEventListener('scroll',hideTip)
+function mechanism(arm,part,g,item){
+ const [hint,...steps]=tips[item[0]][part.label],role=part.actor||labels[part.mode]
+ const trail=item[0]+' / '+item[1]+' · '+role
+ const leaf=btn('',null,'node leaf')
+ leaf.append(el('span','mechanism-name',part.label))
+ mark(leaf,part.mode,part.actor?[part.actor]:[])
+ leaf.dataset.path=part.label
+ const promptNote=promptFor(item[0],part)
+ if(promptNote)promptMark(leaf)
+ const change=changeFor(item[0],part.label)
+ if(change)stateMark(leaf)
+ arm.append(info(leaf,trail,part.label,hint,'反馈：'+item[4],g,item,promptNote,change))
+ branchControl(leaf,g,item)
+ const stem=el('div','steps');arm.append(stem)
+ for(const [label,body] of steps){
+  const step=btn(label,null,'node step')
+  step.dataset.path=part.label+' / '+label
+  stem.append(info(step,trail+' / '+part.label,label,body,hint,g,item,promptNote,change))
+  const q=query.value.trim().toLowerCase()
+  if(q&&(label+' '+body).toLowerCase().includes(q))step.classList.add('hit')
+ }
+}
+function render(){
+ group=item=undefined
+ const q=query.value.trim().toLowerCase()
+ groups=tree.map(g=>[g,g[4].filter(r=>(!filter.value||filter.value===r[2])&&[g[1],...r,...Object.values(tips[r[0]]).flat(2),...actors([r]),labels[mode([r])],...parts(r).map(p=>labels[p.mode])].join(' ').replace(/[*!]/g,'').toLowerCase().includes(q))]).filter(x=>x[1].length)
+ showDetails()
+ canvas.replaceChildren();canvas.classList.toggle('full',!folded)
+ if(!groups.length){canvas.style.setProperty('--width','320px');canvas.textContent='没有匹配项，点「全树」清除筛选。';fit();return}
+ canvas.style.setProperty('--width',groups.length*(folded?240:846)+'px')
+ const top=btn('心智系统',toggle,'root')
+ enterOnMiddle(top,()=>{folded=false;render()})
+ info(top,'心智系统 · 六大分支','从一次经历到下一次判断','感知和思考可以反复回查。行动产生的结果经反馈与演化，改变以后如何理解、选择和行动。','点击收放分支。悬停节点查看职责与反馈。')
+ const fan=el('div','fan');canvas.append(top,fan)
+ for(const [g,children] of groups){
+  const arm=el('div','arm');arm.dataset.branch=g[0];fan.append(arm);arm.append(node(g))
+  if(folded)continue
+  const stem=el('div','stem');arm.append(stem)
+  for(const r of children.sort((a,b)=>rank(a)-rank(b))){
+   const cluster=el('div','cluster'),pairs=el('div','pairs')
+   cluster.dataset.branch=r[0];cluster.append(node(g,r),pairs);stem.append(cluster)
+   for(const part of parts(r).sort((a,b)=>order.indexOf(a.mode)-order.indexOf(b.mode))){
+    const pair=el('div','pair');pairs.append(pair);mechanism(pair,part,g,r)
+   }
+  }
+ }
+ for(const pairs of canvas.querySelectorAll('.pairs'))pairs.style.setProperty('--tail',pairs.lastChild.offsetHeight/2+'px')
+ fit()
+}
+function toggle(){folded=!folded;render()}
+function showDetails(){
+ hideTip();clearPin()
+ const crumbs=$('#crumbs');crumbs.replaceChildren(btn('心智系统',()=>go()));if(group)crumbs.append(' › ',btn(group[1],()=>go(group)));if(item)crumbs.append(' › ',btn(item[1],()=>go(group,item)));
+ $('#fold').textContent=group?'返回上级':folded?'展开分支':'收起分支'
+ details.replaceChildren();details.hidden=!group
+ const rows=group&&groups.find(([g])=>g===group)[1]
+ if(group){
+  for(const [title,txt] of [['职责',item?item[3]:group[2]],['反馈',item?item[4]:group[3]]]){const p=el('p');p.append(el('b','',title),txt);details.append(p)}
+  const summary=el('div','assignments')
+  const entries=item?parts(item):rows.map(r=>({label:r[1],mode:mode([r]),actor:actors([r]).join(' · ')}))
+  const groupsByRole=new Map()
+  for(const type of order)for(const step of entries.filter(p=>p.mode===type)){
+    const key=step.actor||labels[type]
+    if(!groupsByRole.has(key))groupsByRole.set(key,{type,names:[]})
+    groupsByRole.get(key).names.push(step.label)
+  }
+  for(const [key,{type,names}] of groupsByRole){
+    const line=el('p');line.append(el('span','badge '+type,key),' '+names.join('、'));summary.append(line)
+  }
+  details.append(summary)
+  if(item)details.append(el('span','dot s'+['已有','待统一','规划'].indexOf(item[2]),item[2]+'　'));
+  const files=item?sources[item[0]]?.split(' '):[folders[group[0]]+'/']
+  if(files){
+    const line=el('p');line.append(el('b','','源码'), 'src/main/bots/ ')
+    for(const file of files){
+      const relative=item?((file.includes('/')?'':folders[group[0]]+'/')+file+'.ts'):file
+      const link=el('a','',relative);link.href='../src/main/bots/'+relative;link.style.color='inherit';link.target='_blank';line.append(link,'　')
+    }
+    details.append(line)
+  }
+  details.append(btn('复制反馈路径 · '+(item||group)[0],()=>copy(group,item)));
+ }
+}
+function back(){if(item)go(group);else go()}
+for(const [key,style] of [['prompt','prompts-only'],['state','states-only']]){
+ $('#'+key+'-filter').onclick=e=>{
+  const active=canvas.classList.contains(style)
+  canvas.classList.remove('prompts-only','states-only')
+  for(const b of document.querySelectorAll('.legend button'))b.setAttribute('aria-pressed','false')
+  if(!active){canvas.classList.add(style);e.currentTarget.setAttribute('aria-pressed','true')}
+ }
+}
+$('#home').onclick=()=>{query.value=filter.value='';folded=false;render()}
+$('#fold').onclick=()=>group?back():toggle()
+query.oninput=filter.onchange=()=>{folded=false;render()}
+document.onkeydown=e=>{if(!circuitPage.hidden)return;if(e.key==='Escape'){hideTip();if(pinned)clearPin();else if(group)back()}}
+// 与 tree 的机制名称逐项对应：[机制提示, [细节节点名, 解说], ...]，细节沿用所属机制的角色。
+const tips={
+ P01:{
+  "私聊追加":["行动途中收到补充说明时，智能体会结合已完成的操作重新理解任务。",["接入补充原文","把同一轮新到的用户消息带回感知，例如把目的地从上海改为苏州。"],["保留工具结果","重新思考时保留本轮已有的工具回执，方便判断哪些步骤需要调整。"]],
+  "群内点名解析":["内部群聊从消息里的 @ 称呼找出本轮受邀成员。",["匹配完整称呼","成员叫“小北”和“小北同学”时，优先匹配完整的“小北同学”。"],["合并受邀成员","连续点名多位成员时逐个识别，同一成员在本轮只安排一次。"]],
+  "群消息等待与合并":["外部群聊先留出阅读时间，让分几条发完的一句话能一起理解。",["按点名选等待","普通发言和直接点名可分别设置最低等待时间，采用该群的有效设置。"],["合并同群补充","续等期间读到的新消息按时间加入同一批，逐条保留发言人和点名信息。"]],
+  "附件接收":["同一批里有多人发图时，系统保留每份附件与原消息的对应关系。",["按来信编号","给本轮附件依次编号，在对应的群消息旁列出编号。"],["追踪转换来源","一段视频抽出多张画面时，每张画面都指回同一份视频附件。"]],
+  "按配置生成画面说明":["启用自动转换并选用视觉辅助时，视觉模型把画面中的可见内容说清楚。",["辨认可见文字","例如读出截图上的错误提示，保留能辨认的原文。"],["描述连续变化","按画面顺序说明人物动作或界面变化，例如按钮何时从灰色变亮。"]],
+  "按配置转写语音":["音频或视频走本机语音转换时，识别服务把其中的说话内容转成文字。",["听取语音消息","识别语音里说出的要求，例如“把会改到周五”。"],["听取视频对白","识别视频声轨中的对白，让感知能结合画面理解说话内容。"]]
+ },
+ P02:{
+  "共享近期窗口":["共享模式把同一智能体最近参与的对话按来源和时间排在一起。",["标注聊天来源","区分私聊、当前群和参与过的其他群，保留各自的发言人。"],["按预算取前文","从最近的对话往前取，兼顾轮数和 Token 预算，保留完整当前轮。"]],
+  "独立渠道窗口":["打开外部渠道独立上下文后，每个账号下的各段聊天单独接续。",["按账号和聊天取文","同一账号下的两个群分别读取前文，同群多人共用该群记录。"],["单独累计轮数","各聊天独立记录提炼进度，整理主会话时保留这份进度。"]],
+  "多窗口合批":["感知开始前若多个共享聊天都已就绪，可一起理解，再分别回复。",["给窗口编号","把每个窗口的本轮来信、图片和发言对象对应到同一个窗口编号。"],["按编号分发方案","把思考给出的各份方案交还原窗口，分别处理回复、静默或续等。"]],
+  "引用与续文":["恢复渠道对话时，按原消息顺序找回引用对象和已发送的后续片段。",["对齐引用原话","沿消息序号找出回复指向的那句话，区分被引用者和这次发言的人。"],["接回已发片段","长回复分次发出时，按投递记录把已发续文接回原对话。"]],
+  "普通 QQ 当前聊天":["普通 QQ 发言者触发对话时，系统只自动带入当前聊天的近期原文。",["限定聊天范围","私聊取该对话的前文，群聊取本群多人发言，其他聊天原文留在各自窗口。"],["区分长期资料","近期原文按聊天隔开；长期记忆和人物档案仍由同一智能体共用。"]]
+ },
+ P03:{
+  "私聊条目引用":["私聊经历先记下消息编号，到提炼时再从会话分支取回原文。",["定位本轮起点","从这轮第一条用户消息开始收集条目，连同后续追加消息一起保留。"],["按编号取原文","提炼时用已记录的编号查找分支条目，按原顺序还原对话。"]],
+  "群聊与渠道投递":["群聊经历把收到的消息和实际发出的回复配在一起。",["关联回复对象","把回复接到对应来信下，保留分条回复各自引用的消息。"],["记录部分送达","如果三段只发出两段，先保留已发两段，续发成功后再补记。"]],
+  "工具调用与结果":["提炼时可沿调用编号追到工具收到的参数和实际返回内容。",["配对请求与返回","即使同一工具连续调用两次，也能按编号分清各自的参数、正文和成败。"],["索引证据原件","为本批证据编排查询编号，按需读回返回正文或保留的图片。"]],
+  "工作代理答复":["受委派的工作代理交回结果后，答复会随发起轮次一起进入提炼材料。",["标注工作会话","给每份结果标明工作会话，区分同一轮委派出去的不同任务。"],["保留状态与答复","把完成状态和返回原文一起提供，便于区分任务成果与失败说明。"]],
+  "唤醒成果":["一次自主唤醒结束后，计划意图和实际产出会作为同一次经历保留。",["整理计划和产出","把原定意图、执行摘要和本次消息放在一起，方便对照计划与结果。"],["关联执行证据","用同一唤醒编号关联工具回执和工作代理答复，供后续提炼查阅。"]]
+ },
+ P04:{
+  "分级回想":["清晰度与置信度分开计算。",["形成","自动回想按证据年龄分五级，缺日期时保留完整记录。"],["后续","定向回查恢复已选记录，提炼使用完整证据。"]],
+  "向量生成":["嵌入模型把记忆和查询文字分别表示成一组数字，方便按语义找相近内容。",["表示记忆含义","例如把“喝咖啡喜欢去冰”这条偏好编码成语义向量。"],["表示查询意图","把“上次咖啡怎么点的”也编码成向量，让措辞不同的问法有机会匹配。"]],
+  "长期向量存取":["心智记忆库把正文、向量和所用模型信息保存在一起。",["保存向量来源","随向量记录嵌入模型和实际维度，检索时只比较匹配的数据。"],["同步改写内容","记忆正文改写时一并更新向量，让后续检索匹配新内容。"]],
+  "相似度召回":["本轮有查询文字时，心智记忆库先找语义近邻，再结合记忆权重排序。",["选取相近候选","从权重大于零的匹配记忆中，按向量距离取最近的至多 24 条。"],["按权重调整次序","结合距离和权重重新排序，最多返回 8 条候选给后续阶段。"]],
+  "定向检索":["首次召回缺少细节时，系统可根据补查请求另找一批相关记忆。",["接收具体问题","用补查请求中的查询文字检索，例如“上次解决导出失败用了什么办法”。"],["返回带编号的事实","将命中的记忆原文和编号交回请求方，供后续选择或核对。"]],
+  "手动查询":["在记忆页输入关键词，可以直接翻查保存过的心智记忆。",["按原文搜索","输入记得的词句查找正文，已降权到零的记忆也能查到。"],["打开单条详情","从结果中选一条查看内容和评分，核对它是否符合当时的经历。"]]
+ },
+ P05:{
+  "本机日期与时间":["感知时读取设备本地时钟，给“今天”“下周一”这类说法提供参照。",["标出日期和星期","当前时间同时显示年月日和星期，方便理解相对日期。"],["标记发言时刻","将近期消息的时间换成本机日期和时分，区分早先约定与刚到的补充。"]],
+  "读取秒级时间":["思考请求核对到秒时，系统重新读取本机时钟。",["即时读取秒数","收到 localTimeSeconds 请求后读取当下时间，精确到秒。"],["后续重新采时","本轮再次感知时继续记录到秒，反映两次核查之间经过的时间。"]],
+  "匹配聊天参与者":["同名或多人聊天时，系统用身份编号区分当前发言者、被引用者和回复对象。",["对应成员身份","把群内显示名与成员编号一起交给感知，内部智能体跨群沿用自己的编号。"],["标出投递目标","多人连续发言时，另行标明触发本次投递的消息，保留其他人的发言归属。"]],
+  "读取任务上下文":["系统按当前场景整理本次任务，让感知知道这轮从哪里接起。",["区分任务场景","群聊带入本轮分工或点名信息，计划唤醒则带入原定意图。"],["接续已有方案","如果用户在执行中补充要求，连同先前方案一起交给感知核对。"]]
+ },
+ P06:{
+  "多模态理解":["感知代理结合来信、附件和可用的媒体说明，判断对方在说哪件事。",["对照文字和画面","例如对方问“这行为什么变红”，结合截图里对应的提示理解问题。"],["辨别附件归属","多人发图时，根据消息旁的附件编号区分谁提供了哪张图。"]],
+  "图片复核":["思考明确要求重看图片时，具备视觉能力的感知代理会围绕疑点再看本轮画面。",["重读关键细节","例如重新辨认报错截图里的文件名，核对先前记录是否少了后缀。"],["对比多张画面","根据指定的画面顺序复核变化，例如第二张图里是否仍有同一条报错。"]],
+  "证据选择":["感知代理从候选记忆中挑出与眼前问题有关的事实，也能纠正先前误选。",["选出相关记忆","按编号指出能解释当前情况的记忆，例如同一项目上次成功的操作。"],["撤下误选记忆","回查发现说的是另一个人时，指出应从本轮判断中撤下的记忆编号。"]],
+  "感知记录":["感知代理把观察到的时间线索和对话要点整理给思考代理。",["梳理时间线索","区分先前约定和最新变化，例如原定周四、刚刚改成周五。"],["归纳对话要点","说清谁提出了什么要求、指向哪条消息，以及还有哪些信息待确认。"]],
+  "提出回查问题":["思考代理发现证据有缺口时，先向感知代理提出具体问题，再决定怎么做。",["指出缺失信息","例如询问“改到周五的是哪一场会议”，把回查范围缩到有歧义的地方。"],["指定复核材料","需要重看画面时同时申请图片复核；只需核时也可直接请求本机秒数。"]],
+  "补充核查":["感知代理带着上次记录和追问重新查证，补充结果后交回思考。",["对照原话与记忆","沿追问核对近期原文和已选事实，缺少背景时再定向补查记忆。"],["说明核查结果","指出新增线索或需要修正的地方，方便思考继续追问或形成最终方案。"]]
+ },
+ T01:{
+  "初始人格设定":["在智能体配置里写下希望它长期保持的角色和风格，开启人格后供思考参考。",["描述角色","写明它以什么身份与你交流，例如负责梳理研究材料的搭档。"],["举例说明风格","用一句具体示例说明偏好的语气，例如先说结论，再展开理由。"]],
+  "读取性格":["思考前取出已积累的性格特征，优先展示与这次回忆有关的倾向。",["优先取相关特征","按本轮召回的记忆编号，优先选出引用过这些经历的特征。"],["带入倾向读数","同时提供特征两端、当前偏向、置信度和稳定性，供思考权衡。"]],
+  "读取价值观":["遇到需要取舍的问题时，思考可参考已启用的价值观及其适用情境。",["筛选价值观","从启用的人格维度中取出价值观记录，与性格、自我认知一起排序。"],["附上适用情境","把每项价值判断的摘要和上下文一起交给思考，说明它通常在何时适用。"]],
+  "读取自我认知":["把智能体过去对自身特点的认识带入本轮，例如它在哪类合作中更有把握。",["提取自我描述","从人格记录里选出自我认知维度的名称、概述与情境。"],["标明判断把握","附上现有置信度和稳定性，未锁定记录的置信度会随时间降低。"]],
+  "人格模式选择":["在配置中按需选择人格参与程度，决定哪些特征会进入思考。",["选择预设","按用途选择纯工具型、固定人格型或成长人格型。"],["逐项定制","需要混合使用时切换到自定义，分别选择想启用的心智能力。"]]
+ },
+ T02:{
+  "读取情绪":["开启情绪后，系统把当前心情和状态描述交给思考，供它调整说话方式。",["取当前心情","读取已记录的情绪，例如初始心情为平静。"],["取状态描述","同时提供当前状态，例如良好；七项心理数值另行传入。"]],
+  "读取精力":["精力反映眼下还有多少余力，低精力会提高休息选项的分量。",["读取可用余力","取随时间恢复后的精力值，近期聊天、工具执行和唤醒都会消耗精力。"],["换算精力缺口","用满值减去当前精力，与疲劳值比较，较高者作为休息强度。"]],
+  "读取好奇心":["自发思考选方向时，好奇心越强，探索新问题和想象未来越容易被选中。",["计算好奇偏移","以中间值 50 为参照，算出当前好奇心偏高还是偏低。"],["调整探索权重","把偏移量分别用于探索和想象，探索新问题受它影响更大。"]],
+  "读取社交意愿":["社交意愿影响自发思考想起谁，也会改变考虑主动联系的机会。",["调整回忆方向","社交意愿较强时，提高想起某个人的权重，降低独自发呆的权重。"],["调整主动概率","结合配置里的主动性和疲劳压力，修正考虑主动行动的基础概率。"]],
+  "读取分享欲":["自发思考抽取方向时，分享欲和已有的分享挂念共同影响分享新发现的机会。",["读取分享冲动","取当前分享欲，换算为选择思考方向时使用的权重。"],["叠加分享挂念","再加上尚未排期的分享挂念强度，得到这次分享方向的总权重。"]],
+  "读取专注":["允许随机联想时，专注度影响这次能否接上先前的一段挂念。",["取专注水平","读取恢复后的专注度，和最强候选挂念的强度一起计算接续机会。"],["抽取旧线索","在有具体备注且尚未排期的挂念中按强度抽取，也可能留空。"]],
+  "读取满足感":["满足感反映近期体验带来的感受，会轻微调整主动行动的机会。",["计算满足偏差","将当前满足感与中间值 50 比较，得到正向或负向的修正量。"],["合并主动修正","把修正量与精力、挂念及时段的影响合并，用于本次主动性判断。"]],
+  "读取疲劳":["疲劳记录近期消耗；疲劳较高时，随机思考放慢，也更容易转入休息。",["读取恢复后疲劳","按距离上次更新的时间恢复疲劳，再取当前读数。"],["换算疲劳压力","把疲劳换成休息概率，同时降低自发行动可用的精力系数。"]]
+ },
+ T03:{
+  "镜中自我":["推测自己在对方眼中的形象。",["形成","按实际聊天和发言者保存暂时印象与建议。"],["后续","下次见到同一人时参考，沿新言行修正。"]],
+  "匹配人物身份":["多人同名时，系统按发言身份编号找到人物档案，保留每条消息的来源。",["定位发言者","取本条消息对应的人物编号，群内同时保留发言序号。"],["查已关联身份","查找该账号已确认的档案归属，供后续读取共同经历。"]],
+  "理解账号归属":["本机用户在私聊中说明自己的 QQ 号时，思考代理判断是新增归属还是纠正旧说法。",["辨认本人声明","区分本人报出的账号、转述他人的号码以及举例时用的数字。"],["说明归属变化","照录用户明确认领或撤回的号码，分别列为新增或移除；主人权限另行管理。"]],
+  "读取有向关系":["查看两人的关系时，系统分别取出每一方对另一方的记录。",["定位关系起点","以谁持有这份看法为起点，找到指向指定对象的关系。"],["区分反向记录","反方向按自己的记录提供，例如甲信任乙时，乙对甲仍可能处于观察中。"]],
+  "读取熟悉度与信任":["同一方向的关系保留多项读数，相识很久和愿意托付事情可以有不同分值。",["取熟悉程度","读取该方向积累的熟悉度，表示一方对另一方有多了解。"],["取信任与情感","分别提供信任程度和情感倾向，供思考判断适合怎样交流。"]],
+  "关联互动经验":["准备回应某人时，系统汇集以往联系后的反应，并找出当前聊天里尚待回应的事项。",["汇集过往反应","按已确认的共同身份筛选历史反馈，使关联账号可共用交流经验。"],["匹配当前聊天","按发言者与聊天来源匹配已发消息的回执和挂念，供本轮判断。"]]
+ },
+ T04:{
+  "识别同义主题":["思考代理根据上下文判断新说法是否指向已有兴趣，例如拍星空与星空摄影。",["比较话题含义","结合这次发言的语境，判断不同措辞是否谈论同一件事。"],["指出已有主题","含义一致时给出已有主题名；谈的是新方向时另起简短名称。"]],
+  "反思时归并兴趣":["反思期间，行动代理从本组回忆中指出兴趣证据，并说明它与哪个旧主题有关。",["挑选兴趣证据","选择能体现持续关注的具体回忆，标明该条记忆的编号。"],["建议沿用旧名","对照已有兴趣，指出适合归入的主题，保留这次回忆中的具体说法。"]],
+  "来源去重":["同一条消息或记忆再次出现时，系统按来源编号识别已有证据。",["区分来源类型","为聊天消息编号加上专用前缀，让消息和记忆各自保留身份。"],["核对已有编号","向主题加入证据前查找相同编号，兴趣强度只随新来源增加。"]],
+  "兴趣累计":["不同经历反复指向同一主题时，兴趣逐渐增强；长期缺少新证据时会淡化。",["累加独立证据","首次记录强度为 15，后续每个新来源补上距满值差额的 18%。"],["筛出持续兴趣","至少两个独立来源支持的兴趣才进入动机汇总，强度随时间每 30 天减半。"]],
+  "按人物和聊天区分挂念":["同一主题可以分别记着给谁分享、在哪个群跟进，彼此保留独立进展。",["区分事项类别","在同一主题下分别查找交流、探索、跟进、分享、关系或时机类挂念。"],["核对人物与聊天","类别、人物和聊天都一致时才接续原挂念，其他对象另记。"]],
+  "关联计划":["挂念排入唤醒计划后，系统按计划编号保留它，等待执行或后续安排。",["绑定排期编号","把对应计划编号写入挂念，已排期的事项暂时退出随机接续候选。"],["接回后续计划","原计划离开列表时，沿前一步编号寻找后续计划；没有后续时解除绑定。"]]
+ },
+ T05:{
+  "记录事项意图":["出现值得接着做的事时，系统把提议中的主题和具体挂念保存在一起。",["定位事项","按主题、类别、人物与聊天找到已有事项，首次出现时建立记录。"],["保留具体备注","保存这次给出的一句话，例如等对方确认日期；缺少新备注时沿用原文。"]],
+  "保存一次性计划":["确定下次唤醒安排后，系统保存本次要做的事和执行时间，供到期调度。",["保存时间与意图","把计划编号、唤醒时间和事项说明存入当前智能体的计划列表。"],["保留步骤关系","普通改期沿用原有的前一步关系，重排中断事项时将原计划记为上一步。"]],
+  "读取上次进度":["接着做一件事时，系统通过计划关系找回上次实际做到了哪里。",["查找上一步","根据当前计划保存的前一步编号，定位要接续的历史步骤。"],["带回执行摘要","把有记录的执行时间、结果状态和进度摘要带入本次唤醒。"]],
+  "关联续排":["一次唤醒后还有后续安排时，系统沿前一步编号把挂念转到新计划。",["查找后续步骤","筛出以上次计划为前一步的新计划，有指定编号时优先匹配它。"],["更新当前排期","把挂念所指的计划换成后续步骤，保留上次实际执行的结果。"]],
+  "记录完成或取消":["计划完成或被取消后，系统分别处理执行记录和挂念，便于日后接续。",["保存完成结果","记录唤醒的实际状态，有时间和摘要时同时保存进度；完成且无续排时解除绑定。"],["解除取消排期","取消后若没有关联的后续计划，挂念恢复随时间淡化，仍可再次想起。"]]
+ },
+ T06:{
+  "汇总心理读数":["自发思考开始时，系统将当前心理状态、持续兴趣和挂念整理为同一份参考。",["排序兴趣与挂念","筛出有多项证据的兴趣，分别按强度排列兴趣和挂念。"],["计算思考节奏","取最强兴趣与挂念中较高的强度来加快节奏，再按疲劳程度放慢。"]],
+  "估算休息倾向":["系统将休息与待跟进事项放在一起比较，疲劳较高时也可能直接抽到休息。",["估算休息强度","比较疲劳和精力缺口，取较大值作为休息选项的强度。"],["按压力抽取","有疲劳压力时按对应概率抽取休息，让连续活动有机会停下来。"]],
+  "选择思考方向":["随机联想开启时，系统按心理状态和挂念给不同方向分配机会。",["分配方向权重","例如好奇心提高探索的权重，未完事项增加回顾旧事的机会。"],["按设置抽取","按随机程度决定是否从候选中抽取方向，常规方向为回忆经历。"]],
+  "调节主动性":["每次自发思考都会估算是否值得考虑主动行动，实际采取什么行动留给后续判断。",["算基础机会","以配置的主动性为起点，结合疲劳压力与社交意愿调整。"],["按时机修正","再看挂念、距上次互动的时间、精力和满足感；夜间会下调主动倾向。"]],
+  "判断是否继续跟进":["思考代理对照已有约定、上次进展和对方近况，判断现在是否适合再推进一步。",["核对尚缺的事","分清已经完成、只尝试过和仍在等待的部分，例如消息已发但还没收到答复。"],["判断时机","结合当前疲劳和交流边界，提出继续跟进、暂缓或放下的选择。"]]
+ },
+ T07:{
+  "读取用户偏好":["系统把已积累的稳定偏好带入这次理解和判断，例如用户平时习惯先看摘要。",["选取相关偏好","从启用的偏好记录中优先选出与本轮召回经历有关的条目。"],["附上适用范围","同时提供偏好描述、适用情境和置信度，便于区分长期习惯与临时要求。"]],
+  "读取工作策略":["准备行动方案时，系统提供过去积累的工作经验，供思考挑选适用做法。",["匹配经验依据","优先读取引用过本轮召回记忆的策略，其他策略按当前置信度排序。"],["提供做法与情境","把策略摘要及适用场景一起交给思考，例如某类任务适合先核对哪些材料。"]],
+  "决定表达方式":["思考代理结合当前关系、情绪和用户偏好，选择适合这次对话的说法。",["选择语气","根据对方处境和交流习惯，判断适合直接说明、温和提醒还是先回应感受。"],["选择详略","根据任务和对方要求决定先给简短结论，还是逐步解释理由。"]]
+ },
+ T08:{
+  "选择表露程度":["真实感受与表达分开。",["形成","结合场合选择保留、含蓄或直说。"],["后续","只向行动传递表达方式，感受读数留给思考。"]],
+  "判断是否等待补充":["外部群聊开启阅读等待后，感知代理可判断对方是否还在分条补充。",["辨认未完发言","结合连续发言与附件，判断关键内容是否还没发完，例如对方说接下来发图。"],["建议续等时长","需要补充时提出等待秒数，补充到来后再结合整批发言理解。"]],
+  "静默结束":["思考代理可针对具体窗口决定本轮到此结束，例如群里问题已由其他人答清。",["判断参与必要性","结合点名、对话进展和自身能提供的帮助，逐个判断窗口是否需要参与。"],["明确结束本轮","决定保持安静时给出 endTurn，后续跳过该窗口的行动模型和工具。"]],
+  "选择引用对象":["群内多人同时提问时，思考代理用本批发言序号说明准备回复谁。",["选首条引用","指定首条回复对应的来信序号，面向全群时填空值。"],["分列多人回复","有多位对象时，在各自步骤中注明对应序号，让行动代理分清每段回应。"]],
+  "目标与约束":["思考代理把感知到的要求整理成这次要达到的结果和执行边界。",["明确本轮目标","说明用户当前真正想得到的结果，收到追加消息后以最新要求修订。"],["列出执行边界","写明范围、必须保留的内容及已撤销的要求，例如只改排布、保留原节点。"]],
+  "表达指令":["确定表达方式后，思考代理在方案中写清行动代理应怎样组织这次回复。",["写明回应顺序","交代先回应哪件事、再补充什么，例如先说明结果，再解释剩余问题。"],["给出措辞要求","把语气和篇幅写成具体指令，例如用两句话说明，避免堆叠术语。"]],
+  "待确认项":["现有信息还不足以确定下一步时，思考代理把需要向对方核实的事项交给行动代理。",["找出关键缺口","辨认哪条信息会改变执行方式，例如目标文件或交付范围仍有多种解释。"],["拟定确认问题","把关键缺口写成可直接回答的问题，和已有明确指令分开列出。"]]
+ },
+ T09:{
+  "私聊提出目标":["思考代理从私聊中识别需要多次行动才能达成的事情。",["明确目的","写清希望改变什么、涉及哪些内容。"],["接续旧目标","已有同一目标时沿用编号，结合当前阶段和差距提出调整。"]],
+  "反思提出目标":["自发反思时，思考代理也可根据经历提出长期目标。",["判断价值","区分值得持续投入的方向与一次性的挂念。"],["交给调度","E06 保存目标，实际行动另由 S05 判断时机和权限。"]],
+  "阶段顺序与完成标准":["按依赖顺序拆分阶段，逐项写清可核对的成果。",["先后关系","例如先盘点资料，再按目录归类。"],["验收依据","盘点阶段可要求每份资料都有可查的目录项，供 F04 对照实际摘要。"]],
+  "优先级与复查时机":["为目标选择 1–5 的整数优先级，5 最高，并以正整数秒指定复查间隔。",["选取时机","时间到后进入 S05 的候选范围。"],["调整安排","情况变化时可按目标编号修订优先级或间隔。"]],
+  "选择策略":["每个阶段可单独说明打算如何达成结果。",["举例","盘点时先按目录生成清单，再逐项核对缺漏。"],["复查","结合 F04 记录的实际效果和剩余差距，决定沿用或更换做法。"]]
+ },
+ A01:{
+  "回复生成":["思考代理决定回应后，行动代理按方案写出对方能直接读到的内容。",["回应重点","先回答对方最关心的问题，例如任务做到哪一步。"],["交代结果","有实际操作时，说清已完成的部分和仍需确认的事项。"]],
+  "角色与语气":["行动代理结合角色设定和本轮表达建议，决定同一件事怎样说。",["保持角色口吻","沿用角色惯用的称呼和说话方式。"],["调整表达强度","根据本轮建议调整措辞，例如在对方着急时先简短说明结果。"]],
+  "分条与间隔":["回复中有分条标记时，程序按标记拆开消息，依次展示或发送。",["识别分隔符","普通换行保留在原消息中，代码块里的分条示例也照原文显示。"],["按秒停顿","例如 [[NEXT:1.5]] 表示等 1.5 秒再发下一条，填 0 则直接接上。"]],
+  "指定首条引用":["外部群里多人同时发言时，思考代理可以指定第一条回复引用谁的话。",["找出回应对象","根据感知整理的发言者和消息序号，判断准备接哪一句话。"],["给出引用序号","把选中的本轮序号交给行动代理，也可明确让首条免引用。"]],
+  "逐条选择引用":["外部群回复分成多条时，行动代理可以逐条决定接着回复谁。",["沿用上一条","接着解释同一个问题时，省略新标记即可沿用前一条引用。"],["换一条来信","例如下一段要回答第 3 条来信，在段首写 [[QUOTE:3]]。"],["清除引用","改为面向全群发言时，用 [[QUOTE:]] 结束上一条引用。"]],
+  "余文续发":["QQ 官方单次回复额度用完后，对方可发送「继续」获取剩余内容。",["留下未发段落","程序保存剩余段落和间隔，并在当前批次提示如何继续。"],["接着上次发送","收到「继续」后直接取余文，保留跨段代码格式，省去重新生成。"]]
+ },
+ A02:{
+  "工具选择":["行动代理根据本轮目标，判断要直接回答还是借助工具取得结果。",["判断所需能力","例如要确认文件内容时选择读取，要核实执行情况时查看结果。"],["选择可用工具","从当前会话提供的工具中选出适合这一步的调用方式。"]],
+  "构造调用参数":["选好工具后，行动代理按工具说明填写操作对象和具体要求。",["指明目标","例如续聊时填写已有工作会话编号，查消息时指定对应聊天。"],["填写操作内容","根据所选操作补上必要信息，例如发送正文或要检索的词。"]],
+  "工具目录":["程序按智能体配置、当前阶段和聊天身份，列出本轮可用的工具。",["套用能力开关","从全局已启用的能力里，筛出这个智能体仍开启的项目。"],["按场景筛选","例如允许补查记忆的感知阶段只获得记忆检索工具；普通 QQ 按访客范围分配。"]],
+  "权限核验":["工具即将执行时，程序按实际操作和当前权限判断能否继续。",["核对操作范围","检查本次调用涉及的路径、命令或渠道目标，命中拒绝规则时停止执行。"],["等待所需批准","需要用户决定时，把请求送到所属会话，按答复继续或结束调用。"]],
+  "分派内置工具与 MCP":["程序按工具注册来源，把调用送到对应实现，再将结果交还发起会话。",["调用内置实现","读取、编辑等内置操作由对应的本地工具处理。"],["转交 MCP 服务","选中 MCP 工具时，按所属服务和工具名转发参数，接收服务回报。"]],
+  "理解工具结果":["工具返回后，行动代理判断结果回答了什么，还有哪些信息缺口。",["提取有效信息","从输出里找出与任务直接相关的内容，例如修改位置或失败原因。"],["决定下一步","证据足够时组织回复；仍缺关键事实时再查一项或向用户确认。"]],
+  "核对完成状态":["程序按实际工具回执区分成功、失败和仍在处理的请求，供本轮收尾使用。",["匹配调用回执","按调用编号将返回结果对应到发起的工具，分别记录各次执行情况。"],["判断是否需正文","方案允许只做操作且工具已成功，或工具已发完内容时，可省去额外回复。"]]
+ },
+ A03:{
+  "工作委派":["心智私聊或自主唤醒遇到独立任务时，行动代理可交给工作代理继续处理。",["划出任务范围","说明要处理的对象、目标和希望带回的结果。"],["选择工作会话","新任务可新开会话，已有相关工作时可指定原会话继续。"]],
+  "执行任务":["工作代理收到委派后，在自己的会话中使用获准能力完成具体工作。",["查阅任务材料","根据委派说明查看相关项目和文件，确定需要处理的部分。"],["开展具体操作","按任务要求读取、修改或分析材料，遇到限制时说明影响。"],["报告工作结果","向行动代理说明实际做了什么、发现了什么，以及剩余问题。"]],
+  "独立会话":["程序给每个工作会话分配独立编号和历史，方便后续按原任务继续。",["登记会话设置","新建时记录该会话使用的模型和思考等级。"],["分开保存历史","每个编号有自己的工作目录和 SDK 会话记录，续聊时重新打开原记录。"]],
+  "进展与用量":["同一工作会话可执行多次任务，程序按每次运行分别记录进度和用量。",["标记本次运行","每次派发生成新的运行编号，状态页可区分正在处理和已结束的工作。"],["汇入用量","工作代理返回用量后，程序交给发起方汇总，保留该次运行记录。"]],
+  "成果恢复":["重新打开工作会话后，程序可从已保存的 SDK 条目找回上次结果。",["定位最终答复","按工作会话路径和本次记录的条目编号，读取对应的助手消息。"],["还原结束情况","完成时取回答复；遇到错误或输出长度上限时，返回对应说明。"]],
+  "续聊":["收到补充要求时，工作代理在原会话中参考先前的调查和操作继续做。",["接续已有发现","例如上次已定位问题，这次可以从已找到的文件和原因继续分析。"],["回应新增要求","按新要求补做或修正，说明这次相对上次有哪些变化。"]],
+  "核实工作成果":["行动代理取回工作结果，确认实际完成范围后再向用户作答。",["取回任务答复","用工作会话编号查询结果，区分已提交、已完成和失败。"],["对照委派目标","逐项核对答复与原要求，缺少证据时可请原工作代理补充。"]]
+ },
+ A04:{
+  "主动联系决策":["出现值得主动告知的进展时，思考代理结合当前关系、情境和主动活动设置判断是否联系。",["判断联系时机","考虑事情是否值得现在说，也可选择暂缓或保持安静。"],["明确对象和目的","在方案中说明想联系谁、要告知什么，让行动代理据此组织内容。"]],
+  "群聊回复生成":["思考代理决定参与讨论后，行动代理结合群内话题和自己的角色撰写发言。",["接住群内话题","依据方案和感知记录回应相关发言，分清谁提出问题、谁补充信息。"],["写出本次发言","用适合群聊的表达给出答复，必要时把不同问题拆成几条。"]],
+  "私聊发布":["自发思考或唤醒产生主动消息后，程序将获准发送的内容发布到原私聊。",["定位永久会话","按所属智能体找到对应的私聊记录，让消息出现在原对话中。"],["登记发布结果","发布后记录这次主动发言，供后续关联同一私聊中的回应。"]],
+  "外部投递":["主动联系外部好友或群时，程序将内容交给指定账号的渠道接口。",["按账号投递","按已选账号、好友或群定位目标，交给对应平台发送文字或支持的媒体。"],["保存平台回执","收到发送结果后记录消息编号和内容摘要，带图时一并登记图片索引。"]],
+  "群内互动投递":["群内发送或互动由程序按目标群和消息编号执行，结果归到对应聊天。",["投递群内消息","软件内群聊按成员身份发布；主动通知遇到明确点名时才邀请对应成员接话。"],["执行消息互动","例如 OneBot 11 群表情回应可指向触发消息或被引用的原消息。"]]
+ },
+ A05:{
+  "领取计划":["一次性计划到期后，调度程序等智能体空闲，再把计划交给本次唤醒。",["挑选到期项目","按计划时间和免打扰安排选出下一项，跳过待人工核对的中断计划。"],["登记已领取","执行前先落盘标记，若进程中断，重启后可看到需要核对的计划。"]],
+  "读取进展":["续排计划开始时，程序沿上一项计划编号寻找同一目标最近的执行摘要。",["追溯上一项","根据 previousId 查询对应的唤醒历史，区分同时推进的不同目标。"],["补入目标背景","找到摘要后，将它附在本次意图之后，供新一轮判断参考。"]],
+  "制定执行方案":["心智模式唤醒时，思考代理结合本次目标、已有进展和最新感知重新判断。",["核对当前需要","判断上次未完的事情是否仍值得继续，哪些条件已经变化。"],["安排本次动作","给出这次要做的步骤、限制和待确认项，也可决定本轮结束。"]],
+  "执行并总结":["行动代理按唤醒方案处理任务，分别写实际结果和想主动告诉用户的话。",["完成获准工作","例如查询目标进度，必要时调用工具或委派工作代理。"],["写执行摘要","说明本次实际完成的内容和后续安排，供同一目标再次唤醒时参考。"],["选写主动消息","有值得告知的变化时另写给用户的消息，只有内部进展时可省略。"]],
+  "中断后改期":["已领取计划意外中断时，由用户核对实际执行情况，再决定如何处理。",["核对已有影响","查看唤醒历史和实际结果，例如消息是否已经发出。"],["改期或取消","仍有工作时重新指定时间和意图；目标已完成时可取消待核对项。"]],
+  "保存续排":["确认继续同一目标后，程序保存下一次唤醒时间，并把前后两次计划关联起来。",["关联前一步","为后续计划记录上一项编号，让下次唤醒能找到此前进度。"],["记下后续安排","本次结束时把接续计划编号和执行摘要写入唤醒历史。"]]
+ },
+ A06:{
+  "QQ 官方":["官方机器人通过 WebSocket 接收事件，通过 QQ 官方接口发送回复。",["接收群与私聊","按账号获准的事件范围，接入私聊、群点名或群内全部消息。"],["按额度分批","长文和主动分条共用本次回复额度，超出时保留余文供「继续」取回。"]],
+  "Milky":["程序用 Milky 的事件连接收消息，再通过同一服务的 HTTP 接口执行操作。",["确认登录账号","连接时核对服务当前登录的 QQ 号，确定这条连接对应的账号。"],["分开收发","从 /event 接收私聊和群聊事件，向 /api 提交回复或联系人查询。"]],
+  "OneBot 11":["程序兼容 OneBot 11 的消息数组和 CQ 码，并按消息段组织发送内容。",["解析消息段","拆出文字、图片、表情和引用信息，保留它们在消息中的顺序。"],["取回关联内容","按同一聊天的消息编号读取引用或嵌套转发，按需再取图片。"],["组装发送数组","把回复和媒体组合成平台可接收的消息段数组后发送。"]],
+  "OneBot 12":["程序通过正向 WebSocket 交换 JSON 消息，用账号标识区分事件归属。",["按账号分流","读取事件中的 self 信息，把来信交给对应登录账号。"],["按文件编号收发","接收附件时按 file_id 取内容；发送本机文件时先上传，再引用返回的编号。"]],
+  "Satori":["程序通过 Satori v1 接入 NTQQ，按协议的频道和消息编号收发内容。",["识别消息目标","从事件中取得聊天位置和发言者，区分私聊与群聊。"],["创建平台消息","调用 message.create 向目标频道发送内容，并取回平台消息编号。"]],
+  "连接与重连":["四个桥接协议共用连接流程，在线后开始收发，连接中断后按间隔重新尝试。",["更新连接状态","连接成功时登记在线；登录失败和连接断开分别显示对应状态。"],["逐步延长间隔","从 1 秒开始重试，连续失败时逐次加倍，最长 60 秒，重新上线后恢复初始间隔。"]],
+  "投递记录":["程序按平台的实际发送结果记录每段消息，供历史、引用和后续反馈使用。",["按片段记编号","每个已发片段保留对应的消息编号与文字，后续引用可定位到具体一段。"],["保留部分成功","例如第三段失败时，前两段已收到的回执仍会保留，便于核对对方看到了什么。"]]
+ },
+ F06:{
+  "证据回查":["记忆代理整理做法时，可按本批目录回看实际操作，缺少依据的步骤留空。",["调阅原件","按目录编号查看工作代理的答复、工具参数、返回正文或原图。"],["对照调用结果","按调用编号把参数和结果配成对，分清哪次尝试成功、哪次报错。"]],
+  "记忆提炼":["记忆代理从本批经历中挑选值得长期保留的事实、偏好和可复用的方法。",["提取可复用步骤","根据成功回执归纳下次可以照做的步骤，区分计划和已经完成的事。"],["分评价值与可信度","分别判断这条信息以后有多大用处、来源有多可靠。例如重要但未经证实的说法可有高价值、低置信度。"]],
+  "更新与遗忘":["遇到新证据，记忆代理可提议修订旧记忆，或降低它在今后召回中的分量。",["沿用旧编号","同一事实有了新细节时，优先修改已有条目，重复转述只算一次经历。"],["按反例降权","新证据推翻旧判断时，提出修正或遗忘建议，并给出调低后的分值。"]],
+  "人物观察":["开启人物认知后，记忆代理对照已有档案，从原话中补充称呼、人物和关系线索。",["辨认发言者","区分本人发言、转引的话和回复草稿，外部发言者沿用本轮提供的完整编号。"],["注明观察出处","把同一条发言支持的观察合在一起，标明对应的用户消息编号，方便以后重评。"]],
+  "批次调度":["系统把待提炼的轮次排入队列，按周期、窗口变化或明确请求安排处理。",["选取到期轮次","按轮数到期或手动整理时取当前范围的待办；开启自动提炼时，移出近期窗口的轮次可提前处理。"],["合并重复触发","同一轮既收到提炼请求又赶上周期时只排一次，正在处理的轮次留给原批次。"],["结转剩余轮次","成功后移除本批已处理内容；提前提炼的轮次仍计入周期，期间新到的内容留给后续批次。"]],
+  "写入记忆":["系统接收记忆代理的修改列表，提交变更并留下本次整理记录。",["解析变更清单","区分新增、更新和遗忘；空列表表示本次无修改，缺少可用列表则记录失败。"],["保存批次记录","记录触发方式、模型、耗时和变更摘要，原图与工具原始数据留在原会话。"]]
+ },
+ F01:{
+  "识别主动静默":["系统先看思考阶段是否明确决定结束本轮，再判断是否缺少答复。",["读取结束决定","读取本轮的 endTurn 标记，确认思考代理是否选择到此为止。"],["免查回复正文","主动结束时允许没有正文；需要答复的轮次仍要检查输出或工具完成情况。"]],
+  "核对工具完成":["系统根据工具返回的结果判断是否做成，单有调用请求还缺少完成依据。",["区分调用与成功","收到工具结果就记为使用过工具，只有未报错的结果才记为成功。"],["核对追加输入","用户追加要求后重新检查工具结果，先前的成功记录只说明先前的操作已完成。"]],
+  "核对回复":["私聊答复分成多条气泡时，系统合看可见文字，并从原消息读取结束原因。",["找出原始答复","从后往前找最后一条原始助手消息，跳过为分条显示而追加的气泡。"],["拼接分条正文","从这条原消息开始，依次连接后续气泡的文字，作为本次实际输出。"]],
+  "记录部分投递":["渠道分段发送中途失败时，系统区分已送达的片段和仍待发送的余文。",["保留已发编号","按渠道回执记下成功片段的消息编号，让后续引用能对应到具体消息。"],["补记续发内容","收到“继续”后，按新回执补记实际发出的余文，接续原来这一轮。"]],
+  "检测空答与截断":["系统分别标明应答却缺少正文，以及模型写到长度上限这两种情况。",["检查空白正文","心智私聊正常结束却只返回空白时，核对是否主动静默，或仅需工具且工具已成功。"],["读取长度标记","原始答复因长度上限结束时，即使已有部分文字，也会注明输出被截断。"]],
+  "记录失败与中止":["系统把主动中止和执行失败分开记录，便于追查这次行动停在哪里。",["确认中止信号","本轮收到取消信号或原消息注明中止时，将结果标为已中止。"],["保留失败原因","未中止却未正常完成时标为失败，有模型报错时保留原错误说明。"]]
+ },
+ F02:{
+  "调整主动倾向":["系统将 F04 的回应落差用于本次互动评分。",["结合回执","实际态度决定变化方向，超出预期或低于预期影响变化幅度。"],["后续使用","互动经验逐渐淡化，明确拒绝仍需对方表示恢复。"]],
+  "判断欢迎或延续":["思考代理看对方是否明确认可这次主动联系，或主动把话题往下接。",["辨认明确赞同","例如对方说“这样提醒挺好”，可判断为欢迎；单纯客套时略过。"],["辨认主动接续","例如对方主动追问“上次提的方案还能怎么改”，可判断为主动延续。"]],
+  "识别暂缓与拒绝":["思考代理根据对方原话，区分眼下不方便和明确要求停止。",["理解临时不便","“现在开会，晚点再说”表明只是时机不合，可标为暂缓。"],["理解停止要求","“以后请别再提醒这件事”明确要求停止，将拒绝关联到这项主动行为。"]],
+  "识别恢复意愿":["先前暂停或拒绝后，思考代理只在对方明确同意重新开始时提出恢复。",["核对原话题","判断对方是否在谈之前暂停的那件事，另起话题或旁人同意都略过。"],["确认重新许可","例如“可以继续每天提醒我了”明确表示愿意恢复，沿用原行动编号。"]],
+  "匹配回应来源":["系统先核实回应来自哪段聊天、哪位发言者，再对应到主动发出的消息。",["核对聊天与对象","先匹配原群或私聊；指定收件人时还要匹配本人，避免把别处的发言算进来。"],["核对引用与时间","有引用时核对消息编号或引用编号，并按发送与回复时间排除更早的来信。"],["按回复编号去重","同一个人的同一条回复只计一次，重复收到时保留原来的反馈。"]],
+  "登记待回应":["主动发出消息并取得回执后，系统为相应的联系对象、话题和行为登记等待状态。",["取得发送凭据","内部群用群编号和发言序号，外部渠道用账号、聊天和平台消息编号标识这次发送。"],["接续互动记录","同一对象、聊天、话题和行为沿用此前的分值；已有拒绝或仍在暂缓期时保留原限制。"]],
+  "计算暂停时间":["系统按反馈类型和过去的时间调整主动联系节奏，沉默只算较弱的信号。",["计算等待期","发出后先等一天；满一天仍无回应，按沉默处理，影响随时间减弱。"],["区分暂停期限","暂缓从反馈时起暂停一天；拒绝持续生效，直到收到明确的恢复信号。"]]
+ },
+ F03:{
+  "关联计划编号":["每次续排都用上一步的计划编号连接前后进度，重启后也可沿原记录查找。",["连接中断步骤","上一步中断后重新安排时，新步骤指向中断的那条计划。"],["保留原有链路","只修改普通计划的到期时间时，保留它与前一步之间的关联。"]],
+  "查找上次摘要":["系统沿计划链向前找最近一份有效摘要，让接手的步骤知道之前做到了哪里。",["读取上一步记录","按前一步计划编号查唤醒历史，取该计划最近写入的一条记录。"],["跳过空摘要","若重试刚开始就中断，沿前序编号继续往前查，同时保留这次中断的记录。"]],
+  "记录执行结果":["一次唤醒结束后，系统把本次状态和可用进度带回相关挂念。",["更新本次状态","记录这次计划的执行状态，便于下一轮分辨已经完成还是尚待处理。"],["保存有效进度","有时间和摘要时一并保存计划编号与状态；缺少摘要时保留上次有效进度。"]],
+  "接续下一步":["系统根据实际保存的后续计划，决定挂念接下来跟随哪一步。",["查找后续计划","找出以前一步为来源的计划，优先采用指定编号，否则沿用首个匹配项。"],["更新挂念排期","找到后续计划就指向新编号；没有后续时，已完成的清除排期，其余保留本步编号。"]]
+ },
+ F04:{
+  "预估回应":["主动联系前判断可能得到的回应。",["形成","在拒绝、暂缓、欢迎、主动延续之间估计，证据少时留空。"],["后续","投递成功才登记，后续按发言者匹配。"]],
+  "结算回应落差":["每次投递按人比较首次匹配的真实回应与预估。",["匹配","群里各人分别结算，沉默交给 F02 计时，恢复意愿另行处理。"],["反馈","F02 调节主动倾向，启用情绪时 E03 可产生惊喜或失落。"]],
+  "认知失调与自我修正":["思考代理对照自我认识或价值取向与真实选择，发现冲突后留待自发反思。",["记录取舍","例如自认倾向先核实，实际却先行动。跨回合只保留抽象取舍。"],["复核认知冲突","证据不足时存疑；试改或释怀须引用本组记忆。试改后在相似情境观察实际结果。"],["反馈人格","修正线索交给 E02，正式变化沿成长开关和人格证据逐步采用。"]],
+  "目标执行评估":["唤醒行动代理对照当前阶段的完成标准和实际成果。",["列出实绩","从执行摘要原样摘录观察、工具结果或回执。排期和待发消息只表示意图。"],["找出差距","条件尚未满足时，列出缺口、待核实项和下一步建议。"]],
+  "策略效果评估":["行动代理单独判断本次采用的策略是否有效。",["依据","实际使用了指定策略且有摘要证据时才报告效果，缺证据时留空。"],["调整","策略部分奏效时阶段仍可留有差距，T09 据此考虑继续或调整。"]],
+  "核对摘要证据":["系统核对证据原文是否出现在本次唤醒摘要中。",["验收","唤醒正常完成、证据匹配、明确达标且差距为空时，E06 才推进阶段。"],["保留差距","未达标时保留缺口；缺明确说明时提示复查完成条件。"]]
+ },
+ F05:{
+  "Token":["系统汇总各阶段实际报告的 Token 总数，供群聊与渠道统计使用。",["读取阶段用量","从模型用量回执取总 Token 数，缺少价格时仍可记录用量。"],["累加本次消耗","把属于本次调用的各阶段 Token 相加，形成可计入历史的合计值。"]],
+  "费用":["系统累计模型回执里有依据的估算费用，供统计和群聊预算判断。",["提取有效金额","读取模型报告的费用总额，缺少报价时将该笔标为未知。"],["累加已知金额","合并多笔费用时保留已有报价；只有部分阶段有报价时，金额只涵盖这些阶段。"]],
+  "耗时":["例如记忆整理会单独记录每批从开始处理到结束花了多久。",["记录处理起点","实际开始提炼这批对话时读取时间，之前在队列中的等待另算。"],["计算批次用时","无论成功还是失败，都用结束时间减去开始时间，把耗时写进本批历史。"]],
+  "报价覆盖":["系统区分全部有报价、只有部分有报价、全部缺价，方便读懂费用数字。",["区分零价与缺价","明确报价为零仍是已知金额；有用量却没有报价时记为未知。"],["标记部分报价","已知与未知费用并存时标为部分报价，合并多条历史时保留这个标记。"]],
+  "运行归属":["系统按发起调用归集用量，再交给对应的群聊或渠道记录。",["按调用分开计量","各次调用分别累计自己已经结束的阶段，避免把相邻请求的消耗混在一起。"],["并入对应记录","群聊和渠道各自更新所属记录，在原有 Token 和费用基础上追加本次用量。"]]
+ },
+ E01:{
+  "反思整理：识别重复与冲突":["反思时，感知代理对照本组记忆，找出重复叙述和需要保留的差异。",["找出重复叙述","把同一件事的多次转述列在一起，标明各自的记忆编号。"],["标出分歧","指出哪些说法相互冲突，哪些差别可能来自时间或情境变化。"]],
+  "核对原文，选保留项":["思考代理回看原文，决定哪些内容适合合并，哪些应分开保留。",["选择主记录","在重复记录中选一条承载合并后的内容，说明其他记录补充了什么。"],["核对独有信息","检查日期、适用条件和操作步骤，尤其留意后来改变的做法。"]],
+  "输出精简与合并方案":["行动代理把整理决定写成修改建议，内容已简洁时可以提交空列表。",["拟写保留正文","给出保留项的编号和新正文，写清变化经过和仍有分歧的地方。"],["列出并入项","逐组列出内容已经纳入正文的其他记忆编号，供程序处理。"]],
+  "写入已核对的变更":["程序按本轮读到的记忆版本提交修改，保留原有评分。",["核对来源版本","用记忆编号和修订号核对整理依据，同一条记忆在本批只参与一组。"],["更新正文和向量","正文有变化时更新保留项及检索向量，沿用原权重、置信度和评分时间。"]],
+  "冗余降权":["合并后，重复项退出自动联想，原文仍可手动查阅。",["权重归零","将已并入主记录的条目权重设为零，保留正文和置信度。"],["关联原编号","把保留项和并入项的编号一起交给成长记录，便于追溯原有证据。"]],
+  "置信度衰减":["自动评分的可信程度随时间下降，记忆的长期价值单独计分。",["按评分时间折算","读取时从上次自动评分算起，每过一年置信度约减半。"],["保留手动评分","手动设置的分值保持到后续提炼重新评估，单纯精简文字沿用原分。"]]
+ },
+ E02:{
+  "梳理人格证据":["感知代理从本轮记忆中找出跨场景的行为线索，供思考代理判断。",["按情境归类","把相似选择放回各自的情境，例如区分工作中的谨慎和闲聊时的随性。"],["辨认独立经历","标出同一事件的不同转述，另列真正发生在其他时间的经历。"]],
+  "判断变化及依据":["思考代理结合 F04 的自我修正线索，对照既有人格和真实经历，判断原有倾向是否仍合适。",["对照已有倾向","沿用已有特征的两端含义，说明本轮证据更支持哪一端。"],["解释反例","判断相反表现来自特殊环境、短时情绪，还是持续出现的新趋势。"]],
+  "提出性格变化":["行动代理提出有情境、有依据的性格变化，新增特征至少需要两次独立经历。",["描述行为倾向","用一对相对的倾向描述行为，例如在陌生场合更偏向观察还是主动交流。"],["附上变化依据","给出倾向方向、影响程度和本轮记忆编号，让后续更新有据可查。"]],
+  "提出价值观变化":["行动代理从反复出现的取舍中概括看重的原则。",["归纳反复取舍","例如多次在赶工和复核之间选择复核，可提议更看重准确性。"],["限定适用范围","写出选择发生的条件，把临时要求和长期原则分开描述。"]],
+  "更新自我认知提议":["行动代理用第一人称概括自己的变化、矛盾和期望。",["回顾自身变化","结合性格、价值观和关系经历，描述最近哪些做法与以往不同。"],["说明内在矛盾","写明仍有冲突的倾向和期待，例如想主动分享，同时希望给对方留空间。"]],
+  "计算证据间隔":["程序按经历实际发生的时间衡量影响，密集重复的证据影响较小。",["按经历时间排序","优先使用原始证据时间，较早的经历按距今时长折减影响。"],["折减连续重复","短期内反复出现的证据共享影响，间隔拉长后，新证据的分量逐渐恢复。"],["调整原有判断","同向证据逐步巩固倾向，反向证据先削弱稳定性和置信度，再逐步改变方向。"]],
+  "特征锁定":["在状态页手动锁定某项特征，可让它保持当前判断。",["锁定当前值","锁定后，该特征暂停自动学习和置信度衰减，其他特征照常演化。"],["解除锁定","解锁后从当前值继续学习，锁定和解锁操作都会留下记录。"]]
+ },
+ E03:{
+  "混合情绪与积压":["多种感受和诱因可以并存。",["形成","同类刺激按剩余强度空间累积。"],["后续","惊喜消退较快，期待持续较久，余波回到下一轮思考。"]],
+  "事件变化":["程序按实际发生的互动和活动更新七项心理读数。",["计入对话消耗","一次聊天会消耗少量精力，同时缓解社交需求、降低分享欲。"],["计入工具与思考","成功使用工具会提高专注，自发思考会提高好奇和分享欲，两者都消耗精力。"],["区分查看与活动","打开状态页只计算时间带来的恢复，反复查看也不会重复计入上次活动。"]],
+  "时间恢复":["没有新刺激时，各项读数逐渐回到这个智能体平时的水平。",["确定平时水平","综合稳定人格、已有兴趣、关系反馈和跨日工具习惯，计算各项恢复目标。"],["按间隔回归","精力、好奇等读数与目标的差距每两小时缩小约一半，疲劳另算。"]],
+  "对话情绪调整":["思考代理结合对话情境，判断当下的心情或状态是否有变化。",["描述即时感受","例如收到一个等了很久的好消息，可建议把心情更新为欣喜。"],["关联相似体验","若选中的记忆与当前感受契合，可指出对应编号，供之后按心情联想。"]],
+  "反思情绪调整":["自发反思时，行动代理根据近期经历和独处时长提出小幅情绪变化。",["对照近况","结合原有心情、性格和本轮回忆，判断情绪偏向愉快、低落还是趋于平静。"],["写出诱因","用一句话说明引起变化的经历，并给出建议的心情或状态描述。"]],
+  "心理变化建议":["思考代理可以额外建议本轮经历对具体心理读数的影响。",["挑选受影响项","只挑有依据的项目，例如新发现激起好奇，问题解决带来满足。"],["建议增减幅度","每项建议在减十到加十之间，例如好奇加四；日常消耗由程序另计。"]],
+  "疲劳变化":["程序单独累计活动负担和休息恢复，疲劳会影响后续专注和活动节奏。",["按活动累加","聊天增加两点疲劳，工具成功增加五点，自发思考增加十六点，唤醒增加二十四点。"],["随时间减轻","高于平时水平的疲劳每小时减少二十点，直到回到目标水平。"],["计入疲劳压力","疲劳超过四十点后，后续活动更消耗精力，专注和分享欲也会受到影响。"]]
+ },
+ E04:{
+  "对话人物与关系提议":["思考代理根据本轮真实发言者和已有档案，提出人物与关系变化。",["分清发言归属","按完整身份编号区分同名者，分清本人陈述、他人转述和引用。"],["说明关系方向","说明谁对谁有什么态度，例如甲信任乙只描述甲这一方。"]],
+  "提炼人物观察":["记忆代理复盘一批对话，将有新依据的人物观察关联到原始发言。",["补齐称呼与身份","对照已有档案和发言者编号，找出新人物、称呼和关系线索。"],["引用原发言","用本批用户发言的条目编号标明来源，把同一句里的多项观察合在一起。"]],
+  "反思补充人物与关系":["行动代理从本组记忆中补充之前遗漏的人物和关系变化。",["找出档案缺口","对照原文与联系人档案，指出有证据支持的新称呼或身份。"],["注明关系状态","区分关系提议、转述、确认和解除，并逐项附上对应记忆编号。"]],
+  "写入关系和反馈":["程序按来源保存人物观察，并把实际回应关联到相应的主动联系。",["按来源合并","同一条发言或同一版记忆中的观察合并提交，带上原始证据时间。"],["保存有向关系","按双方身份和方向更新熟悉度、信任与情感倾向，分别保留双方的视角。"],["匹配发送回执","根据发言者、来源聊天和对应的发送记录登记反馈，供下次决定是否联系。"]]
+ },
+ E05:{
+  "主题饱和":["近期反复接触暂时降低新鲜感。",["形成","兴趣与挂念来自同一证据时计一次。"],["后续","饱和度四小时减半，调节自主选题，保留长期兴趣和预约。"]],
+  "识别对话兴趣":["思考代理判断对话中哪些话题让自己想继续了解。",["区分兴趣归属","分清对方的偏好和自己想探索的方向，例如对方喜欢吉他，自己好奇的是和弦原理。"],["辨认同义话题","按含义指向已有兴趣名称，给相近但独立的事情保留各自的主题。"]],
+  "提炼反思兴趣":["行动代理从反思材料中提出仍想继续探索的主题。",["概括探索方向","用简短名称说明想深入了解的具体内容，已有同义主题时指明原名。"],["指出触发记忆","附上引发兴趣的本轮记忆编号，单纯提及或收到要求时可跳过。"]],
+  "挂念形成":["思考代理把仍在意的事概括成一句挂念，也可以说明已经释怀。",["判断挂念类型","区分想探索的问题、尚待跟进的约定、想分享的发现等不同动机。"],["写明牵挂内容","指出具体主题和还惦记的事情，例如想知道上次推荐的书读起来如何。"],["判断是否释怀","再次遇到同一件事时，说明是想继续跟进，还是已有结果可以放下。"]],
+  "兴趣积累":["程序将同一主题的独立来源累积起来，重复引用同一条证据只算一次。",["归并主题别名","按已有名称和明确的别名关联找回主题，让同义说法共享兴趣记录。"],["按新来源增强","首次记录从十五点开始，新来源继续提高强度，重复来源沿用原值。"],["区分稳定兴趣","至少两条直接兴趣依据才计入稳定兴趣，相关挂念的证据单独保留。"]],
+  "自然衰减":["长时间没有新依据时，兴趣和挂念按各自节奏淡忘。",["减弱长期兴趣","兴趣强度每三十天减半，低于一点时移除兴趣记录，同主题的挂念仍可保留。"],["按类型淡忘","未排期的跟进事项每七天减半，其他未排期挂念每两天减半。"]],
+  "排期与接续":["程序把挂念与对应的唤醒计划关联，让已安排的事情保留进度。",["暂停淡忘","挂念关联有效计划后保留强度，等待处理期间退出随机接续候选。"],["追踪后续计划","续排或中断后重排时，按上一项计划编号找到原挂念和进度。"],["取消后恢复","计划取消且没有后续安排时，解除排期关联，让挂念恢复自然衰减。"]]
+ },
+ E06:{
+  "保存目标":["系统为 T09 新提的目标分配编号，按目标保存进度。",["保存内容","记录长期意图、优先级、复查安排和有序阶段。"],["当前阶段","从第一阶段开始，带上完成标准和可选策略。"]],
+  "暂停与恢复":["系统按目标编号和调整原因更新状态。",["暂停","暂缺条件时保留进度，退出 S05 候选。"],["恢复","条件具备后沿原目标接续，可重新指定复查间隔。"]],
+  "修订":["根据 T09 的提议调整优先级、复查间隔或剩余阶段。",["保留成果","改动阶段时从当前阶段起替换，保留已完成的部分。"],["调整做法","结合 F04 的差距和策略效果，说明调整原因。"]],
+  "阶段推进与完成":["系统按关联唤醒的实际摘要与 F04 核对结果更新目标。",["达标","按顺序进入下一阶段，最后一阶段达标时完成目标。"],["尚有差距","停在当前阶段，保留实际进度、差距和调整建议。"]],
+  "放弃":["需求消失时可按编号放下目标。",["记录依据","保留已取得的进度和放弃原因。"],["调度影响","目标退出后续复查候选，与暂时等待条件的暂停状态分开。"]]
+ },
+ E07:{
+  "成功经验":["程序保留成功工具调用的依据，并按跨日使用情况积累实践经验。",["配对调用与结果","按调用编号关联工具参数和实际返回，后续提炼可以查回具体做法。"],["累计跨日实践","距上次计入已满一天时才增加实践天数，长期积累会影响平时的专注水平。"]],
+  "整理实践证据":["感知代理从本组回忆中整理做过什么、如何操作和结果如何。",["还原操作条件","找出任务背景、所用工具和关键步骤，保留影响复现的条件。"],["对照实际结果","区分原先打算、实际执行和返回结果，把成功与失败的尝试分别列出。"]],
+  "判断策略变化":["思考代理比较既有做法和新经历，判断要沿用、限定还是调整策略。",["比较多次尝试","检查相似任务中哪种做法反复奏效，哪些结果只在特定条件下出现。"],["解释失效原因","对照反例，说明是原先的做法需要调整，还是这次的适用条件不同。"]],
+  "提出偏好与策略修订":["行动代理将反思结论整理成可供后续决策参考的修订提议。",["写明适用情境","分别描述对话者的稳定偏好和解决任务的策略，说明各自在什么情况下适用。"],["附上修订依据","沿用已有特征名称，列出记忆编号、建议变化方向和影响程度。"]],
+  "提炼明确偏好":["开启偏好学习后，记忆代理可从原始对话中提炼用户明确表达的长期偏好。",["辨认长期要求","区分“这次只给结论”和“以后都先给结论”，保留用户说明的适用范围。"],["核对已有偏好","同一偏好优先沿原记忆编号更新，遇到相反证据时重新判断可信程度。"]]
+ },
+ S01:{
+  "随机回忆":["空闲时，系统从记忆库抽取一组经历，作为这次自发思考的起点。",["选择回忆方式","可以按重要程度抽取、随机挑选，也可以优先翻出很久没回顾的经历。"],["寻找联想起点","回顾近期经历时，已有兴趣可能引出相关记忆；按心情回忆时，优先沿用同一心情下选过的经历。"]],
+  "分层联想":["系统沿记忆之间的相似度逐层寻找线索，例如从一次旅行想起沿途吃过的菜。",["找相近经历","用已保存的记忆向量寻找相似内容，跳过这次已经读过的条目。"],["沿线索深入","每个起点只选一条新线索继续往下找；联想深度限定最多走几层，随机程度影响是否提前停下。"]],
+  "回顾经历":["感知代理梳理本组经历，为思考代理说明当时发生了什么。",["梳理事实","对照记忆内容和时间，分清同一事件的不同说法与先后发生的事。"],["辨认相关人物","开启人物认知时，对照已有档案找出遗漏的称呼、身份和对应的记忆依据。"]],
+  "判断是否接续挂念":["思考代理重新衡量以前惦记的事，可以接着想、暂时放下或明确释怀。",["对照近况","把旧挂念和最近的经历、对方的回应放在一起看，判断原来的问题是否还在。"],["说明取舍","想继续时指出接续哪条挂念；已经释怀时说明事情有了什么变化。"]],
+  "输出反思结果":["行动代理按思考方案写出反思摘要，并在有依据时提出具体改动。",["概括念头","用一句话说清这次想到了什么，标明哪些内容属于猜想。"],["提出整理建议","开启记忆整理时，指出哪些记录可合并、保留哪条，以及需要留下的差异和时间变化。"],["起草私聊内容","仅在思考代理决定现在发言时，写出要分享的发现、问候或跟进内容。"]],
+  "发呆":["随机选中发呆时，系统记下这次停顿，跳过感知、思考和行动模型。",["记下停顿","这次记录保留方向和回忆来源，摘要留空，发言状态为未发送。"],["留待下次回顾","这组记忆仍可在后续抽中时进入正式反思。"]]
+ },
+ S02:{
+  "手动安排":["用户为智能体指定一次唤醒，写清隔多久再回来做什么。",["填写意图","写明届时要检查的事项，例如查看上次讨论的问题有没有新进展。"],["指定等待时间","填写正整数秒数，例如填 600 表示十分钟后到期。"]],
+  "调用唤醒工具":["行动代理用 oneiron_wakeup 查看或调整一次性计划。",["查阅待办计划","先查看已有计划的意图和编号，找出要继续或调整的那一项。"],["安排下一步","提出等待秒数和具体任务；在唤醒中续办同一目标时，可注明接续当前计划。"],["修改或取消","时间变化时指定原计划改期，事情已解决时可按编号取消。"]],
+  "反思时提议排期":["思考代理觉得晚些行动更合适时，可以提出一项新计划，先保持安静。",["核对已有安排","对照已排期或中断的事项，避免重复提出同一个目标。"],["说明何时再做","写出等待多少秒、想达到什么目标，以及到时先做哪一步。"]],
+  "免打扰顺延":["计划落在免打扰时段时，系统把执行时间推到该时段结束。",["判断所在时段","按本机时间判断计划是否落在免打扰范围内，起止时刻相同则照常执行。"],["处理跨夜计划","例如免打扰设为 22:00 至 07:00，今晚 23:00 和明早 06:00 到期的计划都顺延到明早 07:00。"]],
+  "空闲派发":["系统按到期顺序派发计划，等会话空闲后再交给智能体。",["等待空闲","领取前若会话正忙，两秒后再试；派发失败则等一分钟再试。"],["核对领取结果","已领取并完成的计划从队列移除；领取后中断的计划留给用户核对。"]]
+ },
+ S03:{
+  "活跃时段和主观时间":["按真实聊天学习本地作息，按当前活动估算体感。",["形成","近四周按天和小时去重，有两天记录后影响思考间隔。"],["后续","等待拉长体感，专注缩短体感，日期和期限仍按真实时钟。"]],
+  "生成随机间隔":["每次自发思考结束后，系统重新抽取下一次尝试的等待时间。",["抽取等待时间","在十分钟到八小时之间抽取间隔，同一智能体每次等待的时长都可能不同。"],["按节奏调整分布","节奏值越高，越容易抽到较短的间隔；值越低，越容易等得久一些。"]],
+  "主动性设置":["用户调整智能体在自发思考时考虑主动发言或排期的意愿。",["调低主动性","设为零时，自发思考可以继续，主动私聊与新排期暂停。"],["调高主动性","提高考虑主动行动的机会，具体是否联系仍取决于当时的精力、交流反馈和发言设置。"]],
+  "计算兴趣与挂念影响":["系统比较最强的稳定兴趣和最强的挂念，用较强的一项加快思考节奏。",["筛选稳定兴趣","从已经形成的兴趣中取最高强度，刚提到一次的话题可能尚未形成稳定兴趣。"],["取较强信号","例如兴趣强度为 40、挂念强度为 60，就按 60 计算，给基础节奏加 45。"]],
+  "计算疲劳影响":["疲劳会放慢下一次思考的节奏，也可能让智能体到点后先休息。",["降低节奏值","每增加 10 点疲劳，节奏计算值就减少 6.5，下一次等待更可能延长。"],["到点再看精力","触发时按经过的时间重新计算疲劳；若仍然疲惫，可能直接跳过本次回忆。"]]
+ },
+ S04:{
+  "决定联系或排期":["思考代理权衡现在说、稍后做和保持安静，结合对方反馈选出合适的方式。",["判断联系价值","看看是否有值得分享的新内容，以及对方是否欢迎继续这个话题。"],["选择行动时机","现在合适就提出发言；需要等待就提出稍后的计划，也可选择休息。"]],
+  "直接联系":["系统将自发思考产生的主动消息发到智能体原来的软件内私聊。",["发送前核对","重新读取主动发言设置、当前空闲状态和适用的免打扰时间，确认此刻适合发送。"],["登记发送回执","发布成功并返回消息编号时，记录接收人、正文和时间，供后续回应匹配。"]],
+  "安排唤醒":["系统把获准的反思提议转成一次性计划，保留与原挂念的联系。",["核对排期条件","检查自主活动开关、唤醒工具和空闲状态，已有相同意图时跳过重复安排。"],["关联计划编号","排期成功后把返回的编号关联到挂念，方便后续识别这件事已有安排。"]],
+  "等待回应":["主动消息发出后，系统按接收人和行动编号等待回应，期间暂缓再次主动联系。",["匹配实际回应","只接纳对应发言人对这次行动的反馈，同一条回复只计一次。"],["区分等待和沉默","前一天内等待本身保持中性；满 24 小时仍无回应时，才给主动倾向一个轻微负向信号。"]],
+  "暂缓与恢复":["系统区分眼下不方便和明确要求停止，分别决定什么时候可以再联系。",["短期暂缓","对方表示现在不方便时，先暂停一天，之后再结合近况判断。"],["尊重明确拒绝","对方要求停止某种联系时，持续暂停相应话题和行为，等对方明确同意恢复。"]]
+ },
+ S05:{
+  "筛选到期目标":["自发思维运行时，系统从已到复查时间的活动目标中择优。",["候选范围","跳过已绑定计划、暂停、完成或放弃的目标。"],["比较优先级","优先考虑高优先级目标，把当前阶段和上次差距带入反思。"]],
+  "提议一次性活动":["思考代理结合当前进展判断是否值得为本阶段安排一次唤醒。",["沿用现有条件","主动性、空闲、主动发言设置、自主活动授权与唤醒工具可用性沿 S04 判断。"],["选择行动","可只复查或暂时休息，实际执行交给 S02。"]],
+  "绑定唤醒计划":["一次性排期成功后，系统才把计划编号和目标关联起来。",["绑定时机","提议阶段保留原目标，排期成功后等待该次执行。"],["到期处理","沿 S02 的免打扰、空闲和派发规则进入 A05。"],["改期或取消","改期时跟随实际计划，取消且没有续排时暂停关联的活动目标。"]],
+  "接回执行结果":["系统按实际计划编号把唤醒结果交回长期目标。",["目标进度","F03 提供摘要，F04 评估成果和策略，E06 决定是否推进。"],["原有计划","普通计划和旧续排仍沿原计划链读取最近有效进度。"]]
+ }
+}
+// 每条路径顺时针读取：[架构编号，当前操作，交给下一步的内容，实际执行者]。末项回到首项。
+const circuits=[
+ ['运行总览','跨回合','消息、群讨论或到期唤醒触发。','此处沿心理节奏回到下一轮。来信也可直接触发感知；静默时跳过行动。',[
+ ['P06','理解当前输入','感知记录','感知代理'],['T08','决定如何处理','行动方案','思考代理'],['A01','回复或调用工具','实际结果','行动代理'],
+ ['F01','核对本次结果','回合事件','代码'],['E03','更新心理状态','节奏变化','代码'],['S03','调节自主节奏','后续触发','代码']]],
+ ['感知回查','同一轮内','思考时发现缺少证据，可反复请求感知复核。','补充记录回到思考。信息足够时转行动，也可以主动静默。',[
+ ['T08','发现证据缺口','待查问题','思考代理'],['P06','提出定向回查','核查要求','思考代理'],['P06','复核原文与图片','已核材料','感知代理'],
+ ['P06','筛选相关证据','补充依据','感知代理'],['P06','更新感知记录','新记录','感知代理'],['T08','重新判断','仍有疑问','思考代理']]],
+ ['工具执行','行动期间','方案需要真实操作或外部证据。','证据不足可继续选工具；完成后生成答复。纯工具方案依成功回执收尾。',[
+ ['A02','选择可用工具','调用意图','行动代理'],['A02','构造调用参数','请求','行动代理'],['A02','核验执行权限','获准执行','代码 / 用户'],
+ ['A02','分派实际调用','工具回执','代码'],['A02','理解输出与错误','已知结果','行动代理'],['A02','判断还缺什么','继续操作','行动代理']]],
+ ['社交反馈','跨消息','主动联系已实际发出，按聊天与对象登记。','本人首次有效回应与预期对照，调整下一次联系。沉默单独计时，拒绝后等待明确恢复。',[
+ ['A04','发起主动联系','发送回执','行动代理 + 代码'],['F02','登记待回应对象','等待来信','代码'],['P01','接收后续消息','来信与引用','代码'],
+ ['F04','对照预期与回应','回应落差','思考代理 + 代码'],['F02','调整互动经验','暂停或恢复','代码'],['S04','判断联系时机','适合再联系','思考代理 + 代码']]],
+ ['记忆提炼','跨轮次','按轮数、窗口移出、主动申请或手动整理触发。','提炼结果供今后召回。实际行动与回执形成新经历，等待后续批次。',[
+ ['P03','整理本批经历','原始证据','代码'],['F06','提炼事实与做法','记忆变更','记忆代理'],['P04','保存并按需召回','相关记忆','代码 + 嵌入模型'],
+ ['P06','结合当前输入理解','感知记录','感知代理'],['T08','制定行动方案','方案','思考代理'],['A01','执行并回复','新的经历','行动代理']]],
+ ['反思与人格','长期积累','自发思维抽取近期经历和相关记忆。','成长开启、特征可更新且证据充分时修订人格。后续判断与实践成为下一次反思材料。',[
+ ['S01','回顾经历与记忆','人格证据','感知代理'],['E02','判断是否需要修订','修订依据','思考代理'],['E02','提出并应用变化','已更新特征','行动代理 + 代码'],
+ ['T01','读取当前人格','行为倾向','代码'],['T08','作出本轮选择','实际行动后','思考代理'],['P03','积累新经历','后续反思','代码']]],
+ ['心理节奏','事件与时间','互动、工具成果、休息和反思共同改变心理状态。','自发思维开启时，疲劳、兴趣和挂念影响下次触发时间；反思或休息又会改变心理状态。',[
+ ['E03','更新情绪与疲劳','最新状态','代码'],['T02','读取心理状态','状态读数','代码'],['T06','估计动机与休息倾向','节奏因素','代码'],
+ ['S03','调整自发思考间隔','到达时机','代码'],['S01','选择回忆或休息','本次方向','代码'],['S01','反思或休息','心理事件','感知、思考、行动代理 / 代码']]],
+ ['挂念与唤醒','按计划','主题形成挂念后，自发思维可以选择继续跟进。','排期成功才绑定挂念。到期且空闲时执行，按计划编号回写进度，决定完成或续接。',[
+ ['E05','形成或更新挂念','当前挂念','思考代理 + 代码'],['T04','读取主题与关联计划','待跟进事项','代码'],['S04','决定是否安排活动','排期提议','思考代理'],
+ ['S02','登记并等待到期','空闲派发','代码'],['A05','读取进展并执行','执行摘要','思考代理 + 行动代理'],['F03','记录结果与续排','回写挂念','代码']]],
+ ['长期目标','按阶段','私聊或反思提出目标，保存阶段、完成标准与策略。','达标推进阶段，未达标保留差距。暂停、完成或放弃后退出调度候选。',[
+ ['E06','保存或修订目标','待复查阶段','代码'],['S05','筛选到期目标','候选目标','代码'],['S05','提议并绑定计划','到期唤醒','思考代理 + 代码'],
+ ['A05','按阶段执行','实际成果','行动代理'],['F03','关联执行结果','成果与标准','代码'],['F04','评估执行和策略','进度与差距','代码']]]
+]
+const circuitPage=$('#circuits'),routes=$('#routes'),map=$('#circuit-map')
+const indexed=new Map(tree.flatMap(g=>g[4].map(r=>[r[0],[g,r]])))
+function showCircuit(i){
+ const [name,clock,trigger,feedback,steps]=circuits[i]
+ for(const [k,b] of [...routes.children].entries())b.setAttribute('aria-pressed',String(i===k))
+ map.replaceChildren()
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 1200 550')
+ svg.setAttribute('aria-hidden','true')
+ svg.innerHTML='<defs><marker id="end" orient="auto" markerWidth="8" markerHeight="8" refX="7" refY="4"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker></defs>'
+ map.append(svg)
+ const center=el('section','circuit-center')
+ center.append(el('small','',clock+'　/　顺时针'),el('h2','',name),el('p','',trigger),el('p','',feedback))
+ map.append(center)
+ const positions=[[160,100],[600,100],[1040,100],[1040,450],[600,450],[160,450]]
+ steps.forEach(([id,title,out,actor],j)=>{
+  const [g,r]=indexed.get(id),[x,y]=positions[j],[u,v]=positions[(j+1)%6]
+  const dx=Math.sign(u-x),dy=Math.sign(v-y)
+  const line=document.createElementNS(svg.namespaceURI,'path')
+  line.setAttribute('d','M'+(x+dx*139)+' '+(y+dy*78)+'L'+(u-dx*144)+' '+(v-dy*82))
+  line.setAttribute('marker-end','url(#end)')
+  if(j===5)line.setAttribute('stroke-dasharray','7 5')
+  svg.append(line)
+  function at(n,a,b){n.style.left=a/12+'%';n.style.top=b/5.5+'%';map.append(n)}
+  at(el('span','edge-label',out),(x+u)/2,(y+v)/2)
+  const card=btn('',()=>{location.hash='tree/'+id},'station '+(actor.includes('代理')?actor.includes('代码')?'mixed':'ai':'auto'))
+  card.append(el('small','',String(j+1).padStart(2,'0')+'　'+id+' · '+r[1]),el('strong','',title),el('span','badge',actor))
+  info(card,g[1]+' / '+id+' · '+actor,title,r[3],'下一步：'+out+' → '+steps[(j+1)%6][1]+'。点击定位到架构树。')
+  at(card,x,y)
+ })
+}
+circuits.forEach(([name],i)=>routes.append(btn(name,()=>{location.hash='loops/'+i})))
+function page(){
+ hideTip()
+ const [tab,key]=location.hash.slice(1).split('/'),loop=tab==='loops'
+ circuitPage.hidden=!loop
+ document.body.classList.toggle('in-loop',loop)
+ $('#tree-tab').setAttribute('aria-pressed',String(!loop))
+ $('#loop-tab').setAttribute('aria-pressed',String(loop))
+ if(loop)showCircuit(circuits[key]?Number(key):0)
+ else if(indexed.has(key)){
+  query.value=filter.value='';folded=false;render();go(...indexed.get(key))
+ }else if(!canvas.childElementCount)render()
+ else fit()
+ window.scrollTo(0,0)
+}
+$('#tree-tab').onclick=()=>{location.hash='tree'}
+$('#loop-tab').onclick=()=>{location.hash='loops'}
+window.addEventListener('hashchange',page)
+page()
+</script></html>

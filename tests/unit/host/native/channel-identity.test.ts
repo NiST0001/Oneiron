@@ -7,7 +7,7 @@ import { channelPersonId } from '../../../../src/main/bots/channels/identity'
 import { groupWindow } from '../../../../src/main/bots/channels/group-window'
 import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 import { accountId } from '../../../../src/main/bots/channels/registry'
-import { sharedWindow } from '../../../../src/main/bots/shared-window'
+import { sharedWindow } from '../../../../src/main/bots/perception/shared-window'
 
 const account = { provider: 'qq', appId: '1', botId: 'a', secret: '' }
 const group = { kind: 'group' as const, conversation: '9', sender: '42', nickname: 'Lee', id: '1', text: 'hello' }

@@ -2,9 +2,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it, vi } from 'vitest'
-import { botState, thoughtStatus } from '../../../../src/main/bots/reflection'
-import { affect } from '../../../../src/main/bots/cognition/affect'
-import { recallMode, thoughtPlan } from '../../../../src/main/bots/thoughts'
+import { botState, thoughtStatus } from '../../../../src/main/bots/evolution/reflection'
+import { affect } from '../../../../src/main/bots/evolution/affect'
+import { thoughtDrive } from '../../../../src/main/bots/thinking/motivation'
+import { recallMode, recover, thoughtPlan } from '../../../../src/main/bots/evolution/rhythm'
 import { thoughtDefaults, toolMind } from '../../../../src/shared/bots'
 
 it('accumulates independent topics, rests before recall and recovers across restarts', async () => {
@@ -18,13 +19,14 @@ it('accumulates independent topics, rests before recall and recovers across rest
       if (op.action === 'cognition') return { revision: 0, social: [], character: [], strategy: [] }
     }, () => 0)
     const review = () => agent().review(async () =>
-      JSON.stringify({ interest: { topic: '星云', memoryId: id } }), false, vi.fn(), () => true)
+      JSON.stringify({ interest: { topic: id === 'a' ? '天体观测' : '仰望夜空', memoryId: id,
+        sameAs: id === 'b' ? '天体观测' : undefined } }), false, vi.fn(), () => true)
     await review()
     await review()
     expect((await thoughtStatus(root)).interests).toEqual([])
     id = 'b'
     await review()
-    expect(await thoughtStatus(root)).toMatchObject({ fatigue: 48, interests: [{ topic: '星云', strength: 30 }] })
+    expect(await thoughtStatus(root)).toMatchObject({ fatigue: 48, interests: [{ topic: '天体观测', strength: 30 }] })
     await agent().observe('wake')
     await agent().observe('rest')
     expect((await thoughtStatus(root)).fatigue).toBe(80)
@@ -35,8 +37,23 @@ it('accumulates independent topics, rests before recall and recovers across rest
     await review()
     expect(revision).toBe(4)
     time.mockReturnValue(now + 30 * 86400_000)
-    expect((await thoughtStatus(root)).interests).toEqual([{ topic: '星云', strength: 15 }])
+    expect((await thoughtStatus(root)).interests).toEqual([{ topic: '天体观测', strength: 15 }])
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }) }
+})
+
+it('draws for continuation and rest before planning with the same recovered readings', () => {
+  const now = new Date(2026, 1, 1, 12).getTime()
+  const current = recover(undefined, now)
+  current.affect.fatigue = 69.6
+  current.topics = [{ topic: '观测', motives: [{ kind: '探索', strength: 80, note: '再看看' }] }]
+  const draws = [0, 0.5, 0, 0, 0.35, 1]
+  const next = thoughtDrive(current, thoughtDefaults, () => draws.shift()!)
+  expect(next.thread?.topic).toBe('观测')
+  expect(next.drive).toMatchObject({ fatigue: 70, pace: 115 })
+  expect(next.rest()).toBe(false)
+  expect(draws).toHaveLength(4)
+  expect(next.plan(now)).toMatchObject({ direction: '回忆经历', consider: true, moodShift: 25, cues: { curiosity: 0.8 } })
+  expect(draws).toHaveLength(0)
 })
 
 it('mixes starting points and uses the semantic social drive', () => {

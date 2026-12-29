@@ -221,10 +221,11 @@ impl BotPanel {
                     let options = div().flex().flex_col().gap_2()
                         .child(pair(
                             self.field("/settings/reflectionSeedCount", tr("每次抽取的起点记忆条数"), false, window, cx),
-                            self.field("/settings/reflectionFanout", tr("每个起点每层联想条数（0 为关闭）"), false, window, cx)))
+                            self.field("/settings/reflectionFanout", tr("联想广度"), false, window, cx)))
                         .child(pair(
                             self.field("/settings/thoughts/randomness", tr("随机程度（0–100）"), false, window, cx),
-                            self.field("/settings/thoughts/depth", tr("联想深度（0 为只看起点）"), false, window, cx)))
+                            self.field("/settings/thoughts/depth", tr("联想深度"), false, window, cx)))
+                        .child(style::settings_hint(tr("联想广度决定每个起点每层最多想起几条记忆，深度决定最多联想几层。任一项为 0 时只回忆起点。"), self.palette))
                         .child(pair(
                             self.field("/settings/thoughts/moodSwing", tr("情绪波动（0–100）"), false, window, cx),
                             self.field("/settings/thoughts/initiative", tr("主动性（0–100）"), false, window, cx)))

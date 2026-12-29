@@ -2,11 +2,14 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { emptyUsage, type SubagentTask } from '../../../../src/main/agent/subagents'
-import { memoryBatch } from '../../../../src/main/bots/memory-batch'
-import { extractionPage, trackExtraction } from '../../../../src/main/bots/memory-history'
-import { evidenceReader } from '../../../../src/main/bots/memory-evidence'
+import { memoryBatch } from '../../../../src/main/bots/feedback/memory-batch'
+import { extractionPage, trackExtraction } from '../../../../src/main/bots/feedback/memory-history'
+import { conversation, groupEvidence, privateExperience, wakeExperience } from '../../../../src/main/bots/perception/experience'
+import { evidenceReader } from '../../../../src/main/bots/feedback/memory-evidence'
 import { mediaExtension } from '../../../../src/main/multimodal/runtime'
-import { dialogueTime, localTime } from '../../../../src/main/bots/time'
+import { dialogueTime, localTime } from '../../../../src/main/bots/perception/time'
+import { toolReceipts } from '../../../../src/main/bots/feedback/outcome'
+import { publishInitiative } from '../../../../src/main/bots/autonomy/initiative'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { observe } from '../../../../src/main/bots/cognition/social-store'
 import { cognitionContext } from '../../../../src/main/bots/cognition/store'
@@ -16,9 +19,38 @@ import { botSettings, toolMind, type BotOperation, type BotTurnEntry } from '../
 import { ONEIRON_TOOLS } from '../../../../src/shared/capabilities'
 import { expect, it } from 'vitest'
 import { SettingsManager, type ContextEvent, type SessionEntry } from '@earendil-works/pi-coding-agent'
-import { botContext, botSessionSettings } from '../../../../src/main/bots/context'
+import { botContext, botSessionSettings } from '../../../../src/main/bots/perception/context'
 
 const user = (content: string) => ({ role: 'user' as const, content, timestamp: 1 })
+
+it('distinguishes a completed tool from a failed call after steering', () => {
+  const base = { type: 'message' as const, parentId: null, timestamp: new Date().toISOString() }
+  const result = { role: 'toolResult' as const, toolCallId: 'a', toolName: 'read', content: [], isError: false, timestamp: 2 }
+  const entries: SessionEntry[] = [
+    { ...base, id: '1', message: result },
+    { ...base, id: '2', message: user('补充') },
+    { ...base, id: '3', message: { ...result, toolCallId: 'b', toolName: ONEIRON_TOOLS.group, isError: true } }
+  ]
+  expect(toolReceipts(entries)).toEqual({ used: true, succeeded: true, afterInput: false, groupImage: false })
+})
+
+it('links proactive contact to the published entry and respects a pause', async () => {
+  const sent: string[] = []
+  const publish = (text: string) => { sent.push(text); return 'entry' }
+  expect(await publishInitiative('稍后', true, publish)).toEqual({ spoken: false })
+  expect(await publishInitiative('你好', false, publish)).toMatchObject({
+    spoken: true, receipt: { id: 'entry', person: 'user', text: '你好' }
+  })
+  expect(sent).toEqual(['你好'])
+})
+
+it('retains only the published SDK message from a direct wake', async () => {
+  const { branch, calls } = await round('direct', false, { wake: true })
+  expect(branch[0]).toMatchObject({ id: 'reply-0', message: { content: [{ text: '提醒你喝水' }] } })
+  expect(calls.filter(op => op.action === 'retain')).toMatchObject([
+    { entries: [{ id: 'reply-0', role: 'assistant', text: '提醒你喝水' }] }
+  ])
+})
 
 it('keeps the Bot window free of summaries without changing worker or project compaction', () => {
   const settings = SettingsManager.inMemory({ compaction: { enabled: true } })
@@ -71,7 +103,7 @@ it.each(['length', 'aborted', 'error'] as const)('keeps only visible private con
 })
 
 async function round(mode: 'direct' | 'cognition', search: boolean,
-  options: { compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
+  options: { wake?: boolean; compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
     images?: NonNullable<SubagentTask['botStage']>['images']; textOnly?: boolean; textPerception?: boolean
     questions?: string[]; reviewImages?: boolean; perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
@@ -113,7 +145,8 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     let perception: SubagentTask['botStage'], thinking: SubagentTask['botStage'], actionPrompt: string | undefined
     const runtime = await createBotRuntime(async op => {
       calls.push(op)
-      if (op.action === 'profile') return bot
+      if (op.action === 'profile') return options.wake ? { ...bot, wakeup: { enabled: true } } : bot
+      if (op.action === 'wake.claim') return { id: op.id, at: Date.now(), intent: '喝水提醒' }
       if (op.action === 'workers') return {}
       if (op.action === 'cognition') return options.people ? cognitionContext(options.people, bot, op.query) :
         { social: [], strategy: [], character: [], revision: 0 }
@@ -124,6 +157,9 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: (_: string, id: string) => id === 'text' ? { ...model, id, input: ['text'] } : model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
+      if (task.botWakeup) return { name: task.name, status: 'completed',
+        answeredBy: { api: 'openai-completions', provider: model.provider, model: model.id },
+        text: JSON.stringify({ summary: '已到时间', message: '提醒你喝水' }) }
       if (task.name === 'memory') {
         reviews.push(stages.memory)
         await options.onReview?.(task)
@@ -172,7 +208,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       on: (key: string, fn: any) => { mediaHooks[key] = fn }
     } as any)
     const branch: { id: string; type: string; message: unknown }[] = []
-    const ctx = { abort: () => {}, sessionManager: { getBranch: () => branch, getSessionId: () => 'sid',
+    const ctx = { abort: () => {}, isIdle: () => true, sessionManager: { getBranch: () => branch, getSessionId: () => 'sid',
       appendMessage(message: unknown) {
         const id = 'reply-' + branch.length
         branch.push({ type: 'message', id, message })
@@ -181,6 +217,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       getLeafId: () => branch.at(-1)?.id ?? null }, ui: { notify: () => {} } }
     const request = runtime.tools.find(t => t.name === ONEIRON_TOOLS.memoryRequest)
     const requestHidden = request?.prepareLoadout?.({} as any)?.hiddenDeclarations?.includes(ONEIRON_TOOLS.memoryRequest) ?? false
+    if (options.wake) expect(await runtime.wake('water')).toBe('completed')
     let projected
     for (let i = 1; i <= (options.count ?? 1); i++) {
       const prompt = options.people ? (i === 1 ? '呱呱！我要给你介绍一个新朋友哦，他的名字叫未央，怎么样' : '还记得未央吗？') : 'hello'
@@ -203,7 +240,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       const local = { streamFunction: (..._args: unknown[]): any => { throw new Error('unexpected action request') } }
       runtime.bindPrivateStream(local)
       const message = options.thinking === '{"endTurn":true}' ? await local.streamFunction(model, {}).result()
-        : { role: 'assistant', content: [options.answer ?? []].flat().map(text => ({ type: 'text', text })),
+        : { role: 'assistant', content: [options.answer ?? '收到'].flat().map(text => ({ type: 'text', text })),
         stopReason: options.stopReason ?? 'stop', usage: emptyUsage() }
       const replacement = await hooks.message_end!({ message }, ctx)
       if (replacement) Object.assign(message, replacement.message)
@@ -365,7 +402,8 @@ it('hands the action agent a plan and current mood without a draft answer or soc
   expect(result.action.botState).toMatchObject({ emotion: '好奇', state: '良好' })
   expect(result.action).not.toHaveProperty('memorySearchResults')
   expect(JSON.stringify(result.action)).not.toMatch(/已经检查完毕|长乐|botStateUpdate|提过颜色/)
-  expect(result.actionPrompt).toContain('实际工具回执')
+  expect(result.actionPrompt).toContain('根据工具回执在内部核验结果')
+  expect(result.actionPrompt).toContain('最终只输出 [[PASS]]')
   expect(result.actionPrompt).toContain('以 decision 中的执行指令为本轮行动依据')
   expect(result.actionPrompt).toContain('跳过已完成的步骤')
   expect(result.calls).toContainEqual({ action: 'people', update: contacts, source: { turn: 'u2' } })
@@ -378,6 +416,12 @@ it('reports an action opt-out as missing text and requires a receipt for tools-o
   expect(JSON.stringify(result.branch)).not.toContain('[[PASS]]')
   expect(result.calls).toContainEqual(expect.objectContaining({ action: 'activity',
     run: expect.objectContaining({ role: 'action', status: 'failed' }) }))
+})
+
+it('skips private proposals and memory extraction after a missing action reply', async () => {
+  const { calls, reviews } = await round('cognition', false, { contacts: true, auto: true, interval: 1, answer: '' })
+  expect(calls.some(op => op.action === 'people')).toBe(false)
+  expect(reviews).toEqual([])
 })
 
 it('keeps a failed worker result visible to action alongside the plan', async () => {
@@ -554,12 +598,23 @@ it('reads pending worker answers and SDK calls, results and original images by b
         content: [{ type: 'text', text: 'result body' }, image], details: { internal: 'private' } } },
       { ...base, id: 'other', message: user('unrelated') }
     ]
+    const records = branch.slice(0, 3)
+    const workers = [{ session: 'worker-1', status: 'completed', text: 'worker answer' }]
+    const turn = privateExperience(records, workers, ['bot:1'])
+    expect(turn.users.map(row => row.id)).toEqual(['u'])
+    expect(groupEvidence(turn.users[0]!, records, true).map(item => item.kind)).toEqual(['call', 'result'])
+    expect(conversation(turn.users[0]!, 'reply', '')).toEqual(turn.users)
+    expect(conversation(turn.users[0]!, 'reply', 'sent')[1]).toMatchObject({ parentId: 'u', text: 'sent' })
+    const wake = wakeExperience('wake:p', { intent: 'read', summary: 'done' }, records, workers)
+    expect(wake.entries).toMatchObject([{ id: 'wake:p', role: 'assistant' }])
+    expect(wake.evidence.every(item => item.turn === 'wake:p')).toBe(true)
     await memoryBatch(path, true)('sid', branch, 0, 32, async () => { throw Error('early') },
-      [{ id: 'u', role: 'user', text: '', parentId: null }], 'auto', [], { ids: ['u', 'a', 'r'],
-        workers: [{ session: 'worker-1', status: 'completed', text: 'worker answer' }] })
+      turn.entries, 'auto', [], turn.references())
+    workers.length = 0
     const seen: string[] = []
     await memoryBatch(path, true)('sid', branch, 0, 32, async (entries, _, items) => {
       expect(entries.map(entry => entry.id)).toEqual(['u', 'a'])
+      expect(entries[0]?.linkPeers).toEqual(['bot:1'])
       expect(JSON.stringify(items)).not.toMatch(/private|unrelated/)
       const { index, read } = evidenceReader(items, async () => { throw Error('unexpected recall') })
       expect(JSON.stringify(index)).not.toMatch(/original|photo|result body|worker answer/)

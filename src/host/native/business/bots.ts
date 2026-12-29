@@ -1,5 +1,5 @@
 import { BotChannels } from '../../../main/bots/channels'
-import { checkWakeHours, wakeDefaults } from '../../../main/bots/wakeup'
+import { checkWakeHours, wakeDefaults } from '../../../main/bots/autonomy/wakeup'
 import { BotGroups, type GroupRunner } from '../../../main/bots/groups'
 import type { GroupEvent, GroupRequest } from '../../../shared/desktop-protocol/bot-groups'
 import { executeGroupRequest } from './bot-groups'
@@ -16,7 +16,7 @@ import { chatPort, localModels, localProvider } from '../../../main/bots/local-m
 import type { NativeBusinessDomain } from './types'
 
 import type { CognitionPage } from '../../../main/bots/cognition/store'
-import type { MindEdit } from '../../../main/bots/cognition/personality'
+import type { MindEdit } from '../../../main/bots/evolution/personality'
 
 interface Input extends MemoryInput {
   provider: string; appId: string; secret: string; endpoint?: string; groupMode?: GroupReception

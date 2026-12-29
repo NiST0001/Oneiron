@@ -5,16 +5,16 @@ import { botThinkingLevel, type AvatarImage, type Bot, type BotChannel, type Bot
 import { writeAtomicJson } from '../atomic-json-file'
 import type { SessionModelPreferenceStore } from '../app-settings'
 import { PostgresRuntime } from '../postgres/runtime'
-import { BotRepository, readJson, type BotSummary, type Identity } from './repository'
+import { BotRepository, readJson, reflecting, type BotSummary, type Identity } from './repository'
 import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-layout'
 import type { CognitionPage } from './cognition/store'
 import { mindOf } from '../../shared/bots'
-import { readMood, thoughtStatus } from './reflection'
-import { WakeSchedule } from './wakeup'
+import { readMood, thoughtStatus } from './evolution/reflection'
+import { WakeSchedule } from './autonomy/wakeup'
 import { historyPage } from './operation-history'
 import { BotMemory } from '../memory/bot-memory'
 
-type Entry = { paths: BotPaths; identity: Identity; location?: string }
+type Entry = { paths: BotPaths; identity: Identity; location?: string; reflecting?: boolean }
 const locationSuffix = '.location.json'
 
 export class BotCollection {
@@ -85,8 +85,8 @@ export class BotCollection {
           continue
         }
         if (this.deleting.has(summary.botId)) continue
-        const { organizationId, ...row } = summary
-        rows.push({ row, paths, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
+        const { organizationId, reflecting, ...row } = summary
+        rows.push({ row, paths, reflecting, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
       } catch (error) {
         if (!forUsage) throw error
         // Only an external pointer establishes ownership before bot.json is found.
@@ -107,6 +107,14 @@ export class BotCollection {
 
   private readonly schedules = new Map<string, WakeSchedule>()
   private wake?: (cwd: string, path: string, id: string, signal: AbortSignal) => Promise<string>
+
+  async reflectionEnabled(id: string, due = false) {
+    // Older summaries have no reflection setting. Read their profile on first dispatch.
+    const enabled = this.entries.get(id)?.reflecting
+    if (enabled !== undefined) return enabled
+    const repo = due ? await this.get(id) : await this.opened.get(id)
+    return repo ? reflecting(await repo.read()) : undefined
+  }
 
   async thoughtPace(id: string) {
     const entry = this.entries.get(id)
@@ -278,12 +286,12 @@ export class BotCollection {
       return { ...common, daily: (await repo.memorySettings()).progress, soul: { enabled, state, lastDay },
         collection: ['retain', 'daily'].map(role => runs?.get(role)).filter(Boolean) }
     }
-    const state = await this.memories(repo).cognition.status(bot, page)
+    const { accounts, ...state } = await this.memories(repo).cognition.status(bot, page)
     const workers = state.workers.map(({ session, worker: w }) => ({ session, model: w.model, thinkingLevel: w.thinkingLevel,
       closed: w.ended, runId: w.runId, run: runs?.get(session) }))
     const mind = mindOf(settings)
-    return { ...common, ...state, workers, mind, persona: settings.persona, reflecting: !!(settings.reflection && mind.memory && bot.embedding),
-      emotion: mind.mood ? await readMood(repo.paths.runtime) : null, reflection: await thoughtStatus(repo.paths.runtime),
+    return { ...common, ...state, workers, mind, persona: settings.persona, reflecting: reflecting(bot),
+      emotion: mind.mood ? await readMood(repo.paths.runtime) : null, reflection: await thoughtStatus(repo.paths.runtime, accounts),
       cognition: await meta('cognition') }
   }
 

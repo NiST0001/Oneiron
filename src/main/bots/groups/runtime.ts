@@ -1,7 +1,9 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
+import { conversation } from '../perception/experience'
+import { replyError } from '../feedback/outcome'
 import { replyLines } from '../channels/replies'
-import { dialogueTime } from '../time'
-import { recentLinkPeers } from '../cognition/people'
+import { dialogueTime } from '../perception/time'
+import { recentLinkPeers } from '../thinking/people'
 import type { GroupRunner, GroupTurn } from '../groups'
 import { afterContinue, CONTINUE, groupContext, replyBody } from './context'
 export type { GroupCommand, GroupReporter } from './activity'
@@ -79,7 +81,8 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
   signal.throwIfAborted()
   if (delay) return { text: '', waitSeconds: delay }
   if (!text && !turn.externalChannel && !prepared.endTurn && silence !== 'tools') {
-    return serial ? { text, error: '行动没有返回回复正文' } : { text }
+    const error = replyError(text, serial, false)
+    return error ? { text, error } : { text }
   }
 
   const warnings: string[] = []
@@ -101,9 +104,9 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
         const id = mind.people && m.id.startsWith('bot:') ? ` [${m.id}]` : ''
         return i ? `${m.name}${id}：${m.text}` : `【群聊：${room.name}】${id}${user.text}`
       })
-    const entries: BotTurnEntry[] = [{ id: sourceId, parentId: null, time: user.time, role: 'user', text: input.join('\n'), ...evidence }]
     const lines = turn.externalChannel ? undefined : replyLines(text)
-    if (text) entries.push({ id: turn.id, parentId: sourceId, role: 'assistant', text: lines?.map(line => line.text).join('\n') ?? text })
+    const entries = conversation({ id: sourceId, parentId: null, time: user.time, role: 'user',
+      text: input.join('\n'), ...evidence }, turn.id, lines?.map(line => line.text).join('\n') ?? text)
     await runtime.remember(entries, (lines?.length ?? 0) > 1).catch(error => warnings.push(String(error)))
   }
   return { text, continueDiscussion, ...(silence && { silence }), ...(replySeq !== undefined && { replySeq }), warning: warnings.join('\n') }

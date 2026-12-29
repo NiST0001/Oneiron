@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { duplexPair } from 'node:stream'
 import { SettingsManager, type AgentSession, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { expect, it, vi } from 'vitest'
@@ -8,10 +9,13 @@ import { attachPolicyOwnerPipe, connectPermissionRuntimeChannel } from '../../..
 import { groupBot } from '../../../../src/main/agent/agent-bridge/bot-reflection'
 import { runDesktopCommand } from '../../../../src/main/agent/desktop-commands'
 import { createSubagentRunner, emptyUsage } from '../../../../src/main/agent/subagents'
+import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 import type { GroupProgress, GroupTurn } from '../../../../src/main/bots/groups'
 import { groupActivity, type GroupCommand } from '../../../../src/main/bots/groups/activity'
 import { prepareMessages } from '../../../../src/main/bots/groups/context'
+import { GroupUsage } from '../../../../src/main/bots/groups/usage'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
+import type { UsageReceipt } from '../../../../src/main/bots/feedback/usage'
 import { botSettings, type Bot } from '../../../../src/shared/bots'
 
 const create = vi.hoisted(() => vi.fn())
@@ -152,6 +156,33 @@ it('distinguishes quoted zero from missing prices across stages and direct memor
   other.record(free, 'unknown')
   other.record(free, 'known')
   expect(other.usage).toEqual({ tokens: 6, cost: 0, partial: true })
+})
+
+it('attributes action and memory receipts to the same delivery and member with matching price coverage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-usage-'))
+  const journal = new ChannelJournal(root), db = new DatabaseSync(':memory:')
+  try {
+    db.exec("CREATE TABLE rooms(id TEXT PRIMARY KEY); INSERT INTO rooms VALUES('group')")
+    const groups = new GroupUsage(db)
+    const message = { id: 'm', kind: 'group' as const, conversation: 'room', sender: 'a', text: 'hello' }
+    const seq = journal.receive('account', message)!
+    const record = (usage: UsageReceipt) => {
+      groups.record('group', seq, 1, member.botId, usage)
+      journal.record(seq, 'account', message, usage)
+    }
+    record({ tokens: 2 })
+    record({ tokens: 3 })
+    expect(journal.activity('account')[0]).toMatchObject({ tokens: 5, cost: null, partial: 0 })
+    record({ tokens: 4, cost: 0 })
+    record({ tokens: 1, cost: 0.25, partial: true })
+    journal.record(seq, 'account', { ...message, sender: 'other' }, { tokens: 50, cost: 10 })
+    expect(journal.activity('account')[0]).toMatchObject({ tokens: 10, cost: 0.25, partial: 1 })
+    expect(groups.summary('group').members).toEqual([{ botId: member.botId, tokens: 10, cost: 0.25, partial: true }])
+  } finally {
+    journal.close()
+    db.close()
+    await rm(root, { force: true, recursive: true })
+  }
 })
 
 it('hides a continuation request split across streaming deltas', () => {

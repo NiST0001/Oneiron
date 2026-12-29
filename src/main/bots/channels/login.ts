@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { ChannelPictureRequest, QQChatRequest } from '../../../shared/bots'
-import { nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
+import { chatPost, sendPost, sentPictures, type Pictures } from './social-action'
 import { pictureAction } from './onebot11/library'
 import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
-import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type Outgoing, type Peer, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
+import { DeliveryError, type Account, type ChannelEvents, type ConnectionState, type IncomingText, type Peer, type ReplyLine, type ReplyPart, type TextAdapter } from './adapter'
 import { attributedReply, type ReplyLink } from './journal/groups'
 import type { ChannelJournal, Delivery } from './journal'
 import { accountId, permitted, samePeer } from './registry'
@@ -184,14 +184,24 @@ export class Login {
     try { return await task } finally { this.outgoing.delete(task) }
   }
 
-  private indexSent(seq: number, messageId: string, input: Outgoing, count: number) {
-    this.journal.indexPictures(seq, messageId, Array.from({ length: count }, (_, i) => {
-      const picture = input.pictures?.[i]
-      const file = picture && 'file' in picture ? picture.file : input.file
-      const mime = file ? nativeAttachmentMimeType(file) : picture && 'face' in picture ? 'image/gif' : undefined
-      return { url: '', name: '', mime: mime ?? 'image/jpeg', author: this.account.appId,
-        face: picture && 'face' in picture ? picture.face : undefined }
-    }))
+  private interacted(peer: Peer) {
+    if (peer.kind === 'group') this.replied.set(peer.id, Date.now())
+  }
+
+  private recordPost(peer: Peer, inTurn?: (part: ReplyPart) => number) {
+    return (part: ReplyPart, pictures?: Pictures) => {
+      this.interacted(peer)
+      try {
+        const seq = inTurn ? inTurn(part) : this.journal.outgoing(this.id, peer, part.id, part.text, part.refIdx)
+        if (pictures && this.account.provider === 'onebot11') {
+          this.journal.indexPictures(seq, part.id, sentPictures(pictures, this.account.appId))
+        }
+      } catch (error) {
+        if (inTurn) throw error
+        this.problem = 'journal'
+      }
+      if (!inTurn) this.changed()
+    }
   }
 
   async targetAction(action: { chat: QQChatRequest } | { picture: ChannelPictureRequest }, peer: Peer, toolSignal?: AbortSignal) {
@@ -211,28 +221,13 @@ export class Login {
       return settings.mode !== 'off' && (!reading || settings.proactiveRead) && (!sending || settings.mode !== 'silent')
     }
     const check = () => { if (!active()) throw new Error('目标离线、已屏蔽或群设置未开放该操作') }
-    const record = (part: ReplyPart, input?: Outgoing, count = 0) => {
-      if (group) this.replied.set(peer.id, Date.now())
-      try {
-        const seq = this.journal.outgoing(this.id, peer, part.id, part.text)
-        if (input) this.indexSent(seq, part.id, input, count)
-        this.changed()
-      } catch { this.problem = 'journal'; this.changed() }
-    }
+    const record = this.recordPost(peer)
     const run = async () => {
       check()
-      if ('chat' in action) {
-        const { result, sent } = await this.adapter.chat!(current, action.chat, signal, active)
-        if (sent) record(sent)
-        else check()
-        return result
-      }
-      return pictureAction(action.picture, this.account, current, this.journal, this.adapter, signal, active, async (input, count) => {
+      if ('chat' in action) return chatPost(this.adapter, current, action.chat, signal, active, record, check)
+      return pictureAction(action.picture, this.account, current, this.journal, this.adapter, signal, active, (input, count) => {
         check()
-        const receipt = await this.adapter.send!(peer, input, signal, active)
-        const messageId = typeof receipt === 'string' ? receipt : receipt.id
-        record({ id: messageId, text: '[图片]'.repeat(count) + (input.text ? ' ' + input.text : '') }, input, count)
-        return { messageId }
+        return sendPost(this.adapter, peer, input, signal, active, record, count)
       })
     }
     const task = run()
@@ -305,19 +300,7 @@ export class Login {
       }
       const allowed = () => active() && !signal.aborted && (!this.groups || this.groups.rooms.get(id)?.proactive === true)
       if (!allowed()) throw new Error('已取消群消息发送')
-      const receipt = await this.adapter.send!(peer, { text, face, file, kind: media }, signal, allowed)
-      const { id: messageId, refIdx } = typeof receipt === 'string' ? { id: receipt, refIdx: undefined } : receipt
-      const summary = [text, face != null && '[表情 ' + face + ']', media && '[' + media + ']'].filter(Boolean).join(' ')
-      try {
-        if (kind === 'group') this.replied.set(id, Date.now())
-        const seq = this.journal.outgoing(this.id, peer, messageId, summary, refIdx)
-        if (this.account.provider === 'onebot11' && media === 'image' && file) {
-          this.journal.indexPictures(seq, messageId, [{ name: '', url: '', author: this.account.appId,
-            mime: nativeAttachmentMimeType(file) ?? 'image/jpeg' }])
-        }
-        this.changed()
-      } catch { this.problem = 'journal'; this.changed() }
-      return { messageId }
+      return sendPost(this.adapter, peer, { text, face, file, kind: media }, signal, allowed, this.recordPost(peer))
     }
     const task = run()
     this.outgoing.add(task)
@@ -337,6 +320,7 @@ export class Login {
     let { message: m, seq } = target
     if (reader) this.batches.begin(m.conversation)
     const grouped = m.kind === 'group'
+    const peer: Peer = { kind: grouped ? 'group' : 'user', id: m.conversation }
     const cancel = new AbortController(), { signal } = cancel
     const chat = JSON.stringify([this.id, m.kind, m.conversation])
     let expires = m.expiresAt ?? this.adapter.expiresAt?.(m)
@@ -417,8 +401,8 @@ export class Login {
         const messages = room?.messages ?? recentMessages([...previous.messages, { seq: seq * 2, botId: null, personId: channelPersonId(this.account, m), name: m.nickname || m.sender,
           text: m.text, time: m.timestamp ?? Date.now(), notice: 0, quote: previous.quote }], bot.settings)
         return { id: randomUUID(), group, member, messages, phase: 'direct', externalChannel: true,
-          channelMessages: this.account.provider === 'onebot11' ? input.map(({ seq, message }) =>
-            ({ seq: seq * 2, messageId: message.id, quoteId: message.quoteId })) : undefined,
+          channelMessages: input.map(({ seq, message }) =>
+            ({ seq: seq * 2, messageId: message.id, quoteId: message.quoteId })),
           channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
           channelAppId: this.account.appId, channelOwner: ownerBatch(bot.settings.qqOwners, this.account, input) &&
             ownerBatch(this.owners ?? refreshedOwners ?? bot.settings.qqOwners, this.account, input),
@@ -468,32 +452,22 @@ export class Login {
           reading = false
           mark('running')
           const id = turn.id
+          const record = this.recordPost(peer, part => {
+            toolReplies.push(part)
+            mark('running', '', '', '', [part])
+            return seq
+          })
           const replyImage = async (request: ChannelPictureRequest, toolSignal?: AbortSignal) => {
             const sending = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
             const allowed = () => !sending.aborted && this.current.has(id) && active() && !expired()
             if (!allowed()) throw new Error('渠道消息已结束')
-            const peer = { kind: grouped ? 'group' as const : 'user' as const, id: m.conversation }
-            return pictureAction(request, this.account, m, this.journal, this.adapter, sending, allowed, async (input, count) => {
-              const receipt = await this.adapter.send!(peer, input, sending, allowed)
-              const messageId = typeof receipt === 'string' ? receipt : receipt.id
-              const part = { id: messageId, text: '[图片]'.repeat(count) + (input.text ? ' ' + input.text : '') }
-              toolReplies.push(part)
-              if (grouped) this.replied.set(m.conversation, Date.now())
-              mark('running', '', '', '', [part])
-              this.indexSent(seq, messageId, input, count)
-              return { messageId }
-            })
+            return pictureAction(request, this.account, m, this.journal, this.adapter, sending, allowed,
+              (input, count) => sendPost(this.adapter, peer, input, sending, allowed, record, count))
           }
           const chatAction = async (request: QQChatRequest, toolSignal?: AbortSignal) => {
             const sending = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
             const allowed = () => !sending.aborted && this.current.has(id) && active() && !expired()
-            const { result, sent } = await this.adapter.chat!(m, request, sending, allowed)
-            if (sent) {
-              toolReplies.push(sent)
-              if (grouped) this.replied.set(m.conversation, Date.now())
-              mark('running', '', '', '', [sent])
-            }
-            return result
+            return chatPost(this.adapter, m, request, sending, allowed, record)
           }
           const revokeIfNeeded = (latest: string) => {
             if (!ownerBatch(latest, this.account, [...batch, ...additions])) cancel.abort()
@@ -576,12 +550,6 @@ export class Login {
         routed.push({ length: line.text.length, quote })
         return quote?.id ?? ''
       }
-      const confirmed = (sent: string, parts?: ReplyPart[], messageId?: string) => {
-        if (!routed.length || !sent) return
-        const receipts = parts?.length ? parts : [{ id: messageId, text: sent }]
-        links = [...toolReplies.map(part => ({ partId: part.id, length: part.text.length })),
-          ...receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))]
-      }
       const settleMemory = async (text: string) => {
         const sent = withToolReplies(text)
         if (!memory || !active() || (!sent && memory.continuation)) return
@@ -602,22 +570,25 @@ export class Login {
       }
       mark('sending')
       let result: Awaited<ReturnType<TextAdapter['reply']>>
+      let failure: string | undefined
       try { result = await sendReplies(this.adapter, m, lines, signal, () => active() && !expired(), resolveQuote) }
       catch (error) {
         const partial = error instanceof DeliveryError ? error : undefined
         if (!partial?.sent && stopped()) return
-        this.problem = 'send'
-        if (grouped && partial?.sent) this.replied.set(m.conversation, Date.now())
-        confirmed(partial?.sent ?? '', partial?.parts)
-        mark('failed', partial?.message ?? this.problem, partial?.sent, '', partial?.parts)
-        return settleMemory(partial?.sent ?? '')
+        failure = partial?.message ?? 'send'
+        result = { sent: partial?.sent ?? '', parts: partial?.parts, rest: '' }
       }
       if (!active() && !result?.sent && !result?.parts?.length && !result?.messageId) { stopped(); return }
-      this.problem = undefined
-      if (grouped) this.replied.set(m.conversation, Date.now())
+      this.problem = failure === undefined ? undefined : 'send'
       const sent = result?.sent ?? lines[0]!.text
-      confirmed(sent, result?.parts, result?.messageId)
-      mark(result?.rest ? 'more' : 'sent', '', sent, result?.restLines ?? result?.rest, result?.parts ?? result?.messageId)
+      if (failure === undefined || sent) this.interacted(peer)
+      if (routed.length && sent) {
+        const receipts = result?.parts?.length ? result.parts : [{ id: result?.messageId, text: sent }]
+        links = [...toolReplies.map(part => ({ partId: part.id, length: part.text.length })),
+          ...receipts.map((part, i) => ({ ...routed[i], partId: part.id, length: part.text.length }))]
+      }
+      mark(failure !== undefined ? 'failed' : result?.rest ? 'more' : 'sent', failure ?? '', sent,
+        result?.restLines ?? result?.rest, result?.parts ?? result?.messageId)
       await settleMemory(sent)
     }
     const task = this.scheduler.run(chat, signal, run).catch(() => {

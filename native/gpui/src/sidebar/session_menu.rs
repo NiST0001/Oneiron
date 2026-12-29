@@ -1,7 +1,6 @@
 use gpui::{AnyElement, Bounds, Context, Div, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, Role, Stateful, Window, div, point, prelude::*, px, rgb, rgba};
 use gpui_base::Button;
 use oneiron_native_dev::scroll::SmoothViewport;
-use oneiron_raytrace_lab::glass_surface::GlassPose;
 use oneiron_native_dev::conversation_state::ConversationTarget;
 use oneiron_ui::animation::ScalarTransition;
 
@@ -452,10 +451,12 @@ impl SidebarView {
             let index = menu.items.iter().position(|item| item.action == MOVE)?;
             Some(folder_bounds(bounds, size, top + px(header) + item_height * index as f32, rows.len()))
         });
-        let plate = |id, title: &str, bounds| Self::menu_plate(id, title, bounds, forced)
-            .when(!forced, |d| d.child(stack.layer(CORNER, Some(GlassPose::default().context_menu()))));
-        let popup = if sub.is_some() { plate("session-row-menu", &name, bounds) }
-            else { Self::row_menu_frame(&name, bounds, forced, glass) };
+        // Both plates paint inline. Close the shared replay at Root before either
+        // overflow mask clips the union to just one of the two menus.
+        let popup = if sub.is_some() {
+            Self::menu_plate("session-row-menu", &name, bounds, forced)
+                .when(!forced, |d| d.child(stack.inline_menu(CORNER, None)))
+        } else { Self::row_menu_frame(&name, bounds, forced, glass) };
         let popup = popup.text_color(ink)
             .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 if sub.is_some_and(|bounds| bounds.contains(&event.position)) { return; }
@@ -520,7 +521,8 @@ impl SidebarView {
         if menu.items.len() == menu.main_count {
             folders = folders.child(div().px(px(7.)).text_size(px(14.)).truncate().child(crate::i18n::tr("暂无其他可移入的文件夹")));
         }
-        let child = plate("session-folder-menu", MOVE.label(), bounds).text_color(ink)
+        let child = Self::menu_plate("session-folder-menu", MOVE.label(), bounds, forced).text_color(ink)
+            .when(!forced, |d| d.child(stack.inline_menu(CORNER, Some(glass.clone()))))
             .child(div().relative().size_full().p(px(PADDING)).child(folders));
         Some(div().absolute().inset_0().child(popup).child(child).into_any_element())
     }

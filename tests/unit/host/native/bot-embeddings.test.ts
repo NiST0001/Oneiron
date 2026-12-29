@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { botState } from '../../../../src/main/bots/reflection'
+import { botState } from '../../../../src/main/bots/evolution/reflection'
 import { BotCollection } from '../../../../src/main/bots/collection'
 import { digest } from '../../../../src/main/bots/postgres-schema'
 import { embeddingOptions, providerEmbedding } from '../../../../src/main/memory/embeddings'
@@ -150,7 +150,8 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('refines only the sampled memorie
       ({ operation: 'remember', content, weight: 60, confidence: 92 })) })
     const state = botState(repo.paths.runtime, async op => {
       if (op.action === 'profile' || op.action === 'activity' || op.action === 'wakeup' || op.action === 'wake.claim' || op.action === 'group' || op.action === 'recentGroups' || op.action === 'avatar'
-        || op.action === 'channelRead' || op.action === 'blockSender' || op.action === 'replyImage' || op.action === 'napcat') throw new Error(op.action)
+        || op.action === 'channelRead' || op.action === 'channelConnection' || op.action === 'blockSender'
+        || op.action === 'qqManage' || op.action === 'qqChat' || op.action === 'replyImage' || op.action === 'napcat') throw new Error(op.action)
       return memory.execute(bot, op)
     }, () => 0.5)
     const publish = vi.fn()
@@ -211,6 +212,8 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
     bot.settings.reflectionFanout = 3
     const sources = await memory.execute(bot, { action: 'reflect' }) as Fact[]
     expect(sources).toHaveLength(2)
+    const linked = await memory.execute(bot, { action: 'reflect', mode: 'mood', anchorId: sources[0]!.id }) as Fact[]
+    expect(linked[0]?.id).toBe(sources[1]!.id)
     await memory.execute(bot, { action: 'note', sources, summary: 'test' })
     expect(fetch).toHaveBeenCalledTimes(2)
     const recall = () => memory.execute(bot, { action: 'recall', query: 'test' })
@@ -231,7 +234,7 @@ it.runIf(process.env.ONEIRON_BOT_RUNTIME_ROOT)('stores and recalls arbitrary nat
       const chain = await memory.execute(bot, { action: 'reflect', mode, mood: 'three' }) as (Fact & { depth: number })[]
       expect(chain.map(f => f.depth)).toEqual([0, 1, 1, 2, 2, 3, 3])
       expect(new Set(chain.map(f => f.id)).size).toBe(7)
-      if (mode === 'mood') expect(chain[0]?.content).toBe('three')
+      if (mode === 'mood') expect(chain[0]?.depth).toBe(0)
     }
     width = 2560
     expect(await recall()).toEqual([])

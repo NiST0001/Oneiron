@@ -422,7 +422,7 @@ impl BotPanel {
                 "/settings/stageMaxTurns" | "/settings/workerMaxTurns" | "/settings/reflectionFanout" => match value.trim().parse::<u32>() {
                     Ok(n) => json!(n),
                     Err(_) if *path == "/settings/reflectionFanout" => {
-                        self.error = Some(crate::i18n::tr("发散记忆条数请填写非负整数。").into()); return;
+                        self.error = Some(crate::i18n::tr("联想广度请填写非负整数。").into()); return;
                     }
                     Err(_) => { self.error = Some(crate::i18n::tr("轮次上限请填写非负整数。").into()); return; }
                 },

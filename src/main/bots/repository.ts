@@ -5,7 +5,7 @@ import { sessionFileParts } from '../agent/agent-bridge/session-source'
 import { isDeepStrictEqual } from 'node:util'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { currentCapabilityId } from '../../shared/capabilities'
-import { botSettings, dailyDefault, defaultBotLimits, defaultBotWindow, thoughtDefaults, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
+import { botSettings, mindOf, dailyDefault, defaultBotLimits, defaultBotWindow, thoughtDefaults, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../atomic-json-file'
 import { PostgresRuntime, transaction } from '../postgres/runtime'
 import type { BotPaths } from './storage-layout'
@@ -21,7 +21,13 @@ export async function readJson<T>(path: string, initial: T): Promise<T> {
   return text ? JSON.parse(text) : initial
 }
 export interface Identity { botId: string; organizationId: string }
+export function reflecting(bot: Bot) {
+  return bot.settings.mode === 'cognition' &&
+    !!(bot.settings.reflection && bot.embedding && mindOf(bot.settings).memory)
+}
+
 export interface BotSummary extends Identity {
+  reflecting?: boolean
   avatar?: string
   name: string; status: Bot['status']; mode: Bot['settings']['mode']
 }
@@ -195,6 +201,7 @@ export class BotRepository {
   private async summary(avatar?: string | null) {
     const bot = await this.read()
     const summary: BotSummary = { ...this.identity, name: bot.name, status: bot.status, mode: bot.settings.mode }
+    if (bot.settings.mode === 'cognition') summary.reflecting = reflecting(bot)
     await this.editSettings(async () => {
       const picture = avatar === undefined ? await this.avatar() : avatar
       if (picture) summary.avatar = picture

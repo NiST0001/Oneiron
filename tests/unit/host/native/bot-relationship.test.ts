@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { toolMind, type BotOperation, type PeopleUpdate } from '../../../../src/shared/bots'
-import { deliberate, perceptionNotes, thinkingNotes } from '../../../../src/main/bots/cognition/deliberation'
-import { remainingProposals, relationshipTool } from '../../../../src/main/bots/cognition/relationship-tool'
+import { deliberate, perceptionNotes, thinkingNotes } from '../../../../src/main/bots/thinking/deliberation'
+import { remainingProposals, relationshipTool } from '../../../../src/main/bots/action/relationship-tool'
 import { permissionExecutionCategories } from '../../../../src/main/tool-permissions'
 
 it('queries the directory and commits tool edits independently of later action results', async () => {

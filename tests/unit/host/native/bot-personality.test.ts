@@ -1,11 +1,13 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect } from 'vitest'
 import { withCognition, dbTest } from './cognition-db'
 import { transaction } from '../../../../src/main/postgres/runtime'
 import { botSettings, mindOf, toolMind, type Bot, type BotOperation } from '../../../../src/shared/bots'
 import { changeMind as apply, project, snapshot } from '../../../../src/main/bots/cognition/personality-store'
-import { botState } from '../../../../src/main/bots/reflection'
+import { botState } from '../../../../src/main/bots/evolution/reflection'
 import { runGroupTurn } from '../../../../src/main/bots/groups/runtime'
-import { observe, peopleContext, peoplePage } from '../../../../src/main/bots/cognition/social-store'
+import { observe, peopleContext, peoplePage, userAccounts } from '../../../../src/main/bots/cognition/social-store'
 
 const changeMind = (...[db, op, settings]: Parameters<typeof apply>) => transaction(db, () => apply(db, op, settings))
 const mind = { ...toolMind, growth: true, personality: true }
@@ -36,9 +38,18 @@ dbTest('separates two profiles, deduplicates evidence and resumes after lock and
     await changeMind(a, { ...lock, revision: 4, edit: 'reset' }, mind)
     const page = await snapshot(a, 0, t.id)
     expect(page.traits).toEqual([])
+    expect(page.growthScores).toEqual({})
     expect(page.total).toBe(5)
     expect(page.history.at(-1)?.sources[0]).toMatchObject({ id: 'a', revision: 0 })
   })
+})
+
+dbTest('ranks traits by recalled evidence even when a different name occurs verbatim', async db => {
+  const op = sample(0, 1)
+  op.insights.push({ ...op.insights[0]!, name: '观察夜空', sourceIds: ['c', 'd'] })
+  op.facts.push(...sample(0, 1, ['c','d']).facts)
+  await changeMind(db, op, mind)
+  expect((await project(db, mind, '探索', ['c'])).character[0]?.name).toBe('观察夜空')
 })
 
 dbTest('pages updates, shares evidence snapshots and rolls back a failed batch', async db => {
@@ -50,6 +61,11 @@ dbTest('pages updates, shares evidence snapshots and rolls back a failed batch',
   expect((await project(db, mind, '特征29')).character).toHaveLength(12)
   const page = await snapshot(db, 12)
   expect(page.total).toBe(30)
+  const quality = page.traits.reduce((sum, t) => sum + 0.6 * t.confidence + 0.4 * t.stability, 0) / 30
+  // All 30 traits cite the same two memories, even across history pages.
+  expect(page.growthScores.growth).toBeCloseTo(quality * Math.sqrt(30 / 33 * 2 / 10))
+  const filtered = await snapshot(db, 0, page.traits[0]!.id, Date.now() + 10000)
+  expect(filtered.growthScores.growth).toBeCloseTo(page.growthScores.growth!)
   expect(page.history[0]?.after?.name).toBe('特征17')
   expect((await snapshot(db, 24)).history).toHaveLength(6)
   expect((await snapshot(db, 0, '', Date.now() + 10000)).total).toBe(0)
@@ -87,6 +103,35 @@ dbTest('reuses reflection for all modules and only projects enabled information 
   expect(tool.social.map(t => t.kind)).toEqual(['preference'])
   expect(JSON.stringify(tool).length).toBeLessThan(JSON.stringify(active).length)
   expect(JSON.stringify(active)).not.toContain('经历 a')
+})
+
+dbTest('moves old account links into the user profile without exposing them through contacts', async (db, root) => {
+  const path = join(root, 'reflection.json')
+  await writeFile(path, JSON.stringify({ recent: [], rhythm: {
+    interests: [], fatigue: 15, at: Date.now(), myQQ: ['qq:12345']
+  } }))
+  const owner = { name: '星' }, enabled = { ...mind, people: true }
+  const open = () => botState(root, async op => {
+    if (op.action === 'cognition') return { accounts: await userAccounts(db) }
+    if (op.action === 'user.accounts') return userAccounts(db, op.accounts)
+  })
+  const state = open()
+  await state.context('')
+  await state.observe('tool')
+  const { rhythm } = JSON.parse(await readFile(path, 'utf8'))
+  expect(rhythm.myQQ).toBeUndefined()
+  expect(rhythm.fatigue).toBeUndefined()
+  expect(rhythm.affect.fatigue).toBeGreaterThan(19)
+  await observe(db, owner, enabled, { action: 'people', source: { turn: '1' },
+    update: { people: [{id: 'user', impression: '细心'}] } })
+  expect(JSON.stringify(await peopleContext(db, owner, enabled, ''))).not.toContain('12345')
+  const again = open()
+  await again.context('')
+  const view = () => again.outlook([[{ person: 'qq:12345', room: 'r', replyId: '1' }]])
+  expect((await view()).windows[0]?.speakers[0]?.knownAs).toBe('user')
+  await again.observe('chat', { myQQ: { remove: ['12345'] } }, [], [], undefined, '12345 已停用')
+  expect(await userAccounts(db)).toEqual([])
+  expect((await view()).windows[0]?.speakers[0]?.knownAs).toBe('qq:12345')
 })
 
 dbTest('discovers people and links from cited memories without replacing newer observations', async (db, root) => {

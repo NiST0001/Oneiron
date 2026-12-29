@@ -1,6 +1,6 @@
 import type { Client } from 'pg'
 import { createHash, randomUUID } from 'node:crypto'
-import type { MindEdit } from '../bots/cognition/personality'
+import type { MindEdit } from '../bots/evolution/personality'
 import { CognitionStore } from '../bots/cognition/store'
 import { defaultBotLimits, thoughtDefaults, type Bot, type BotOperation, type BotTurnEntry, type Fact, type MemoryChange } from '../../shared/bots'
 import type { BotRepository } from '../bots/repository'
@@ -11,12 +11,13 @@ import { embeddingOptions } from './embeddings'
 import type { Meter } from './extract'
 import { rateFact, score, visibleFact } from './scores'
 import { OrdinaryMemory } from './ordinary'
-import { extractionPage } from '../bots/memory-history'
+import { extractionPage } from '../bots/feedback/memory-history'
 import { historyPage } from '../bots/operation-history'
 import { distillSoul } from '../bots/soul'
 
 const table = 'oneiron_cognition_memory.facts'
 const fields = 'id,content,weight,confidence,revision::integer AS revision,scored_at::float8 AS "scoredAt"'
+const projection = `${fields}, evidence_at::float8 AS "evidenceAt"`
 const scope = 'organization_id=$1 AND bot_id=$2 AND workspace_binding_id=$3'
 const params = (bot: Bot) => [bot.organizationId, bot.botId, bot.workspaceBindingId]
 const evidence = `${scope} AND model_binding=$4 AND weight>0 AND substr(id::text,15,1)<>'8'`
@@ -36,16 +37,14 @@ async function sample(db: Client, bot: Bot, request: ReflectionRequest) {
   let order = '-ln(1-random())/weight'
   if (mode === 'random') order = 'random()'
   if (mode === 'neglected') order = 'COALESCE(reflected_at, to_timestamp(evidence_at/1000.0), updated_at) ASC NULLS FIRST, random()'
-  if (mode === 'mood' && request.mood) {
-    args.push(request.mood)
-    order = 'CASE WHEN strpos(content,$6)>0 THEN 0 ELSE 1 END, ' + order
-  }
-  const anchor = mode === 'recent' ? `WITH anchor AS MATERIALIZED (
+  if (request.anchorId) args.push(request.anchorId)
+  const anchored = request.anchorId || mode === 'recent'
+  const anchor = anchored ? `WITH anchor AS MATERIALIZED (
     SELECT id,embedding,dimensions FROM ${table} WHERE ${evidence}
+    ${request.anchorId ? 'AND id::text=$6' : ''}
     ORDER BY evidence_at DESC NULLS LAST, updated_at DESC NULLS LAST, id LIMIT 1)` : ''
-  if (mode === 'recent') order = `CASE WHEN dimensions=(SELECT dimensions FROM anchor) AND id<>(SELECT id FROM anchor)
-    THEN (embedding OPERATOR(oneiron_vector.<=>) (SELECT embedding FROM anchor)) + random()*0.08 END NULLS LAST`
-  const projection = `${fields}, evidence_at::float8 AS "evidenceAt"`
+  if (anchored) order = `CASE WHEN dimensions=(SELECT dimensions FROM anchor) AND id<>(SELECT id FROM anchor)
+    THEN (embedding OPERATOR(oneiron_vector.<=>) (SELECT embedding FROM anchor)) + random()*0.08 END NULLS LAST, ${order}`
   const { rows } = await db.query(`${anchor} SELECT ${projection} FROM ${table} WHERE ${evidence} ORDER BY ${order} LIMIT $5`, args)
   const visits: Visit[] = rows.map(row => ({ ...displayed(row), depth: 0 }))
   let frontier = visits.map(row => row.id)
@@ -138,7 +137,7 @@ export class BotMemory {
     }
     const { binding, dimensions, encoded } = await vector(this.agentDir, bot, text, true)
     return this.repo.pg.use('oneiron_cognition', async db => (await db.query(`WITH nearest AS (
-      SELECT ${fields}, embedding OPERATOR(oneiron_vector.<=>) $6::oneiron_vector.vector AS distance
+      SELECT ${projection}, embedding OPERATOR(oneiron_vector.<=>) $6::oneiron_vector.vector AS distance
       FROM ${table} WHERE ${scope} AND model_binding=$4 AND dimensions=$5 AND weight>0 ORDER BY distance,id LIMIT 24
     ) SELECT * FROM nearest ORDER BY distance-weight/1000.0::double precision,distance,id LIMIT 8`,
     [...params(bot), binding, dimensions, encoded])).rows.map(displayed))
@@ -200,7 +199,7 @@ export class BotMemory {
       return pending.finally(() => this.recalls.delete(pending))
     }
     switch (operation.action) {
-      case 'workers': case 'worker.save': case 'cognition': case 'relationship.history': case 'people': case 'learn':
+      case 'workers': case 'worker.save': case 'user.accounts': case 'cognition': case 'relationship.history': case 'people': case 'learn':
         return this.request(async () => this.cognition.execute(bot, operation), 'mind')
     }
     return this.request(async () => {

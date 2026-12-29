@@ -72,9 +72,9 @@ export type Embedding = {
 } & ({ port: number; provider?: never } | { provider: string; port?: never })
 export interface DailyCollection { enabled: boolean; localTime: string }
 export const dailyDefault: DailyCollection = { enabled: false, localTime: '03:00' }
-export interface WakePlan { id: string; at: number; intent: string; interrupted?: boolean }
+export interface WakePlan { id: string; at: number; intent: string; interrupted?: boolean; previousId?: string }
 export interface WakeSettings { enabled: boolean; quietStart: string; quietEnd: string }
-export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel'; id?: string; seconds?: number; intent?: string }
+export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel'; id?: string; seconds?: number; intent?: string; continueGoal?: boolean }
 export interface BotDraft {
   avatar?: string | null
   wakeup?: WakeSettings & { plans?: WakePlan[]; edit?: WakeEdit; next?: WakePlan }
@@ -120,7 +120,10 @@ export interface PeopleUpdate {
   links?: { from: string; to: string; label: string; status: 'proposed' | 'reported' | 'confirmed' | 'ended'
     familiarity?: string; trust?: string; feeling?: string; event?: string; reassessment?: string }[]
 }
-export interface WorkerRecord extends RoleProfile { path?: string; ended?: boolean; runId?: string }
+export interface WorkerRecord extends RoleProfile {
+  path?: string; ended?: boolean; runId?: string
+  result?: { state: 'completed' | 'failed' | 'aborted'; entryId?: string }
+}
 export interface GroupHistory {
   id: string
   name: string
@@ -192,11 +195,12 @@ export type BotOperation =
   | { action: 'wake.claim'; id: string }
   | { action: 'workers' }
   | { action: 'worker.save'; session: string; worker: WorkerRecord }
-  | { action: 'cognition'; query: string }
+  | { action: 'cognition'; query: string; memoryIds?: string[]; withAccounts?: boolean }
+  | { action: 'user.accounts'; accounts: string[] }
   | { action: 'relationship.history'; person: string; offset: number }
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
-  | { action: 'reflect'; mode?: RecallMode; mood?: string }
+  | { action: 'reflect'; mode?: RecallMode; mood?: string; anchorId?: string }
   | { action: 'people'; update: PeopleUpdate; source: ({ turn: string } | { extraction: string; evidenceAt?: number } | { memory: string; revision: number; evidenceAt?: number }) & { peers?: string[]; linkPeers?: string[] } }
   | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }

@@ -27,7 +27,8 @@ const MARK_GAP: f32 = 12.;
 const GROUP_MARK_GAP: f32 = 7.;
 // Two lines of preview (29 + 14) fit while retaining the 9px corner cuts.
 const SESSION_FACE_HEIGHT: f32 = 46.;
-pub(super) const SESSION_SLOT: f32 = SESSION_FACE_HEIGHT + 6.;
+pub(super) const SESSION_GAP: f32 = 6.;
+pub(super) const SESSION_SLOT: f32 = SESSION_FACE_HEIGHT + SESSION_GAP;
 // Preserve the marker slot and shared action/glass horizontal span.
 const SESSION_LEFT_PAD: f32 = 2.;
 const SESSION_RIGHT_INSET: f32 = 10.;

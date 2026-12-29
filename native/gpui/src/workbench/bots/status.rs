@@ -217,19 +217,15 @@ impl BotPanel {
                 |p, cx| p.status_view(json!({"wakeOffset":0}), cx))));
             let affect = &review["affect"];
             if affect.is_object() {
-                let key = "thought-affect";
-                card = card.child(self.fold_button(key, tr("心理状态"), window, cx));
-                if self.showing(key) {
-                    let scores = [
-                        ("energy", "精力"), ("curiosity", "好奇心"), ("social", "社交意愿"),
-                        ("sharing", "分享欲"), ("focus", "专注"), ("satisfaction", "满足感"),
-                        ("fatigue", "心理疲劳"),
-                    ].into_iter().filter_map(|(field, name)| {
-                        let value = affect[field].as_f64()?;
-                        Some(div().child(format!("{} {value:.0}%", tr(name))))
-                    });
-                    card = card.child(self.nested_reveal(key, style::actions().gap_3().children(scores)));
-                }
+                let axes = [
+                    ("energy", "精力"), ("curiosity", "好奇心"), ("social", "社交意愿"),
+                    ("sharing", "分享欲"), ("focus", "专注"), ("satisfaction", "满足感"),
+                    ("fatigue", "心理疲劳"),
+                ];
+                let scores = axes.map(|(field, _)| affect[field].as_f64().unwrap_or_default() as f32 / 100.);
+                card = card.child(tr("心理状态")).child(super::personality::radar_chart(
+                    axes.map(|(_, name)| name), scores, "从顶部顺时针 · 越靠外，当前数值越高", palette,
+                ));
             } else if let Some(fatigue) = review["fatigue"].as_f64() {
                 card = card.child(style::settings_row(tr("心理疲劳"), &format!("{fatigue:.0}%"), palette));
             }

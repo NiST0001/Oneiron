@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
-import { feedbackFor, learnFeedback, recordAction } from '../../../../src/main/bots/cognition/feedback'
+import { feedbackFor, learnFeedback, recordAction } from '../../../../src/main/bots/feedback/responses'
+import { absorb, contact, perspective, responses, withheld } from '../../../../src/main/bots/thinking/psyche'
+import { recover } from '../../../../src/main/bots/evolution/rhythm'
 
 const day = 86_400_000
 const sent = recordAction(undefined, 'a', '流星雨', '提醒', 'sent', 1)
@@ -27,6 +29,52 @@ it('learns across deliveries within the same person, topic and behavior', () => 
   const other = recordAction(recordAction(next, 'a', '流星雨', '分享', 'share', 4), 'a', '日食', '提醒', 'eclipse', 5)
   expect(feedbackFor(other, 'a', 6).map(row => row.score)).toEqual([0, 0, expect.any(Number)])
   expect(feedbackFor(other, 'a', 6)[2]!.score).toBeGreaterThan(0)
+})
+
+it('pauses other topics for a day and matches refusals by the original private topic', () => {
+  const state = recover()
+  const action = { topic: '流星雨', behavior: '提醒' }
+  contact(state, { id: 'sent', person: 'user', at: 1, text: action.topic }, action)
+  const other = { topic: '日食', behavior: '分享' }
+  const reply = (signal: string) => absorb(state, 'chat', { feedback: { id: 'sent', signal } },
+    [{ person: 'user', replyId: 'reply', at: 2 }])
+  const paused = reply('暂缓')
+  expect(withheld(responses(paused, day + 1), 'user', other)).toBe(true)
+  expect(withheld(responses(paused, day + 1), 'bot:b', other)).toBe(false)
+  expect(withheld(responses(paused, day + 2), 'user', other)).toBe(false)
+  const history = responses(reply('拒绝'))
+  expect(JSON.stringify(history)).not.toContain(action.topic)
+  expect(withheld(history, 'user', { ...action, topic: ' 流星雨 ' })).toBe(true)
+  expect(withheld(history, 'user', { ...action, topic: '交流' })).toBe(false)
+  expect(withheld(history, 'user', { ...action, behavior: '分享' })).toBe(false)
+})
+
+it('matches single and batched reactions to the same speaker sequence even in a one-message window', () => {
+  const state = recover()
+  contact(state, { id: 'sent', room: 'g', at: 1, text: 'hi' })
+  const speakers = [{ person: 'qq:41', room: 'g', seq: 3, replyId: 'reply', at: 2 }]
+  for (const seq of [2, 3]) {
+    const single = absorb(state, 'chat', { seq, feedback: welcome }, speakers)
+    const batch = absorb(state, 'chat', { reactions: [{ seq, ...welcome }] }, speakers)
+    expect(single.responses).toEqual(batch.responses)
+    expect(single.responses?.[0]?.signal).toBe(seq === 3 ? '欢迎' : undefined)
+  }
+  expect(absorb(state, 'chat', { feedback: welcome }, speakers).responses?.[0]?.signal).toBe('欢迎')
+})
+
+it('accepts exact platform quotes at second precision only for the correct chat and recipient', () => {
+  const state = recover()
+  contact(state, { id: 'sent', messageId: 'platform', refIdx: 'idx', person: 'p', room: 'g', at: 1999, text: 'hi' })
+  const speaker = { person: 'p', room: 'g', quoteId: 'platform', at: 1000, replyId: 'reply' }
+  const reply = (author: Partial<typeof speaker>) => absorb(state, 'chat', { feedback: welcome }, [{ ...speaker, ...author }])
+  for (const quoteId of ['platform', 'idx']) {
+    expect(perspective(state, [{ ...speaker, quoteId }])[0]?.pending).toHaveLength(1)
+    expect(reply({ quoteId }).responses?.[0]?.signal).toBe('欢迎')
+  }
+  for (const wrong of [{ at: 0 }, { at: 1998 }, { quoteId: '' }, { quoteId: 'other' }, { room: 'h' }, { person: 'q' }]) {
+    expect(perspective(state, [{ ...speaker, ...wrong }])[0]?.pending).toEqual([])
+    expect(reply(wrong).responses?.[0]?.signal).toBe('待回应')
+  }
 })
 
 it('lets silence and pauses expire but keeps a refusal until explicit resumption', () => {

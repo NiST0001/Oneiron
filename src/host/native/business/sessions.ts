@@ -85,6 +85,11 @@ function scopedChange(change: SessionOrganizationChange, organization: SessionOr
   }
   if (change.type === 'reorderItems') {
     const expected = new Set(orderedSessionOrganizationItems(organization, cwd, change.parentId, rows.map(row => row.path)).map(sessionOrganizationItemKey))
+    if (change.moveSession) {
+      const { path, sessionId } = change.moveSession
+      if (!rows.some(row => row.path === path && row.sessionId === sessionId)) throw new Error('Sidebar session changed')
+      expected.add(sessionOrganizationItemKey({ kind: 'session', path }))
+    }
     const requested = change.items.map(sessionOrganizationItemKey)
     if (expected.size !== requested.length || requested.some(key => !expected.has(key))) throw new Error('Complete current sibling list required')
     const blocked = new Set(rows.filter(row => row.temporary || row.deleting).map(row => row.path))

@@ -19,7 +19,7 @@ export interface ChannelMemory {
   continuation?: boolean
   window?: { first: number; keys: string[] }
   input: import('../../shared/bots').BotTurnEntry
-  evidence?: import('./memory-evidence').Evidence[]
+  evidence?: import('./feedback/memory-evidence').Evidence[]
   tasks: string[]
   source?: { understanding?: string; decision: string }
   memories?: import('../../shared/bots').Fact[]

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../src/shared/bots'
 import { botSettings } from '../../../../src/shared/bots'
-import { BotReflectionScheduler } from '../../../../src/main/bots/reflection-scheduler'
+import { BotReflectionScheduler } from '../../../../src/main/bots/autonomy/reflection-scheduler'
 
-vi.mock('../../../../src/main/bots/cognition-reflection-schedule', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../../../src/main/bots/cognition-reflection-schedule')>()
+vi.mock('../../../../src/main/bots/autonomy/reflection-cycle', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../../src/main/bots/autonomy/reflection-cycle')>()
   return { ...actual, botReflectionIdleDelay: (pace = 100) => 60_000 * 100 / pace }
 })
 
@@ -24,6 +24,7 @@ it('starts reflection timers with the service and triggers a bot without opening
   const current = bot()
   const bots = {
     list: vi.fn(async () => [{ botId: current.botId, name: current.name, status: current.status, mode: current.settings.mode }]),
+    reflectionEnabled: async () => true,
     open: vi.fn(async () => current)
   }
   const reflect = vi.fn(async () => '反思完成')
@@ -43,7 +44,7 @@ it('uses the latest pace on rearm and keeps one timer across concurrent refreshe
   let pace = 150
   const bots = {
     list: async () => [{ botId: current.botId, name: current.name, status: current.status, mode: current.settings.mode }],
-    open: async () => current, thoughtPace: async () => pace
+    reflectionEnabled: async () => true, open: async () => current, thoughtPace: async () => pace
   }
   const reflect = vi.fn(async () => { pace = 50; return '自发思维完成' })
   const scheduler = new BotReflectionScheduler({ bots, reflect })
@@ -58,21 +59,36 @@ it('uses the latest pace on rearm and keeps one timer across concurrent refreshe
   } finally { scheduler.stop() }
 })
 
-it('keeps the timer without triggering disabled or archived bots', async () => {
+it('checks a cold bot once, then only rearms on enabling reflection', async () => {
   vi.useFakeTimers()
   const disabled = bot({ settings: { ...botSettings('cognition') } })
   const archived = bot({ botId: 'archived', status: 'archived' })
   const rows = [disabled, archived].map(item => ({
     botId: item.botId, name: item.name, status: item.status, mode: item.settings.mode
   }))
-  const bots = { list: vi.fn(async () => rows), open: vi.fn(async () => disabled) }
+  let enabled: boolean | undefined
+  const bots = {
+    list: vi.fn(async () => rows), open: vi.fn(async () => disabled),
+    reflectionEnabled: vi.fn(async (_id: string, due = false) => {
+      if (due) enabled ??= false
+      return enabled
+    })
+  }
   const reflect = vi.fn(async () => '反思完成')
   const scheduler = new BotReflectionScheduler({ bots, reflect })
   try {
     await scheduler.start()
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(bots.reflectionEnabled.mock.calls).toEqual([['director'], ['director', true]])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(bots.open).not.toHaveBeenCalled()
+    enabled = true
+    scheduler.changed()
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(bots.open).toHaveBeenCalledWith('director')
-    expect(bots.open).not.toHaveBeenCalledWith('archived')
-    expect(reflect).not.toHaveBeenCalled()
+    expect(reflect).toHaveBeenCalledTimes(1)
+    enabled = false
+    await scheduler.refresh()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(bots.open).toHaveBeenCalledTimes(1)
   } finally { scheduler.stop() }
 })

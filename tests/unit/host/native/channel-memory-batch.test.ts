@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { memoryBatch, type ExtractMemory } from '../../../../src/main/bots/memory-batch'
+import { memoryBatch, type ExtractMemory } from '../../../../src/main/bots/feedback/memory-batch'
 
 const id = (room: string, seq: number) => `group:${room}:${seq}`
 async function fixture() {

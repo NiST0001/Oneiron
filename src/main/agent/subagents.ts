@@ -1,4 +1,5 @@
-import { ONEIRON_TOOLS, QQ_CHANNEL_TOOLS } from '../../shared/capabilities'
+import { ONEIRON_TOOLS } from '../../shared/capabilities'
+import { botToolAvailability } from '../bots/action/availability'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { groupMediaPrompt } from '../multimodal/runtime'
@@ -301,26 +302,17 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
     const available = new Set(metadata.filter((tool) => tool.sourceInfo?.source === 'builtin').map((tool) => tool.name))
     const stage = task.botStage
     const memorySearch = (name: string) => (stage?.memorySearch || task.botGroup) && name === ONEIRON_TOOLS.memorySearch
-    const guest = task.botGroup?.externalChannel && !task.botGroup.owner
-    const memberTools = !!task.botGroup || !!task.botWakeup
-    const boundary = task.workerSession && !stage && !guest ? getBoundary?.() : undefined
+    const { guest, useBoundary, allows } = botToolAvailability(task)
+    const boundary = useBoundary ? getBoundary?.() : undefined
     const mcp = (name: string) => name.startsWith('mcp__') || MCP_RESOURCE_TOOLS.has(name)
     const helper = (name: string) => !!boundary && (name === 'codemode' || name === 'tool_search')
     // Script calls hold their own lease; their nested writes take the sibling slot individually.
     // A worker result can wait for a sibling write. Leave its write slot free.
     const wakeWorkers = (name: string) => !!task.botWakeup && name === ONEIRON_TOOLS.sessions
     const immediate = (name: string) => READ_ONLY.has(name) || memorySearch(name) || helper(name) || wakeWorkers(name)
-    const tools = parent.agent.state.tools.filter(({ name }) => stage
-      ? memorySearch(name)
-      : guest ? !!task.workerSession && !!task.botGroup?.qq && QQ_CHANNEL_TOOLS.has(name) &&
-        (task.botGroup.replyImage || name === ONEIRON_TOOLS.channelRead || name === ONEIRON_TOOLS.outreach)
-      : (BUILTINS.has(name) && available.has(name)) || (task.workerSession &&
-        ((memberTools && (QQ_CHANNEL_TOOLS.has(name) || name === ONEIRON_TOOLS.channelConnection || name === ONEIRON_TOOLS.relationship || name === ONEIRON_TOOLS.group ||
-          name === ONEIRON_TOOLS.avatar || name === ONEIRON_TOOLS.wakeup || name === ONEIRON_TOOLS.memorySearch ||
-          name === ONEIRON_TOOLS.memoryRequest)) || wakeWorkers(name) ||
-          (task.botGroup?.qq && name === ONEIRON_TOOLS.blockSender) ||
-          name === ONEIRON_TOOLS.creation || name === ONEIRON_TOOLS.speech || (task.workerPlugins && name === ONEIRON_TOOLS.pluginTool) ||
-          (boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))))
+    const tools = parent.agent.state.tools.filter(({ name }) => allows(name,
+      BUILTINS.has(name) && available.has(name),
+      !!boundary && (mcp(name) || name === ONEIRON_TOOLS.task || name === ONEIRON_TOOLS.askUser)))
     const active = new Set(parent.getActiveToolNames())
     const scripts = boundary ? nativeScriptExtensions().filter(entry =>
       active.has(entry.name === 'tool-search' ? 'tool_search' : entry.name)) : []
@@ -499,17 +491,21 @@ export function createSubagentRunner(getParent: () => AgentSession, getModels: (
       if (signal.aborted) { abort(); throw new Error('子代理已中止') }
       observe((value) => value.running())
       const prompt = groupMediaPrompt(session, task.task, stage?.native ?? task.botGroup?.native)
+      // A resumed worker can already have a completed answer from an earlier prompt.
+      const previous = task.workerSession && !stage && !task.botGroup && !task.botWakeup
+        ? session.messages.findLast(message => message.role === 'assistant') : undefined
       await session.prompt(prompt, { expandPromptTemplates: false, images: stage?.images ?? task.botGroup?.images })
-      const last = [...session.messages].reverse().find((message) => message.role === 'assistant')
-      const channel = task.botGroup?.externalChannel
-      const needsFinal = channel || stage?.perception
+      const needsFinal = !!(stage || task.botGroup || task.botWakeup || task.workerSession)
+      const answer = session.messages.findLast(message => message.role === 'assistant' || (needsFinal && message.role === 'user'))
+      const last = answer?.role === 'assistant' && answer !== previous ? answer : undefined
       result.status = signal.aborted || limited || last?.stopReason === 'aborted' ? 'aborted'
         : last?.stopReason === 'error' || last?.errorMessage || (needsFinal && last?.stopReason !== 'stop') ? 'failed' : 'completed'
-      // The SDK copy helper can skip a textless truncated reply and return pre-tool narration.
-      const text = last?.errorMessage || (needsFinal && result.status !== 'completed'
-        ? last?.stopReason === 'length' ? '达到输出长度上限' : stage?.perception ? '感知未正常结束，未取得最终 JSON。' : ''
-        : (task.botGroup || stage?.perception) && last?.stopReason === 'stop' ? contentText(last.content, '')
-        : session.getLastAssistantText() || '')
+      // Keep a normal empty group reply for the caller's tool-receipt and silence handling.
+      const text = last?.errorMessage || (!needsFinal ? session.getLastAssistantText() || ''
+        : result.status === 'aborted' ? ''
+        : last?.stopReason === 'length' ? '达到输出长度上限'
+        : last?.stopReason !== 'stop' ? '未取得本轮最终回复。'
+        : contentText(last.content, ''))
       if ((stage || task.botWakeup) && last) result.answeredBy = { api: last.api, provider: last.provider, model: last.model }
       result.text = (limited ? '达到子代理轮数上限。\n' : '') + text.slice(0, settings.maxResultChars) + (text.length > settings.maxResultChars ? '\n[结果已截断]' : '')
     } catch (error) {

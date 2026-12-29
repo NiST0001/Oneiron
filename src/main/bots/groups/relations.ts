@@ -1,5 +1,5 @@
 import { mindOf } from '../../../shared/bots'
-import type { Link } from '../cognition/people'
+import type { Link } from '../thinking/people'
 import type { BotCollection } from '../collection'
 import type { Group } from '../groups'
 

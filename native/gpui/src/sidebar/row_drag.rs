@@ -1,4 +1,4 @@
-//! A measured row drop either reorders siblings or selects a folder for the move dialog.
+//! The insertion line and release use the same measured row and side.
 use std::{collections::HashMap, rc::Rc, time::Instant};
 use oneiron_ui::animation::ScalarTransition;
 use gpui::{Bounds, Context, DispatchPhase, MouseButton, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
@@ -64,15 +64,20 @@ pub(super) fn insertion_line(face: Bounds<Pixels>, after: bool) -> Bounds<Pixels
     Bounds::new(point(face.left(), y), size(face.size.width, h))
 }
 
-enum Landing { Order(usize), Folder(FolderTarget) }
+enum Landing { Order(usize), Folder(FolderTarget), Insert(Row, bool) }
 
 impl Hold {
     fn landing(&self, tree: &super::tree::Tree, pointer: Point<Pixels>) -> Option<(Landing, Bounds<Pixels>)> {
-        let (row, face) = self.faces.iter().find(|(_, face)| face.contains(&pointer))?;
+        let (row, face) = self.faces.iter().find(|(_, face)| face.contains(&pointer)).or_else(|| {
+            // Split the gap between cards at the midpoint, including at a folder boundary.
+            self.faces.iter().find(|(row, face)| matches!(row, Row::Session { .. })
+                && pointer.x >= face.left() && pointer.x < face.right()
+                && (pointer.y - face.center().y).abs() <= (face.size.height + px(super::session_list::SESSION_GAP)) * 0.5)
+        })?;
         let group = self.group.as_ref()?;
         let h = px(2.).min(face.size.height);
         let offset = pointer.y - face.center().y;
-        if let Some(target) = group.folder_destination(row).or_else(|| group.session_destination(tree, row))
+        if let Some(target) = group.folder_destination(row)
             && (offset.abs() < face.size.height * 0.2 || !group.same_parent(row)) {
             // A short underline marks the folder itself. Full lines mark insertion slots.
             let w = face.size.width * 0.6;
@@ -80,6 +85,9 @@ impl Hold {
             return Some((Landing::Folder(target), line));
         }
         let after = offset >= px(0.);
+        if group.cross_session(tree, row) {
+            return Some((Landing::Insert(row.clone(), after), insertion_line(*face, after)));
+        }
         let to = group.destination(row, after)?;
         Some((Landing::Order(to), insertion_line(*face, after)))
     }
@@ -205,6 +213,10 @@ impl SidebarView {
         if !Rc::ptr_eq(&current, &hold.plan) && !group.current(&self.tree, &current) { return; }
         match landing {
             Landing::Folder(target) => self.move_dropped_session(&source, target, cx),
+            Landing::Insert(row, after) => {
+                let Some(patch) = self.tree.insert_session(&current, &source, &row, after) else { return; };
+                cx.emit(patch);
+            }
             Landing::Order(to) => match self.tree.reorder(group, to) {
                 Some(Reorder::Organizer(patch)) => cx.emit(patch),
                 Some(Reorder::Layout) => self.save_sidebar_layout(cx),

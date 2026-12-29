@@ -207,6 +207,34 @@ fn folder_drop_uses_one_worktree_and_accepts_a_single_child_returning_to_root() 
 }
 
 #[test]
+fn folder_drop_inserts_between_children_of_another_folder() {
+    use crate::sidebar::tree::Siblings;
+    let (catalog, mut organizations) = fixture();
+    let layout = &mut organizations.get_mut(MAIN).unwrap().layout;
+    layout.folders.push(OrganizerFolder { id: "other".into(), name: "Other".into(),
+        parent: None, collapsed: false, order: Some(1) });
+    let path = |i| format!("{MAIN}/saved/{i}.jsonl");
+    for i in 1..=2 {
+        layout.placements.insert(path(i), OrganizerPlacement { folder: Some("other".into()), order: Some(i) });
+    }
+    let mut tree = Tree::demo();
+    tree.set_backend_scope(START);
+    tree.set_project_catalog(&catalog, &organizations);
+    let plan = tree.row_plan("", 1.);
+    let rows = tree.rows();
+    let row = |i| rows.iter().find(|r| matches!(r, Row::Session { key, .. } if tree.display_path(key) == Some(path(i).as_str()))).unwrap();
+    let group = Siblings::capture(&tree, &plan, row(0)).unwrap();
+    for (i, after) in [(1, true), (2, false)] {
+        assert!(group.cross_session(&tree, row(i)));
+        let patch = tree.insert_session(&plan, row(0), row(i), after).unwrap();
+        assert_eq!(patch.change["parentId"], "other");
+        assert_eq!(patch.change["moveSession"]["sessionId"], "sdk-0");
+        assert_eq!(patch.change["items"], serde_json::json!(([1, 0, 2].map(|n|
+            serde_json::json!({"kind":"session","path":path(n)})))));
+    }
+}
+
+#[test]
 fn manual_tree_order_follows_saved_roots_and_direct_children_across_refresh() {
     use crate::sidebar::tree::Siblings;
     let (mut catalog, organizations) = fixture();
