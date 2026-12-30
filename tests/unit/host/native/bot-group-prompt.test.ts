@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { emptyUsage } from '../../../../src/main/agent/subagents'
 import type { SubagentTask } from '../../../../src/main/agent/subagents'
 import type { GroupTurn } from '../../../../src/main/bots/groups'
 import { groupContext } from '../../../../src/main/bots/groups/context'
@@ -20,6 +21,32 @@ const turn: GroupTurn = { id: 't', phase: 'discuss', round: 2, member,
       attachments: [{ kind: 'text', name: '稿.md', path: '/fixture/稿.md', reference: '附件原文'.repeat(1000) }] },
     { seq: 4, time: 3, botId: 'b', name: peer.name, text: '同行发言', notice: 0 }
   ] }
+
+it('recovers speech before tools only for internal groups, never for external delivery', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'group-receipts-'))
+  try {
+    await mkdir(join(root, 'runtime'))
+    const model = { provider: 'fixture', id: 'one' }, settings = botSettings('cognition')
+    settings.qqIndependentContext = true
+    const bot = { ...member, settings, model, cwd: root, tools: [], embedding: null }
+    const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
+    const runtime = await createBotRuntime(async op => {
+      if (op.action === 'profile') return bot
+      if (op.action === 'cognition') return { social: [], strategy: [], character: [] }
+    }, join(root, 'sessions', 'bot.jsonl'), () => ({ getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any),
+    () => ({ getModel: () => model } as any), async task => {
+      if (task.botGroup) task.workerSession!.appendMessage({ role: 'assistant', api: 'openai-completions', provider: 'test',
+        model: 'test', usage: emptyUsage(), timestamp: 1, stopReason: 'toolUse', content: [{ type: 'text', text: '已核对' }] })
+      return { name: task.name, status: 'completed', text: task.botGroup ? '' : task.name === 'decision'
+        ? '{"goal":"核对"}' : '{"dialogue":["核对"]}' }
+    }, root, [], () => true)
+    await runtime.extension({ on() {}, getActiveTools: () => [], setActiveTools() {} } as any)
+    expect(JSON.parse(await runtime.group(JSON.stringify(turn), false))).toMatchObject({ text: '已核对' })
+    const channel = { ...turn, id: 'external', phase: 'direct', externalChannel: true, channelProvider: 'milky',
+      messages: [{ seq: 1, time: 1, text: '核对', name: '甲', personId: 'channel:milky:1:2', botId: null, notice: 0 }] }
+    expect(JSON.parse(await runtime.group(JSON.stringify(channel), false))).toMatchObject({ text: '', silence: 'empty' })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
 
 it('keeps the attributed channel transcript in perception and shares its image with thinking', async () => {
   const root = await mkdtemp(join(tmpdir(), 'channel-serial-'))
@@ -74,8 +101,8 @@ it('keeps the attributed channel transcript in perception and shares its image w
     expect(plan.outputFormat).toContain('replySeq')
     expect(plan.room.instruction).not.toMatch(/\[\[PASS\]\]|直接输出回复正文|跳过工具/)
     expect(plan.room.instruction).not.toContain('endTurn')
-    expect(tasks[2]!.workerPrompt).toContain('按 decision 执行并答复')
-    expect(tasks[2]!.workerPrompt).not.toContain('[[PASS]]')
+    expect(tasks[2]!.workerPrompt).toContain('以 decision 中的执行指令为本轮行动依据')
+    expect(tasks[2]!.workerPrompt).toContain('仅当所有操作均已确认成功，且 toolsOnly 指定无需正文或工具已发完全部答复时，最终只输出 [[PASS]]')
     expect(tasks[2]!.workerPrompt).toContain('[[QUOTE:none]]')
     expect(plan.understanding).toContain('感知交接')
     expect(plan.memorySearchResults[0].content).toBe('已选记忆')
@@ -141,7 +168,7 @@ it.each(['direct', 'cognition'] as const)('routes group originals to the first s
         } else {
           expect(task.workerPrompt).toContain('自定行动')
           expect(task.workerPrompt).toContain('[[CONTINUE]]')
-          expect(task.workerPrompt).not.toContain('[[PASS]]')
+          expect(task.workerPrompt).toContain('勿用 [[PASS]] 掩盖失败')
           expect(payload).toMatchObject({ decision: '目标：核稿', outputFormat: '自定格式' })
           expect(payload).not.toHaveProperty('understanding')
         }

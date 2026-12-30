@@ -81,9 +81,12 @@ export type Embedding = {
 } & ({ port: number; provider?: never } | { provider: string; port?: never })
 export interface DailyCollection { enabled: boolean; localTime: string }
 export const dailyDefault: DailyCollection = { enabled: false, localTime: '03:00' }
-export interface WakePlan { id: string; at: number; intent: string; interrupted?: boolean; previousId?: string }
+export interface WakePlan { id: string; at: number; intent: string; updatedAt?: number; progress?: string; interrupted?: boolean; previousId?: string }
 export interface WakeSettings { enabled: boolean; quietStart: string; quietEnd: string }
-export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel'; id?: string; seconds?: number; intent?: string; continueGoal?: boolean }
+export interface PlanReview {
+  id: string; evidence?: string; tool?: string; target?: string; progress?: string; stageMet?: boolean
+}
+export interface WakeEdit { operation: 'list' | 'schedule' | 'update' | 'cancel' | 'complete'; review?: PlanReview; expected?: WakePlan; id?: string; seconds?: number; intent?: string; continueGoal?: boolean }
 export interface BotDraft {
   avatar?: string | null
   wakeup?: WakeSettings & { plans?: WakePlan[]; edit?: WakeEdit; next?: WakePlan }

@@ -75,6 +75,9 @@ impl BotPanel {
         for (i, plan) in rows(&self.form["wakeup"]["plans"]).iter().enumerate() {
             let at = oneiron_native_dev::conversation_time::absolute(plan["at"].as_f64().unwrap_or_default());
             let mut row = style::settings_row(&at, "", self.palette).child(div().w_full().min_w_0().child(label(&plan["intent"]).to_owned()));
+            if let Some(progress) = plan["progress"].as_str() {
+                row = row.child(style::settings_row(tr("进度"), progress, self.palette));
+            }
             if plan["interrupted"] == true {
                 row = row.child(tr("上次执行未确认完成，请核对结果后重新安排或取消。"));
             }

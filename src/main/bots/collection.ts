@@ -281,6 +281,12 @@ export class BotCollection {
     if (action?.run?.channelTurn) {
       const delivery = this.channels?.deliveryStatus(bot.botId, action.run.channelTurn)
       Object.assign(action, { delivery })
+      // Keep the model run intact. Only the matched channel journal knows what actually went out.
+      if (cognitive && action.run.status === 'completed' && delivery?.state === 'ignored'
+        && (delivery.detail === 'empty' || delivery.detail === 'control')) {
+        action.run = { ...action.run, status: 'failed',
+          error: delivery.detail === 'empty' ? '未发送：行动没有正文' : '未发送：仅有控制标记' }
+      }
     }
     const wake = runs?.get('wakeup')
     const { enabled, next } = await this.schedule(bot.botId).read()

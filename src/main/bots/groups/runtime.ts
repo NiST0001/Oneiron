@@ -1,7 +1,7 @@
 import { mindOf, type Bot, type BotChannel, type BotTurnEntry, type PeopleUpdate } from '../../../shared/bots'
 import { conversation } from '../perception/experience'
 import { replyError } from '../feedback/outcome'
-import { replyLines } from '../channels/replies'
+import { channelReplyLines, groupReplyLines, replyLines } from '../channels/replies'
 import { dialogueTime } from '../perception/time'
 import { recentLinkPeers } from '../thinking/people'
 import type { GroupRunner, GroupTurn } from '../groups'
@@ -69,8 +69,9 @@ export async function runGroupTurn(turn: GroupTurn, bot: Bot, signal: AbortSigna
         answer = replyBody(answer.replace(/\[\[WAIT\s*:[^\]]*\]\]/gi, '').trimEnd())
       }
       const head = answer.trimStart()
-      if ((serial || turn.externalChannel) && (!head || head === '[[PASS]]')) {
-        silence = serial && toolCompleted ? 'tools' : !serial && head ? 'pass' : raw.trim() ? 'control' : 'empty'
+      const lines = turn.externalChannel ? (turn.reading ? groupReplyLines : channelReplyLines) : replyLines
+      if ((serial || turn.externalChannel) && !lines(head).length) {
+        silence = serial && toolCompleted ? 'tools' : !serial && head === '[[PASS]]' ? 'pass' : raw.trim() ? 'control' : 'empty'
         return ''
       }
       if (turn.phase === 'discuss' && head === '[[PASS]]') return ''

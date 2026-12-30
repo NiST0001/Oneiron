@@ -10,6 +10,7 @@ import { feelingPrompt } from '../evolution/feelings'
 import { dissonancePrompt } from '../evolution/dissonance'
 import { mirrorPrompt } from './mirror'
 import { fulfillmentPrompt } from '../feedback/fulfillment'
+import { pendingPlans, planPrompt } from '../feedback/plans'
 import { aliasPrompt, contactPrompt, psychePrompt } from './psyche'
 import { perceptionContext, windowDecision, windowPerception, windowPlans, windowWaits,
   type Ticket, type WindowInput, type WindowPlan } from '../perception/windows'
@@ -87,7 +88,8 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
       console.warn('读取心理状态失败', error)
       return undefined
     }) : undefined
-  const decisionFormat = [!schema && available && facts.length && recallGuide, track && !schema && psychePrompt,
+  const pending = track && round.canSchedule && (personal || wakeActive) ? pendingPlans(bot.wakeup?.plans?.filter(p => p.id !== currentWake)) : undefined
+  const decisionFormat = [!schema && pending?.length && planPrompt, !schema && available && facts.length && recallGuide, track && !schema && psychePrompt,
     track && !schema && personal && goalPrompt,
     track && !schema && personal && occasionPrompt,
     track && !schema && (personal || wakeActive) && habitPrompt,
@@ -137,7 +139,7 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     }, showImages ? material.images : undefined, undefined, material.native)
   }, (understanding, selected) => runStage('decision', prompt('decision', combined), {
     ...identity, instructions: bot.instructions, rules: bot.rule, botState,
-    psyche, ...(drive && { activeGoal: drive.activeGoal, inner: drive.inner, affect: drive.affect, interests: drive.interests, fatigue: drive.fatigue,
+    psyche, ...(pending?.length && { pendingPlans: pending }), ...(drive && { activeGoal: drive.activeGoal, inner: drive.inner, affect: drive.affect, interests: drive.interests, fatigue: drive.fatigue,
       options: drive.options, activeThought: scheduledMotive(drive.urges, currentWake), responses: drive.responses }), currentTime: observed.currentTime,
     understanding, ...(selected.length && { memorySearchResults: view(selected) }),
     ...(mind.people && directory && { contacts: directory }),
@@ -155,6 +157,8 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     : await runDecision().finally(() => { turn.sharedRecall = undefined })
   if (!result.plan) return { waitSeconds: result.waitSeconds } as const
   const plan: WindowPlan = plans[0] ?? result.plan
+  if (!pending?.length && plan.psyche && typeof plan.psyche === 'object' && 'planReviews' in plan.psyche)
+    delete plan.psyche.planReviews
   if (combined) {
     for (const [i, row] of others.entries()) {
       const part = plans[i + 1]!

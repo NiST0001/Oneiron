@@ -8,7 +8,8 @@ import { conversation, groupEvidence, privateExperience, wakeExperience } from '
 import { evidenceReader } from '../../../../src/main/bots/feedback/memory-evidence'
 import { mediaExtension } from '../../../../src/main/multimodal/runtime'
 import { dialogueTime, localTime } from '../../../../src/main/bots/perception/time'
-import { toolReceipts } from '../../../../src/main/bots/feedback/outcome'
+import { BotTurn } from '../../../../src/main/bots/runtime/turn'
+import { missingReply, privateOutcome, toolReceipts } from '../../../../src/main/bots/feedback/outcome'
 import { publishInitiative } from '../../../../src/main/bots/autonomy/initiative'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { observe } from '../../../../src/main/bots/cognition/social-store'
@@ -23,6 +24,50 @@ import { botContext, botSessionSettings } from '../../../../src/main/bots/percep
 
 const user = (content: string) => ({ role: 'user' as const, content, timestamp: 1 })
 
+it('counts visible text before tools only for the latest private input and a normal finish', () => {
+  const base = { type: 'message' as const, parentId: null, timestamp: new Date().toISOString() }
+  const assistant = { role: 'assistant' as const, api: 'openai-completions' as const, provider: 'test',
+    model: 'test', timestamp: 1, usage: emptyUsage() }
+  const run = (text: string, steer = false, stopReason: 'stop' | 'length' = 'stop') => privateOutcome([
+    { ...base, id: '1', message: user('安排提醒') },
+    { ...base, id: '2', message: { ...assistant, stopReason: 'toolUse', content: [{ type: 'text', text }] } },
+    { ...base, id: '3', message: { role: 'toolResult', toolCallId: 'a', toolName: 'oneiron_wakeup',
+      content: [], isError: false, timestamp: 2 } },
+    ...(steer ? [{ ...base, id: '4', message: user('补充') }] : []),
+    { ...base, id: '5', message: { ...assistant, stopReason, content: [] } }
+  ], new WeakSet(), new BotTurn(), true, false)
+  expect(run('好的')).toMatchObject({ status: 'completed', output: '好的' })
+  expect(run('好的', true).error).toBe(missingReply)
+  expect(run('[[PASS]]').error).toBe(missingReply)
+  expect(run('[[NEXT:1]]').error).toBe(missingReply)
+  expect(run('好的', false, 'length').status).toBe('failed')
+})
+
+it('requires a confirmed action or an explicit tool-only plan and keeps mixed receipts separate', () => {
+  const base = { type: 'message' as const, parentId: null, timestamp: new Date().toISOString() }
+  const assistant = { role: 'assistant' as const, api: 'openai-completions' as const, provider: 'test',
+    model: 'test', timestamp: 1, usage: emptyUsage() }
+  const name = ONEIRON_TOOLS.wakeup
+  const call = (id: string, operation: string, failed = false): SessionEntry[] => [
+    { ...base, id, message: { ...assistant, stopReason: 'toolUse',
+      content: [{ type: 'toolCall', id, name, arguments: { operation } }] } },
+    { ...base, id: id + '-reply', message: { role: 'toolResult', toolCallId: id, toolName: name,
+      content: [], isError: failed, timestamp: 2 } }
+  ]
+  const run = (entries: SessionEntry[], toolsOnly = false) => privateOutcome([...entries,
+    { ...base, id: 'last', message: { ...assistant, stopReason: 'stop', content: [] } }
+  ], new WeakSet(), Object.assign(new BotTurn(), { toolsOnly }), true, false)
+  const lookup = call('a', 'list'), scheduled = call('b', 'schedule')
+  expect(run(lookup).error).toBe(missingReply)
+  expect(run(lookup, true).status).toBe('completed')
+  expect(run([...lookup, ...scheduled]).status).toBe('completed')
+  expect(run([...scheduled, { ...base, id: 'new', message: user('再查一次') }]).error).toBe(missingReply)
+  for (const extra of [call('c', 'cancel', true), call('d', 'cancel').slice(0, 1)]) {
+    expect(run([...scheduled, ...extra], true)).toMatchObject({ status: 'failed',
+      error: expect.stringContaining('部分完成'), tools: { names: [name], incomplete: [name] } })
+  }
+})
+
 it('distinguishes a completed tool from a failed call after steering', () => {
   const base = { type: 'message' as const, parentId: null, timestamp: new Date().toISOString() }
   const result = { role: 'toolResult' as const, toolCallId: 'a', toolName: 'read', content: [], isError: false, timestamp: 2 }
@@ -31,7 +76,7 @@ it('distinguishes a completed tool from a failed call after steering', () => {
     { ...base, id: '2', message: user('补充') },
     { ...base, id: '3', message: { ...result, toolCallId: 'b', toolName: ONEIRON_TOOLS.group, isError: true } }
   ]
-  expect(toolReceipts(entries)).toEqual({ used: true, succeeded: true, afterInput: false, groupImage: false, names: [] })
+  expect(toolReceipts(entries)).toEqual({ used: true, succeeded: true, complete: false, names: [], actions: [], incomplete: [ONEIRON_TOOLS.group] })
 })
 
 it('links proactive contact to the published entry and respects a pause', async () => {
@@ -42,6 +87,13 @@ it('links proactive contact to the published entry and respects a pause', async 
     spoken: true, receipt: { id: 'entry', person: 'user', text: '你好' }
   })
   expect(sent).toEqual(['你好'])
+})
+
+it('keeps a confirmed wake action without publishing an invalid model report', async () => {
+  const { branch, calls } = await round('direct', false, { wake: true, wakeWithoutSummary: true })
+  expect(branch.map(entry => entry.id)).toEqual(['u1', 'a1'])
+  expect(calls).toContainEqual(expect.objectContaining({ action: 'activity',
+    run: expect.objectContaining({ role: 'wakeup', status: 'completed', output: expect.stringContaining(ONEIRON_TOOLS.wakeup) }) }))
 })
 
 it('retains only the published SDK message from a direct wake', async () => {
@@ -103,7 +155,7 @@ it.each(['length', 'aborted', 'error'] as const)('keeps only visible private con
 })
 
 async function round(mode: 'direct' | 'cognition', search: boolean,
-  options: { wake?: boolean; compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
+  options: { pendingPlan?: boolean; wake?: boolean; wakeWithoutSummary?: boolean; compact?: boolean; fail?: boolean; people?: Client; offlineMind?: boolean; count?: number; interval?: number; budget?: number
     auto?: boolean; modelMemory?: boolean; request?: boolean | number[]; aborted?: boolean; change?: boolean; noEmbedding?: boolean
     images?: NonNullable<SubagentTask['botStage']>['images']; textOnly?: boolean; textPerception?: boolean
     questions?: string[]; reviewImages?: boolean; perception?: string; customFormat?: string; thinking?: string; thinkingFormat?: string; mood?: boolean; contacts?: boolean
@@ -145,6 +197,8 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
     let perception: SubagentTask['botStage'], thinking: SubagentTask['botStage'], actionPrompt: string | undefined
     const runtime = await createBotRuntime(async op => {
       calls.push(op)
+      if (op.action === 'profile' && options.pendingPlan) return { ...bot, wakeup: { enabled: true,
+        plans: [{ id: 'water', intent: '提醒喝水', at: Date.now() + 60000 }] } }
       if (op.action === 'profile') return options.wake ? { ...bot, wakeup: { enabled: true } } : bot
       if (op.action === 'wake.claim') return { id: op.id, at: Date.now(), intent: '喝水提醒' }
       if (op.action === 'workers') return {}
@@ -157,6 +211,14 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } } as any), () => ({ getModel: (_: string, id: string) => id === 'text' ? { ...model, id, input: ['text'] } : model } as any),
     async task => {
       stages[task.name] = JSON.parse(task.task)
+      if (task.botWakeup && options.wakeWithoutSummary) {
+        task.workerSession!.appendMessage({ role: 'assistant', api: 'openai-completions', provider: 'test', model: 'test',
+          stopReason: 'toolUse', usage: emptyUsage(), timestamp: 1,
+          content: [{ type: 'toolCall', id: 'w', name: ONEIRON_TOOLS.wakeup, arguments: { operation: 'schedule' } }] })
+        task.workerSession!.appendMessage({ role: 'toolResult', toolCallId: 'w', toolName: ONEIRON_TOOLS.wakeup,
+          content: [], isError: false, timestamp: 2 })
+        return { name: task.name, status: 'completed', text: '{"message":"未核实的消息"}' }
+      }
       if (task.botWakeup) return { name: task.name, status: 'completed',
         answeredBy: { api: 'openai-completions', provider: model.provider, model: model.id },
         text: JSON.stringify({ summary: '已到时间', message: '提醒你喝水' }) }
@@ -202,7 +264,7 @@ async function round(mode: 'direct' | 'cognition', search: boolean,
       return { name: task.name, status: 'completed', text }
     }, home, [], () => true)
     await runtime.extension({ appendEntry() {}, on: (key: string, fn: any) => { hooks[key] = fn },
-      getActiveTools: () => [], setActiveTools: () => {} } as any)
+      getActiveTools: () => options.pendingPlan ? [ONEIRON_TOOLS.wakeup] : [], setActiveTools: () => {} } as any)
     const mediaHooks: typeof hooks = {}
     if (options.textPerception) await mediaExtension(home, runtime.perceptionMedia)({
       on: (key: string, fn: any) => { mediaHooks[key] = fn }
@@ -381,6 +443,17 @@ it('passes selected perception facts only to thinking and keeps the complete rec
     role: 'understanding', status: 'failed', error: expect.stringContaining('JSON')
   }) })
   expect(plain.perception).toMatchObject({ memorySearch: false })
+})
+
+it('only closes the pending reminder when the private action actually delivers the proposed text', async () => {
+  const thinking = JSON.stringify({ goal: '提醒喝水', psyche: { planReviews: [{ id: 'water', evidence: '喝水啦' }] } })
+  for (const answer of ['喝水啦', '稍后提醒你']) {
+    const { stages, calls } = await round('cognition', false, { pendingPlan: true, thinking, answer })
+    expect(stages.decision.pendingPlans).toMatchObject([{ id: 'water', intent: '提醒喝水' }])
+    const edits = calls.filter(op => op.action === 'wakeup')
+    expect(edits).toHaveLength(answer === '喝水啦' ? 1 : 0)
+    if (edits.length) expect(edits[0]?.edit).toMatchObject({ id: 'water', operation: 'complete' })
+  }
 })
 
 it('hands the action agent a plan and current mood without a draft answer or social updates', async () => {

@@ -46,6 +46,7 @@ test('distinguishes explicit silence, an empty result and stripped reading contr
   expect((await read('[[PASS]]')).result.silence).toBe('pass')
   expect((await read('  ')).result.silence).toBe('empty')
   expect((await read('[[WAIT:0]]')).result.silence).toBe('control')
+  expect((await read('[[QUOTE:1]][[NEXT]]', false, false, true)).result.silence).toBe('control')
 })
 
 test('only thinking may opt out in cognition mode', async () => {

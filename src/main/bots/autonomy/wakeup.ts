@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { WakeEdit, WakePlan, WakeSettings } from '../../../shared/bots'
 import { JsonSettingsStore, writeAtomicJson } from '../../atomic-json-file'
+import { appendHistory } from '../operation-history'
+import type { Rhythm } from '../evolution/rhythm'
 import { goalStep } from '../thinking/goal'
 import { readJson } from '../repository'
 
 export const wakeDefaults: WakeSettings = { enabled: false, quietStart: '', quietEnd: '' }
-type Schedule = WakeSettings & { plans: WakePlan[]; initialAt?: number }
+export type Completion = { id: string; at: number; summary: string; stageMet: boolean }
+type Schedule = WakeSettings & { plans: WakePlan[]; initialAt?: number; completed?: Completion[] }
 
 // An explicit plan supersedes the one-time wake on enable.
 function upcoming(state: Schedule): WakePlan | undefined {
@@ -18,7 +21,7 @@ function upcoming(state: Schedule): WakePlan | undefined {
 }
 function snapshot(state: Schedule, claimed?: string, retry?: WakePlan) {
   const next = upcoming(state)
-  const { initialAt: _initial, ...settings } = state
+  const { initialAt: _initial, completed: _completed, ...settings } = state
   const plans = state.plans.filter(plan => plan.id !== claimed)
   const earliest = retry && retry.id === next?.id ? retry.at : 0
   return { ...settings, plans, next: next && {
@@ -51,7 +54,7 @@ export class WakeSchedule extends JsonSettingsStore {
   private dispatching?: string
   private claimed?: string
   private retry?: WakePlan
-  constructor(directory: string, private readonly fire: (id: string, signal: AbortSignal) => Promise<string>) {
+  constructor(private readonly directory: string, private readonly fire: (id: string, signal: AbortSignal) => Promise<string>) {
     super('Bot wakeup')
     this.file = join(directory, 'wakeup.json')
   }
@@ -124,24 +127,47 @@ export class WakeSchedule extends JsonSettingsStore {
         Object.assign(state, { enabled, quietStart, quietEnd })
       } else if (edit.operation === 'list') return snapshot(state, this.claimed, this.retry)
       else if (!state.enabled || !this.active) throw new Error('自主活动已关闭')
-      const { operation, id, seconds } = edit
+      const { operation, id, seconds, review, expected } = edit
+      let history: object | undefined
       let changedId: string | undefined
       if (operation !== 'list') {
         const plan = operation === 'schedule' ? undefined : state.plans.find(item =>
           item.id === id && id !== this.claimed && (!item.interrupted || preferences))
         if (operation !== 'schedule' && !plan) throw new Error('唤醒计划已执行或已取消')
+        if (expected && (plan?.updatedAt !== expected.updatedAt || plan?.intent !== expected.intent || plan.at !== expected.at))
+          throw new Error('计划已更新，请重新核对')
         if (plan) state.plans.splice(state.plans.indexOf(plan), 1)
-        if (operation !== 'cancel') {
+        const now = Date.now()
+        if (plan && (operation === 'cancel' || operation === 'complete')) {
+          const done = operation === 'complete'
+          if (done && (preferences || !review?.evidence?.trim() || review.id !== plan.id || review.progress))
+            throw new Error('请提供计划对应的实际结果原文')
+          // Keep outstanding links in the same commit as removal, including across a restart.
+          if (done) {
+            const { rhythm } = await readJson<{ rhythm?: Rhythm }>(join(this.directory, 'reflection.json'), {})
+            const linked = new Set([...(rhythm?.goals ?? []), ...(rhythm?.topics ?? []).flatMap(t => t.motives)].map(m => m.scheduled))
+            state.completed = (state.completed ?? []).filter(c => linked.has(c.id))
+            if (linked.has(plan.id)) state.completed.push({ id: plan.id, at: now, summary: review!.evidence!, stageMet: review!.stageMet === true })
+          }
+          history = { started: now, scheduled: plan.at, planId: plan.id, intent: plan.intent, previousId: plan.previousId,
+            status: done ? 'completed' : 'cancelled', resolution: done ? now < plan.at ? 'early' : 'done' : 'cancelled',
+            summary: review?.evidence, source: review?.tool, stageMet: review?.stageMet === true }
+        } else {
           const intent = edit.intent?.trim() ?? plan?.intent
           const at = seconds === undefined ? (plan?.interrupted ? undefined : plan?.at) : Date.now() + seconds * 1000
           if (!intent || !at || (seconds !== undefined && (!Number.isSafeInteger(seconds) || seconds < 1)) || !Number.isFinite(new Date(at).getTime())) throw new Error('请填写唤醒意图和正整数秒数')
           delete state.initialAt
           changedId = plan && !plan.interrupted ? plan.id : randomUUID()
-          state.plans.push({ ...goalStep(changedId, plan, edit.continueGoal ? this.claimed : undefined), at, intent })
+          state.plans.push({ ...goalStep(changedId, plan, edit.continueGoal ? this.claimed : undefined), at, intent, updatedAt: now,
+            progress: review?.progress?.trim() || (intent === plan?.intent ? plan.progress : undefined) })
           state.plans.sort((a, b) => a.at - b.at)
         }
       }
       await writeAtomicJson(this.file, state)
+      if (history) {
+        try { appendHistory(this.directory, 'wakeup', Date.now(), history) }
+        catch (error) { console.warn('[oneiron] wake history:', error) }
+      }
       if (!state.enabled) this.controller?.abort()
       if (!state.enabled || this.retry?.id === id) this.retry = undefined
       this.arm(state)

@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.60',
+    changes: [
+      '智能体可根据工具回执或已发送的私聊内容提前完成唤醒计划。部分完成时记录进度，保留原提醒。',
+      '状态页和主动行动记录区分提前完成、到期完成和取消。工具失败或缺少回执时，状态页列出未完成项。'
+    ]
+  },
+  {
     version: '0.2.59',
     changes: [
       '创作协作工具可单独移除某个实体变体的字段和值，其他变体保持原样。恢复字段可重新显示，找回原值请使用撤销。',

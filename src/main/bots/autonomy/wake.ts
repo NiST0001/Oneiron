@@ -53,7 +53,7 @@ export function wakeContext(runtime: string, plan: WakePlan) {
   let progress: ReturnType<typeof wakeProgress> | undefined
   try { if (plan.previousId) progress = wakeProgress(runtime, plan.previousId) }
   catch (error) { console.warn('读取上次唤醒记录失败', error) }
-  const intent = [plan.intent, progress?.summary && '本目标最近进展：' + progress.summary].filter(Boolean).join('\n')
+  const intent = [plan.intent, plan.progress && '已记录进度：' + plan.progress, progress?.summary && '本目标最近进展：' + progress.summary].filter(Boolean).join('\n')
   return { intent, progress }
 }
 

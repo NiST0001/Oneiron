@@ -44,6 +44,7 @@ export function childExecution(run: ChildRunner, start: StartRun, settings: BotS
     defaultThinkingLevel: thinkingLevel
   }
   return {
+    progress,
     invoke(task: Omit<SubagentTask, 'model'>, signal: AbortSignal, observer?: Parameters<ChildRunner>[4]) {
       const work = run({ ...task, model }, signal, progress, limits, observer)
       // Workers settle after saving the session result, including startup failures.

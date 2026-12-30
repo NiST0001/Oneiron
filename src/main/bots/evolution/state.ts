@@ -9,6 +9,7 @@ import { messageSource, type TopicEvidence } from '../thinking/topic'
 import { reconcile, type WakeResult } from '../thinking/motives'
 import { readJson } from '../repository'
 import { recover, tempo, type Rhythm } from './rhythm'
+import type { Completion } from '../autonomy/wakeup'
 import { advanceNeeds } from '../autonomy/needs'
 import { recordEvents } from '../autonomy/events'
 import { advanceMotives, settleMotives, type Review } from '../feedback/fulfillment'
@@ -48,7 +49,18 @@ async function readReflection(root: string): Promise<Reflection> {
   const scheduled = rhythm.topics.flatMap(row => row.motives.filter(m => m.scheduled))
   if (scheduled.length || rhythm.goals?.some(goal => goal.scheduled)) {
     // The on-disk schedule includes the claimed plan hidden from the editable list.
-    const schedule = await readJson<{ plans: WakePlan[] } | null>(join(root, 'wakeup.json'), null)
+    const schedule = await readJson<{ plans: WakePlan[]; completed?: Completion[] } | null>(join(root, 'wakeup.json'), null)
+    for (const result of schedule?.completed ?? []) {
+      if (!rhythm.goals?.some(g => g.scheduled === result.id) && !scheduled.some(m => m.scheduled === result.id)) continue
+      const previous = rhythm
+      rhythm = recover(previous, Math.max(previous.at, result.at))
+      advanceNeeds(previous, rhythm, false)
+      const goal = settleGoal(rhythm, { ...result, status: 'completed', decision: 'now',
+        assessment: { met: result.stageMet, evidence: result.summary } }, result.at)
+      if (goal?.assessment?.met) settleMotives(rhythm, { achieved: true }, toolMind)
+      for (const topic of rhythm.topics) topic.motives = topic.motives.filter(m => m.scheduled !== result.id)
+      rhythm.topics = rhythm.topics.filter(t => t.interest || t.motives.length)
+    }
     if (schedule) reconcileGoals(rhythm, schedule.plans, Date.now())
     if (schedule && scheduled.some(m => !schedule.plans.some(p => p.id === m.scheduled))) {
       // Apply elapsed time while the old plan is still attached. Cancellation resumes decay from here.

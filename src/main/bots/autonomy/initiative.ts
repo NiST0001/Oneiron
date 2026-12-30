@@ -5,7 +5,7 @@ import { memoryPolicy } from '../feedback/memory-policy'
 import type { Receipt } from '../feedback/audience'
 import type { Psyche } from '../thinking/psyche'
 
-export type Immediate = Pick<Psyche, 'release' | 'disclosure' | 'fulfill' | 'load'> & { habit?: string; source?: string; message?: string; intent: string; decision: string; goalId?: string; contact?: Psyche['contact'] }
+export type Immediate = Pick<Psyche, 'release' | 'disclosure' | 'fulfill' | 'load' | 'planReviews'> & { habit?: string; source?: string; message?: string; intent: string; decision: string; goalId?: string; contact?: Psyche['contact'] }
 
 export type Publish = (text: string) => void | string | boolean | Promise<void | string | boolean>
 

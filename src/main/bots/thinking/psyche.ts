@@ -13,6 +13,7 @@ import { experience, motivation, type Rhythm } from '../evolution/rhythm'
 export type Speakers = Speaker[]
 type Mind = { mood?: boolean; social?: boolean; awareness?: boolean; values?: boolean }
 export interface Psyche {
+  planReviews?: import('../../../shared/bots').PlanReview[]
   load?: import('../evolution/workload').Load
   fulfill?: import('../feedback/fulfillment').Fulfillment
   feelings?: Parameters<typeof addFeeling>[1][]

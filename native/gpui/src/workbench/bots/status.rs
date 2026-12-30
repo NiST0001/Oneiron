@@ -31,10 +31,33 @@ fn state(agent: &Value, run: &Value) -> &'static str {
     if run["channelTurn"].is_string() && run["status"] == "completed" {
         return delivery_label(&agent["delivery"]);
     }
+    if run["status"] == "completed" && run["scheduled"].is_number() {
+        match (run["resolution"].as_str(), run["decision"].as_str()) {
+            (Some("early"), _) => return crate::i18n::tr("提前完成"),
+            (_, Some("later")) => return crate::i18n::tr("已安排活动"),
+            (_, Some("silent")) => return crate::i18n::tr("静默结束"),
+            (Some("done"), _) | (_, Some("now")) => return crate::i18n::tr("到期完成"),
+            _ => {}
+        }
+    }
     match label(&run["status"]) {
+        "cancelled" => crate::i18n::tr("已取消"),
         "running" => crate::i18n::tr("运行中"), "completed" => crate::i18n::tr("已完成"), "failed" => crate::i18n::tr("失败"),
         "aborted" => crate::i18n::tr("已中止"), "disconnected" => crate::i18n::tr("连接已断开，结果未知"),
         _ => crate::i18n::tr("本次连接暂无记录"),
+    }
+}
+
+#[test]
+fn wake_resolution_labels() {
+    for (record, title) in [
+        (json!({"status":"completed","scheduled":20,"resolution":"early"}), "提前完成"),
+        (json!({"status":"completed","scheduled":20,"decision":"now"}), "到期完成"),
+        (json!({"status":"cancelled"}), "已取消"),
+        (json!({"status":"completed","scheduled":20,"decision":"later"}), "已安排活动"),
+        (json!({"status":"completed","scheduled":20,"decision":"silent"}), "静默结束"),
+    ] {
+        assert_eq!(state(&Value::Null, &record), crate::i18n::tr(title));
     }
 }
 
@@ -174,7 +197,9 @@ impl BotPanel {
             let start = item["started"].as_f64().unwrap_or_default();
             let end = item["at"].as_f64().unwrap_or(start);
             let mut card = style::settings_card(state(&Value::Null, item), "", self.palette, cx)
-                .child(format!("{} · {} · {}", absolute(start), duration_label(end - start), label(&item["model"]["id"])))
+                .child(if item["resolution"].is_string() { absolute(end) } else {
+                    format!("{} · {} · {}", absolute(start), duration_label(end - start), label(&item["model"]["id"]))
+                })
                 .child(style::settings_row(tr("计划时间"), &item["scheduled"].as_f64()
                     .map(absolute).unwrap_or_else(|| tr("立即行动").to_owned()), self.palette));
             for (key, title) in [("source", "来源"), ("intent", "唤醒意图"), ("summary", "执行结果"), ("message", "私聊消息"), ("error", "错误")] {
@@ -212,6 +237,9 @@ impl BotPanel {
                 card = card.child(crate::i18n::tr("根据目标和记忆安排下一步"));
             } else if let Some(intent) = next["intent"].as_str() {
                 card = card.child(intent.to_owned());
+            }
+            if let Some(progress) = next["progress"].as_str() {
+                card = card.child(style::settings_row(crate::i18n::tr("进度"), progress, palette));
             }
             card = card.child(style::actions().child(self.action("wake-history", crate::i18n::tr("唤醒历史"), window, cx,
                 |p, cx| p.status_view(json!({"wakeOffset":0}), cx))));

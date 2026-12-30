@@ -4,12 +4,12 @@ import { botThinkingLevel, mindOf, type Bot, type BotChannel, type BotModel, typ
 import { memoryPolicy } from '../feedback/memory-policy'
 import type { SubagentResult } from '../../agent/subagents'
 import { childExecution, trackRun, type ChildRunner, type StartRun } from './execution'
-import { channelReplyLines, groupReplyLines } from '../channels/replies'
+import { channelReplyLines, groupReplyLines, replyLines } from '../channels/replies'
 import { guestDirectory, guestInput } from '../channels/guest'
 import type { GroupTurn } from '../groups'
 import type { groupActivity } from '../groups/activity'
 import type { evidenceReader } from '../feedback/memory-evidence'
-import { replyError, toolReceipts } from '../feedback/outcome'
+import { beforeTools, replyError, toolIssue, toolOnlyComplete, toolReceipts } from '../feedback/outcome'
 import { responsibilities } from '../prompts'
 
 export { trackRun }
@@ -101,22 +101,29 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
     }, signal, member?.observer('action'))
     execution.record(reply, usage => appendUsage({ kind: 'bot_' + name, ...usage }, reply.costCoverage))
     // Each action has a fresh SDK session. Keep tool receipts even across compaction.
-    const tools = toolReceipts(workerSession.getEntries())
-    // An internal group image has its own receipt. External delivery is settled by the adapter.
-    const toolCompleted = (tools.succeeded && 'toolsOnly' in payload && payload.toolsOnly === true) ||
-      (name === 'group' && !externalChannel && tools.groupImage)
-    const text = reply.status === 'completed' ? project(reply.text, tools.used, toolCompleted) : ''
+    const entries = workerSession.getEntries()
+    const tools = toolReceipts(entries)
+    const toolCompleted = toolOnlyComplete(tools, 'toolsOnly' in payload && payload.toolsOnly === true)
     const required = reply.status === 'completed' && name === 'group' && !externalChannel && bot.settings.mode === 'cognition'
-    const error = text === undefined ? '唤醒结果格式错误：需要非空 summary 和可选的文字 message。'
-      : replyError(text, required, toolCompleted)
+    // Only internal group turns may use earlier speech. Channels publish the final answer or real tool receipts.
+    const raw = required && !replyLines(reply.text).length && !tools.incomplete.length && !toolCompleted
+      ? beforeTools(entries) : reply.text
+    let text = reply.status === 'completed' ? project(raw, tools.used, toolCompleted) : ''
+    const issue = toolIssue(tools)
+    if (issue) execution.progress(issue)
+    const receiptSummary = name === 'wakeup' && text === undefined && tools.names.length
+      ? '已收到成功回执：' + tools.names.join('、') + '。模型未提供有效摘要。' : undefined
+    if (receiptSummary && toolCompleted) text = ''
+    const lines = channel ? (channel.reading ? groupReplyLines : channelReplyLines) : replyLines
+    const visible = name === 'group' && text ? lines(text).map(line => line.text).join('\n') : text
+    const error = text === undefined ? issue ?? '唤醒结果格式错误：需要非空 summary 和可选的文字 message。'
+      : required && !visible ? issue ?? replyError(visible, true, toolCompleted) : undefined
     if (error) {
       reply.status = 'failed'
       reply.text = error
     }
-    const visible = channel && text ? (channel.reading
-      ? groupReplyLines(text) : channelReplyLines(text)).map(line => line.text).join('\n') : text
-    execution.finish(reply, visible, reply.status === 'completed' ? undefined : reply.text)
-    return { reply, text: text ?? '', workerSession, tools }
+    execution.finish(reply, receiptSummary ?? visible, reply.status === 'completed' ? undefined : reply.text)
+    return { reply, text: text ?? '', workerSession, tools, receiptSummary }
   }
 
   return { runStage, stage, memberAction, get answeredBy() { return answeredBy } }
