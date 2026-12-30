@@ -53,7 +53,7 @@ impl BotPanel {
                     if tab == View::Relations { p.group_request("group.relations", cx); }
                     else { p.rooms.sync.dirty = true; }
                 }
-            }).aria_expanded(selected).selected(selected).px_2().h(px(32.)).gap_1().child(Self::fold_arrow(selected))
+            }).aria_expanded(selected).selected(selected).px_2().h(px(32.)).gap_1().child(Self::chevron(if view == Some(tab) { amount } else { 0. }))
                 .when(selected, |b| b.text_color(rgb(self.palette.selection_ink()))));
         }
         if self.rooms.usage.is_object() {
@@ -71,7 +71,7 @@ impl BotPanel {
         };
         let scroll = div().id(("room-insights-scroll", tab as usize)).w_full().max_h(px(208.)).flex().flex_col()
             .smooth_y(window, cx, None).child(style::scroll_body(px(0.), detail));
-        panel.child(gpui_base::MotionReveal::new("room-insights-body", amount, scroll.into_any_element()))
+        panel.child(self.reveal(FOLD, div().child(scroll), window, cx))
     }
 
     fn room_usage(&self, tab: View, window: &mut Window, cx: &mut Context<Self>) -> Div {

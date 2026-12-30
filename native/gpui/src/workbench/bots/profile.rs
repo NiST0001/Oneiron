@@ -33,6 +33,7 @@ impl BotPanel {
 
     pub(super) fn fold_button(&self, key: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let open = self.agent_folds.get(key).is_some_and(|f| f.open);
+        let arrow = self.fold_arrow(key);
         let key = key.to_owned();
         self.action(key.clone(), title.to_owned(), window, cx, move |p, cx| {
             if !open && ADVANCED.contains(&key.as_str()) {
@@ -41,20 +42,7 @@ impl BotPanel {
                 }
             }
             p.toggle_fold(key.clone(), cx);
-        }).aria_expanded(open).gap_1().child(Self::fold_arrow(open))
-    }
-
-    fn reveal(&self, key: &str, content: Div) -> impl IntoElement + use<> {
-        gpui_base::MotionReveal::new(format!("profile-{key}"), self.agent_folds[key].amount, content.into_any_element())
-    }
-
-    // Once open, let nested forms participate in the scroll layout at their current height.
-    pub(super) fn nested_reveal(&self, key: &str, content: Div) -> gpui::AnyElement {
-        if self.agent_folds[key].amount == 1. {
-            content.w_full().flex_shrink_0().into_any_element()
-        } else {
-            self.reveal(key, content).into_any_element()
-        }
+        }).aria_expanded(open).gap_1().child(arrow)
     }
 
     pub(super) fn showing(&self, key: &str) -> bool {
@@ -157,7 +145,7 @@ impl BotPanel {
                     p.send("copy", json!({"botId":p.form["botId"]}), cx)))
                 .child(self.action("archive-bot", if archived { crate::i18n::tr("恢复") } else { crate::i18n::tr("归档") }, window, cx, move |p,cx|
                     p.send("archive", json!({"botId":p.form["botId"],"archived":!archived}), cx)));
-            identity = identity.child(self.reveal("bot-manage", management));
+            identity = identity.child(self.reveal("bot-manage", management, window, cx));
         }
         identity = identity.child(pair(
                 self.field("/name", crate::i18n::tr("名称"), false, window, cx),
@@ -182,7 +170,7 @@ impl BotPanel {
                 } else {
                     "外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"
                 }), self.palette));
-            editors.push(self.reveal("bot-context", context));
+            editors.push(self.reveal("bot-context", context, window, cx));
         }
         for (path, title) in [("/instructions", crate::i18n::tr("指令")), ("/rule", "RULE.md"), ("/soul", "SOUL.md")] {
             if cognitive && path == "/soul" { continue; }
@@ -195,7 +183,7 @@ impl BotPanel {
                         move |p| p.form["autoSoul"] = json!(!auto))))
                         .child(style::settings_hint(crate::i18n::tr("启用后，从通用记忆中提炼沟通风格并更新 SOUL.md。每天（UTC）最多调用一次 openai-codex / gpt-6-luna · max，可能产生费用。"), palette));
                 }
-                editors.push(self.reveal(path, editor));
+                editors.push(self.reveal(path, editor, window, cx));
             }
         }
         identity = identity.child(documents).children(editors);
@@ -225,7 +213,7 @@ impl BotPanel {
         body = body.child(style::settings_surface(palette, cx).child(options));
         if self.showing("bot-wake") {
             let wake = self.wake_card(cognitive, window, cx);
-            body = body.child(self.nested_reveal("bot-wake", wake));
+            body = body.child(self.reveal("bot-wake", wake, window, cx));
         }
         if !new && self.showing("bot-project-links") {
             let linked = rows(&self.form["projects"]);
@@ -246,23 +234,23 @@ impl BotPanel {
                         p.form["projects"].as_array_mut().unwrap().push(cwd.clone());
                     })));
             }
-            body = body.child(self.reveal("bot-project-links", projects));
+            body = body.child(self.reveal("bot-project-links", projects, window, cx));
         }
         if self.showing("bot-tools") {
             let card = self.capability_card(cognitive, window, cx);
-            body = body.child(self.nested_reveal("bot-tools", card));
+            body = body.child(self.reveal("bot-tools", card, window, cx));
         }
         if cognitive && self.showing("bot-mind") {
             let mind = self.mind_controls(window, cx);
-            body = body.child(self.reveal("bot-mind", mind));
+            body = body.child(self.reveal("bot-mind", mind, window, cx));
         }
         if cognitive && self.showing("bot-stages") {
             let stages = self.stage_controls(window, cx);
-            body = body.child(self.reveal("bot-stages", stages));
+            body = body.child(self.reveal("bot-stages", stages, window, cx));
         }
         if self.showing("bot-memory") {
             let memory = self.memory_card(cognitive, window, cx);
-            body = body.child(self.reveal("bot-memory", memory));
+            body = body.child(self.reveal("bot-memory", memory, window, cx));
         }
         body.pb(px(ACTION_INSET + ACTION_HEIGHT + 12.))
     }

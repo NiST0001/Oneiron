@@ -162,7 +162,7 @@ impl BotPanel {
             if self.showing(key) {
                 let [left, right, last] = fields.map(|(path, title)| self.field(path, tr(title), false, window, cx));
                 let body = div().flex().flex_col().gap_2().child(pair(left, right)).child(last);
-                panel = panel.child(self.reveal(key, body));
+                panel = panel.child(self.reveal(key, body, window, cx));
             }
         }
         let reset = if account { "恢复默认" } else { "恢复继承" };

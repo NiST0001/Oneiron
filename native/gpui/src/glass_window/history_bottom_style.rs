@@ -80,6 +80,8 @@ mod tests {
     fn slot_follows_real_obstructions_at_fractional_origins() {
         let rect = |x, y, w, h| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
         let clip = rect(20.25, 10., 300., 270.);
+        // Group history ends above its editor; only the measured viewport limits the slot.
+        assert_eq!(slot(clip, None, None), Some(rect(260.25, 226., 44., 44.)));
         let hit = slot(clip, Some(px(260.5)), None).unwrap();
         assert_eq!(hit, rect(260.25, 206.5, 44., 44.));
         let slash = rect(180., 160.75, 110., 70.);
@@ -115,6 +117,8 @@ mod tests {
         assert!(frame.contains("self.history_preview_glass.get(), self.history_bottom_glass.get()"));
         let root = include_str!("root_render.rs");
         assert!(root.contains("&history_preview_glass, &bottom_glass]"));
+        assert!(root.contains("backend_visible || group_panel.is_some()"));
+        assert!(control.contains("panel.read(cx).group_bottom_offer()"));
         assert!(root.find(".children(popup_end)").unwrap() < root.find(".children(bottom)").unwrap());
         assert!(frame.contains("renderer.set_posed_layout_glass(ordinary, strips, front, cards, transcript, poses)"));
         let measurement = include_str!("../chat_view/glass_frame.rs").split_once("fn overlay_glass_layer(").unwrap().1;

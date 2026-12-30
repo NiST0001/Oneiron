@@ -110,7 +110,7 @@ impl BotPanel {
         }
         if self.showing("channel-bind-form") {
             let editor = self.channel_binding(window, cx);
-            list = list.child(self.nested_reveal("channel-bind-form", editor));
+            list = list.child(self.reveal("channel-bind-form", editor, window, cx));
         }
         for i in 0..self.channels.rows.len() {
             let row = &self.channels.rows[i];
@@ -175,10 +175,10 @@ impl BotPanel {
                     move |p,cx| p.send("channel.unbind", unlink.clone(), cx)));
             }
             section = section.child(line);
-            if self.showing(&logs) { section = section.child(self.nested_reveal(&logs, self.channel_history(&logs, row, window, cx))); }
+            if self.showing(&logs) { section = section.child(self.reveal(&logs, self.channel_history(&logs, row, window, cx), window, cx)); }
             if row["state"] != "detached" && self.channels.settings_key == settings && self.showing(&settings) {
                 let panel = self.channel_settings(i, window, cx);
-                section = section.child(self.nested_reveal(&settings, panel));
+                section = section.child(self.reveal(&settings, panel, window, cx));
             }
             if self.showing(&key) {
                 let target = key.clone();
@@ -190,12 +190,12 @@ impl BotPanel {
                     panel = panel.child(self.peer_editor(&key, &app, &provider, window, cx));
                 }
                 panel = panel.child(self.peers(&key, &self.channels.rows[i], window, cx));
-                section = section.child(self.nested_reveal(&key, panel));
+                section = section.child(self.reveal(&key, panel, window, cx));
             }
-            list = list.child(self.nested_reveal(&account, section));
+            list = list.child(self.reveal(&account, section, window, cx));
         }
         if let Some(path) = &self.channels.export { list = list.child(path.clone()); }
-        card.child(self.nested_reveal("bot-channels", list))
+        card.child(self.reveal("bot-channels", list, window, cx))
     }
 }
 

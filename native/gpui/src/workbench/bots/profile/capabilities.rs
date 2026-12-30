@@ -90,12 +90,12 @@ impl BotPanel {
                 let title = if server.is_some() { count.to_string() } else { format!("{name} {count}") };
                 let target = key.clone();
                 pair = pair.child(self.action(format!("bot-fold-{key}"), title, window, cx,
-                    move |p, cx| p.toggle_fold(target.clone(), cx)).aria_expanded(open).gap_1().child(Self::fold_arrow(open))
+                    move |p, cx| p.toggle_fold(target.clone(), cx)).aria_expanded(open).gap_1().child(self.fold_arrow(&key))
                     .accessibility_label(format!("{name} · {} {count}", crate::i18n::tr("工具"))));
                 if amount > 0. {
                     let buttons = style::actions().children(tools.into_iter().map(|i| self.capability(i, &prefix, window, cx)));
                     let group = div().w_full().flex().flex_col().gap_2().child(name.to_owned()).child(buttons);
-                    details.push(gpui_base::MotionReveal::new(format!("bot-tools-{key}"), amount, group.into_any_element()));
+                    details.push(self.reveal(&key, group, window, cx));
                 }
             }
             servers = servers.child(pair);
@@ -117,7 +117,7 @@ impl BotPanel {
                 self.choice(key, key, coding.iter().any(|v| v == key), window, cx,
                     move |p| p.edit_options("tools", Some(&json!(key))))
             }));
-            panels.push(self.nested_reveal("bot-coding", tools));
+            panels.push(self.reveal("bot-coding", tools, window, cx));
         }
         if self.form["pluginIds"].is_array() {
             let disabled = rows(&self.form["settings"]["disabledCapabilities"]);
@@ -150,9 +150,9 @@ impl BotPanel {
                     let mut panel = div().flex().flex_col().gap_2().child(crate::i18n::tr(title)).child(choices);
                     if !channels.is_empty() && self.showing(key) {
                         let tools = style::actions().children(channels.into_iter().map(|i| self.capability(i, "", window, cx)));
-                        panel = panel.child(self.nested_reveal(key, tools));
+                        panel = panel.child(self.reveal(key, tools, window, cx));
                     }
-                    panels.push(self.nested_reveal(kind, panel));
+                    panels.push(self.reveal(kind, panel, window, cx));
                 }
             }
             let selected = rows(&self.form["pluginIds"]);
@@ -169,7 +169,7 @@ impl BotPanel {
                     self.choice(("bot-plugin", i), label(&item["name"]), selected.contains(&id), window, cx,
                         move |p| p.edit_options("pluginIds", Some(&id)))
                 })));
-                panels.push(self.nested_reveal("bot-extensions", plugins));
+                panels.push(self.reveal("bot-extensions", plugins, window, cx));
             }
             groups = groups.child(self.choice("bot-inherit", crate::i18n::tr("恢复全局继承"),
                 disabled.is_empty(), window, cx, |p| p.edit_options("disabledCapabilities", None)));

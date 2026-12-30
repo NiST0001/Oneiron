@@ -410,7 +410,7 @@ pub(super) struct RootView {
     context_scope: Option<crate::business_wire::BusinessScope>,
     project_modal: Option<project_picker::ProjectModal>,
     session_modal: Option<session_dialog::SessionModal>,
-    history_bottom_hover: Option<((u64, u64), oneiron_ui::animation::ScalarTransition)>,
+    history_bottom_hover: Option<((u64, u64, Option<String>), oneiron_ui::animation::ScalarTransition)>,
     backend: Option<backend_workspace::Workspace>,
     clipboard_read: Option<gpui::Task<()>>,
     media_dialog: Option<Entity<MediaDialog<Selection>>>,
@@ -523,15 +523,29 @@ impl RootView {
         self.inline_references_allowed(window, cx) && !self.workbench_child_open(cx)
     }
 
+    fn group_bottom_allowed(&self, window: &Window, cx: &App) -> bool {
+        self.chat_pane(cx) == ChatPane::BotDirectory && self.chat_pane_visible(window)
+            && window.is_window_active() && !self.dock.resizing() && !cx.has_active_drag()
+            && gpui_base::active_focus_trap(window, cx).is_none() && !self.workbench_child_open(cx)
+    }
+
     fn history_bottom_control(&mut self, window: &mut Window, cx: &mut App,
         root: gpui::WeakEntity<Self>, palette: crate::theme::NativePalette,
+        group: Option<&Entity<crate::bots::BotPanel>>,
     ) -> Option<gpui::AnyElement> {
-        if !self.history_bottom_allowed(window, cx) {
+        if group.is_none() && !self.history_bottom_allowed(window, cx) {
             self.history_bottom_hover = None;
             if let Some(backend) = &mut self.backend { backend.retire_history_bottom(false, &self.content, cx); }
             return None;
         }
-        let Some(offer) = self.backend.as_ref().and_then(|b| b.history_bottom_offer(self.content.read(cx))) else {
+        let offer = self.backend.as_ref().filter(|_| group.is_none())
+            .and_then(|b| b.history_bottom_offer(self.content.read(cx)));
+        let (clip, scope, disabled) = if let Some(panel) = group.filter(|_| self.group_bottom_allowed(window, cx))
+            && let Some((room, clip)) = panel.read(cx).group_bottom_offer() {
+            (clip, (0, 0, Some(room.to_owned())), false)
+        } else if let Some(offer) = &offer {
+            (offer.clip, (offer.selection, offer.gesture.scope, None), offer.disabled)
+        } else {
             self.history_bottom_hover = None;
             return None;
         };
@@ -540,7 +554,8 @@ impl RootView {
         // floating Composer and contributes its single measured silhouette.
         let composer_top = graphics.bounds.borrow().as_ref().map(|composer| composer.bounds.top());
         let requests = graphics.deferred_glass.requests.face.get().and_then(replay_layout::popup_replay_bounds);
-        let slot = history_bottom_style::slot(offer.clip, composer_top, requests);
+        // Group history already ends above the interaction card and its editor.
+        let slot = history_bottom_style::slot(clip, composer_top.filter(|_| group.is_none()), requests);
         let now = graphics.started.elapsed().as_secs_f64();
         let forced = graphics.preferences.forced_colors;
         let immediate = graphics.preferences.reduced_motion || forced;
@@ -550,22 +565,24 @@ impl RootView {
             self.history_bottom_hover = None;
             return None;
         };
-        let scope = (offer.selection, offer.gesture.scope);
+        let panel = group.cloned();
+        let room = scope.2.clone();
         let hover_owner = root.clone();
-        let hover = if offer.disabled || immediate {
+        let hover = if disabled || immediate {
             self.history_bottom_hover = None;
             0.
         } else {
             if self.history_bottom_hover.as_ref().is_none_or(|(owner, _)| *owner != scope) {
-                self.history_bottom_hover = Some((scope, Default::default()));
+                self.history_bottom_hover = Some((scope.clone(), Default::default()));
             }
             let (_, fade) = self.history_bottom_hover.as_mut()?;
             if fade.active(now) { window.request_animation_frame(); }
             fade.sample(now)
         };
-        let mut button = history_bottom_style::button(("return-to-history-bottom", offer.selection),
-            palette, offer.disabled, forced, immediate, hover);
-        if !offer.disabled && !immediate {
+        let id = room.as_ref().map_or_else(|| gpui::ElementId::from(("return-to-history-bottom", scope.0)),
+            |room| gpui::ElementId::from(format!("group-bottom-{room}")));
+        let mut button = history_bottom_style::button(id, palette, disabled, forced, immediate, hover);
+        if !disabled && !immediate {
             button = button.on_hover(move |hovered, window, cx| {
                 let _ = hover_owner.update(cx, |this, cx| {
                     let Some((_, fade)) = this.history_bottom_hover.as_mut().filter(|(owner, _)| *owner == scope) else { return; };
@@ -585,10 +602,17 @@ impl RootView {
             .on_click(move |event, window, cx| {
                 if !crate::controls::primary_activation(event) { return; }
                 let _ = root.update(cx, |this, cx| {
+                    if let (Some(panel), Some(room)) = (&panel, &room) {
+                        if this.group_bottom_allowed(window, cx) {
+                            panel.update(cx, |p, cx| p.return_to_group_bottom(room, cx));
+                        }
+                        return;
+                    }
+                    let Some(offer) = &offer else { return; };
                     if !this.history_bottom_allowed(window, cx)
                         || this.content.update(cx, |view, cx| view.navigation_blocked(window, cx, true)) { return; }
                     if let Some(backend) = &mut this.backend {
-                        backend.return_to_history_bottom(&offer, &this.content, cx);
+                        backend.return_to_history_bottom(offer, &this.content, cx);
                         cx.notify();
                     }
                 });

@@ -85,7 +85,7 @@ impl CreationPanel {
         if changed { cx.notify(); }
         let scroll = div().id("creation-text-rich-scroll").w_full().flex_1().min_w_0().min_h_0().flex().flex_col()
             .smooth_y(window, cx, Some(&self.text.preview_scroll))
-            .child(div().w_full().max_w(px(READING_COLUMN)).self_center().flex().flex_col()
+            .child(div().w_full().max_w(px(READING_COLUMN)).self_center().flex_none().flex().flex_col()
                 .pb(px(80.)).children(rows));
         div().w_full().flex_1().min_h_0().flex().flex_col().child(scroll)
     }

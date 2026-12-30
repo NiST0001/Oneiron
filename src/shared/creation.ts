@@ -17,6 +17,7 @@ export interface Asset {
 export interface EntityField { name: string; kind: 'text' | 'longText' | 'number' | 'choice' | 'color' | MediaKind; options?: string[] }
 export interface EntityType { id: string; name: string; fields: EntityField[] }
 export interface EntityLook {
+  excludedFields?: string[]
   description: string; values: Record<string, string | number>; assetIds: string[]; coverId?: string; voice?: string
 }
 export interface Variant extends Partial<EntityLook> { id: string; name: string }

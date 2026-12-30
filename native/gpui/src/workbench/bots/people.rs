@@ -112,7 +112,7 @@ impl BotPanel {
             }
             let roster = div().flex().flex_col().gap_2().child(nav)
                 .child(grid.when(count == 0, |g| g.child(tr("暂无匹配人物"))));
-            index = index.child(self.nested_reveal("person-roster", roster));
+            index = index.child(self.reveal("person-roster", roster, window, cx));
         }
         if self.facts["mind"]["people"] != true { index = index.child(crate::i18n::tr("人物认知已暂停，保留已有档案。")); }
         body = body.child(index).child(self.relationship_graph(directory, selected, &name, window, cx));

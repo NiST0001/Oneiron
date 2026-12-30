@@ -27,6 +27,7 @@ fn entity_type<'a>(project: &'a Value, id: &Value) -> Option<&'a Value> {
 
 fn legacy_media(base: &Value, look: &Value, kind: &str) -> Option<String> {
     let name = match kind { "image" => "三视图", "audio" => "声音样本", _ => return None };
+    if rows(&look["excludedFields"]).iter().any(|v| v == name) { return None; }
     if base["typeId"] != "character" && !rows(&base["customFields"]).iter()
         .any(|f| f["name"] == name && f["kind"] == kind) { return None; }
     let values = if base["variantMode"].is_string() { &look["values"] } else { &base["values"] };
@@ -87,7 +88,11 @@ fn independent(entity: &mut Value) {
                 }
             }
             if let Some(values) = original["values"].as_object() {
-                for (key, value) in values { if v["values"][key].is_null() { v["values"][key] = value.clone(); } }
+                for (key, value) in values {
+                    if v["values"][key].is_null() && !rows(&v["excludedFields"]).iter().any(|f| f.as_str() == Some(key.as_str())) {
+                        v["values"][key] = value.clone();
+                    }
+                }
             }
         }
     }
@@ -510,7 +515,7 @@ impl CreationPanel {
                 if let Some(i) = variant { e["variants"].as_array_mut().unwrap().remove(i); }
                 else {
                     e["variantMode"] = json!("only");
-                    for k in ["baseName","coverId","voice"] { remove_key(e, k); }
+                    for k in ["baseName","coverId","voice","excludedFields"] { remove_key(e, k); }
                     e["values"] = json!({}); e["assetIds"] = json!([]); e["description"] = json!("");
                 }
                 let next = if e["variantMode"] == "only" && !rows(&e["variants"]).is_empty() { json!(0) } else { Value::Null };
@@ -559,9 +564,19 @@ impl CreationPanel {
         {
             let shared = fields.len();
             fields.extend_from_slice(rows(&entity["customFields"]));
+            let excluded = rows(&look["excludedFields"]);
+            let mut restore = style::actions();
+            let mut count = 0;
             let mut traits = div().w_full().flex().flex_wrap().gap_4();
             for (i, field) in fields.iter().enumerate() {
                 if matches!((label(&field["name"]), label(&field["kind"])), ("三视图", "image") | ("声音样本", "audio")) { continue; }
+                if i >= shared && excluded.contains(&field["name"]) {
+                    let name = field["name"].clone();
+                    restore = restore.child(self.action(("restore-entity-field", i), label(&field["name"]), window, cx,
+                        move |this, _| this.restore_local_field(&name)));
+                    continue;
+                }
+                count += 1;
                 let wide = matches!(label(&field["kind"]), "longText" | "image" | "audio" | "video");
                 let mut property = self.entity_property(look, field, window, cx);
                 if i >= shared {
@@ -569,7 +584,7 @@ impl CreationPanel {
                     let id = ElementId::from(format!("remove-local-field:{name}"));
                     let enabled = self.ready();
                     let forced = p == NativePalette::Contrast;
-                    let tip: gpui::SharedString = format!("{} · {name}", crate::i18n::tr("移除字段")).into();
+                    let tip: gpui::SharedString = format!("{} · {name}", crate::i18n::tr("移除所有变体的字段")).into();
                     let close = Button::new(id.clone()).disabled(!enabled).absolute().right_0().top_0()
                         .size(px(26.)).flex().items_center().justify_center().text_size(px(19.))
                         .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
@@ -591,8 +606,10 @@ impl CreationPanel {
                     .when(wide, |d| d.w_full())
                     .when(!wide, |d| d.flex_basis(px(270.)).flex_grow(1.)));
             }
-            let title = crate::tr_format!("自定义属性 · {}", "Custom attributes · {}", fields.len());
-            let body = div().flex().flex_col().gap_3().child(traits).child(self.local_field_editor(window, cx));
+            let title = crate::tr_format!("自定义属性 · {}", "Custom attributes · {}", count);
+            let body = div().flex().flex_col().gap_3().child(traits).child(self.local_field_editor(window, cx))
+                .when(!excluded.is_empty(), |d| d.child(self.section("restore-entity-fields",
+                    crate::i18n::tr("恢复当前变体的字段"), false, restore, window, cx)));
             page = page.child(style::settings_surface(p, cx)
                 .child(self.section("entity-fields", &title, true, body, window, cx)));
         }
@@ -627,11 +644,20 @@ impl CreationPanel {
         self.form["media"] = Value::Null;
     }
 
+    fn restore_local_field(&mut self, name: &Value) {
+        let look = current_look(&mut self.form);
+        if let Some(fields) = look["excludedFields"].as_array_mut() {
+            fields.retain(|field| field != name);
+            if fields.is_empty() { remove_key(look, "excludedFields"); }
+        }
+    }
+
     fn remove_local_field(&mut self, name: &str) {
         let entity = &mut self.form["entity"];
         if let Some(fields) = entity["customFields"].as_array_mut() { fields.retain(|f| f["name"] != name); }
         let mut remove = |look: &mut Value| {
             remove_key(&mut look["values"], name);
+            if let Some(fields) = look["excludedFields"].as_array_mut() { fields.retain(|field| field != name); }
             let key = format!("{}:value:{name}", studio::id(look));
             self.fields.remove(&key);
             self.bodies.remove(&key);
@@ -906,6 +932,18 @@ mod tests {
         assert_eq!(e["variants"][0]["assetIds"], json!(["a"]));
         assert_eq!(e["variants"][1]["assetIds"], json!(["b"]));
         assert_eq!(e["variants"][1]["values"]["季节"], 3);
+    }
+
+    #[test]
+    fn excluded_attributes_stay_absent_until_restored_on_the_selected_look() {
+        let mut panel = CreationPanel::new(Default::default());
+        panel.form = json!({"variant":0,"entity":{"values":{"职业":"店员"},
+            "variants":[{"excludedFields":["职业"]},{}]}});
+        independent(&mut panel.form["entity"]);
+        assert!(panel.form["entity"]["variants"][0]["values"]["职业"].is_null());
+        assert_eq!(panel.form["entity"]["variants"][1]["values"]["职业"], "店员");
+        panel.restore_local_field(&json!("职业"));
+        assert!(panel.form["entity"]["variants"][0]["excludedFields"].is_null());
     }
 
     #[test]

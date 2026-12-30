@@ -344,8 +344,22 @@ impl BotPanel {
     }
     fn ready(&self) -> bool { self.enabled && self.wire.scope().active && !self.wire.busy() }
     // Arrow glyphs have different advances in proportional fonts.
-    fn fold_arrow(open: bool) -> Div {
-        div().flex_none().w(px(18.)).text_center().child(if open { "▾" } else { "›" })
+    fn fold_arrow(&self, key: &str) -> Div {
+        Self::chevron(self.agent_folds.get(key).map_or(0., |f| f.amount))
+    }
+
+    fn chevron(amount: f32) -> Div {
+        let angle = (amount - 1.) * std::f32::consts::FRAC_PI_2;
+        div().size(px(18.)).flex_none().child(gpui::canvas(|_, _, _| (), move |bounds, _, window, _| {
+            crate::controls::paint_icon(crate::controls::ControlIcon::ChevronDown, bounds, angle, [0.85; 2], window);
+        }).size_full())
+    }
+
+    fn reveal(&self, key: &str, content: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let amount = self.agent_folds[key].amount;
+        let height = window.use_keyed_state((ElementId::from(key.to_owned()), "fold-height"), cx,
+            |_, _| Rc::new(Cell::new(px(0.))));
+        crate::controls::appearance::reveal(height.read(cx).clone(), amount, Some(content)).flex_none()
     }
 
     fn action(&self, id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, window: &mut Window, cx: &mut Context<Self>,

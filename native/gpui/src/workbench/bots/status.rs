@@ -1,5 +1,4 @@
 use super::*;
-use gpui_base::MotionReveal;
 use oneiron_ui::animation::Disclosure;
 use oneiron_native_dev::conversation_time::{absolute, duration_label};
 use std::time::{Duration, Instant};
@@ -86,8 +85,8 @@ impl BotPanel {
             .aria_expanded(open).accessibility_label(crate::tr_format!("{name}，{status}，运行详情", "{name}, {status}, run details"))
             .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
             .child(div().w_full().flex().items_center().justify_between().flex_wrap().gap_2()
-                .child(div().text_size(px(22.)).font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(gpui::rgb(palette.colors().text)).child(format!("{}  {name}", if open { "▾" } else { "›" })))
+                .child(div().flex().items_center().gap_1().text_size(px(22.)).font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(gpui::rgb(palette.colors().text)).child(Self::chevron(amount)).child(name.to_owned()))
                 .child(div().text_color(gpui::rgb(palette.selection_ink())).child(status)))
             .on_click(cx.listener(move |panel, event, _, cx| {
                 if crate::controls::primary_activation(event) { panel.toggle_fold(target.clone(), cx); }
@@ -139,7 +138,7 @@ impl BotPanel {
                 crate::i18n::tr("记忆代理按已选方式提炼，也可用 /compact 手动整理。")
             } else { crate::i18n::tr("本次连接尚未收到该代理的运行详情。") }, palette));
         }
-        card.child(MotionReveal::new(format!("bot-run-body-{key}"), amount, detail.into_any_element()))
+        card.child(self.reveal(key, detail, window, cx).mt(px(-12. * (1. - amount))))
     }
 
     pub(super) fn advance_folds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -241,7 +240,7 @@ impl BotPanel {
             ] {
                 let items = rows(&review[field]);
                 if items.is_empty() { continue; }
-                card = card.child(self.fold_button(key, tr(title), window, cx));
+                let mut section = div().w_full().min_w_0().flex_none().flex().flex_col().child(self.fold_button(key, tr(title), window, cx));
                 if self.showing(key) {
                     let list = div().flex().flex_col().gap_1().children(items.iter().map(|item| {
                         let topic = label(&item["topic"]);
@@ -260,8 +259,9 @@ impl BotPanel {
                         }
                         style::settings_row(topic, &format!("{}%", item["strength"]), palette)
                     }));
-                    card = card.child(self.nested_reveal(key, list));
+                    section = section.child(self.reveal(key, list.pt(px(12.)), window, cx));
                 }
+                card = card.child(section);
             }
             for (key, name) in [("lastReviewAt", crate::i18n::tr("最近自发思维")), ("lastMessageAt", crate::i18n::tr("最近主动发言"))] {
                 if let Some(at) = review[key].as_f64() { card = card.child(format!("{name}：{}", absolute(at))); }
@@ -269,7 +269,7 @@ impl BotPanel {
             let thoughts = rows(&review["thoughts"]);
             if !thoughts.is_empty() {
                 let key = "recent-thoughts";
-                card = card.child(self.fold_button(key, crate::i18n::tr("近期念头与来源"), window, cx));
+                let mut section = div().w_full().min_w_0().flex_none().flex().flex_col().child(self.fold_button(key, tr("近期念头与来源"), window, cx));
                 if self.showing(key) {
                     let mut list = div().flex().flex_col().gap_3();
                     for item in thoughts {
@@ -292,8 +292,9 @@ impl BotPanel {
                         }
                         list = list.child(row);
                     }
-                    card = card.child(self.nested_reveal(key, list));
+                    section = section.child(self.reveal(key, list.pt(px(12.)), window, cx));
                 }
+                card = card.child(section);
             }
             body = body.child(card);
         }

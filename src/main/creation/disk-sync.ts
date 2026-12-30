@@ -72,7 +72,7 @@ export async function reconcileDisk({ entry, project }: OpenProject, previous: D
     const actual = find(base)
     if (actual && posix.basename(actual) !== posix.basename(base)) entity.baseName = posix.basename(actual)
     else if (!actual && previous[base] && !dirs.has(posix.dirname(path) + '/' + file?.directories[''])) {
-      entity.values = {}; entity.description = ''; entity.assetIds = []
+      entity.values = {}; entity.description = ''; entity.assetIds = []; delete entity.excludedFields
       delete entity.coverId; delete entity.voice; delete entity.baseName
       if (entity.variantMode) entity.variantMode = 'only'
     }

@@ -412,6 +412,9 @@ impl Render for RootView {
         };
         let ghost = (self.context_page.is_none()).then(|| self.topbar.read(cx).preview(window)).flatten();
         let workbench = self.backend.as_ref().and_then(|backend| backend.workbench()).cloned();
+        let bots = workbench.as_ref().filter(|_| bot_directory).map(|view| view.read(cx).bots.clone());
+        let group_panel = bots.clone().filter(|_| self.chat_pane_visible(window));
+        if let Some(panel) = &group_panel { panel.read(cx).reset_group_clip(); }
         let palette = if forced { crate::theme::NativePalette::Contrast } else { Default::default() };
         let notifications = crate::p4_models::panel_style::notifications::mount(palette, reserve.as_f32(), window, cx);
         if opening.is_none() && window.is_visible() && window.is_window_active()
@@ -461,7 +464,7 @@ impl Render for RootView {
                     .child(div().flex_1().min_h_0().child(body)).into_any_element()
             });
             let surfaces = dock_view::PaneSurfaces {
-                bots: workbench.as_ref().filter(|_| bot_directory).map(|view| view.read(cx).bots.clone()),
+                bots,
                 memory: workbench.as_ref().map(|view| view.read(cx).memory.clone()),
                 bot_status: workbench.as_ref().map(|view| view.read(cx).bot_status.clone()),
                 creation: workbench.as_ref().map(|view| view.read(cx).creation_panes()).unwrap_or_default(),
@@ -510,14 +513,14 @@ impl Render for RootView {
         let bottom_owner = cx.weak_entity();
         let bottom_glass = graphics.borrow().history_bottom_glass.clone();
         bottom_glass.set(None);
-        let show_bottom = self.backend.is_some() && backend_visible && !home && history_overlays_allowed;
+        let show_bottom = self.backend.is_some() && (backend_visible || group_panel.is_some()) && !home && history_overlays_allowed;
         if !show_bottom { self.history_bottom_hover = None; }
         let bottom = show_bottom.then(|| canvas(move |_, window, cx| {
             let owner = bottom_owner.clone();
             let root = bottom_owner.upgrade()?;
             // Canvas prepaint follows the conversation subtree, so a resize,
             // composer growth or interaction panel uses the current frame's clip.
-            root.update(cx, |this, cx| this.history_bottom_control(window, cx, owner, palette))
+            root.update(cx, |this, cx| this.history_bottom_control(window, cx, owner, palette, group_panel.as_ref()))
         }, |_, control, window, cx| {
             if let Some(mut control) = control { control.paint(window, cx); }
         }).absolute().inset_0().size_full());

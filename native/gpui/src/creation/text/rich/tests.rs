@@ -100,14 +100,7 @@ fn style_ranges_toggle_add_and_split() {
 #[test]
 fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
     use crate::creation::CreationPanel;
-    use gpui::{AnyWindowHandle, PlatformInput, Render, ScrollDelta, ScrollEvent, WindowBounds, WindowOptions, bounds, point, size};
-
-    struct Host(Entity<CreationPanel>);
-    impl Render for Host {
-        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            self.0.update(cx, |panel, cx| panel.text_page(window, cx))
-        }
-    }
+    use gpui::{AnyWindowHandle, PlatformInput, ScrollDelta, ScrollEvent, WindowBounds, WindowOptions, bounds, point, size};
     let content = (0..32).map(|index|
         format!("第 {index} 段，包含足够长的中文正文，用于确认渲染模式只滚动整篇阅读区域。")
     ).collect::<Vec<_>>().join("\n\n");
@@ -146,7 +139,7 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         let win = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds(Default::default(), size(px(1000.), px(700.))))),
             ..Default::default()
-        }, |_, cx| cx.new(|_| Host(panel.clone()))).unwrap();
+        }, |_, _| panel.clone()).unwrap();
         let handle = AnyWindowHandle::from(win);
         let draw = |cx: &mut App| {
             handle.update(cx, |_, window, cx| {
@@ -154,6 +147,7 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
                 window.draw(cx).clear(cx);
             }).unwrap();
         };
+        draw(cx);
         draw(cx);
         let max = panel.read(cx).text.preview_scroll.max_offset().y;
         assert!(max > px(0.), "rendered body should overflow its viewport: {max:?}");
@@ -173,6 +167,12 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         for block in &panel.read(cx).text.rich.as_ref().unwrap().blocks {
             assert_eq!(block.editor.read(cx).scroll_offset().y, px(0.), "block text scrolled away");
         }
+        panel.update(cx, |p, cx| p.text_set_focus_mode(false, cx));
+        draw(cx);
+        draw(cx);
+        let viewport = &panel.read(cx).text.preview_scroll;
+        assert!(viewport.bounds().size.height > px(0.) && viewport.max_offset().y > px(0.));
+        assert!(viewport.bounds().bottom() <= px(700.));
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

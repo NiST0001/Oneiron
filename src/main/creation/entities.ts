@@ -119,6 +119,8 @@ function asset(assets: Map<string, Asset>, id: string, kind?: MediaKind): Asset 
 function readLook(source: Partial<EntityLook>, type: EntityType, assets: Map<string, Asset>, pruneMissing = false): Partial<EntityLook> {
   const keep = (id: string) => !pruneMissing || assets.has(id)
   const look: Partial<EntityLook> = {}
+  const excluded = new Set(source.excludedFields?.filter(name => type.fields.some(field => field.name === name)))
+  if (excluded.size) look.excludedFields = [...excluded]
   if (source.description != null) {
     if (typeof source.description !== 'string') throw new Error('请填写实体描述文字')
     look.description = source.description
@@ -130,6 +132,7 @@ function readLook(source: Partial<EntityLook>, type: EntityType, assets: Map<str
   if (source.assetIds != null) look.assetIds = [...new Set(source.assetIds.filter(keep).map(id => asset(assets, id).id))]
   if (source.values != null) {
     look.values = Object.fromEntries(Object.entries(source.values).flatMap(([name, value]) => {
+      if (excluded.has(name)) return []
       const field = type.fields.find(field => field.name === name)
       if (!field) throw new Error(`「${type.name}」没有字段「${name}」`)
       if (field.kind === 'number' ? !Number.isFinite(value) : typeof value !== 'string') {
@@ -278,6 +281,7 @@ export function effectiveLook(entity: CreationEntity, variant?: CreationEntity['
   if (entity.variantMode) return variant
   const { description, voice, coverId, assetIds, values } = entity
   const merged: Partial<EntityLook> = { description, voice, coverId, assetIds, ...variant, values: { ...values, ...variant.values } }
+  for (const name of variant.excludedFields ?? []) delete merged.values?.[name]
   // A variant may replace the entire media selection, including the inherited main image.
   if (variant.assetIds && !variant.coverId && merged.coverId && !variant.assetIds.includes(merged.coverId)) {
     delete merged.coverId

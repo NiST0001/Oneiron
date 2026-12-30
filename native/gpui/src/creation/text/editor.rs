@@ -178,6 +178,12 @@ impl CreationPanel {
         bar
     }
 
+    pub(super) fn text_source_view(&self, editor: &Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        div().relative().w_full().min_h_0().flex().flex_col().flex_1().overflow_hidden()
+            .child(Editor::new(editor))
+            .children(self.mention_links(editor, window, cx))
+    }
+
     fn text_editor_pane(&mut self, format: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let Some(editor) = self.text.editor.clone() else { return div(); };
@@ -206,10 +212,7 @@ impl CreationPanel {
             let actions = div().w_full().flex_none().flex().flex_wrap().gap_1().child(find)
                 .child(studio::active(wrap, !self.text.no_wrap, p, window, cx));
             let bar = self.text_find_bar(window, cx);
-            let links = self.mention_links(&editor, window, cx);
-            let column = div().relative().w_full().min_h_0().flex().flex_col().flex_1()
-                .child(div().flex_1().min_h_0().flex().flex_col().child(Editor::new(&editor)))
-                .children(links);
+            let column = self.text_source_view(&editor, window, cx);
             div().flex_1().min_h_0().flex().flex_col().gap_1()
                 .child(actions).children(bar).child(self.mention_drop(column, "text.editor", editor, cx))
         };

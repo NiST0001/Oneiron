@@ -8,6 +8,7 @@ use oneiron_ui::scroll::SmoothScroll;
 
 pub(in crate::bots::groups) struct Reader {
     group: String,
+    clip: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     list: ListState,
     wheel: SmoothScroll,
     tick: Option<Instant>,
@@ -19,7 +20,7 @@ pub(in crate::bots::groups) struct Reader {
 
 impl Default for Reader {
     fn default() -> Self {
-        Self { group: String::new(), list: ListState::new(0, ListAlignment::Top, px(640.)),
+        Self { group: String::new(), clip: Default::default(), list: ListState::new(0, ListAlignment::Top, px(640.)),
             wheel: SmoothScroll::default(), tick: None, first: None, stored: 0, read: None, document: Document::default() }
     }
 }
@@ -94,6 +95,24 @@ impl Reader {
 }
 
 impl BotPanel {
+    pub(crate) fn reset_group_clip(&self) {
+        self.rooms.reader.clip.set(None);
+    }
+
+    pub(crate) fn group_bottom_offer(&self) -> Option<(&str, gpui::Bounds<gpui::Pixels>)> {
+        let reader = &self.rooms.reader;
+        if !self.enabled || self.page != Page::Group || self.rooms.current["id"] != reader.group
+            || reader.list.is_following_tail() { return None; }
+        Some((&reader.group, reader.clip.get()?))
+    }
+
+    pub(crate) fn return_to_group_bottom(&mut self, room: &str, cx: &mut Context<Self>) {
+        if self.group_bottom_offer().is_some_and(|(id, _)| id == room) {
+            self.rooms.reader.follow();
+            cx.notify();
+        }
+    }
+
     pub(super) fn group_history(&mut self, sent: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let rooms = &mut self.rooms;
         let id = label(&rooms.current["id"]);
@@ -109,14 +128,13 @@ impl BotPanel {
                 .unwrap_or_else(|_| div().into_any_element())
         }).size_full();
         let wheel = div().absolute().inset_0().on_scroll(cx.listener(Self::group_wheel));
-        let mut scroll = reader.document.viewport(log).image_cache(gpui::retain_all(format!("group-pictures-{id}")))
+        let clip = reader.clip.clone();
+        reader.document.viewport(log).image_cache(gpui::retain_all(format!("group-pictures-{id}")))
             .capture_any_mouse_down(cx.listener(|p, _, _, _| { p.rooms.reader.wheel.cancel(); }))
-            .child(wheel).child(Scrollbar::vertical(&state).viewport_from_layout());
-        if !state.is_following_tail() {
-            scroll = scroll.child(div().absolute().bottom_2().right_4().child(self.action("group-bottom", tr("回到底部"), window, cx,
-                |panel, _| panel.rooms.reader.follow())));
-        }
-        scroll
+            .child(wheel).child(Scrollbar::vertical(&state).viewport_from_layout())
+            .child(gpui::canvas(move |bounds, window, _| {
+                clip.set(Some(bounds.intersect(&window.content_mask().bounds)));
+            }, |_, _, _, _| ()).absolute().inset_0().size_full())
     }
 
     fn group_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {

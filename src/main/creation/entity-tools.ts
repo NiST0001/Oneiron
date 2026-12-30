@@ -9,6 +9,42 @@ import { unusedEntityIds } from './project-reports'
 
 type Args = Record<string, unknown>
 
+function removeFields(entity: CreationEntity, args: Args) {
+  const names = new Set(strings(args.names))
+  const fields = entity.customFields ?? []
+  if (!names.size) throw new Error('请提供要移除的自定义属性名称')
+  for (const name of names) {
+    if (!fields.some(field => field.name === name)) throw new Error(`找不到自定义属性：${name}`)
+  }
+  if (args.variantId === undefined) {
+    if (args.restore) throw new Error('请指定要恢复属性的变体')
+    entity.customFields = fields.filter(field => !names.has(field.name))
+    for (const look of [entity, ...entity.variants]) {
+      for (const name of names) delete look.values?.[name]
+      look.excludedFields = look.excludedFields?.filter(name => !names.has(name))
+    }
+    return
+  }
+  const look = args.variantId === '' && entity.variantMode !== 'only'
+    ? entity : byId(entity.variants).get(String(args.variantId))
+  const excluded = new Set(look.excludedFields)
+  for (const name of names) {
+    if (args.restore) {
+      excluded.delete(name)
+      continue
+    }
+    // Freeze inherited values before removing them from a legacy first look.
+    if (look === entity && !entity.variantMode && Object.hasOwn(entity.values, name)) {
+      for (const variant of entity.variants) {
+        if (!variant.excludedFields?.includes(name)) (variant.values ??= {})[name] ??= entity.values[name]
+      }
+    }
+    delete look.values?.[name]
+    excluded.add(name)
+  }
+  look.excludedFields = [...excluded]
+}
+
 function editVariants(entity: CreationEntity, args: Args) {
   const { get } = byId(entity.variants)
   const variant = () => get(String(args.variantId))
@@ -67,16 +103,7 @@ export async function editEntities({ project }: OpenProject, op: string, args: A
   if (op === 'entities.variants' || op === 'entities.removeFields') {
     const entity = structuredClone(entities.get(String(args.entityId)))
     if (op === 'entities.variants') editVariants(entity, args)
-    else {
-      const names = new Set(strings(args.names))
-      const fields = entity.customFields ?? []
-      if (!names.size) throw new Error('请提供要移除的自定义属性名称')
-      for (const name of names) {
-        if (!fields.some(field => field.name === name)) throw new Error(`找不到自定义属性：${name}`)
-        for (const look of [entity, ...entity.variants]) delete look.values?.[name]
-      }
-      entity.customFields = fields.filter(field => !names.has(field.name))
-    }
+    else removeFields(entity, args)
     save(entity)
     return
   }

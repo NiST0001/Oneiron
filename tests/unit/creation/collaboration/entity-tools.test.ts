@@ -48,6 +48,26 @@ it('按名称移除实体自定义属性和全部变体值，保留其他属性�
   expect((await run('undo', {})).entities).toEqual(saved.entities)
 })
 
+it('只移除指定变体字段，保留其他变体及老工程继承值', async () => {
+  const { run } = await fixture()
+  const customFields = [{ name: '职业', kind: 'text' }]
+  await run('entities.save', { entity: { id: 'a', name: '小雨', customFields, values: { 职业: '店员' },
+    variants: [{ id: 'day', name: '白天', values: { 职业: '画家' } }, { id: 'night', name: '夜晚' }] } })
+  const edit = async (variantId: string, restore = false) =>
+    (await run('entities.removeFields', { entityId: 'a', names: ['职业'], variantId, restore })).entities[0]
+  await expect(edit('unknown')).rejects.toThrow()
+  const changed = await edit('day')
+  expect(changed.customFields).toEqual(customFields)
+  expect(changed.values).toEqual({ 职业: '店员' })
+  expect(changed.variants[0]).toMatchObject({ excludedFields: ['职业'], values: {} })
+  expect(changed.variants[1].excludedFields).toBeUndefined()
+  const first = await edit('')
+  expect(first.variants[1].values).toEqual({ 职业: '店员' })
+  expect(first.variants[0].values).toEqual({})
+  expect((await edit('day', true)).variants[0].excludedFields).toBeUndefined()
+  expect((await run('undo', {})).entities[0]).toEqual(first)
+})
+
 it('实体关系按 ID 保存，改名、合并、删除与撤销同步两端', async () => {
   const { open, run } = await fixture()
   for (const id of ['a', 'b', 'c']) await run('entities.save', { entity: { id, name: id } })

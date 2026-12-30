@@ -110,6 +110,50 @@ fn face(option: bool) -> gpui::AnyElement {
 }
 
 #[test]
+fn status_thought_fold_keeps_its_measured_height_on_reversal() {
+    gpui_platform::headless().run(|cx| {
+        gpui_base::init(cx);
+        cx.set_global(Faces::default());
+        cx.set_global(style::PanelGlass {
+            regular: |r, _| face(r == 16.), selection: |_, _| face(false),
+            picker: |_, _, _| None, menu: |_, _, _| None, menu_item: |_, _| unreachable!(),
+        });
+        let panel = cx.new(|_| {
+            let mut p = BotPanel::status_panel(Default::default());
+            p.show(Page::Status, Value::Null);
+            p.facts = json!({"reflection":{"urges":[{"topic":"多行内容".repeat(35),"kind":"兴趣"}]}});
+            p
+        });
+        let win = cx.open_window_sync(WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.),px(0.)),size(px(540.),px(900.))))),
+            ..Default::default()
+        }, |w,cx| cx.new(|cx| gpui_base::Root::new(panel.clone(),w,cx))).unwrap();
+        let win = AnyWindowHandle::from(win);
+        let height = |amount: f32, cx: &mut App| {
+            panel.update(cx, |p,cx| {
+                let mut fold = oneiron_ui::animation::Disclosure::new(amount > 0.);
+                fold.amount = amount;
+                p.agent_folds.insert("thought-motives".into(), fold);
+                cx.notify();
+            });
+            win.update(cx, |_,w,cx| {
+                cx.global::<Faces>().0.borrow_mut().clear();
+                w.refresh();
+                w.draw(cx).clear(cx);
+                cx.global::<Faces>().0.borrow().iter().find(|f| f.0).unwrap().1.size.height
+            }).unwrap()
+        };
+        let closed = height(0.,cx);
+        let open = height(1.,cx);
+        let half = height(0.5,cx);
+        assert!(open > closed + px(60.));
+        assert!((half - (open + closed) * 0.5).abs() <= px(2.), "{closed:?} {half:?} {open:?}");
+        assert_eq!(height(1.,cx), open);
+        cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+#[test]
 fn status_agent_headers_toggle_independently_during_refresh() {
     gpui_platform::headless().run(|cx| {
         gpui_base::init(cx);

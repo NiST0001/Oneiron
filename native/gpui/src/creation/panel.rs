@@ -622,14 +622,17 @@ impl Render for CreationPanel {
             root = root.child(div().px_5().py_2().child(crate::i18n::message(text)));
         }
         // Studio desks fill the pane; short or wrapped desks can still scroll as a unit.
-        let body = if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images | CreationPage::Text)
+        let text_desk = self.page == CreationPage::Text && self.form["taskCenter"] != true;
+        let body = if text_desk {
+            body.flex_1().min_h_0().overflow_hidden()
+        } else if matches!(self.page, CreationPage::Assets | CreationPage::Video | CreationPage::Nodes | CreationPage::Images | CreationPage::Text)
             || self.page == CreationPage::Entities && !self.editing_entity() {
             body.flex_grow(1.).flex_shrink_0()
         } else { style::scroll_body(px(0.), body) };
         let shell = div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col();
         // Every wheel area of the text desk is owned inside the page; a page-level
         // scroller would slide the whole desk away from under the pointer.
-        let shell = if self.page == CreationPage::Text && self.form["taskCenter"] != true { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
+        let shell = if text_desk { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
         #[cfg(feature = "creation")]
         let body = body.capture_key_down(cx.listener(Self::desk_key));
         let root = root.child(shell.child(body));

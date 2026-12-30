@@ -1,6 +1,6 @@
 use super::*;
 use super::fence::{Fence, in_code};
-use gpui_base::input::{Editor, InputEditsEvent};
+use gpui_base::input::InputEditsEvent;
 use oneiron_native_dev::scroll::SmoothViewport;
 
 #[derive(Clone)]
@@ -160,7 +160,7 @@ impl CreationPanel {
         let header = style::actions().child(div().flex_1().min_w_0().truncate().child(label(&asset["name"]).to_owned()))
             .child(self.action("save-side",crate::i18n::tr("保存"),window,cx,Self::save_side).selected(self.text.drafts.contains_key(&id)));
         Some(div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_2().child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(Editor::new(editor))))
+            .child(self.text_source_view(editor, window, cx)))
     }
 }
 

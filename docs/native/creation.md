@@ -49,7 +49,7 @@
 | 整理素材 | `assets.organize` 评分或设置目录封面，`assets.versions` 建组、改成员、选代表或解散。用 `assets.batchRename` 加 `preview:true` 预览，去掉该字段再提交；磁盘重名以提交结果为准。 |
 | 目录 | `assets.createFolder` 新建，`folders.edit` 改名或移动。`assets.move` 移动，`assets.copy` 独立复制。目录 ID 取自 `open` 的 `assetTree`。 |
 | 写作 | `text.create` 新建 Markdown；`text.read` 读在盘原文，`text.save` 保存全文，`text.replace` 精确替换。保存与替换的 `base` 取自读取结果的 `hash`；替换默认要求原文唯一，`all:true` 替换全部。`text.search` 跨文档按行查找，`text.outline` 和 `text.references` 查看大纲、统计与引用。 |
-| 实体 | `entities.fromAssets` 按参考图逐张建实体，`entities.batch` 批量改属性、目录、标签，`entities.removeFields {entityId,names}` 按名称移除一个或多个自定义属性及各变体对应值，保留媒体原件，可撤销，`entities.variants` 复制、改名、排序、设展示项或合并为新变体，保留来源。`entities.inspect` 查重名、缺参考与未使用，`entities.relations` 查关联。 |
+| 实体 | `entities.fromAssets` 按参考图逐张建实体，`entities.batch` 批量改属性、目录、标签，`entities.removeFields {entityId,names,variantId?,restore?}` 指定变体时仅移除该变体的字段和对应值，旧首项用空字符串。`restore:true` 或「恢复当前变体的字段」重新显示字段，撤销可找回原值。省略 `variantId` 和点击字段小叉均删除全实体定义及各变体值，媒体原件保留。`entities.variants` 复制、改名、排序、设展示项或合并为新变体，保留来源。`entities.inspect` 查重名、缺参考与未使用，`entities.relations` 查关联。 |
 | 工程 | `jobs.search` 按状态、服务、模型、提示词、素材或所属对象查任务；`project.missing` 检查原件和引用，`project.dependencies` 列出依赖，`project.history` 分页查看保留的撤销和重做记录。 |
 | 工程收集 | `project.validate` 检查缺件和引用，`project.collect {file}` 写入新工程包。默认全工程，传 `assetIds/entityIds/sequenceIds/nodeIds/canvasIds/jobIds` 可限定起点，连同依赖收集。本机音频产物追到生产节点与输入。校验检查当前工程，收集按实际包内容核对并统计，仅收录已完成任务。 |
 | 媒体处理 | `assets.metadata` 读取容器和流；`assets.contactSheet` 拼图，单视频按 frames 等距抽帧；`assets.convert` 转格式；`assets.extractAudio` 按 audioStream（从 0 开始）提取，默认 WAV。产物加入素材库，可指定 folderId、name。`assets.replace {id,path}` 保留素材 ID 和引用，可撤销。替换节点结果时，历史保留独立原件，删除旧结果只影响历史副本。 |

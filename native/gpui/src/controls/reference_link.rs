@@ -74,8 +74,9 @@ pub(crate) fn overlay_shared<M: InputModeKind>(input: &Entity<InputBaseState<M>>
     let input = input.clone();
     let open = Rc::new(open);
     Some(canvas(move |_, window, cx| {
-        // range_to_bounds uses the layout published by the editor during paint.
-        if input.read(cx).text_bounds().is_none() { window.request_animation_frame(); }
+        // Hitboxes use the last painted layout. Compare them with the new
+        // layout after the editor paints, including newly scrolled-in rows.
+        if !M::CODE_EDITOR && input.read(cx).text_bounds().is_none() { window.request_animation_frame(); }
         let mut parts = Vec::new();
         for (range, link) in links.as_ref() {
             for b in runs(input.read(cx), range.clone()) {
@@ -95,17 +96,23 @@ pub(crate) fn overlay_shared<M: InputModeKind>(input: &Entity<InputBaseState<M>>
                 parts.push((el, b));
             }
         }
-        parts
-    }, |_, parts, window, cx| {
+        (parts, input, links)
+    }, |_, (parts, input, links), window, cx| {
         let underline = gpui::UnderlineStyle {
             thickness: px(1.), color: Some(rgb(crate::theme::Role::Text.rgb()).into()), wavy: true,
         };
-        for (mut part, b) in parts {
-            part.paint(window, cx);
-            if M::CODE_EDITOR {
-                window.paint_underline(gpui::point(b.left(), b.bottom() - px(3.)), b.size.width, &underline);
+        if M::CODE_EDITOR {
+            let mut previous = parts.iter().map(|(_, b)| *b);
+            let mut changed = false;
+            for (range, _) in links.as_ref() {
+                for b in runs(input.read(cx), range.clone()) {
+                    changed |= previous.next() != Some(b);
+                    window.paint_underline(gpui::point(b.left(), b.bottom() - px(3.)), b.size.width, &underline);
+                }
             }
+            if changed || previous.next().is_some() { window.request_animation_frame(); }
         }
+        for (mut part, _) in parts { part.paint(window, cx); }
     }).absolute().inset_0().into_any_element())
 }
 

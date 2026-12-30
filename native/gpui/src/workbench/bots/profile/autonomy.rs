@@ -50,7 +50,7 @@ impl BotPanel {
                             self.field("/settings/thoughts/moodSwing", tr("情绪波动（0–100）"), false, window, cx),
                             self.field("/settings/thoughts/initiative", tr("主动性（0–100）"), false, window, cx)))
                         .child(style::settings_hint(tr("主动性影响发言和安排活动的机会。允许主动发言且已开启自主活动时，念头可转为唤醒计划。"), self.palette));
-                    card = card.child(self.nested_reveal("thought-options", options));
+                    card = card.child(self.reveal("thought-options", options, window, cx));
                 }
             }
         }
