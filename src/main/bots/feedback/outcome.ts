@@ -14,6 +14,7 @@ function actionReceipt(name: string, operation: unknown) {
     case ONEIRON_TOOLS.outreach: return operation === 'send'
     case 'write':
     case 'edit': return true
+    case ONEIRON_TOOLS.relationship: return operation === 'update'
     case ONEIRON_TOOLS.avatar: return operation === 'set' || operation === 'remove'
     default: return false
   }
@@ -39,6 +40,9 @@ export function toolReceipts(entries: readonly SessionEntry[]) {
     const call = pending.get(message.toolCallId)
     if (call?.name === message.toolName) pending.delete(message.toolCallId)
     if (message.isError) { failed.add(message.toolName); continue }
+    if (message.toolName === ONEIRON_TOOLS.relationship && (message.details as { partial?: boolean } | undefined)?.partial) {
+      failed.add(message.toolName)
+    }
     succeeded = true
     names.add(message.toolName)
     if (call?.name === message.toolName && actionReceipt(call.name, call.operation)) actions.add(call.name)

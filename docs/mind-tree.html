@@ -171,7 +171,7 @@ const tree=[
 ['E01','记忆演化','已有','自发反思按配置精简、合并已有记忆，可信度随时间变化。','改变后续召回的内容与排序。','*感知:反思整理：识别重复与冲突|*思考:核对原文，选保留项|*行动:输出精简与合并方案|写入已核对的变更|冗余降权|置信度衰减'],
 ['E02','人格演化','已有','按反思与成长开关，从多条记忆学习稳定倾向。','结合 F04 的修正线索和成长证据更新人格；反例可降低稳定性和置信度。','*感知:梳理人格证据|*思考:判断变化及依据|*行动:提出性格变化|*行动:提出价值观变化|*行动:更新自我认知提议|计算证据间隔|!特征锁定'],
 ['E03','心理演化','已有','结合互动、工具成功、思考与休息更新心理状态。','改变后续判断、表达和自发思维间隔。','事件变化|活动负荷|时间恢复|休息恢复|*思考:对话情绪调整|*行动:反思情绪调整|*思考:心理变化建议|疲劳变化|混合情绪与积压|积压触发思考|按表达释放|回应后缓解'],
-['E04','关系演化','已有','从对话、提炼和反思中补充人物与关系证据。','更新档案和有向关系，影响后续社交。','*思考:对话人物与关系提议|*记忆:提炼人物观察|*行动:反思补充人物与关系|写入关系和反馈'],
+['E04','关系演化','已有','各场景按完整编号修订已有档案，提炼和反思按证据时间更新。','更新档案和有向关系，影响后续社交。','*思考:对话人物与关系提议|*记忆:提炼人物观察|*行动:反思补充人物与关系|写入关系和反馈'],
 ['E05','主题演化','已有','累计独立兴趣依据，分别维护挂念的强度与生命周期。','兴趣和挂念影响联想；排期冻结淡忘，取消后恢复。','*思考:识别对话兴趣|*行动:提炼反思兴趣|*思考:挂念形成|兴趣积累|自然衰减|排期与接续|主题饱和'],
 ['E06','目标演化','已有','按目标保存阶段、策略和复查时机，接收 T09 提议与 F04 评估。','达标推进，未达标保留差距；暂停、完成或放弃后退出调度候选。','保存目标|暂停与恢复|修订|阶段推进与完成|放弃'],
 ['E07','策略演化','已有','反思与成长存储共用学习维度，按证据更新策略和偏好。','把可复用做法带回决策。','成功经验|*感知:整理实践证据|*思考:判断策略变化|*行动:提出偏好与策略修订|*记忆:提炼明确偏好'],
@@ -244,7 +244,7 @@ const sources={
  A01:'runtime/stages channels/replies', A02:'tools availability', A03:'workers', A04:'channels/social-action groups/runtime',
  A05:'autonomy/wake autonomy/decision ./runtime', A06:'channels/bridge channels/login',
  F01:'outcome private fulfillment evolution/state autonomy/needs ./runtime', F02:'thinking/psyche responses audience', F03:'plans thinking/goal ./operation-history autonomy/wake evolution/goals', F04:'deviation responses thinking/psyche evolution/dissonance evolution/reflection autonomy/wake', F05:'usage', F06:'extraction memory-batch memory-evidence',
- E01:'reflection evidence', E02:'reflection personality decay cognition/personality-store', E03:'feelings decay affect workload runtime/turn ../agent/runtime-host ../agent/ask-user rhythm state reflection feedback/fulfillment autonomy/needs thinking/psyche feedback/private feedback/responses autonomy/cues ./runtime', E04:'evidence cognition/social-store',
+ E01:'reflection evidence', E02:'reflection personality decay cognition/personality-store', E03:'feelings decay affect workload runtime/turn ../agent/runtime-host ../agent/ask-user rhythm state reflection feedback/fulfillment autonomy/needs thinking/psyche feedback/private feedback/responses autonomy/cues ./runtime', E04:'evidence cognition/social-store thinking/identity thinking/people action/relationship-tool action/availability channels/guest',
  E05:'thinking/topic thinking/motivation thinking/topic-state thinking/motives', E06:'goals state thinking/long-term feedback/deviation', E07:'personality reflection',
  E08:'longing state decay thinking/social-drive feedback/responses thinking/identity', E09:'habits tempo decay state thinking/decision reflection ./runtime', E10:'occasions tempo autonomy/deadline state thinking/decision perception/time',
  S01:'reflection-scheduler triggers evolution/reflection thinking/deliberation', S02:'wakeup wake decision ./runtime action/wakeup-tool feedback/plans evolution/state thinking/decision evolution/reflection', S03:'evolution/tempo thinking/motivation reflection-cycle reflection-scheduler ./repository ./collection', S04:'decision thinking/deliberation initiative evolution/reflection ./runtime wake evolution/goals', S05:'goal-schedule deadline initiative wake triggers evolution/reflection feedback/fulfillment',
@@ -799,7 +799,7 @@ const tips={
   "对话人物与关系提议":["思考代理根据本轮真实发言者和已有档案，提出人物与关系变化。",["分清发言归属","按完整身份编号区分同名者，分清本人陈述、他人转述和引用。"],["说明关系方向","说明谁对谁有什么态度，例如甲信任乙只描述甲这一方。"]],
   "提炼人物观察":["记忆代理复盘一批对话，将有新依据的人物观察关联到原始发言。",["补齐称呼与身份","对照已有档案和发言者编号，找出新人物、称呼和关系线索。"],["引用原发言","用本批用户发言的条目编号标明来源，把同一句里的多项观察合在一起。"]],
   "反思补充人物与关系":["行动代理从本组记忆中补充之前遗漏的人物和关系变化。",["找出档案缺口","对照原文与联系人档案，指出有证据支持的新称呼或身份。"],["注明关系状态","区分关系提议、转述、确认和解除，并逐项附上对应记忆编号。"]],
-  "写入关系和反馈":["程序按来源保存人物观察，并把实际回应关联到相应的主动联系。",["按来源合并","同一条发言或同一版记忆中的观察合并提交，带上原始证据时间。"],["保存有向关系","按双方身份和方向更新熟悉度、信任与情感倾向，分别保留双方的视角。"],["匹配发送回执","根据发言者、来源聊天和对应的发送记录登记反馈，供下次决定是否联系。"]]
+  "写入关系和反馈":["程序按来源保存人物观察，并把实际回应关联到相应的主动联系。",["按编号修改档案","私聊、群聊、渠道和唤醒都可修订已有档案。别名可升为主称呼，self 与 user 的档案称呼独立于配置。普通外部账号仅可提交已有档案更新。"],["核对写入","逐项查看实际主名称和跳过原因。改名沿原账号、关系和互动记录。",["按来源合并","同一条发言或同一版记忆中的观察合并提交，带上原始证据时间。"],["保存有向关系","按双方身份和方向更新熟悉度、信任与情感倾向，分别保留双方的视角。"],["匹配发送回执","根据发言者、来源聊天和对应的发送记录登记反馈，供下次决定是否联系。"]]
  },
  E05:{
   "主题饱和":["近期反复接触暂时降低新鲜感。",["形成","兴趣与挂念来自同一证据时计一次。"],["后续","饱和度四小时减半，调节自主选题，保留长期兴趣和预约。"]],
@@ -905,6 +905,8 @@ const circuits=[
  ['运行总览','跨回合','消息、群讨论或到期唤醒触发。','此处沿心理节奏回到下一轮。来信也可直接触发感知；静默时跳过行动。',[
  ['P06','理解当前输入','感知记录','感知代理'],['T08','决定如何处理','行动方案','思考代理'],['A01','回复或调用工具','实际结果','行动代理'],
  ['F01','核对本次正文与工具结果','回合事件','代码'],['E03','更新心理状态','节奏变化','代码'],['S03','调节自主节奏','后续触发','代码']]],
+ ['人物档案','跨场景','按真实经历和改名要求定位已有档案。','新称呼沿原人物编号供下一轮使用，提炼与反思按证据时间接续。',[
+ ['T03','匹配人物身份','原人物编号','代码'],['A01','提交档案变更','修改项','行动代理'],['E04','保存名称与别名','逐项回执','代码'],['F01','核对保存结果','更新后的档案','代码']]],
  ['感知回查','同一轮内','思考时发现缺少证据，可反复请求感知复核。','补充记录回到思考。信息足够时转行动，也可以主动静默。',[
  ['T08','发现证据缺口','待查问题','思考代理'],['P06','提出定向回查','核查要求','思考代理'],['P06','复核原文与图片','已核材料','感知代理'],
  ['P06','筛选相关证据','补充依据','感知代理'],['P06','更新感知记录','新记录','感知代理'],['T08','重新判断','仍有疑问','思考代理']]],

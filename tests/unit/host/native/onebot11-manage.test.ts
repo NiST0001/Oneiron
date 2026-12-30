@@ -62,6 +62,10 @@ it('scopes QQ guest files and operations to the real account and conversation', 
     const turn = { channelProvider: 'onebot11', channelAppId: '1', group: { id: 'chat-a' } } as any
     const dir = guestDirectory(root, turn)
     const run = (args: Record<string, unknown>, tool = 'oneiron_channel_manage') => guestInput(turn, dir, tool, args)
+    await run({ operation: 'update', people: [{ id: 'self', name: '阿星' }] }, 'oneiron_relationship')
+    for (const args of [{ operation: 'lookup' }, { operation: 'history' }, { operation: 'update', links: [{}] }]) {
+      await expect(run(args, 'oneiron_relationship')).rejects.toThrow('仅可更新已有的人物档案')
+    }
     const download = { output: 'a.png' }
     await run(download, 'oneiron_reply_image')
     expect(download.output).toBe(join(dir, 'a.png'))

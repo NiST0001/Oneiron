@@ -33,15 +33,13 @@ impl Link {
 // A wrapped marker occupies disjoint runs. A single bounding box would cover
 // unrelated text on both sides. Base reports byte offsets in window space.
 fn runs<M: InputModeKind>(input: &InputBaseState<M>, range: Range<usize>) -> Vec<Bounds<Pixels>> {
-    let layout = input.prepaint_caret_geometry();
-    let clip = layout.map_or_else(|| input.input_bounds(), |l| l.input_bounds());
-    let shift = clip.origin - input.input_bounds().origin
-        + layout.map_or_else(|| input.scroll_offset(), |l| l.scroll_offset()) - input.scroll_offset();
+    // GPUI Base publishes both bounds during prepaint. The visible rows already
+    // include vertical scrolling; the caret popup offset only carries horizontal scroll.
+    let clip = input.input_bounds();
     let Some(height) = input.line_height() else { return vec![] };
     if range.end > input.text().len() { return vec![]; }
     let Ok(text) = input.text().try_slice(range.clone()) else { return vec![] };
-    if let Some(mut b) = input.range_to_bounds(&range) && b.size.height <= height * 1.5 {
-        b.origin += shift;
+    if let Some(b) = input.range_to_bounds(&range) && b.size.height <= height * 1.5 {
         let b = b.intersect(&clip);
         return if b.size.width > px(0.) && b.size.height > px(0.) { vec![b] } else { vec![] };
     }
@@ -51,7 +49,6 @@ fn runs<M: InputModeKind>(input: &InputBaseState<M>, range: Range<usize>) -> Vec
         let Some(mut b) = input.range_to_bounds(&(start..end)) else { start = end; continue };
         let wrapped = b.size.height > height * 1.5;
         if !wrapped && end < range.end { continue; }
-        b.origin += shift;
         if wrapped {
             b.size.height = height;
             b.size.width = clip.right() - b.left();
@@ -74,8 +71,7 @@ pub(crate) fn overlay_shared<M: InputModeKind>(input: &Entity<InputBaseState<M>>
     let input = input.clone();
     let open = Rc::new(open);
     Some(canvas(move |_, window, cx| {
-        // Hitboxes use the last painted layout. Compare them with the new
-        // layout after the editor paints, including newly scrolled-in rows.
+        // Compare hitboxes with the final painted ranges, including newly visible rows.
         if !M::CODE_EDITOR && input.read(cx).text_bounds().is_none() { window.request_animation_frame(); }
         let mut parts = Vec::new();
         for (range, link) in links.as_ref() {
@@ -123,10 +119,16 @@ fn wrapped_link_click_preserves_the_editable_text() {
     use gpui_base::input::EditorState;
     struct Editor(Entity<TextareaState>, Entity<EditorState>, Rc<Cell<usize>>);
     const PREFIX: &str = "前文\n场景01";
+    const TOKENS: [&str; 3] = ["@星港-49·基础", "@斯维特兰娜-冈察仁科·常服", "@程琅·程琅"];
     const MARK: &str = "@【long reference with multiple words#12345678】";
     impl Render for Editor {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let link = Link { id: "a".into(), title: "sample".into(), image: None };
+            let text = self.1.read(cx).value();
+            let links = TOKENS.into_iter().chain([MARK]).filter_map(|token| {
+                let start = text.find(token)?;
+                Some((start..start + token.len(), link.clone()))
+            }).collect();
             let clicks = self.2.clone();
             let open = move |id: &str, _: &mut Window, _: &mut App| {
                 assert_eq!(id, "a"); clicks.set(clicks.get()+1);
@@ -135,7 +137,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
                 .child(div().relative().child(gpui_base::input::Textarea::new(&self.0))
                     .children(overlay(&self.0, vec![(0..MARK.len(), link.clone())], open.clone())))
                 .child(div().relative().h(px(250.)).child(gpui_base::input::Editor::new(&self.1))
-                    .children(overlay(&self.1, vec![(PREFIX.len()..PREFIX.len()+MARK.len(), link)], open)))
+                    .children(overlay(&self.1, links, open)))
         }
     }
     gpui_platform::headless().run(|cx| {
@@ -152,17 +154,37 @@ fn wrapped_link_click_preserves_the_editable_text() {
         AnyWindowHandle::from(win).update(cx, |_, w, cx| {
             let (input, source) = state.unwrap();
             for _ in 0..2 { w.refresh(); w.draw(cx).clear(cx); }
-            for parts in [runs(input.read(cx), 0..MARK.len()), runs(source.read(cx), PREFIX.len()..PREFIX.len()+MARK.len())] {
-                assert!(parts.len() >= 2, "{parts:?}");
-                let position = parts.last().unwrap().center();
+            let click = |w: &mut Window, cx: &mut App, position| {
                 let button = MouseButton::Left;
                 w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
                 w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position, button, click_count:1, ..Default::default() }), cx);
                 w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position, button, click_count:1, ..Default::default() }), cx);
+            };
+            for parts in [runs(input.read(cx), 0..MARK.len()), runs(source.read(cx), PREFIX.len()..PREFIX.len()+MARK.len())] {
+                assert!(parts.len() >= 2, "{parts:?}");
+                click(w, cx, parts.last().unwrap().center());
             }
             assert_eq!(clicks.get(), 2);
             assert_eq!(source.read(cx).value().as_ref(), format!("{PREFIX}{MARK} after"));
             assert_eq!(input.read(cx).value().as_ref(), format!("{MARK} after"));
+
+            let line = "众人鱼贯进入@星港-49·基础 ，@斯维特兰娜-冈察仁科·常服 和@程琅·程琅 进入驾驶室。";
+            let value = format!("{}{line}\n{}", "前文\n".repeat(63), "后文\n".repeat(10));
+            source.update(cx, |s, cx| s.set_value(value.clone(), w, cx));
+            w.refresh(); w.draw(cx).clear(cx);
+            source.update(cx, |s, cx| s.set_scroll_offset(gpui::point(px(0.), -s.line_height().unwrap() * 63.), cx));
+            for _ in 0..3 { w.refresh(); w.draw(cx).clear(cx); }
+            for (i, token) in TOKENS.into_iter().enumerate() {
+                let state = source.read(cx);
+                let start = value.find(token).unwrap();
+                let parts = runs(state, start..start + token.len());
+                assert!(!parts.is_empty(), "missing {token} on scrolled row 64");
+                let position = parts.last().unwrap().center();
+                let hit = state.index_for_mouse_position(position).0;
+                assert!((start..start + token.len()).contains(&hit), "{token}: {start} vs {hit}");
+                click(w, cx, position);
+                assert_eq!(clicks.get(), 3 + i, "{token}");
+            }
         }).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });

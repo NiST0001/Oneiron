@@ -72,7 +72,7 @@ it('shares member tools with owner QQ, internal groups and wakeups', async () =>
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
-  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, tools, [], ['write'], tools])
+  expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([tools, tools, ['oneiron_relationship'], ['write'], tools])
 })
 
 it('keeps indirect and local controls out of ordinary QQ actions, independently of YOLO', async () => {

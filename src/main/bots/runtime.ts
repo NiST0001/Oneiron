@@ -152,7 +152,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     for (const item of found) if (!target.some(m => m.id === item.id)) target.push(item)
     return found
   }
-  let relationshipScope: { turn: string; peers?: string[]; linkPeers?: string[] }
+  let relationshipScope: { turn: string; peers?: string[]; linkPeers?: string[]; existingOnly?: boolean }
   const relationships = relationshipTool(call, () => mindOf(bot.settings), async (id, update) => {
     const scope = relationshipScope
     const saved = await call({ action: 'people', update, source: { ...scope, turn: scope.turn + ':tool:' + id } }) as RelationshipReceipt
@@ -467,7 +467,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             }
             if (result.endTurn) return { details: {}, endTurn: true, contacts: round.contacts }
             relationshipScope = { turn: turn.id, peers: room.roster.filter(m => m.id !== 'self').map(m => m.id),
-              linkPeers: recentLinkPeers(recent) }
+              linkPeers: recentLinkPeers(recent), ...(turn.externalChannel && !turn.channelOwner && { existingOnly: true }) }
             return { details: result, get contacts() { return round.contacts }, prompt: stagePrompts(bot).prompt('action') }
           },
           async respond(label, instruction, payload, project, images) {

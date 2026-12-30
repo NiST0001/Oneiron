@@ -12,6 +12,10 @@ export function guestDirectory(runtime: string, turn: GroupTurn) {
 
 // Rewrite before the permission hook so the approval shows the actual transfer path.
 export async function guestInput(turn: GroupTurn, directory: string, name: string, args: Record<string, unknown>) {
+  if (name === tools.relationship) {
+    if (args.operation !== 'update' || (Array.isArray(args.links) && args.links.length)) throw new Error('普通渠道仅可更新已有的人物档案')
+    return
+  }
   if (!CHANNEL_TOOLS.has(name)) throw new Error('普通渠道来信仅开放聊天、资料和空间工具')
   const op = String(args.operation ?? 'send')
   if (args.target) {

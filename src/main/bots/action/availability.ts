@@ -14,8 +14,8 @@ export function botToolAvailability({ botStage: stage, botGroup: group, botWakeu
   const useBoundary = !!workerSession && !stage && !guest
   function allows(name: string, builtin: boolean, boundaryTool: boolean) {
     if (stage) return stage.memorySearch && name === tools.memorySearch
-    if (guest) return !!workerSession && !!group.messaging && (group.replyImage
-      ? CHANNEL_TOOLS.has(name) : name === tools.channelRead || name === tools.outreach)
+    if (guest) return !!workerSession && (name === tools.relationship || (!!group.messaging && (group.replyImage
+      ? CHANNEL_TOOLS.has(name) : name === tools.channelRead || name === tools.outreach)))
     if (builtin) return true
     if (!workerSession) return false
     if (group?.messaging && name === tools.blockSender) return true

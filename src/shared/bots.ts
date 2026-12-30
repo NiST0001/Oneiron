@@ -214,7 +214,7 @@ export type BotOperation =
   | { action: 'activity'; run: BotRun }
   | { action: 'profile' }
   | { action: 'reflect'; mode?: RecallMode; mood?: string; anchorId?: string }
-  | { action: 'people'; update: PeopleUpdate; source: ({ turn: string } | { extraction: string; evidenceAt?: number } | { memory: string; revision: number; evidenceAt?: number }) & { peers?: string[]; linkPeers?: string[] } }
+  | { action: 'people'; update: PeopleUpdate; source: ({ turn: string; existingOnly?: boolean } | { extraction: string; evidenceAt?: number } | { memory: string; revision: number; evidenceAt?: number }) & { peers?: string[]; linkPeers?: string[] } }
   | { action: 'learn'; revision: number; insights: Insight[]; facts: Fact[]; merged: string[][] }
   | { action: 'note'; summary: string; sources: Pick<Fact, 'id' | 'revision'>[] }
   | { action: 'recall'; query: string }

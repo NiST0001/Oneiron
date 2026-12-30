@@ -209,7 +209,8 @@ dbTest('keys external peers by source ID and deduplicates extraction independent
       links: [{ from: a, to: b, label: '朋友', status: 'reported' }, { from: 'user', to: b, label: '朋友', status: 'reported' }] } })
   const page = await peoplePage(db, owner, 'user')
   expect(page.people.map(p => p.id)).toEqual(['self','user',a,b])
-  expect(page.events).toEqual([])
+  expect(page.events).toHaveLength(1)
+  expect(page.people[1]).not.toHaveProperty('lastInteraction')
   expect(page.links).toEqual([])
   expect((await peoplePage(db, owner, a)).events).toHaveLength(2)
   for (let i = 0; i < 5; i++) await observe(db, owner, enabled, { action: 'people', source: { turn: String(i) },
@@ -217,7 +218,7 @@ dbTest('keys external peers by source ID and deduplicates extraction independent
   expect((await peopleContext(db, owner, enabled, `【${a}】`)).contacts?.links).toMatchObject([{ from: a, to: b }])
 })
 
-dbTest('limits profile and link edits to the channel peers of each observation', async db => {
+dbTest('edits known profiles across chats while keeping link and interaction attribution', async db => {
   const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
   const a = 'channel:qq:1:direct:12', b = 'channel:milky:2:12'
   await observe(db, owner, enabled, { action: 'people', source: { turn: 'a', peers: [a] },
@@ -225,11 +226,14 @@ dbTest('limits profile and link edits to the channel peers of each observation',
   const before = await peoplePage(db, owner, a)
   for (const source of [{ turn: 'b', peers: [b] }, { extraction: 'b', peers: [b] }, { turn: 'local' }]) {
     await observe(db, owner, enabled, { action: 'people', source, update: {
-      people: [{ id: a, name: '冒名', identity: '错认' }],
+      people: [{ id: a, name: '小青', identity: '同事' }],
       links: [{ from: 'self', to: a, label: '朋友', status: 'confirmed' }]
     } })
   }
-  expect(await peoplePage(db, owner, a)).toEqual(before)
+  const after = await peoplePage(db, owner, a)
+  expect(after.people.at(-1)).toMatchObject({ name: '小青', identity: '同事' })
+  expect(after.links).toEqual(before.links)
+  expect(after.people.at(-1)).toMatchObject({ lastInteraction: (before.people.at(-1) as { lastInteraction: number }).lastInteraction })
 })
 
 dbTest('combines discoveries for one memory and derives its channel peers from that fact alone', async (db, root) => {
@@ -250,7 +254,7 @@ dbTest('combines discoveries for one memory and derives its channel peers from t
   expect(page.people.map(p => p.id)).toEqual(['self', 'user', 'p1', a])
   expect(page.links).toMatchObject([{ from: a, to: 'p1', label: '同事' }])
   expect(page.events.map(e => e.source)).toEqual(Array(2).fill({ memory: 'm', revision: 3 }))
-  expect((await peoplePage(db, owner, 'user')).events).toEqual([])
+  expect((await peoplePage(db, owner, 'user')).events).toHaveLength(1)
 })
 
 dbTest('runs one three-stage reflection and ignores disabled mood, speech and merged duplicate evidence', async (db, root) => {

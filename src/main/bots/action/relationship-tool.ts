@@ -16,7 +16,7 @@ const link = Type.Object({
   familiarity: optional, trust: optional, feeling: optional, event: optional
 })
 
-export const relationshipGuidance = `可用 ${ONEIRON_TOOLS.relationship} 查人物、回顾经历，依据实际经历更新印象与关系。`
+export const relationshipGuidance = `可用 ${ONEIRON_TOOLS.relationship} 查人物、回顾经历，按完整编号更新已有档案。改名填 name，旧称自动保留为别名。确认回执后再报告结果。`
 
 export type { RelationshipReceipt } from '../thinking/people'
 
@@ -37,7 +37,7 @@ export function relationshipTool(call: BotChannel, mind: () => Mind,
   return defineTool({
     name, label: '人物与关系',
     prepareLoadout: () => mind().people ? {} : { hiddenDeclarations: [name] },
-    description: `lookup: 按 query 姓名、别名或编号查人物和有向关系。history: personId 的经历及历次关系快照，每页${historyPageSize}条，offset 从0开始。update: 立即保存 people 和 links 的变化，返回已保存的人员和关系方向。self 为自己，user 为本机用户，已有编号照用，新人物给临时 id 和姓名。同一批可引用临时 id。用 event 写经历和依据。关系按方向分别记意向 proposed、转述 reported、确认 confirmed、结束 ended。渠道和群成员沿本轮身份范围。`,
+    description: `lookup: 按 query 姓名、别名或编号查人物和有向关系。history: personId 的经历及历次关系快照，每页${historyPageSize}条，offset 从0开始。update: 立即保存 people 和 links 的变化，返回实际保存的档案、关系和跳过原因。改名用原 id 与 name，可将已有别名提升为主称呼。self 和 user 的档案称呼独立于软件配置。self 为自己，user 为本机用户，已有编号照用，新人物给临时 id 和姓名。同一批可引用临时 id。用 event 写经历和依据。关系按方向分别记意向 proposed、转述 reported、确认 confirmed、结束 ended。已有档案可跨聊天按完整编号修改。普通外部账号仅可用 update 修改已有档案。`,
     parameters: Type.Object({
       operation: Type.Union([Type.Literal('lookup'), Type.Literal('history'), Type.Literal('update')]),
       query: optional, personId: optional, offset: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -47,19 +47,24 @@ export function relationshipTool(call: BotChannel, mind: () => Mind,
       signal?.throwIfAborted()
       const settings = mind()
       if (!settings.people) throw new Error('人物认知已关闭')
-      let text: string
+      let text: string, partial = false
       if (operation === 'update') {
         if (links?.length && !settings.network) throw new Error('社会关系网络已关闭')
         if (!people?.length && !links?.length) throw new Error('请提供人物或关系变化')
         const saved = await save(id, { people, links })
-        text = JSON.stringify({ saved, requested: { people: people?.length ?? 0, links: links?.length ?? 0 } })
+        const requested = { people: people?.length ?? 0, links: links?.length ?? 0 }
+        const count = saved.people.length + saved.links.length
+        const status = !count ? 'failed' : count < requested.people + requested.links ? 'partial' : 'saved'
+        partial = status === 'partial'
+        text = JSON.stringify({ status, saved, requested })
+        if (!count) throw new Error('未保存任何人物或关系：' + text)
       } else if (operation === 'history') {
         text = JSON.stringify(await call({ action: 'relationship.history', person: personId, offset }))
       } else {
         const result = await call({ action: 'cognition', query }) as Awaited<ReturnType<typeof cognitionContext>>
         text = JSON.stringify(result.contacts ?? {})
       }
-      return { content: [{ type: 'text' as const, text }], details: {} }
+      return { content: [{ type: 'text' as const, text }], details: partial ? { partial } : {} }
     }
   })
 }

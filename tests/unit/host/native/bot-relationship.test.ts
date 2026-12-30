@@ -38,6 +38,19 @@ it('queries the directory and commits tool edits independently of later action r
   await expect(run({ operation: 'lookup' })).rejects.toThrow('人物认知已关闭')
 })
 
+it('reports skipped updates and distinguishes partial saves from total failure', async () => {
+  const tool = relationshipTool(async () => ({}), () => ({ ...toolMind, people: true }), async (_, patch) => ({
+    people: patch.people!.filter(p => p.id === 'self').map(p => p.id), links: [],
+    skipped: [{ id: 'missing', reason: '未找到档案' }]
+  }))
+  const run = (...ids: string[]) => tool.execute('id', { operation: 'update',
+    people: ids.map(id => ({ id, name: '阿星' })) }, undefined, undefined, {} as never)
+  await expect(run('missing')).rejects.toThrow('未找到档案')
+  const result = await run('self', 'missing')
+  expect(result.details).toMatchObject({ partial: true })
+  expect(JSON.stringify(result.content)).toContain('未找到档案')
+})
+
 it('withdraws wrongly selected memories before the next decision', async () => {
   const fact = { id: 'x', revision: 1, content: '同名者的记录', confidence: 90, weight: 90 }
   const rounds: string[][] = []

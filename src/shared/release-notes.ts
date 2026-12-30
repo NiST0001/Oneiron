@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.63',
+    changes: [
+      '智能体可将人物别名设为主称呼，原称呼保留为别名。档案工具逐项说明保存结果和跳过原因。普通外部账号可按原审批流程更新已有档案。',
+      '修复创作文本滚动后 @ 引用的波浪线、悬停预览和点击位置偏移。'
+    ]
+  },
+  {
     version: '0.2.62',
     changes: [
       '创作文本的源码双栏和渲染段落都可以输入 @ 选择素材或实体变体，选中后插入原编辑位置。',

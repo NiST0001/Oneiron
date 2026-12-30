@@ -29,7 +29,27 @@ dbTest('reevaluates directed attitudes with evidence and exposes historical snap
   expect(hidden.events.every(e => e.ids.length === 1)).toBe(true)
 })
 
-dbTest('saves wakeup tool impressions only for known recent channel peers without inventing interactions', async db => {
+dbTest('promotes a known channel alias from private chat without changing identity or interaction time', async db => {
+  const owner = { name: '星' }, mind = { ...toolMind, people: true, network: true }
+  const id = 'channel:onebot11:1:42', other = 'channel:onebot11:1:43'
+  const write = (turn: string, update: PeopleUpdate, peers?: string[]) =>
+    observe(db, owner, mind, { action: 'people', source: { turn, peers }, update }, peers ? 100 : 200)
+  await write('first', { people: [{ id, aliases: ['小r'] }],
+    links: [{ from: 'self', to: id, label: '朋友', status: 'confirmed' }] }, [id])
+  const rename = { people: [{ id, name: '小r' }] }
+  expect((await write('group:tool:1', { people: [{ id, impression: '耐心' }] }, [other])).people).toEqual([id])
+  const receipt = await write('private:tool:2', { people: [...rename.people, { id: other, name: '陌生人' }] })
+  expect(receipt).toMatchObject({ people: [id], profiles: [{ id, personId: id, name: '小r' }],
+    skipped: [{ id: other, reason: expect.stringContaining('完整编号') }] })
+  const page = await peoplePage(db, owner, id)
+  expect(page.people.at(-1)).toMatchObject({ id, name: '小r', aliases: [], lastInteraction: 100 })
+  expect(page.links).toMatchObject([{ from: 'self', to: id }])
+  await write('private:tool:3', { people: [{ id, name: '小任' }] })
+  expect((await write('private:tool:4', rename)).profiles).toEqual([{ id, personId: id, name: '小r', previousName: '小任' }])
+  expect((await peoplePage(db, owner, id)).people.at(-1)).toMatchObject({ id, name: '小r', aliases: ['小任'] })
+})
+
+dbTest('lets a wake edit an existing profile without creating unknown accounts or inventing interactions', async db => {
   const owner = { name: '星' }, mind = { ...toolMind, people: true, network: true }
   const id = 'channel:milky:1:42'
   await observe(db, owner, mind, { action: 'people', source: { turn: 'group', peers: [id] },
@@ -37,7 +57,23 @@ dbTest('saves wakeup tool impressions only for known recent channel peers withou
   const saved = await observe(db, owner, mind, { action: 'people', source: { turn: 'wake:x:tool:y', linkPeers: [id] },
     update: { people: [{ id, name: '改名', impression: '细心' }, { id: 'channel:milky:1:43', name: '乙' }] } }, 200)
   expect(saved.people).toEqual([id])
-  expect((await peoplePage(db, owner, id)).people.at(-1)).toMatchObject({ id, name: '甲', impression: '细心', lastInteraction: 100 })
+  expect((await peoplePage(db, owner, id)).people.at(-1)).toMatchObject({ id, name: '改名', aliases: ['甲'], impression: '细心', lastInteraction: 100 })
+})
+
+dbTest('keeps self and user profile names independent of settings across channels, extraction and reflection', async db => {
+  const owner = { name: '星', userName: '本机称呼' }, mind = { ...toolMind, people: true }
+  await observe(db, owner, mind, { action: 'people', source: { turn: 'channel:tool:x', peers: ['channel:milky:1:3'], existingOnly: true },
+    update: { people: [{ id: 'self', name: '星星' }, { id: 'user', name: '阿明' }, { id: 'unknown', name: '新人物' }] } }, 100)
+  const other = { name: '新配置', userName: '新的称呼' }
+  const page = await peoplePage(db, other, 'user')
+  expect(page.people.map(p => p.name)).toEqual(['星星', '阿明'])
+  expect(page.people[1]).not.toHaveProperty('lastInteraction')
+  await observe(db, owner, mind, { action: 'people', source: { extraction: 'm', evidenceAt: 200 },
+    update: { people: [{ id: 'user', name: '小明' }] } })
+  await observe(db, owner, mind, { action: 'people', source: { memory: 'm', revision: 1, evidenceAt: 300 },
+    update: { people: [{ id: 'self', name: '阿星' }] } })
+  expect((await peoplePage(db, other)).people.map(p => p.name)).toEqual(['阿星', '小明'])
+  expect(owner).toEqual({ name: '星', userName: '本机称呼' })
 })
 
 dbTest('keeps names, direction and evidence scoped to each bot and separates reported facts from reflection', async db => {

@@ -48,13 +48,14 @@ export function observationScope(source: Observation['source']) {
   const peers = new Set(source.peers), linkPeers = new Set(source.linkPeers)
   const external = [...peers].some(isChannel)
   const awake = 'turn' in source && source.turn.startsWith('wake:')
+  const tool = 'turn' in source && source.turn.includes(':tool:')
+  const localTurn = 'turn' in source && source.peers === undefined && !awake && !tool
   const allowed = (id: string) => isPeerId(id) ? peers.has(id) : !(external && id === 'user')
   return {
-    peers, allowed,
+    peers, allowed, tool,
     endpoint: (id: string) => allowed(id) || (isPeerId(id) && linkPeers.has(id)),
-    review: (id: string) => awake && isChannel(id) && linkPeers.has(id),
     byName: (id: string) => id !== 'self' && !isPeerId(id) && allowed(id),
-    interacted: (id: string) => !awake && (id === 'user' || (peers.has(id) && isChannel(id))),
-    localTurn: 'turn' in source && !external && !awake && !source.turn.includes(':tool:')
+    interacted: (id: string) => id === 'user' ? localTurn : !awake && peers.has(id) && isChannel(id),
+    localTurn
   }
 }
