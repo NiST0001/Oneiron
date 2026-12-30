@@ -127,7 +127,7 @@ impl BotPanel {
         let mut panel = div().w_full().min_w_0().flex().flex_col().gap_2()
             .child(style::settings_row(tr("设置范围"), scope, self.palette).child(picker));
         let Some(room) = self.channels.room.as_deref() else {
-            let title = if uses_qq_number(label(&row["provider"])) { "群号" } else { "群 OpenID" };
+            let title = if uses_numeric_account(label(&row["provider"])) { "群号" } else { "群 OpenID" };
             return panel.child(self.field(TARGET, tr(title), false, window, cx))
                 .child(style::actions().child(self.action("channel-edit-room", tr("编辑此群"), window, cx, |p,cx| {
                     let id = p.fields[TARGET].value(cx);

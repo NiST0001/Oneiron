@@ -56,8 +56,8 @@ export interface ChannelEvents {
 
 // Each instance owns one platform login. run settles after its socket has closed.
 export interface TextAdapter {
-  manage?(request: import('../../../shared/bots').QQManageRequest, signal: AbortSignal): Promise<unknown>
-  chat?(message: IncomingText, request: import('../../../shared/bots').QQChatRequest, signal: AbortSignal,
+  manage?(request: import('../../../shared/bots').ChannelManageRequest, signal: AbortSignal): Promise<unknown>
+  chat?(message: IncomingText, request: import('../../../shared/bots').ChannelChatRequest, signal: AbortSignal,
     active: () => boolean): Promise<import('./onebot11/chat').ChatResult>
   favorite?(request: import('./onebot11/favorites').FavoriteAction, signal: AbortSignal): Promise<unknown>
   favoriteImage?(emojiId: string, signal: AbortSignal): Promise<{ bytes: Buffer; mime: string }>

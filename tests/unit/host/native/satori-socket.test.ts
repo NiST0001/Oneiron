@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { identifyAccount } from '../../../../src/main/bots/channels/identify'
-import { LLBotAdapter } from '../../../../src/main/bots/channels/llbot'
+import { SatoriAdapter } from '../../../../src/main/bots/channels/satori'
 
 const login = { sn: 7, platform: 'ntqq', user: { id: '123' }, status: 1 }
 const official = { ...login, sn: 8, platform: 'qq' }
 
 it('detects the online account when binding without a number', async () => {
   vi.stubGlobal('WebSocket', Socket)
-  const probe = () => identifyAccount({ botId: 'a', provider: 'llbot', appId: '', endpoint: 'http://localhost:5600', secret: '' }, new AbortController().signal)
+  const probe = () => identifyAccount({ botId: 'a', provider: 'satori', appId: '', endpoint: 'http://localhost:5600', secret: '' }, new AbortController().signal)
   const task = probe()
   const socket = Socket.instances.at(-1)!
   socket.onopen!()
@@ -37,7 +37,7 @@ function start(endpoint?: string) {
   vi.stubGlobal('WebSocket', Socket)
   const post = vi.fn<typeof fetch>()
   vi.stubGlobal('fetch', post)
-  const adapter = new LLBotAdapter({ provider: 'llbot', botId: 'a', appId: '123', secret: 'private-token', endpoint })
+  const adapter = new SatoriAdapter({ provider: 'satori', botId: 'a', appId: '123', secret: 'private-token', endpoint })
   const events = { state: vi.fn(), receive: vi.fn() }, controller = new AbortController()
   const running = adapter.run(events, controller.signal)
   const socket = Socket.instances.at(-1)!
@@ -72,9 +72,9 @@ it('selects the NTQQ login and replies in the original channel using its full me
 })
 
 it('pages contacts and resolves a private channel before sending', async () => {
-  const { socket, adapter, post, signal, stop } = start('https://example.org/llbot/')
+  const { socket, adapter, post, signal, stop } = start('https://example.org/satori/')
   try {
-    expect(socket.url).toBe('wss://example.org/llbot/v1/events')
+    expect(socket.url).toBe('wss://example.org/satori/v1/events')
     socket.emit(4, { logins: [login] })
     for (const data of [{ data: [{ user: { id: '42', name: 'A' }, nick: 'friend' }], next: 'cursor' },
       { data: [{ user: { id: '43', name: 'B' } }] }, { data: [{ id: '9', name: 'group' }] },

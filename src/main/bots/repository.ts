@@ -65,6 +65,11 @@ export class BotRepository {
     })
     const embedding = await readJson<Embedding | null>(this.paths.memoryModels, null)
     const rule = await readOptional(this.paths.rule)
+    const legacy = data.settings as { qqIndependentContext?: boolean; qqOwners?: string }
+    data.settings.channelIndependentContext ??= legacy.qqIndependentContext ?? false
+    data.settings.channelOwners ??= legacy.qqOwners ?? ''
+    delete legacy.qqIndependentContext
+    delete legacy.qqOwners
     const direct = data.settings.mode === 'direct'
     const soul = direct ? await readOptional(this.paths.soul) : ''
     if (direct) {
@@ -77,9 +82,7 @@ export class BotRepository {
     if (data.settings.disabledCapabilities) {
       data.settings.disabledCapabilities = [...new Set(data.settings.disabledCapabilities.map(currentCapabilityId))]
     }
-    data.settings.qqIndependentContext ??= false
     data.settings.channelYolo ??= false
-    data.settings.qqOwners ??= ''
     data.settings.contextTurns ??= defaultBotWindow.contextTurns
     data.settings.contextTokens ??= defaultBotWindow.contextTokens
     data.settings.stageMaxTurns ??= defaultBotLimits.stageMaxTurns
@@ -129,8 +132,8 @@ export class BotRepository {
     const thoughts = { ...thoughtDefaults, ...draft.settings.thoughts, ...thoughtRange(draft.settings.thoughts) }
     const direct = await this.pg.use('oneiron_core', db => transaction(db, async () => {
       const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM oneiron.bots WHERE id=$1`, [id])).rows[0].mode
-      const { contextTurns, contextTokens, mainThinkingLevel, qqIndependentContext, channelYolo, qqOwners } = draft.settings
-      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, channelYolo, qqOwners, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode, thoughts }
+      const { contextTurns, contextTokens, mainThinkingLevel, channelIndependentContext, channelYolo, channelOwners } = draft.settings
+      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, channelIndependentContext, channelYolo, channelOwners, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode, thoughts }
       const args = [id, org, draft.name, draft.description, draft.instructions, draft.model, JSON.stringify(draft.tools), settings]
       if (create) {
         const workspace = randomUUID()

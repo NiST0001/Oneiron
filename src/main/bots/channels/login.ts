@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { ChannelPictureRequest, QQChatRequest } from '../../../shared/bots'
+import type { ChannelPictureRequest, ChannelChatRequest } from '../../../shared/bots'
 import { chatPost, sendPost, sentPictures, type Pictures } from './social-action'
 import { pictureAction } from './onebot11/library'
-import { channelName, type QQOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
+import { channelName, type ChannelOutreachRequest } from '../../../shared/desktop-protocol/bot-channels'
 import type { BotCollection } from '../collection'
 import type { ChannelMemory, GroupRunner, GroupTurn } from '../groups'
 import { recentMessages } from '../groups/context'
@@ -32,7 +32,7 @@ export class Login {
   private batches: GroupBatches
   readonly current = new Map<string, {
     sender: string; signal: AbortSignal; owner: boolean; revokeIfNeeded: (owners: string) => void
-    chat: (request: QQChatRequest, signal?: AbortSignal) => Promise<unknown>
+    chat: (request: ChannelChatRequest, signal?: AbortSignal) => Promise<unknown>
     replyImage: (request: ChannelPictureRequest, signal?: AbortSignal) => ReturnType<typeof pictureAction>
   }>()
   channelYolo?: boolean
@@ -204,16 +204,16 @@ export class Login {
     }
   }
 
-  async targetAction(action: { chat: QQChatRequest } | { picture: ChannelPictureRequest }, peer: Peer, toolSignal?: AbortSignal) {
+  async targetAction(action: { chat: ChannelChatRequest } | { picture: ChannelPictureRequest }, peer: Peer, toolSignal?: AbortSignal) {
     const signal = toolSignal ? AbortSignal.any([this.controller.signal, toolSignal]) : this.controller.signal
     const group = peer.kind === 'group'
-    if (!/^[1-9]\d*$/.test(peer.id) || !Number.isSafeInteger(Number(peer.id))) throw new Error('请指定 QQ 号或群号')
+    if (!/^[1-9]\d*$/.test(peer.id) || !Number.isSafeInteger(Number(peer.id))) throw new Error('请指定 账号 ID或群号')
     const current: IncomingText = { kind: group ? 'group' : 'direct', conversation: peer.id, sender: group ? '' : peer.id, id: '', text: '' }
     const chat = 'chat' in action ? action.chat : undefined
     const reading = chat ? ['history', 'message', 'download'].includes(chat.operation) : 'picture' in action &&
       (action.picture.id != null || !!action.picture.ids?.length || action.picture.operation === 'list')
     const sending = chat ? ['send', 'forward', 'poke', 'react'].includes(chat.operation) : 'picture' in action &&
-      (!action.picture.operation || ['send', 'qqSend'].includes(action.picture.operation))
+      (!action.picture.operation || ['send', 'stickerSend'].includes(action.picture.operation))
     const active = () => {
       if (signal.aborted || this.state !== 'online' || this.account.blocked?.some(p => samePeer(p, peer))) return false
       if (!group) return true
@@ -235,7 +235,7 @@ export class Login {
     try { return await task } finally { this.outgoing.delete(task) }
   }
 
-  async manage(request: import('../../../shared/bots').QQManageRequest, toolSignal?: AbortSignal) {
+  async manage(request: import('../../../shared/bots').ChannelManageRequest, toolSignal?: AbortSignal) {
     const signal = toolSignal ? AbortSignal.any([this.controller.signal, toolSignal]) : this.controller.signal
     signal.throwIfAborted()
     if (request.operation === 'notifications') {
@@ -258,7 +258,7 @@ export class Login {
     }
   }
 
-  async outreach(request: Exclude<QQOutreachRequest, { operation: 'accounts' }>, toolSignal?: AbortSignal) {
+  async outreach(request: Exclude<ChannelOutreachRequest, { operation: 'accounts' }>, toolSignal?: AbortSignal) {
     const cancel = new AbortController()
     const signal = AbortSignal.any([this.controller.signal, cancel.signal, ...(toolSignal ? [toolSignal] : [])])
     let refresh: ((revokedRoom?: string) => void) | undefined
@@ -404,8 +404,8 @@ export class Login {
           channelMessages: input.map(({ seq, message }) =>
             ({ seq: seq * 2, messageId: message.id, quoteId: message.quoteId })),
           channelBatch: input.map(entry => entry.seq * 2), channelRoom: room?.channelRoom, channelProvider: this.account.provider,
-          channelAppId: this.account.appId, channelOwner: ownerBatch(bot.settings.qqOwners, this.account, input) &&
-            ownerBatch(this.owners ?? refreshedOwners ?? bot.settings.qqOwners, this.account, input),
+          channelAppId: this.account.appId, channelOwner: ownerBatch(bot.settings.channelOwners, this.account, input) &&
+            ownerBatch(this.owners ?? refreshedOwners ?? bot.settings.channelOwners, this.account, input),
           optionalReply: grouped && input.some(e => !e.message.optionalReply) ? false : m.optionalReply, expires,
           reading: room && { updates: room.updates, reactions: room.reactions, mentions: input.filter(e => !e.message.optionalReply).map(e => e.seq * 2),
             waitedSeconds, mediaSeq: room.mediaSeq } }
@@ -419,18 +419,18 @@ export class Login {
         reading = false
         turn = makeTurn()
         const user = turn.messages.at(-1)!, person = user.personId!
-        memory = { independent: !turn.channelOwner || !!bot.settings.qqIndependentContext, continuation: true, tasks: [],
+        memory = { independent: !turn.channelOwner || !!bot.settings.channelIndependentContext, continuation: true, tasks: [],
           input: { id: `group:${turn.group.id}:${user.seq}`, parentId: null, time: user.time, role: 'user', peers: [person],
             text: `【渠道：${turn.group.name}】\n${user.name} [${person}]：${m.text}` } }
       } else {
         let media = room?.media ?? m.media ?? []
         // The runtime gathers ready shared windows; the outer chat lane still owns delivery order.
-        const lane = bot.settings.mode === 'cognition' && !bot.settings.qqIndependentContext ? bot.botId + ':' + chat : bot.botId
+        const lane = bot.settings.mode === 'cognition' && !bot.settings.channelIndependentContext ? bot.botId + ':' + chat : bot.botId
         const dispatch = (mediaFiles: string[], positions?: number[]) => this.scheduler.run(lane, signal, async waited => {
           if (stopped()) return
           // A queue wait may revoke the initial grant, never upgrade an ordinary message.
-          if (waited && this.owners === undefined && ownerBatch(bot.settings.qqOwners, this.account, batch)) {
-            refreshedOwners = (await this.bots.open(this.account.botId)).settings.qqOwners ?? ''
+          if (waited && this.owners === undefined && ownerBatch(bot.settings.channelOwners, this.account, batch)) {
+            refreshedOwners = (await this.bots.open(this.account.botId)).settings.channelOwners ?? ''
             if (stopped()) return
           }
           if (grouped) {
@@ -464,7 +464,7 @@ export class Login {
             return pictureAction(request, this.account, m, this.journal, this.adapter, sending, allowed,
               (input, count) => sendPost(this.adapter, peer, input, sending, allowed, record, count))
           }
-          const chatAction = async (request: QQChatRequest, toolSignal?: AbortSignal) => {
+          const chatAction = async (request: ChannelChatRequest, toolSignal?: AbortSignal) => {
             const sending = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal
             const allowed = () => !sending.aborted && this.current.has(id) && active() && !expired()
             return chatPost(this.adapter, m, request, sending, allowed, record)

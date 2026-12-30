@@ -27,7 +27,7 @@ vi.mock('node:timers/promises', async importOriginal => {
   return { ...timers, setTimeout: delay }
 })
 
-const key = { provider: 'napcat', appId: '123' }
+const key = { provider: 'onebot12', appId: '123' }
 const target = { ...key, room: '9' }
 async function setup(download?: Promise<void>, run?: (turn: GroupTurn, yolo?: () => boolean) => Awaited<ReturnType<GroupRunner>>) {
   const root = await mkdtemp(join(tmpdir(), 'channel-reading-'))
@@ -38,7 +38,7 @@ async function setup(download?: Promise<void>, run?: (turn: GroupTurn, yolo?: ()
   let events!: ChannelEvents
   const service = new BotChannels(root, { list: async () => [{ botId: bot.botId, name: bot.name, status: bot.status, mode: bot.settings.mode }], open: async () => bot },
     async (_, turn, _signal, _progress, yolo) => { turns.push(turn); return run ? run(turn, yolo) : { text: 'response' } },
-    { napcat: () => ({ async run(e) { events = e; e.state('online') }, reply,
+    { onebot12: () => ({ async run(e) { events = e; e.state('online') }, reply,
       async withMedia(items, _, use) {
         const names = items.map(m => m.name)
         downloads.push(...names)
@@ -77,7 +77,7 @@ it('reads the agent’s external YOLO setting for both private and group tools',
 
 function expectSharedBatch(service: BotChannels, bot: Bot, turn: GroupTurn, triggerSeq: number,
   inputs: [string, string][], answer: string) {
-  const history = service.recentQQ(bot).filter(topic => topic.id === turn.group.id)
+  const history = service.recentChannels(bot).filter(topic => topic.id === turn.group.id)
   expect(history).toHaveLength(1)
   const window = sharedWindow([], 0, 0, bot.settings, history, bot.botId)
   expect(window.keys).toEqual([`group:${turn.group.id}:${triggerSeq * 2}`])
@@ -164,7 +164,7 @@ it('keeps a direct quote in the prompt without bringing later journal messages i
     await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(3))
     const turn = turns[1]!, context = await groupContext(turn)
     expect(context.user.text).toContain('Bot：response')
-    const window = sharedWindow([], 0, 0, bot.settings, service.recentQQ(bot), 'a', undefined, { turn, context })
+    const window = sharedWindow([], 0, 0, bot.settings, service.recentChannels(bot), 'a', undefined, { turn, context })
     expect(window.recent.map(m => m.text)).toEqual(['first', 'response'])
   } finally { await close() }
 })
@@ -190,7 +190,7 @@ it('reads a whole room without inference, resolves a quote and replaces shared d
     const second = turns[1]!
     expect(second.messages.at(-1)?.quote).toMatchObject({ text: 'response', seq: second.messages.at(-2)?.seq })
     const context = await groupContext(second)
-    const window = sharedWindow([], 0, 0, bot.settings, service.recentQQ(bot), 'a', undefined, { turn: second, context })
+    const window = sharedWindow([], 0, 0, bot.settings, service.recentChannels(bot), 'a', undefined, { turn: second, context })
     expect(window.recent.filter(m => m.text === 'response')).toHaveLength(1)
     expect(window.recent.some(m => m.text === 'another')).toBe(true)
     await change({ mode: 'silent' })

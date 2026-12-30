@@ -23,7 +23,7 @@ async function scenario(independent: boolean, run: (env: {
   try {
     await mkdir(join(root, 'runtime'))
     const model = { provider: 'fixture', id: 'test' }, settings = botSettings('cognition')
-    settings.qqIndependentContext = independent
+    settings.channelIndependentContext = independent
     settings.modelMemory = true
     settings.autoMemory = false
     const bot = { ...member, settings, model, cwd: root, projects: [], tools: [], embedding: {} }

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { downloadFile } from './download'
 import { basename } from 'node:path'
-import type { QQManageRequest } from '../../../../shared/bots'
+import type { ChannelManageRequest } from '../../../../shared/bots'
 import type { Account } from '../adapter'
 import { groupSettings } from '../settings'
 import { chatAction } from './chat'
@@ -75,9 +75,9 @@ export const guestOperations: Record<string, string> = {
 
 export const operations: Record<string, string> = { ...groupFiles, ...groups, ...friends, ...space }
 
-export async function manage(socket: Pick<OneBotSocket, 'call'>, account: Account, request: QQManageRequest, signal: AbortSignal) {
+export async function manage(socket: Pick<OneBotSocket, 'call'>, account: Account, request: ChannelManageRequest, signal: AbortSignal) {
   const { operation, params = {}, files = [], output } = request
-  if (!Object.hasOwn(operations, operation)) throw new Error('请选择支持的 QQ 操作')
+  if (!Object.hasOwn(operations, operation)) throw new Error('请选择支持的渠道操作')
   const fields = operations[operation].split(' ').filter(Boolean)
   const args: Record<string, unknown> = {}
   for (const field of fields) {

@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.61',
+    changes: [
+      '第三方消息渠道统一按协议命名。OneBot 12 和 Satori 的渠道标识改为 onebot12 和 satori，已有绑定、历史记录、环境变量和工具开关继续沿用。',
+      '聊天与管理工具更名为 oneiron_channel_chat 和 oneiron_channel_manage，账号表情操作改用 sticker 前缀。使用旧名称的脚本需同步更新。QQ 官方机器人入口保持原样。'
+    ]
+  },
+  {
     version: '0.2.60',
     changes: [
       '智能体可根据工具回执或已发送的私聊内容提前完成唤醒计划。部分完成时记录进度，保留原提醒。',

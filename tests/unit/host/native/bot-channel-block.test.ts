@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { manageTool } from '../../../../src/main/bots/channels/manage-tool'
-import { blockSenderTool, qqChatTool, replyImageTool } from '../../../../src/main/bots/channels/tool'
+import { blockSenderTool, channelChatTool, replyImageTool } from '../../../../src/main/bots/channels/tool'
 import { groupContext } from '../../../../src/main/bots/groups/context'
 import { parseMessage } from '../../../../src/main/bots/channels/onebot11/messages'
 import { BotChannels } from '../../../../src/main/bots/channels'
@@ -14,14 +14,14 @@ it('routes native favorites and chat commands through the captured turn with res
   const call = vi.fn(async () => ({ emojiId: 'ok' }))
   const ctx = { cwd: tmpdir() } as any
   await manageTool(call).execute('m', { operation: 'upload_group_file', appId: '123', params: { group_id: 9 }, files: ['sample'] }, undefined, undefined, ctx)
-  expect(call).toHaveBeenCalledWith({ action: 'qqManage', request: expect.objectContaining({
+  expect(call).toHaveBeenCalledWith({ action: 'channelManage', request: expect.objectContaining({
     appId: '123', operation: 'upload_group_file', params: { group_id: 9 }, files: [join(tmpdir(), 'sample')]
   }) }, undefined)
-  await replyImageTool(call, () => 'qq').execute('a', { operation: 'qqSave', id: 1 }, undefined, undefined, ctx)
-  expect(call).toHaveBeenCalledWith({ action: 'replyImage', turnId: 'qq', request: expect.objectContaining({ operation: 'qqSave', id: 1 }) }, undefined)
-  await qqChatTool(call, () => 'qq').execute('b', { operation: 'send', file: 'sample', media: 'file' }, undefined, undefined, ctx)
-  expect(call).toHaveBeenCalledWith({ action: 'qqChat', turnId: 'qq', request: expect.objectContaining({ file: join(tmpdir(), 'sample') }) }, undefined)
-  await expect(qqChatTool(call, () => undefined).execute('c', { operation: 'read' }, undefined, undefined, ctx)).rejects.toThrow()
+  await replyImageTool(call, () => 'qq').execute('a', { operation: 'stickerSave', id: 1 }, undefined, undefined, ctx)
+  expect(call).toHaveBeenCalledWith({ action: 'replyImage', turnId: 'qq', request: expect.objectContaining({ operation: 'stickerSave', id: 1 }) }, undefined)
+  await channelChatTool(call, () => 'qq').execute('b', { operation: 'send', file: 'sample', media: 'file' }, undefined, undefined, ctx)
+  expect(call).toHaveBeenCalledWith({ action: 'channelChat', turnId: 'qq', request: expect.objectContaining({ file: join(tmpdir(), 'sample') }) }, undefined)
+  await expect(channelChatTool(call, () => undefined).execute('c', { operation: 'read' }, undefined, undefined, ctx)).rejects.toThrow()
 })
 
 it('uses the captured turn rather than a model-provided target', async () => {
@@ -47,8 +47,8 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
     list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open: async () => bot
   }, async (_, turn) => {
     turnId = turn.id
-    await expect(service.qqChat('other', turnId, { operation: 'history' })).rejects.toThrow()
-    expect(await service.qqChat('a', turnId, { operation: 'message' })).toBe('42')
+    await expect(service.channelChat('other', turnId, { operation: 'history' })).rejects.toThrow()
+    expect(await service.channelChat('a', turnId, { operation: 'message' })).toBe('42')
     await service.replyImage('a', turnId, { file: '/tmp/cat.gif', text: '猫' })
     return { text: failText ? '补充' : '[[PASS]]' }
   }, { onebot11: () => ({ async run(e) { events = e; e.state('online') }, reply, send,
@@ -60,9 +60,9 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
       events.receive({ id: 'f', kind, text: '好友申请', conversation: '42', sender: '42', timestamp: 123,
         notice: { type: 'friend', flag: 'f' } })
       const request = { appId: account.appId, operation: 'notifications' }
-      await expect(service.qqManage('other', request)).rejects.toThrow()
-      await expect(service.qqManage('a', { ...request, appId: '999' })).rejects.toThrow()
-      expect(await service.qqManage('a', request)).toMatchObject([{ flag: 'f' }])
+      await expect(service.channelManage('other', request)).rejects.toThrow()
+      await expect(service.channelManage('a', { ...request, appId: '999' })).rejects.toThrow()
+      expect(await service.channelManage('a', request)).toMatchObject([{ flag: 'f' }])
       expect(turnId).toBe('')
     }
     events.receive({ id: '1', kind, text: '发图', conversation: '42', sender: kind === 'group' ? '99' : '42' })
@@ -73,10 +73,10 @@ it.each([['direct', false], ['group', false], ['group', true]] as const)(
       { kind: 'image', file: '/tmp/cat.gif', text: '猫' }, expect.any(AbortSignal), expect.any(Function))
     expect(reply).toHaveBeenCalledTimes(failText ? 1 : 0)
     await expect(service.replyImage('a', turnId, { file: '/tmp/cat.gif' })).rejects.toThrow()
-    await expect(service.qqChat('a', turnId, { operation: 'read' })).rejects.toThrow()
+    await expect(service.channelChat('a', turnId, { operation: 'read' })).rejects.toThrow()
     const target = { appId: '123', kind: 'user' as const, id: '77' }
-    await expect(service.qqChat('other', '', { operation: 'history', target })).rejects.toThrow()
-    expect(await service.qqChat('a', '', { operation: 'history', target })).toBe('77')
+    await expect(service.channelChat('other', '', { operation: 'history', target })).rejects.toThrow()
+    expect(await service.channelChat('a', '', { operation: 'history', target })).toBe('77')
     send.mockResolvedValueOnce('photo-2')
     await service.replyImage('a', '', { target, file: '/tmp/cat.gif' })
     expect(await service.replyImage('a', '', { target, operation: 'list' })).toMatchObject([{ messageId: 'photo-2' }])
@@ -139,7 +139,7 @@ it('switches only the selected login, preserves manual state on credential failu
     expect(replacement.aborted).toBe(false)
     await toggle(false)
     expect(replacement.aborted).toBe(true)
-    await expect(service.napcat('a', { provider: 'onebot11', appId: '123', operation: 'friends' })).rejects.toThrow('请先连接')
+    await expect(service.outreach('a', { provider: 'onebot11', appId: '123', operation: 'friends' })).rejects.toThrow('请先连接')
     read.mockRejectedValueOnce(new Error('locked'))
     await expect(toggle(true)).rejects.toThrow('凭据')
     expect((await service.update('a'))[0]).toMatchObject({ state: 'disconnected', disconnectedBy: 'user' })
@@ -163,7 +163,7 @@ it('rechecks queued owner rights and cancels an active owner when the saved list
   const bot = { botId: 'a', name: 'A', status: 'active', settings: botSettings('direct') } as Bot
   let owners = '42', events!: ChannelEvents
   const first = Promise.withResolvers<void>()
-  const open = vi.fn(async () => ({ ...bot, settings: { ...bot.settings, qqOwners: owners } }))
+  const open = vi.fn(async () => ({ ...bot, settings: { ...bot.settings, channelOwners: owners } }))
   const runs: boolean[] = [], results: string[] = []
   const service: BotChannels = new BotChannels(root, {
     list: async () => [{ ...bot, avatar: undefined, mode: 'direct' as const }], open
@@ -202,7 +202,7 @@ it('rechecks queued owner rights and cancels an active owner when the saved list
 
 it('never credits a queued owner command for a concurrent manual disconnect', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-disconnect-race-'))
-  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), qqOwners: '42' } } as Bot
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), channelOwners: '42' } } as Bot
   let events!: ChannelEvents
   const results: string[] = []
   const service: BotChannels = new BotChannels(root, {
@@ -224,7 +224,7 @@ it('never credits a queued owner command for a concurrent manual disconnect', as
 
 it('keeps manual disconnects across restarts and lets an owner action disconnect its own login without waiting on itself', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oneiron-switch-'))
-  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), qqOwners: '42' } } as Bot
+  const bot = { botId: 'a', name: 'A', status: 'active', settings: { ...botSettings('direct'), channelOwners: '42' } } as Bot
   const events = new Map<string, ChannelEvents>(), stopped: string[] = [], receipts: string[] = []
   const remove = vi.fn(async () => {})
   const create = (): BotChannels => new BotChannels(root, {

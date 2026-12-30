@@ -40,9 +40,9 @@ export interface BotSettings {
   persona?: string
   userName?: string
   disabledCapabilities?: string[]
-  qqIndependentContext?: boolean
+  channelIndependentContext?: boolean
   channelYolo?: boolean
-  qqOwners?: string
+  channelOwners?: string
   contextTurns: number
   contextTokens: number
   /** Turn caps for the bot's own child sessions. Independent of subagent limits. */
@@ -70,7 +70,7 @@ export function botThinkingLevel(settings: BotSettings, role: Stage | 'memory' |
 }
 export function botSettings(mode: BotSettings['mode']): BotSettings {
   const stage = () => ({ prompt: '', outputSchema: '' })
-  return { mode, thoughts: { ...thoughtDefaults }, qqIndependentContext: false, channelYolo: false, qqOwners: '', ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
+  return { mode, thoughts: { ...thoughtDefaults }, channelIndependentContext: false, channelYolo: false, channelOwners: '', ...defaultBotWindow, ...defaultBotLimits, ...(mode === 'cognition' && { autoMemory: true }), mainThinkingLevel: null, models: { understanding: null, decision: null, action: null },
     thinkingLevels: { understanding: null, decision: null, action: null },
     customStages: { enabled: false, stages: { understanding: stage(), decision: stage(), action: stage() } },
     workerProfile: { mode: 'fixed', model: null, thinkingLevel: null }, memoryProfile: { model: null, thinkingLevel: null } }
@@ -144,7 +144,7 @@ export interface GroupHistory {
   messages: import('./desktop-protocol/bot-groups').Message[]
 }
 export interface AvatarImage { path: string; x: number; y: number; zoom: number }
-export interface QQManageRequest {
+export interface ChannelManageRequest {
   appId: string
   operation: string
   params?: Record<string, unknown>
@@ -152,12 +152,12 @@ export interface QQManageRequest {
   output?: string
 }
 
-export const qqChatOperations = ['send', 'forward', 'download', 'recall', 'poke', 'react', 'reactions', 'read',
+export const channelChatOperations = ['send', 'forward', 'download', 'recall', 'poke', 'react', 'reactions', 'read',
   'history', 'message', 'friends', 'groups', 'members', 'member', 'profile'] as const
-export interface QQTarget { appId: string; kind: 'user' | 'group'; id: string }
-export interface QQChatRequest {
-  target?: QQTarget
-  operation: typeof qqChatOperations[number]
+export interface ChannelTarget { appId: string; kind: 'user' | 'group'; id: string }
+export interface ChannelChatRequest {
+  target?: ChannelTarget
+  operation: typeof channelChatOperations[number]
   messageId?: string
   messageIds?: string[]
   userId?: string
@@ -174,9 +174,9 @@ export interface QQChatRequest {
 }
 
 export const pictureOperations = ['list', 'view', 'save', 'forget', 'send', 'download',
-  'qqSave', 'qqList', 'qqDetails', 'qqView', 'qqSend', 'qqDelete', 'qqPin', 'qqRename'] as const
+  'stickerSave', 'stickerList', 'stickerDetails', 'stickerView', 'stickerSend', 'stickerDelete', 'stickerPin', 'stickerRename'] as const
 export interface ChannelPictureRequest {
-  target?: QQTarget
+  target?: ChannelTarget
   operation?: typeof pictureOperations[number]
   emojiId?: string
   count?: number
@@ -194,12 +194,12 @@ export interface ChannelPictureRequest {
 
 export type BotOperation =
   | { action: 'channelRead'; request: import('./desktop-protocol/bot-channels').ChannelReadRequest }
-  | { action: 'qqManage'; request: QQManageRequest }
-  | { action: 'qqChat'; turnId: string; request: QQChatRequest }
+  | { action: 'channelManage'; request: ChannelManageRequest }
+  | { action: 'channelChat'; turnId: string; request: ChannelChatRequest }
   | { action: 'replyImage'; turnId: string; request: ChannelPictureRequest }
   | { action: 'channelConnection'; turnId?: string; request: { operation: 'list' } | { operation: 'connect' | 'disconnect'; provider: string; appId: string } }
   | { action: 'blockSender'; turnId: string }
-  | { action: 'napcat'; request: import('./desktop-protocol/bot-channels').QQOutreachRequest }
+  | { action: 'outreach'; request: import('./desktop-protocol/bot-channels').ChannelOutreachRequest }
   | { action: 'avatar'; image: AvatarImage | null }
   | { action: 'recentGroups'; except?: string }
   | { action: 'group'; turnId?: string; request: import('./desktop-protocol/bot-groups').MemberRequest }

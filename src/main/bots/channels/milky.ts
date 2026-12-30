@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import { DeliveryError, type Peer, type TextAdapter } from './adapter'
-import { QQBridge, type BridgeDelivery } from './bridge'
+import { ChannelBridge, type BridgeDelivery } from './bridge'
 import { parseMessage } from './milky/messages'
 import { MilkySocket } from './milky/socket'
 
 interface Friend { user_id: number; nickname: string; remark: string }
 interface Group { group_id: number; group_name: string; remark: string }
 
-export class MilkyAdapter extends QQBridge<MilkySocket> implements TextAdapter {
+export class MilkyAdapter extends ChannelBridge<MilkySocket> implements TextAdapter {
   protected connect() { return new MilkySocket(this.account) }
   protected parse(event: unknown) { return parseMessage(event, this.account) }
 

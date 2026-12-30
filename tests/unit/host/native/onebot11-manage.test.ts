@@ -61,7 +61,7 @@ it('scopes QQ guest files and operations to the real account and conversation', 
   try {
     const turn = { channelProvider: 'onebot11', channelAppId: '1', group: { id: 'chat-a' } } as any
     const dir = guestDirectory(root, turn)
-    const run = (args: Record<string, unknown>, tool = 'oneiron_qq_manage') => guestInput(turn, dir, tool, args)
+    const run = (args: Record<string, unknown>, tool = 'oneiron_channel_manage') => guestInput(turn, dir, tool, args)
     const download = { output: 'a.png' }
     await run(download, 'oneiron_reply_image')
     expect(download.output).toBe(join(dir, 'a.png'))
@@ -80,7 +80,7 @@ it('scopes QQ guest files and operations to the real account and conversation', 
     await symlink(download.output, join(dir, 'link'))
     await expect(run({ operation: 'set_qq_avatar', files: ['link'] })).rejects.toThrow()
     turn.group.id = 'chat-b'
-    await expect(guestInput(turn, guestDirectory(root, turn), 'oneiron_qq_chat', { file: 'a.png' })).rejects.toThrow()
+    await expect(guestInput(turn, guestDirectory(root, turn), 'oneiron_channel_chat', { file: 'a.png' })).rejects.toThrow()
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

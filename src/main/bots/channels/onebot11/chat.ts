@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { downloadFile } from './download'
 import { basename } from 'node:path'
-import type { QQChatRequest } from '../../../../shared/bots'
+import type { ChannelChatRequest } from '../../../../shared/bots'
 import type { Account, IncomingText, ReplyPart } from '../adapter'
 import type { OneBotSocket } from '../onebot/socket'
 import { groupSettings } from '../settings'
@@ -26,7 +26,7 @@ export async function attachmentBytes(socket: Socket, file: string, signal: Abor
   return Buffer.from(await response.arrayBuffer())
 }
 
-export async function chatAction(socket: Socket, account: Account, current: IncomingText, request: QQChatRequest,
+export async function chatAction(socket: Socket, account: Account, current: IncomingText, request: ChannelChatRequest,
   signal: AbortSignal, active: () => boolean): Promise<ChatResult> {
   const { operation, messageId, userId = current.sender, emojiId } = request
   const group = current.kind === 'group'
@@ -42,7 +42,7 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
     return result
   }
   const get = async (id = messageId ?? current.id) => {
-    if (!id) throw new Error('请指定 QQ 消息编号')
+    if (!id) throw new Error('请指定消息编号')
     check()
     const row = await getMessage(socket, account, current, id, signal)
     check()
@@ -50,7 +50,7 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
   }
   const sent = async (action: string, params: object, text: string) => {
     const data = await call<{ message_id: number | string }>(action, { ...target, ...params })
-    if (data?.message_id == null) throw new Error('QQ 发送结果未确认，请查历史核实')
+    if (data?.message_id == null) throw new Error('消息发送结果未确认，请查历史核实')
     const id = String(data.message_id)
     return { result: { messageId: id }, sent: { id, text } }
   }
@@ -97,7 +97,7 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
       return { result: { path: request.output, bytes: bytes.length } }
     }
     case 'recall': {
-      if (!messageId) throw new Error('请指定自己发出的 QQ 消息编号')
+      if (!messageId) throw new Error('请指定自己发出的消息编号')
       const row = await get(messageId)
       if (String(row.user_id ?? row.sender?.user_id) !== account.appId) throw new Error('只能撤回本账号的消息')
       await call('delete_msg', { message_id: Number(messageId) })
@@ -109,7 +109,7 @@ export async function chatAction(socket: Socket, account: Account, current: Inco
     case 'react': case 'reactions': {
       if (messageId === 'quoted' && !current.quoteId) throw new Error('当前消息没有引用原消息')
       if (messageId && messageId === current.sender && messageId !== current.id && messageId !== current.quoteId) {
-        throw new Error('messageId 填成了发言者 QQ 号；回应当前消息请省略 messageId')
+        throw new Error('messageId 填成了发言者 账号 ID；回应当前消息请省略 messageId')
       }
       const { message_id } = await get(messageId === 'quoted' ? current.quoteId : messageId)
       if (operation === 'reactions') {

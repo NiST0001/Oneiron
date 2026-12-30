@@ -1,4 +1,4 @@
-import type { QQChatRequest } from '../../../shared/bots'
+import type { ChannelChatRequest } from '../../../shared/bots'
 import { nativeAttachmentMimeType } from '../../../shared/desktop-protocol/native-attachments'
 import type { IncomingText, Outgoing, Peer, ReplyPart, TextAdapter } from './adapter'
 
@@ -29,7 +29,7 @@ export async function sendPost(adapter: TextAdapter, peer: Peer, input: Outgoing
   return { messageId, ...(refIdx && { refIdx }) }
 }
 
-export async function chatPost(adapter: TextAdapter, current: IncomingText, request: QQChatRequest, signal: AbortSignal,
+export async function chatPost(adapter: TextAdapter, current: IncomingText, request: ChannelChatRequest, signal: AbortSignal,
   active: () => boolean, record: RecordPost, checkRead?: () => void) {
   const { result, sent } = await adapter.chat!(current, request, signal, active)
   if (sent) record(sent)

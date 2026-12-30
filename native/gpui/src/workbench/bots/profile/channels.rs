@@ -38,14 +38,14 @@ impl ChannelUi {
 
     fn binding_providers(&self) -> Vec<&str> {
         if self.providers.is_empty() {
-            return vec!["qq", "onebot11", "napcat", "llbot", "milky"];
+            return vec!["qq", "onebot11", "onebot12", "satori", "milky"];
         }
         self.providers.iter().map(String::as_str).collect()
     }
 }
 
-fn uses_qq_number(provider: &str) -> bool {
-    matches!(provider, "onebot11" | "napcat" | "llbot" | "milky")
+fn uses_numeric_account(provider: &str) -> bool {
+    matches!(provider, "onebot11" | "onebot12" | "satori" | "milky")
 }
 
 fn channel_detail(row: &Value) -> Option<&str> {
@@ -101,11 +101,11 @@ impl BotPanel {
         if !expanded { return card; }
         let yolo = self.form["settings"]["channelYolo"] == true;
         let mut list = div().flex().flex_col().gap_3()
-            .child(self.field("/settings/qqOwners", tr("QQ 主人账号（多个用逗号分隔）"), false, window, cx))
+            .child(self.field("/settings/channelOwners", tr("主人账号（多个用逗号分隔）"), false, window, cx))
             .child(style::actions().child(self.choice("channel-yolo", tr("外部渠道 YOLO"), yolo, window, cx,
                 move |p| p.form["settings"]["channelYolo"] = json!(!yolo))))
             .child(style::settings_hint(tr("开启并保存后，本智能体所有外部账号的私聊和群聊可免审批调用已授权工具。"), self.palette));
-        if self.form["settings"]["qqIndependentContext"] != true && !self.showing("bot-context") {
+        if self.form["settings"]["channelIndependentContext"] != true && !self.showing("bot-context") {
             list = list.child(style::settings_hint(tr("外部渠道与本智能体的私聊和内部群聊共享近期对话，群回复可能提到私聊内容。"), self.palette));
         }
         if self.showing("channel-bind-form") {
@@ -115,12 +115,12 @@ impl BotPanel {
         for i in 0..self.channels.rows.len() {
             let row = &self.channels.rows[i];
             let provider = label(&row["provider"]).to_owned();
-            let numeric = uses_qq_number(&provider);
+            let numeric = uses_numeric_account(&provider);
             let state = tr(match label(&row["state"]) {
                 "detached" => "已解绑", "online" => "已连接",
                 "disconnected" if row["disconnectedBy"] == "user" => "手动断开",
                 "disconnected" => "智能体已断开",
-                "authError" if provider == "llbot" => "认证失败，请检查机器人账号和 Satori Token",
+                "authError" if provider == "satori" => "认证失败，请检查机器人账号和 Satori Token",
                 "authError" if provider == "milky" => "认证失败，请检查机器人账号和 Milky Token",
                 "authError" if numeric => "认证失败，请检查机器人账号和 Access Token",
                 "authError" => "认证失败，请检查 AppID 和 AppSecret",
@@ -253,7 +253,7 @@ fn binding_and_channel_tools_use_their_open_content_height() {
                 }
                 p.agent_folds.insert("oneiron_channel".into(), oneiron_ui::animation::Disclosure::new(open));
                 p.form["pluginIds"] = json!([]);
-                p.capabilities = ["channel_connection", "channel_read", "qq_manage", "qq_chat", "reply_image",
+                p.capabilities = ["channel_connection", "channel_read", "channel_manage", "channel_chat", "reply_image",
                     "block_sender", "outreach"].map(|name| json!({"kind":"tool","name":format!("oneiron_{name}"),
                         "id":format!("tool:oneiron_{name}"),"enabled":true})).to_vec();
                 cx.notify();
@@ -276,7 +276,7 @@ fn binding_and_channel_tools_use_their_open_content_height() {
 fn binding_survives_missing_catalog_and_channel_refresh() {
     let mut ui = ChannelUi::default();
     ui.apply_snapshot(&json!({"channels":[], "providers":[]}));
-    assert_eq!(ui.binding_providers(), ["qq", "onebot11", "napcat", "llbot", "milky"]);
+    assert_eq!(ui.binding_providers(), ["qq", "onebot11", "onebot12", "satori", "milky"]);
     ui.apply_snapshot(&json!({"providers":["milky","qq"], "channels":[]}));
     ui.selected = Some("milky".into());
     ui.apply_snapshot(&json!({"channels":[{"state":"online"}]}));
@@ -288,9 +288,9 @@ fn binding_survives_missing_catalog_and_channel_refresh() {
 #[test]
 fn channel_protocols_keep_separate_account_controls() {
     let mut keys = std::collections::HashSet::new();
-    for (provider, title) in [("onebot11", "OneBot 11"), ("napcat", "OneBot 12"), ("llbot", "Satori"), ("milky", "Milky"), ("qq", tr("QQ 官方机器人"))] {
+    for (provider, title) in [("onebot11", "OneBot 11"), ("onebot12", "OneBot 12"), ("satori", "Satori"), ("milky", "Milky"), ("qq", tr("QQ 官方机器人"))] {
         assert_eq!(binding::provider_name(provider), title);
-        assert_eq!(uses_qq_number(provider), provider != "qq");
+        assert_eq!(uses_numeric_account(provider), provider != "qq");
         assert!(keys.insert(settings::settings_key(&json!({"provider":provider,"appId":"123"}))));
     }
 }

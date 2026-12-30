@@ -159,6 +159,9 @@ it('serializes revision checks, rejects stale concurrent presets, and captures a
 
 it('validates JSON fields, IDs, revisions, booleans and both size budgets', async () => {
   const base = DEFAULT_CAPABILITY_PREFERENCES
+  expect(validateCapabilityPreferences({ ...base, overrides: {
+    'tool:oneiron_qq_manage': false, 'tool:oneiron_qq_chat': false
+  } }).overrides).toEqual({ 'tool:oneiron_channel_manage': false, 'tool:oneiron_channel_chat': false })
   const legacy = { 'tool:oneiron_napcat': false }
   expect(validateCapabilityPreferences({ ...base, overrides: legacy }).overrides).toEqual({ 'tool:oneiron_outreach': false })
   expect(validateCapabilityPreferences({ ...base, overrides: { 'tool:oneiron_outreach': true, ...legacy } }).overrides)

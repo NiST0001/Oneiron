@@ -60,9 +60,9 @@ it('reports QQ reaction lookup failures without exposing private errors', async 
   const bot = vi.fn().mockRejectedValueOnce(new Error('OneBot 11 API 1200 NERONET_MESSAGE_NOT_FOUND'))
     .mockRejectedValueOnce(new Error('private data'))
   const { client } = await fixture(undefined, bot)
-  const react = () => client.channel.bot!({ action: 'qqChat', turnId: 't', request: { operation: 'react', emojiId: '66' } })
+  const react = () => client.channel.bot!({ action: 'channelChat', turnId: 't', request: { operation: 'react', emojiId: '66' } })
   await expect(react()).rejects.toThrow('NERONET_MESSAGE_NOT_FOUND')
-  await expect(react()).rejects.toThrow(/^QQ 表情回应操作未确认，请核对消息和连接状态$/)
+  await expect(react()).rejects.toThrow(/^表情回应操作未确认，请核对消息和连接状态$/)
 })
 
 it('routes member posts and quoted messages through the session Bot pipe', async () => {
@@ -85,7 +85,7 @@ it('cancels only the matching outreach request and waits for its actual reply', 
     return 'accepted'
   })
   const request = { operation: 'send', provider: 'qq', appId: '123', kind: 'group', id: 'room', media: 'image', file: '/photo' } as const
-  const send = (signal: AbortSignal) => client.channel.bot!({ action: 'napcat', request }, signal)
+  const send = (signal: AbortSignal) => client.channel.bot!({ action: 'outreach', request }, signal)
   const controller = new AbortController()
   const first = send(new AbortController().signal)
   const settled = vi.fn()

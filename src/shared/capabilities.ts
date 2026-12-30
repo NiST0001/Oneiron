@@ -13,8 +13,8 @@ export const ONEIRON_TOOLS = {
   group: 'oneiron_group',
   channelRead: 'oneiron_channel_read',
   channelConnection: 'oneiron_channel_connection',
-  qqManage: 'oneiron_qq_manage',
-  qqChat: 'oneiron_qq_chat',
+  channelManage: 'oneiron_channel_manage',
+  channelChat: 'oneiron_channel_chat',
   replyImage: 'oneiron_reply_image',
   blockSender: 'oneiron_block_sender',
   outreach: 'oneiron_outreach',
@@ -25,11 +25,13 @@ export const ONEIRON_TOOLS = {
   memoryRequest: 'oneiron_cognition_memory_request'
 } as const
 export function currentCapabilityId(id: string) {
+  if (id === 'tool:oneiron_qq_manage') return `tool:${ONEIRON_TOOLS.channelManage}`
+  if (id === 'tool:oneiron_qq_chat') return `tool:${ONEIRON_TOOLS.channelChat}`
   return id === 'tool:oneiron_napcat' ? `tool:${ONEIRON_TOOLS.outreach}` : id
 }
 
-export const QQ_CHANNEL_TOOLS: ReadonlySet<string> = new Set([
-  ONEIRON_TOOLS.outreach, ONEIRON_TOOLS.channelRead, ONEIRON_TOOLS.qqChat, ONEIRON_TOOLS.replyImage, ONEIRON_TOOLS.qqManage
+export const CHANNEL_TOOLS: ReadonlySet<string> = new Set([
+  ONEIRON_TOOLS.outreach, ONEIRON_TOOLS.channelRead, ONEIRON_TOOLS.channelChat, ONEIRON_TOOLS.replyImage, ONEIRON_TOOLS.channelManage
 ])
 
 export const SUBAGENT_CAPABILITY_ID = `tool:${ONEIRON_TOOLS.subagents}` as const

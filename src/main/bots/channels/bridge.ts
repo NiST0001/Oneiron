@@ -15,7 +15,7 @@ export interface BridgeDelivery<S> {
   reply?: { quoteId: string; channelId?: string }
 }
 
-export abstract class QQBridge<S extends Socket> {
+export abstract class ChannelBridge<S extends Socket> {
   withMedia = withQQMedia
   private online?: S
 

@@ -1,4 +1,4 @@
-import { qqBridge } from '../../../shared/desktop-protocol/bot-channels'
+import { isChannelBridge } from '../../../shared/desktop-protocol/bot-channels'
 import type { Rhythm } from '../evolution/rhythm'
 import type { Observation } from './people'
 import type { Psyche } from './psyche'
@@ -10,7 +10,7 @@ export const isPeerId = (id: string) => isChannel(id) || id.startsWith('bot:')
 export function personKey(id: string) {
   if (!isChannel(id)) return id
   const [, provider, , sender] = id.split(':')
-  return qqBridge(provider) && sender && /^[1-9]\d*$/.test(sender) ? `qq:${sender}` : id
+  return isChannelBridge(provider) && sender && /^[1-9]\d*$/.test(sender) ? `qq:${sender}` : id
 }
 
 export function identity(rhythm: Rhythm, person: string) {

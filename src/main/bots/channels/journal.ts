@@ -192,7 +192,7 @@ export class ChannelJournal extends ImageJournal {
     return { messages, rest, quote }
   }
 
-  recentQQ(accounts: string[], bot: Pick<Bot, 'botId' | 'name' | 'settings'>): GroupHistory[] {
+  recentChannels(accounts: string[], bot: Pick<Bot, 'botId' | 'name' | 'settings'>): GroupHistory[] {
     // Limit turns before expanding their members. Pre-link history keeps each
     // merged line separate rather than guessing its trigger from adjacency.
     const rows = this.statement(`WITH recent AS (

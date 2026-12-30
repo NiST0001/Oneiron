@@ -24,20 +24,20 @@ export function destination(op: BotOperation) {
     const { groupId: room, text, images } = op.request
     return { room, written: text?.trim() ?? '', text: text?.trim() || (images?.length ? '[图片]' : '') }
   }
-  const post = op.action === 'napcat' && op.request.operation === 'send' ? op.request
-    : (op.action === 'qqChat' || op.action === 'replyImage') &&
-      ['send', 'forward', 'qqSend'].includes(op.request.operation ?? 'send') && op.request.target
+  const post = op.action === 'outreach' && op.request.operation === 'send' ? op.request
+    : (op.action === 'channelChat' || op.action === 'replyImage') &&
+      ['send', 'forward', 'stickerSend'].includes(op.request.operation ?? 'send') && op.request.target
       ? { ...op.request.target, provider: 'onebot11' as const, text: op.request.text } : undefined
   if (!post) return
-  const { provider = 'napcat', appId, kind, id } = post
+  const { provider = 'onebot12', appId, kind, id } = post
   const direct = kind === 'user'
   const message = { kind: direct ? 'direct' as const : 'group' as const, conversation: id, sender: direct ? id : '' }
   const account = { provider, appId }
-  const request = op.action === 'qqChat' || op.action === 'napcat' ? op.request : undefined
+  const request = op.action === 'channelChat' || op.action === 'outreach' ? op.request : undefined
   const written = request?.operation === 'forward' ? '' : singlePost(post).text ?? ''
   const text = request?.operation === 'forward' ? '[转发]' : [
     op.action === 'replyImage' && '[图片]',
-    op.action === 'qqChat' && op.request.mention && '@' + op.request.mention,
+    op.action === 'channelChat' && op.request.mention && '@' + op.request.mention,
     written,
     request && 'face' in request && request.face != null && '[表情 ' + request.face + ']',
     request && 'media' in request && request.media && '[' + request.media + ']'

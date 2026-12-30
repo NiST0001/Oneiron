@@ -30,7 +30,7 @@ it('keeps targeted posts separate from tool and partial reply receipts on the tr
     if (turn.delivery) { delivered.push(turn.delivery.sent); return { text: '' } }
     const tools = login.current.get(turn.id)!
     await tools.chat({ operation: 'send', text: 'chat' })
-    await tools.replyImage({ operation: 'qqSend', emojiId: '42' })
+    await tools.replyImage({ operation: 'stickerSend', emojiId: '42' })
     return { text: 'head[[NEXT]]tail', channelMemory: { independent: true, tasks: [],
       input: { id: turn.id, parentId: null, role: 'user', text: 'hello' } } }
   }, journal, new ChannelScheduler(), () => {})

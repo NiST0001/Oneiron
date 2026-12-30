@@ -2,11 +2,11 @@ import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { withQQMedia } from './qq-media'
 import { DeliveryError, type ChannelMedia, type Peer, type TextAdapter } from './adapter'
-import { QQBridge, type BridgeDelivery } from './bridge'
+import { ChannelBridge, type BridgeDelivery } from './bridge'
 import { parseMessage, segments } from './onebot/messages'
 import { OneBotSocket } from './onebot/socket'
 
-export class OneBotAdapter extends QQBridge<OneBotSocket> implements TextAdapter {
+export class OneBotAdapter extends ChannelBridge<OneBotSocket> implements TextAdapter {
   protected connect() { return new OneBotSocket(this.account.endpoint!, this.account.secret, this.account.appId) }
   protected parse(event: unknown) { return parseMessage(event, this.account) }
 

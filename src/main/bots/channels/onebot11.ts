@@ -1,5 +1,5 @@
 import { DeliveryError, type ChannelMedia, type IncomingText, type Peer, type TextAdapter } from './adapter'
-import { QQBridge, type BridgeDelivery } from './bridge'
+import { ChannelBridge, type BridgeDelivery } from './bridge'
 import { attachmentBytes, chatAction } from './onebot11/chat'
 import { manage } from './onebot11/manage'
 import { favorite, favoriteImage, type FavoriteAction } from './onebot11/favorites'
@@ -9,15 +9,15 @@ import { OneBotSocket } from './onebot/socket'
 import { expand, messageImages } from './onebot11/related'
 import { parseMessage, segments } from './onebot11/messages'
 
-export class OneBot11Adapter extends QQBridge<OneBotSocket> implements TextAdapter {
+export class OneBot11Adapter extends ChannelBridge<OneBotSocket> implements TextAdapter {
   protected connect() { return new OneBotSocket(this.account.endpoint!, this.account.secret, this.account.appId, 11) }
   protected parse(event: unknown) { return parseMessage(event, this.account) }
 
-  manage(request: import('../../../shared/bots').QQManageRequest, signal: AbortSignal) {
+  manage(request: import('../../../shared/bots').ChannelManageRequest, signal: AbortSignal) {
     return manage(this.connection(signal), this.account, request, signal)
   }
 
-  chat(message: IncomingText, request: import('../../../shared/bots').QQChatRequest, signal: AbortSignal, active: () => boolean) {
+  chat(message: IncomingText, request: import('../../../shared/bots').ChannelChatRequest, signal: AbortSignal, active: () => boolean) {
     return chatAction(this.connection(signal), this.account, message, request, signal, active)
   }
 

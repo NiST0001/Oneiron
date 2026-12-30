@@ -160,7 +160,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     await mkdir(join(root, 'runtime'))
     const model = { provider: 'fixture', id: 'test' }
     const settings = botSettings(mode)
-    expect(settings.qqIndependentContext).toBe(false)
+    expect(settings.channelIndependentContext).toBe(false)
     const { toolMind } = await import('../../../../src/shared/bots')
     settings.mind = { ...toolMind, people: true, network: true }
     const bot = { botId: 'a', name: 'A', cwd: root, model, status: 'active', settings, tools: [], embedding: {} } as unknown as Bot
@@ -172,7 +172,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     const topics = [
       { id: 'internal', name: '内部', messages: [message('内部群', 2)] },
       { id: 'qq', name: 'QQ', messages: [own] },
-      { id: 'other', name: 'QQ', messages: [{ ...message('另一个 QQ 账号', 4), personId: 'channel:qq:2:direct:user' }] }
+      { id: 'other', name: 'QQ', messages: [{ ...message('另一个 渠道账号', 4), personId: 'channel:qq:2:direct:user' }] }
     ]
     const prompts: import('../../../../src/main/agent/subagents').SubagentTask[] = []
     const calls: import('../../../../src/shared/bots').BotOperation[] = []
@@ -206,7 +206,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     const member = { botId: 'a', name: 'A', duty: '' }
     const turn = { phase: 'direct', externalChannel: true, channelProvider: 'qq', channelOwner: true, member,
       group: { id: 'qq', name: 'QQ', members: [member], host: 'a', mode: 'mention' } }
-    const all = ['桌面私聊', '内部群', '当前用户上文', '另一个 QQ 账号']
+    const all = ['桌面私聊', '内部群', '当前用户上文', '另一个 渠道账号']
     const send = async (seq: number, text: string, sent = answer) => {
       prompts.length = calls.length = 0
       const request = { ...turn, id: `qq-${seq}`, messages: [own, { ...message(text, seq, `昵称${seq}`), personId }] }
@@ -215,16 +215,16 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
       expect(result.warning ?? '').toBe('')
       if (result.text) {
         expect(result.channelMemory.input.role).toBe('user')
-        expect(result.channelMemory.independent).toBe(!turn.channelOwner || settings.qqIndependentContext)
+        expect(result.channelMemory.independent).toBe(!turn.channelOwner || settings.channelIndependentContext)
         // Save a different setting while the platform is delivering this independent turn.
-        if (seq === 6) settings.qqIndependentContext = false
+        if (seq === 6) settings.channelIndependentContext = false
         const receipt = await runtime.group(JSON.stringify({ ...request,
           delivery: { memory: result.channelMemory, sent } }), false)
         if (seq === 6) {
           const progress = JSON.parse(await readFile(join(root, 'runtime', 'memory-batch.json'), 'utf8'))
           expect(progress.pending).toContainEqual(expect.objectContaining({ scope: 'qq',
             entries: expect.arrayContaining([expect.objectContaining({ id: 'group:qq:6' })]) }))
-          settings.qqIndependentContext = true
+          settings.channelIndependentContext = true
         }
         expect(JSON.parse(receipt)).toMatchObject({ text: '' })
         if (cancelExtraction) expect(JSON.parse(receipt).error).toBeTruthy()
@@ -232,15 +232,15 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
       }
       expect(calls.filter(op => op.action === 'recall')).toMatchObject([{ query: text }])
       expect(prompts.map(task => task.name)).toEqual(mode === 'direct' ? ['group'] : ['understanding', 'decision', 'group'])
-      expect(prompts.at(-1)?.botGroup).toMatchObject({ externalChannel: true, qq: true })
+      expect(prompts.at(-1)?.botGroup).toMatchObject({ externalChannel: true, messaging: true })
       return result.text
     }
     turn.channelOwner = false
     expect(await send(4, '普通来信')).toBe('ok')
-    for (const task of prompts) expect(task.task).not.toMatch(/桌面私聊|内部群|另一个 QQ 账号/)
+    for (const task of prompts) expect(task.task).not.toMatch(/桌面私聊|内部群|另一个 渠道账号/)
     turn.channelOwner = true
     for (const [index, independent] of [false, true, false].entries()) {
-      settings.qqIndependentContext = independent
+      settings.channelIndependentContext = independent
       expect(await send(5 + index, '接着说')).toBe('ok')
       for (const task of prompts) {
         const payload = JSON.parse(task.task)
@@ -265,7 +265,7 @@ it.each(['direct', 'cognition'] as const)('switches the %s QQ prompt between sha
     settings.contextTurns = 1
     settings.memoryProfile.model = model
     for (const [index, independent] of [false, true].entries()) {
-      settings.qqIndependentContext = independent
+      settings.channelIndependentContext = independent
       batches.length = 0
       answer = independent ? '[[PASS]]' : 'ok'
       const input = independent ? '这条不用回复' : '记住红色'
@@ -363,7 +363,7 @@ it('records silent direct and mentioned turns with usage, keeping failures and l
         { state: 'ignored', tokens: 17 }, { state: 'ignored', tokens: 17 }])
     })
     expect(reply).toHaveBeenCalledOnce()
-    expect(service.recentQQ(bot).flatMap(topic => topic.messages.map(m => m.text)))
+    expect(service.recentChannels(bot).flatMap(topic => topic.messages.map(m => m.text)))
       .toEqual(['empty', '[[PASS]]', 'literal [[PASS]]', 'literal [[PASS]]'])
   } finally {
     await service.shutdown()
@@ -510,14 +510,14 @@ it('isolates account and conversation windows, restores logins and never returns
     await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(4), { timeout: 3000 })
     expect(windows.filter(w => w.length === 1)).toHaveLength(3)
     expect(windows).toContainEqual(['hello', 'ok', 'again'])
-    const shared = service.recentQQ(bot)
+    const shared = service.recentChannels(bot)
     expect(shared.map(topic => topic.source)).toEqual(['QQ 私聊', 'QQ 群聊', 'QQ 私聊', 'QQ 私聊'])
     expect(sharedWindow([], 0, 0, bot.settings, shared, bot.botId).groups.map(m => m.text))
       .toEqual(['hello', 'ok', 'hello', 'ok', 'hello', 'ok', 'again', 'ok'])
-    expect(service.recentQQ({ ...bot, botId: 'different' })).toEqual([])
-    bot.settings.qqIndependentContext = true
-    expect(service.recentQQ(bot)).toEqual([])
-    bot.settings.qqIndependentContext = false
+    expect(service.recentChannels({ ...bot, botId: 'different' })).toEqual([])
+    bot.settings.channelIndependentContext = true
+    expect(service.recentChannels(bot)).toEqual([])
+    bot.settings.channelIndependentContext = false
     const user = { kind: 'user' as const, id: direct.sender, enabled: true }
     const room = { kind: 'group' as const, id: group.conversation, enabled: true }
     await service.update('a', { ...account, alias: { kind: 'user', id: direct.sender, name: '旅伴' } })

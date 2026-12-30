@@ -37,7 +37,7 @@ export const systemCredentials: Credentials = {
       const value = Buffer.from(secret).toString('base64')
       await command('/usr/bin/security', ['-i'], `add-generic-password -a ${ref} -s ${service} -w ${value}\n`)
     } else {
-      await command('secret-tool', ['store', '--label=Oneiron QQ Bot', 'service', service, 'account', ref], secret)
+      await command('secret-tool', ['store', '--label=Oneiron Message Channel', 'service', service, 'account', ref], secret)
     }
     return ref
   },

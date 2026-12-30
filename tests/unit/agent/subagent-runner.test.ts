@@ -67,7 +67,7 @@ function setup(block = false, cacheWarming: 'off' | 'streaming' | 'idle' = 'off'
 it('shares member tools with owner QQ, internal groups and wakeups', async () => {
   const tools = ['write', 'oneiron_avatar', 'oneiron_relationship', 'oneiron_wakeup', 'oneiron_cognition_memory_search', 'oneiron_cognition_memory_request']
   const h = setup(false, 'off', undefined, tools)
-  for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true, owner: true, qq: true } },
+  for (const mode of [{ botGroup: {} }, { botGroup: { externalChannel: true, owner: true, messaging: true } },
     { botGroup: { externalChannel: true } }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
@@ -76,14 +76,14 @@ it('shares member tools with owner QQ, internal groups and wakeups', async () =>
 })
 
 it('keeps indirect and local controls out of ordinary QQ actions, independently of YOLO', async () => {
-  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_qq_chat'])
-  for (const mode of [{ botGroup: { externalChannel: true, qq: true, replyImage: true, owner: true } }, { botGroup: { externalChannel: true, qq: true, replyImage: true } }, { botGroup: { externalChannel: true, qq: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
+  const h = setup(false, 'off', undefined, ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_channel_chat'])
+  for (const mode of [{ botGroup: { externalChannel: true, messaging: true, replyImage: true, owner: true } }, { botGroup: { externalChannel: true, messaging: true, replyImage: true } }, { botGroup: { externalChannel: true, messaging: true } }, { botGroup: { externalChannel: true } }, { botGroup: {} }, {}, { botWakeup: true }]) {
     await h.run({ name: 'agent', task: 'reply', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
   expect(mocks.create.mock.calls.map(([options]) => options.tools)).toEqual([
-    ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_qq_chat'], ['oneiron_reply_image', 'oneiron_qq_chat'], [], [],
-    ['write', 'oneiron_reply_image', 'oneiron_qq_chat'], ['write'], ['write', 'oneiron_reply_image', 'oneiron_qq_chat']])
+    ['write', 'oneiron_block_sender', 'oneiron_reply_image', 'oneiron_channel_chat'], ['oneiron_reply_image', 'oneiron_channel_chat'], [], [],
+    ['write', 'oneiron_reply_image', 'oneiron_channel_chat'], ['write'], ['write', 'oneiron_reply_image', 'oneiron_channel_chat']])
 })
 
 it('limits stages to requested memory search and reserves worker delegation for wakeups', async () => {
@@ -94,7 +94,7 @@ it('limits stages to requested memory search and reserves worker delegation for 
     await h.run({ name: 'stage', task: 'inspect', botStage: { systemPrompt: '', perception: false, memorySearch } },
       new AbortController().signal, () => {})
   }
-  for (const mode of [{ botGroup: { externalChannel: true, qq: true, owner: true } }, { botWakeup: true }, {}]) {
+  for (const mode of [{ botGroup: { externalChannel: true, messaging: true, owner: true } }, { botWakeup: true }, {}]) {
     await h.run({ name: 'agent', task: 'inspect', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }
@@ -102,13 +102,13 @@ it('limits stages to requested memory search and reserves worker delegation for 
 })
 
 it('checks guest operations before approval and delivers only approved arguments to the tool', async () => {
-  const h = setup(false, 'off', undefined, ['oneiron_qq_manage', 'bash', 'read', 'edit', 'codemode', 'tool_search', 'mcp__demo', 'oneiron_sessions'])
+  const h = setup(false, 'off', undefined, ['oneiron_channel_manage', 'bash', 'read', 'edit', 'codemode', 'tool_search', 'mcp__demo', 'oneiron_sessions'])
   const guest = vi.fn(async (_name: string, args: Record<string, unknown>) => { args.path = 'scoped' })
-  const run = () => h.run({ name: 'group', task: 'oneiron_qq_manage', workerSession: SessionManager.inMemory('/project'),
-    botGroup: { externalChannel: true, qq: true, replyImage: true, guest } }, new AbortController().signal, () => {})
+  const run = () => h.run({ name: 'group', task: 'oneiron_channel_manage', workerSession: SessionManager.inMemory('/project'),
+    botGroup: { externalChannel: true, messaging: true, replyImage: true, guest } }, new AbortController().signal, () => {})
   guest.mockRejectedValueOnce(new Error('restricted'))
   await run()
-  expect(mocks.create.mock.calls[0][0].tools).toEqual(['oneiron_qq_manage'])
+  expect(mocks.create.mock.calls[0][0].tools).toEqual(['oneiron_channel_manage'])
   expect(h.execute).not.toHaveBeenCalled()
   expect(h.before).not.toHaveBeenCalled()
   await run()
@@ -117,9 +117,9 @@ it('checks guest operations before approval and delivers only approved arguments
 })
 
 it('limits channel connection control to internal actions, wakes and owner QQ', async () => {
-  const tools = ['write', 'oneiron_group', 'oneiron_outreach', 'oneiron_channel_read', 'oneiron_qq_manage', 'oneiron_channel_connection']
+  const tools = ['write', 'oneiron_group', 'oneiron_outreach', 'oneiron_channel_read', 'oneiron_channel_manage', 'oneiron_channel_connection']
   const h = setup(false, 'off', undefined, tools)
-  for (const mode of [{ botWakeup: true }, { botGroup: {} }, { botGroup: { externalChannel: true, qq: true, owner: true } }, { botGroup: { externalChannel: true, qq: true } }, {}]) {
+  for (const mode of [{ botWakeup: true }, { botGroup: {} }, { botGroup: { externalChannel: true, messaging: true, owner: true } }, { botGroup: { externalChannel: true, messaging: true } }, {}]) {
     await h.run({ name: 'agent', task: 'edit', workerSession: SessionManager.inMemory('/project'), ...mode },
       new AbortController().signal, () => {})
   }

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import type { QQChatRequest } from '../../../../src/shared/bots'
+import type { ChannelChatRequest } from '../../../../src/shared/bots'
 import type { Account, IncomingText } from '../../../../src/main/bots/channels/adapter'
 import { attachmentBytes, chatAction } from '../../../../src/main/bots/channels/onebot11/chat'
 import { parseMessage } from '../../../../src/main/bots/channels/onebot11/messages'
@@ -26,7 +26,7 @@ function fixture(group = true) {
     return null
   })
   const signal = new AbortController().signal
-  const run = (request: QQChatRequest, active = () => true) => chatAction({ call } as any, account, current, request, signal, active)
+  const run = (request: ChannelChatRequest, active = () => true) => chatAction({ call } as any, account, current, request, signal, active)
   return { run, call, signal, account, current }
 }
 
@@ -87,7 +87,7 @@ it('discards a history response if access ended while waiting', async () => {
 
 it('distinguishes sender, trigger and quoted message for reactions', async () => {
   const { run, call, current, signal } = fixture()
-  await expect(run({ operation: 'react', emojiId: '66', messageId: '42' })).rejects.toThrow('QQ 号')
+  await expect(run({ operation: 'react', emojiId: '66', messageId: '42' })).rejects.toThrow('账号 ID')
   await expect(run({ operation: 'reactions', messageId: 'quoted' })).rejects.toThrow('没有引用')
   expect(call).not.toHaveBeenCalled()
   current.quoteId = '8'

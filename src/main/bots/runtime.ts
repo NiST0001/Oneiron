@@ -43,7 +43,7 @@ import { botState } from './evolution/reflection'
 import { wakeAction, wakeContext, WakeTurn, type WakeRecord } from './autonomy/wake'
 import { managedSessions } from './action/workers'
 import { registerLocalModels } from './local-models'
-import { qqProvider } from '../../shared/desktop-protocol/bot-channels'
+import { isMessageProvider } from '../../shared/desktop-protocol/bot-channels'
 import { guestOperations } from './channels/onebot11/manage'
 import { botTools, toolGuidance } from './action/tools'
 import { pauseReply, replyLines, replyPreview } from './channels/replies'
@@ -72,7 +72,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   const profile = () => readBotProfile(call)
   let bot = initial ?? await profile()
   const splitReplies = new WeakSet<AssistantMessage>()
-  let qqTurn: string | undefined
+  let channelTurn: string | undefined
   const imageTurn = new AsyncLocalStorage<GroupTurn>()
   let round = new BotTurn()
   let activeWake: WakeTurn | undefined
@@ -86,16 +86,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   }
   const social: BotChannel = async (operation, signal) => {
     const turn = imageTurn.getStore()
-    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqManage' || operation.action === 'napcat') &&
+    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'channelManage' || operation.action === 'outreach') &&
       operation.request.operation === 'accounts') return [{ provider: turn.channelProvider, appId: turn.channelAppId }]
-    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'qqManage' &&
+    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'channelManage' &&
       !Object.hasOwn(guestOperations, operation.request.operation)) {
       throw new Error('此操作仅供主人和内部会话使用')
     }
     if (turn?.externalChannel && !turn.channelOwner && operation.action === 'channelConnection') throw new Error('仅主人可操作消息渠道')
     const target = cognitive && memoryPolicy(bot).enabled ? destination(operation) : undefined
-    if (activeWake && (operation.action === 'channelConnection' || operation.action === 'qqManage' || operation.action === 'replyImage' || operation.action === 'qqChat' ||
-      ((operation.action === 'group' || operation.action === 'napcat') && operation.request.operation === 'send'))) {
+    if (activeWake && (operation.action === 'channelConnection' || operation.action === 'channelManage' || operation.action === 'replyImage' || operation.action === 'channelChat' ||
+      ((operation.action === 'group' || operation.action === 'outreach') && operation.request.operation === 'send'))) {
       const { wakeup } = await profile()
       if (!wakeup?.enabled) throw new Error('自主活动已关闭')
       if (target?.person && await state.paused(target.person, activeWake.psyche?.contact))
@@ -108,7 +108,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (activeWake) activeWake.receipts.push({ ...receipt, written: target?.written })
       else await state.recordSent({ ...receipt, written: target?.written }, round.contact).catch(error => console.warn('记录主动联系失败', error))
     }
-    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'qqChat' || operation.action === 'replyImage') &&
+    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'channelChat' || operation.action === 'replyImage') &&
       operation.request.operation === 'download' && operation.request.output) {
       return { ...result as object, path: basename(operation.request.output) }
     }
@@ -187,7 +187,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     let previousModel = conversationModel(), previousLevel = botThinkingLevel(bot.settings, 'action')
 
     const stages = stageRunner(call, models, runChild,
-      () => ({ bot, foreground, signal: controller.signal, member, qqTurn, runtime: paths.runtime }), appendUsage)
+      () => ({ bot, foreground, signal: controller.signal, member, channelTurn, runtime: paths.runtime }), appendUsage)
     const { runStage, memberAction } = stages
     const report = (ctx: ExtensionContext, e: unknown) => {
       const text = e instanceof Error ? e.message : String(e)
@@ -206,7 +206,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       for (const usage of result.meter) appendUsage({ kind: entries ? 'bot_retain' : 'bot_daily', ...usage })
       if (result.error) throw new Error(result.error)
     }
-    const batch = memoryBatch(file('memory-batch'), cognitive, () => !bot.settings.qqIndependentContext)
+    const batch = memoryBatch(file('memory-batch'), cognitive, () => !bot.settings.channelIndependentContext)
     const groupHistory = async (except?: string) =>
       (await call({ action: 'recentGroups', except }) ?? []) as GroupHistory[]
     const recentWindow = async (sid: string, branch: ReturnType<typeof turnEntries>, history: GroupHistory[],
@@ -309,7 +309,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       const reusable = isolated ? undefined : ticket?.prepared
       const signal = foreground ?? controller.signal
       const others = activeWake || reusable || isolated ? []
-        : await inbox.collect(readWindow, !!bot.settings.qqIndependentContext, signal)
+        : await inbox.collect(readWindow, !!bot.settings.channelIndependentContext, signal)
       const thought = await thinkWindows({ user, recentDialogue, ...options }, others, reusable, {
         bot, state, runStage, signal, decisionVision: perceptionMedia!.decisionVision,
         canSchedule: canPlan(bot, pi.getActiveTools()),
@@ -352,7 +352,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     // in an in-memory conversation, with a single usage and activity receipt.
     const inbox = new ReadyWindows()
     const isolatedChannel = (turn: GroupTurn) => !!turn.externalChannel &&
-      (!turn.channelOwner || !!bot.settings.qqIndependentContext || (!turn.channelRoom && !qqProvider(turn.channelProvider)))
+      (!turn.channelOwner || !!bot.settings.channelIndependentContext || (!turn.channelRoom && !isMessageProvider(turn.channelProvider)))
     const waiting = new Map<string, () => void>()
     group = async (argument, stop, progress) => {
       if (stop) {
@@ -428,7 +428,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           signal.throwIfAborted()
           await finishMemory(sid, branch, window, entries, {
             evidence: memory.evidence, channel: turn.externalChannel, scope: isolated ? turn.group.id : undefined,
-            shared: !isolated && !bot.settings.qqIndependentContext, continuation: memory.continuation
+            shared: !isolated && !bot.settings.channelIndependentContext, continuation: memory.continuation
           })
           return { text: '' }
         }
@@ -472,7 +472,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           },
           async respond(label, instruction, payload, project, images) {
             const prompt = actionPrompt(bot, 'group', instruction)
-            if (turn.externalChannel && qqProvider(turn.channelProvider)) qqTurn = turn.id
+            if (turn.externalChannel && isMessageProvider(turn.channelProvider)) channelTurn = turn.id
             const run = () => memberAction('group', label, plugins, prompt, payload, signal, project, images, turn.externalChannel ? turn : undefined, cognitive ? undefined : native)
             // A shared decision's caller already accounted for perception and thinking.
             if (cognitive && mindOf(bot.settings).memory) round.workStarted ??= Date.now()
@@ -509,7 +509,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         error => JSON.stringify({ text: '', error: error instanceof Error ? error.message : String(error), usage: activity.usage })
       )
       try { return await waking } finally {
-        qqTurn = undefined
+        channelTurn = undefined
         member = undefined
         foreground = undefined
         waking = undefined
@@ -1007,7 +1007,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   return { extension, pauseWork: () => round.pauseWork(), bindPrivateStream, perceptionMedia, splitReplies, replyPreview, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string, stop?: boolean) => wake(id, stop), compact: () => compact(), reflect: () => runReflection
     ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: botTools({
       call, social, planActivity, profile: () => bot,
-      currentTurn: () => imageTurn.getStore(), qqTurn: () => qqTurn, plugin: plugins.tool,
+      currentTurn: () => imageTurn.getStore(), channelTurn: () => channelTurn, plugin: plugins.tool,
       cognition: cognitive ? {
         recall: query => recall(query, round.sharedRecall ?? round.memories),
         request: task => round.tasks.push(task), relationships, sessions: workers.tool

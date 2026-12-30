@@ -36,7 +36,7 @@ export interface SubagentTask {
   workerPlugins?: string
   workerPrompt?: string
   botWakeup?: boolean
-  botGroup?: { externalChannel?: boolean; owner?: boolean; guest?: (name: string, args: Record<string, unknown>) => Promise<void>; qq?: boolean; replyImage?: boolean; native?: ImageContent[]; images?: ImageContent[] }
+  botGroup?: { externalChannel?: boolean; owner?: boolean; guest?: (name: string, args: Record<string, unknown>) => Promise<void>; messaging?: boolean; replyImage?: boolean; native?: ImageContent[]; images?: ImageContent[] }
   botStage?: { systemPrompt: string; perception: boolean; memorySearch: boolean; images?: ImageContent[]; native?: ImageContent[]
     readEvidence?: (query: string) => Promise<AgentToolResult<unknown>> }
 }

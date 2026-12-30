@@ -7,7 +7,7 @@ import { manageGuidance, manageTool } from '../channels/manage-tool'
 import { outreachGuidance, outreachTool } from '../channels/outreach'
 import { channelReadGuidance, channelReadTool } from '../channels/read-tool'
 import { replyGuidance } from '../channels/replies'
-import { blockSenderTool, connectionTool, qqChatTool, replyImageTool } from '../channels/tool'
+import { blockSenderTool, connectionTool, channelChatTool, replyImageTool } from '../channels/tool'
 import { relationshipGuidance, type relationshipTool } from './relationship-tool'
 import type { GroupTurn } from '../groups'
 import { groupGuidance, groupTool } from '../groups/tool'
@@ -22,7 +22,7 @@ interface BotTools {
   planActivity: BotChannel
   profile: () => Bot
   currentTurn: () => GroupTurn | undefined
-  qqTurn: () => string | undefined
+  channelTurn: () => string | undefined
   plugin: ReturnType<typeof pluginDispatcher>['tool']
   cognition?: {
     recall: (query: string) => Promise<Fact[]>
@@ -54,7 +54,7 @@ function cognitiveTools(profile: BotTools['profile'], { recall, request: enqueue
   return [search, request, relationships, sessions]
 }
 
-export function botTools({ call, social, planActivity, profile, currentTurn, qqTurn, plugin, cognition }: BotTools) {
+export function botTools({ call, social, planActivity, profile, currentTurn, channelTurn, plugin, cognition }: BotTools) {
   const oneBotTurn = () => {
     const turn = currentTurn()
     return turn?.channelProvider === 'onebot11' && turn.externalChannel ? turn.id : undefined
@@ -64,13 +64,13 @@ export function botTools({ call, social, planActivity, profile, currentTurn, qqT
       const turn = currentTurn()
       return turn?.externalChannel ? undefined : turn
     }),
-    replyImageTool(social, oneBotTurn), qqChatTool(social, oneBotTurn),
+    replyImageTool(social, oneBotTurn), channelChatTool(social, oneBotTurn),
     channelReadTool(call), outreachTool(social),
     manageTool(social, () => {
       const turn = currentTurn()
       return !!turn?.externalChannel && !turn.channelOwner
     }),
-    connectionTool(social, qqTurn), blockSenderTool(call, qqTurn), avatarTool(call),
+    connectionTool(social, channelTurn), blockSenderTool(call, channelTurn), avatarTool(call),
     wakeupTool(planActivity, () => !!profile().wakeup?.enabled), plugin,
     ...(cognition ? cognitiveTools(profile, cognition) : [])
   ]
@@ -83,7 +83,7 @@ export function toolGuidance(active: readonly string[], scene: 'private' | 'wake
     ...(scene === 'private' ? [replyGuidance, relationship, wakeup] : [wakeup, relationship]),
     active.includes(ONEIRON_TOOLS.group) && groupGuidance,
     active.includes(ONEIRON_TOOLS.channelRead) && channelReadGuidance,
-    active.includes(ONEIRON_TOOLS.qqManage) && manageGuidance,
+    active.includes(ONEIRON_TOOLS.channelManage) && manageGuidance,
     active.includes(ONEIRON_TOOLS.outreach) && outreachGuidance
   ].filter(Boolean).join('\n')
 }

@@ -1,8 +1,8 @@
 import type { SubagentTask } from '../../agent/subagents'
-import { ONEIRON_TOOLS as tools, QQ_CHANNEL_TOOLS } from '../../../shared/capabilities'
+import { ONEIRON_TOOLS as tools, CHANNEL_TOOLS } from '../../../shared/capabilities'
 
 const memberTools = new Set<string>([
-  ...QQ_CHANNEL_TOOLS, tools.channelConnection, tools.relationship, tools.group, tools.avatar,
+  ...CHANNEL_TOOLS, tools.channelConnection, tools.relationship, tools.group, tools.avatar,
   tools.wakeup, tools.memorySearch, tools.memoryRequest
 ])
 
@@ -14,11 +14,11 @@ export function botToolAvailability({ botStage: stage, botGroup: group, botWakeu
   const useBoundary = !!workerSession && !stage && !guest
   function allows(name: string, builtin: boolean, boundaryTool: boolean) {
     if (stage) return stage.memorySearch && name === tools.memorySearch
-    if (guest) return !!workerSession && !!group.qq && (group.replyImage
-      ? QQ_CHANNEL_TOOLS.has(name) : name === tools.channelRead || name === tools.outreach)
+    if (guest) return !!workerSession && !!group.messaging && (group.replyImage
+      ? CHANNEL_TOOLS.has(name) : name === tools.channelRead || name === tools.outreach)
     if (builtin) return true
     if (!workerSession) return false
-    if (group?.qq && name === tools.blockSender) return true
+    if (group?.messaging && name === tools.blockSender) return true
     if (wakeup && name === tools.sessions) return true
     if ((group || wakeup) && memberTools.has(name)) return true
     if (name === tools.pluginTool) return !!workerPlugins

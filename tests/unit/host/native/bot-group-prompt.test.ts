@@ -27,7 +27,7 @@ it('recovers speech before tools only for internal groups, never for external de
   try {
     await mkdir(join(root, 'runtime'))
     const model = { provider: 'fixture', id: 'one' }, settings = botSettings('cognition')
-    settings.qqIndependentContext = true
+    settings.channelIndependentContext = true
     const bot = { ...member, settings, model, cwd: root, tools: [], embedding: null }
     const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
     const runtime = await createBotRuntime(async op => {
@@ -53,7 +53,7 @@ it('keeps the attributed channel transcript in perception and shares its image w
   try {
     await mkdir(join(root, 'runtime'))
     const model = { provider: 'fixture', id: 'one', input: ['text', 'image'] }, settings = botSettings('cognition')
-    settings.qqIndependentContext = true
+    settings.channelIndependentContext = true
     settings.customStages.enabled = true
     settings.customStages.stages.action = { prompt: '自定行动', outputSchema: '自定格式' }
     const bot = { ...member, settings, model, cwd: root, tools: [], embedding: {} }

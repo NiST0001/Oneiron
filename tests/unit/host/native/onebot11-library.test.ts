@@ -31,10 +31,10 @@ it('keeps originals only on save, scopes lookups and sends native stickers and i
     expect(JSON.stringify(await act({ operation: 'list' }))).not.toContain(face.key)
     expect(await act({ operation: 'view', id })).toMatchObject({ type: 'image', mimeType: 'image/gif' })
     expect(journal.pictures(scope, id)[0]?.bytes).toBeUndefined()
-    const favorite = vi.fn(async () => ({ savedTo: 'QQ', emojiId: 'native' }))
+    const favorite = vi.fn(async () => ({ savedTo: 'account', emojiId: 'native' }))
     adapter.favorite = favorite
-    expect(await act({ operation: 'qqSave', id })).toEqual({ savedTo: 'QQ', emojiId: 'native' })
-    expect(favorite).toHaveBeenCalledWith({ operation: 'qqSave', bytes: Buffer.from('GIF89a') }, expect.any(AbortSignal))
+    expect(await act({ operation: 'stickerSave', id })).toEqual({ savedTo: 'account', emojiId: 'native' })
+    expect(favorite).toHaveBeenCalledWith({ operation: 'stickerSave', bytes: Buffer.from('GIF89a') }, expect.any(AbortSignal))
     const output = join(root, 'download.gif')
     await act({ operation: 'download', id, output })
     expect(await readFile(output, 'utf8')).toBe('GIF89a')

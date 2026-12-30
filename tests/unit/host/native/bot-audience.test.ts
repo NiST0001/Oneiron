@@ -58,23 +58,23 @@ it('matches the visible batch and updates to the actual room, retaining each sen
   expect(view[0]).toMatchObject({ person: personId, knownAs: 'user', seq: 4 })
   expect(view[2]).toMatchObject({ person: 'channel:milky:100:42', knownAs: 'qq:42', seq: 8 })
   const request = { ...account, operation: 'send' as const, kind: 'group' as const, provider: 'milky' as const, id: '900', text: 'hi' }
-  const receipt = sentReceipt({ action: 'napcat', request }, { messageId: 'a' })!
+  const receipt = sentReceipt({ action: 'outreach', request }, { messageId: 'a' })!
   expect(speakers.every(s => s.room === receipt.room && s.replyId === `group:${room}:${s.seq}`)).toBe(true)
-  expect(sentReceipt({ action: 'napcat', request }, { error: 'offline' })).toBeUndefined()
+  expect(sentReceipt({ action: 'outreach', request }, { error: 'offline' })).toBeUndefined()
 })
 
-it('shares QQ numbers across bridges, scopes official OpenIDs and preserves distinct private send IDs', () => {
+it('shares account IDs across bridges, scopes official OpenIDs and preserves distinct private send IDs', () => {
   const request = { operation: 'send' as const, kind: 'user' as const, appId: '100', id: '41', file: '/private/photo.png', media: 'image' as const }
   const result = { messageId: 'msg' }
-  const sent = sentReceipt({ action: 'napcat', request }, result)!
-  const other = sentReceipt({ action: 'napcat', request: { ...request, provider: 'onebot11', appId: '200' } }, result)!
+  const sent = sentReceipt({ action: 'outreach', request }, result)!
+  const other = sentReceipt({ action: 'outreach', request: { ...request, provider: 'onebot11', appId: '200' } }, result)!
   expect(sent.person).toBe('qq:41')
   expect(other.person).toBe(sent.person)
   expect(other.id).not.toBe(sent.id)
   expect(sent.text).toBe('[image]')
   const target = { appId: '200', kind: 'user' as const, id: '41' }
-  expect(sentReceipt({ action: 'qqChat', turnId: '', request: { target, operation: 'send', text: 'hi' } }, result)?.room).toBe(other.room)
-  expect(sentReceipt({ action: 'replyImage', turnId: '', request: { target, operation: 'qqSend' } }, result)?.person).toBe('qq:41')
+  expect(sentReceipt({ action: 'channelChat', turnId: '', request: { target, operation: 'send', text: 'hi' } }, result)?.room).toBe(other.room)
+  expect(sentReceipt({ action: 'replyImage', turnId: '', request: { target, operation: 'stickerSend' } }, result)?.person).toBe('qq:41')
   const direct = 'channel:qq:100:direct:41'
   const turn = { ...base, externalChannel: true, messages: [row(1, { personId: direct })] }
   expect(audience(turn)[0]?.person).toBe(direct)

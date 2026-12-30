@@ -11,7 +11,7 @@ const frame = { id: 'event-1', time: 1712345678, type: 'message', detail_type: '
 
 it('detects the online account when binding without a number', async () => {
   vi.stubGlobal('WebSocket', Socket)
-  const probe = () => identifyAccount({ botId: 'a', provider: 'napcat', appId: '', endpoint: 'ws://localhost:3001', secret: '' }, new AbortController().signal)
+  const probe = () => identifyAccount({ botId: 'a', provider: 'onebot12', appId: '', endpoint: 'ws://localhost:3001', secret: '' }, new AbortController().signal)
   const task = probe()
   const socket = Socket.instances.at(-1)!
   socket.connect()
@@ -52,7 +52,7 @@ class Socket {
 
 function start(secret = '') {
   vi.stubGlobal('WebSocket', Socket)
-  const adapter = new OneBotAdapter({ botId: 'a', provider: 'napcat', appId: '123', secret, endpoint: 'ws://localhost:3001/' })
+  const adapter = new OneBotAdapter({ botId: 'a', provider: 'onebot12', appId: '123', secret, endpoint: 'ws://localhost:3001/' })
   const events = { receive: vi.fn(), state: vi.fn() }
   const controller = new AbortController()
   const running = adapter.run(events, controller.signal)

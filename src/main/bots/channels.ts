@@ -1,4 +1,4 @@
-import { qqBridge, qqProvider, type ChannelReadRequest, type ChannelSettings, type QQOutreachRequest } from '../../shared/desktop-protocol/bot-channels'
+import { currentProvider, storageProvider, isChannelBridge, isMessageProvider, type ChannelReadRequest, type ChannelSettings, type ChannelOutreachRequest } from '../../shared/desktop-protocol/bot-channels'
 import { aborted } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -42,10 +42,10 @@ export class BotChannels extends JsonSettingsStore {
 
   deliveryStatus(botId: string, turn: string) { return this.journal.deliveryStatus(botId, turn) }
 
-  recentQQ(bot: Pick<import('../../shared/bots').Bot, 'botId' | 'name' | 'settings'>) {
-    if (bot.settings.qqIndependentContext) return []
-    const accounts = this.bindings?.filter(a => a.botId === bot.botId && qqProvider(a.provider) && !a.detached)
-    return accounts?.length ? this.journal.recentQQ(accounts.map(accountId), bot) : []
+  recentChannels(bot: Pick<import('../../shared/bots').Bot, 'botId' | 'name' | 'settings'>) {
+    if (bot.settings.channelIndependentContext) return []
+    const accounts = this.bindings?.filter(a => a.botId === bot.botId && isMessageProvider(a.provider) && !a.detached)
+    return accounts?.length ? this.journal.recentChannels(accounts.map(accountId), bot) : []
   }
 
   private notify(botId: string) {
@@ -63,7 +63,7 @@ export class BotChannels extends JsonSettingsStore {
       if (error.code === 'ENOENT') return '[]'
       throw error
     })
-    try { return this.bindings = JSON.parse(data) } catch { throw new Error('消息渠道配置读取失败') }
+    try { return this.bindings = (JSON.parse(data) as Binding[]).map(a => ({ ...a, provider: currentProvider(a.provider) })) } catch { throw new Error('消息渠道配置读取失败') }
   }
 
   private async release(ref?: string) {
@@ -103,8 +103,8 @@ export class BotChannels extends JsonSettingsStore {
   }
 
   private async prepareLogin(a: Binding, supplied?: string) {
-    const secret = supplied ?? (a.ref === 'env' ? (process.env[variable(a)] ?? '') : a.ref ? await this.credentials.read(a.ref).catch(() => '') : '')
-    if (this.retired || (!secret && (!qqBridge(a.provider) || a.ref || a.secret))) return
+    const secret = supplied ?? (a.ref === 'env' ? (process.env[variable(a)] ?? process.env[variable({ ...a, provider: storageProvider(a.provider) })] ?? '') : a.ref ? await this.credentials.read(a.ref).catch(() => '') : '')
+    if (this.retired || (!secret && (!isChannelBridge(a.provider) || a.ref || a.secret))) return
     const account = { ...a, secret }
     const adapter = this.factories[a.provider]!(account)
     return () => new Login(account, adapter, this.bots, this.runner, this.journal, this.scheduler, () => this.notify(a.botId))
@@ -225,10 +225,10 @@ export class BotChannels extends JsonSettingsStore {
     await login.checkGroup(room)
   }
 
-  async napcat(botId: string, request: QQOutreachRequest, signal?: AbortSignal) {
-    const provider = request.provider ?? 'napcat'
+  async outreach(botId: string, request: ChannelOutreachRequest, signal?: AbortSignal) {
+    const provider = request.provider ?? 'onebot12'
     if (request.operation === 'accounts') {
-      return (this.bindings ?? []).filter(a => a.botId === botId && qqProvider(a.provider) && (!request.provider || a.provider === provider) && !a.detached)
+      return (this.bindings ?? []).filter(a => a.botId === botId && isMessageProvider(a.provider) && (!request.provider || a.provider === provider) && !a.detached)
         .map(a => ({ provider: a.provider, appId: a.appId, groupMode: a.groupMode, state: a.disconnectedBy ? 'disconnected' : this.logins.get(accountId(a))?.state ?? 'offline', disconnectedBy: a.disconnectedBy }))
     }
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
@@ -256,15 +256,15 @@ export class BotChannels extends JsonSettingsStore {
     return this.oneBotTurn(botId, turnId).replyImage(request, signal)
   }
 
-  async qqManage(botId: string, request: import('../../shared/bots').QQManageRequest, signal?: AbortSignal) {
+  async channelManage(botId: string, request: import('../../shared/bots').ChannelManageRequest, signal?: AbortSignal) {
     const provider = 'onebot11'
-    if (request.operation === 'accounts') return this.napcat(botId, { provider, operation: 'accounts' }, signal)
+    if (request.operation === 'accounts') return this.outreach(botId, { provider, operation: 'accounts' }, signal)
     const login = this.logins.get(accountId({ botId, provider, appId: request.appId }))
     if (!login) throw new Error('请选择已绑定的 OneBot 11 账号')
     return login.manage(request, signal)
   }
 
-  async qqChat(botId: string, turnId: string, request: import('../../shared/bots').QQChatRequest, signal?: AbortSignal) {
+  async channelChat(botId: string, turnId: string, request: import('../../shared/bots').ChannelChatRequest, signal?: AbortSignal) {
     if (request.operation === 'send') request = singlePost(request)
     if (request.target) return this.targetLogin(botId, request.target.appId).targetAction({ chat: request }, request.target, signal)
     return this.oneBotTurn(botId, turnId).chat(request, signal)
@@ -323,7 +323,7 @@ export class BotChannels extends JsonSettingsStore {
 
   async blockSender(botId: string, turnId: string) {
     const login = [...this.logins.values()].find(l => l.account.botId === botId &&
-      qqProvider(l.account.provider) && l.current.has(turnId))
+      isMessageProvider(l.account.provider) && l.current.has(turnId))
     const turn = login?.current.get(turnId)
     if (!login || !turn) throw new Error('渠道消息已结束')
     const save = this.enqueue(async () => {
@@ -341,7 +341,7 @@ export class BotChannels extends JsonSettingsStore {
   }
 
   async update(botId: string, change?: Change | 'delete') {
-    if (change && change !== 'delete' && change.secret !== undefined && qqBridge(change.provider)) {
+    if (change && change !== 'delete' && change.secret !== undefined && isChannelBridge(change.provider)) {
       const { provider } = change
       const endpoint = bridgeEndpoint(provider, change.endpoint, change.appId.trim())
       let appId = change.appId.trim()
@@ -369,7 +369,7 @@ export class BotChannels extends JsonSettingsStore {
         accounts = accounts.filter(a => a.botId !== botId)
       } else {
         const { provider, secret } = change, appId = change.appId.trim()
-        const bridge = qqBridge(provider)
+        const bridge = isChannelBridge(provider)
         if (!Object.hasOwn(this.factories, provider) || !appId || (!bridge && secret !== undefined && !secret.trim())) {
           throw new Error(bridge ? '请填写机器人账号' : '请填写 AppID 和 AppSecret')
         }

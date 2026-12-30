@@ -188,7 +188,7 @@ export class BotMemory {
     return null
   }
 
-  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'thought.changed' | 'wakeup' | 'wake.claim' | 'group' | 'recentGroups' | 'avatar' | 'channelRead' | 'channelConnection' | 'blockSender' | 'qqManage' | 'qqChat' | 'replyImage' | 'napcat' }>) {
+  execute(bot: Bot, operation: Exclude<BotOperation, { action: 'profile' | 'activity' | 'thought.changed' | 'wakeup' | 'wake.claim' | 'group' | 'recentGroups' | 'avatar' | 'channelRead' | 'channelConnection' | 'blockSender' | 'channelManage' | 'channelChat' | 'replyImage' | 'outreach' }>) {
     if (operation.action === 'pauseDaily') { this.dailyPaused = true; return Promise.resolve(null) }
     if (operation.action === 'daily') this.dailyPaused = false
     // Separate PostgreSQL connections: foreground reads see committed facts

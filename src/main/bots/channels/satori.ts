@@ -1,12 +1,12 @@
 import { DeliveryError, type Peer, type TextAdapter } from './adapter'
-import { QQBridge, type BridgeDelivery } from './bridge'
-import { parseMessage, content } from './llbot/messages'
-import { SatoriSocket } from './llbot/socket'
+import { ChannelBridge, type BridgeDelivery } from './bridge'
+import { parseMessage, content } from './satori/messages'
+import { SatoriSocket } from './satori/socket'
 
 interface Contact { id: string; name?: string; nick?: string }
 interface Page { data: (Contact | { user: Contact; nick?: string })[]; next?: string }
 
-export class LLBotAdapter extends QQBridge<SatoriSocket> implements TextAdapter {
+export class SatoriAdapter extends ChannelBridge<SatoriSocket> implements TextAdapter {
   protected connect() { return new SatoriSocket(this.account) }
   protected parse(event: unknown) { return parseMessage(event, this.account) }
 

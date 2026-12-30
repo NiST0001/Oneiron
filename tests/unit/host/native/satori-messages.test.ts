@@ -4,23 +4,23 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 import type { Account } from '../../../../src/main/bots/channels/adapter'
-import { content, parseMessage } from '../../../../src/main/bots/channels/llbot/messages'
+import { content, parseMessage } from '../../../../src/main/bots/channels/satori/messages'
 
 it('restores the original Satori private channel for a queued text-only message', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'oneiron-llbot-retry-'))
+  const root = await mkdtemp(join(tmpdir(), 'oneiron-satori-retry-'))
   const journal = new ChannelJournal(root)
   try {
     const message = { id: '1|42|9', kind: 'direct' as const, sender: '42', conversation: '42', channelId: 'private:uid42', text: 'hi' }
-    const seq = journal.receive('llbot', message)!
+    const seq = journal.receive('satori', message)!
     journal.mark(seq, 'pending')
-    expect(journal.retry('llbot', seq)).toMatchObject(message)
+    expect(journal.retry('satori', seq)).toMatchObject(message)
   } finally {
     journal.close()
     await rm(root, { recursive: true, force: true })
   }
 })
 
-const account: Account = { botId: 'bot', provider: 'llbot', appId: '123', secret: '' }
+const account: Account = { botId: 'bot', provider: 'satori', appId: '123', secret: '' }
 const direct = { id: 1, sn: 1, type: 'message-created', timestamp: 1700000000000,
   login: { sn: 1, platform: 'ntqq', user: { id: '123' } }, user: { id: '456', name: '小明' },
   channel: { type: 1, id: 'private:456' }, message: { id: '1|456|42', content: '你好👋' } }
@@ -82,7 +82,7 @@ it('keeps the quote id, face and remote media in order and decodes XML only once
 it('escapes literal text and reply attributes, encoding only explicit media as data URIs', async () => {
   expect(await content({ text: '<at type="all"/> &amp;', face: 0 }, '2|789|1"&')).toBe(
     '<quote id="2|789|1&quot;&amp;"/>&lt;at type="all"/&gt; &amp;amp;<face id="0" platform="ntqq"/>')
-  const dir = await mkdtemp(join(tmpdir(), 'oneiron-llbot-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneiron-satori-'))
   try {
     for (const [kind, ext, tag, mime] of [['image', 'png', 'img', 'image/png'], ['record', 'mp3', 'audio', 'audio/mpeg'],
       ['video', 'mp4', 'video', 'video/mp4']] as const) {

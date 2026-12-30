@@ -161,10 +161,10 @@ impl BotPanel {
             let context = div().flex().flex_col().gap_2().child(pair(
                 self.field("/settings/contextTurns", crate::i18n::tr("近期对话轮数（一问一答为一轮）"), false, window, cx),
                 self.field("/settings/contextTokens", crate::i18n::tr("近期消息 Token 预算"), false, window, cx)));
-            let independent = self.form["settings"]["qqIndependentContext"] == true;
+            let independent = self.form["settings"]["channelIndependentContext"] == true;
             let context = context.child(style::actions().child(self.choice("qq-independent-context",
                 crate::i18n::tr("外部渠道独立上下文"), independent, window, cx,
-                move |p| p.form["settings"]["qqIndependentContext"] = json!(!independent))))
+                move |p| p.form["settings"]["channelIndependentContext"] = json!(!independent))))
                 .child(style::settings_hint(crate::i18n::tr(if independent {
                     "外部渠道按账号和聊天分别保留近期对话，同群成员共用前文。"
                 } else {

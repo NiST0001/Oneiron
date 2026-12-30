@@ -131,16 +131,16 @@ it('retains the original source positions when an embedded image has expired', a
   } finally { await stop() }
 })
 
-it('adds and manages native QQ favorites, sends to the selected chat and accepts null acknowledgements', async () => {
+it('adds and manages native account favorites, sends to the selected chat and accepts null acknowledgements', async () => {
   const { adapter, signal, socket, stop } = start()
   try {
     await socket.login()
-    const saved = adapter.favorite({ operation: 'qqSave', bytes: Buffer.from('GIF') }, signal)
+    const saved = adapter.favorite({ operation: 'stickerSave', bytes: Buffer.from('GIF') }, signal)
     expect(socket.frames[1]).toMatchObject({ action: 'add_custom_face', params: { file: 'base64://R0lG' } })
     socket.ack(1, { emoji_id: 'abc' })
-    expect(await saved).toEqual({ savedTo: 'QQ', emojiId: 'abc' })
-    const list = adapter.favorite({ operation: 'qqList' }, signal)
-    const details = adapter.favorite({ operation: 'qqDetails' }, signal)
+    expect(await saved).toEqual({ savedTo: 'account', emojiId: 'abc' })
+    const list = adapter.favorite({ operation: 'stickerList' }, signal)
+    const details = adapter.favorite({ operation: 'stickerDetails' }, signal)
     expect(socket.frames[2]).toMatchObject({ action: 'fetch_custom_face', params: { return_type: 'id' } })
     expect(socket.frames[3]?.action).toBe('fetch_custom_face_detail')
     socket.ack(2, ['abc'])
@@ -151,7 +151,7 @@ it('adds and manages native QQ favorites, sends to the selected chat and accepts
     await vi.waitFor(() => expect(socket.frames[4]).toMatchObject({ action: 'send_custom_face', params: { group_id: 9, emoji_id: 'abc' } }))
     socket.ack(4, { message_id: 34 })
     expect(await sent).toBe('34')
-    for (const [operation, action] of [['qqPin', 'move_custom_face_to_front'], ['qqRename', 'modify_custom_face'], ['qqDelete', 'delete_custom_face']] as const) {
+    for (const [operation, action] of [['stickerPin', 'move_custom_face_to_front'], ['stickerRename', 'modify_custom_face'], ['stickerDelete', 'delete_custom_face']] as const) {
       const result = adapter.favorite({ operation, emojiId: 'abc', description: '猫' }, signal)
       expect(socket.frames.at(-1)).toMatchObject({ action, params: { emoji_id: 'abc' } })
       socket.ack(socket.frames.length - 1, null)

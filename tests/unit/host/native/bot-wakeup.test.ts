@@ -249,7 +249,7 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
     let outreachSignal: AbortSignal | undefined
     const runtime = await createBotRuntime(async (op, signal) => {
       commands.push(op.action)
-      if (op.action === 'napcat') outreachSignal = signal
+      if (op.action === 'outreach') outreachSignal = signal
       if (op.action === 'profile') return bot
       if (op.action === 'workers') return {}
       if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
@@ -298,7 +298,7 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       const connection = runtime.tools.find(t => t.name === 'oneiron_channel_connection')!
       const connect = () => connection.execute('connect', { operation: 'connect', provider: 'onebot11', appId: '123' } as never, signal, undefined, {} as any)
       await expect(connect()).rejects.toThrow('自主活动已关闭')
-      const manage = runtime.tools.find(t => t.name === 'oneiron_qq_manage')!
+      const manage = runtime.tools.find(t => t.name === 'oneiron_channel_manage')!
       const list = () => manage.execute('list', { operation: 'get_group_list', appId: '123' } as never, signal, undefined, {} as any)
       await expect(list()).rejects.toThrow('自主活动已关闭')
       const qq = runtime.tools.find(t => t.name === 'oneiron_outreach')!
@@ -310,9 +310,9 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       await connect()
       expect(commands.at(-1)).toBe('channelConnection')
       await list()
-      expect(commands.at(-1)).toBe('qqManage')
+      expect(commands.at(-1)).toBe('channelManage')
       await qq.execute('send', official as never, signal, undefined, {} as any)
-      expect(commands.at(-1)).toBe('napcat')
+      expect(commands.at(-1)).toBe('onebot12')
       expect(outreachSignal).toBe(signal)
       return { name: task.name, status: 'completed', answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
         text: result }

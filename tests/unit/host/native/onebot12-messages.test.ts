@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import type { Account } from '../../../../src/main/bots/channels/adapter'
 import { parseMessage, segments } from '../../../../src/main/bots/channels/onebot/messages'
 
-const account: Account = { botId: 'bot', provider: 'napcat', appId: '123', secret: '' }
+const account: Account = { botId: 'bot', provider: 'onebot12', appId: '123', secret: '' }
 const self = { platform: 'qq', user_id: '123' }
 const direct = { id: 'event-9', type: 'message', detail_type: 'private', sub_type: '', message_id: 'msg-9',
   time: 1234.56789, self, user_id: '456', 'qq.nickname': '小明', alt_message: '替代文字',

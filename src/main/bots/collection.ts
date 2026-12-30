@@ -24,7 +24,7 @@ export class BotCollection {
     encode(bytes: Uint8Array, image: AvatarImage): Promise<Uint8Array>
     changed(botId: string, avatar: string | null): void
   }
-  channels?: Pick<import('./channels').BotChannels, 'recentQQ' | 'connection' | 'readGroup' | 'blockSender' | 'qqManage' | 'qqChat' | 'replyImage' | 'napcat' | 'deliveryStatus'>
+  channels?: Pick<import('./channels').BotChannels, 'recentChannels' | 'connection' | 'readGroup' | 'blockSender' | 'channelManage' | 'channelChat' | 'replyImage' | 'outreach' | 'deliveryStatus'>
   groups?: Pick<import('./groups').BotGroups, 'memberRequest' | 'recentGroups'>
   private readonly entries = new Map<string, Entry>()
   private readonly opened = new Map<string, Promise<BotRepository>>()
@@ -337,22 +337,22 @@ export class BotCollection {
       if (operation.action === 'channelConnection') {
         if (!this.channels) throw new Error('消息渠道未启用')
         const { request, turnId } = operation
-        if (request.operation === 'list') return this.channels.napcat(repo.identity.botId, { operation: 'accounts' })
+        if (request.operation === 'list') return this.channels.outreach(repo.identity.botId, { operation: 'accounts' })
         return this.channels.connection(repo.identity.botId, request.provider, request.appId,
           request.operation === 'connect', 'agent', turnId, signal)
       }
-      if (operation.action === 'qqManage' || operation.action === 'qqChat' || operation.action === 'replyImage' || operation.action === 'blockSender' || operation.action === 'napcat' || operation.action === 'channelRead') {
+      if (operation.action === 'channelManage' || operation.action === 'channelChat' || operation.action === 'replyImage' || operation.action === 'blockSender' || operation.action === 'outreach' || operation.action === 'channelRead') {
         if (!this.channels) throw new Error('消息渠道未启用')
-        if (operation.action === 'qqManage') return this.channels.qqManage(repo.identity.botId, operation.request, signal)
-        if (operation.action === 'qqChat') return this.channels.qqChat(repo.identity.botId, operation.turnId, operation.request, signal)
+        if (operation.action === 'channelManage') return this.channels.channelManage(repo.identity.botId, operation.request, signal)
+        if (operation.action === 'channelChat') return this.channels.channelChat(repo.identity.botId, operation.turnId, operation.request, signal)
         if (operation.action === 'replyImage') return this.channels.replyImage(repo.identity.botId, operation.turnId, operation.request, signal)
         if (operation.action === 'channelRead') return this.channels.readGroup(repo.identity.botId, operation.request)
-        return operation.action === 'napcat' ? this.channels.napcat(repo.identity.botId, operation.request, signal)
+        return operation.action === 'outreach' ? this.channels.outreach(repo.identity.botId, operation.request, signal)
           : this.channels.blockSender(repo.identity.botId, operation.turnId)
       }
       if (operation.action === 'recentGroups') {
         const topics = this.groups?.recentGroups(repo.identity.botId, profile.settings.contextTurns, operation.except) ?? []
-        return topics.concat(this.channels?.recentQQ(profile) ?? [])
+        return topics.concat(this.channels?.recentChannels(profile) ?? [])
       }
       if (operation.action === 'group') {
         if (!this.groups) throw new Error('群聊服务未启用')

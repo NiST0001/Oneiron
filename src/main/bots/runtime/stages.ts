@@ -55,7 +55,7 @@ export interface MemoryJob {
 }
 
 export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChild: ChildRunner,
-  currentTurn: () => { bot: Bot; foreground?: AbortSignal; signal: AbortSignal; member: Member; qqTurn?: string; runtime?: string },
+  currentTurn: () => { bot: Bot; foreground?: AbortSignal; signal: AbortSignal; member: Member; channelTurn?: string; runtime?: string },
   appendUsage: (record: UsageRecord, coverage?: SubagentResult['costCoverage'], owner?: Member | null) => void) {
   const start: StartRun = details => trackRun(call, details)
   let answeredBy: SubagentResult['answeredBy']
@@ -87,7 +87,7 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
 
   async function memberAction(name: 'group' | 'wakeup', label: string, workerPlugins: string, workerPrompt: string,
     payload: object, signal: AbortSignal, project: (raw: string, usedTools: boolean, toolCompleted?: boolean) => string | undefined, images?: ImageContent[], channel?: GroupTurn, native?: ImageContent[]) {
-    const { bot, member, qqTurn, runtime } = currentTurn()
+    const { bot, member, channelTurn, runtime } = currentTurn()
     const guest = channel && !channel.channelOwner && runtime
       ? (tool: string, args: Record<string, unknown>) => guestInput(channel, guestDirectory(runtime, channel), tool, args)
       : undefined
@@ -96,7 +96,7 @@ export function stageRunner(call: BotChannel, models: () => ModelRuntime, runChi
     const execution = childExecution(runChild, start, bot.settings, { role: name === 'group' ? 'action' : 'wakeup', task: label, model, thinkingLevel: level,
       ...(channel && { channelTurn: channel.id }) })
     const workerSession = SessionManager.inMemory(bot.cwd)
-    const reply = await execution.invoke({ name, ...(name === 'group' ? { botGroup: { images, externalChannel, owner: channel?.channelOwner, guest, native, qq: !!qqTurn, replyImage: channel?.channelProvider === 'onebot11' } } : { botWakeup: true }),
+    const reply = await execution.invoke({ name, ...(name === 'group' ? { botGroup: { images, externalChannel, owner: channel?.channelOwner, guest, native, messaging: !!channelTurn, replyImage: channel?.channelProvider === 'onebot11' } } : { botWakeup: true }),
       workerSession, workerPlugins, workerPrompt, task: JSON.stringify(payload)
     }, signal, member?.observer('action'))
     execution.record(reply, usage => appendUsage({ kind: 'bot_' + name, ...usage }, reply.costCoverage))

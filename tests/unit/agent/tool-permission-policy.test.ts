@@ -526,7 +526,7 @@ describe('external SDK tools retain execution permissions (mock)', () => {
     const h = extensionRuntime({ [PROJECT]: { read: 'allow', network: 'allow', external: 'allow', shell: 'deny', write: 'allow' } })
     for (const input of [{ operation: 'send_qzone_msg', files: ['ok.jpg', '../.env'] },
       { operation: 'download_group_file', output: '../.env' }]) {
-      const item = h.api.classify({ toolName: 'oneiron_qq_manage', toolCallId: 'm', input }, h.ctx)
+      const item = h.api.classify({ toolName: 'oneiron_channel_manage', toolCallId: 'm', input }, h.ctx)
       expect(item.risks).toEqual(['outside-workspace', 'sensitive-path'])
     }
   })
@@ -534,11 +534,11 @@ describe('external SDK tools retain execution permissions (mock)', () => {
   it('separates QQ lookups from uploads, account changes, read markers and downloads', async () => {
     const h = extensionRuntime({ [PROJECT]: { read: 'allow', network: 'allow', external: 'allow', shell: 'deny', write: 'deny' } })
     for (const [toolName, reads, writes] of [
-      ['oneiron_qq_manage', ['get_group_root_files', '_get_group_notice', 'get_qzone_msg_list', 'nc_get_user_status'],
+      ['oneiron_channel_manage', ['get_group_root_files', '_get_group_notice', 'get_qzone_msg_list', 'nc_get_user_status'],
         ['delete_friend', 'set_group_ban', 'set_group_leave', 'set_group_add_request', 'send_qzone_msg', 'upload_group_file', 'download_group_file']],
-      ['oneiron_qq_chat', ['history', 'message', 'members', 'member', 'friends', 'profile', 'groups', 'reactions'],
+      ['oneiron_channel_chat', ['history', 'message', 'members', 'member', 'friends', 'profile', 'groups', 'reactions'],
         ['send', 'forward', 'poke', 'read', 'react', 'recall', 'download']],
-      ['oneiron_reply_image', ['qqList', 'qqDetails', 'qqView'], ['qqSave', 'qqDelete', 'qqRename', 'qqPin', 'qqSend', 'download']]
+      ['oneiron_reply_image', ['stickerList', 'stickerDetails', 'stickerView'], ['stickerSave', 'stickerDelete', 'stickerRename', 'stickerPin', 'stickerSend', 'download']]
     ] as const) {
       for (const operation of reads) {
         expect(h.api.classify({ toolName, toolCallId: operation, input: { operation } }, h.ctx).policyCategories)

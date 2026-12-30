@@ -13,7 +13,7 @@ const account = { provider: 'qq', appId: '1', botId: 'a', secret: '' }
 const group = { kind: 'group' as const, conversation: '9', sender: '42', nickname: 'Lee', id: '1', text: 'hello' }
 const direct = { ...group, kind: 'direct' as const, conversation: '42' }
 
-it('scopes official OpenIDs by room and bridge QQ numbers by service and account', () => {
+it('scopes official OpenIDs by room and bridge account IDs by service and account', () => {
   const other = { ...group, conversation: '10' }
   const bridge = { ...account, provider: 'milky' }
   const id = channelPersonId(bridge, direct)
@@ -21,7 +21,7 @@ it('scopes official OpenIDs by room and bridge QQ numbers by service and account
   expect(channelPersonId(bridge, group)).toBe(id)
   expect(channelPersonId(bridge, other)).toBe(id)
   expect(new Set([id, channelPersonId({ ...bridge, appId: '2' }, direct),
-    channelPersonId({ ...bridge, provider: 'napcat' }, direct), channelPersonId(account, group),
+    channelPersonId({ ...bridge, provider: 'onebot12' }, direct), channelPersonId(account, group),
     channelPersonId(account, other), channelPersonId(account, direct)]).size).toBe(6)
 })
 
@@ -32,7 +32,7 @@ it('restores silent merged turns as one slot across restart and respects compact
   try {
     const add = (time: number) => journal.receive(key, { ...group, timestamp: time, id: String(time), text: String(time) })!
     journal.mark(add(1), 'merged')
-    expect(journal.recentQQ([key], bot)[0]?.messages[0]?.text).toBe('1')
+    expect(journal.recentChannels([key], bot)[0]?.messages[0]?.text).toBe('1')
     const first = add(2), trigger = add(3), supplement = add(4)
     journal.mark(first, { mergedInto: trigger })
     journal.mark(supplement, { mergedInto: trigger })
@@ -40,7 +40,7 @@ it('restores silent merged turns as one slot across restart and respects compact
     journal.mark(add(5), 'observed')
     journal.close()
     journal = new ChannelJournal(root)
-    const history = journal.recentQQ([key], bot)
+    const history = journal.recentChannels([key], bot)
     expect(history).toHaveLength(1)
     expect(history[0]?.messages.map(m => m.text)).toEqual(['2', '3', '4'])
     const recent = (after: number) => sharedWindow([], 0, after, bot.settings, history, bot.botId)
@@ -64,7 +64,7 @@ it('keeps speaker identities across journal and live views without changing bot 
     journal.mark(journal.receive(key, direct)!, 'sent', '', 'private')
     const peer = channelPersonId(account, direct)
     expect(journal.history(key, direct, 8, bot.botId, bot.name, seq + 2).messages[0]?.personId).toBe(peer)
-    const window = sharedWindow([], 0, 0, bot.settings, journal.recentQQ([key], bot), bot.botId)
+    const window = sharedWindow([], 0, 0, bot.settings, journal.recentChannels([key], bot), bot.botId)
     expect(window.recent.map(m => m.id)).toEqual([original, 'self', peer, 'self'])
   } finally { journal.close(); await rm(root, { recursive: true, force: true }) }
 })

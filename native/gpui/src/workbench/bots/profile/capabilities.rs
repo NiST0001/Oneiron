@@ -19,7 +19,7 @@ fn mcp_tool(item: &Value) -> bool {
 
 fn channel_tool(item: &Value) -> bool {
     matches!(label(&item["id"]), "tool:oneiron_channel_connection" | "tool:oneiron_channel_read"
-        | "tool:oneiron_qq_manage" | "tool:oneiron_qq_chat" | "tool:oneiron_reply_image"
+        | "tool:oneiron_channel_manage" | "tool:oneiron_channel_chat" | "tool:oneiron_reply_image"
         | "tool:oneiron_block_sender" | "tool:oneiron_outreach")
 }
 
@@ -184,10 +184,10 @@ impl BotPanel {
 
 #[test]
 fn channel_group_only_collects_external_tools() {
-    for name in ["channel_connection", "channel_read", "qq_manage", "qq_chat", "reply_image", "block_sender", "outreach"] {
+    for name in ["channel_connection", "channel_read", "channel_manage", "channel_chat", "reply_image", "block_sender", "outreach"] {
         assert!(channel_tool(&json!({"id": format!("tool:oneiron_{name}")})));
     }
-    for id in ["tool:oneiron_group", "tool:oneiron_wakeup", "skill:oneiron_qq_chat"] {
+    for id in ["tool:oneiron_group", "tool:oneiron_wakeup", "skill:oneiron_channel_chat"] {
         assert!(!channel_tool(&json!({"id": id})));
     }
 }

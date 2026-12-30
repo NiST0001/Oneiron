@@ -111,7 +111,7 @@ it('quotes the chosen speaker twice, switches, then clears the quote without cha
     expect(attributed).toContain('【无引用】大家好')
     expect(journal.deliveryStatus('a', turns[0]!.id)).toMatchObject({ state: 'sent', receipt: 1 })
     expect(journal.deliveryStatus('b', turns[0]!.id)).toBeUndefined()
-    expect(journal.recentQQ([id], bot)[0]?.messages.at(-1)?.text).toBe(attributed)
+    expect(journal.recentChannels([id], bot)[0]?.messages.at(-1)?.text).toBe(attributed)
   } finally {
     await login.stop()
     journal.close()
@@ -185,7 +185,7 @@ it.each(['cancel', 'clear'] as const)('keeps confirmed channel parts and attribu
   const journal = new ChannelJournal(root)
   const account = { provider: 'qq', appId: 'app', botId: 'a', secret: 'test', settings: { mentionSeconds: 0 } }
   const id = accountId(account)
-  const bot = { botId: 'a', name: 'A', settings: { ...botSettings('direct'), qqIndependentContext: true } } as Bot
+  const bot = { botId: 'a', name: 'A', settings: { ...botSettings('direct'), channelIndependentContext: true } } as Bot
   const message = { kind: 'group' as const, conversation: 'room', sender: 'speaker', id: 'first', text: 'hello' }
   let events!: ChannelEvents, release!: () => void
   const waiting = new Promise<void>(resolve => { release = resolve })

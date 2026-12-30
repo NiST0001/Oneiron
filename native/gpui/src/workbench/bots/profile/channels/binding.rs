@@ -11,8 +11,8 @@ pub(super) const GROUP_MODES: [(&str, &str); 5] = [
 pub(super) fn provider_name(provider: &str) -> &str {
     match provider {
         "onebot11" => "OneBot 11",
-        "napcat" => "OneBot 12",
-        "llbot" => "Satori",
+        "onebot12" => "OneBot 12",
+        "satori" => "Satori",
         "milky" => "Milky",
         "qq" => tr("QQ 官方机器人"),
         other => other,
@@ -47,12 +47,12 @@ impl BotPanel {
         }
         let mut editor = div().flex().flex_col().gap_2().child(providers);
         let provider = selected.to_owned();
-        let third_party = uses_qq_number(&provider);
+        let third_party = uses_numeric_account(&provider);
         let (id, secret) = if third_party {
             let (hint, address, token, default_endpoint) = match provider.as_str() {
-                "llbot" => (tr("请自行部署 Satori v1 服务。仅支持当前已适配的账号。第三方接入有账号受限风险。").to_owned(),
+                "satori" => (tr("请自行部署 Satori v1 服务。仅支持当前已适配的账号。第三方接入有账号受限风险。").to_owned(),
                     "Satori 根地址（HTTP 或 HTTPS）", "Satori Token（可留空）", Some("http://127.0.0.1:5600")),
-                "milky" => (tr("请自行部署 Milky 服务并登录 QQ。第三方接入有账号受限风险，协议变更可能中断收发。").to_owned(),
+                "milky" => (tr("请自行部署 Milky 服务并登录账号。第三方接入有账号受限风险，协议变更可能中断收发。").to_owned(),
                     "Milky 根地址（HTTP 或 HTTPS）", "Milky Token（可留空）", Some("http://127.0.0.1:3000")),
                 _ => {
                     let protocol = provider_name(&provider);
@@ -67,8 +67,8 @@ impl BotPanel {
                 state.update(cx, |input, cx| input.set_value(endpoint, window, cx));
             }
             let account_hint = match provider.as_str() {
-                "milky" | "onebot11" => "当前模式无需填写机器人账号，绑定时自动识别已登录的 QQ 号。使用 env 时请填写 QQ 号。",
-                _ => "单个在线账号无需填写，绑定时自动识别。多个账号在线或使用 env 时请填写机器人 QQ 号。",
+                "milky" | "onebot11" => "当前模式无需填写机器人账号，绑定时自动识别已登录的 账号 ID。使用 env 时请填写 账号 ID。",
+                _ => "单个在线账号无需填写，绑定时自动识别。多个账号在线或使用 env 时请填写机器人账号 ID。",
             };
             editor = editor.child(style::settings_hint(tr(account_hint), self.palette));
             (tr("机器人账号（可留空）"), tr(token))
@@ -78,9 +78,9 @@ impl BotPanel {
         if third_party {
             editor = editor.child(tr(match provider.as_str() {
                 "onebot11" => "填 env 使用环境变量 ONEIRON_ONEBOT11_SECRET_加上机器人账号。",
-                "llbot" => "填 env 使用环境变量 ONEIRON_LLBOT_SECRET_加上机器人账号。",
+                "satori" => "填 env 使用环境变量 ONEIRON_SATORI_SECRET_加上机器人账号。",
                 "milky" => "填 env 使用环境变量 ONEIRON_MILKY_SECRET_加上机器人账号。",
-                _ => "填 env 使用环境变量 ONEIRON_NAPCAT_SECRET_加上机器人账号。",
+                _ => "填 env 使用环境变量 ONEIRON_ONEBOT12_SECRET_加上机器人账号。",
             }));
         } else if provider == "qq" {
             editor = editor.child(tr("密钥存入系统凭据库。填 env 使用环境变量 ONEIRON_QQ_SECRET_加上 AppID。"));

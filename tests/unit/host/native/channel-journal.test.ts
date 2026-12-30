@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { ChannelJournal } from '../../../../src/main/bots/channels/journal'
 
-const account = JSON.stringify(['a', 'napcat', '1'])
+const account = JSON.stringify(['a', 'onebot12', '1'])
 const group = { kind: 'group' as const, conversation: 'room', sender: 'x', nickname: '小明', timestamp: 10, id: '1', text: 'hello' }
 
 it('restores direct quotes and excludes later answers and continuations on retry', async () => {
