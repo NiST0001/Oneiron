@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.62',
+    changes: [
+      '创作文本的源码双栏和渲染段落都可以输入 @ 选择素材或实体变体，选中后插入原编辑位置。',
+      '@ 面板显示文件夹封面和缩略图，搜索覆盖当前目录及子目录，优先显示实体和精确匹配的名称。改进了变体定位、方向键导航和退出路径编辑后的焦点恢复。'
+    ]
+  },
+  {
     version: '0.2.61',
     changes: [
       '第三方消息渠道统一按协议命名。OneBot 12 和 Satori 的渠道标识改为 onebot12 和 satori，已有绑定、历史记录、环境变量和工具开关继续沿用。',

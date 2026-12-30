@@ -206,6 +206,7 @@ impl RichDoc {
         let subscription = cx.subscribe(&editor, move |this, editor, event, cx| {
             this.text_rich_events(id, &editor, event, cx);
         });
+        CreationPanel::watch_mentions("text.rich", &editor, window, cx);
         let lines = outline::lines(&block.source).collect();
         RichBlock { id, kind: block.kind, editor, styles, rows: 1, lines,
             source: block.source, _subscription: subscription }

@@ -270,7 +270,7 @@ impl CreationPanel {
                 .child(self.audition_button(asset, "library", window, cx))).into_any_element()
     }
 
-    fn library_folder_icon(&self, id: &str, edge: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(in crate::creation) fn library_folder_icon(&self, id: &str, edge: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         use gpui::{ObjectFit, StyledImage, img};
         let project = &self.data["project"];
         let key = format!("library-covers:{}:{}", studio::id(project), project["revision"]);

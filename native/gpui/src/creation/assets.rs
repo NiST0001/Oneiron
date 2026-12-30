@@ -23,6 +23,7 @@ mod navigation;
 mod layout;
 mod marquee;
 mod query;
+pub(super) use query::variant_terms;
 mod organize;
 mod inspector;
 mod compare;

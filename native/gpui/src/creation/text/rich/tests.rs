@@ -173,6 +173,39 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         let viewport = &panel.read(cx).text.preview_scroll;
         assert!(viewport.bounds().size.height > px(0.) && viewport.max_offset().y > px(0.));
         assert!(viewport.bounds().bottom() <= px(700.));
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.data["project"]["entities"] = json!([{"id":"actor","name":"程","variants":[{"name":"雨衣"},{"name":"礼服"},{"name":"冬装"},{"name":"运动服"},{"name":"常服"}]}]);
+                p.text_rich_focus_index(2, 3, window, cx);
+            });
+            let editor = panel.read(cx).active_rich_editor().unwrap().1.clone();
+            editor.update(cx, |state, cx| crate::controls::replace_explicit_text(state, None, "@常服", window, cx));
+        }).unwrap();
+        draw(cx);
+        assert!(panel.read(cx).mention.is_some());
+        handle.update(cx, |_, window, cx| {
+            let focus = panel.update(cx, |p, cx| {
+                let focus = p.focus_mention_search(window, cx);
+                p.edit_path(window, cx);
+                focus
+            });
+            assert!(!focus.is_focused(window));
+            window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("escape").unwrap(), is_held: false, prefer_character_input: false,
+            }), cx);
+            assert!(focus.is_focused(window));
+            panel.read(cx).active_rich_editor().unwrap().1.focus_handle(cx).focus(window, cx);
+        }).unwrap();
+        for key in ["enter", "right", "down", "enter"] {
+            handle.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: gpui::Keystroke::parse(key).unwrap(), is_held: false, prefer_character_input: false,
+                }), cx);
+            }).unwrap();
+            draw(cx);
+        }
+        let result = panel.read(cx).text_current_value(cx).unwrap();
+        assert!(result.contains("第@程·常服 "), "{}", result.lines().nth(2).unwrap());
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

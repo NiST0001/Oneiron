@@ -162,7 +162,7 @@ pub(in crate::creation) struct Desk {
     pub(super) docs: BTreeMap<String, Document>,
     pub(super) drafts: BTreeMap<String, String>,
     pinned: String,
-    side: Option<Entity<EditorState>>,
+    pub(super) side: Option<Entity<EditorState>>,
     previous: BTreeMap<String, String>,
     report: Option<(String, String)>,
     pub(super) dirty: bool,

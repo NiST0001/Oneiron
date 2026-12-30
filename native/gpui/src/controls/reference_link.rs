@@ -122,6 +122,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
     use gpui::{AnyWindowHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
     use gpui_base::input::EditorState;
     struct Editor(Entity<TextareaState>, Entity<EditorState>, Rc<Cell<usize>>);
+    const PREFIX: &str = "前文\n场景01";
     const MARK: &str = "@【long reference with multiple words#12345678】";
     impl Render for Editor {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -134,7 +135,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
                 .child(div().relative().child(gpui_base::input::Textarea::new(&self.0))
                     .children(overlay(&self.0, vec![(0..MARK.len(), link.clone())], open.clone())))
                 .child(div().relative().h(px(250.)).child(gpui_base::input::Editor::new(&self.1))
-                    .children(overlay(&self.1, vec![(0..MARK.len(), link)], open)))
+                    .children(overlay(&self.1, vec![(PREFIX.len()..PREFIX.len()+MARK.len(), link)], open)))
         }
     }
     gpui_platform::headless().run(|cx| {
@@ -143,7 +144,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
         let clicks = Rc::new(Cell::new(0));
         let win = cx.open_window_sync(Default::default(), |window, cx| {
             let input = cx.new(|cx| oneiron_native_dev::scroll::textarea(window, cx).auto_grow(1, 10).default_value(format!("{MARK} after")));
-            let source = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true).default_value(format!("{MARK} after")));
+            let source = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true).default_value(format!("{PREFIX}{MARK} after")));
             state = Some((input.clone(), source.clone()));
             let view = cx.new(|_| Editor(input, source, clicks.clone()));
             cx.new(|cx| gpui_base::Root::new(view, window, cx))
@@ -151,7 +152,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
         AnyWindowHandle::from(win).update(cx, |_, w, cx| {
             let (input, source) = state.unwrap();
             for _ in 0..2 { w.refresh(); w.draw(cx).clear(cx); }
-            for parts in [runs(input.read(cx), 0..MARK.len()), runs(source.read(cx), 0..MARK.len())] {
+            for parts in [runs(input.read(cx), 0..MARK.len()), runs(source.read(cx), PREFIX.len()..PREFIX.len()+MARK.len())] {
                 assert!(parts.len() >= 2, "{parts:?}");
                 let position = parts.last().unwrap().center();
                 let button = MouseButton::Left;
@@ -160,7 +161,7 @@ fn wrapped_link_click_preserves_the_editable_text() {
                 w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position, button, click_count:1, ..Default::default() }), cx);
             }
             assert_eq!(clicks.get(), 2);
-            assert_eq!(source.read(cx).value().as_ref(), format!("{MARK} after"));
+            assert_eq!(source.read(cx).value().as_ref(), format!("{PREFIX}{MARK} after"));
             assert_eq!(input.read(cx).value().as_ref(), format!("{MARK} after"));
         }).unwrap();
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();

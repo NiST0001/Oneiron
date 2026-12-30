@@ -68,12 +68,22 @@ fn resolve(project: &Value, tail: &str) -> Option<(usize, Link)> {
     found.map(|(e, v)| (best, look_link(project, e, v)))
 }
 
+pub(super) fn mention_boundary(previous: Option<char>, token: &str) -> bool {
+    match previous {
+        Some('@') => false,
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => token.is_empty() || !token.is_ascii(),
+        _ => true,
+    }
+}
+
 pub(super) fn links(project: &Value, text: &str) -> Vec<(Range<usize>, Link)> {
     let mut end = 0;
     let mut result = Vec::new();
     for (i, _) in text.match_indices('@') {
-        if i < end || (!text[i+1..].starts_with('【') && text[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '@'))) { continue; }
-        if let Some((len, link)) = resolve(project, &text[i+1..]) {
+        if i < end { continue; }
+        let tail = &text[i+1..];
+        if let Some((len, link)) = resolve(project, tail) {
+            if !mention_boundary(text[..i].chars().next_back(), &tail[..len]) { continue; }
             end = i + 1 + len;
             result.push((i..end, link));
         }
@@ -230,6 +240,20 @@ fn parsed_links_follow_equal_length_edits_reflow_and_project_renames() {
     project["id"] = json!("other");
     project["assets"] = json!([]);
     assert!(Parsed::read(&mut slot, &project, 3, &b).is_empty());
+}
+
+#[test]
+fn inline_references_keep_byte_ranges_after_scene_numbers_and_prose() {
+    let project = json!({"assets":[{"id":"pic","kind":"image","thumbnail":"photo.png"}],
+        "entities":[{"id":"e","name":"程","variants":[{"id":"a","name":"常服","coverId":"pic"}]}]});
+    let text = "场景01@程·常服 走进@【街景#pic】。\n台词：@程·常服";
+    let hits = links(&project, text);
+    assert_eq!(hits.iter().map(|(r, _)| &text[r.clone()]).collect::<Vec<_>>(),
+        ["@程·常服", "@【街景#pic】", "@程·常服"]);
+    assert!(hits.iter().all(|(_, link)| link.image.is_some()));
+    let project = json!({"entities":[{"id":"a","name":"Alex"},{"id":"b","name":"程"}]});
+    let text = "01@Alex @@程 x@Alex.com";
+    assert_eq!(links(&project, text).into_iter().map(|(r, _)| &text[r]).collect::<Vec<_>>(), ["@Alex"]);
 }
 
 #[test]

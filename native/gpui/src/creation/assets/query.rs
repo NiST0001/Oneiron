@@ -94,8 +94,11 @@ impl Document {
             "duration" | "width" | "height" => term.compare(number(term.field), value),
             _ => text(&self.name) || self.paths.iter().chain(&self.tags).any(|s| text(s))
                 || self.original.contains(value)
-                || self.kind == "entity" && std::iter::once(item).chain(rows(&item["variants"]))
-                    .any(|look| super::super::entities::matches_look(look, value)),
+                || self.kind == "entity" && (std::iter::once(item).chain(rows(&item["variants"]))
+                    .any(|look| super::super::entities::matches_look(look, value))
+                    || text(&label(&item["baseName"]).to_lowercase())
+                    || value.contains('·') && super::super::entities::looks(item).any(|look|
+                        text(&format!("{}·{}", self.original, super::super::entities::look_name(item, look).to_lowercase())))),
         }
     }
 }
@@ -151,6 +154,14 @@ fn tokens(query: &str) -> impl Iterator<Item = &str> {
         let text = part.trim_end_matches(['|', '｜']);
         [text, &part[text.len()..]]
     }).filter(|s| !s.is_empty())
+}
+
+// Only positive free text can select a variant; tags and other fields filter the owner.
+pub(in crate::creation) fn variant_terms(query: &str) -> impl Iterator<Item = &str> {
+    tokens(query).map(Term::parse).filter_map(|t| {
+        (!t.negative && t.field.is_empty() && !matches!(t.value, "" | "|" | "｜" | "或" | "or"))
+            .then_some(t.value)
+    })
 }
 
 pub(in crate::creation) fn highlight_term(query: &str) -> &str {

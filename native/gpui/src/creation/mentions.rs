@@ -26,15 +26,17 @@ fn folders(data: &Value) -> Vec<(String, String)> {
 
 fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&str>, flat: bool) -> Vec<Choice> {
     let project = &data["project"];
-    let Some(root) = folder else { return choices(project, query, images, cast, None); };
-    let query = query.to_lowercase();
+    let query = query.trim().to_lowercase();
+    let searching = !query.is_empty();
+    let Some(root) = folder.or(searching.then_some("folder:")) else { return choices(project, "", images, cast, None); };
     let tree = rows(&data["assetTree"]);
     let mut items = Vec::new();
-    if !flat {
+    if !flat && folder.is_some() {
         let parent = if root == "folder:" { "" } else { root };
         let children = assets::child_counts(tree);
         let in_entities = assets::entity_directory(&data["assetTree"], parent);
-        for i in assets::matching_folders(tree, parent, &Value::Null, &query) {
+        let form = if searching { json!({"searchingLibrary":true,"assetKind":["folder"]}) } else { Value::Null };
+        for i in assets::matching_folders(tree, parent, &form, &query) {
             let node = &tree[i];
             let key = id(node);
             if cast && key.starts_with("group:entity:") { continue; }
@@ -44,15 +46,27 @@ fn scoped(data: &Value, query: &str, images: bool, cast: bool, folder: Option<&s
             items.push(Choice { directory: Some(key.to_owned()), title: label(&node["name"]).into(), detail, ..Default::default() });
         }
     }
-    if flat {
+    if flat || searching {
         let (entities, media) = assets::flat::items(data, &json!({"assetFolder":root}), &query);
+        // The library can sort results by name, rating or date, not by source index.
+        let media: std::collections::BTreeSet<_> = media.into_iter().collect();
         let ids: std::collections::BTreeSet<_> = entities.into_iter().map(|i| id(&project["entities"][i])).collect();
         items.extend(choices(project, "", images, cast, None).into_iter().filter(|item| {
             if let Some(key) = &item.entity { ids.contains(key.as_str()) }
-            else { item.cover.is_some_and(|i| media.binary_search(&i).is_ok()) }
+            else { item.cover.is_some_and(|i| media.contains(&i)) }
         }));
     } else {
         items.extend(choices(project, &query, images, cast, folder));
+    }
+    if searching && cast {
+        let terms: Vec<_> = assets::variant_terms(&query).collect();
+        items.sort_by_cached_key(|item| {
+            if item.entity.is_none() { return 3; }
+            let name = item.title.to_lowercase();
+            if name == query || terms.contains(&name.as_str()) { 0 }
+            else if terms.iter().any(|term| name.contains(*term)) { 1 }
+            else { 2 }
+        });
     }
     items
 }
@@ -104,7 +118,7 @@ pub(super) struct Picker {
     folder: Option<String>,
     flat: bool,
     revision: Value,
-    paths_open: bool,
+    path_return: Option<gpui::FocusHandle>,
     cell: usize,
     relation_owner: Option<String>,
     images_only: bool,
@@ -116,6 +130,13 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    fn reveal_active(&self, window: &Window) {
+        let top = (window.pixel_snap(px(HEIGHT)) + window.pixel_snap(px(GAP))) * (self.active / self.columns) as f32;
+        let height = self.scroll.bounds().size.height;
+        let y = (-self.scroll.offset().y).min(top).max(top + px(HEIGHT).min(height) - height);
+        self.scroll.set_offset(point(px(0.), -y));
+    }
+
     fn refresh(&mut self, data: &Value) {
         self.revision = data["project"]["revision"].clone();
         self.choices = Rc::new(if let Some(owner) = &self.relation_owner {
@@ -133,8 +154,9 @@ fn trigger(text: &Rope, selection: Range<usize>) -> Option<(Range<usize>, String
     let mut chars = before.char_indices_at(before.len()).reversed();
     while let Some((at, c)) = chars.next() {
         if c == '@' {
-            if chars.next().is_some_and(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '_' | '@')) { return None; }
-            return Some((at..selection.start, before.slice(at + 1..).to_string()));
+            let query = before.slice(at + 1..).to_string();
+            return links::mention_boundary(chars.next().map(|(_, c)| c), &query)
+                .then_some((at..selection.start, query));
         }
         if c.is_whitespace() || "【】〔〕，。！？,!?".contains(c) { break; }
     }
@@ -144,6 +166,27 @@ fn trigger(text: &Rope, selection: Range<usize>) -> Option<(Range<usize>, String
 pub(super) fn referenced(text: &str, id: &Value) -> bool {
     text.split("@【").skip(1).filter_map(|s| s.split_once('】')?.0.rsplit_once('#'))
         .any(|(_, key)| !key.is_empty() && label(id).starts_with(key))
+}
+
+fn matching_variant(entity: &Value, filter: &str) -> usize {
+    let query = filter.trim().to_lowercase();
+    if query.is_empty() { return 0; }
+    let name = label(&entity["name"]).to_lowercase();
+    let terms: Vec<_> = assets::variant_terms(&query).filter(|term| *term != name).collect();
+    let mut best = (0, 0, 0);
+    let mut selected = 0;
+    for (i, look) in entities::looks(entity).enumerate() {
+        let variant = entities::look_name(entity, look).to_lowercase();
+        let full = format!("{name}·{variant}");
+        if variant == query || full == query { return i; }
+        let score = (
+            terms.iter().any(|&term| term == variant || term == full) as usize,
+            terms.iter().filter(|&&term| variant.contains(term)).count(),
+            terms.iter().filter(|&&term| full.contains(term)).count(),
+        );
+        if score > best { best = score; selected = i; }
+    }
+    selected
 }
 
 fn variant_token(entity: &Value, index: usize) -> Option<String> {
@@ -160,7 +203,7 @@ fn replace_trigger<M: InputModeKind>(input: &Entity<InputBaseState<M>>, range: R
 }
 
 fn mention_field(key: &str) -> Option<bool> {
-    let cast = key == RELATION || key == "image.prompt" || key == "text.editor" || key.starts_with("node:") || key.starts_with("video:[");
+    let cast = key == RELATION || key == "image.prompt" || matches!(key, "text.editor" | "text.rich" | "text.side") || key.starts_with("node:") || key.starts_with("video:[");
     (cast || key.ends_with(":description") || key.contains(":value:")).then_some(cast)
 }
 
@@ -237,8 +280,8 @@ fn choices(project: &Value, query: &str, images_only: bool, cast: bool, folder: 
 
 fn related_choices(data: &Value, owner: &str, query: &str, folder: Option<&str>, flat: bool) -> Vec<Choice> {
     let mut items = Vec::new();
-    if folder.is_none() {
-        entity_choices(&data["project"], &query.to_lowercase(), None, &mut items);
+    if folder.is_none() && query.trim().is_empty() {
+        entity_choices(&data["project"], "", None, &mut items);
     } else {
         items = scoped(data, query, false, true, folder, flat);
     }
@@ -287,6 +330,19 @@ fn relation_mentions_skip_self_and_media_and_resolve_variant_search_to_owner() {
 }
 
 #[test]
+fn exact_entity_names_precede_description_and_path_hits() {
+    let data = json!({"project":{"entities":[
+        {"id":"a","name":"李","description":"程的朋友"},
+        {"id":"b","name":"小程","tags":["角色"]},
+        {"id":"c","name":"程","tags":["角色"]}]}});
+    let names = |query: &str| scoped(&data, query, false, true, Some("entity:"), false)
+        .into_iter().map(|c| c.title).collect::<Vec<_>>();
+    assert_eq!(names("程"), ["程", "小程", "李"]);
+    assert_eq!(names("标签:角色 程"), ["程", "小程"]);
+    assert_eq!(related_choices(&data, "a", "标签:角色 程", None, false)[0].title, "程");
+}
+
+#[test]
 fn entity_folder_counts_include_empty_and_nested_directories() {
     let data = json!({"assetTree":[{"id":"folder:a","parent":"entity:","name":"人物"},
         {"id":"folder:b","parent":"folder:a","name":"配角"},
@@ -295,6 +351,28 @@ fn entity_folder_counts_include_empty_and_nested_directories() {
         let items = scoped(&data, "", false, true, Some(root), false);
         assert_eq!(items[0].detail, crate::tr_format!("{} 项", "{} items", count));
     }
+}
+
+#[test]
+fn mention_search_recurses_before_flattening_and_keeps_the_media_filter() {
+    let data = json!({"assetTree":[{"id":"entity:","parent":""},{"id":"folder:cast","parent":"entity:","name":"人物"},
+        {"id":"folder:lead","parent":"folder:cast","name":"主角"}],
+        "project":{"id":"p","revision":1,"entities":[
+            {"id":"actor","name":"小程","folderId":"folder:lead","variants":[{"id":"v","name":"冬装"}],"tags":["演员"]},
+            {"id":"other","name":"程外","folderId":"folder:other"}],
+            "assets":[{"id":"a","name":"程.png","kind":"image","folderId":"folder:lead","links":["folder:cast"]},
+                {"id":"b","name":"程.wav","kind":"audio","folderId":"folder:cast"}]}});
+    for flat in [false, true] {
+        let found = scoped(&data, "程", true, true, Some("entity:"), flat);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].entity.as_deref(), Some("actor"));
+        assert_eq!(found[1].cover, Some(0));
+        for query in ["演员", "冬装", "小程·冬装"] {
+            assert_eq!(scoped(&data, query, true, true, Some("entity:"), flat)[0].title, "小程");
+        }
+    }
+    assert_eq!(scoped(&data, "", true, true, Some("entity:"), false)[0].title, "人物");
+    assert_eq!(scoped(&data, "程", true, true, None, false).len(), 3);
 }
 
 #[test]
@@ -320,6 +398,12 @@ fn references_search_all_folders_and_leave_caret_context_intact() {
     let e = json!({"name":"小满","variantMode":"only","variants":[{"id":"rain","name":"雨"}]});
     assert_eq!(variant_token(&e, 0).as_deref(), Some("@小满·雨"));
     assert_eq!(variant_token(&e, 1), None);
+    let looks = json!({"name":"程","variantMode":"only","variants":[{"name":"黑色常服"},{"name":"常服"}]});
+    assert_eq!(matching_variant(&looks, "常服"), 1);
+    assert_eq!(matching_variant(&looks, "程·常服"), 1);
+    assert_eq!(matching_variant(&looks, "黑色"), 0);
+    assert_eq!(matching_variant(&looks, "程 常服"), 1);
+    assert_eq!(matching_variant(&looks, "类型:实体 常服"), 1);
     let mut linked = p.clone();
     linked["entities"][0]["links"] = json!(["video:a", "image"]);
     assert_eq!(choices(&linked, "", true, true, Some("image"))[0].title, "小满");
@@ -344,6 +428,8 @@ fn references_search_all_folders_and_leave_caret_context_intact() {
     assert!(trigger("@风，雨", 10..10).is_none());
     assert!(trigger("@@风", 5..5).is_none());
     assert!(trigger("x@y", 3..3).is_none());
+    assert_eq!(trigger("01@Alex", 7..7), Some((2..7, "Alex".into())));
+    assert_eq!(trigger("01@程", 6..6), Some((2..6, "程".into())));
     assert!(trigger("@风", 1..4).is_none());
     assert!(trigger("@【风#abc】 ", 16..16).is_none());
 }
@@ -358,7 +444,10 @@ impl CreationPanel {
             return;
         }
         let folder = if let Some(m) = &mut self.mention {
-            m.paths_open = true;
+            m.path_return.get_or_insert_with(|| {
+                m.search.as_ref().map(|s| s.focus_handle(cx)).filter(|f| f.is_focused(window))
+                    .unwrap_or_else(|| m.input.focus_handle(cx))
+            });
             m.folder.clone()
         } else {
             if !self.fields.contains_key(PATH) { self.path_return = window.focused(cx); }
@@ -514,8 +603,12 @@ impl CreationPanel {
     }
 
     fn mention_owner(&self, key: &str) -> Option<gpui::EntityId> {
-        if key == "text.editor" { self.text.editor.as_ref().map(Entity::entity_id) }
-        else { self.bodies.get(key).map(Entity::entity_id) }
+        match key {
+            "text.editor" => self.text.editor.as_ref().map(Entity::entity_id),
+            "text.rich" => self.active_rich_editor().map(|(_, editor)| editor.entity_id()),
+            "text.side" => self.text.side.as_ref().map(Entity::entity_id),
+            _ => self.bodies.get(key).map(Entity::entity_id),
+        }
     }
 
     pub(super) fn mention_drop<M: InputModeKind>(&self, body: Div, key: &str, input: Entity<InputBaseState<M>>, cx: &Context<Self>) -> Div {
@@ -568,7 +661,7 @@ impl CreationPanel {
                         let _ = owner.update(cx, |view, cx| view.mention_key(&event.keystroke, window, cx));
                     }
                 });
-                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: Box::new(input.clone()), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), paths_open: false, cell: 0,
+                this.mention = Some(Picker { _keys: keys, key: key.clone(), input: Box::new(input.clone()), range, filter: query.clone(), search: None, query, folder, flat, revision: project["revision"].clone(), path_return: None, cell: 0,
                     relation_owner, images_only, cast, choices: Rc::default(), columns: 1, active: 0, scroll: Default::default() });
                 this.mention.as_mut().unwrap().refresh(&this.data);
             }
@@ -576,12 +669,25 @@ impl CreationPanel {
         }).detach();
     }
 
-    fn visit_mention_folder(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(m) = self.mention.as_mut() else { return };
+    #[cfg(test)]
+    pub(super) fn focus_mention_search(&self, window: &mut Window, cx: &mut App) -> gpui::FocusHandle {
+        let focus = self.mention.as_ref().unwrap().search.as_ref().unwrap().focus_handle(cx);
+        focus.focus(window, cx);
+        focus
+    }
+
+    fn close_mention_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fields.remove(PATH);
-        m.input.focus_handle(cx).focus(window, cx);
+        if let Some(focus) = self.mention.as_mut().and_then(|m| m.path_return.take()) {
+            focus.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn visit_mention_folder(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_mention_path(window, cx);
+        let Some(m) = self.mention.as_mut() else { return };
         m.folder = folder;
-        m.paths_open = false;
         m.flat = false;
         m.refresh(&self.data);
         cx.notify();
@@ -623,7 +729,10 @@ impl CreationPanel {
             if !open {
                 let count = entities::looks(entity).count();
                 list.splice(at+1..at+1, (0..count).step_by(4).map(|start| Choice { start: Some(start), ..item.clone() }));
-                if count > 0 { m.active += 1; }
+                let selected = matching_variant(entity, &m.filter);
+                m.active += 1 + selected / 4;
+                m.cell = selected % 4;
+                m.reveal_active(window);
             }
             cx.notify();
             return;
@@ -649,10 +758,10 @@ impl CreationPanel {
 
     fn mention_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mention.as_mut() else { return };
-        if m.paths_open && let Some(input) = self.fields.get(PATH) && input.focus_handle(cx).is_focused(window) {
+        if m.path_return.is_some() && let Some(input) = self.fields.get(PATH) && input.focus_handle(cx).is_focused(window) {
             if input.update(cx, |i,cx| i.marked_text_range(window,cx).is_some()) { return; }
             match key.key.as_str() {
-                "escape" => { m.paths_open = false; self.fields.remove(PATH); m.input.focus_handle(cx).focus(window, cx); }
+                "escape" => self.close_mention_path(window, cx),
                 _ if self.path_key(key, window, cx) => (),
                 _ => return,
             }
@@ -675,7 +784,7 @@ impl CreationPanel {
         let key = key.key.as_str();
         let stride = m.columns as isize;
         match key {
-            "escape" if m.paths_open => m.paths_open = false,
+            "escape" if m.path_return.is_some() => self.close_mention_path(window, cx),
             "escape" => self.mention = None,
             "enter" | "tab" if !m.choices.is_empty() => { let index = m.active; self.insert_mention(index, window, cx); }
             "left" | "right" | "up" | "down" if !m.choices.is_empty() => {
@@ -687,13 +796,18 @@ impl CreationPanel {
                     && studio::find(&self.data["project"]["entities"], id).is_some_and(|e| entities::looks(e).count() > start + cell) {
                     m.cell = cell;
                 } else {
-                    m.active = m.active.saturating_add_signed(step).min(m.choices.len() - 1);
-                    m.cell = 0;
+                    let last = m.choices.len() - 1;
+                    let next = match key {
+                        "up" if m.active < m.columns => m.active,
+                        "down" if m.active / m.columns == last / m.columns => m.active,
+                        _ => m.active.saturating_add_signed(step).min(last),
+                    };
+                    if next != m.active {
+                        m.active = next;
+                        m.cell = 0;
+                    }
                 }
-                let top = (window.pixel_snap(px(HEIGHT)) + window.pixel_snap(px(GAP))) * (m.active / m.columns) as f32;
-                let height = m.scroll.bounds().size.height;
-                let y = (-m.scroll.offset().y).min(top).max(top + px(HEIGHT).min(height) - height);
-                m.scroll.set_offset(point(px(0.), -y));
+                m.reveal_active(window);
             }
             _ => return,
         }
@@ -704,7 +818,7 @@ impl CreationPanel {
         let m = self.mention.as_ref()?;
         if !self.enabled || self.mention_owner(&m.key) != Some(m.input.id()) || !(m.input.focus_handle(cx).is_focused(window)
             || m.search.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window))
-            || m.paths_open && self.fields.get(PATH).is_some_and(|i| i.focus_handle(cx).is_focused(window))) {
+            || m.path_return.is_some() && self.fields.get(PATH).is_some_and(|i| i.focus_handle(cx).is_focused(window))) {
             self.mention = None;
             return None;
         }
@@ -740,7 +854,7 @@ impl CreationPanel {
         }).unwrap_or(0..0);
         let count = items.len() + closing.len();
         let folder = m.folder.clone();
-        let paths_open = m.paths_open;
+        let paths_open = m.path_return.is_some();
         let paths_height = if paths_open { (viewport.height.as_f32() * 0.25).clamp(44., 152.) } else { 0. };
         let extra = 66. + if paths_open { paths_height + 64. } else { 0. };
         let height = (viewport.height.as_f32() - 166. - extra).clamp(1., (HEIGHT + GAP) * count.div_ceil(cols).clamp(1, 3) as f32 - GAP);
@@ -784,7 +898,8 @@ impl CreationPanel {
                             let asset = item.cover.and_then(|n| rows(&view.data["project"]["assets"]).get(n));
                             let mut media = studio::media_well().h(px(122.));
                             if let Some(key) = &item.directory {
-                                media = media.bg(gpui::transparent_black()).child(assets::folder_icon(key, 72., p));
+                                media = media.bg(gpui::transparent_black())
+                                    .child(view.library_folder_icon(key, (width - 22.).clamp(1., 112.), window, cx));
                             } else if let Some(a) = asset {
                                 media = if !label(&a["thumbnail"]).is_empty() { media.child(view.thumb(label(&a["thumbnail"]), (width - 22.).max(1.), 120.)) }
                                     else if !rows(&a["waveform"]).is_empty() { media.child(assets::waveform(rows(&a["waveform"]), p.colors().text, 66.)) }
@@ -836,11 +951,8 @@ impl CreationPanel {
         let edit = path_button("mention-folder".into(), crate::i18n::tr("编辑路径").into(), window, cx)
             .flex_none().aria_expanded(paths_open)
             .on_click(cx.listener(|this, _, window, cx| {
-                if this.mention.as_ref().is_some_and(|m| m.paths_open) {
-                    let m = this.mention.as_mut().unwrap();
-                    m.paths_open = false;
-                    m.input.focus_handle(cx).focus(window, cx);
-                    cx.notify();
+                if this.mention.as_ref().is_some_and(|m| m.path_return.is_some()) {
+                    this.close_mention_path(window, cx);
                 } else { this.edit_path(window, cx); }
             }));
         let toggle = path_button("mention-flat".into(), crate::i18n::tr("全部").into(), window, cx)

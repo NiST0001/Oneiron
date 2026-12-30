@@ -154,6 +154,7 @@ impl CreationPanel {
                 if this.text.pending_save.as_ref().is_none_or(|(key,_)| key != &id) { this.text.clear_saved_draft(&id); }
                 cx.notify();
             }).detach();
+            Self::watch_mentions("text.side", &editor, window, cx);
             self.text.side = Some(editor);
         }
         let editor = self.text.side.as_ref()?;
