@@ -8,6 +8,7 @@ pub(crate) mod ember;
 mod glass_button;
 pub(crate) mod grid_zoom;
 mod icons;
+pub(crate) mod orbit;
 pub(crate) mod slider;
 
 pub(crate) use oneiron_native_dev::row_band::{RowBand, RowGrid};
@@ -69,9 +70,7 @@ impl gpui::Render for StatusHint {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         const CORNER: f32 = 11.;
         let glass = if self.1 { None } else { crate::glass_window::RootView::deferred_layer(window, cx, CORNER, None) };
-        let local = if !self.1 && glass.is_none() {
-            crate::system::file_picker::window_palette(window, cx)
-        } else { None };
+        let local = !self.1 && glass.is_none() && content_glass::picker_window(window, cx);
         let (title, detail) = self.0.split_once(" · ").map_or((self.0.as_ref(), None), |(a, b)| (a, Some(b)));
         // GPUI lays out tooltips at min-content. Give the wrapping pass a definite
         // inner width so its final line count also determines the glass height.
@@ -95,7 +94,7 @@ impl gpui::Render for StatusHint {
         tip.relative().w(width).max_h(window.viewport_size().height).overflow_hidden()
             .rounded(px(CORNER)).px(px(13.)).py(px(9.)).flex().flex_col().gap(px(3.)).whitespace_normal()
             .when(self.1, |tip| tip.bg(rgb(0x000000)).border_1().border_color(rgb(0xffffff)))
-            .when_some(local, |tip, palette| tip.bg(content_glass::coating(palette.colors().panel, 0., 0., true)).shadow_md())
+            .when(local, |tip| tip.bg(content_glass::picker_material(window, 0., true)).shadow_md())
             .children(glass)
             .text_color(rgb(if self.1 { 0xffffff } else { 0xffede0 })).text_size(px(15.)).line_height(px(20.))
             .child(div().w_full().min_w_0().flex_none().font_weight(gpui::FontWeight::SEMIBOLD).child(title.to_owned()))

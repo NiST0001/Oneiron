@@ -64,9 +64,19 @@ export async function editEntities({ project }: OpenProject, op: string, args: A
     return
   }
   const entities = byId(project.entities)
-  if (op === 'entities.variants') {
+  if (op === 'entities.variants' || op === 'entities.removeFields') {
     const entity = structuredClone(entities.get(String(args.entityId)))
-    editVariants(entity, args)
+    if (op === 'entities.variants') editVariants(entity, args)
+    else {
+      const names = new Set(strings(args.names))
+      const fields = entity.customFields ?? []
+      if (!names.size) throw new Error('请提供要移除的自定义属性名称')
+      for (const name of names) {
+        if (!fields.some(field => field.name === name)) throw new Error(`找不到自定义属性：${name}`)
+        for (const look of [entity, ...entity.variants]) delete look.values?.[name]
+      }
+      entity.customFields = fields.filter(field => !names.has(field.name))
+    }
     save(entity)
     return
   }

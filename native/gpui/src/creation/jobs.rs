@@ -159,7 +159,7 @@ impl CreationPanel {
         self.picker.retire();
         if matches!(self.page, CreationPage::Video | CreationPage::Nodes) {
             if open { self.video.stop(); self.board.cancel(); }
-        } else if let Some(job) = focused_job(&self.data["project"], &self.selected) {
+        } else if self.page == CreationPage::Images && let Some(job) = focused_job(&self.data["project"], &self.selected) {
             let result = self.gallery_images().find(|(_, a)| is_job_result(job, a))
                 .map(|(_, a)| label(&a["id"]).to_owned());
             self.selected = result.unwrap_or_default();
@@ -168,6 +168,7 @@ impl CreationPanel {
         self.form["nodeJob"] = Value::Null;
         self.form["deleteHistory"] = Value::Null;
         self.form["jobsOpen"] = json!(open);
+        if !open { self.form["taskCenter"] = Value::Null; }
         self.scroll.set_offset(Default::default());
     }
 
@@ -211,7 +212,9 @@ impl CreationPanel {
     }
 
     pub(super) fn attachment_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> BTreeMap<String, Div> {
-        let ids: Vec<_> = self.module_jobs().filter(|job|
+        let center = self.form["taskCenter"] == true;
+        let ids: Vec<_> = rows(&self.data["project"]["jobs"]).iter().filter(|job| center ||
+            job_page(job) == self.page && (self.page != CreationPage::Nodes || job["nodeId"] == self.selected)).filter(|job|
             matches!(stage(job), "local" | "retrieve" | "manual-audio") || (stage(job) == "query" && job["status"] == "unknown"))
             .map(|job| label(&job["id"]).to_owned()).collect();
         ids.into_iter().map(|id| {

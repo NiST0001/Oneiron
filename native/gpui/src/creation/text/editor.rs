@@ -15,6 +15,7 @@ pub(super) fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
         foreground: rgb(colors.text).into(),
         muted_foreground: rgb(colors.muted).into(),
         background: gpui::transparent_black().into(),
+        editor_gutter_background: Some(gpui::transparent_black().into()),
         selection: style::editor_selection(palette),
         caret: rgb(colors.accent).into(),
         ..Default::default()
@@ -68,13 +69,20 @@ impl CreationPanel {
 
     pub(in crate::creation) fn text_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.text_prepare_editor(window, cx);
+        self.follow_script_link(window, cx);
         let mut page = div().w_full().min_w_0().flex_1().min_h_0().flex().gap_3();
         if !self.text.focus_mode { page = page.child(self.text_library(window, cx)); }
-        page = page.child(self.text_studio(window, cx))
+        page = page.child(self.text_studio(window, cx));
+        if !self.text.focus_mode { page = page.children(self.parallel_document(window, cx)); }
+        page = page
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let mods = event.keystroke.modifiers;
                 if event.keystroke.key == "s" && (mods.control || mods.platform) && !mods.shift && !mods.alt {
-                    if this.ready() && this.text.dirty {
+                    if this.text.side.as_ref().is_some_and(|editor| editor.focus_handle(cx).is_focused(window)) {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.save_side(cx);
+                    } else if this.ready() && this.text.dirty {
                         window.prevent_default();
                         cx.stop_propagation();
                         this.text_save(cx);
@@ -245,6 +253,7 @@ impl CreationPanel {
                 cx.stop_propagation();
                 this.text_goto(offset, window, cx);
             }));
+        let button = self.chapter_drag(button, index, cx);
         style::selection_feedback(button, key, self.wire.scope().epoch, true, 8., p, window, cx).into_any_element()
     }
 
@@ -368,6 +377,7 @@ impl CreationPanel {
                 .child(meta))
         } else { None };
         div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_2()
-            .child(header).child(body).children(status)
+            .child(header.flex_wrap()).children(ready_doc.then(|| self.review_tools(window, cx)))
+            .child(body).children(status)
     }
 }

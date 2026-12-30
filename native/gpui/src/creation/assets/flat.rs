@@ -7,7 +7,10 @@ pub(super) fn scope<'a>(data: &'a Value, form: &'a Value) -> Option<BTreeSet<&'a
 }
 
 pub(in crate::creation) fn items(data: &Value, form: &Value, query: &str) -> (Vec<usize>, Vec<usize>) {
-    if !query.is_empty() { return query::Index::default().items(data, form, query, true, false); }
+    if !query.is_empty() {
+        let (entities, assets) = query::Index::default().items(data, form, query, true, false);
+        return (entities, Rc::unwrap_or_clone(assets));
+    }
     // Empty @ searches have no persistent Grid; avoid constructing a text index for them.
     let branch = scope(data, form);
     let entities = rows(&data["project"]["entities"]).iter().enumerate().filter_map(|(i, e)| {

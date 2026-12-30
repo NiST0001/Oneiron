@@ -1,7 +1,10 @@
 import type { WakePlan } from '../../../shared/bots'
 
 type Step = Pick<WakePlan, 'id' | 'previousId'>
-export interface WakeResult { assessment?: unknown; id: string; status: string; nextStep?: string; at?: number; summary?: string }
+export interface WakeResult {
+  id: string; status: string; at?: number; summary?: string; assessment?: unknown
+  immediateGoalId?: string; nextStep?: string; decision?: 'silent' | 'now' | 'later'
+}
 export interface GoalState {
   scheduled?: string
   outcome?: string
@@ -26,7 +29,8 @@ export function nextStep(plans: readonly Step[], id: string, preferred?: string)
 }
 
 export function advanceGoal(goal: GoalState, wake: WakeResult) {
-  goal.scheduled = wake.nextStep ?? (wake.status === 'completed' ? undefined : wake.id)
+  goal.scheduled = wake.nextStep ?? (wake.status === 'completed' || wake.immediateGoalId ? undefined : wake.id)
+  if (wake.decision === 'silent' || wake.decision === 'later') return
   goal.outcome = wake.status
   if (wake.at !== undefined && wake.summary) {
     goal.progress = { planId: wake.id, at: wake.at, summary: wake.summary, status: wake.status }

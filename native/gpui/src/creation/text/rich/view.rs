@@ -17,12 +17,9 @@ impl CreationPanel {
             let kind = &block.kind;
             let id = block.id;
             let editor = &block.editor;
-            if block.source.contains("@【") {
-                let text = editor.read(cx).value();
-                let hits = links::links(&self.data["project"], &text);
-                links::refresh_titles(editor, &text, &hits, editor.read(cx).selected_range(),
-                    window, cx, |state, range, cx| state.set_selected_range(range, cx));
-            }
+            let links = if block.source.contains('@') {
+                Self::editor_links(&self.data["project"], editor, window, cx)
+            } else { None };
             let (size, line_height, weight, ink, mono) = block_typography(kind, font, p);
             let padding = match kind {
                 BlockKind::Heading(_) => 10.,
@@ -48,11 +45,11 @@ impl CreationPanel {
             block.rows = count;
             let height = line_height * count as f32;
             y += height + padding;
-            let editor_box = div().w_full().h(px(height)).overflow_hidden()
+            let editor_box = div().relative().w_full().h(px(height)).overflow_hidden()
                 .text_size(px(size)).line_height(px(line_height)).font_weight(weight)
                 .when(mono, |d| d.font_family(style::CodeFont::family(cx)))
                 .text_color(rgb(ink))
-                .child(Editor::new(editor));
+                .child(Editor::new(editor)).children(links);
             let mut row = div().id(("text-rich-row", id))
                 .flex_none().relative().w_full().min_w_0()
                 .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {

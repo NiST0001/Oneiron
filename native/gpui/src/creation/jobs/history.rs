@@ -70,18 +70,34 @@ impl CreationPanel {
         let search = self.search_input("job-history-search", crate::i18n::tr("搜索片段、提示词、模型或任务编号"), window, cx);
         let query = search.read(cx).value().trim().to_lowercase();
         let project = &self.data["project"];
-        let selected = self.form["nodeJob"].as_str().unwrap_or(&self.selected);
-        let focus = self.module_jobs().find(|j| j["id"] == selected);
-        let jobs: Vec<_> = self.module_jobs().filter(|j| focus.is_none() || j["id"] == selected).collect();
+        let center = self.form["taskCenter"] == true;
+        let selected = self.form["nodeJob"].as_str().unwrap_or(if center { "" } else { &self.selected });
+        let mut jobs: Vec<_> = if center { rows(&project["jobs"]).iter().collect() } else { self.module_jobs().collect() };
+        let focus = jobs.iter().copied().find(|j| j["id"] == selected);
+        if let Some(job) = focus { jobs = vec![job]; }
         let p = self.palette;
-        let back = match self.page {
+        let back = if center { crate::i18n::tr("返回") } else { match self.page {
             CreationPage::Video => crate::i18n::tr("← 返回剪辑"), CreationPage::Nodes => crate::i18n::tr("← 返回节点"), _ => crate::i18n::tr("← 返回图像创作"),
-        };
+        }};
         let mut inbox = div().w_full().min_w_0().max_w(px(1040.)).self_center().flex().flex_col().gap_4()
-            .child(style::actions().justify_between().child(studio::heading(match self.page {
+            .child(style::actions().justify_between().child(studio::heading(&if center { crate::tr_format!("工程任务", "Project tasks") } else { match self.page {
                 CreationPage::Video => crate::i18n::tr("视频任务"), CreationPage::Nodes => crate::i18n::tr("节点任务"), _ => crate::i18n::tr("图像任务"),
-            }))
+            }.to_owned() }))
                 .child(self.action("creation-jobs-back", back, window, cx, |this, _| this.show_jobs(false))));
+        if center {
+            inbox = inbox.children(self.center_activity(window, cx));
+            if focus.is_none() {
+                let mut filters = style::actions();
+                for (key, title, page) in [("",crate::i18n::tr("全部"),None), ("images",crate::i18n::tr("图像"),Some(CreationPage::Images)),
+                    ("video",crate::i18n::tr("视频"),Some(CreationPage::Video)), ("nodes",crate::i18n::tr("节点"),Some(CreationPage::Nodes))] {
+                    let active = label(&self.form["taskScope"]) == key;
+                    filters = filters.child(self.action(format!("center-{key}"),title,window,cx,
+                        move |this,_| this.form["taskScope"] = json!(key)).selected(active));
+                    if active && let Some(page) = page { jobs.retain(|j| job_page(j) == page); }
+                }
+                inbox = inbox.child(filters);
+            }
+        }
         if focus.is_some() {
             inbox = inbox.child(style::actions()
                 .child(self.action("creation-jobs-all", crate::i18n::tr("返回任务列表"), window, cx, |this, _| {
@@ -92,12 +108,12 @@ impl CreationPanel {
             return inbox.child(style::settings_surface(p, cx).items_center().py_6()
                 .child(studio::caption(crate::i18n::tr("当前模块还没有生成任务。"), p))).child(self.provider_controls(window, cx));
         }
-        let mut list = JobList {
+        let mut list = std::cell::LazyCell::new(|| JobList {
             assets: rows(&project["assets"]).iter().map(|a| (label(&a["id"]), a)).collect(),
             entities: looks(project),
             attachments,
             focused: focus.is_some(),
-        };
+        });
         for (step, title, detail) in [
             ("query", crate::i18n::tr("进行中与待核对"), ""),
             (providers::JIMENG, crate::i18n::tr("即梦 CLI · 待提交生成"), crate::i18n::tr("通过本机 CLI 发送描述和所列原件，可能立即消耗账号积分。请确认素材已获授权。无预报价。")),
@@ -158,7 +174,7 @@ impl CreationPanel {
                 inbox = inbox.child(section.children(motion::drawer(step, Some((1, card)), p, window, cx)));
                 continue;
             }
-            let batch = !matches!(step, "history" | "legacy" | "manual-audio") && group.len() > 1;
+            let batch = !center && !matches!(step, "history" | "legacy" | "manual-audio") && group.len() > 1;
             let picks = rows(&self.form["jobBatch"][step]);
             let chosen = if batch { confirmation::selection(&group, picks) } else { Vec::new() };
             if batch {
@@ -171,9 +187,14 @@ impl CreationPanel {
             }
             for &job in &group {
                 card = card.child(self.job_row(job, step, batch.then_some(picks), &mut list, window, cx));
+                if center && group.len() > 1 && step != "history" {
+                    let key = job["id"].clone();
+                    card = card.child(self.action(format!("center-detail-{key}"), &crate::tr_format!("单独处理", "Open task"), window, cx,
+                        move |this, _| this.form["nodeJob"] = key.clone()));
+                }
             }
             let chosen = if batch { &chosen } else { &group };
-            if !chosen.is_empty() && !matches!(step, "history" | "legacy" | "manual-audio") {
+            if (!center || chosen.len() == 1) && !chosen.is_empty() && !matches!(step, "history" | "legacy" | "manual-audio") {
                 if batch { card = card.child(confirmation::summary(step, chosen)); }
                 card = card.child(self.job_actions(step, chosen, window, cx));
             }
@@ -349,7 +370,7 @@ impl CreationPanel {
             && matches!(job["status"].as_str(), Some("draft" | "done" | "failed")) {
             item = item.child(self.redraft_row(job, track, target.is_some_and(|(t,_)| t["locked"] == true), window, cx));
         }
-        if input["kind"] == "image" && self.page == CreationPage::Images {
+        if input["kind"] == "image" && self.page == CreationPage::Images && self.form["taskCenter"] != true {
             let mut actions = self.reuse_image(job, "job", window, cx);
             if !focused {
                 let job_id = label(&job["id"]).to_owned();

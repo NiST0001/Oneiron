@@ -1,12 +1,18 @@
-import { affect, levels, recoverFatigue, type Affect, type Resting } from './affect'
+import { affect, levels, type Affect, type Resting } from './affect'
+import { retention } from './decay'
 import { reception, type FeedbackState } from '../feedback/responses'
 import type { Receipt } from '../feedback/audience'
 import { established, type Topic, type TopicEvidence } from '../thinking/topic'
 import { ageTopics, recordInterest } from '../thinking/topic-state'
 import type { RecallMode, ThoughtSettings } from '../../../shared/bots'
+import type { LongingState } from './longing'
+import type { HabitState } from './habits'
+import type { OccasionState } from './occasions'
+import type { NeedState } from '../autonomy/needs'
+import type { EventState } from '../autonomy/events'
 import type { LongTermState } from '../thinking/long-term'
 import type { MirrorState } from '../thinking/mirror'
-import { lingering, type FeelingState } from './feelings'
+import { lingering, type FeelingState, type Relief } from './feelings'
 import type { DissonanceState } from './dissonance'
 import { noteConversation, type TempoState } from './tempo'
 export { tempo } from './tempo'
@@ -22,14 +28,15 @@ export function recallMode(settings: ThoughtSettings, mood: string | undefined, 
   return roll < 55 ? 'neglected' : 'random'
 }
 
-export interface Rhythm extends LongTermState, MirrorState, FeelingState, DissonanceState, TempoState {
+export interface Rhythm extends NeedState, EventState, LongingState, HabitState, OccasionState, LongTermState, MirrorState, FeelingState, DissonanceState, TempoState {
   at: number; fatigue?: number; topics: Topic[]
+  work?: { end: number; hours: number }
   resting?: Resting
   rapport?: { value: number; at: number }
   practice?: { days: number; last: number }
   moodAnchor?: { emotion: string; id: string }
   myQQ?: string[]
-  affect?: Affect; responses?: FeedbackState; receipts?: (Receipt & { topic: string; behavior: string })[]; lastContact?: number
+  affect?: Affect; responses?: FeedbackState; receipts?: (Receipt & { topic: string; behavior: string; relief?: Relief })[]; lastContact?: number
 }
 
 type CurrentRhythm = Rhythm & { affect: Affect }
@@ -44,15 +51,17 @@ export function experience(previous: Rhythm | undefined, event: Parameters<typeo
   const interest = topics.reduce((best, { interest }) =>
     interest && established(interest) ? Math.max(best, interest.strength) : best, 0) / 100
   const rapport = previous?.rapport, practice = previous?.practice
-  const decay = (since: number) => 0.5 ** (Math.max(0, at - since) / (30 * 24 * hour))
+  const decay = (since: number) => retention(Math.max(0, at - since), 30 * 24 * hour)
   const target = levels(previous?.resting, interest, reception(previous?.responses, at),
     rapport ? rapport.value * decay(rapport.at) : 0,
     practice ? Math.tanh(practice.days * decay(practice.last) / 10) : 0)
   const { fatigue, ...saved } = previous ?? {}
   const prior = previous?.affect ?? (fatigue == null ? undefined :
-    { ...affect(undefined, 'read', undefined, at), fatigue: recoverFatigue(fatigue, hours) })
+    { ...affect(undefined, 'read', undefined, previous!.at, target), fatigue })
+  // After contact, solitude gradually rebuilds social drive over its own half-life.
+  if (previous?.lastContact != null) target.social += 9
   const current: CurrentRhythm = { ...saved, at, topics,
-    affect: affect(prior, event, change, at, target) }
+    affect: affect(prior, event, change, at, target, previous?.resting) }
   if (previous?.feelings) current.feelings = lingering(previous, at)
   if (event === 'chat') {
     current.lastContact = at
@@ -62,7 +71,7 @@ export function experience(previous: Rhythm | undefined, event: Parameters<typeo
   if (event === 'tool') {
     const old = current.practice
     const days = old ? Math.max(0, current.at - old.last) / (24 * hour) : 0
-    if (!old || days >= 1) current.practice = { days: 1 + (old?.days ?? 0) * 0.5 ** (days / 30), last: current.at }
+    if (!old || days >= 1) current.practice = { days: 1 + (old?.days ?? 0) * retention(days, 30), last: current.at }
   }
   if (evidence) recordInterest(topics, evidence)
   return current

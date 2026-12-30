@@ -145,7 +145,36 @@ fn source_edit<'a>(old: &str, new: &'a str) -> Option<(Range<usize>, &'a str)> {
     Some((start..end, &new[start..new.len() - (old.len() - end)]))
 }
 
+impl RichBlock {
+    // Code editors omit the opening fence. Resolve whole lines so Markdown
+    // prefixes and UTF-8 widths never become offsets in the other editor.
+    fn source_line_start(&self, cx: &App) -> Option<usize> {
+        let state = self.editor.read(cx);
+        let code = matches!(self.kind, BlockKind::Code { .. });
+        if code && state.text().len() == 0 { return None; }
+        let row = state.text().offset_to_point(state.selected_range().start).row + usize::from(code);
+        if row == 0 { return Some(0); }
+        self.source.match_indices('\n').nth(row - 1).map(|(at, _)| at + 1)
+    }
+
+    fn editor_line_start(&self, source_offset: usize, cx: &App) -> usize {
+        let row = self.source[..source_offset].bytes().filter(|&b| b == b'\n').count();
+        let skip = usize::from(matches!(self.kind, BlockKind::Code { .. }));
+        self.editor.read(cx).text().line_start_offset(row.saturating_sub(skip))
+    }
+}
+
 impl RichDoc {
+    pub(super) fn active_source_offset(&self, cx: &App) -> Option<usize> {
+        let active = self.active?;
+        let mut offset = 0;
+        for block in &self.blocks {
+            if block.id == active { return Some(offset + block.source_line_start(cx)?); }
+            offset += block.source.len() + 1;
+        }
+        None
+    }
+
     pub(super) fn source(&self) -> String {
         let mut source = String::with_capacity(self.source_len);
         for (index, block) in self.blocks.iter().enumerate() {
@@ -277,6 +306,8 @@ impl CreationPanel {
     // Inserted blocks already carry their source. Only rebuild the edited block's styles.
     fn text_sync_rich_source(&mut self, changed: Option<usize>, cx: &mut Context<Self>) {
         let Some(doc) = self.text.rich.as_mut() else { return; };
+        self.text.report = None;
+        self.form["scriptPick"] = Value::Null;
         self.text.source_lines.clear();
         if let Some(index) = changed {
             let block = &mut doc.blocks[index];
@@ -296,7 +327,8 @@ impl CreationPanel {
         for (index, block) in doc.blocks.iter().enumerate() {
             let next = start + block.source.len() + 1;
             if offset < next {
-                self.text_rich_focus_index(index, offset - start, window, cx);
+                let position = block.editor_line_start(offset - start, cx);
+                self.text_rich_focus_index(index, position, window, cx);
                 cx.notify();
                 return true;
             }

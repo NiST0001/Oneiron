@@ -6,7 +6,7 @@ const SORTS: &[(&str, &str)] = &[("", "默认顺序"), ("name", "文件名"), ("
     ("kind", "类型"), ("tags", "标签"), ("rating", "评分"), ("dimensions", "尺寸"),
     ("size", "大小"), ("duration", "时长"), ("path", "路径")];
 
-type Results = (Vec<usize>, Vec<usize>);
+type Results = (Vec<usize>, Rc<Vec<usize>>);
 
 #[derive(Default)]
 pub(super) struct Index {
@@ -214,7 +214,11 @@ impl Index {
         self.sync(data);
         let folder = form["assetFolder"].as_str().or(form["assetGroup"].as_str());
         let key = (folder.map(str::to_owned), recursive, entities);
-        let filter = json!([query, form["assetKind"], form["assetTag"], self.sort, self.descending]);
+        let manual = form["collapseVersions"] == true;
+        let tasks = form["collapseJobs"] == true;
+        // Job outputs and manual groups can change independently of document metadata.
+        let stacks = (manual || tasks).then_some(&self.revision);
+        let filter = json!([query, form["assetKind"], form["assetTag"], self.sort, self.descending, manual, tasks, stacks]);
         if let Some((prior, results)) = self.directories.get(&key) && *prior == filter { return results.clone(); }
         let query = query.to_lowercase();
         let groups = expression(&query);
@@ -233,7 +237,7 @@ impl Index {
             result
         };
         let results = (collect(&self.entities, rows(&data["project"]["entities"]), true),
-            collect(&self.assets, rows(&data["project"]["assets"]), false));
+            Rc::new(organize::grouped_assets(&data["project"], collect(&self.assets, rows(&data["project"]["assets"]), false), manual, tasks)));
         self.directories.insert(key, (filter, results.clone()));
         results
     }
@@ -327,6 +331,23 @@ impl CreationPanel {
 
 #[cfg(test)]
 #[test]
+fn cached_stacks_follow_filters_and_job_only_revisions() {
+    let mut data = json!({"project":{"id":"p","revision":1,"assets":[{"id":"a"},{"id":"b"}],
+        "jobs":[{"id":"j","outputIds":["a","b"]}]}});
+    let mut index = Index::default();
+    let form = json!({"collapseJobs":true});
+    let cached = index.items(&data, &form, "", true, false).1;
+    assert_eq!(cached.as_slice(), [1]);
+    assert!(Rc::ptr_eq(&cached, &index.items(&data, &form, "", true, false).1));
+    assert_eq!(index.items(&data, &json!({}), "", true, false).1.as_slice(), [0,1]);
+    assert_eq!(index.items(&data, &form, "", true, false).1.as_slice(), [1]);
+    data["project"]["revision"] = json!(2);
+    data["project"]["jobs"] = json!([]);
+    assert_eq!(index.items(&data, &form, "", true, false).1.as_slice(), [0,1]);
+}
+
+#[cfg(test)]
+#[test]
 fn search_uses_original_indices_across_filters_sort_and_revision_changes() {
     let mut data = json!({"project":{"id":"p", "revision":1, "library":{"ratings":{"a":4,"b":5}},"assets":[
         {"id":"a","kind":"image","path":"assets/图像/Day 01.png","folderId":"image","tags":["海边"],"width":1920,"height":1080,"size":1048576},
@@ -336,19 +357,19 @@ fn search_uses_original_indices_across_filters_sort_and_revision_changes() {
     let mut index = Index::default();
     let query = "类型:图像,视频 标签:海边 评分≥4 尺寸:1920×1080 大小<=1MB 文件名:\"Day 01\" | 时长>1分 -路径:海边";
     assert_eq!(highlight_term(query), "Day 01");
-    assert_eq!(index.items(&data, &form, query, true, false).1, [0]);
+    assert_eq!(index.items(&data, &form, query, true, false).1.as_slice(), [0]);
     let counts = index.counts.clone();
     assert_eq!(counts.entries["image"], (1, 1));
     index.sort = "rating".into();
     index.descending = true;
-    assert_eq!(index.items(&data, &form, "", false, false).1, [1, 0]);
-    assert_eq!(index.items(&data, &json!({"assetFolder":"video"}), "", false, false).1, [1, 2]);
-    assert_eq!(index.items(&data, &form, "", false, false).1, [1, 0]);
+    assert_eq!(index.items(&data, &form, "", false, false).1.as_slice(), [1, 0]);
+    assert_eq!(index.items(&data, &json!({"assetFolder":"video"}), "", false, false).1.as_slice(), [1, 2]);
+    assert_eq!(index.items(&data, &form, "", false, false).1.as_slice(), [1, 0]);
     assert!(Rc::ptr_eq(&counts, &index.counts));
     data["project"]["revision"] = json!(2);
     data["project"]["library"]["ratings"]["b"] = json!(2);
     data["project"]["assets"][0]["tags"] = json!(["晴"]);
-    assert_eq!(index.items(&data, &form, "", false, false).1, [0, 1]);
+    assert_eq!(index.items(&data, &form, "", false, false).1.as_slice(), [0, 1]);
     assert!(index.items(&data, &form, query, true, false).1.is_empty());
     data["project"]["revision"] = json!(3);
     data["project"]["assets"][1]["links"] = json!([]);

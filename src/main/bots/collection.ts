@@ -8,13 +8,14 @@ import { PostgresRuntime } from '../postgres/runtime'
 import { BotRepository, readJson, reflecting, type BotSummary, type Identity } from './repository'
 import { botStoragePaths, homeDirectoryBase, type BotPaths } from './storage-layout'
 import type { CognitionPage } from './cognition/store'
-import { mindOf } from '../../shared/bots'
+import { mindOf, thoughtRange, thoughtRangeDefaults, type ThoughtRange } from '../../shared/bots'
+import { reflectionTiming } from './evolution/state'
 import { readMood, thoughtStatus } from './evolution/reflection'
 import { WakeSchedule } from './autonomy/wakeup'
 import { historyPage } from './operation-history'
 import { BotMemory } from '../memory/bot-memory'
 
-type Entry = { paths: BotPaths; identity: Identity; location?: string; reflecting?: boolean }
+type Entry = { paths: BotPaths; identity: Identity; location?: string } & Pick<BotSummary, 'reflecting' | 'people' | 'mood' | 'thoughtRange'>
 const locationSuffix = '.location.json'
 
 export class BotCollection {
@@ -85,8 +86,8 @@ export class BotCollection {
           continue
         }
         if (this.deleting.has(summary.botId)) continue
-        const { organizationId, reflecting, ...row } = summary
-        rows.push({ row, paths, reflecting, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
+        const { organizationId, reflecting, people, mood, thoughtRange, ...row } = summary
+        rows.push({ row, paths, reflecting, people, mood, thoughtRange, identity: { botId: row.botId, organizationId }, ...(external ? { location: local } : {}) })
       } catch (error) {
         if (!forUsage) throw error
         // Only an external pointer establishes ownership before bot.json is found.
@@ -116,9 +117,12 @@ export class BotCollection {
     return repo ? reflecting(await repo.read()) : undefined
   }
 
-  async thoughtPace(id: string) {
+  onThoughtChanged?: (id: string) => void
+
+  async thoughtTiming(id: string): Promise<Awaited<ReturnType<typeof reflectionTiming>> & { range: ThoughtRange }> {
     const entry = this.entries.get(id)
-    return entry ? (await thoughtStatus(entry.paths.runtime)).pace : 100
+    const timing = entry ? await reflectionTiming(entry.paths.runtime, entry.people, entry.mood) : { pace: 100 }
+    return { ...timing, range: entry?.thoughtRange ?? thoughtRangeDefaults }
   }
 
   schedule(id: string) {
@@ -213,6 +217,7 @@ export class BotCollection {
   }
 
   async create(draft: BotDraft, directory?: string) {
+    const range = thoughtRange(draft.settings.thoughts)
     const base = homeDirectoryBase(draft.name)
     await mkdir(this.root, { recursive: true })
     const parent = directory ? await realpath(directory) : this.root
@@ -228,7 +233,7 @@ export class BotCollection {
     const repo = await this.start({ paths, identity }, draft)
     const bot = await repo.save(draft, true)
     if (external) await writeAtomicJson(join(this.root, identity.botId + locationSuffix), { root: paths.root })
-    this.entries.set(identity.botId, { paths, identity })
+    this.entries.set(identity.botId, { paths, identity, thoughtRange: range })
     if (this.wake) this.schedule(identity.botId).activate(true)
     return bot
   }
@@ -305,6 +310,10 @@ export class BotCollection {
       for (const run of runs.values()) if (run.status === 'running') run.status = 'disconnected'
     })
     return async (operation, signal) => {
+      if (operation.action === 'thought.changed') {
+        this.onThoughtChanged?.(repo.identity.botId)
+        return null
+      }
       if (operation.action === 'activity') {
         const { run } = operation
         runs.set(run.session ?? run.role, run)

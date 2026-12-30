@@ -148,7 +148,16 @@ impl CreationPanel {
                 move |this, _| this.form["image"][key] = json!(!open));
             controls = controls.child(studio::active(toggle, open, self.palette, window, cx));
         }
-        let toolbar = style::actions().justify_between().child(controls);
+        let toolbar = self.asset_receiver(style::actions().justify_between().child(controls), cx, |this, ids, _, _, cx| {
+            let assets = &this.data["project"]["assets"];
+            let refs = &mut this.form["image"]["assetIds"];
+            for id in ids {
+                if let Some(a) = studio::find(assets, id) && a["kind"] == "image" && !rows(refs).contains(&a["id"]) {
+                    toggle(refs, &a["id"]);
+                }
+            }
+            cx.notify();
+        });
         let mut body = div().min_w_0().flex().flex_col().gap_2().child(toolbar);
         if image["pickImages"] == true || !ids.is_empty() {
             let items = rows(&project["assets"]).iter().enumerate().filter_map(|(i, a)|
@@ -327,7 +336,7 @@ impl CreationPanel {
                 this.show_jobs(false);
             }));
         }
-        actions.child(self.action(format!("reuse-image-{source}-{id}"), crate::i18n::tr("载入图像编辑器"), window, cx, move |this, _| {
+        actions.child(self.action(format!("reuse-image-{source}-{id}"), &crate::tr_format!("复用生成参数", "Reuse settings"), window, cx, move |this, _| {
             let Some(job) = focused_job(&this.data["project"], &id) else { return; };
             let input = redraft::redraft_input(job);
             this.show_jobs(false);

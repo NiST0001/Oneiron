@@ -168,7 +168,7 @@ export class CreationWorkspace {
       return present(await commit(project => editNodes(project, args.edits)))
     }
     if (op === 'undo' || op === 'redo') return present(await projects[op](id, revision, guard))
-    const entityEdit = op === 'entities.batch' || op === 'entities.variants' || op === 'entities.fromAssets'
+    const entityEdit = op === 'entities.batch' || op === 'entities.removeFields' || op === 'entities.variants' || op === 'entities.fromAssets'
     const analyze = op === 'entities.merge' || op === 'entities.extract'
     if (entityEdit || analyze || op === 'entities.save' || op === 'batch') {
       let report: unknown

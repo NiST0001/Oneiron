@@ -4,7 +4,16 @@ use crate::controls::media_viewport::MediaViewport;
 use gpui::{Bounds, FocusHandle, KeyDownEvent, ObjectFit, Render, StyledImage, WindowBounds,
     WindowOptions, img, retain_all, rgba};
 
+struct Browse {
+    owner: gpui::WeakEntity<CreationPanel>,
+    project: Value,
+    revision: Value,
+    order: Rc<Vec<usize>>,
+    index: usize,
+}
+
 struct Viewer {
+    browse: Option<Browse>,
     viewport: MediaViewport,
     asset: Value,
     path: PathBuf,
@@ -19,6 +28,17 @@ impl CreationPanel {
     }
 
     fn open_original(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Task<()>> {
+        self.open_view(id, None, window, cx)
+    }
+
+    pub(super) fn quick_view(&mut self, id: &str, order: Rc<Vec<usize>>, window: &mut Window, cx: &mut Context<Self>) {
+        let project = &self.data["project"];
+        let Some(index) = order.iter().position(|&i| project["assets"][i]["id"] == id) else { return };
+        let browse = Browse { owner: cx.weak_entity(), project: project["id"].clone(), revision: project["revision"].clone(), order, index };
+        if let Some(task) = self.open_view(id, Some(browse), window, cx) { task.detach(); }
+    }
+
+    fn open_view(&mut self, id: &str, browse: Option<Browse>, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Task<()>> {
         let (asset, path) = if let Some((base, variant)) = id.strip_prefix('@').and_then(|s| s.split_once('/')) {
             let entity = studio::find(&self.data["project"]["entities"], base)?;
             let look = studio::find(&entity["variants"], variant).unwrap_or(entity);
@@ -49,7 +69,7 @@ impl CreationPanel {
                 }).detach();
                 let mut player = video::ResultPlayer::default();
                 if matches!(label(&asset["kind"]), "video" | "audio") { player.toggle_result(); }
-                Viewer { asset, path, focus, player, error: None, viewport: Default::default() }
+                Viewer { browse, asset, path, focus, player, error: None, viewport: Default::default() }
             });
             cx.new(|cx| gpui_base::Root::new(view, w, cx))
         });
@@ -67,6 +87,31 @@ impl CreationPanel {
 }
 
 impl Viewer {
+    fn navigate(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = &mut self.browse else { return };
+        let Some(panel) = b.owner.upgrade() else { return };
+        let view = panel.read(cx);
+        let project = &view.data["project"];
+        if project["id"] != b.project || project["revision"] != b.revision { return; }
+        let mut pos = b.index;
+        while let Some(next) = pos.checked_add_signed(step).filter(|&i| i < b.order.len()) {
+            pos = next;
+            let asset = &project["assets"][b.order[pos]];
+            if !matches!(label(&asset["kind"]), "image" | "video" | "audio") { continue; }
+            let Some(path) = view.original_path(asset) else { continue };
+            self.asset = asset.clone();
+            self.path = path;
+            b.index = pos;
+            self.error = None;
+            self.viewport = Default::default();
+            self.player = Default::default();
+            if self.asset["kind"] != "image" { self.player.toggle_result(); }
+            window.set_window_title(&format!("{} — Oneiron", file_name(&self.asset)));
+            cx.notify();
+            break;
+        }
+    }
+
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         self.player.toggle_result();
@@ -117,9 +162,20 @@ impl Render for Viewer {
         let entity = self.asset["kind"] == "entity";
         let image = entity || self.asset["kind"] == "image";
         let visual = !entity && (image || self.asset["kind"] == "video");
-        let mut screen = div().image_cache(retain_all("fullscreen-original")).id("original-viewer").size_full().relative().flex().items_center().justify_center()
+        let mut screen = div().image_cache(retain_all(format!("fullscreen-original-{}", studio::id(&self.asset)))).id("original-viewer").size_full().relative().flex().items_center().justify_center()
             .bg(rgb(0)).text_color(rgb(0xffffff)).text_size(type_px(17.)).track_focus(&self.focus)
             .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
+                let key = event.keystroke.key.as_str();
+                if this.browse.is_some() && event.keystroke.modifiers == Default::default()
+                    && matches!(key, "left" | "right" | "up" | "down" | "space") {
+                    match key {
+                        "left" | "up" => this.navigate(-1, w, cx),
+                        "right" | "down" => this.navigate(1, w, cx),
+                        _ => { if !event.is_held { w.remove_window(); } }
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if visual && this.viewport.key(event, w) {
                     cx.notify();
                     cx.stop_propagation();

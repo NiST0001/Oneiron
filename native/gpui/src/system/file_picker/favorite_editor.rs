@@ -1,6 +1,7 @@
 //! Edit a shortcut in the existing chooser. File selection and navigation stay parked.
 use super::{PlaceEdit, browser::Browser, panel::{input, name}, places::Favorite, places_view::folder_icon};
-use crate::{controls::{SmoothScrollHandle, StatusHint, primary_activation}, glass_window::project_picker::popup_button,
+use super::panel::popup_button;
+use crate::{controls::{SmoothScrollHandle, StatusHint, primary_activation},
     p4_models::panel_style as style, theme::{NativePalette, LABEL_COLORS, WHITE, label_rgb}};
 use gpui::{AnyElement, App, Context, Div, Entity, Focusable, Window, div, prelude::*, px, rgb};
 use gpui_base::input::{InputEvent, InputState};

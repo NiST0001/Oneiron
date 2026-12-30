@@ -42,6 +42,13 @@ impl CreationPanel {
                 this.send("proxies.clear", args.clone(), cx);
             }));
         }
+        let cached = items.iter().filter(|entry| entry["ready"] == true && (selected.is_empty() || selected.contains(label(&entry["id"]))));
+        if let Some(largest) = cached.max_by_key(|entry| entry["bytes"].as_u64()) {
+            let key = label(&largest["id"]);
+            let name = studio::find(&project["assets"],key).map(file_name).unwrap_or(key);
+            let mib = largest["bytes"].as_u64().unwrap_or_default() as f64 / 1048576.;
+            actions = actions.child(studio::caption(&crate::tr_format!("最大代理 · {name} · {mib:.1} MiB", "Largest proxy · {name} · {mib:.1} MiB"),p));
+        }
         if missing.is_empty() { return panel.child(actions); }
         let expanded = self.form["proxyLinks"] == true;
         actions = actions.child(self.action("proxy-links", crate::i18n::tr("重连离线素材"), window, cx,

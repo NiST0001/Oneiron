@@ -170,7 +170,7 @@ it('drops old idle deadlines, retries only before claim and keeps interrupted pl
   }
 })
 
-it('schedules a spontaneous follow-up once and respects a tool change during the decision', async () => {
+it.each(['private', 'now', 'later'])('dispatches spontaneous activity %s and respects a tool change during the decision', async mode => {
   const home = await mkdtemp(join(tmpdir(), 'bot-thought-wake-'))
   const dir = join(home, 'runtime')
   const schedule = new WakeSchedule(dir, async () => 'busy')
@@ -183,24 +183,51 @@ it('schedules a spontaneous follow-up once and respects a tool change during the
     settings.reflection = 'proactive'
     settings.thoughts = { randomness: 0, depth: 0, moodSwing: 0, initiative: 100 }
     const ctx = { isIdle: () => true, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
-    const session = { model, getActiveToolNames: () => [], extensionRunner: { createCommandContext: () => ctx } }
+    const messages: unknown[] = []
+    const session = { model, agent: { state: { messages: [] } }, getActiveToolNames: () => [],
+      sessionManager: { appendMessage: (message: unknown) => { messages.push(message); return 'sent' } },
+      extensionRunner: { createCommandContext: () => ctx } }
     let revision = 0
+    const executed: unknown[] = [], decisions: string[] = [], edits: string[] = []
     const runtime = await createBotRuntime(async op => {
       if (op.action === 'profile') return { settings, wakeup: await schedule.read(), model, tools: [], projects: [], cwd: home, embedding: {} }
       if (op.action === 'workers') return {}
       if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
       if (op.action === 'reflect') return [{ id: 'm', revision: ++revision, content: '旅行' }]
+      if (op.action === 'wake.claim' || op.action === 'wakeup') edits.push(op.action)
       if (op.action === 'wakeup') return schedule.update(op.edit)
     }, join(home, 'sessions', 'bot.jsonl'), () => session as any, () => ({ getModel: () => model } as any),
     async task => {
       if (task.name === 'decision' && revision === 3) settings.disabledCapabilities = ['tool:oneiron_wakeup']
-      const activity = { intent: revision === 3 ? '改期' : '核对行程', seconds: 600 }
+      if (task.botWakeup) {
+        executed.push(JSON.parse(task.task))
+        return { name: task.name, status: 'completed', text: '{"summary":"已核对"}' }
+      }
+      if (task.name === 'decision' || task.name === 'understanding') decisions.push(task.name)
+      if (mode === 'private') return { name: task.name, status: 'completed',
+        answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
+        text: '{"activity":{"mode":"now","target":"private"},"message":"旅途愉快"}' }
+      const activity = { intent: revision === 3 ? '改期' : '核对行程', ...(mode === 'now' ? { mode } : { seconds: 600 }) }
       return { name: task.name, status: 'completed', text: JSON.stringify({ speak: false, activity }) }
     }, home, [], () => true)
-    await runtime.extension({ on() {}, getActiveTools: () => ['oneiron_wakeup'], setActiveTools() {} } as any)
-    for (let i = 0; i < 3; i++) expect(await runtime.reflect()).toBe('自发思维完成')
-    expect(revision).toBe(3)
-    expect((await schedule.read()).plans).toMatchObject([{ intent: '核对行程' }])
+    await runtime.extension({ on() {}, appendEntry() {}, getActiveTools: () => mode === 'private' ? [] : ['oneiron_wakeup'], setActiveTools() {} } as any)
+    const attempts = mode === 'later' ? 3 : 1
+    for (let i = 0; i < attempts; i++) expect(await runtime.reflect()).toBe('自发思维完成')
+    expect(revision).toBe(attempts)
+    expect(decisions).toEqual(Array(attempts).fill(['understanding', 'decision']).flat())
+    if (mode === 'now') {
+      const { items } = historyPage(dir, 'wakeup', 0, 10)
+      expect(items).toMatchObject([{ status: 'completed', summary: '已核对', intent: '核对行程' }])
+      expect(items[0]).not.toHaveProperty('scheduled')
+    }
+    expect(edits).toEqual(mode === 'later' ? ['wakeup'] : [])
+    expect(messages).toHaveLength(mode === 'private' ? 1 : 0)
+    if (mode === 'private') {
+      expect(historyPage(dir, 'wakeup', 0, 10).items).toMatchObject([{ decision: 'now', message: '旅途愉快' }])
+      expect((await thoughtStatus(dir)).thoughts).toMatchObject([{ spoken: true }])
+    }
+    expect(executed).toMatchObject(mode === 'now' ? [{ decision: '核对行程' }] : [])
+    expect((await schedule.read()).plans).toMatchObject(mode === 'later' ? [{ intent: '核对行程' }] : [])
   } finally {
     await schedule.shutdown()
     await rm(home, { recursive: true, force: true })
@@ -228,6 +255,10 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       if (op.action === 'cognition') return { social: [], strategy: [], character: [], revision: 0 }
       if (op.action === 'channelRead') return []
       if (op.action === 'wake.claim') return { intent: 'check', at: Date.now() }
+      if (op.action === 'wakeup') {
+        expect(op.edit).toEqual({ operation: 'schedule', seconds: 300, intent: '再次核对', continueGoal: true })
+        return { plans: [{ id: 'next', previousId: 'later' }], changedId: 'next' }
+      }
     }, join(home, 'sessions', 'bot.jsonl'), () => session as any, () => ({ getModel: () => model } as any),
     async (task, signal) => {
       stages.push(task.name)
@@ -235,6 +266,8 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
         if (task.name === 'understanding') expect(JSON.parse(task.task).wakeIntent).toContain('check')
         else {
           expect(task.task).not.toMatch(/wakeIntent|recentDialogue/)
+          if (result === 'later') return { name: task.name, status: 'completed',
+            text: '{"activity":{"mode":"later","seconds":300,"intent":"再次核对"}}' }
           if (result !== 'rest') expect(JSON.parse(task.task)).toMatchObject({
             fatigue: 100, interests: [{ topic: '星云', strength: 45 }]
           })
@@ -307,7 +340,16 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       result = 'rest'
       stages.length = 0
       expect(await runtime.wake('rest')).toBe('completed')
+      expect((await thoughtStatus(join(home, 'runtime'))).fatigue).toBe(88)
       expect(stages).toEqual(['understanding', 'decision'])
+      result = 'later'
+      stages.length = 0
+      expect(await runtime.wake('later')).toBe('completed')
+      expect(stages).toEqual(['understanding', 'decision'])
+      expect(commands.filter(op => op === 'wakeup')).toHaveLength(1)
+      expect(historyPage(join(home, 'runtime'), 'wakeup', 0, 2).items).toMatchObject([
+        { decision: 'later', nextStep: 'next' }, { decision: 'silent' }
+      ])
       expect(messages).toHaveLength(1)
     }
     if (mode === 'direct') {

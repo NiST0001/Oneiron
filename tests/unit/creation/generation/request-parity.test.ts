@@ -55,14 +55,14 @@ async function submit(project: CreationProject) {
   return { job, files }
 }
 
-it('即梦的 --prompt 将角色设定与分镜分开，年龄和原图按角色归组', async () => {
+it('即梦的 --prompt 将角色设定与分镜分开，只附原图并省去年龄', async () => {
   const project = scene({ director: { prompt: '@〔千早爱音#actor〕 在赛博朋克城市里走路。' } })
   project.types[0].fields.push({ name: '年龄', kind: 'number' })
   Object.assign(project.entities[0], { name: '千早爱音', description: '', values: { 年龄: 16 }, coverId: 'base' })
   const { job, files } = await submit(project)
   expect(files).toEqual([picture('base')])
   expect(job.input.prompt.split('\n\n')).toEqual([
-    '【角色】千早爱音\n年龄：16\n主图：参考图 1',
+    '千早爱音\n外观参考：参考图 1',
     expect.stringContaining('千早爱音 在赛博朋克城市里走路。')
   ])
 })
@@ -73,7 +73,7 @@ it('角色的普通音频参考在实际提交时标明音色用途', async () =
   project.entities[0].assetIds.push('voice')
   const { job, files } = await submit(project)
   expect(files).toEqual([picture('base'), resolve('/fixture/assets/sample.wav')])
-  expect(job.input.prompt).toContain('【角色】小满\n描述：常服\n外观参考：参考图 1；音色参考：参考音频 1')
+  expect(job.input.prompt).toContain('小满\n描述：常服\n外观参考：参考图 1；音色参考：参考音频 1')
 })
 
 it('实体的声音和形象沿同一角色绑定到实际上传文件，预演视频占第一个视频编号', async () => {
@@ -86,9 +86,9 @@ it('实体的声音和形象沿同一角色绑定到实际上传文件，预演�
   project.entities[0].variants[0].assetIds = ['rain', 'motion', 'voice']
   const { job, files } = await submit(project)
   expect(files).toEqual([resolve('/fixture/animatic.mp4'), picture('sun'), picture('rain'),
-    resolve('/fixture/assets/motion.mp4'), resolve('/fixture/assets/speech.wav')])
-  expect(job.input.prompt).toContain('小满·雨衣回头')
-  expect(job.input.prompt).toContain('音色：低语\n外观参考：参考图 2；动态参考：参考视频 2；声音样本：参考音频 1')
+    resolve('/fixture/assets/speech.wav')])
+  expect(job.input.prompt).toContain('小满回头')
+  expect(job.input.prompt).toContain('外观参考：参考图 2；音色参考：参考音频 1')
 })
 
 it('视频预览按实际服务改写参考标记，保留选角与原件顺序，锁轨后停止提交', async () => {
@@ -101,7 +101,9 @@ it('视频预览按实际服务改写参考标记，保留选角与原件顺序�
   expect(plan.references?.map(a => a.id)).toEqual(['rain', 'base'])
   expect(plan.input.prompt).toContain('@image1')
   expect(plan.submissionPrompt).toContain('Image 1；Image 2')
-  expect(plan.submissionPrompt).toContain('小满·雨衣')
+  expect(plan.submissionPrompt).toContain('小满站在桥头')
+  expect(plan.submissionPrompt).not.toMatch(/雨衣|低语/)
+  expect(plan.input.entities).toEqual([rain])
   project.sequences[0].tracks[0].locked = true
   await expect(runGeneration(new CreationProjects('/fixture'), open, 'generate.confirm', args, 'window', () => {}))
     .rejects.toThrow('解锁')
@@ -128,7 +130,7 @@ it('不同镜头用 ID 指定同名角色的同名变体，提交保留两套造
   project.entities[0].variants[0].description = '红衣'
   const { job, files } = await submit(project)
   expect(job.input.entities).toEqual([other, rain])
-  expect(job.input.prompt).toMatch(/^【角色】小满·雨衣\n描述：绿衣\n外观参考：参考图 1\n\n【角色】小满·雨衣\n描述：红衣\n音色：低语\n外观参考：参考图 2\n\n[\s\S]*站位：小满·雨衣靠右\n镜头 2 .*小满·雨衣回头/)
+  expect(job.input.prompt).toMatch(/^小满\n描述：绿衣\n外观参考：参考图 1\n\n小满\n描述：红衣\n外观参考：参考图 2\n\n[\s\S]*站位：小满靠右\n镜头 2 .*小满回头/)
   expect(files).toEqual([picture('sun'), picture('rain')])
   delete project.sequences[0].tracks[0].shots![0].entities
   await expect(prepare(project)).rejects.toThrow('重名')
@@ -142,8 +144,8 @@ it('关键帧按本镜选角解释裸名，显式变体优先；镜内引用沿�
     { id: 'b', at: 150, assetId: 'base', submit: false, prompt: '@小满回头', fields: { 回忆: '@小满·雨衣' } }
   ] })
   const { job, files } = await submit(project)
-  expect(job.input.prompt).toContain('小满·雨衣出门')
-  expect(job.input.prompt).toContain('小满·夏装回头；回忆：小满·雨衣')
+  expect(job.input.prompt).toContain('小满出门')
+  expect(job.input.prompt).toContain('小满回头；回忆：小满')
   expect(files).toEqual([picture('rain'), picture('sun')])
 })
 
@@ -176,7 +178,7 @@ it('仅预演的主图与同帧辅助图、实体封面重合时，自动补图�
   project.entities[0].coverId = 'base'
   project.entities[0].assetIds.push('sun')
   const { job, files } = await submit(project)
-  expect(job.input.prompt).toContain('【角色】小满\n描述：常服')
+  expect(job.input.prompt).toContain('小满\n描述：常服')
   expect(files).toEqual([picture('sun')])
   project.sequences[0].tracks[0].director = { prompt: '', assetIds: ['base'] }
   expect((await submit(project)).files).toEqual([picture('base'), picture('sun')])

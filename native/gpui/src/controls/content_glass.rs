@@ -15,7 +15,8 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_global(crate::p4_models::panel_style::notifications::NotificationGlass(
         |window, cx, radius| crate::glass_window::RootView::notification_plate(window, cx, radius)
             .or_else(|| Some(gpui::div().absolute().inset_0().rounded(gpui::px(radius))
-                .bg(coating(0x272422, 0., 0., false)).into_any_element()))));
+                .bg(if picker_window(window, cx) { picker_material(window, 0., true) } else { notification_coating() })
+                .into_any_element()))));
     cx.set_global(PanelGlass {
         regular: |radius, lift| floating(radius, lift, false).into_any_element(),
         selection: |radius, lift| selection_card(radius, lift, false).into_any_element(),
@@ -293,17 +294,26 @@ impl RenderOnce for Surface {
     }
 }
 
-// The compositor owns the blurred desktop. Only composite the local coating
-// into the transparent window; the workspace's opaque wall would hide it.
-pub(crate) fn coating(base: u32, lift: f32, direction: f32, tooltip: bool) -> gpui::Background {
+pub(super) fn picker_window(window: &Window, cx: &App) -> bool {
+    crate::system::file_picker::window_palette(window, cx) == Some(crate::theme::NativePalette::DivisionDark)
+}
+
+pub(super) fn picker_material(window: &Window, lift: f32, tooltip: bool) -> gpui::Background {
+    let mouse = window.mouse_position();
+    let origin = window.bounds().origin;
+    gpui::Background::picker_glass([mouse.x.into(), mouse.y.into()], [origin.x.into(), origin.y.into()],
+        window.scale_factor(), lift, tooltip)
+}
+
+fn notification_coating() -> gpui::Background {
     use gpui::{linear_color_stop, linear_gradient, rgb};
-    let style = oneiron_ui::material::derive_glass_style(base, 1.);
+    let style = oneiron_ui::material::derive_glass_style(0x272422, 1.);
     let stop = |shine, position| {
         let ink = rgb(style.base_rgb).blend(rgb(0xffffff).opacity(shine));
-        linear_color_stop(ink.opacity(if tooltip { 1. } else { style.base_opacity }), position)
+        linear_color_stop(ink.opacity(style.base_opacity), position)
     };
-    linear_gradient(155. + direction * 35.,
-        stop(style.reflection_opacity * (0.65 + lift), 0.),
+    linear_gradient(155.,
+        stop(style.reflection_opacity * 0.65, 0.),
         stop(style.reflection_opacity * 0.08, 1.))
 }
 
@@ -317,17 +327,16 @@ impl Surface {
                 lease.register_control(bounds, anchor(bounds), self, window);
                 return None;
             }
-            let palette = crate::system::file_picker::window_palette(window, cx)?;
-            if palette == crate::theme::NativePalette::Contrast { return None; }
+            if !picker_window(window, cx) { return None; }
             let face = measure_local_glass(bounds, window, |_, _| self.radius)?;
             let (target, _) = project_from(face, anchor(bounds), window.mouse_position(), self.lift, false);
             let rect = face_bounds(target);
             if self.lift > 0. { crate::p4_models::panel_style::project_label(bounds, rect); }
-            let direction = ((window.mouse_position().x - bounds.center().x) / bounds.size.width * 2.).clamp(-1., 1.);
-            Some((rect, coating(palette.colors().raised, self.lift, direction * self.lift, false)))
+            Some(rect)
         }, move |bounds, local, window, _| {
-            if let Some((rect, coat)) = local {
-                window.paint_quad(gpui::fill(rect, coat).corner_radii(gpui::px(self.radius)));
+            if let Some(rect) = local {
+                let glass = picker_material(window, self.lift, false);
+                window.paint_quad(gpui::fill(rect, glass).corner_radii(gpui::px(self.radius)));
             }
             if self.lift > 0. { paint_lift(bounds, self.radius, self.lift, window); }
         }).absolute().inset_0().size_full()

@@ -1,4 +1,4 @@
-import type { SubagentThinkingLevel as ThinkingLevel } from './subagents'
+import { validSubagentSetting, type SubagentThinkingLevel as ThinkingLevel } from './subagents'
 
 export interface BotModel { provider: string; id: string }
 export type Stage = 'understanding' | 'decision' | 'action'
@@ -6,8 +6,17 @@ export interface RoleProfile { model: BotModel | null; thinkingLevel: ThinkingLe
 export const defaultBotWindow = { contextTurns: 32, contextTokens: 128_000 }
 /** 0 leaves a child session unbounded. */
 export const defaultBotLimits = { stageMaxTurns: 0, workerMaxTurns: 0, reflectionSeedCount: 1, reflectionFanout: 3 }
-export const thoughtDefaults = { randomness: 65, depth: 3, moodSwing: 25, initiative: 50 }
-export type ThoughtSettings = typeof thoughtDefaults
+export const thoughtRangeDefaults = { minMinutes: 10, maxMinutes: 90 }
+export type ThoughtRange = typeof thoughtRangeDefaults
+export type ThoughtSettings = Partial<ThoughtRange> & { randomness: number; depth: number; moodSwing: number; initiative: number }
+export const thoughtDefaults: ThoughtSettings = { ...thoughtRangeDefaults, randomness: 65, depth: 3, moodSwing: 25, initiative: 50 }
+export function thoughtRange(settings?: Partial<ThoughtRange>): ThoughtRange {
+  const { minMinutes, maxMinutes } = { ...thoughtRangeDefaults, ...settings }
+  if (!validSubagentSetting('timeoutMinutes', minMinutes) || !validSubagentSetting('timeoutMinutes', maxMinutes) || minMinutes > maxMinutes) {
+    throw new Error('随机思考间隔需为 1–35791 分钟的整数，最短间隔须小于或等于最长间隔')
+  }
+  return { minMinutes, maxMinutes }
+}
 export type RecallMode = 'weight' | 'recent' | 'mood' | 'neglected' | 'random'
 export const childTurnLimit = (turns: number | undefined) => turns && turns > 0 ? turns : Number.MAX_SAFE_INTEGER
 export const toolMind = {
@@ -193,6 +202,7 @@ export type BotOperation =
   | { action: 'group'; turnId?: string; request: import('./desktop-protocol/bot-groups').MemberRequest }
   | { action: 'wakeup'; edit: WakeEdit }
   | { action: 'wake.claim'; id: string }
+  | { action: 'thought.changed' }
   | { action: 'workers' }
   | { action: 'worker.save'; session: string; worker: WorkerRecord }
   | { action: 'cognition'; query: string; memoryIds?: string[]; withAccounts?: boolean }

@@ -230,23 +230,33 @@ it('keeps explicitly read-only mutation refusal and its original control orderin
   } finally { await h.dispose() }
 })
 
-it('waits for the actual final output callback before finishing stop', async () => {
+it.each(['open', 'eof', 'write-error'])('waits for the actual final output callback before finishing stop (%s)', async mode => {
   const h = harness()
   try {
     await handshake(h.peer); await tick()
     const original = h.output.write.bind(h.output)
-    let finish!: () => void
+    let finish!: (failure?: Error) => void
     vi.spyOn(h.output, 'write').mockImplementation(((bytes: Uint8Array, callback: (error?: Error | null) => void) => {
       const message = JSON.parse(Buffer.from(bytes.subarray(4)).toString())
-      if (message.kind === 'stopped') return original(bytes, error => { finish = () => callback(error) })
+      if (message.kind === 'stopped') return original(bytes, error => { finish = failure => callback(failure ?? error) })
       return original(bytes, callback)
     }) as typeof h.output.write)
     let settled = false
     void h.server.finally(() => { settled = true }).catch(() => {})
     await h.peer.send({ kind: 'shutdown' })
-    expect(await h.peer.next()).toEqual({ kind: 'stopped' }); await tick()
+    expect(await h.peer.next()).toEqual({ kind: 'stopped' })
+    // The native guardian drops ChildStdin on receipt, even before the write callback runs.
+    if (mode !== 'open') h.input.end()
+    await tick()
     expect(settled).toBe(false)
-    finish(); await h.server; expect(settled).toBe(true)
+    if (mode === 'write-error') {
+      finish(new Error('final write failed'))
+      await expect(h.server).rejects.toThrow('final write failed')
+    } else {
+      finish()
+      await h.server
+      expect(h.output.writableFinished).toBe(true)
+    }
   } finally { await h.dispose() }
 })
 

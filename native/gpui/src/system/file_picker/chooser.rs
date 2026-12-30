@@ -91,7 +91,14 @@ impl Render for Chooser {
         let popup = gpui_base::DialogPopup::new().relative().flex().flex_col().overflow_hidden()
             .w(window.viewport_size().width).bg(background(self.palette).1).text_color(rgb(colors.text)).text_size(px(17.));
         let body = panel::overlay(self.picker.clone(), self.project.as_deref(), popup, self.palette, window, cx);
-        div().relative().size_full().children(body)
+        div().relative().size_full()
+            .when(self.palette != NativePalette::Contrast, |root| root.child(gpui::canvas(|_, _, _| (), |_, _, window, _| {
+                // The dialog occludes its parent. Follow motion inside a single hitbox too.
+                window.on_mouse_event(|_: &gpui::MouseMoveEvent, phase, window, _| {
+                    if phase.capture() { window.refresh(); }
+                });
+            }).absolute().inset_0()))
+            .children(body)
             .child(crate::p4_models::panel_style::notifications::mount(self.palette, 0., window, cx))
     }
 }

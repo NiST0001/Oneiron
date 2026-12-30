@@ -1264,7 +1264,7 @@ it('窗口、会话与智能体共用修订和撤销栈，变体草案仅经窗�
   ] }, 'bot')
   const draft = await open(a.id)
   expect(draft.jobs).toMatchObject([{ status: 'draft', input: { entities: [{ entityId: hero.id, variantId: hero.variants[0].id }],
-    prompt: expect.stringContaining('白斗篷') } }])
+    prompt: '阿岚 走进雪地' } }])
   const confirm = { ...target(draft), ids: [draft.jobs[0].id] }
   await expect(send('generate.confirm', confirm, 'bot')).rejects.toThrow()
   expect(runVisual).not.toHaveBeenCalled()
@@ -1373,8 +1373,8 @@ it('会话与智能体在同一工程分别拟定草案，按阶段合并确认�
   })))
   for (const [view, job] of vi.mocked(runVisual).mock.calls) {
     expect(view.project.assets).toEqual([portrait, lamp])
-    expect(job.input.prompt).toContain(job.origin?.startsWith('会话') ? '白斗篷' : '蓝短袖')
-    expect(job.input.prompt).toContain('黄铜')
+    expect(job.input.prompt).toContain('阿岚 举起 提灯')
+    expect(job.input.prompt).not.toMatch(/白斗篷|蓝短袖|黄铜|冬装|夏装/)
   }
   expect(await readFile(drafts.assets.find(a => a.id === portrait.id)!.thumbnail!)).toEqual(makeStaticPng())
 

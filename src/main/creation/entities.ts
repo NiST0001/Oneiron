@@ -300,7 +300,7 @@ function resolveLook(project: CreationProject, ref: EntityRef, assets: Map<strin
     name: variant ? `${entity.name}·${variant.name}` : entity.variantMode ? `${entity.name}·${entity.baseName ?? '变体 1'}` : entity.name,
     description: '', values: {}, assetIds: [], ...readLook(merged, type, assets)
   }
-  return { type: entity.tags?.length ? { ...type, name: entity.tags.join('、') } : type, look }
+  return { name: entity.name, type, look }
 }
 
 export function resolveEntity(project: CreationProject, ref: EntityRef): EntityLook & { name: string } {
@@ -374,7 +374,7 @@ export function mentions(project: CreationProject,
     cursor = start + length
     // Compiled directions have already contributed their IDs. Two shots may use the same label for different looks.
     if (input.trackId && pinned.length && input.mode !== 'tts') {
-      prompt += exact[0].name
+      prompt += tag ? tag(pinned[0].ref) : exact[0].name
       continue
     }
     const byEntity = exact.filter(({ ref }) => scope?.some(id => id.entityId === ref.entityId))
@@ -411,7 +411,8 @@ export function resolveGenerationInput(project: CreationProject, input: Generati
       + Number(input.mode === 'animatic' && item.kind === 'video')
     return materialTags ? `@${item.kind}${index}` : `${item.kind === 'image' ? '参考图' : item.kind === 'audio' ? '参考音频' : '参考视频'} ${index}`
   }
-  const prompt = mentions(project, { ...input, prompt: assetMentions(project, input.prompt, material), materialTags }, add)
+  const prompt = mentions(project, { ...input, prompt: assetMentions(project, input.prompt, material), materialTags }, add,
+    ref => input.mode === 'tts' ? '' : project.entities.find(entity => entity.id === ref.entityId)!.name)
   // Exclude preview-only frames before numbering automatic references.
   const local = new Set<string>()
   if (input.trackId && input.kind === 'video') {
@@ -423,39 +424,27 @@ export function resolveGenerationInput(project: CreationProject, input: Generati
   }
   const voices = new Set<string>()
   for (const ref of refs.values()) {
-    const { type, look } = resolveLook(project, ref, assets)
-    if (look.voice) voices.add(look.voice)
-    if (input.mode === 'tts') continue
-    const parts: string[] = []
-    const media = new Map<string, string[]>()
-    const accepts = (item: Asset) => item.kind !== 'text' && !local.has(item.id) &&
-      (input.kind === 'video' || (input.kind === 'image' && item.kind === 'image'))
-    const attach = (id: string, role: string) => {
-      if (!accepts(asset(assets, id))) return
-      const roles = media.get(id) ?? []
-      if (role) roles.push(role)
-      media.set(id, roles)
+    const { name, type, look } = resolveLook(project, ref, assets)
+    if (input.mode === 'tts') {
+      if (look.voice) voices.add(look.voice)
+      continue
     }
-    if (look.coverId) attach(look.coverId, '主图')
-    for (const id of look.assetIds) attach(id, '')
-    for (const { name, kind } of type.fields) {
-      if (!Object.hasOwn(look.values, name)) continue
-      const value = look.values[name]
-      if (value === '') continue
-      if (kind === 'image' || kind === 'audio' || kind === 'video') attach(String(value), name)
-      else parts.push(`${name}：${value}`)
+    const accepts = (item: Asset) => !local.has(item.id) && (item.kind === 'image'
+      ? input.kind === 'image' || input.kind === 'video'
+      : item.kind === 'audio' && input.kind === 'video')
+    const media = new Set(look.coverId ? [look.coverId, ...look.assetIds] : look.assetIds)
+    // The editor groups these legacy slots with ordinary image and audio references.
+    for (const field of type.fields) {
+      if ((field.name === '三视图' && field.kind === 'image') || (field.name === '声音样本' && field.kind === 'audio')) {
+        const id = look.values[field.name]
+        if (typeof id === 'string' && id) media.add(id)
+      }
     }
-    const bindings = Array.from(media, ([id, roles]) => {
-      const item = asset(assets, id)
-      const purpose = item.kind === 'audio' ? '音色参考' : item.kind === 'image' ? '外观参考' : '动态参考'
-      return `${roles.join('、') || purpose}：${material(item)}`
-    })
-    const expand = (text: string) => assetMentions(project, text, item =>
-      accepts(item) ? material(item) : local.has(item.id) ? '仅本机预演' : item.name)
-    const lines = [`【${type.name}】${look.name}`]
-    if (look.description.trim()) lines.push(`描述：${expand(look.description.trim())}`)
-    if (parts.length) lines.push(parts.map(expand).join('；'))
-    if (look.voice && input.kind === 'video') lines.push(`音色：${look.voice}`)
+    const bindings = [...media].map(id => asset(assets, id)).filter(accepts).map(item =>
+      `${item.kind === 'audio' ? '音色参考' : '外观参考'}：${material(item)}`)
+    const lines = [name]
+    const description = assetMentions(project, look.description, item => accepts(item) ? material(item) : '').trim()
+    if (description) lines.push(`描述：${description}`)
     if (bindings.length) lines.push(bindings.join('；'))
     descriptions.push(lines.join('\n'))
   }

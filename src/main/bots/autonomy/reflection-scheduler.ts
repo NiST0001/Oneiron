@@ -1,17 +1,30 @@
+import type { ThoughtRange } from '../../../shared/bots'
 import type { BotCollection } from '../collection'
-import { botReflectionIdleDelay } from './reflection-cycle'
+import { botReflectionIdleDelay, reflectionInterval } from './reflection-cycle'
 
 export interface BotReflectionSchedulerPort {
-  bots: Pick<BotCollection, 'list' | 'open' | 'reflectionEnabled'> & Partial<Pick<BotCollection, 'thoughtPace'>>
+  bots: Pick<BotCollection, 'list' | 'open' | 'reflectionEnabled' | 'thoughtTiming'>
   reflect(cwd: string, sessionPath: string): Promise<string>
 }
 
-/** One software-owned timer per active cognition Bot; fires while the conversation stays closed. */
+const minute = 60_000
+interface Clock {
+  timer?: NodeJS.Timeout
+  randomAt?: number
+  range?: ThoughtRange
+  retryAt?: number
+  reviewedAt?: number
+  handledDue?: number
+  busy?: boolean
+  dirty?: boolean
+  revision?: number
+}
+
+/** Random and state-driven reviews share one clock, including while the conversation stays closed. */
 export class BotReflectionScheduler {
-  private readonly timers = new Map<string, NodeJS.Timeout>()
-  private readonly running = new Set<string>()
+  private readonly clocks = new Map<string, Clock>()
   private stopped = false
-  private active = new Set<string>()
+  private revision = 0
 
   constructor(private readonly port: BotReflectionSchedulerPort) {}
 
@@ -25,59 +38,106 @@ export class BotReflectionScheduler {
 
   async refresh() {
     if (this.stopped) return
-    const active = new Set<string>()
-    this.active = active
+    const revision = ++this.revision
     const rows = await this.port.bots.list()
-    if (this.stopped || active !== this.active) return
-    for (const row of rows) {
-      if (row.status === 'active' && row.mode === 'cognition') active.add(row.botId)
-    }
-    for (const [botId, timer] of this.timers) {
-      if (!active.has(botId)) { clearTimeout(timer); this.timers.delete(botId) }
-    }
-    await Promise.all([...active].map(async botId => {
+    if (revision !== this.revision) return
+    const candidates = rows.filter(row => row.status === 'active' && row.mode === 'cognition')
+    const ids = new Set(candidates.map(row => row.botId))
+    for (const id of this.clocks.keys()) if (!ids.has(id)) this.retire(id)
+    await Promise.all([...ids].map(async botId => {
       const enabled = await this.port.bots.reflectionEnabled(botId)
-      if (active !== this.active || this.stopped) return
-      if (enabled === false) {
-        active.delete(botId)
-        clearTimeout(this.timers.get(botId))
-        this.timers.delete(botId)
-      } else if (!this.timers.has(botId) && !this.running.has(botId)) await this.schedule(botId)
+      if (revision !== this.revision) return
+      if (enabled === false) return this.retire(botId)
+      const clock: Clock = this.clocks.get(botId) ?? {}
+      clock.revision = revision
+      this.clocks.set(botId, clock)
+      await this.signal(botId)
     }))
   }
 
   stop() {
     this.stopped = true
-    for (const timer of this.timers.values()) clearTimeout(timer)
-    this.timers.clear()
+    ++this.revision
+    for (const clock of this.clocks.values()) clearTimeout(clock.timer)
+    this.clocks.clear()
   }
 
-  private async schedule(botId: string) {
-    const pace = await this.port.bots.thoughtPace?.(botId).catch(error => {
-      console.warn('[oneiron] bot thought pace:', error)
-      return 100
-    })
-    if (this.stopped || !this.active.has(botId) || this.timers.has(botId) || this.running.has(botId)) return
-    const timer = setTimeout(() => {
-      this.timers.delete(botId)
-      if (this.stopped) return
-      this.running.add(botId)
-      void this.run(botId).catch(error => console.warn('[oneiron] bot reflection failed:', error)).finally(() => {
-        this.running.delete(botId)
-        if (!this.stopped && this.active.has(botId)) return this.schedule(botId)
-      })
-    }, botReflectionIdleDelay(pace))
-    timer.unref()
-    this.timers.set(botId, timer)
+  private retire(botId: string) {
+    const clock = this.clocks.get(botId)
+    clearTimeout(clock?.timer)
+    // A re-enabled Bot still waits for its previous dispatch to settle.
+    if (clock?.busy) clock.revision = undefined
+    else this.clocks.delete(botId)
   }
 
-  private async run(botId: string) {
-    const active = this.active
-    if (!await this.port.bots.reflectionEnabled(botId, true)) {
-      if (active === this.active) active.delete(botId)
-      return
+  private async release(botId: string, clock: Clock) {
+    clock.busy = false
+    if (clock.revision === undefined) this.clocks.delete(botId)
+    else if (clock.dirty) await this.signal(botId)
+  }
+
+  async signal(botId: string): Promise<void> {
+    const clock = this.clocks.get(botId)
+    if (!clock || clock.revision !== this.revision) return
+    if (clock.busy) { clock.dirty = true; return }
+    clearTimeout(clock.timer)
+    clock.busy = true
+    clock.dirty = false
+    try {
+      const timing = await this.port.bots.thoughtTiming(botId)
+      if (clock.revision !== this.revision || clock.dirty) return
+      const now = Date.now()
+      const { range } = timing
+      if (clock.randomAt === undefined || clock.range?.minMinutes !== range.minMinutes || clock.range.maxMinutes !== range.maxMinutes) {
+        clock.range = range
+        clock.randomAt = now + botReflectionIdleDelay(timing.pace, undefined, range)
+      }
+      const due = timing.dueAt === clock.handledDue ? undefined : timing.dueAt
+      const last = Math.max(timing.lastReviewAt ?? -Infinity, clock.reviewedAt ?? -Infinity)
+      // Only the random candidate follows the user range. State-driven reviews
+      // keep their own ten-minute spacing even when the random minimum is shorter.
+      const random = Math.max(clock.randomAt, last + range.minMinutes * minute)
+      const triggered = Math.max(due ?? Infinity, last + reflectionInterval)
+      const at = Math.max(Math.min(random, triggered), clock.retryAt ?? 0)
+      clock.timer = setTimeout(() => void this.run(botId, clock, due), Math.max(0, at - now))
+      clock.timer.unref()
+    } catch (error) {
+      console.warn('[oneiron] bot thought timing:', error)
+      if (clock.revision === this.revision && !clock.dirty) {
+        clock.timer = setTimeout(() => void this.signal(botId), minute)
+        clock.timer.unref()
+      }
+    } finally { await this.release(botId, clock) }
+  }
+
+  private async run(botId: string, clock: Clock, due?: number) {
+    const current = () => clock.revision === this.revision && !clock.dirty
+    if (!current()) return
+    clock.busy = true
+    try {
+      const enabled = await this.port.bots.reflectionEnabled(botId, true)
+      if (!current()) return
+      if (!enabled) return this.retire(botId)
+      const { cwd, sessionPath } = await this.port.bots.open(botId)
+      if (!current()) return
+      const startedAt = Date.now()
+      const result = sessionPath && await this.port.reflect(cwd, sessionPath)
+      if (result === '当前会话不空闲，跳过本次自发思维' || result === '已有到期唤醒计划，稍后再思考') {
+        clock.retryAt = Date.now() + minute
+        return
+      }
+      clock.reviewedAt = Date.now()
+      if (due !== undefined && due <= startedAt && result !== '自发思维休息') clock.handledDue = due
+      clock.retryAt = undefined
+      clock.randomAt = undefined
+    } catch (error) {
+      console.warn('[oneiron] bot reflection failed:', error)
+      // A failed reflection may already have used a model. Resume at the next random opportunity.
+      clock.handledDue = due
+      clock.randomAt = clock.retryAt = undefined
+    } finally {
+      clock.dirty = true
+      await this.release(botId, clock)
     }
-    const { cwd, sessionPath } = await this.port.bots.open(botId)
-    if (sessionPath) await this.port.reflect(cwd, sessionPath)
   }
 }

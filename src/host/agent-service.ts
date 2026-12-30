@@ -239,6 +239,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
     bots,
     reflect: (cwd, sessionPath) => bridge.reflectBot(cwd, sessionPath)
   })
+  if (bots && botReflection) bots.onThoughtChanged = id => { void botReflection.signal(id) }
   const git = new GitService()
   // The original service synchronously emits its own write readback. Conflict
   // routes publish only after the domain independently checks that snapshot.

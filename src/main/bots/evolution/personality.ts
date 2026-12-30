@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { retention } from './decay'
 import type { BotOperation, Dimension, Fact, Insight, Mind } from '../../../shared/bots'
 
 const purposes = {
@@ -26,7 +27,7 @@ export interface MindEdit { revision: number; id: string; edit: 'lock' | 'reset'
 
 export const halfLife = 180 * 86400000
 export const visible = (item: Feature, now: number) => ({ ...item, confidence: item.locked ? item.confidence :
-  item.confidence * 0.5 ** (Math.max(0, now - item.updated) / halfLife) })
+  item.confidence * retention(Math.max(0, now - item.updated), halfLife) })
 const clamp = (x: number, min = 0) => Math.max(min, Math.min(1, x))
 
 const day = 86_400_000
@@ -41,7 +42,7 @@ function influence(prior: Feature | undefined, sources: Evidence[], now: number)
     if (!trust) continue
     const gap = last == null ? Infinity : Math.max(0, at - last)
     repetition *= Math.exp(-3 * gap / day)
-    mass += trust * 0.5 ** ((now - at) / halfLife) / (1 + repetition) ** 2
+    mass += trust * retention(now - at, halfLife) / (1 + repetition) ** 2
     repetition += trust
     last = Math.max(last ?? at, at)
   }

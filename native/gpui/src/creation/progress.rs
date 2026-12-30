@@ -214,7 +214,7 @@ impl CreationPanel {
         let Some(task) = Task::request(self.page, label(&request.params["operation"]), &request.params["args"],
             &self.data["project"]) else { return };
         self.activity.state(cx).update(cx, |state, cx| {
-            if matches!(label(&request.params["operation"]), "render" | "render.batch") {
+            if matches!(label(&request.params["operation"]), "render" | "render.batch" | "proxies.build") {
                 state.export = Some(request.ticket);
             }
             state.pending.insert(request.ticket, task);
@@ -256,6 +256,15 @@ impl CreationPanel {
 
     pub(super) fn clip_generation(&self, sequence: &str, visible: impl Fn(&str) -> bool, cx: &mut App) -> Option<Div> {
         self.generating(|s| matches!(s, Surface::Clip(seq, key) if seq == sequence && visible(key)), cx)
+    }
+
+    pub(super) fn center_activity(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+        let state = self.activity.state(cx).read(cx);
+        let pending: Vec<_> = state.pending.iter().map(|(id,t)| (*id,t.title,t.percent,t.detail.clone())).collect();
+        pending.into_iter().map(|(id,title,value,detail)| {
+            style::actions().child(meter(format!("center-{id}").into(), title, value, self.palette, window, cx).flex_1())
+                .child(studio::caption(&detail, self.palette).truncate())
+        }).collect()
     }
 
     pub(super) fn activity_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {

@@ -15,26 +15,34 @@ export class WakeTurn {
   psyche?: Psyche
   drive?: Awaited<ReturnType<typeof thoughtStatus>>
   private nextStep?: string
-  constructor(readonly id: string) {}
+  constructor(readonly id: string, readonly immediate = false) {}
 
-  link({ plans, changedId }: { plans: WakePlan[]; changedId?: string }) {
+  link({ plans, changedId }: { plans: WakePlan[]; changedId?: string }, continueGoal = false) {
     const changed = plans.find(plan => plan.id === changedId)
-    this.nextStep = nextStep(plans, this.id, changed?.previousId === this.id ? changed.id : this.nextStep)
+    // Immediate turns have no claimed plan for the scheduler to use as previousId.
+    if (changed && (changed.previousId === this.id || (continueGoal && !changed.previousId))) {
+      this.nextStep = changed.id
+    } else if (!plans.some(plan => plan.id === this.nextStep && !plan.previousId)) {
+      this.nextStep = nextStep(plans, this.id, this.nextStep)
+    }
   }
 
   finish(runtime: string, record: WakeRecord, status: string, model: unknown): WakeResult {
     const at = Date.now(), { id, nextStep } = this
     try { appendHistory(runtime, 'wakeup', at, { ...record, planId: id, status, model, nextStep }) }
     catch (error) { console.warn('记录唤醒历史失败', error) }
-    return { id, at, status, nextStep, summary: record.summary, assessment: record.assessment }
+    return { id, at, status, nextStep, decision: record.decision, immediateGoalId: record.immediateGoalId, summary: record.summary, assessment: record.assessment }
   }
 }
 
 export interface WakeRecord {
+  source?: string
+  decision?: WakeResult['decision']
+  immediateGoalId?: string
   assessment?: unknown
   started: number
   intent: string
-  scheduled: number
+  scheduled?: number
   previousId?: string
   summary?: string
   message?: string

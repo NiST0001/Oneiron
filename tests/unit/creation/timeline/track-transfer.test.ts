@@ -7,6 +7,7 @@ import { trackSelection } from '../../../../src/main/creation/assets-track'
 import { runVisual } from '../../../../src/main/creation/providers'
 import { applyEntityEdit } from '../../../../src/main/creation/entities'
 import { runGeneration } from '../../../../src/main/creation/generation'
+import { visitDependencies } from '../../../../src/main/creation/project-reports/dependencies'
 import { CreationProjects } from '../../../../src/main/creation/projects'
 import { compileTrack } from '../../../../src/main/creation/storyboard'
 import { applyTimelineEdit, selectVersion } from '../../../../src/main/creation/timeline'
@@ -72,6 +73,43 @@ async function fixture() {
   return { send, target, source, root, projects }
 }
 
+it('剧本行随片段保存、复制和转素材，生成请求与跨工程发送省去原文', async () => {
+  const { source, target, projects, root } = await fixture()
+  const p = source.project
+  const scriptLink = { assetId: 'scene.md', line: 1, text: '剧本里的独白', before: '', after: '转场', updatedAt: 12 }
+  await writeFile(join(dirname(source.entry.file), scriptLink.assetId), `${scriptLink.text}\n转场`)
+  p.assets.push({ id: 'scene.md', kind: 'text', name: 'scene.md', path: 'scene.md', tags: [], folder: '', updatedAt: 12 })
+  const sequenceId = 'linked'
+  applyTimelineEdit(p, 'sequences.save', { sequence: { id: sequenceId, tracks: [{ id: 'lane', kind: 'video',
+    clips: [{ id: 'still', assetId: 'opening.png', start: 0, duration: 30, offset: 0, scriptLink }],
+    generations: [{ id: 'gen', kind: 'aiVideo', start: 30, duration: 30, director: { prompt: '街景' }, scriptLink }]
+  }] } })
+  await projects.checkpoint(source)
+  const open = await new CreationProjects(join(root, 'profile')).open(p.id)
+  const project = open.project
+  const sequence = () => project.sequences.find(s => s.id === sequenceId)!
+  const locations: string[] = []
+  await visitDependencies(open, ({ role, from }) => {
+    if (role === 'script') locations.push(from.clipId ?? from.trackId!)
+  })
+  expect(locations).toEqual(['still', 'gen'])
+  const request = compileTrack(project, sequenceId, 'gen')
+  expect(request.assetIds).toEqual([])
+  expect(JSON.stringify(request)).not.toContain(scriptLink.text)
+  applyTimelineEdit(project, 'timeline.edit', { sequenceId, edits: [
+    { op: 'clips.copy', args: { ids: ['still', 'gen'], delta: 60 } },
+    { op: 'version.convert', args: { trackId: 'gen', assetId: 'first.mp4', id: 'converted' } }
+  ] })
+  const [lane, converted] = sequence().tracks
+  expect(lane.clips.map(c => c.scriptLink)).toEqual([scriptLink, scriptLink])
+  expect(lane.generations?.map(g => g.scriptLink)).toEqual([scriptLink, scriptLink])
+  expect(converted.clips[0].scriptLink).toEqual(scriptLink)
+  await transferAssets(open, target, { sequenceIds: [sequenceId] })
+  expect(JSON.stringify(target.project)).not.toContain('scriptLink')
+  expect(target.project.assets.some(a => a.kind === 'text')).toBe(false)
+  expect(converted.clips[0].scriptLink).toEqual(scriptLink)
+})
+
 it('跨工程复制导演字段中单独引用的素材并改写编号', async () => {
   const { send, source } = await fixture()
   const track = source.project.sequences[0].tracks.find(t => t.id === 'v')!
@@ -127,7 +165,7 @@ it.each([
   let open = await runGeneration(projects, source, 'generate.prepare', { inputs: [input] }, 'session:source', () => {})
   const draft = open.project.jobs.at(-1)!
   expect(draft.draft).toEqual({ prompt, assetIds })
-  expect(draft.input).toMatchObject({ prompt: `【角色】主角·夜\n描述：白袍\n主图：参考图 ${sent.length}\n\n主角·夜回望`, assetIds: sent,
+  expect(draft.input).toMatchObject({ prompt: `主角\n描述：白袍\n外观参考：参考图 ${sent.length}\n\n主角回望`, assetIds: sent,
     entities: [{ entityId: 'hero', variantId: 'look' }] })
 
   // Reconnecting after preparation changes the library original, not the approved upload.
@@ -200,7 +238,7 @@ it.each([
   expect(original).toEqual(job)
   const current = [...new Set(assetIds)].map(asset).concat(image)
   expect(next).toMatchObject({ status: 'draft', draft: job.draft, references: current,
-    input: { entities, prompt: `【角色】主角·夜\n描述：红衣\n主图：参考图 ${current.length}\n\n主角·夜回望`, assetIds: current.map(a => a.id) } })
+    input: { entities, prompt: `主角\n描述：红衣\n外观参考：参考图 ${current.length}\n\n主角回望`, assetIds: current.map(a => a.id) } })
   expect(next.remote).toEqual({ mode: 'i2i' })
   expect(next.remote!.runId).toBeUndefined()
   expect(next.quote).toBeUndefined()

@@ -91,8 +91,12 @@ it('continues reading genuine clipboard ACK after shutdown intent and rejects ot
   expect(f.broker.outcome).toBe('interface-submitted')
 })
 
-it('actual pipe close releases pending clipboard as unknown, preserving failure classification', async () => {
+it.each([false, true])('EOF before STOPPED releases pending clipboard as unknown (shutdown requested: %s)', async stopping => {
   const f = await connected()
+  if (stopping) {
+    await f.peer.send({ kind: 'shutdown' })
+    await f.shutdownEntered.promise
+  }
   f.input.end()
   await expect(f.server).rejects.toThrow()
   expect(f.service.notifyNativeDocumentClosed).toHaveBeenCalled()

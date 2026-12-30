@@ -241,7 +241,16 @@ fn run(args: &[String], started: std::time::Instant) -> Result<(), String> {
     let diagnostic_close = sidecar.as_mut().map(sidecar::Sidecar::shutdown).transpose();
     let business_close = business_owner.borrow_mut().finish_blocking();
     diagnostic_close?;
-    business_close.map_err(|code| format!("business close unverified ({code}); isolated profile retained"))?;
+    business_close.map_err(|code| {
+        if let Some(exit) = business_owner.borrow().failed_exit() {
+            installed::stage(&format!("business sidecar: {code}; {}; ready={} shutdown_requested={} stopped={}",
+                exit.status, exit.ready, exit.shutdown_requested, exit.stopped));
+            if let Some(value) = exit.status.code().filter(|value| *value != 0) {
+                return tr_format!("后台服务异常退出（退出码 {value}）。", "The background service exited with code {value}.");
+            }
+        }
+        tr_format!("后台服务关闭未确认：{code}", "Could not confirm background service shutdown: {code}")
+    })?;
     window_result
 }
 #[cfg(test)]

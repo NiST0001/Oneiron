@@ -161,12 +161,17 @@ impl Parsed {
 
 impl CreationPanel {
     pub(super) fn mention_links<M: InputModeKind>(&self, input: &Entity<InputBaseState<M>>, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        Self::editor_links(&self.data["project"], input, window, cx)
+    }
+
+    pub(super) fn editor_links<M: InputModeKind>(project: &Value, input: &Entity<InputBaseState<M>>,
+        window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let owner = cx.weak_entity();
         let cache = window.use_keyed_state(("creation-links", input.entity_id()), cx, |_, _| None::<Parsed>);
         let hits = cache.update(cx, |slot, cx| {
             let parse = |slot: &mut Option<Parsed>, cx: &App| {
                 let editor = input.read(cx);
-                Parsed::read(slot, &self.data["project"], editor.display_map().version(), editor.text())
+                Parsed::read(slot, project, editor.display_map().version(), editor.text())
             };
             let hits = parse(slot, cx);
             // A marked range delays a rename. Retry even when only IME state changed.

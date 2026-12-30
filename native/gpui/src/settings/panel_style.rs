@@ -274,7 +274,7 @@ pub fn floating<E: Styled + ParentElement>(element: E, radius: f32, lift: f32, c
 }
 
 /// The selected color continues through the write, independent of pointer admission.
-pub(crate) fn selection_gain(id: ElementId, selected: bool, palette: NativePalette, window: &mut Window, cx: &mut App) -> f32 {
+pub fn selection_gain(id: ElementId, selected: bool, palette: NativePalette, window: &mut Window, cx: &mut App) -> f32 {
     let now = cx.background_executor().now();
     let immediate = palette == NativePalette::Contrast || cx.reduce_motion() || !window.is_window_active() || !window.is_visible();
     let fade = window.use_keyed_state((id, "selection-gain"), cx, |_, _| {

@@ -211,7 +211,7 @@ impl CreationPanel {
     }
     pub(crate) fn show(&mut self, page: CreationPage, cx: &mut Context<Self>) {
         #[cfg(feature = "creation")]
-        if self.page == page && matches!(page, CreationPage::Images | CreationPage::Video | CreationPage::Nodes) && self.jobs_visible() {
+        if self.page == page && self.jobs_visible() {
             self.show_jobs(false);
             cx.notify();
             return;
@@ -227,7 +227,14 @@ impl CreationPanel {
                 if !self.finish_properties_before(page, cx) { return; }
             }
             self.opening = None;
+            #[cfg(feature = "creation")]
+            let jump = self.form["nextScript"].take();
             self.switch_page(page, "", None);
+            #[cfg(feature = "creation")]
+            if page == CreationPage::Text && let Some(id) = jump["assetId"].as_str() {
+                self.selected = id.to_owned();
+                self.form["scriptJump"] = jump;
+            }
         }
         if page == CreationPage::Images { self.form["catalogRead"] = Value::Null; }
         #[cfg(feature = "creation")]
@@ -480,7 +487,8 @@ impl CreationPanel {
         let has_project = self.has_project();
         let studio = has_project && matches!(self.page, Images | Video | Nodes);
         let desk = has_project && matches!(self.page, Images | Video | Nodes | Text);
-        let inbox = studio && self.jobs_visible();
+        let center = self.form["taskCenter"] == true;
+        let inbox = has_project && self.jobs_visible() && (studio || center);
         let mut bar = style::actions().min_w_0();
         if has_project {
             let name = label(&project["name"]);
@@ -500,14 +508,21 @@ impl CreationPanel {
             bar = bar.child(style::Projected(switch.0.tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), forced)).into())));
             bar = bar.child(self.action("creation-permissions", crate::i18n::tr("协作授权"), window, cx,
                 |this, cx| this.show(Permissions, cx)).selected(self.page == Permissions));
+            bar = bar.child(self.action("creation-center", &crate::tr_format!("任务中心", "Task center"), window, cx, move |this, _| {
+                this.show_jobs(!center);
+                this.form["taskCenter"] = json!(!center);
+            }).selected(center));
             if studio {
                 let count = self.module_jobs().count();
                 let title = if self.page == Nodes { crate::tr_format!("本节点任务 · {count}", "Node tasks · {count}") }
                     else if count == 0 { crate::i18n::tr("生成任务").into() } else { crate::tr_format!("生成任务 · {count}", "Generation tasks · {count}") };
                 let available = self.page != Nodes || inbox || studio::find(&project["nodes"], &self.selected).is_some();
-                let button = self.action("creation-inbox", &title, window, cx, move |this, _| this.show_jobs(!inbox))
+                let button = self.action("creation-inbox", &title, window, cx, move |this, _| {
+                    this.show_jobs(center || !inbox);
+                    this.form["taskCenter"] = Value::Null;
+                })
                     .when(!available, |b| style::Projected(b.0.disabled(true)));
-                bar = bar.child(studio::active(button, inbox, p, window, cx));
+                bar = bar.child(studio::active(button, inbox && !center, p, window, cx));
             }
             bar = bar.child(self.action("creation-save", crate::i18n::tr("保存工程"), window, cx, |this, cx| this.send("save", json!({}), cx)));
             for (key, op, title) in [("canUndo", "undo", crate::i18n::tr("撤销")), ("canRedo", "redo", crate::i18n::tr("重做"))] {
@@ -534,7 +549,7 @@ impl CreationPanel {
                 .when(matches!(self.page, Video | Nodes | Text) && !inbox, |d| d.px_3().py_2().gap_2());
         }
         if has_project {
-            if self.page == Assets {
+            if self.page == Assets && !inbox {
                 let media = self.form["libraryMedia"] == true;
                 bar = bar.child(self.path_button(Choose::Import, window, cx))
                     .child(self.action("library-media", if media { crate::i18n::tr("预览与代理 ▾") } else { crate::i18n::tr("预览与代理 ›") }, window, cx,
@@ -544,7 +559,7 @@ impl CreationPanel {
                 if !self.form["assetGroup"].is_string() { bar = self.import_target(bar, cx); }
             }
             body = body.child(bar);
-            if self.page == Assets {
+            if self.page == Assets && !inbox {
                 let panel = (self.form["libraryMedia"] == true).then(|| (0, self.library_media(window, cx)));
                 body = body.children(motion::drawer("library-media-controls", panel, p, window, cx));
             }
@@ -614,7 +629,7 @@ impl Render for CreationPanel {
         let shell = div().id("creation-scroll").flex_1().min_h_0().w_full().flex().flex_col();
         // Every wheel area of the text desk is owned inside the page; a page-level
         // scroller would slide the whole desk away from under the pointer.
-        let shell = if self.page == CreationPage::Text { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
+        let shell = if self.page == CreationPage::Text && self.form["taskCenter"] != true { shell } else { shell.smooth_y(window, cx, Some(&self.scroll)) };
         #[cfg(feature = "creation")]
         let body = body.capture_key_down(cx.listener(Self::desk_key));
         let root = root.child(shell.child(body));

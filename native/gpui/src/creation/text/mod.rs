@@ -1,9 +1,13 @@
 //! Text workbench: project text assets share the asset folders, tags, links and history.
+mod anchor;
+mod shots;
 mod editor;
+mod fence;
 mod find;
 mod library;
 mod outline;
 mod rich;
+mod review;
 
 use outline::*;
 
@@ -157,6 +161,10 @@ pub(in crate::creation) struct Desk {
     pub(super) loaded: String,
     pub(super) docs: BTreeMap<String, Document>,
     pub(super) drafts: BTreeMap<String, String>,
+    pinned: String,
+    side: Option<Entity<EditorState>>,
+    previous: BTreeMap<String, String>,
+    report: Option<(String, String)>,
     pub(super) dirty: bool,
     pub(super) mode: Mode,
     pub(super) editor: Option<Entity<EditorState>>,
@@ -184,6 +192,7 @@ impl Default for Desk {
     fn default() -> Self {
         Self { project: String::new(), folder: "text".into(), expanded: BTreeSet::new(),
             search_query: String::new(), search_root: String::new(), selected: String::new(), loaded: String::new(),
+            pinned: String::new(), side: None, previous: BTreeMap::new(), report: None,
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
             editor: None, folds: BTreeMap::new(), no_wrap: false, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
@@ -196,6 +205,7 @@ impl Default for Desk {
 impl Desk {
     fn unload(&mut self) {
         self.loaded.clear();
+        self.report = None;
         self.dirty = false;
         self.editor_pending = None;
         self.rich = None;
@@ -212,6 +222,8 @@ impl Desk {
     }
 
     fn invalidate(&mut self, id: &str) {
+        if self.pinned == id { self.pinned.clear(); self.side = None; }
+        self.previous.remove(id);
         self.folds.remove(id);
         self.docs.remove(id);
         self.drafts.remove(id);
@@ -353,6 +365,8 @@ impl CreationPanel {
             None => (doc.content.clone(), false),
         };
         self.text.loaded = id.to_owned();
+        self.form["scriptPick"] = Value::Null;
+        self.text.report = None;
         self.text.dirty = dirty;
         self.text.need_read = false;
         self.text_analyze(&value);
@@ -396,8 +410,12 @@ impl CreationPanel {
         self.selected = id.to_owned();
         self.mention = None;
         if self.text.selected != id {
+            self.form["scriptPick"] = Value::Null;
+            self.form["scriptJump"] = Value::Null;
             self.text_close_find(cx);
             self.text_store_current(cx);
+            self.text.report = None;
+            if self.text.pinned == id { self.text.side = None; }
             self.text.selected = id.to_owned();
         }
         if self.text.loaded == id {
@@ -429,13 +447,19 @@ impl CreationPanel {
     }
 
     pub(super) fn text_save(&mut self, cx: &mut Context<Self>) {
-        if !self.ready() || self.page != CreationPage::Text || !self.text.dirty { return; }
-        let id = self.text.loaded.clone();
-        if id.is_empty() || id != self.text.selected { return; }
+        if !self.text.dirty || self.text.loaded != self.text.selected { return; }
+        if let Some(content) = self.text_current_value(cx) {
+            self.save_document(self.text.loaded.clone(), content, cx);
+        }
+    }
+
+    fn save_document(&mut self, id: String, content: String, cx: &mut Context<Self>) {
+        if !self.ready() || self.page != CreationPage::Text { return; }
         let Some(doc) = self.text.docs.get(&id) else { return; };
-        let Some(content) = self.text_current_value(cx) else { return; };
-        self.text.pending_save = Some((id.clone(), content.clone()));
-        self.send("text.save", json!({"assetId": id, "content": content, "base": doc.hash}), cx);
+        if content == doc.content { return; }
+        let args = json!({"assetId": id, "content": content, "base": doc.hash});
+        self.text.pending_save = Some((id, content));
+        self.send("text.save", args, cx);
     }
 
     pub(super) fn text_create(&mut self, name: String, format: String, content: Option<String>, cx: &mut Context<Self>) {
@@ -494,7 +518,7 @@ impl CreationPanel {
                 let Some((id, sent)) = pending else { return; };
                 if !value.is_object() { return; }
                 if let Some(doc) = self.text.docs.get_mut(&id) {
-                    doc.content = sent;
+                    self.text.previous.insert(id.clone(), std::mem::replace(&mut doc.content, sent));
                     let hash = label(&value["hash"]);
                     if !hash.is_empty() { doc.hash = hash.to_owned(); }
                     let ending = label(&value["lineEnding"]);
@@ -504,6 +528,7 @@ impl CreationPanel {
                     }
                 }
                 if self.text.loaded == id {
+                    self.text.report = None;
                     self.text_store_current(cx);
                 } else {
                     self.text.clear_saved_draft(&id);
@@ -551,6 +576,8 @@ impl CreationPanel {
             self.text_analyze(&value.to_string());
             editor.update(cx, |state, cx| state.apply_highlighter_fold_candidates(fold_ranges(&self.text.outline), cx));
         }
+        self.text.report = None;
+        self.form["scriptPick"] = Value::Null;
         self.text.outline_active = active_outline(&self.text.outline, cursor);
         cx.notify();
     }
@@ -625,9 +652,12 @@ mod tests {
                 assert!(p.text.dirty);
                 p.text.pending_save = Some(("a".into(), "a".into()));
                 p.open_text_asset("b", cx);
+                p.text.report = Some(("cast".into(), "B 的汇总".into()));
                 p.data["text"] = json!({"assetId":"a","hash":"saved-again"});
                 p.text_after_reply("text.save", cx);
                 assert!(!p.text.drafts.contains_key("a"));
+                assert_eq!(p.text.previous["a"], "草稿");
+                assert_eq!(p.text.report.as_ref().unwrap().1, "B 的汇总");
 
                 p.text.pending_read = Some("old".into());
                 p.open_text_asset("c", cx);

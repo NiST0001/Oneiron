@@ -162,9 +162,12 @@ export async function transferAssets(source: OpenProject, target: OpenProject, a
       remapFields(template.fields)
     }
     for (const track of sources(sequence)) {
+      // Sending a cut to another project leaves the script and its excerpts in the source.
+      delete track.scriptLink
       track.id = child(sequence.id, track.id)
       if (track.linkedTrackId) track.linkedTrackId = child(sequence.id, track.linkedTrackId)
       for (const clip of track.clips) {
+        delete clip.scriptLink
         clip.id = randomUUID()
         // A soundtrack link may point at an AI track or a group shared by ordinary clips.
         if (clip.link) clip.link = child(sequence.id, clip.link)

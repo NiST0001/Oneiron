@@ -5,7 +5,7 @@ use oneiron_native_dev::business_wire::BusinessReply;
 impl CreationPanel {
     pub(super) fn send_export(&mut self, operation: &str, args: Value, cx: &mut Context<Self>) {
         if self.export_wire.busy() || self.activity.exporting(cx) {
-            self.notice = Some(crate::tr_format!("正在导出，请等本次导出完成。", "An export is already running. Wait for it to finish."));
+            self.notice = Some(crate::tr_format!("导出或代理生成正在运行，请稍后再试。", "An export or proxy build is running. Try again later."));
             cx.notify();
             return;
         }
@@ -18,11 +18,18 @@ impl CreationPanel {
         }
     }
 
-    pub(super) fn finish_export(&self, ticket: u64, reply: BusinessReply, params: Value, cx: &mut Context<Self>) {
+    pub(super) fn finish_export(&mut self, ticket: u64, reply: BusinessReply, params: Value, cx: &mut Context<Self>) {
         let message = if !reply.current || params["args"]["projectId"] != self.data["project"]["id"] {
             None
         } else if reply.error {
             Some(crate::i18n::tr("创作操作失败，请刷新后再试").to_owned())
+        } else if reply.operation == "proxies.build" && reply.payload["proxies"].is_object() {
+            let proxies = &reply.payload["proxies"];
+            if proxies["revision"] == self.data["project"]["revision"] {
+                self.data["proxies"] = proxies.clone();
+            }
+            self.data["playback"] = Value::Null;
+            Some(crate::tr_format!("代理生成完成", "Proxy build complete"))
         } else {
             reply.payload["error"].as_str().or_else(|| reply.payload["notice"].as_str()).map(str::to_owned)
         };

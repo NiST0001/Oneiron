@@ -2,13 +2,21 @@ import { join } from 'node:path'
 import { toolMind, type Mind, type BotChannel, type Fact, type WakePlan } from '../../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../../atomic-json-file'
 import type { Receipt } from '../feedback/audience'
-import { absorb, choices, contact, identity, perspective, rememberAccounts, responses, withheld, type Psyche, type Speakers } from '../thinking/psyche'
+import { absorb, choices, identity, perspective, rememberAccounts, responses, withheld, type Psyche, type Speakers } from '../thinking/psyche'
 import type { cognitionContext } from '../cognition/store'
 import { importTopics, interestsOf, type LegacyTopics } from '../thinking/topic-state'
-import type { TopicEvidence } from '../thinking/topic'
+import { messageSource, type TopicEvidence } from '../thinking/topic'
 import { reconcile, type WakeResult } from '../thinking/motives'
 import { readJson } from '../repository'
 import { recover, tempo, type Rhythm } from './rhythm'
+import { advanceNeeds } from '../autonomy/needs'
+import { recordEvents } from '../autonomy/events'
+import { advanceMotives, settleMotives, type Review } from '../feedback/fulfillment'
+import { applyWork, type Work } from './workload'
+import { noteHabit } from './habits'
+import { noteLonging, projectContactLimits } from './longing'
+import { noteOccasion } from './occasions'
+import { thoughtTriggers } from '../autonomy/triggers'
 import { reconcileGoals, reviseGoal, settleGoal } from './goals'
 import { dissonanceContext } from './dissonance'
 import { feelingView } from './feelings'
@@ -44,19 +52,28 @@ async function readReflection(root: string): Promise<Reflection> {
     if (schedule) reconcileGoals(rhythm, schedule.plans, Date.now())
     if (schedule && scheduled.some(m => !schedule.plans.some(p => p.id === m.scheduled))) {
       // Apply elapsed time while the old plan is still attached. Cancellation resumes decay from here.
-      rhythm = recover(rhythm)
+      const prior = rhythm
+      rhythm = recover(prior)
+      advanceNeeds(prior, rhythm, false)
       reconcile(rhythm.topics.flatMap(row => row.motives), schedule.plans)
     }
   }
   return { ...state, rhythm }
 }
 
-export async function thoughtStatus(root: string, accounts?: string[] | null, mind?: Mind, wakeId?: string) {
+export async function reflectionTiming(root: string, people = true, mood = true): Promise<{ pace: number; dueAt?: number; lastReviewAt?: number }> {
+  const { rhythm, lastReviewAt } = await readReflection(root)
+  const { dueAt } = thoughtTriggers(rhythm, Date.now(), people, mood)
+  return { pace: choices(recover(rhythm)).pace, dueAt, lastReviewAt: lastReviewAt ?? undefined }
+}
+
+export async function thoughtStatus(root: string, accounts?: string[] | null, mind?: Mind, wakeId?: string, immediateGoalId?: string) {
   const { rhythm, thoughts, lastReviewAt, lastMessageAt } = await readReflection(root)
   if (rhythm && accounts) rhythm.myQQ = accounts
   const current = recover(rhythm)
   return { thoughts, lastReviewAt, lastMessageAt, ...choices(current),
-    ...(wakeId && { activeGoal: current.goals?.find(goal => goal.scheduled === wakeId) }), ...(mind && { inner: innerView(current, mind, true) }) }
+    ...(wakeId && { activeGoal: current.goals?.find(goal =>
+      immediateGoalId ? goal.id === immediateGoalId && !goal.scheduled : goal.scheduled === wakeId) }), ...(mind && { inner: innerView(current, mind, true) }) }
 }
 
 export function innerView(rhythm: Rhythm, mind: Mind, privateTopics = false) {
@@ -69,7 +86,7 @@ export function innerView(rhythm: Rhythm, mind: Mind, privateTopics = false) {
   }
 }
 
-export function reflectionState(root: string, call: BotChannel, currentMind = () => toolMind) {
+export function reflectionState(root: string, call: BotChannel, currentMind = () => toolMind, notify?: () => Promise<void>) {
   const emotion = () => readMood(root)
   const saveMood = async (change: Partial<Mood>, settlesAt?: number) => {
     const old = await emotion()
@@ -92,19 +109,35 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
   // Serialize only the read-modify-write; model calls stay outside the queue.
   let pending = Promise.resolve()
   const update = (event: Parameters<typeof absorb>[1], data: {
-    mind?: Mind; input?: Psyche; speakers?: Speakers; sent?: Receipt[]; wake?: WakeResult; privateText?: string; interest?: TopicEvidence
+    work?: Work; review?: Review; succeeded?: readonly string[]; mind?: Mind; input?: Psyche; speakers?: Speakers; sent?: Receipt[]; wake?: WakeResult; privateText?: string; expressed?: string; interest?: TopicEvidence
   }, apply?: (state: Reflection, rhythm: Rhythm) => void) => {
     const mind = data.mind ?? currentMind()
     const result = pending.then(async () => {
       const state = await read()
       const { input, speakers, wake, privateText, sent, interest } = data
-      const rhythm = absorb(state.rhythm, event, input, speakers, wake, interest, { ...mind, social: mind.people })
-      if (event === 'chat' && privateText !== undefined && speakers?.[0]?.replyId) reviseGoal(rhythm, input?.goal, rhythm.at)
-      if (wake) settleGoal(rhythm, wake, rhythm.at)
+      const previous = state.rhythm ?? (data.work && recover(undefined, data.work.start))
+      const rhythm = absorb(previous, event, input, speakers, wake, interest, { ...mind, social: mind.people })
+      if (event === 'rest') delete rhythm.work
+      else if (data.work) applyWork(rhythm, data.work, input, event, mind.mood)
+      advanceMotives(state.rhythm, rhythm, data.review)
+      if (event === 'chat' && privateText !== undefined && speakers?.[0]?.replyId) {
+        const id = speakers[0].replyId
+        reviseGoal(rhythm, input?.goal, rhythm.at)
+        noteOccasion(rhythm, input?.occasion, id, privateText)
+        noteHabit(rhythm, input?.habit, messageSource(id), speakers[0].at)
+      }
+      if (event === 'wake' && wake?.decision === 'now' && wake.status === 'completed') {
+        noteHabit(rhythm, input?.habit, 'wake:' + wake.id)
+      }
+      const goal = wake && settleGoal(rhythm, wake, rhythm.at)
+      const achieved = wake?.decision === 'now' && wake.status === 'completed' && goal?.assessment?.met
+      if (wake?.decision !== 'later') recordEvents(state.rhythm, rhythm, event, mind)
       state.rhythm = rhythm
       if (privateText) rememberAccounts(rhythm, input?.myQQ, privateText)
       apply?.(state, rhythm)
-      for (const receipt of sent ?? []) contact(rhythm, receipt, input?.contact, mind.people)
+      settleMotives(rhythm, { ...data, achieved }, mind)
+      if (mind.people) noteLonging(rhythm, speakers ?? [], sent ?? [])
+      if (rhythm.myQQ) projectContactLimits(rhythm)
       const ids = state.rhythm.myQQ
       if (ids && ids !== accounts) {
         const saved = await call({ action: 'user.accounts', accounts: ids })
@@ -112,12 +145,16 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
       }
       if (accounts) delete state.rhythm.myQQ
       await writeAtomicJson(join(root, 'reflection.json'), state)
+      if (!data.review) await notify?.()
     })
     pending = settleJsonQueue(result)
     return result
   }
-  const observe = (event: 'chat' | 'wake' | 'rest' | 'tool', input?: Psyche, speakers?: Speakers, sent: Receipt[] = [], wake?: WakeResult, privateText?: string) =>
-    update(event, { input, speakers, sent, wake, privateText })
+  const observe = (event: 'chat' | 'wake' | 'rest' | 'tool', input?: Psyche, speakers?: Speakers, sent: Receipt[] = [], wake?: WakeResult, privateText?: string, expressed?: string, work?: Work) =>
+    update(event, { input, speakers, sent, wake, privateText, expressed, work })
+  const recordWork = (work: Work, load?: Psyche['load']) => update('read', { work, input: { load } })
+  const recordTools = (succeeded: readonly string[], fulfill?: Psyche['fulfill']) =>
+    update('tool', { succeeded, input: { fulfill } })
   const paused = async (person: string, action?: Psyche['contact']) => {
     const rhythm = (await read()).rhythm
     return !!rhythm && withheld(responses(rhythm), identity(rhythm, person), action)
@@ -129,12 +166,13 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
     const mind = currentMind()
     const local = windows.length === 1 && windows[0]?.[0]?.person === 'user' && !windows[0][0].room
     return { affect: rhythm.affect, ...innerView(rhythm, mind, local),
-      ...(local && { goals: rhythm.goals, interestNames: interestsOf(rhythm.topics).map(i => i.topic) }),
+      ...(local && { goals: rhythm.goals, occasions: rhythm.occasions?.map(({ label }) => label),
+        habits: rhythm.habits?.map(({ name }) => name), interestNames: interestsOf(rhythm.topics).map(i => i.topic) }),
       windows: windows.map((speakers, i) => ({ window: i + 1, speakers: perspective(rhythm, speakers, { social: mind.people }) })) }
   }
   const options: typeof choices = (rhythm, drive) => {
     if (accounts) rhythm.myQQ = accounts
     return choices(rhythm, drive)
   }
-  return { read, update, options, emotion, saveMood, observe, paused, recordSent, outlook, context, status: (wakeId?: string) => thoughtStatus(root, accounts, currentMind(), wakeId) }
+  return { read, update, options, emotion, saveMood, observe, paused, recordSent, recordTools, recordWork, outlook, context, status: (wakeId?: string, goalId?: string) => thoughtStatus(root, accounts, currentMind(), wakeId, goalId) }
 }

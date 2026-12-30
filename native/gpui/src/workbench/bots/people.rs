@@ -1,42 +1,69 @@
 use super::*;
 use crate::i18n::tr;
-use gpui::{PathBuilder, canvas, point, rgb};
+use gpui::rgb;
 use oneiron_native_dev::conversation_time::absolute;
 
-// Keep the link direction visible even when the description wraps.
-fn direction(palette: NativePalette, confirmed: bool) -> impl IntoElement {
-    canvas(|_, _, _| (), move |bounds, _, window, _| {
-        let y = bounds.center().y;
-        let end = bounds.right() - px(1.);
-        let mut arrow = PathBuilder::stroke(px(2.));
-        arrow.move_to(point(bounds.left(), y));
-        arrow.line_to(point(end, y));
-        arrow.move_to(point(end - px(6.), y - px(4.)));
-        arrow.line_to(point(end, y));
-        arrow.line_to(point(end - px(6.), y + px(4.)));
-        if let Ok(path) = arrow.build() {
-            window.paint_path(path, rgb(if confirmed { palette.selection_ink() } else { palette.colors().muted }));
-        }
-    }).w_full().h(px(10.))
+#[path = "people/graph.rs"]
+mod graph;
+pub(super) use graph::Network;
+
+fn compact_id(id: &str) -> &str {
+    id.strip_prefix("channel:").and_then(|rest| rest.rsplit_once(':'))
+        .map_or(id, |(_, peer)| peer)
 }
+
+const SEARCH: &str = "/peopleSearch";
+const PAGE_SIZE: usize = 12;
 
 impl BotPanel {
     pub(super) fn open_person(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.status_view(json!({"page":{"person":id}}), cx);
+        let search = self.fields.remove(SEARCH);
+        let roster_page = self.form["rosterPage"].clone();
+        self.status_view(json!({"page":{"person":id}, "rosterPage":roster_page}), cx);
+        if let Some(search) = search { self.fields.insert(SEARCH, search); }
     }
 
-    pub(super) fn people_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn people_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = self.palette;
+        let search = self.fields.entry(SEARCH).or_insert_with(|| {
+            let input = cx.new(|cx| InputState::new(window, cx)
+                .placeholder(crate::i18n::placeholder("搜索人物名称或 ID", window, cx)));
+            cx.subscribe(&input, |panel, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    panel.form["rosterPage"] = json!(0);
+                    if !panel.agent_folds.get("person-roster").is_some_and(|f| f.open) {
+                        panel.toggle_fold("person-roster".into(), cx);
+                    }
+                    cx.notify();
+                }
+            }).detach();
+            Field::Line(input)
+        });
+        let Field::Line(search) = search else { unreachable!() };
+        let query = search.read(cx).value().trim().to_lowercase();
+        let input = style::input(search, palette, cx);
         let selected = label(&self.form["page"]["person"]);
         let directory = &self.facts["directory"];
         let people = rows(&directory["people"]);
+        let mut labels = BTreeMap::new();
+        let mut counts = BTreeMap::new();
+        for person in people {
+            let id = label(&person["id"]);
+            let raw = label(&person["name"]);
+            let title = compact_id(if raw.is_empty() { id } else { raw });
+            labels.insert(id, title);
+            *counts.entry(title).or_insert(0usize) += 1;
+        }
         let name = |id: &str| {
-            let Some(p) = people.iter().find(|p| p["id"] == id) else { return id.to_owned(); };
-            let title = label(&p["name"]);
+            let Some(&title) = labels.get(id) else { return compact_id(id).to_owned(); };
             match id {
                 "self" => crate::tr_format!("{title} · 我", "{title} · Me"),
                 "user" => crate::tr_format!("{title} · 对话者", "{title} · Chat partner"),
-                _ if people.iter().filter(|v| v["name"] == title).count() > 1 => format!("{title} · {id}"),
+                _ if counts[title] > 1 && title == compact_id(id) => {
+                    let account = id.rsplit(':').nth(1).unwrap_or_default();
+                    format!("{title} · {account}")
+                }
+                _ if counts[title] > 1 => format!("{title} · {}", compact_id(id)),
                 _ => title.to_owned(),
             }
         };
@@ -45,19 +72,54 @@ impl BotPanel {
                 p.status_view(Value::Null, cx);
             })));
         if !directory.is_object() { return body; }
-        let mut nav = style::actions().child(self.action("people-all", crate::i18n::tr("全部关系"), window, cx, |p,cx| p.open_person("",cx)));
-        for (i, person) in people.iter().enumerate() {
-            let id = label(&person["id"]).to_owned();
-            let current = selected == id;
-            nav = nav.child(self.action(("person",i), name(&id), window, cx, move |p,cx| p.open_person(&id,cx))
-                .selected(current).when(current, |b| b.text_color(gpui::rgb(palette.selection_ink()))));
+        let mut index = style::actions()
+            .child(self.fold_button("person-roster", tr("人物档案"), window, cx))
+            .child(self.action("people-all", tr("全部关系"), window, cx, |p,cx| p.open_person("",cx))
+                .selected(selected.is_empty()));
+        index = index.child(div().min_w_0().flex_basis(px(240.)).flex_grow(1.).child(input));
+        let mut index = div().w_full().flex().flex_col().gap_2().child(index);
+        if self.showing("person-roster") {
+            let matches: Vec<_> = people.iter().filter(|p| query.is_empty()
+                || label(&p["name"]).to_lowercase().contains(&query)
+                || label(&p["id"]).to_lowercase().contains(&query)).collect();
+            let pages = matches.len().div_ceil(PAGE_SIZE).max(1);
+            let page = (self.form["rosterPage"].as_u64().unwrap_or_default() as usize).min(pages - 1);
+            let mut nav = style::actions();
+            for (key, title, target) in [
+                ("people-prev", tr("上一页"), page.checked_sub(1)),
+                ("people-next", tr("下一页"), (page + 1 < pages).then_some(page + 1)),
+            ] {
+                let enabled = self.enabled && self.wire.scope().active && target.is_some();
+                nav = nav.child(style::action(key, title, enabled, self.wire.scope().epoch, palette, window, cx)
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.form["rosterPage"] = json!(target);
+                        cx.notify();
+                    })));
+            }
+            let count = matches.len();
+            let total = crate::tr_format!("共 {count} 人", "{count} people");
+            nav = nav.child(format!("{} / {pages}  ·  {total}", page + 1));
+            let mut grid = style::actions().w_full().min_w_0();
+            for person in matches.into_iter().skip(page * PAGE_SIZE).take(PAGE_SIZE) {
+                let id = label(&person["id"]).to_owned();
+                let current = selected == id;
+                let hint: gpui::SharedString = format!("{} · {id}", name(&id)).into();
+                grid = grid.child(self.action(ElementId::from(format!("person-{id}")), name(&id), window, cx,
+                    move |p,cx| p.open_person(&id,cx)).w(px(176.)).max_w_full().px_2()
+                    .accessibility_label(hint.clone())
+                    .tooltip(move |_, cx| cx.new(|_| crate::controls::StatusHint(hint.clone(), palette == NativePalette::Contrast)).into())
+                    .selected(current).when(current, |b| b.text_color(rgb(palette.selection_ink()))));
+            }
+            let roster = div().flex().flex_col().gap_2().child(nav)
+                .child(grid.when(count == 0, |g| g.child(tr("暂无匹配人物"))));
+            index = index.child(self.nested_reveal("person-roster", roster));
         }
-        let mut index = style::settings_card(crate::i18n::tr("人物档案"), crate::i18n::tr("选择人物查看相关经历和双向联系。"), palette, cx).child(nav);
         if self.facts["mind"]["people"] != true { index = index.child(crate::i18n::tr("人物认知已暂停，保留已有档案。")); }
-        body = body.child(index);
+        body = body.child(index).child(self.relationship_graph(directory, selected, &name, window, cx));
         if let Some(p) = people.iter().find(|p| p["id"] == selected) {
             let mut card = style::settings_card(&name(selected), "", palette, cx);
             if !matches!(selected, "self" | "user") {
+                card = card.child(style::settings_hint(selected, palette));
                 card = card.child(if p["met"] == true { crate::i18n::tr("已认识") } else { crate::i18n::tr("听说过 · 尚未确认见面") });
             }
             let aliases = rows(&p["aliases"]).iter().map(label).collect::<Vec<_>>().join("、");
@@ -70,49 +132,6 @@ impl BotPanel {
             }
             body = body.child(card);
         }
-        let mut graph = style::settings_card(crate::i18n::tr("社会关系网络"), crate::i18n::tr("箭头从关系发出方指向对方。选择任一端可切换人物。"), palette, cx);
-        if self.facts["mind"]["network"] != true { graph = graph.child(crate::i18n::tr("关系更新已暂停")); }
-        let links = rows(&directory["links"]);
-        if directory["links"].is_array() && links.is_empty() {
-            graph = graph.child(style::settings_hint(tr("暂无关系记录"), palette));
-        }
-        for (i, link) in links.iter().enumerate() {
-            let from = label(&link["from"]).to_owned();
-            let to = label(&link["to"]).to_owned();
-            let state = match label(&link["status"]) {
-                "proposed" => crate::i18n::tr("意向"), "reported" => crate::i18n::tr("转述"), "confirmed" => crate::i18n::tr("已确认"), _ => crate::i18n::tr("已结束"),
-            };
-            let confirmed = link["status"] == "confirmed";
-            let endpoint = |key: &'static str, id: String, cx: &mut Context<Self>, window: &mut Window| {
-                let current = id == selected;
-                div().min_w_0().flex_1().child(self.action((key, i), name(&id), window, cx,
-                    move |p,cx| p.open_person(&id,cx)).w_full().min_w_0().px_1()
-                    .selected(current).when(current, |b| b.text_color(rgb(palette.selection_ink()))))
-            };
-            let flow = div().flex().items_center().min_w_0().flex_basis(px(390.)).flex_grow(1.).gap_2()
-                .child(endpoint("from", from, cx, window))
-                .child(div().min_w_0().flex_1().flex().flex_col().text_center()
-                    .child(label(&link["label"]).to_owned())
-                    .child(direction(palette, confirmed))
-                    .child(style::settings_hint(state, palette).text_size(px(15.)).line_height(px(20.))
-                        .when(confirmed, |d| d.text_color(rgb(palette.selection_ink())))))
-                .child(endpoint("to", to, cx, window));
-            let mut row = div().w_full().min_w_0().flex().flex_wrap().gap_3().items_center().py_2().child(flow);
-            if i > 0 {
-                row = row.border_t_1().border_color(rgb(palette.colors().border));
-            }
-            let fields = [("familiarity", "熟悉程度"), ("trust", "信任"), ("feeling", "情感倾向")];
-            if fields.iter().any(|(key, _)| link[*key].is_string()) {
-                let cells = fields.map(|(key, title)| {
-                    div().flex().flex_col().min_w_0().flex_1().gap_1()
-                        .child(style::settings_hint(tr(title), palette).text_size(px(15.)).line_height(px(20.)))
-                        .child(link[key].as_str().unwrap_or("—").to_owned())
-                });
-                row = row.child(div().flex().min_w_0().flex_basis(px(330.)).flex_grow(1.).gap_3().children(cells));
-            }
-            graph = graph.child(row);
-        }
-        body = body.child(graph);
         let mut events = style::settings_card(crate::i18n::tr("近期经历"), "", palette, cx);
         for event in rows(&directory["events"]) {
             let who = rows(&event["ids"]).iter().map(|id| name(label(id))).collect::<Vec<_>>().join(" → ");
@@ -125,4 +144,10 @@ impl BotPanel {
         }
         body.child(events)
     }
+}
+
+#[test]
+fn roster_shortens_only_channel_ids() {
+    assert_eq!(compact_id("channel:onebot11:123:456"), "456");
+    assert_eq!(compact_id("bot:456"), "bot:456");
 }

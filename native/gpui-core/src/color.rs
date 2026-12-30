@@ -782,7 +782,7 @@ pub struct Background {
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
+    /// Alignment word, also identifies a picker glass quad without changing the GPU ABI.
     pad: u32,
 }
 
@@ -908,9 +908,36 @@ impl LinearColorStop {
 }
 
 impl Background {
+    const PICKER_GLASS: u32 = u32::from_le_bytes(*b"PGLS");
+
+    /// File window glass. Positions are logical pixels. Only the alpha lane of
+    /// the solid fallback carries inherited opacity; metadata avoids alpha lanes.
+    pub fn picker_glass(mouse: [f32; 2], origin: [f32; 2], scale: f32, lift: f32, tooltip: bool) -> Self {
+        let metadata = |[h, s]: [f32; 2], percentage| LinearColorStop {
+            color: Hsla { h, s, ..Default::default() },
+            percentage,
+        };
+        Self {
+            pad: Self::PICKER_GLASS,
+            solid: opaque_grey(0.16, 1.),
+            gradient_angle_or_pattern_height: scale,
+            colors: [metadata(mouse, lift), metadata(origin, if tooltip { 1. } else { 0. })],
+            ..Default::default()
+        }
+    }
+
+    /// Mouse XY, window origin XY, scale, lift, tooltip flag and inherited opacity.
+    pub fn picker_glass_params(&self) -> Option<[f32; 8]> {
+        (self.pad == Self::PICKER_GLASS).then(|| {
+            let [mouse, origin] = self.colors;
+            [mouse.color.h, mouse.color.s, origin.color.h, origin.color.s,
+                self.gradient_angle_or_pattern_height, mouse.percentage, origin.percentage, self.solid.a]
+        })
+    }
+
     /// Returns the solid color if this is a solid background, None otherwise.
     pub fn as_solid(&self) -> Option<Hsla> {
-        if self.tag == BackgroundTag::Solid {
+        if self.tag == BackgroundTag::Solid && self.pad != Self::PICKER_GLASS {
             Some(self.solid)
         } else {
             None
@@ -1013,6 +1040,17 @@ mod tests {
         let actual: Rgba = serde_json::from_value(json!("#DeAdbEeF")).unwrap();
 
         assert_eq!(actual, rgba(0xdeadbeef))
+    }
+
+    #[test]
+    fn picker_glass_preserves_geometry_through_opacity_and_culls_at_zero() {
+        let glass = Background::picker_glass([17.5, 42.], [-1920., 30.], 1.5, 0.75, true);
+        let faded = glass.opacity(0.5).opacity(0.25);
+        assert_eq!(faded.picker_glass_params(), Some([17.5, 42., -1920., 30., 1.5, 0.75, 1., 0.125]));
+        assert!(faded.as_solid().is_none());
+        assert!(!faded.is_transparent());
+        assert!(glass.opacity(0.).is_transparent());
+        assert!(Background::default().picker_glass_params().is_none());
     }
 
     #[test]

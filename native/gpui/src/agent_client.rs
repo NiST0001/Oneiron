@@ -69,8 +69,19 @@ impl CloseReceipt {
     pub fn pid(&self)->u32 {self.pid}
     pub fn pending_at_shutdown(&self)->usize {self.pending_at_shutdown}
 }
+/// Process facts only. Raw sidecar stderr stays private.
 #[derive(Debug)]
-pub struct CloseFailure {pub epoch:u64,pub pid:Option<u32>,pub code:&'static str, completed:bool, _child:Option<Box<Child>>}
+pub struct ChildExit {
+    pub status: std::process::ExitStatus,
+    pub ready: bool,
+    pub shutdown_requested: bool,
+    pub stopped: bool,
+}
+#[derive(Debug)]
+pub struct CloseFailure {
+    pub epoch:u64, pub pid:Option<u32>, pub code:&'static str,
+    pub(crate) exit:Option<ChildExit>, completed:bool, _child:Option<Box<Child>>,
+}
 impl CloseFailure {
     pub fn completion_observed(&self)->bool { self.completed }
 }
@@ -372,7 +383,7 @@ fn configure_command(command:&mut Command,paths:&ReadOnlyPaths,mode:AgentMode) {
     }
 }
 
-fn failure(epoch:u64,pid:Option<u32>,code:&'static str)->CloseFailure {CloseFailure {epoch,pid,code,completed:false,_child:None}}
+fn failure(epoch:u64,pid:Option<u32>,code:&'static str)->CloseFailure {CloseFailure {epoch,pid,code,exit:None,completed:false,_child:None}}
 
 #[cfg(test)]
 #[path = "agent_client_history_tests.rs"]

@@ -1,7 +1,8 @@
 //! Space opens a local quick look. Arrows keep the same selection model and
 //! changing pages never resolves the host's file request.
 use super::{browser::Browser, management::bytes, panel::name, pictures::{self, Picture}};
-use crate::{controls::{SmoothScrollHandle, primary_activation}, glass_window::project_picker::popup_button, p4_models::panel_style as style};
+use super::panel::popup_button;
+use crate::{controls::{SmoothScrollHandle, primary_activation}, p4_models::panel_style as style};
 use gpui::{Context, Div, ObjectFit, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 use oneiron_files::preview::{self, Kind};
 use std::{path::PathBuf, sync::Arc};

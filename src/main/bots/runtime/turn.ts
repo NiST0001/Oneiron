@@ -1,4 +1,5 @@
 import type { Fact, PeopleUpdate } from '../../../shared/bots'
+import type { Work } from '../evolution/workload'
 import type { Psyche } from '../thinking/psyche'
 import type { ChannelMemory } from '../groups'
 
@@ -16,6 +17,25 @@ export class BotTurn {
   linkPeers: string[] = []
   endTurn = false
   toolsOnly = false
+
+  workStarted?: number
+  load?: Psyche['load']
+
+  private waits: { start: number; end: number }[] = []
+
+  pauseWork() {
+    if (this.workStarted === undefined) return
+    const wait = { start: Date.now(), end: Infinity }
+    this.waits.push(wait)
+    return () => { wait.end = Date.now() }
+  }
+
+  takeWork(tools = false, end = Date.now()): Work | undefined {
+    const start = this.workStarted, waits = this.waits
+    this.workStarted = undefined
+    this.waits = []
+    if (start !== undefined) return { start, end, tools, ...(waits.length && { waits }) }
+  }
 
   memoryRequest() {
     return { tasks: this.tasks.slice(), source: this.source, memories: this.memories.slice() }

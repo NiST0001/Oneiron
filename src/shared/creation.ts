@@ -76,7 +76,12 @@ export type AnimatedProperty = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'v
 export interface EffectKey { at: number; value: number; ease?: 'hold' | 'linear' | 'smooth' | 'bezier'; curve?: [number, number, number, number] }
 export interface ClipEffect { kind: 'brightness' | 'contrast' | 'saturation' | 'blur' | 'grayscale'; value: number; enabled?: boolean; keys?: EffectKey[] }
 export interface Caption { id: string; start: number; duration: number; text: string; color?: string; size?: number; highlightColor?: string; words?: { at: number; text: string }[] }
+// Project-local script anchor. Line numbers start at 1; neighboring lines disambiguate repeated text.
+export interface ScriptLink {
+  assetId: string; line: number; text: string; before: string; after: string; updatedAt: number
+}
 export interface Clip {
+  scriptLink?: ScriptLink
   groupId?: string
   id: string; name?: string; assetId: string; start: number; duration: number; offset: number; link?: string; stream?: number
   animation?: Partial<Record<AnimatedProperty, EffectKey[]>>; animationShift?: number; effects?: ClipEffect[]
@@ -98,7 +103,7 @@ export type LaneKind = 'video' | 'audio'
 // V1 generation descriptors remain valid for old projects and job targets.
 export type TrackKind = LaneKind | 'image' | 'aiVideo' | 'aiAudio'
 // Generation effects follow the cut across versions. Shared controls still belong to the lane.
-export interface Track extends Pick<Clip, 'effects' | 'pan' | 'bass' | 'treble' | 'denoise'> {
+export interface Track extends Pick<Clip, 'effects' | 'pan' | 'bass' | 'treble' | 'denoise' | 'scriptLink'> {
   // Each generation owns its own cut, marks and versions. Only the lane owns switches.
   generations?: Track[]
   id: string; name: string; kind: TrackKind; clips: Clip[]; locked?: boolean; hidden?: boolean; muted?: boolean; solo?: boolean

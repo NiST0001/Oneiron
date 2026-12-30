@@ -28,6 +28,26 @@ async function fixture() {
   return { open, directory, run }
 }
 
+it('按名称移除实体自定义属性和全部变体值，保留其他属性并可撤销', async () => {
+  const { run } = await fixture()
+  const customFields = ['职业', '年龄', '阵营'].map(name => ({ name, kind: 'text' }))
+  const saved = await run('entities.save', { entity: { id: 'a', name: '小雨', customFields,
+    values: { 职业: '学生', 年龄: '18', 阵营: '南' }, variants: [
+      { id: 'day', name: '白天', values: { 职业: '店员', 阵营: '北' } },
+      { id: 'night', name: '夜晚', values: { 年龄: '19' } }
+    ] } })
+  const remove = (names: string[]) => run('entities.removeFields', { entityId: 'a', names })
+  await expect(remove(['职业', '未知'])).rejects.toThrow('未知')
+  const [entity] = (await remove(['职业', '年龄'])).entities
+  expect(entity.customFields).toEqual([customFields[2]])
+  expect(entity.values).toEqual({ 阵营: '南' })
+  expect(entity.variants[0].values).toEqual({ 阵营: '北' })
+  expect(entity.variants[1].values).not.toHaveProperty('年龄')
+  expect((await remove(['阵营'])).entities[0].customFields).toBeUndefined()
+  await run('undo', {})
+  expect((await run('undo', {})).entities).toEqual(saved.entities)
+})
+
 it('实体关系按 ID 保存，改名、合并、删除与撤销同步两端', async () => {
   const { open, run } = await fixture()
   for (const id of ['a', 'b', 'c']) await run('entities.save', { entity: { id, name: id } })

@@ -162,7 +162,9 @@ it('serializes tool and receipt updates during an in-flight review', async () =>
       ])
       return '{}'
     }, false, vi.fn(), () => true)
-    expect(await thoughtStatus(root)).toMatchObject({ fatigue: 21, responses: [{ person: 'user' }] })
+    const status = await thoughtStatus(root)
+    expect(status.affect?.fatigue).toBeCloseTo(0, 1)
+    expect(status.responses).toMatchObject([{ person: 'user' }])
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
@@ -262,7 +264,9 @@ it('changes thought intervals without changing the scheduling limits', () => {
   expect(botReflectionIdleDelay(165, 0.5)).toBeLessThan(botReflectionIdleDelay(100, 0.5))
   expect(botReflectionIdleDelay(40, 0.5)).toBeGreaterThan(botReflectionIdleDelay(100, 0.5))
   expect(botReflectionIdleDelay(175, 0)).toBe(10 * 60_000)
-  expect(botReflectionIdleDelay(35, 1)).toBe(8 * hour)
+  expect(botReflectionIdleDelay(35, 1)).toBe(90 * 60_000)
+  expect(botReflectionIdleDelay(100, 0.5, { minMinutes: 5, maxMinutes: 45 })).toBe(25 * 60_000)
+  expect(botReflectionIdleDelay(35, 0.2, { minMinutes: 3, maxMinutes: 3 })).toBe(3 * 60_000)
 })
 
 it('revisits pending motives without replaying learning and respects declined contact', async () => {

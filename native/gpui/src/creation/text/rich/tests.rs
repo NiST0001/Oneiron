@@ -189,7 +189,7 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
             self.0.update(cx, |panel, cx| panel.text_page(window, cx))
         }
     }
-    let content = "# 标题\n\n**加粗** *斜体* <span style=\"color: #ff8a16\">颜色</span>\n+ 项目\n~~~rust\nfn main() {}\n~~~";
+    let content = "# 标题\n\n**加粗** *斜体* <span style=\"color: #ff8a16\">颜色</span>\n+ 项目\n~~~rust\n// 序幕\nfn main() {}\n~~~";
     gpui_platform::headless().run(move |cx| {
         gpui_base::init(cx);
         let panel = cx.new(|_| {
@@ -240,9 +240,18 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
         assert!(matches!(doc.blocks[3].kind, BlockKind::Bullet { indent: 0 }));
         assert_eq!(doc.blocks[3].editor.read(cx).value().as_ref(), "项目");
         assert!(matches!(&doc.blocks[4].kind, BlockKind::Code { lang } if lang == "rust"));
-        assert_eq!(doc.blocks[4].editor.read(cx).value().as_ref(), "fn main() {}");
+        let code = doc.blocks[4].editor.clone();
+        assert_eq!(code.read(cx).value().as_ref(), "// 序幕\nfn main() {}");
         let editor = doc.blocks[2].editor.clone();
         handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.text_goto(content.find("fn main").unwrap(), window, cx);
+                assert_eq!(code.read(cx).selected_range().start, "// 序幕\n".len());
+                p.pick_script_line(false, cx);
+                assert_eq!(p.form["scriptPick"]["line"], 7);
+                assert_eq!(p.form["scriptPick"]["text"], "fn main() {}");
+                p.pick_script_line(true, cx);
+            });
             editor.update(cx, |state, cx| state.set_selected_range(0..6, cx));
             let focus = editor.focus_handle(cx);
             window.focus(&focus, cx);
@@ -253,7 +262,7 @@ fn rendered_mode_builds_editable_blocks_and_roundtrips_through_code_mode() {
         let synced = panel.read(cx).text_current_value(cx).unwrap();
         assert!(panel.read(cx).text.dirty);
         assert_eq!(panel.read(cx).text.editor.as_ref().unwrap().read(cx).value().as_ref(), content);
-        assert!(synced.ends_with("\n+ 项目\n~~~rust\nfn main() {}\n~~~"));
+        assert!(synced.ends_with("\n+ 项目\n~~~rust\n// 序幕\nfn main() {}\n~~~"));
         panel.update(cx, |p, cx| {
             p.text_select("doc", cx);
             assert!(p.text.editor_pending.is_none());

@@ -5,7 +5,7 @@ import { singlePost } from '../channels/replies'
 import type { GroupTurn } from '../groups'
 import { startsTurn } from '../groups/context'
 
-export interface Receipt { id: string; person?: string; room?: string; at: number; text: string; messageId?: string; refIdx?: string }
+export interface Receipt { id: string; person?: string; room?: string; at: number; text: string; written?: string; messageId?: string; refIdx?: string }
 export interface Speaker { quoteId?: string; person: string; profileId?: string; replyId: string; room?: string; seq?: number; at?: number }
 
 // Match the actual chat and recipient before resolving any cross-chat learning aliases.
@@ -22,7 +22,7 @@ export function matchesReceipt(r: Receipt, speaker: Speaker) {
 export function destination(op: BotOperation) {
   if (op.action === 'group' && !op.turnId && op.request.operation === 'send') {
     const { groupId: room, text, images } = op.request
-    return { room, text: text?.trim() || (images?.length ? '[图片]' : '') }
+    return { room, written: text?.trim() ?? '', text: text?.trim() || (images?.length ? '[图片]' : '') }
   }
   const post = op.action === 'napcat' && op.request.operation === 'send' ? op.request
     : (op.action === 'qqChat' || op.action === 'replyImage') &&
@@ -34,15 +34,16 @@ export function destination(op: BotOperation) {
   const message = { kind: direct ? 'direct' as const : 'group' as const, conversation: id, sender: direct ? id : '' }
   const account = { provider, appId }
   const request = op.action === 'qqChat' || op.action === 'napcat' ? op.request : undefined
+  const written = request?.operation === 'forward' ? '' : singlePost(post).text ?? ''
   const text = request?.operation === 'forward' ? '[转发]' : [
     op.action === 'replyImage' && '[图片]',
     op.action === 'qqChat' && op.request.mention && '@' + op.request.mention,
-    singlePost(post).text,
+    written,
     request && 'face' in request && request.face != null && '[表情 ' + request.face + ']',
     request && 'media' in request && request.media && '[' + request.media + ']'
   ].filter(Boolean).join(' ')
   return { room: channelTopic(account, message), person: direct ? personKey(channelPersonId(account, message)) : undefined,
-    channel: [provider, appId, kind, id], text }
+    channel: [provider, appId, kind, id], text, written }
 }
 
 export function sentReceipt(target: ReturnType<typeof destination>, result: unknown, at = Date.now()): Receipt | undefined {

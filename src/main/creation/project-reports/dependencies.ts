@@ -118,9 +118,11 @@ export async function visitDependencies(open: OpenProject, visit: Visit) {
     }
     for (const track of sources(sequence)) {
       const from = { sequenceId, trackId: track.id }
+      asset(from, 'script', track.scriptLink?.assetId)
       for (const clip of track.clips) {
         const position = { ...from, clipId: clip.id }
         asset(position, 'clip', clip.assetId)
+        asset(position, 'script', clip.scriptLink?.assetId)
         asset(position, 'lut', clip.grade?.lutId)
       }
       for (const id of new Set([track.selectedId, ...track.versions ?? []])) asset(from, id === track.selectedId ? 'selected' : 'version', id)

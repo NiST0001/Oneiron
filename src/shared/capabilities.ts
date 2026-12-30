@@ -61,5 +61,5 @@ export const CREATION_TOOL_OPERATIONS = [
   ...CREATION_SHARED_OPERATIONS, ...CREATION_LIBRARY_QUERIES, ...CREATION_UI_OPERATIONS,
   'project.collect', 'assets.contactSheet', 'assets.convert', 'assets.extractAudio', 'assets.replace', 'assets.autoTag',
   'entities.merge', 'entities.extract', 'nodes.layout', 'nodes.duplicate', 'nodes.template', 'nodes.run',
-  'assets.versions', 'text.replace', 'entities.batch', 'entities.variants', 'entities.fromAssets'
+  'assets.versions', 'text.replace', 'entities.batch', 'entities.removeFields', 'entities.variants', 'entities.fromAssets'
 ] as const

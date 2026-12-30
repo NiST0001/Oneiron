@@ -121,7 +121,7 @@ dbTest('moves old account links into the user profile without exposing them thro
   const { rhythm } = JSON.parse(await readFile(path, 'utf8'))
   expect(rhythm.myQQ).toBeUndefined()
   expect(rhythm.fatigue).toBeUndefined()
-  expect(rhythm.affect.fatigue).toBeGreaterThan(19)
+  expect(rhythm.affect.fatigue).toBeCloseTo(15, 1)
   await observe(db, owner, enabled, { action: 'people', source: { turn: '1' },
     update: { people: [{id: 'user', impression: '细心'}] } })
   expect(JSON.stringify(await peopleContext(db, owner, enabled, ''))).not.toContain('12345')

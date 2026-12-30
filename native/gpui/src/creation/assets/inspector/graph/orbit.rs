@@ -1,9 +1,15 @@
 use super::*;
-use gpui::{ObjectFit, StyledImage, img, Point, MouseButton, MouseDownEvent, PinchEvent, CursorStyle};
+use gpui::{ObjectFit, StyledImage, img, MouseButton};
+use crate::controls::orbit::{Orbit, OrbitHost, slot};
+pub(in crate::creation::assets::inspector) use crate::controls::orbit::Camera;
 mod sky;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 
-mod camera;
-pub(in crate::creation::assets::inspector) use camera::Camera;
+impl OrbitHost for CreationPanel {
+    fn camera(&self) -> &Camera { &self.asset_grid.inspector.camera }
+    fn camera_mut(&mut self) -> &mut Camera { &mut self.asset_grid.inspector.camera }
+}
 
 #[derive(Clone, Copy)]
 enum Target { Original, Entity, Job, Page(CreationPage), Missing }
@@ -132,12 +138,6 @@ fn orbit_keeps_references_and_job_outputs_distinct() {
     assert_eq!(stars.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["job", "a"]);
 }
 
-fn slot(pos: Point<Pixels>, offset: f32, scale: f32) -> Div {
-    div().absolute().left(gpui::relative(0.5)).top(gpui::relative(0.5))
-        .ml(pos.x - px(52. * scale)).mt(pos.y + px(offset * scale)).w(px(104. * scale))
-        .flex().flex_col().items_center()
-}
-
 fn portrait(path: &str, side: f32, glyph: &str, color: gpui::Rgba) -> Div {
     let circle = div().size(px(side)).flex_none().rounded_full().overflow_hidden()
         .flex().items_center().justify_center().bg(color.opacity(0.13));
@@ -154,7 +154,7 @@ impl CreationPanel {
         let p = self.palette;
         let ink = rgb(p.selection_ink());
         let stars = state.index.orbit.as_deref().unwrap_or_default();
-        let orbit = sky::Orbit::new(stars.len());
+        let orbit = Orbit::new(stars.len());
         let camera = &state.camera;
         let area = camera.bounds.get().size;
         let scale = camera.scale(orbit);

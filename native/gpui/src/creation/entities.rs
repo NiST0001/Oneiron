@@ -566,9 +566,26 @@ impl CreationPanel {
                 let mut property = self.entity_property(look, field, window, cx);
                 if i >= shared {
                     let name = label(&field["name"]).to_owned();
-                    property = div().flex().flex_col().gap_1().child(property)
-                        .child(self.action(("remove-local-field", i), crate::i18n::tr("移除字段"), window, cx,
-                            move |this, _| this.remove_local_field(&name)));
+                    let id = ElementId::from(format!("remove-local-field:{name}"));
+                    let enabled = self.ready();
+                    let forced = p == NativePalette::Contrast;
+                    let tip: gpui::SharedString = format!("{} · {name}", crate::i18n::tr("移除字段")).into();
+                    let close = Button::new(id.clone()).disabled(!enabled).absolute().right_0().top_0()
+                        .size(px(26.)).flex().items_center().justify_center().text_size(px(19.))
+                        .when(enabled, |b| b.cursor_pointer()).focus_visible(|s| s.underline())
+                        .accessibility_label(tip.clone()).tooltip(move |_, cx|
+                            cx.new(|_| crate::controls::StatusHint(tip.clone(), forced)).into());
+                    let (close, lift) = style::feedback(close, id, self.wire.scope().epoch, enabled, p, window, cx);
+                    let red = rgb(crate::theme::Role::Alert.rgb());
+                    let close = close.text_color(if forced { rgb(p.colors().text) } else { rgb(p.colors().muted).blend(red.opacity(lift)) })
+                        .when(enabled && !forced && cx.reduce_motion(), |b| b.hover(|s| s.text_color(red)))
+                        .child("×").on_click(cx.listener(move |this, event, _, cx| {
+                            if !this.ready() || !primary_activation(event) { return; }
+                            this.remove_local_field(&name);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }));
+                    property = div().relative().pr(px(28.)).child(property).child(close);
                 }
                 traits = traits.child(property.min_w_0()
                     .when(wide, |d| d.w_full())

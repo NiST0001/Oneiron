@@ -28,7 +28,12 @@ impl CreationPanel {
     pub(crate) fn forward_link(&mut self, from: CreationPage, target: &Entity<Self>, cx: &mut Context<Self>) {
         target.update(cx, |other, cx| {
             #[cfg(feature = "creation")]
-            if self.page == CreationPage::Nodes && !self.selected.is_empty() {
+            if self.page == CreationPage::Video && let Some(clip) = self.form["scriptClip"].as_str()
+                && let Some(position) = self.video_position() {
+                if let Err(error) = other.select_timeline_target(position["sequenceId"].as_str(), Some(clip), None, cx) {
+                    other.error = Some(error);
+                }
+            } else if self.page == CreationPage::Nodes && !self.selected.is_empty() {
                 other.locate_node(&self.selected, cx);
             } else if self.route() == CreationPage::Assets && self.selected.is_empty() && !other.editing_entity()
                 && let Some(id) = self.form["assetGroup"].as_str().or(self.form["assetFolder"].as_str()) {
@@ -38,7 +43,10 @@ impl CreationPanel {
                     other.switch_page(self.page, &self.selected, None);
                 }
             } else if self.page == CreationPage::Text && !self.selected.is_empty() {
+                let jump = self.form["scriptJump"].take();
+                if jump.is_object() { other.show_jobs(false); }
                 other.open_text_asset(&self.selected, cx);
+                if jump.is_object() { other.form["scriptJump"] = jump; }
             } else if !self.selected.is_empty() {
                 other.switch_page(self.page, &self.selected, None);
             } else if self.page == CreationPage::Video && let Some(position) = self.video_position() {

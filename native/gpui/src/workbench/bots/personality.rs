@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{PathBuilder, canvas, point, rgb};
+use gpui::{PathBuilder, canvas, point, relative, rgb};
 use oneiron_native_dev::conversation_time::absolute;
 
 const KINDS: [(&str, &str); 6] = [
@@ -9,14 +9,16 @@ const KINDS: [(&str, &str); 6] = [
 
 fn radar(growth: &Value, palette: NativePalette) -> Div {
     let scores = KINDS.map(|(key, _)| growth[key].as_f64().unwrap_or_default() as f32);
-    radar_chart(KINDS.map(|(_, name)| name), scores, "从顶部顺时针 · 综合成长：特征数、记忆来源数、平均置信度与稳定性", palette)
+    radar_chart(KINDS.map(|(_, name)| name), scores, palette)
 }
 
-pub(super) fn radar_chart<const N: usize>(names: [&str; N], scores: [f32; N], hint: &str, palette: NativePalette) -> Div {
+pub(super) fn radar_chart<const N: usize>(names: [&str; N], scores: [f32; N], palette: NativePalette) -> Div {
+    let axis = |i: usize| (i as f32 * std::f32::consts::TAU / N as f32).sin_cos();
     let chart = canvas(|_, _, _| (), move |bounds, _, window, _| {
         let at = |i: usize, r: f32| {
-            let (sin, cos) = (i as f32 * std::f32::consts::TAU / N as f32).sin_cos();
-            point(bounds.center().x + px(72. * r * sin), bounds.center().y - px(72. * r * cos))
+            let (sin, cos) = axis(i);
+            point(bounds.center().x + bounds.size.width * (0.5 * r * sin),
+                bounds.center().y - bounds.size.height * (0.5 * r * cos))
         };
         for layer in 0..3 {
             let mut line = PathBuilder::stroke(px(if layer == 2 { 2.5 } else { 1. }));
@@ -30,9 +32,29 @@ pub(super) fn radar_chart<const N: usize>(names: [&str; N], scores: [f32; N], hi
             if layer != 2 { color.a = 0.35; }
             if let Ok(path) = line.build() { window.paint_path(path, color); }
         }
-    }).w_full().h(px(160.));
-    div().flex().flex_col().child(chart).child(style::settings_hint(crate::i18n::tr(hint), palette))
-        .child(names.into_iter().zip(scores).map(|(name, score)| format!("{} {:.0}%", crate::i18n::tr(name), score * 100.)).collect::<Vec<_>>().join("  ·  "))
+    }).absolute().inset_0().size_full();
+    let mut plot = div().relative().w(relative(0.56)).max_w(px(300.)).aspect_square().min_h(px(200.))
+        .flex_none().child(chart);
+    for (i, name) in names.into_iter().enumerate() {
+        let (sin, cos) = axis(i);
+        let (x, y) = (0.5 + sin * 0.5, 0.5 - cos * 0.5);
+        let label = div().absolute().flex().flex_col().text_size(px(17.)).line_height(px(21.))
+            .child(crate::i18n::tr(name).to_owned())
+            .child(div().text_color(rgb(palette.selection_ink())).child(format!("{:.0}%", scores[i] * 100.)));
+        // The two lowest spokes of the seven-axis chart share the bottom margin.
+        let label = if cos.abs() > 0.88 {
+            let width = if sin.abs() > 0.1 { sin.abs() } else { 0.9 };
+            label.w(relative(width)).left(relative(x - width * 0.5)).text_center()
+                .when(cos > 0., |d| d.bottom(relative(1. - y)).pb_2())
+                .when(cos < 0., |d| d.top(relative(y)).pt_2())
+        } else {
+            label.w(relative(0.39)).top(relative(y)).mt(px(-42.)).h(px(84.)).justify_center()
+                .when(sin > 0., |d| d.left(relative(x)).pl_2())
+                .when(sin < 0., |d| d.right(relative(1. - x)).pr_2().text_right())
+        };
+        plot = plot.child(label);
+    }
+    div().w_full().flex().flex_col().items_center().py(px(54.)).child(plot)
 }
 
 impl BotPanel {

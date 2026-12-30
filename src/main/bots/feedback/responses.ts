@@ -1,3 +1,4 @@
+import { retention } from '../evolution/decay'
 import type { Receipt } from './audience'
 import { assessResponse, forecast, type Expectation, type Forecast } from './deviation'
 
@@ -24,12 +25,19 @@ export function registerDelivery(state: FeedbackState | undefined, sent: Receipt
 
 export const feedbackPrompt = '仅当本轮发言人明确回应了所列主动行为，才给出 psyche.feedback: {"id":"对应行动原始 id","signal":"欢迎"}。按上下文判断：明确赞同为欢迎，对方主动接续该话题为主动延续，眼下不便为暂缓，明确要求停止为拒绝，明确同意重新开始才是恢复。礼貌应答、无关新话题、旁人表态或证据不足均省略；沉默由系统计时。沿用同义话题和行为的已有名称，反馈用于校准预期与主动倾向。'
 
+// Keep the original deadline even after the scheduler observes silence.
+export function contactLimit(row: Action) {
+  if (row.signal === '拒绝') return Infinity
+  if (row.signal === '待回应' || row.signal === '暂缓') return row.at + day
+}
+
 function current(row: Action, now: number) {
   const age = Math.max(0, now - row.at) / day
-  const signal = row.signal === '待回应' && age >= 1 ? '沉默' : row.signal
-  const blocked = signal === '拒绝' || signal === '待回应' || (signal === '暂缓' && age < 1)
+  const until = contactLimit(row)
+  const blocked = until !== undefined && now < until
+  const signal = row.signal === '待回应' && !blocked ? '沉默' : row.signal
   // Silence is weak evidence, applied once when the pending action ages out.
-  const score = row.score * 0.5 ** (age / 14) - (signal === '沉默' ? 0.12 * 0.5 ** ((age - 1) / 7) : 0)
+  const score = row.score * retention(age, 14) - (signal === '沉默' ? 0.12 * retention(age - 1, 7) : 0)
   return { signal, score: Math.max(-1, score), blocked } as const
 }
 
@@ -51,10 +59,11 @@ export function recordAction(state: FeedbackState = [], person: string, topic: s
   const contact = { person, room, topic, behavior }
   const prior = state.find(row => sameContact(row, contact))
   if (prior && at <= prior.at) return state
-  if (prior?.signal === '拒绝' || (prior?.signal === '暂缓' && at - prior.at < day)) {
+  const previous = prior && current(prior, at)
+  if (prior && previous?.blocked && previous.signal !== '待回应') {
     return [{ ...prior, id }, ...state.filter(row => row !== prior)]
   }
-  const score = prior ? current(prior, at).score : 0
+  const score = previous?.score ?? 0
   return [{ ...contact, ...forecast(expected), id, at, score, signal: '待回应', replies: [] }, ...state.filter(row => row !== prior)]
 }
 

@@ -34,19 +34,57 @@ it('uses confirmed outward bonds, independent interests, feedback and spaced pra
 it('applies fatigue pressure after hourly recovery, keeping event costs separate', () => {
   const initial = { ...affect(undefined, 'read', undefined, 0), fatigue: 90 }
   const now = 3_600_000
-  expect(recover({ at: 0, fatigue: 90, topics: [] }, now).affect.fatigue).toBe(70)
-  expect(affect(initial, 'chat', undefined, now)).toMatchObject({ fatigue: 72, energy: 82, focus: 63.5 })
+  const rested = affect(initial, 'read', undefined, now)
+  expect(rested.fatigue).toBeCloseTo(90 * 0.5 ** (1 / 2.5))
+  expect(recover({ at: 0, fatigue: 90, topics: [] }, now).affect.fatigue).toBe(rested.fatigue)
+  const chat = affect(initial, 'chat', undefined, now)
+  expect(chat).toEqual(affect(rested, 'chat', undefined, now))
+  expect(chat.fatigue).toBe(rested.fatigue)
+  expect(chat.focus).toBeLessThan(rested.focus)
 })
 
-it('keeps reflection and wake costs, recovering once across intermediate reads', () => {
+it('charges no fixed cost for thinking or acting and applies explicit rest once', () => {
   const thought = affect(undefined, 'thought', undefined, 0)
   const wake = affect(thought, 'wake', undefined, 0)
-  const rest = affect(wake, 'rest', undefined, 0)
-  expect([thought.fatigue, wake.fatigue, rest.fatigue]).toEqual([16, 40, 48])
+  const rest = affect({ ...wake, fatigue: 12 }, 'rest', { fatigue: 10, energy: -10 }, 0)
+  expect([thought.fatigue, wake.fatigue, rest.fatigue]).toEqual([0, 0, 0])
+  expect([thought.energy, wake.energy, rest.energy]).toEqual([85, 85, 93])
   const first = affect(rest, 'read', { fatigue: 10 }, 3_600_000)
-  expect(first.fatigue).toBe(28)
+  expect(first.fatigue).toBe(0)
   expect(affect(first, 'read', undefined, 7_200_000).energy).toBeCloseTo(affect(rest, 'read', undefined, 7_200_000).energy)
   expect(affect(first, 'read', undefined, 10_800_000).fatigue).toBe(0)
+})
+
+it('keeps repeated chat affordable even with a successful tool on every turn', () => {
+  let chat = affect(undefined, 'read', undefined, 0), work = chat, stressed = chat
+  for (let i = 0; i < 20; i++) {
+    chat = affect(chat, 'chat', undefined, 0)
+    work = affect(affect(work, 'chat', undefined, 0), 'tool', undefined, 0)
+    stressed = affect(stressed, 'chat', { fatigue: 10, energy: -10 }, 0)
+  }
+  for (const row of [chat, work, stressed]) expect(row).toMatchObject({ energy: 85, fatigue: 0 })
+})
+
+it('follows distinct half-lives, a local energy cycle and personality-dependent recovery', () => {
+  const hour = 3_600_000
+  const at = new Date(2026, 0, 14, 3).getTime()
+  const initial = affect(undefined, 'read', undefined, at)
+  const high = { ...initial, curiosity: 95, social: 90, sharing: 75, focus: 95, satisfaction: 90 }
+  const later = (hours: number) => affect(high, 'read', undefined, at + hours * hour)
+  expect(later(8).curiosity).toBeCloseTo(75)
+  expect(later(9).social).toBeCloseTo(70)
+  expect(later(1.5).sharing).toBeCloseTo(55)
+  expect(later(1).focus).toBeCloseTo(80)
+  expect(later(6).satisfaction).toBeCloseTo(70)
+  expect(later(12).energy).toBeGreaterThan(later(24).energy)
+  const focused = { ...initial, focus: 80 }
+  const flow = affect(high, 'tool', undefined, at)
+  expect(flow.focus - high.focus).toBeLessThan(affect(initial, 'tool', undefined, at).focus - initial.focus)
+  expect(affect(high, 'read', undefined, at + hour, initial, focused).focus).toBeGreaterThan(later(1).focus)
+  const social = { ...initial, social: 65 }
+  expect(affect(initial, 'chat', undefined, at, initial, social).social).toBeGreaterThan(48.5)
+  const chatted = experience(undefined, 'chat', undefined, undefined, at)
+  expect(recover(chatted, at + 24 * hour).affect.social).toBeGreaterThan(54)
 })
 
 it('adds semantic changes to everyday activity without changing the source snapshot', () => {
@@ -57,6 +95,6 @@ it('adds semantic changes to everyday activity without changing the source snaps
   expect(chat.sharing).toBeLessThan(before.sharing)
   const tool = affect(chat, 'tool', { curiosity: 100 }, 1)
   expect(tool.curiosity).toBe(chat.curiosity + 10)
-  expect(tool.energy).toBeLessThan(chat.energy)
-  expect(tool.fatigue).toBeGreaterThan(chat.fatigue)
+  expect(tool.energy).toBe(chat.energy)
+  expect(tool.fatigue).toBe(chat.fatigue)
 })

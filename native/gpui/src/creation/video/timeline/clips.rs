@@ -267,6 +267,57 @@ impl CreationPanel {
         }
     }
 
+    pub(in crate::creation::video) fn batch_properties(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let selected = self.selected_clip_ids(seq);
+        if selected.len() < 2 || !belongs_to(&self.form[CLIPS], &self.data["project"], seq) { return None; }
+        let mut picture = Vec::new();
+        let mut sound = Vec::new();
+        for (lane, clip) in members(seq, &selected) {
+            if !available(lane) || !clip["assetId"].is_string() { continue; }
+            let list = if audio(lane) { &mut sound } else { &mut picture };
+            list.push(id(clip));
+        }
+        if sound.len() + picture.len() < 2 { return None; }
+        let title = crate::tr_format!("批量修改 · 画面 {} / 音频 {}", "Batch edit · video {} / audio {}", picture.len(), sound.len());
+        let mut panel = div().flex_none().flex().flex_col().gap_1().child(studio::heading(&title));
+        let mut fields = style::actions();
+        let mut changes = Vec::new();
+        for (ids, params) in [(&picture, &[
+            ("x","X"), ("y","Y"), ("scale",crate::i18n::tr("缩放")), ("rotation",crate::i18n::tr("旋转")),
+            ("opacity",crate::i18n::tr("不透明度"))][..]),
+            (&sound, &[("volume",crate::i18n::tr("音量")),("pan",crate::i18n::tr("声像"))][..])] {
+            if ids.is_empty() { continue; }
+            for &(field, name) in params {
+                let key = format!("batch-clip-{field}");
+                fields = fields.child(self.field(&key,name,"",window,cx).w(px(106.)));
+            }
+            changes.push((ids.clone(), params.iter().map(|p| p.0).collect::<Vec<_>>()));
+        }
+        panel = panel.child(fields);
+        for (ids, fields) in changes {
+            let title = if fields.contains(&"volume") { crate::tr_format!("应用音频参数", "Apply audio") }
+                else { crate::tr_format!("应用画面参数", "Apply video") };
+            let sequence = id(seq).to_owned();
+            let ids = json!(ids);
+            panel = panel.child(self.action(format!("batch-apply-{}", fields[0]), &title, window, cx, move |this,cx| {
+                let mut values = json!({});
+                for &field in &fields {
+                    let key = format!("batch-clip-{field}");
+                    let text = this.value(&key,cx);
+                    if text.trim().is_empty() { continue; }
+                    let Some(number) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+                        this.error = Some(crate::tr_format!("请填写有效数字：{field}", "Enter a number for {field}"));
+                        return;
+                    };
+                    values[field] = json!(number);
+                }
+                if values == json!({}) { return; }
+                this.send("video.edit", json!({"sequenceId":sequence,"action":"clips.setAttributes","clipIds":ids,"values":values}),cx);
+            }));
+        }
+        Some(panel)
+    }
+
     pub(super) fn clip_actions(&mut self, seq: &Value, window: &mut Window, cx: &mut Context<Self>) -> Div {
         bind(&mut self.form[CLIPS], &self.data["project"], seq);
         let count = self.selected_clip_ids(seq).len();

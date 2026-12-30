@@ -27,7 +27,7 @@ impl Pattern {
 }
 
 impl CreationPanel {
-    pub(super) fn batch_names(&mut self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::creation::assets) fn batch_names(&mut self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
         if ids.is_empty() { return studio::caption(tr("请先选择要重命名的素材。"), self.palette); }
         let omit = self.form["omitStem"] == true;
         let mut inputs = style::actions().items_end();

@@ -122,6 +122,7 @@ it.each(['legacy', 'scoped', ...botCases] as const)('runs the actual Agent sidec
   const stop = async (sidecar: ReturnType<typeof start>, label: string) => {
     await sidecar.peer.wire.send({ kind: 'shutdown' })
     await sidecar.peer.take(m => m.kind === 'stopped', label)
+    sidecar.child.stdin.end() // Match the native guardian's acknowledgement handoff.
     expect(await sidecar.closed).toBe(0)
     await expect(lstat(join(sidecar.userData, '.oneiron-profile-writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(sdk, 'auth.json'), 'utf8')).toBe(auth)

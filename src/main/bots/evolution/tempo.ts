@@ -1,14 +1,17 @@
 import { feedbackFor } from '../feedback/responses'
 import type { Rhythm } from './rhythm'
+import { retention } from './decay'
 
 const hour = 3_600_000
+export const activityDays = 28
+type Activity = { day: number; hours: number[] }
 export interface TempoState {
-  activity?: { day: number; hours: number[] }[]
+  activity?: Activity[]
   lastEffort?: number
 }
 
 // Calendar dates keep local midnight and repeated DST hours on the same footing.
-function local(at: number) {
+export function local(at: number) {
   const date = new Date(at)
   return { day: Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / (24 * hour), slot: date.getHours() }
 }
@@ -18,21 +21,32 @@ export function noteConversation({ activity = [], at }: Rhythm) {
   const { day, slot } = local(at)
   const hours = activity.find(row => row.day === day)?.hours ?? []
   return [{ day, hours: hours.includes(slot) ? hours : [...hours, slot] },
-    ...activity.filter(row => row.day !== day && day - row.day < 28)]
+    ...activity.filter(row => row.day !== day && day - row.day < activityDays)]
+}
+
+// Conversation hours wrap at midnight. Habits belong to a specific calendar day.
+export function slotStats(rows: (Activity | { day: number; slot: number })[], day: number, slot: number) {
+  const nearby = (h: number) => Math.abs(slot - h) <= 1
+  const aroundClock = (h: number) => nearby(h) || 24 - Math.abs(slot - h) <= 1
+  let days = 0, weight = 0, support = 0, matches = 0, sum = 0
+  for (const row of rows) {
+    const age = day - row.day
+    if (age < 0 || age >= activityDays) continue
+    const recent = retention(age, 14)
+    days++
+    weight += recent
+    if ('hours' in row ? row.hours.some(aroundClock) : nearby(row.slot)) {
+      support += recent
+      matches++
+      if ('slot' in row) sum += row.slot
+    }
+  }
+  return { days, weight, support, matches, sum }
 }
 
 function routine({ activity = [], at }: Rhythm) {
   const { day, slot } = local(at)
-  let days = 0, support = 0, weight = 0
-  for (const row of activity) {
-    const age = day - row.day
-    if (age < 0 || age >= 28) continue
-    const recent = 0.5 ** (age / 14)
-    const near = row.hours.some(h => Math.min(Math.abs(slot - h), 24 - Math.abs(slot - h)) <= 1)
-    weight += recent
-    if (near) support += recent
-    days++
-  }
+  const { days, support, weight } = slotStats(activity, day, slot)
   // Two distinct days before any bias. Sparse and stale samples regress toward neutral.
   return days < 2 ? 0 : Math.round(100 * (2 * support - weight) / (weight + 3))
 }

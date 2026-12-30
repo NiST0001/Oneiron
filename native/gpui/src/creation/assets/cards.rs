@@ -229,6 +229,7 @@ impl CreationPanel {
         let target = id.clone();
         let trigger = focus.clone();
         let keyboard = id.clone();
+        let browse = order.clone();
         let button = self.asset_source(button, asset, cx);
         let folder = if self.recursive_results() { primary_folder(asset) } else { self.asset_folder().unwrap_or_else(|| primary_folder(asset)) };
         let button = self.asset_destination(button, folder, cx);
@@ -245,7 +246,10 @@ impl CreationPanel {
                     return;
                 }
                 if event.keystroke.modifiers != Default::default() { return; }
-                if event.keystroke.key == "f11" {
+                if event.keystroke.key == "space" {
+                    this.quick_view(&keyboard, browse.clone(), window, cx);
+                    cx.stop_propagation();
+                } else if event.keystroke.key == "f11" {
                     this.view_original(&keyboard, window, cx);
                     cx.stop_propagation();
                 } else if event.keystroke.key == "f2" {

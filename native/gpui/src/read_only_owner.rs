@@ -60,6 +60,9 @@ impl ReadOnlyOwner {
     /// its event tail. A failed outcome ends reply delivery but leaves close
     /// unverified; only `OwnerEvent::Closed` reports a clean receipt.
     pub fn close_observed(&self)->bool {self.close_observed}
+    pub fn failed_exit(&self) -> Option<&crate::agent_client::ChildExit> {
+        self.close_failure.as_ref()?.exit.as_ref()
+    }
     /// Includes connecting, idle live transport, closing and unverified close ownership.
     pub fn is_pending(&self)->bool {self.client.is_some() && !self.clean_close}
     pub fn connect(&mut self,paths:ReadOnlyPaths)->Result<(),&'static str> {

@@ -185,7 +185,7 @@ impl CreationPanel {
             if args["revision"].is_null() { args["revision"] = self.data["project"]["revision"].clone(); }
         }
         #[cfg(feature = "creation")]
-        if matches!(operation, "render" | "render.batch") {
+        if matches!(operation, "render" | "render.batch" | "proxies.build") {
             self.send_export(operation, args, cx);
             return;
         }

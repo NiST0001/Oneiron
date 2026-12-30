@@ -1,7 +1,8 @@
 //! Window adapter for the shared file commands. A form owns a snapshot of the
 //! clicked paths; confirming a form never submits a picker result.
 use super::{browser::Browser, directory::Visit, panel::{name, input}};
-use crate::{controls::{SmoothScrollHandle, primary_activation}, glass_window::project_picker::popup_button,
+use super::panel::popup_button;
+use crate::{controls::{SmoothScrollHandle, primary_activation},
     p4_models::panel_style as style};
 use gpui::{ClipboardItem, Context, Div, Entity, Window, div, prelude::*, px, rgb};
 use gpui_base::input::InputState;
@@ -388,10 +389,11 @@ impl Browser {
                             if let Some((label, cmd)) = sheet.choices.get(i) {
                                 let key = gpui::ElementId::from(("location-choice",i));
                                 let action = cmd.clone();
-                                let b = crate::workbench_controls::button(key.clone(), label.clone(), p)
+                                let b = crate::workbench_controls::button(key.clone(), "", p).accessibility_label(label.clone())
                                     .h(px(38.)).min_w_0().overflow_hidden().justify_start().cursor_pointer().rounded(px(10.));
                                 let b = style::glass_feedback(b, key, 0, true, false, p, |lift| super::panel::hover_layer(&*layer, lift), window, cx);
-                                line = line.child(style::Projected(b).when(i % columns == 0, |b| b.flex_1())
+                                line = line.child(style::Projected(b.child(crate::workbench_controls::button_label(label.clone().into())))
+                                    .when(i % columns == 0, |b| b.flex_1())
                                     .on_click(cx.listener(move |this, e, window, cx| {
                                         if primary_activation(e) { this.command(action.clone(), window, cx); }
                                     })));

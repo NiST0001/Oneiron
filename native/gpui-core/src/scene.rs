@@ -57,6 +57,8 @@ pub struct Scene {
     layers: VecDeque<Layer>,
     pub shadows: Vec<Shadow>,
     pub quads: Vec<Quad>,
+    /// A file-window pane samples earlier draws in this scene.
+    pub has_picker_glass: bool,
     pub paths: Vec<PaintedPath>,
     pub underlines: Vec<Underline>,
     pub monochrome_sprites: Vec<MonochromeSprite>,
@@ -77,6 +79,7 @@ impl Scene {
         self.paths.clear();
         self.shadows.clear();
         self.quads.clear();
+        self.has_picker_glass = false;
         self.underlines.clear();
         self.monochrome_sprites.clear();
         self.subpixel_sprites.clear();
@@ -255,7 +258,10 @@ impl Scene {
     fn push_primitive(&mut self, primitive: Primitive, order: DrawOrder) {
         match primitive {
             Primitive::Shadow(shadow) => self.shadows.push(Shadow { order, ..shadow }),
-            Primitive::Quad(quad) => self.quads.push(Quad { order, ..quad }),
+            Primitive::Quad(quad) => {
+                self.has_picker_glass |= quad.background.picker_glass_params().is_some();
+                self.quads.push(Quad { order, ..quad });
+            }
             Primitive::Path(mut path) => {
                 path.order = order;
                 self.paths.push(path);

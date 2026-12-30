@@ -21,18 +21,29 @@ const actor = {
 const coat = { entityId: 'actor', variantId: 'coat' }
 const image: GenerationInput = { kind: 'image', provider: 'jimeng-novel', prompt: '让@小林·冬装穿过雪地，跟拍@小林·冬装。', assetIds: [] }
 
-it('当前实体的自定义字段独立保存，变体继承或覆盖并随生成展开', () => {
+it('当前实体的自定义字段独立保存，变体继承或覆盖，生成只取名称、描述和参考图', () => {
   const p = project()
   const customFields = [{ name: '阵营', kind: 'text' }, { name: '级别', kind: 'number' }]
   applyEntityEdit(p, 'entities.save', { entity: { ...actor, customFields, values: { 阵营: '北境', 级别: 1 },
     variants: [{ ...actor.variants[0], values: { 级别: 2 } }] } })
   expect(resolveEntity(p, coat).values).toEqual({ 阵营: '北境', 级别: 2 })
   const result = resolveGenerationInput(p, image)
-  expect(result.prompt).toContain('阵营：北境')
-  expect(result.prompt).toContain('级别：2')
+  expect(result.prompt).toBe('小林\n描述：白色大衣\n外观参考：参考图 1\n\n让小林穿过雪地，跟拍小林。')
   expect(p.types).toEqual(builtinTypes())
   expect(() => applyEntityEdit(p, 'entities.save', { entity: { ...actor, id: 'other', values: { 阵营: '南' } } })).toThrow('没有字段')
   expect(() => applyEntityEdit(p, 'entities.save', { entity: { ...actor, customFields: [{ name: '年龄', kind: 'text' }] } })).toThrow('字段重名')
+})
+
+it('keeps tags, custom media, notes and entity videos local while retaining explicit manual videos', () => {
+  const p = project()
+  applyEntityEdit(p, 'entities.save', { entity: { ...actor, tags: ['内部标签'],
+    description: '常服@【动作#motion】', customFields: [{ name: '内部图片', kind: 'image' }, { name: '备注', kind: 'longText' }],
+    values: { 内部图片: 'views', 备注: '@【冬季#winter】' }, assetIds: ['motion', 'voice'] } })
+  const video: GenerationInput = { provider: 'evolink', kind: 'video', prompt: '@小林挥手', assetIds: [] }
+  const result = resolveGenerationInput(p, video)
+  expect(result.assetIds).toEqual(['portrait', 'voice'])
+  expect(result.prompt).toBe('小林\n描述：常服\n外观参考：@image1；音色参考：@audio1\n\n小林挥手')
+  expect(resolveGenerationInput(p, { ...video, assetIds: ['motion'] }).assetIds).toEqual(['motion', 'portrait', 'voice'])
 })
 
 it('keeps directory links on rename and binds picker tokens to the chosen look despite a namesake', () => {
@@ -44,7 +55,7 @@ it('keeps directory links on rename and binds picker tokens to the chosen look d
   expect(p.entities[0].links).toEqual(links)
   const input = resolveGenerationInput(p, { ...image, prompt: '让@〔小林·冬装#actor/coat〕出门' })
   expect(input.entities).toEqual([coat])
-  expect(input.prompt).toContain('让林夏·冬装出门')
+  expect(input.prompt).toContain('让林夏出门')
   expect(input.prompt).not.toContain('actor')
   applyEntityEdit(p, 'entities.save', { entity: { ...actor, links: [] } })
   expect(p.entities[0].links).toBeUndefined()
@@ -55,11 +66,11 @@ it('binds each character to numbered originals alongside manual inputs and reser
   applyEntityEdit(p, 'entities.save', { entity: actor })
   const video: GenerationInput = { provider: 'evolink', kind: 'video', prompt: '@小林 与 @小林·冬装', assetIds: ['views'] }
   const result = resolveGenerationInput(p, video)
-  expect(result.assetIds).toEqual(['views', 'portrait', 'motion', 'voice', 'winter'])
-  expect(result.prompt).toContain('【角色】小林\n描述：常服')
-  expect(result.prompt).toContain('主图：@image2；动态参考：@video1；三视图：@image1；声音样本：@audio1')
-  expect(result.prompt).toContain('音色：沉稳\n主图：@image3；声音样本：@audio1；三视图：@image1')
-  expect(resolveGenerationInput(p, { ...video, mode: 'animatic' }).prompt).toContain('；动态参考：@video2；')
+  expect(result.assetIds).toEqual(['views', 'portrait', 'voice', 'winter'])
+  expect(result.prompt).toContain('小林\n描述：常服')
+  expect(result.prompt).toContain('外观参考：@image2；外观参考：@image1；音色参考：@audio1')
+  expect(result.prompt).toContain('外观参考：@image3；音色参考：@audio1；外观参考：@image1')
+  expect(resolveGenerationInput(p, { ...video, mode: 'animatic' }).prompt).not.toMatch(/@video|沉稳|冬装|年龄/)
 })
 
 it('keeps editable project-local templates, generated IDs and per-field variant inheritance', () => {
@@ -88,11 +99,11 @@ it('expands exact variant references once, freezes the result and respects manua
   const p = project()
   applyEntityEdit(p, 'entities.save', { entity: actor })
   const auto = resolveGenerationInput(p, image)
-  expect(auto).toMatchObject({ entities: [coat], voice: '沉稳', assetIds: ['winter', 'views'] })
-  expect(auto.prompt).toContain('让小林·冬装穿过雪地')
+  expect(auto).toMatchObject({ entities: [coat], assetIds: ['winter', 'views'] })
+  expect(auto.prompt).toContain('让小林穿过雪地')
   expect(auto.prompt.match(/白色大衣/g)).toHaveLength(1)
-  expect(auto.prompt).toContain('年龄：30')
-  expect(auto.prompt).toContain('外貌：短发')
+  expect(auto.prompt).not.toMatch(/年龄|外貌|冬装|沉稳/)
+  expect(auto.voice).toBeUndefined()
   expect(auto.prompt).not.toMatch(/常服|声音样本|views|voice/)
   expect(resolveGenerationInput(p, auto)).toEqual(auto)
   const manual = resolveGenerationInput(p, { ...image, assetIds: ['views', 'views'], voice: '旁白', entities: [coat] })
@@ -114,7 +125,7 @@ it('matches the longest name, uses explicit IDs for duplicate names and keeps na
   expect(() => resolveGenerationInput(p, image)).toThrow('重名')
   expect(resolveGenerationInput(p, { ...image, entities: [coat] }).entities).toEqual([coat])
   expect(resolveGenerationInput(p, { ...image, prompt: '@小林', entities: [coat] })).toMatchObject({
-    entities: [coat], assetIds: ['winter', 'views'], voice: '沉稳'
+    entities: [coat], assetIds: ['winter', 'views']
   })
   expect(resolveGenerationInput(p, { ...image, prompt: '@小林的伞，mail@example.org' }).entities).toEqual([{ entityId: 'umbrella' }])
   expect(resolveGenerationInput(p, { kind: 'audio', provider: 'dreamina', mode: 'tts', entities: [coat],

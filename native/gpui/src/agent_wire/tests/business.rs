@@ -417,7 +417,7 @@ case 'desktop-hello':
 case 'desktop-accept':
   write(readOnly ? {kind:'ready',agentEnabled:false,readOnly:true} : {kind:'ready',agentEnabled:true}); break;
 case 'request': write({kind:'response',id:frame.id,ok:true,value:frame}); break;
-case 'shutdown': write({kind:'stopped'}); process.exit(0);
+case 'shutdown': write({kind:'stopped'}); process.exit(fs.existsSync(__filename + '.fail') ? 7 : 0);
 default: process.exit(1);
   }
 }
@@ -433,7 +433,7 @@ default: process.exit(1);
         (AgentMethod::BusinessRequest, json!({"domain":"notifications","operation":"completion.set","target":null,"args":{"enabled":true},"intentRevision":4})),
         (AgentMethod::RemoteOpen, json!({"target":target,"url":"https://example.invalid/docs"})),
     ];
-    for read_only in [false, true] {
+    for (read_only, fail_exit) in [(false, false), (true, false), (false, true)] {
         let mut owner = if read_only { ReadOnlyOwner::new(7) } else { ReadOnlyOwner::new_interactive(7) };
         owner.connect(paths.clone()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -447,6 +447,15 @@ default: process.exit(1);
             }
         };
         wait(&mut owner, &|e| matches!(e, OwnerEvent::Ready { epoch: 7 }));
+        if fail_exit {
+            // STOPPED still requires a successful process exit.
+            fs::write(root.join("peer.cjs.fail"), b"").unwrap();
+            assert_eq!(owner.finish_blocking(), Err("child exit unsuccessful"));
+            let exit = owner.failed_exit().unwrap();
+            assert_eq!(exit.status.code(), Some(7));
+            assert!(exit.ready && exit.shutdown_requested && exit.stopped);
+            continue;
+        }
         let mut next_id = 1;
         for (method, params) in cases.iter().cloned().chain([(AgentMethod::Status, Value::Null)]) {
             let ticket = 90 + next_id;
@@ -470,6 +479,7 @@ default: process.exit(1);
             next_id += 1;
         }
         owner.finish_blocking().unwrap();
+        assert!(owner.failed_exit().is_none());
     }
     fs::remove_dir_all(root).unwrap();
 }

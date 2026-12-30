@@ -5,7 +5,7 @@ import { sessionFileParts } from '../agent/agent-bridge/session-source'
 import { isDeepStrictEqual } from 'node:util'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { currentCapabilityId } from '../../shared/capabilities'
-import { botSettings, mindOf, dailyDefault, defaultBotLimits, defaultBotWindow, thoughtDefaults, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
+import { botSettings, mindOf, dailyDefault, defaultBotLimits, defaultBotWindow, thoughtDefaults, thoughtRange, type ThoughtRange, type Bot, type BotDraft, type DailyCollection, type Embedding, type RoleProfile } from '../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../atomic-json-file'
 import { PostgresRuntime, transaction } from '../postgres/runtime'
 import type { BotPaths } from './storage-layout'
@@ -28,6 +28,9 @@ export function reflecting(bot: Bot) {
 
 export interface BotSummary extends Identity {
   reflecting?: boolean
+  thoughtRange?: ThoughtRange
+  people?: boolean
+  mood?: boolean
   avatar?: string
   name: string; status: Bot['status']; mode: Bot['settings']['mode']
 }
@@ -123,10 +126,11 @@ export class BotRepository {
   async save(draft: BotDraft, create = false) {
     const { botId: id, organizationId: org } = this.identity
     const { paths } = this
+    const thoughts = { ...thoughtDefaults, ...draft.settings.thoughts, ...thoughtRange(draft.settings.thoughts) }
     const direct = await this.pg.use('oneiron_core', db => transaction(db, async () => {
       const mode = create ? draft.settings.mode : (await db.query(`SELECT settings->>'mode' AS mode FROM oneiron.bots WHERE id=$1`, [id])).rows[0].mode
       const { contextTurns, contextTokens, mainThinkingLevel, qqIndependentContext, channelYolo, qqOwners } = draft.settings
-      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, channelYolo, qqOwners, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode }
+      const settings = mode === 'direct' ? { mode, mainThinkingLevel, contextTurns, contextTokens, qqIndependentContext, channelYolo, qqOwners, disabledCapabilities: draft.settings.disabledCapabilities } : { ...draft.settings, mode, thoughts }
       const args = [id, org, draft.name, draft.description, draft.instructions, draft.model, JSON.stringify(draft.tools), settings]
       if (create) {
         const workspace = randomUUID()
@@ -201,7 +205,13 @@ export class BotRepository {
   private async summary(avatar?: string | null) {
     const bot = await this.read()
     const summary: BotSummary = { ...this.identity, name: bot.name, status: bot.status, mode: bot.settings.mode }
-    if (bot.settings.mode === 'cognition') summary.reflecting = reflecting(bot)
+    if (bot.settings.mode === 'cognition') {
+      summary.reflecting = reflecting(bot)
+      summary.thoughtRange = thoughtRange(bot.settings.thoughts)
+      const mind = mindOf(bot.settings)
+      summary.people = mind.people
+      summary.mood = mind.mood
+    }
     await this.editSettings(async () => {
       const picture = avatar === undefined ? await this.avatar() : avatar
       if (picture) summary.avatar = picture

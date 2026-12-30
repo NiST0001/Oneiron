@@ -31,7 +31,7 @@ it('distinguishes a completed tool from a failed call after steering', () => {
     { ...base, id: '2', message: user('补充') },
     { ...base, id: '3', message: { ...result, toolCallId: 'b', toolName: ONEIRON_TOOLS.group, isError: true } }
   ]
-  expect(toolReceipts(entries)).toEqual({ used: true, succeeded: true, afterInput: false, groupImage: false })
+  expect(toolReceipts(entries)).toEqual({ used: true, succeeded: true, afterInput: false, groupImage: false, names: [] })
 })
 
 it('links proactive contact to the published entry and respects a pause', async () => {

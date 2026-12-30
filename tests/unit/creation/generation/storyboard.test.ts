@@ -146,7 +146,7 @@ describe('生成片段编排', () => {
     const input = project(track)
     const request = resolveGenerationInput(input, compileTrack(input, 'seq', 'v'))
     expect(request).toMatchObject({ mode: 'animatic', assetIds: ['a'], entities: [variant] })
-    expect(request.prompt).toContain('小满·雨衣举伞')
+    expect(request.prompt).toContain('小满举伞')
   })
 
   it('逐层合并手选素材和 @变体，统一编号并只展开一次；预演只使用已勾选的关键帧', () => {
@@ -163,11 +163,12 @@ describe('生成片段编排', () => {
     const draft = compileTrack(input, 'seq', 'v')
     const request = resolveGenerationInput(input, draft)
     expect(request).toMatchObject({ assetIds: ['a', 'c', 'b', 'd', 'auto'], entities: [variant] })
-    expect(request.prompt).toContain('参考图 1；小满·雨衣出门；天气/光线：雨后微光')
-    expect(request.prompt).toContain('参考图 2；参考图 1；侧面；站位：小满·雨衣靠右')
-    expect(request.prompt).toContain('关键帧 [1s]：参考图 3；参考图 4；动作：小满·雨衣回头')
+    expect(request.prompt).toContain('参考图 1；小满出门；天气/光线：雨后微光')
+    expect(request.prompt).toContain('参考图 2；参考图 1；侧面；站位：小满靠右')
+    expect(request.prompt).toContain('关键帧 [1s]：参考图 3；参考图 4；动作：小满回头')
     expect(request.prompt.match(/红色防水外套/g)).toHaveLength(1)
-    expect(request.prompt.match(/小满·雨衣/g)).toHaveLength(4)
+    expect(request.prompt.match(/小满/g)).toHaveLength(4)
+    expect(request.prompt).not.toContain('·雨衣')
     track.mode = 'animatic'
     expect(compileTrack(input, 'seq', 'v')).toMatchObject({ mode: 'animatic', assetIds: ['b'] })
     expect(storyboardFrames(track)).toEqual([{ start: 0, duration: 24 }, { start: 24, duration: 336, assetId: 'b' }])

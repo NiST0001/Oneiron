@@ -280,7 +280,11 @@ impl BusinessWorkbench {
         let plugins = cx.new(|cx| PluginsPanel::new(tickets.clone(), window, cx));
         let bots = cx.new(|_| crate::bots::BotPanel::new(tickets.clone(), false));
         let memory = cx.new(|_| crate::bots::BotPanel::new(tickets.clone(), true));
-        let bot_status = cx.new(|_| crate::bots::BotPanel::status_panel(tickets.clone()));
+        let bot_status = cx.new(|cx| {
+            let mut panel = crate::bots::BotPanel::status_panel(tickets.clone());
+            panel.bind_portraits(&bots, cx);
+            panel
+        });
         let creation = cx.new(|_| crate::creation::CreationPanel::new(tickets.clone()));
         let creation_dock = CreationDock::new(tickets.clone(), creation.clone());
         let preferences = cx.new(|cx| PreferencesPanel::new(tickets, NativePalette::default(), window, cx));

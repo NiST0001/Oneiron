@@ -5523,7 +5523,8 @@ impl Window {
 
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
-        if has_background && is_rectangle {
+        // Optical sampling needs one continuous face, including the bevel.
+        if has_background && (is_rectangle || quad.background.picker_glass_params().is_some()) {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }

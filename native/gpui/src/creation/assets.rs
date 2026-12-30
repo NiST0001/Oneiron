@@ -313,8 +313,8 @@ impl CreationPanel {
     }
 
     fn library_items(&self, query: &str) -> (Vec<usize>, Vec<usize>) {
-        let (entities, items) = self.query_library(query);
-        (entities, self.grouped_assets(items))
+        let (entities, assets) = self.query_library(query);
+        (entities, assets.as_ref().clone())
     }
 
     fn select_matching(&mut self, query: &str) {
@@ -358,6 +358,17 @@ impl CreationPanel {
         let single = if let [id] = ids { studio::find(&self.data["project"]["assets"], id) } else { None };
         let values = Edit::FIELDS.map(|edit| (edit, single.map(|asset| edit.initial(asset)).unwrap_or_default()));
         let mut editor = style::settings_card(&crate::tr_format!("整理所选 · {} 项", "Organize selection · {} items", ids.len()), "", self.palette, cx);
+        if ids.len() > 1 {
+            let tab = label(&self.form["batchTool"]).to_owned();
+            let mut tabs = style::actions();
+            for (key, title) in [("", crate::i18n::tr("标签")), ("rating", crate::i18n::tr("评分")), ("name", crate::i18n::tr("批量重命名"))] {
+                tabs = tabs.child(self.action(format!("batch-tool-{key}"), title, window, cx,
+                    move |this, _| this.form["batchTool"] = json!(key)).selected(tab == key));
+            }
+            editor = editor.child(tabs);
+            if tab == "rating" { return editor.child(self.rating_cover(ids, window, cx)); }
+            if tab == "name" { return editor.child(self.batch_names(ids, window, cx)); }
+        }
         for (edit, initial) in values {
             if ids.len() != 1 { continue; }
             let (key, title, action) = edit.labels();
@@ -496,7 +507,7 @@ impl CreationPanel {
         let area = if group { div().w_full().flex().flex_col() } else { self.asset_grid_area(window, cx) };
         use crate::i18n::tr;
         let query = self.value("asset-search", cx).trim().to_lowercase();
-        let (entities, visible) = self.library_items(&query);
+        let (entities, visible) = self.query_library(&query);
         let (counts, children) = {
             let index = self.asset_grid.index.borrow();
             (index.counts.clone(), index.children.clone())
@@ -520,6 +531,15 @@ impl CreationPanel {
             }).aria_expanded(expanded).px_2().h(px(34.)).text_size(type_px(16.));
             bar = bar.child(studio::active(button, expanded, self.palette, window, cx));
         }
+        if !self.entity_target() && !selected.is_empty() && open != Some(LibraryTools::Tools) {
+            let (key, title) = if selected.len() > 1 { ("edit", crate::tr_format!("批量修改", "Batch edit")) }
+                else { ("references", crate::tr_format!("使用位置", "Used in")) };
+            let active = self.form["assetPanel"] == key;
+            bar = bar.child(self.action("library-selection-action", &title, window, cx, move |this, _| {
+                this.reset_asset_editor();
+                if !active { this.form["assetPanel"] = json!(key); }
+            }).selected(active));
+        }
         bar = bar.child(self.inspector_controls(window, cx));
         let extra = open.map(|group| {
             let panel = match group {
@@ -532,7 +552,7 @@ impl CreationPanel {
                     let mut panel = div().flex().flex_col().gap_1().child(row);
                     if regular {
                         panel = panel.child(self.library_actions(&selected, query.clone(), window, cx))
-                            .child(self.organize_panel(window, cx));
+                            .when(self.form["assetPanel"] != "edit" || selected.len() < 2, |d| d.child(self.organize_panel(window, cx)));
                     }
                     panel
                 }
@@ -558,7 +578,6 @@ impl CreationPanel {
         }
         let fold = motion::Variants::sample("entity-variants", self.form["expandedEntity"].as_str(), self.palette, window, cx);
         let entities = Rc::new(self.entity_tiles(entities, fold.id.as_deref()));
-        let visible = Rc::new(visible);
         let count = folders.len() + entities.len() + visible.len();
         let locate = self.form["locateItem"].as_str().and_then(|id|
             visible.iter().position(|&i| self.data["project"]["assets"][i]["id"] == id))

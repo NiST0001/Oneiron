@@ -319,8 +319,11 @@ impl InstanceData {
     }
 }
 
+mod picker_glass;
+
 /// GPU resources that must be dropped together during device recovery.
 struct WgpuResources {
+    picker: Option<picker_glass::PickerGlass>,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     pipelines: WgpuPipelines,
@@ -1593,6 +1596,7 @@ impl WgpuRendererCore {
 
         Self {
             resources: WgpuResources {
+                picker: None,
                 device,
                 queue,
                 pipelines,
@@ -1891,11 +1895,28 @@ impl WgpuRendererCore {
             }
         }
         self.prepare_texture_bind_groups(true);
+        // Only the independent chooser renders offscreen. Keep the ordinary
+        // workspace on its own underlay and transcript path.
+        let output = frame_view;
+        let picker = &mut self.resources.picker;
+        if scene.has_picker_glass {
+            let target = output.texture();
+            if picker.as_ref().is_none_or(|p| !p.matches(target.format(), target.size())) {
+                *picker = Some(picker_glass::PickerGlass::new(&self.resources.device, target.format(), target.size()));
+            }
+        } else {
+            *picker = None;
+        }
+        let local_view = picker.as_ref().map(|p| p.view().clone());
+        let frame_view = local_view.as_ref().unwrap_or(output);
         self.encode_batches(
             scene, scene.batches().map(|batch| (batch, 1)), &mut encoder, frame_view, load_op, None,
             #[cfg(not(target_family = "wasm"))]
             transcript_glass,
         )?;
+        if let Some(picker) = &self.resources.picker {
+            picker.present(&mut encoder, output);
+        }
         let commands = encoder.finish();
         #[cfg(not(target_family = "wasm"))]
         if let Some(t) = &mut timing { t.submit = std::time::Instant::now(); }
@@ -1970,6 +1991,24 @@ impl WgpuRendererCore {
                     if let Some([x, y, w, h]) = scissor { pass.set_scissor_rect(x, y, w, h); }
                     match &batch {
                     PrimitiveBatch::Quads(range) => {
+                        if !replay && let Some(picker) = &self.resources.picker {
+                            let mut start = range.start;
+                            for run in scene.quads[range.clone()].chunk_by(|a, b| {
+                                a.background.picker_glass_params().is_some() == b.background.picker_glass_params().is_some()
+                            }) {
+                                let end = start + run.len();
+                                if run[0].background.picker_glass_params().is_some() {
+                                    drop(pass);
+                                    picker.paint(&self.resources.device, encoder, run);
+                                    pass = Self::main_pass(encoder, frame_view, wgpu::LoadOp::Load);
+                                } else {
+                                    self.draw_instances(instance_bindings.quads.as_ref(), &self.draw_pipelines(false).quads,
+                                        instance_range(start..end), &mut pass);
+                                }
+                                start = end;
+                            }
+                            continue;
+                        }
                         #[cfg(not(target_family = "wasm"))]
                         let range = if let Some((target, span, barriers, gpu, masks)) = &mut glass {
                             let mut start = range.start;

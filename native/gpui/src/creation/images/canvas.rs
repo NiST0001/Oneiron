@@ -173,6 +173,10 @@ impl CreationPanel {
             actions = actions.child(studio::active(self.action(format!("image-{key}"), title, window, cx, move |this, _|
                 this.form["imagePane"] = if open { Value::Null } else { json!(key) }), open, p, window, cx));
         }
+        if let Some(job) = rows(&project["jobs"]).iter().find(|j| j["status"] == "done"
+            && j["input"]["kind"] == "image" && is_job_result(j, selected)) {
+            actions = actions.child(self.reuse_image(job, "current", window, cx));
+        }
         content = content.child(actions);
         let extra = match label(&self.form["imagePane"]) {
             "details" => {

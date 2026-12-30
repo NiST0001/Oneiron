@@ -1,11 +1,15 @@
 import type { Bot } from '../../../shared/bots'
 import type { BotTurn } from '../runtime/turn'
+import { activityPrompt } from '../autonomy/decision'
 import { audience } from '../feedback/audience'
 import { deliberate, perceptionNotes, thinkingNotes } from './deliberation'
 import { recallGuide, recallView } from '../perception/recall'
+import { habitPrompt } from '../evolution/habits'
+import { occasionPrompt } from '../evolution/occasions'
 import { feelingPrompt } from '../evolution/feelings'
 import { dissonancePrompt } from '../evolution/dissonance'
 import { mirrorPrompt } from './mirror'
+import { fulfillmentPrompt } from '../feedback/fulfillment'
 import { aliasPrompt, contactPrompt, psychePrompt } from './psyche'
 import { perceptionContext, windowDecision, windowPerception, windowPlans, windowWaits,
   type Ticket, type WindowInput, type WindowPlan } from '../perception/windows'
@@ -24,6 +28,7 @@ interface ThinkingRound {
   signal: AbortSignal
   decisionVision: () => boolean
   wakeActive: boolean
+  canSchedule?: boolean
   drive?: Awaited<ReturnType<ThinkingRound['state']['status']>>
   currentWake?: string
   turn: BotTurn
@@ -61,8 +66,10 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     ...(social.length && { social })
   }
   const format = get('understanding')?.outputSchema?.trim()
-  const outputFormat = [combined && windowPerception, format || PERCEPTION_FORMAT, available && recallGuide,
+  const personal = !ticket && !wakeActive && !combined && !room
+  const outputFormat = [combined && windowPerception, format || PERCEPTION_FORMAT, !format && available && recallGuide,
     priorDecision !== undefined && '本轮收到追加消息。对照 priorDecision，明确最新要求、纠正或撤销。旧方案只代表计划。',
+    !format && personal && mind.memory && '若用户明确说出约定、日期或周期，在 dialogue 中逐字保留相关原话，供思考核对。',
     wakeActive && 'wakeIntent 是自主计划，区分自身目标和用户要求。',
     room && '保留发言人姓名、完整身份编号、诉求和引用归属。source 标明其他会话，user 是本机用户，self 是自己。',
     format && available && '选中记忆的编号列入 memoryIds。',
@@ -80,8 +87,11 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
       console.warn('读取心理状态失败', error)
       return undefined
     }) : undefined
-  const decisionFormat = [available && facts.length && recallGuide, track && !schema && psychePrompt,
-    track && !schema && !ticket && !wakeActive && !combined && goalPrompt,
+  const decisionFormat = [!schema && available && facts.length && recallGuide, track && !schema && psychePrompt,
+    track && !schema && personal && goalPrompt,
+    track && !schema && personal && occasionPrompt,
+    track && !schema && (personal || wakeActive) && habitPrompt,
+    track && !schema && (personal || wakeActive) && fulfillmentPrompt,
     track && !schema && mind.mood && feelingPrompt,
     track && !schema && mind.people && mirrorPrompt,
     track && !schema && (mind.people ? contactPrompt : '主动联系时用 psyche.contact:{topic,behavior} 简述话题和行为。'),
@@ -90,6 +100,7 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     track && !schema && !ticket && !wakeActive && aliasPrompt, combined && windowDecision, schema || thinkingFormat(mind, combined),
     material.images?.length && '普通回查省去图片。需要感知复核画面时，在 perceptionRequest 同级加 "reviewImages":true。',
     priorDecision !== undefined && '根据追加消息修订方案，以最新要求为准，已执行事项由行动核对工具回执，避免重复执行。',
+    wakeActive && activityPrompt(true, !!round.canSchedule, true),
     wakeActive && '优先履行已安排的事项。若更新 activeThought，在 psyche.motive 中标明 continueCurrent:true；计划和尝试不算完成。结合兴趣、共同经历和近况，判断是否探索新问题、阅读获准群聊或维护联系。兴趣是倾向，疲劳高时减少额外活动与后续排期。',
     wakeActive && mind.people && '结合已有约定、对方近况和交流边界，判断是否适合跟进、关心或修复误会。计划联系与实际互动分开记录。',
     (combined || room) && mind.people && '沿用发言人的完整身份编号，区分本人和转述。',
@@ -133,7 +144,7 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     ...(strategy.length && { strategy }), outputFormat: decisionFormat,
     ...material.decide(waits)
   }, text => {
-    const single = thinkingNotes(text, !!schema)
+    const single = thinkingNotes(text, !!schema, wakeActive)
     if (!combined || single.question) return single
     plans = windowPlans(text, inputs.length, !!schema, waits)
     return { output: plans.map((p, i) => '窗口 ' + (i + 1) + '：' + (p.formatError || p.output)).join('\n'),

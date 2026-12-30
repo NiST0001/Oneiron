@@ -29,6 +29,7 @@ pub(crate) struct BotPanel {
     bots: Rc<[Value]>,
     rooms: groups::Rooms,
     avatars: BTreeMap<String, avatar::Picture>,
+    network: people::Network,
     bot_paths: BTreeMap<String, String>,
     pulse_origin: std::time::Instant,
     avatar: avatar::Editor,
@@ -85,7 +86,7 @@ impl BotPanel {
     pub fn new(tickets: Rc<Cell<u64>>, memory: bool) -> Self {
         Self { wire: BusinessPanelState::new("bots", tickets.clone()), group_background: BusinessPanelState::new("bots", tickets.clone()),
             follow_page: memory.then_some(Page::Memories), enabled: true, palette: NativePalette::default(),
-            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), channels: Default::default(), plugins: vec![], capabilities: vec![], projects: vec![],
+            scroll: ScrollHandle::new(), page: Page::List, bots: Rc::from([]), rooms: Default::default(), network: Default::default(), avatars: Default::default(), bot_paths: Default::default(), pulse_origin: std::time::Instant::now(), avatar: Default::default(), models: models::ModelDirectory::new(tickets), channels: Default::default(), plugins: vec![], capabilities: vec![], projects: vec![],
             saved_profile: Value::Null, edited_fields: Default::default(), template: Value::Null, default_directory: String::new(), create_directory: None,
             selected: Value::Null, form: Value::Null, facts: Value::Null, memory_return: px(0.), memory_cards: Default::default(), memory_zoom: Default::default(), fields: Default::default(),
             picker: Default::default(), focus: Default::default(), error: None, delete_confirm: None, status_read: None, agent_folds: BTreeMap::new(), fold_frame: None, refresh: false }
@@ -93,7 +94,7 @@ impl BotPanel {
     pub fn set_palette(&mut self, palette: NativePalette, cx: &mut Context<Self>) { self.palette = palette; cx.notify(); }
     pub fn set_input_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.enabled = enabled;
-        if !enabled { self.picker.retire(); }
+        if !enabled { self.picker.retire(); self.network.cancel(); }
         cx.notify();
     }
     pub(crate) fn follow_bot(&mut self, bot: Option<&BotOpen>, cx: &mut Context<Self>) {
@@ -112,6 +113,7 @@ impl BotPanel {
     pub fn set_scope(&mut self, scope: BusinessScope, cx: &mut Context<Self>) {
         if self.wire.scope() == &scope { return; }
         if self.wire.scope().epoch != scope.epoch { self.rooms.reset_streams(); self.bot_paths.clear(); }
+        self.network.cancel();
         self.refresh = scope.active && self.page != Page::Fact;
         if scope.active && self.page == Page::Profile { self.channels.dirty = true; }
         self.picker.retire();
@@ -168,6 +170,7 @@ impl BotPanel {
         self.picker.retire();
         self.delete_confirm = None;
         self.fields.clear();
+        self.network.reset();
         self.create_directory = None;
         let picture = if page == Page::GroupEdit { self.rooms.avatars.get(label(&form["id"])) }
             else { self.avatars.get(label(&form["botId"])) };
@@ -186,6 +189,10 @@ impl BotPanel {
         self.form = if page == Page::Memories { json!({"query": self.facts["query"]}) } else { form };
         if page == Page::Profile {
             self.init_embedding();
+            let thoughts = &mut self.form["settings"]["thoughts"];
+            for (key, minutes) in [("minMinutes", 10), ("maxMinutes", 90)] {
+                if thoughts[key].is_null() { thoughts[key] = json!(minutes); }
+            }
             self.saved_profile = self.form.clone();
         }
         if page == Page::Fact { self.memory_return = self.scroll.offset().y; }
@@ -426,6 +433,10 @@ impl BotPanel {
                     }
                     Err(_) => { self.error = Some(crate::i18n::tr("轮次上限请填写非负整数。").into()); return; }
                 },
+                "/settings/thoughts/minMinutes" | "/settings/thoughts/maxMinutes" => match value.trim().parse::<u32>() {
+                    Ok(n @ 1..=35_791) => json!(n),
+                    _ => { self.error = Some(crate::i18n::tr("随机思考间隔请填写 1–35791 的整数（分钟）。").into()); return; }
+                },
                 "/settings/thoughts/depth" => match value.trim().parse::<u32>() {
                     Ok(n) => json!(n),
                     Err(_) => { self.error = Some(crate::i18n::tr("联想深度请填写非负整数。").into()); return; }
@@ -446,6 +457,10 @@ impl BotPanel {
             data["query"] = self.facts["query"].clone();
             self.send(if data["id"].is_string() { "update" } else { "remember" }, data, cx);
         } else {
+            let thoughts = &data["settings"]["thoughts"];
+            if thoughts["minMinutes"].as_u64() > thoughts["maxMinutes"].as_u64() {
+                self.error = Some(crate::i18n::tr("随机思考的最短间隔应小于或等于最长间隔。").into()); return;
+            }
             if let Some(wake) = data["wakeup"].as_object_mut() {
                 wake.remove("plans");
                 wake.remove("next");

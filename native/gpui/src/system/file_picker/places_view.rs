@@ -1,7 +1,8 @@
 //! The same shortcuts become a horizontal strip in a narrow picker.
 use oneiron_native_dev::scroll::SmoothViewport;
 use super::{PlaceEdit, browser::{Action, Browser}, directory::Visit, places::{Display, Favorite}};
-use crate::{controls::{RowBand, StatusHint, primary_activation}, glass_window::project_picker::popup_button,
+use super::panel::popup_button;
+use crate::{controls::{RowBand, StatusHint, primary_activation},
     p4_models::panel_style as style, sidebar::{PlaceMark, place_icon}, theme::NativePalette};
 use gpui::{AnyElement, Context, Div, ElementId, MouseButton, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_base::Button;

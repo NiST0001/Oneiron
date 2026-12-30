@@ -1,4 +1,6 @@
 //! Cache per-line facts in rendered blocks. Fold them in document order for both editors.
+use super::fence::{Fence, in_code};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct WritingStats {
     pub(super) chars: usize,
@@ -71,15 +73,13 @@ pub(super) fn chapter_heading(line: &str) -> Option<(u8, String)> {
 pub(super) struct Line {
     bytes: usize,
     chars: usize,
-    fence: Option<char>,
+    fence: Option<Fence>,
     heading: Option<(u8, String)>,
 }
 
 pub(super) fn lines(text: &str) -> impl Iterator<Item = Line> + '_ {
     text.split('\n').map(|line| {
-        let trimmed = line.trim_start();
-        let fence = if trimmed.starts_with("```") { Some('`') }
-            else if trimmed.starts_with("~~~") { Some('~') } else { None };
+        let fence = Fence::mark(line);
         Line {
             bytes: line.len(),
             chars: line.chars().filter(|ch| !ch.is_whitespace()).count(),
@@ -102,11 +102,7 @@ pub(super) fn summarize(lines: impl Iterator<Item = Line>) -> (WritingStats, Vec
         stats.lines += 1;
         stats.paragraphs += usize::from(line.chars > 0);
         trailing_blank = line.bytes == 0;
-        if fence.is_some() {
-            if line.fence == fence { fence = None; }
-        } else if line.fence.is_some() {
-            fence = line.fence;
-        } else if let Some((level, title)) = line.heading {
+        if !in_code(&mut fence, line.fence) && let Some((level, title)) = line.heading {
             // The heading counts towards its parents, but not its own section.
             while let Some(&(index, start)) = open.last() {
                 if outline[index].level < level { break; }

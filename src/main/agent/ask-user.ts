@@ -27,7 +27,8 @@ export async function readRuntimeQuestionSettings(): Promise<QuestionSettings> {
 }
 
 /** Compiled into Oneiron's SDK host; not an extension or an installed plugin. */
-export function createAskUserTool(readSettings: () => Promise<QuestionSettings> = readRuntimeQuestionSettings) { return defineTool({
+export function createAskUserTool(readSettings: () => Promise<QuestionSettings> = readRuntimeQuestionSettings,
+  pauseWork?: () => (() => void) | undefined) { return defineTool({
   name: ONEIRON_TOOLS.askUser,
   label: '向用户提问',
   description: 'Ask the user one focused clarification question and wait for their answer. Optional choices always allow a custom answer. Answers are stored in the session; do not request passwords or API keys.',
@@ -68,8 +69,9 @@ export function createAskUserTool(readSettings: () => Promise<QuestionSettings> 
         }
       }
       publish('begin')
+      const resume = pauseWork?.()
       try { return await request(timeoutMs === null ? { signal } : { signal, timeout: timeoutMs }) }
-      finally { publish('end') }
+      finally { resume?.(); publish('end') }
     }
     const title = `AI 提问：${question}`
     let answer: string | undefined

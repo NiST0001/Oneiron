@@ -102,10 +102,16 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
   let wakeParser: (() => void) | undefined
   const retire = () => { alive = false; wakeRefusal?.(); wakeParser?.(); service?.retire(); input.destroy() }
   const physicalClosed = () => { service?.notifyNativeDocumentClosed?.(); retire() }
-  const disconnected = () => { physicalClosed() }
+  // The guardian drops stdin as soon as it reads STOPPED. On Windows that EOF
+  // can arrive before the callback for the same write, even though it succeeded.
+  let stoppedWriteStarted = false
+  const inputClosed = () => {
+    if (stoppedWriteStarted && input.readableEnded) return
+    physicalClosed()
+  }
   let shutdownWork: Promise<void> | undefined
-  input.on('end', disconnected); input.on('close', disconnected); input.on('error', retire)
-  output.on('error', retire); output.on('close', disconnected)
+  input.on('end', inputClosed); input.on('close', inputClosed); input.on('error', retire)
+  output.on('error', retire); output.on('close', physicalClosed)
   const trackBytes = () => observeOutputBytes?.(dataBytes + receiptBytes + hintBytes)
   const loseRead = (item: OutputItem) => {
     const { id, publication } = item.read!
@@ -151,6 +157,7 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
           try { item.legacy.check() } catch { withImages = false }
           chooseLegacyFrame(item, withImages)
         }
+        if (item.frame === stoppedFrame) stoppedWriteStarted = true
         // Later logical events retain FIFO. Ready responses may use the gap
         // between physical fragments, after the previous actual callback.
         if (item.chunks) {
@@ -404,7 +411,9 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
               if (refusal) await refusal
               await enqueueSmall(stoppedFrame)
               if (!alive) throw new Error('Transport retired')
-              await new Promise<void>((resolve, reject) => {
+              // As in dev-sidecar, the process owns inherited stdout. The guardian
+              // observes its EOF and exit separately. Finish caller-owned streams here.
+              if (output !== process.stdout) await new Promise<void>((resolve, reject) => {
                 const finish = () => { cleanup(); resolve() }
                 const fail = () => { cleanup(); reject(new Error('Output close unverified')) }
                 const cleanup = () => { output.off('finish', finish); output.off('error', fail); output.off('close', fail) }
@@ -463,6 +472,8 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
         } else throw new Error('Connection stopping')
       }
     }
+    // Join the real write before finally retires the transport. EOF alone is not a receipt.
+    if (stoppedWriteStarted) await shutdownWork
     if (isStopped()) return
     decoder.finish()
     throw new Error('Connection ended without shutdown')
@@ -479,8 +490,8 @@ export async function serveAgentPipe(input: Readable, output: Writable, paths: A
       // On disconnect destroy the writer before waiting for its active callback;
       // remaining FIFO items release their buffers without entering write.
       await tail.catch(() => {})
-      input.off('end', disconnected); input.off('close', disconnected); input.off('error', retire)
-      output.off('error', retire); output.off('close', disconnected)
+      input.off('end', inputClosed); input.off('close', inputClosed); input.off('error', retire)
+      output.off('error', retire); output.off('close', physicalClosed)
     }
   }
 }

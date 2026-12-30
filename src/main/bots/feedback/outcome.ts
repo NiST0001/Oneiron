@@ -6,18 +6,23 @@ import type { BotTurn } from '../runtime/turn'
 export const missingReply = '行动没有返回回复正文'
 
 export function toolReceipts(entries: readonly SessionEntry[]) {
+  const names = new Set<string>()
   let used = false, succeeded = false, afterInput = false, groupImage = false
   for (const entry of entries) {
     if (entry.type !== 'message') continue
     const message = entry.message
-    if (message.role === 'user') afterInput = false
+    if (message.role === 'user') {
+      afterInput = false
+      names.clear()
+    }
     if (message.role !== 'toolResult') continue
     used = true
     if (message.isError) continue
     succeeded = afterInput = true
+    names.add(message.toolName)
     if (message.toolName === ONEIRON_TOOLS.group) groupImage = true
   }
-  return { used, succeeded, afterInput, groupImage }
+  return { used, succeeded, afterInput, groupImage, names: [...names] }
 }
 
 export function replyError(text: string | undefined, required: boolean, toolCompleted: boolean) {

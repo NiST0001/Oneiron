@@ -1,7 +1,7 @@
 import { affectPrompt, expressionPrompt } from '../evolution/affect'
 import { matchesReceipt, type Receipt, type Speaker } from '../feedback/audience'
 import { feedbackFor, feedbackPrompt, forecast, learnFeedback, registerDelivery, sameContact, type Forecast } from '../feedback/responses'
-import { addFeeling } from '../evolution/feelings'
+import { addFeeling, welcomed, type Expression } from '../evolution/feelings'
 import { recordDissonance } from '../evolution/dissonance'
 import { mirrorView, reflectImage, type Mirror } from './mirror'
 import { finishWake, motives, recordMotive, type Proposal, type WakeResult } from './motives'
@@ -13,10 +13,15 @@ import { experience, motivation, type Rhythm } from '../evolution/rhythm'
 export type Speakers = Speaker[]
 type Mind = { mood?: boolean; social?: boolean; awareness?: boolean; values?: boolean }
 export interface Psyche {
+  load?: import('../evolution/workload').Load
+  fulfill?: import('../feedback/fulfillment').Fulfillment
   feelings?: Parameters<typeof addFeeling>[1][]
   disclosure?: string
+  release?: Expression
   dissonance?: unknown
   goal?: unknown
+  habit?: string
+  occasion?: unknown
   mirror?: Mirror
   myQQ?: { add?: string[]; remove?: string[] }
   reactions?: { seq: number; id: string; signal: string }[]
@@ -76,6 +81,7 @@ export function contact(rhythm: Rhythm, receipt: Receipt, action?: Psyche['conta
   const row = { ...receipt, topic, behavior, ...(predict && forecast(action?.expected)) }
   rhythm.receipts = [row, ...(rhythm.receipts ?? []).filter(r => !sameContact(r, row))]
   if (row.person) rhythm.responses = registerDelivery(rhythm.responses, row, row.person)
+  return rhythm.receipts[0]
 }
 
 export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'rest' | 'tool' | 'thought' | 'read', input?: Psyche,
@@ -86,7 +92,7 @@ export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'r
     ? { id: messageSource(speaker.replyId), topic: input.interest, sameAs: input.sameInterest } : undefined
   const rhythm = experience(previous, event, interest ?? evidence, input?.affect)
   if (mind?.mood !== false && Array.isArray(input?.feelings)) {
-    for (const feeling of input.feelings) addFeeling(rhythm, feeling, rhythm.at)
+    for (const feeling of input.feelings) addFeeling(rhythm, feeling, rhythm.at, event !== 'thought')
   }
   if (mind?.awareness || mind?.values) recordDissonance(rhythm, input?.dissonance, rhythm.at)
   if (input?.moodAnchor) rhythm.moodAnchor = input.moodAnchor
@@ -110,6 +116,12 @@ export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'r
     if (next === linked) continue
     rhythm.responses = next
     const learned = next?.[0], gap = learned?.comparison?.gap
+    if (sent.relief) {
+      if (mind?.mood !== false && (learned?.signal === '欢迎' || learned?.signal === '主动延续')) {
+        welcomed(rhythm, sent.relief, rhythm.at)
+      }
+      rhythm.receipts = rhythm.receipts?.map(row => row === sent ? { ...row, relief: undefined } : row)
+    }
     if (mind?.mood !== false && gap && learned?.replies.length === 1) {
       addFeeling(rhythm, { emotion: gap > 0 ? '惊喜' : '失落', cause: gap > 0 ? '回应比预想热烈' : '回应比预想冷淡',
         intensity: Math.round(Math.abs(gap) * 100) }, rhythm.at)

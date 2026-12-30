@@ -35,8 +35,9 @@ export function thoughtDrive(current: ReturnType<typeof recover>, settings: Thou
   return {
     interests, drive, thread,
     rest: () => pressure > 0 && random() < pressure,
-    plan(now: number, lastInteraction?: number, interest = strongest) {
-      const cues = { ...signals(threads, Math.max(lastInteraction ?? 0, current.lastContact ?? 0), now), tempo: clock }
+    plan(now: number, lastInteraction?: number, interest = strongest, longingStrength = 0) {
+      const last = Math.max(lastInteraction ?? 0, current.lastContact ?? 0)
+      const cues = { ...signals(threads, last, now, longingStrength), tempo: clock }
       cues.boost += clock.timing * 0.45
       return { cues, ...thoughtPlan(settings, current.affect, random, 1 - pressure, interest, cues) }
     }

@@ -82,6 +82,7 @@ export function convert(seq: Sequence, track: Track, asset: Asset, { id, targetT
   if (asset.kind === 'text') throw new Error('文本素材不能用于时间线')
   // Keep the storyboard and its version history on the original track; hand its sound to the editable copy.
   const clip = { ...resultClip(track, asset.id), id: randomUUID(), name: track.name, start: frame(start) }
+  if (track.scriptLink) clip.scriptLink = { ...track.scriptLink }
   if (targetTrackId === undefined) {
     const ordinary: Track = { id: id ?? randomUUID(), name: track.name, kind: asset.kind, start, duration: clip.duration, clips: [clip] }
     if (track.kind === 'aiAudio') ordinary.solo = track.solo

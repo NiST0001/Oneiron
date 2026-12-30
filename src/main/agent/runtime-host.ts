@@ -104,10 +104,14 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     previousSpeech = undefined
     await policy?.publishNativeTasks?.(null)
     await policy?.publishNativeMode?.(null)
+    let pauseWork: (() => (() => void) | undefined) | undefined
     const scopedPolicy: PermissionRuntimeChannel | undefined = policy ? {
       async beginExecution(request, signal) {
         assertPolicyEpoch()
-        const lease = await policy.beginExecution(request, signal)
+        const resume = pauseWork?.()
+        let lease
+        try { lease = await policy.beginExecution(request, signal) }
+        finally { resume?.() }
         try { assertPolicyEpoch(); return lease } catch (error) { await policy.endExecution(lease.leaseId); throw error }
       },
       endExecution: id => policy.endExecution(id),
@@ -159,6 +163,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     const bot = botChannel && options.sessionPath
       ? await createBotRuntime(botChannel, options.sessionPath, () => parent, () => models, runChild,
         agentDir, extensions, name => capabilityPolicy?.isToolEnabled(name) ?? true, profile) : undefined
+    pauseWork = bot?.pauseWork
     const subagents = createSubagentControl(runChild, undefined, subagentPublisher,
       // Read only this existing runtime's snapshot. No refresh, login or auth lookup.
       () => models.getAvailableSnapshot().map(({ provider, id }) => ({ provider, id })),
@@ -221,7 +226,7 @@ export async function createOneironRuntime(args: string[], initialCwd = process.
     const fresh = sessionManager.buildSessionContext().messages.length === 0
     const preferred = scope.scopedModels.find(({ model }) => model.provider === settingsManager.getDefaultProvider() && model.id === settingsManager.getDefaultModel())
     const selected = bot ? await bot.selection(services.modelRuntime) : fresh ? preferred ?? scope.scopedModels[0] : undefined
-    const customTools: import('@earendil-works/pi-coding-agent').ToolDefinition[] = options.noExtensions ? [] : [createAskUserTool(scopedPolicy ? () => scopedPolicy.getQuestionSettings() : undefined), subagents.tool]
+    const customTools: import('@earendil-works/pi-coding-agent').ToolDefinition[] = options.noExtensions ? [] : [createAskUserTool(scopedPolicy ? () => scopedPolicy.getQuestionSettings() : undefined, pauseWork), subagents.tool]
     if (bot) customTools.push(...bot.tools)
     if (speech && scopedPolicy && !options.noExtensions) {
       const { createSpeechRuntime } = await import('../speech/tool')

@@ -1,7 +1,8 @@
 //! Filter drafts stay in the sheet until Apply. Sort header clicks act immediately.
 use oneiron_native_dev::scroll::SmoothViewport;
 use super::{browser::Browser, directory::{Group, Query, Sort, Visit}, management::{Cmd, Sheet}, panel::name};
-use crate::{controls::primary_activation, glass_window::project_picker::popup_button};
+use super::panel::popup_button;
+use crate::controls::primary_activation;
 use chrono::{DateTime, Local, NaiveDate};
 use gpui::{Context, Div, Window, div, prelude::*, px, rgb};
 use std::time::SystemTime;

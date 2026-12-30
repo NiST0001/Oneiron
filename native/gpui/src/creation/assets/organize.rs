@@ -71,14 +71,12 @@ fn collapse(assets: &[Value], mut items: Vec<usize>, groups: &[Set<'_>]) -> Vec<
     items
 }
 
+pub(super) fn grouped_assets(project: &Value, items: Vec<usize>, manual: bool, tasks: bool) -> Vec<usize> {
+    if (!manual && !tasks) || items.len() < 2 { return items; }
+    collapse(rows(&project["assets"]), items, &versions(project, manual, tasks))
+}
+
 impl CreationPanel {
-    pub(in crate::creation) fn grouped_assets(&self, items: Vec<usize>) -> Vec<usize> {
-        let manual = self.form["collapseVersions"] == true;
-        let tasks = self.form["collapseJobs"] == true;
-        if (!manual && !tasks) || items.len() < 2 { return items; }
-        let project = &self.data["project"];
-        collapse(rows(&project["assets"]), items, &versions(project, manual, tasks))
-    }
 
     pub(in crate::creation) fn duplicate_results(&mut self, value: &Value) {
         let project = &self.data["project"];
@@ -107,7 +105,7 @@ impl CreationPanel {
         header.children(motion::drawer("library-organize", body, self.palette, window, cx))
     }
 
-    fn rating_cover(&self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn rating_cover(&self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
         let project = &self.data["project"];
         let ratings = &project["library"]["ratings"];
         let mut tools = div().flex().flex_col().gap_2();

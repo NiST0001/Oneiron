@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it, vi } from 'vitest'
@@ -26,13 +26,16 @@ it('accumulates independent topics, rests before recall and recovers across rest
     expect((await thoughtStatus(root)).interests).toEqual([])
     id = 'b'
     await review()
-    expect(await thoughtStatus(root)).toMatchObject({ fatigue: 48, interests: [{ topic: '天体观测', strength: 30 }] })
-    await agent().observe('wake')
-    await agent().observe('rest')
-    expect((await thoughtStatus(root)).fatigue).toBe(80)
-    await review()
+    expect(await thoughtStatus(root)).toMatchObject({ fatigue: 0, interests: [{ topic: '天体观测', strength: 30 }] })
+    const path = join(root, 'reflection.json')
+    const saved = JSON.parse(await readFile(path, 'utf8'))
+    saved.rhythm.affect.fatigue = 44
+    await writeFile(path, JSON.stringify(saved))
+    expect((await thoughtStatus(root)).fatigue).toBe(44)
+    expect(await review()).toBe('rest')
+    expect((await thoughtStatus(root)).fatigue).toBe(32)
     expect(revision).toBe(3)
-    time.mockReturnValue(now + 4 * 3600_000)
+    time.mockReturnValue(now + 24 * 3600_000)
     expect((await thoughtStatus(root)).fatigue).toBe(0)
     await review()
     expect(revision).toBe(4)

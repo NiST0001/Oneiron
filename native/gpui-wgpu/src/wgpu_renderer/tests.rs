@@ -257,6 +257,48 @@ fn headless_projected_label_tracks_both_edges_and_its_clip() -> anyhow::Result<(
 
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "explicit offscreen file window glass readback"]
+fn headless_picker_glass_samples_only_lower_draws() -> anyhow::Result<()> {
+    let mut renderer = WgpuHeadlessRenderer::new()?;
+    let size = device_size(96, 64);
+    renderer.ensure_render_target(size)?;
+    let mut scene = Scene::default();
+    let white = Hsla::from(gpui::rgb(0xffffff));
+    scene.insert_primitive(solid_quad(20., 10., 3., 44., white));
+    let mut face = solid_quad(8., 8., 80., 48., white);
+    face.corner_radii = gpui::Corners::<gpui::Pixels>::from(10.).scale(1.);
+    face.background = gpui::Background::picker_glass([48., 32.], [0., 0.], 1., 0., false);
+    scene.insert_primitive(face);
+    scene.insert_primitive(solid_quad(38., 28., 4., 8., white));
+    scene.insert_primitive(solid_quad(52., 10., 2., 20., white));
+    let mut tip = solid_quad(46., 10., 44., 20., white);
+    tip.background = gpui::Background::picker_glass([48., 32.], [0., 0.], 1., 0., true);
+    scene.insert_primitive(tip);
+    scene.insert_primitive(solid_quad(60., 14., 2., 10., white));
+    scene.finish();
+    let view = renderer.render_target.as_ref().unwrap().view.clone();
+    let scope = renderer.core.resources.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let frame = renderer.core.render_frame(renderer.context.errors(), &ProjectedScene::new(&scene), &view, size,
+        false, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), None, None);
+    if let Some(err) = gpui::block_on(scope.pop()) { anyhow::bail!("{err}"); }
+    renderer.check_gpu_errors()?;
+    frame?;
+    let (_, _, pixels) = renderer.read_pixels()?;
+    let pixel = |x: usize, y: usize| &pixels[(y * 96 + x) * 4..][..4];
+    assert_eq!(pixel(8, 8), [0; 4]);
+    assert!((1..255).contains(&pixel(67, 32)[3]));
+    assert!(pixel(24, 32)[0] > pixel(67, 32)[0] + 10);
+    assert!(pixel(21, 32)[0] < 240);
+    assert_eq!(pixel(39, 32), [255; 4]);
+    assert!(pixel(52, 20)[0].abs_diff(pixel(55, 20)[0]) < 12);
+    assert_eq!(pixel(60, 20), [255; 4]);
+    scene.clear();
+    assert!(!scene.has_picker_glass);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 #[ignore = "explicit offscreen UNORM gradient readback"]
 fn headless_sidebar_fade_uses_stable_subcode_steps() -> anyhow::Result<()> {
     let mut renderer = WgpuHeadlessRenderer::new()?;

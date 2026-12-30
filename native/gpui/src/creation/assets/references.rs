@@ -38,9 +38,22 @@ fn track_uses(track: &Value, id: &Value) -> Vec<String> {
         (track, "cues", crate::i18n::tr("音频提示")), (&track["headTrim"], "cues", crate::i18n::tr("已裁音频提示")),
         (&track["headTrim"], "shots", crate::i18n::tr("已裁镜头")), (&track["headTrim"], "frames", crate::i18n::tr("已裁关键帧"))] {
         for (i, item) in rows(&owner[key]).iter().enumerate() {
-            if item["assetId"] == *id { uses.push(format!("{title} {}", i + 1)); }
+            if item["assetId"] == *id {
+                let mut place = format!("{title} {}", i + 1);
+                if let Some(at) = item["start"].as_u64().or_else(|| item["at"].as_u64()) {
+                    place.push_str(&crate::tr_format!("（第 {at} 帧）", " (frame {at})"));
+                }
+                uses.push(place);
+            }
             if item["grade"]["lutId"] == *id { uses.push(crate::tr_format!("{title} {} 调色表", "{title} {} LUT", i + 1)); }
             if inline(item) || rows(&item["assetIds"]).contains(id) { uses.push(crate::tr_format!("{title} {} 参考", "{title} {} reference", i + 1)); }
+        }
+    }
+    for block in std::iter::once(track).chain(rows(&track["clips"])) {
+        if block["scriptLink"]["assetId"] == *id {
+            let line = &block["scriptLink"]["line"];
+            let frame = &block["start"];
+            uses.push(crate::tr_format!("剧本第 {line} 行 → 第 {frame} 帧", "Script line {line} → frame {frame}"));
         }
     }
     let active = track["selectedId"] == *id;
@@ -91,7 +104,7 @@ fn references<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
     let mut result = placements(project, asset);
     for job in rows(&project["jobs"]) {
         let input = &job["input"];
-        let source = rows(&input["assetIds"]).contains(id) || rows(&job["references"]).iter().any(|a| a["id"] == *id);
+        let source = mentions::referenced(label(&input["prompt"]), id) || rows(&input["assetIds"]).contains(id) || rows(&job["references"]).iter().any(|a| a["id"] == *id);
         let output = job["outputId"] == *id || rows(&job["outputIds"]).contains(id)
             || asset["jobId"].is_string() && asset["jobId"] == job["id"];
         let role = match (source, output) {

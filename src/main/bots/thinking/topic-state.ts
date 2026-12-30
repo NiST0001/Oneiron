@@ -1,3 +1,4 @@
+import { retention } from '../evolution/decay'
 import { fadeMotives, type Urge } from './motives'
 import { addSource, exposeTopic, isMemorySource, resolveTopic, strengthen, topicKey, topicName, type Interest, type Topic, type TopicEvidence } from './topic'
 
@@ -31,7 +32,7 @@ export function importTopics({ interests, urges }: LegacyTopics) {
 }
 
 export function ageTopics(previous: Topic[], hours: number) {
-  const decay = 0.5 ** (hours / (30 * 24)), cool = 0.5 ** (hours / 4)
+  const decay = retention(hours, 30 * 24), cool = retention(hours, 4)
   const topics: Topic[] = []
   for (const row of previous) {
     const strength = (row.interest?.strength ?? 0) * decay

@@ -62,7 +62,9 @@ export function reviseGoal(state: LongTermState, proposal: unknown, at: number):
 }
 
 export function settleGoal(state: LongTermState, wake: WakeResult, at: number) {
-  const goal = state.goals?.find(item => item.scheduled === wake.id)
+  const goal = state.goals?.find(item => wake.immediateGoalId !== undefined
+    ? item.id === wake.immediateGoalId && item.status === 'active' && !item.scheduled
+    : item.scheduled === wake.id)
   if (!goal) return
   if (goal.status !== 'active') {
     if (wake.status === 'completed') delete goal.scheduled
@@ -72,9 +74,10 @@ export function settleGoal(state: LongTermState, wake: WakeResult, at: number) {
   const summary = text(wake.summary)
   advanceGoal(goal, { ...wake, summary, at: wake.at ?? at })
   goal.updatedAt = at
-  // Failed and aborted claims stay bound until a real replacement or cancellation appears.
+  // Failed claims keep their plan; immediate turns only bind a real successor.
   if (wake.status !== 'completed') return goal
   goal.reviewAt = at + goal.reviewSeconds * 1000
+  if (wake.decision === 'silent' || wake.decision === 'later') return goal
   goal.assessment = assessExecution(stage.criterion, summary, wake.assessment, stage.strategy)
   if (goal.assessment?.met) {
     stage.result = goal.assessment

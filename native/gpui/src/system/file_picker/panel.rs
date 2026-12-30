@@ -1,6 +1,6 @@
 use super::{Mode, Picker, browser::{Action, Browser, GAP, HEIGHT}, views::View};
 use crate::{controls::{RowBand, StatusHint, content_glass::SurfaceLevel, primary_activation},
-    glass_window::project_picker::popup_button, p4_models::panel_style as style, theme::NativePalette};
+    p4_models::panel_style as style, theme::NativePalette};
 use gpui::{AnyElement, App, Context, Div, ElementId, Entity, Focusable, FontWeight, Render, Role, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, Dialog, DialogBackdrop, DialogPopup, input::InputState};
 use std::path::Path;
@@ -19,6 +19,16 @@ pub(crate) fn overlay(picker: Picker, project: Option<&str>, popup: DialogPopup,
     Some(Dialog::new(cx).focus_handle(trap).layer(2, true).close_on_escape(false)
         .close_on_backdrop_press(false).on_ok(|_, _, _| false)
         .backdrop(DialogBackdrop::new().size_full().child(scrim)).popup(popup).into_any_element())
+}
+
+// The shared popup puts its label before a workspace underlay. In the file
+// window the glass is a painted sibling, so append the label after the face.
+pub(super) fn popup_button(id: impl Into<ElementId>, label: impl Into<SharedString>, enabled: bool,
+    palette: NativePalette, window: &mut Window, cx: &mut App) -> style::Projected<Button> {
+    let label = label.into();
+    crate::glass_window::project_picker::popup_button(id, "", enabled, palette, window, cx)
+        .when(!label.is_empty(), |button| button.accessibility_label(label.clone())
+            .child(crate::workbench_controls::button_label(label)))
 }
 
 pub(super) fn hover_layer(layer: &dyn Fn(f32, f32) -> AnyElement, lift: f32) -> AnyElement {

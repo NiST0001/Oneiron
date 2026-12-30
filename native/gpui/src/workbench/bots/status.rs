@@ -176,8 +176,9 @@ impl BotPanel {
             let end = item["at"].as_f64().unwrap_or(start);
             let mut card = style::settings_card(state(&Value::Null, item), "", self.palette, cx)
                 .child(format!("{} · {} · {}", absolute(start), duration_label(end - start), label(&item["model"]["id"])))
-                .child(style::settings_row(tr("计划时间"), &absolute(item["scheduled"].as_f64().unwrap_or_default()), self.palette));
-            for (key, title) in [("intent", "唤醒意图"), ("summary", "执行结果"), ("message", "私聊消息"), ("error", "错误")] {
+                .child(style::settings_row(tr("计划时间"), &item["scheduled"].as_f64()
+                    .map(absolute).unwrap_or_else(|| tr("立即行动").to_owned()), self.palette));
+            for (key, title) in [("source", "来源"), ("intent", "唤醒意图"), ("summary", "执行结果"), ("message", "私聊消息"), ("error", "错误")] {
                 if let Some(text) = item[key].as_str().filter(|t| !t.is_empty()) {
                     let value = if key == "intent" && ["idle:", "initial:"].iter().any(|prefix| label(&item["planId"]).starts_with(*prefix)) {
                         tr("根据目标和记忆安排下一步")
@@ -224,7 +225,7 @@ impl BotPanel {
                 ];
                 let scores = axes.map(|(field, _)| affect[field].as_f64().unwrap_or_default() as f32 / 100.);
                 card = card.child(tr("心理状态")).child(super::personality::radar_chart(
-                    axes.map(|(_, name)| name), scores, "从顶部顺时针 · 越靠外，当前数值越高", palette,
+                    axes.map(|(_, name)| name), scores, palette,
                 ));
             } else if let Some(fatigue) = review["fatigue"].as_f64() {
                 card = card.child(style::settings_row(tr("心理疲劳"), &format!("{fatigue:.0}%"), palette));

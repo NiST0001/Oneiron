@@ -1,9 +1,10 @@
 import type { Fact, WakePlan } from '../../../shared/bots'
+import { retention } from '../evolution/decay'
 import { advanceGoal, nextStep, type GoalState, type WakeResult } from './goal'
-export type { WakeResult } from './goal'
+import { socialDrive } from './social-drive'
 import { addSource, exposeTopic, memoryTopic, messageSource, resolveTopic, strengthen, topicName, type Topic, type TopicHint } from './topic'
+export type { WakeResult } from './goal'
 
-const hour = 3600_000
 export const motives = ['交流', '探索', '跟进', '分享', '关系', '时机'] as const
 export type Kind = typeof motives[number]
 export interface Urge extends Motive { topic: string }
@@ -11,7 +12,7 @@ export interface Motive extends GoalState { localName?: string; kind: Kind; stre
 export interface Proposal extends TopicHint { kind: Kind; topic: string; memoryId?: string; continueCurrent?: boolean; note?: string; resolved?: boolean; person?: string; room?: string }
 
 export function fadeMotives(items: Motive[], elapsedHours: number) {
-  return items.map(item => item.scheduled ? { ...item } : ({ ...item, strength: item.strength * 0.5 ** (elapsedHours / (item.kind === '跟进' ? 168 : 48)) }))
+  return items.map(item => item.scheduled ? { ...item } : ({ ...item, strength: item.strength * retention(elapsedHours, item.kind === '跟进' ? 168 : 48) }))
     .filter(item => item.scheduled || item.strength >= 1)
 }
 
@@ -81,16 +82,16 @@ export function continuation(items: Urge[], focus: number, draw: number) {
 }
 
 // Language and relationships are interpreted by the decision stage, not string matching.
-export function signals(items: Urge[], lastInteraction?: number, now = Date.now()) {
+export function signals(items: Urge[], lastInteraction?: number, now = Date.now(), longingStrength = 0) {
   const date = new Date(now), h = date.getHours()
-  const hoursAlone = lastInteraction ? Math.max(0, (now - lastInteraction) / hour) : 0
+  const social = socialDrive(lastInteraction, now, longingStrength)
   const strength = (kind: Kind) => (items.find(m => m.kind === kind && !m.scheduled)?.strength ?? 0) / 100
-  const contact = Math.max(1 - Math.exp(-hoursAlone / 48), strength('交流'))
+  const contact = Math.max(social.contact, strength('交流'))
   const curiosity = strength('探索'), follow = strength('跟进'), share = strength('分享')
   const timing = strength('时机'), relationship = strength('关系')
   const night = h < 8 || h >= 22
   return { contact, curiosity, follow, share, timing, relationship,
     boost: Math.max(contact, curiosity, follow, share, relationship, timing) * 0.75 - (night ? 0.25 : 0),
     period: night ? '夜间' : h < 12 ? '上午' : h < 18 ? '下午' : '晚间', weekend: [0, 6].includes(date.getDay()),
-    hoursAlone: Math.floor(hoursAlone) }
+    hoursAlone: social.hoursAlone }
 }

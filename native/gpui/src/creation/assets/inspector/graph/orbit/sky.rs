@@ -1,33 +1,7 @@
 //! Orbit positions are shared by the hit slots and the measured canvas.
 use super::*;
-use gpui::{Bounds, PathBuilder, Rgba};
+use gpui::{Bounds, PathBuilder, Point, Rgba};
 use std::f32::consts::TAU;
-
-// In world space a slot includes the portrait and both lines of text.
-#[derive(Clone, Copy)]
-pub(super) struct Orbit {
-    count: usize,
-    pub radius: f32,
-}
-
-impl Orbit {
-    pub fn new(count: usize) -> Self {
-        // The chord between neighbours must clear the full slot diagonal.
-        let radius = if count == 0 { 0. } else {
-            (69. / (std::f32::consts::PI / count.max(2) as f32).sin()).max(124.)
-        };
-        Self { count, radius }
-    }
-
-    pub fn position(self, i: usize) -> Point<Pixels> {
-        let angle = TAU * i as f32 / self.count as f32;
-        point(px(self.radius * angle.sin()), px(-self.radius * angle.cos()))
-    }
-
-    pub fn fit(self, area: gpui::Size<Pixels>) -> f32 {
-        (area.width.min(area.height).as_f32().max(1.) / (2. * (self.radius + 64.))).min(1.5)
-    }
-}
 
 pub(super) struct Ray {
     pub offset: Point<Pixels>,
@@ -85,22 +59,4 @@ pub(super) fn backdrop(rays: Vec<Ray>, palette: NativePalette, pan: Point<Pixels
             dot(window, start, (2. + ray.lift) * scale.min(1.), ray.color);
         }
     }).absolute().inset_0().size_full()
-}
-
-#[test]
-fn slots_clear_the_core_and_each_other_and_fit_the_view() {
-    for count in (1..=16).chain([37, 100, 500]) {
-        let orbit = Orbit::new(count);
-        let scale = orbit.fit(size(px(280.), px(400.)));
-        for i in 0..count {
-            let pos = orbit.position(i);
-            assert!(pos.x.as_f32().hypot(pos.y.as_f32()) >= 120.);
-            assert!((pos.x.abs() + px(52.)) * scale <= px(140.));
-            assert!((pos.y.abs() + px(59.)) * scale <= px(200.));
-            for j in 0..i {
-                let d = pos - orbit.position(j);
-                assert!(d.x.abs() >= px(104.) || d.y.abs() >= px(82.));
-            }
-        }
-    }
 }

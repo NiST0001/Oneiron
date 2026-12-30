@@ -19,6 +19,24 @@ function gate() {
   return { wait, release }
 }
 
+it('代理生成期间可剪辑，清理缓存和退出等生成结束', async () => {
+  const queue = new CreationQueue()
+  const proxy = gate()
+  const order: string[] = []
+  const build = queue.enqueue('proxies.build', false, async () => {
+    await proxy.wait
+    order.push('built')
+  })
+  await queue.enqueue('video.edit', false, async () => { order.push('edit') })
+  const clear = queue.enqueue('proxies.clear', false, async () => { order.push('clear') })
+  const drain = queue.drain().then(() => order.push('drain'))
+  await setImmediate()
+  expect(order).toEqual(['edit'])
+  proxy.release()
+  await Promise.all([build, clear, drain])
+  expect(order).toEqual(['edit', 'built', 'clear', 'drain'])
+})
+
 it('导出准备失败释放编辑队列，编码失败后下一项仍按顺序交付', async () => {
   const queue = new CreationQueue()
   const first = gate()

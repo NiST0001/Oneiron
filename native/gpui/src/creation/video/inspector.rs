@@ -278,6 +278,15 @@ impl CreationPanel {
         let (mut bar, items) = if kind(t) == "aiVideo" && !versions.is_empty() && contains(t, self.video.cursor) {
             self.compare_controls(bar, compare::Target::Versions, rate, window, cx)
         } else { (bar, &Value::Null) };
+        if versions.len() > 1 && !locked {
+            let current = versions.iter().position(|id| *id == t["selectedId"]);
+            for (next, title) in [(false, crate::tr_format!("上一版本", "Previous version")), (true, crate::tr_format!("下一版本", "Next version"))] {
+                let index = current.map_or(0, |i| (i + if next { 1 } else { versions.len()-1 }) % versions.len());
+                let asset = versions[index].clone();
+                bar = bar.child(self.action(format!("video-cycle-{next}"), &title, window, cx,
+                    move |this,cx| this.timeline_command("version.select", json!({"assetId":asset}),cx)));
+            }
+        }
         for (i, version) in versions.iter().enumerate() {
             let key = label(version).to_owned();
             let item = find(items, &key);
@@ -473,7 +482,7 @@ impl CreationPanel {
             .child(self.storyboard(t, rate, window, cx));
         if t["selectedId"].is_string() || !rows(&t["versions"]).is_empty() {
             let versions = self.versions(t, rate, window, cx);
-            body = body.child(self.section("video-versions", crate::i18n::tr("生成版本"), false, versions, window, cx));
+            body = body.child(self.section("video-versions", crate::i18n::tr("生成版本"), rows(&t["versions"]).len() > 1, versions, window, cx));
         }
         body
     }
@@ -598,6 +607,10 @@ impl CreationPanel {
         let block = clip.or_else(|| ai(t).then_some(t)).filter(|_| lane["locked"] != true);
         let front = block.filter(|c| self.form["videoEffectFocus"] == format!("fx:{}", self.prop_prefix(c)));
         let mut props = pane_scroll(format!("video-props-{}-{}", id(t), front.map(id).unwrap_or_default()), window, cx, None).gap_2().text_size(type_px(15.));
+        props = props.children(self.batch_properties(seq, window, cx));
+        if let Some(c) = clip.or_else(|| ai(t).then_some(t)) {
+            props = props.children(self.script_origin(seq, c, lane["locked"] == true, window, cx));
+        }
         if let Some(c) = block {
             props = props.child(self.prop(c, "name", crate::i18n::tr("片段名称"), window, cx));
         }

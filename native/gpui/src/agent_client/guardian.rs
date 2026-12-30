@@ -319,6 +319,7 @@ fn supervise(child:&mut Child,epoch:u64,pid:u32,commands:Receiver<CommandEntry>,
         let code=if !joined {"I/O join unverified"} else if !exit.is_some_and(|s|s.success()) {"child exit unsuccessful"}
             else if !stopped {"stop acknowledgement missing"} else {"read-only transport close unverified"};
         let mut error = failure(epoch,Some(pid),code);
+        error.exit = exit.map(|status| ChildExit { status, ready, shutdown_requested: stop_sent, stopped });
         error.completed = exit.is_some() && stdout_end.is_some() && stderr_end.is_some() && writer_end.is_some();
         Err(error)
     }

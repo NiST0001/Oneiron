@@ -1,4 +1,5 @@
 use super::*;
+use super::super::fence::Fence;
 
 #[derive(Clone, Copy, Default)]
 struct InlineMask {
@@ -202,15 +203,15 @@ pub(super) fn parse_document(source: &str) -> Vec<ParsedBlock> {
         let start = index;
         let line = lines[index];
         index += 1;
-        if let Some((fence, len, lang)) = fence_open(line) {
-            while index < lines.len() && !fence_closes(lines[index], fence, len) {
+        if let Some((fence, lang)) = Fence::parse(line) {
+            while index < lines.len() && !fence.closes(Fence::mark(lines[index])) {
                 index += 1;
             }
             let text = lines[start + 1..index].join("\n");
             if index < lines.len() { index += 1; }
             blocks.push(ParsedBlock {
                 source: lines[start..index].join("\n"),
-                kind: BlockKind::Code { lang },
+                kind: BlockKind::Code { lang: lang.to_owned() },
                 inline: ParsedInline { text, ranges: InlineRanges::default() },
             });
         } else {
@@ -221,25 +222,6 @@ pub(super) fn parse_document(source: &str) -> Vec<ParsedBlock> {
         }
     }
     blocks
-}
-
-fn fence_open(line: &str) -> Option<(char, usize, String)> {
-    let trimmed = line.trim_start_matches(' ');
-    if line.len() - trimmed.len() > 3 { return None; }
-    let fence = trimmed.chars().next()?;
-    if fence != '`' && fence != '~' { return None; }
-    let len = trimmed.chars().take_while(|ch| *ch == fence).count();
-    if len < 3 { return None; }
-    let info = trimmed[len..].trim();
-    if fence == '`' && info.contains('`') { return None; }
-    Some((fence, len, info.to_owned()))
-}
-
-fn fence_closes(line: &str, fence: char, min_len: usize) -> bool {
-    let trimmed = line.trim_start_matches(' ');
-    if line.len() - trimmed.len() > 3 { return false; }
-    let count = trimmed.chars().take_while(|ch| *ch == fence).count();
-    count >= min_len && trimmed[count..].trim().is_empty()
 }
 
 pub(super) fn code_block_prefix(line: &str) -> (usize, BlockKind) {

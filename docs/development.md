@@ -214,6 +214,7 @@ Windows 和 macOS 的 Git 目录快照与单文件写入使用主程序私有 `-
 - `opening present returned`：开场画布的呈现调用已返回。若材质编译较慢，百合停留至工作区就绪。
 - `first frame present returned`：完整工作区的呈现调用已返回，屏幕实际可见时间需另测。
 - `business sidecar ready`：工作区已收到连接就绪事件。连接早于完整帧时，日志记录工作区处理该事件的时间。
+- 关窗时若业务子进程异常退出，`business sidecar:` 行记录退出状态、握手是否就绪（`ready`）、是否请求关停（`shutdown_requested`）、是否收到停止回执（`stopped`）。`stopped=true` 后仍需核对退出码。再次启动前保留这行日志。
 
 返回的错误由 Windows／macOS 对话框或 Linux 终端／桌面通知报告。Windows 的 `oneiron.cmd` 保留为命令行别名；可选桌面快捷方式与开始菜单都直接调用 EXE。
 
