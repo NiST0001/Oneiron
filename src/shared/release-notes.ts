@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.65',
+    changes: [
+      '修复创作文本保存后文件监听触发重复加载的问题，保留编辑器滚动位置和选区，后续外部修改仍会同步。'
+    ]
+  },
+  {
     version: '0.2.64',
     changes: [
       '心智智能体分别记录社交需求和社交耐受度，根据交流频率、时长和人物关系调整搭话与追问倾向。精力和疲劳按实际活动时长与负荷变化。',

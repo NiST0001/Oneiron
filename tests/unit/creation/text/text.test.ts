@@ -28,6 +28,11 @@ it('按工程轮换撤销前的文本和工程，重复保存复用版本，关�
   const saved = await projects.edit(id, created.project.revision, 'window', async (project, _, texts) => {
     await applyTextEdit({ entry: open.entry, project }, 'text.save', { assetId: asset.id, base, content: '完整剧本' }, texts)
   })
+  // The watcher must not issue a second revision and remount the text editor.
+  const scan = await projects.syncDisk(saved, () => {})
+  expect(scan.retry).toBe(false)
+  expect(scan.open.project.revision).toBe(saved.project.revision)
+  expect(scan.open.project.assets).toEqual(saved.project.assets)
   await projects.backup(saved)
   const undone = await projects.undo(id, saved.project.revision)
   const versions = (await readdir(dir)).sort()

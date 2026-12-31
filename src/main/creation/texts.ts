@@ -5,6 +5,7 @@ import { TextDecoder } from 'node:util'
 import type { Asset, OpenProject } from '../../shared/creation'
 import { availableName, assetRoot } from './assets'
 import { assetDestination, assetDirectories, diskKey, placeAsset } from './folders'
+import { stamp, type DiskIndex } from './disk-identity'
 import { textExtension, textFormat } from './text-format'
 
 export interface TextWrite {
@@ -122,7 +123,7 @@ export async function applyTextEdit(open: OpenProject, op: string, args: Record<
 
 // Write text files as part of the same publication as the project document.
 // A failed publish restores the previous bytes; undo/redo reuses the same path.
-export async function withTextWrites(entry: OpenProject['entry'], writes: TextWrite[], publish: () => Promise<void>) {
+export async function withTextWrites(entry: OpenProject['entry'], writes: TextWrite[], written: DiskIndex | undefined, publish: () => Promise<void>) {
   if (!writes.length) return publish()
   const root = await realpath(dirname(entry.file))
   for (const write of writes) {
@@ -143,7 +144,10 @@ export async function withTextWrites(entry: OpenProject['entry'], writes: TextWr
     const temp = `${file}.oneiron-text-${randomUUID()}.tmp`
     try {
       await writeFile(temp, bytes)
+      // Capture our own bytes before publication so a later external edit stays visible.
+      const info = await stamp(temp)
       await rename(temp, file)
+      if (written && info) written[path] = info
     } catch (error) {
       await unlink(temp).catch(() => {})
       throw error

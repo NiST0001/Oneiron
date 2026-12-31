@@ -185,10 +185,10 @@ export class CreationProjects {
     return join(dirname(this.registry), 'disk', encodeURIComponent(id) + '.json')
   }
 
-  private async index({ entry, project }: OpenProject, known?: DiskIndex) {
+  private async index({ entry, project }: OpenProject, known?: DiskIndex, written?: DiskIndex) {
     const file = this.indexFile(entry.id)
     const old = await readOptional<DiskIndex>(file) ?? {}
-    const index = await publishedIndex(dirname(entry.file), project, known ?? old)
+    const index = await publishedIndex(dirname(entry.file), project, known ?? (written ? { ...old, ...written } : old))
     if (!equal(old, index)) await writeAtomicJson(file, index)
   }
 
@@ -552,6 +552,7 @@ export class CreationProjects {
     const moves = step.moves ?? []
     if ((action === 'undo' || action === 'redo') && moves.length) restoreJobPaths(before, project, moves)
     const texts = step.texts ?? []
+    const written: DiskIndex | undefined = texts.length ? {} : undefined
     // Explicit deletion already captured the originals before moving them into history.
     if (action !== 'edit' || !step.media) await this.backup(current)
     // A legacy original can live outside its logical directory. Restore the saved
@@ -568,7 +569,7 @@ export class CreationProjects {
         if (path) (step.media ??= []).push({ path, key: randomUUID() })
       }
       await writeAtomicJson(this.stepFile(entry.id, key), step, guard)
-      const publish = () => withAssetRenames(entry, moves, () => withTextWrites(entry, texts, () =>
+      const publish = () => withAssetRenames(entry, moves, () => withTextWrites(entry, texts, written, () =>
         publishEntityFiles(dirname(entry.file), before, project,
           () => writeAtomicJson(entry.file, project, guard), false, observed)))
       const retire = action === 'edit' && !step.replacedId ? [] : step.media ?? []
@@ -589,7 +590,7 @@ export class CreationProjects {
       await writeAtomicJson(this.registry, entries.map(item => item.id === entry.id ? entry : item))
     }
     // A cache failure after publication must not roll back successfully copied originals.
-    if (!observed) await this.index({ entry, project }).catch(error => console.warn('[oneiron] 素材路径索引更新失败', error))
+    if (!observed) await this.index({ entry, project }, undefined, written).catch(error => console.warn('[oneiron] 素材路径索引更新失败', error))
     return { entry, project }
   }
 }
