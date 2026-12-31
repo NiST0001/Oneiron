@@ -1,3 +1,4 @@
+import { exchangeTone, settleExchange, type Participation } from '../evolution/social'
 import { affectPrompt, expressionPrompt } from '../evolution/affect'
 import { matchesReceipt, type Receipt, type Speaker } from '../feedback/audience'
 import { feedbackFor, feedbackPrompt, forecast, learnFeedback, registerDelivery, sameContact, type Forecast } from '../feedback/responses'
@@ -11,9 +12,11 @@ import { urgesOf } from './topic-state'
 import { experience, motivation, type Rhythm } from '../evolution/rhythm'
 
 export type Speakers = Speaker[]
-type Mind = { mood?: boolean; social?: boolean; awareness?: boolean; values?: boolean }
+type Mind = { pending?: Participation; mood?: boolean; social?: boolean; network?: boolean; awareness?: boolean; values?: boolean }
 export interface Psyche {
   planReviews?: import('../../../shared/bots').PlanReview[]
+  listening?: boolean
+  exchange?: '共鸣' | '被理解' | '化解误会' | '被敷衍' | '持续打扰' | '平淡'
   load?: import('../evolution/workload').Load
   fulfill?: import('../feedback/fulfillment').Fulfillment
   feelings?: Parameters<typeof addFeeling>[1][]
@@ -91,7 +94,9 @@ export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'r
   const speaker = input?.seq === undefined && speakers.length === 1 ? speakers[0] : speakerFor(input?.seq)
   const evidence = speaker?.replyId && (input?.interest || input?.sameInterest)
     ? { id: messageSource(speaker.replyId), topic: input.interest, sameAs: input.sameInterest } : undefined
-  const rhythm = experience(previous, event, interest ?? evidence, input?.affect)
+  const peers = mind?.network && mind.social !== false ? speakers : []
+  const rhythm = experience(previous, event, interest ?? evidence, input?.affect, Date.now(), input, peers)
+  const responses: { author: Speaker; tone: number }[] = []
   if (mind?.mood !== false && Array.isArray(input?.feelings)) {
     for (const feeling of input.feelings) addFeeling(rhythm, feeling, rhythm.at, event !== 'thought')
   }
@@ -117,6 +122,10 @@ export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'r
     if (next === linked) continue
     rhythm.responses = next
     const learned = next?.[0], gap = learned?.comparison?.gap
+    if (learned && learned.replies.length === 1) {
+      const tone = { 欢迎: 0.6, 主动延续: 0.85, 拒绝: -1, 暂缓: -0.2, 恢复: 0, 待回应: 0 }[learned.signal]
+      responses.push({ author, tone })
+    }
     if (sent.relief) {
       if (mind?.mood !== false && (learned?.signal === '欢迎' || learned?.signal === '主动延续')) {
         welcomed(rhythm, sent.relief, rhythm.at)
@@ -126,6 +135,16 @@ export function absorb(previous: Rhythm | undefined, event: 'chat' | 'wake' | 'r
     if (mind?.mood !== false && gap && learned?.replies.length === 1) {
       addFeeling(rhythm, { emotion: gap > 0 ? '惊喜' : '失落', cause: gap > 0 ? '回应比预想热烈' : '回应比预想冷淡',
         intensity: Math.round(Math.abs(gap) * 100) }, rhythm.at)
+    }
+  }
+  if (event === 'chat') {
+    if (responses.length) {
+      const tone = responses.reduce((sum, row) => sum + row.tone, 0) / responses.length
+      settleExchange(rhythm, peers.length ? responses.map(row => row.author) : [], tone)
+    } else {
+      const tone = exchangeTone(input, mind?.mood)
+      if (mind?.pending) mind.pending.experience = tone
+      else if (!input?.listening) settleExchange(rhythm, peers, tone)
     }
   }
   return rhythm

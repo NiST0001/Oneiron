@@ -17,12 +17,14 @@ import { structured } from '../runtime/structured'
 import { habitPrompt } from './habits'
 import { expressionGuide, feelingPrompt, feelingView } from './feelings'
 import { reflectionState, type Mood } from './state'
-import { affectPrompt, connection, expressionPrompt, resting } from './affect'
+import { connection } from './social'
+import { affectPrompt, expressionPrompt, resting } from './affect'
 import type { Receipt } from '../feedback/audience'
 import { motives, recordMotive, type Proposal } from '../thinking/motives'
 import { localTime } from '../perception/time'
 import { peopleFormat } from '../thinking/people'
 import { recallLabels, recallMode, recover } from './rhythm'
+import { conversationPace } from '../thinking/social-drive'
 import { thoughtDrive } from '../thinking/motivation'
 import { thoughtDefaults, toolMind } from '../../../shared/bots'
 import type { Mind, Insight, BotChannel, Fact, Stage } from '../../../shared/bots'
@@ -100,11 +102,9 @@ export function botState(root: string, call: BotChannel, random = Math.random, c
         }
         if (!character.length) delete rhythm.resting
         else if (!revisit && choice?.links) rhythm.resting = resting(character, choice.links) ?? rhythm.resting
-        if (!mind.network || !contacts?.links?.length) delete rhythm.rapport
-        else if (!revisit) {
-          const value = connection(contacts.links, choice?.bonds)
-          if (value !== undefined) rhythm.rapport = { value, at: rhythm.at }
-        }
+        if (!mind.network) delete rhythm.rapport
+        else if (!revisit && contacts?.links?.length)
+          rhythm.rapport = connection(contacts.links, choice?.bonds, rhythm.rapport, rhythm.at)
         if (!revisit && mood && memories.some(m => m.id === choice?.moodId)) {
           rhythm.moodAnchor = { emotion: mood.emotion!, id: choice!.moodId! }
         }
@@ -137,7 +137,7 @@ export function botState(root: string, call: BotChannel, random = Math.random, c
     const people = mind.people ? { contacts, discovery: '对照人物档案和原文，主动找出遗漏的人物、称呼与身份' +
       (mind.network ? '，梳理谁与谁存在何种关系，区分提议、转述、确认与解除' : '') + '，逐项注明原记忆 ID。' } : {}
     const options = reviewOptions(current, drive)
-    const idea = { direction, source, need, events, motivations: thoughtMotives(triggers, thread, related || undefined), opportunities: seen.map(cue => cue.label), ...options, interestNames: interests.map(i => i.topic), thread, cues, recentIds: recent.map(m => m.id), revisit, relatedInterest: related?.topic, ...(mind.mood && { moodShift }),
+    const idea = { direction, source, socialPace: conversationPace(current.affect), need, events, motivations: thoughtMotives(triggers, thread, related || undefined), opportunities: seen.map(cue => cue.label), ...options, interestNames: interests.map(i => i.topic), thread, cues, recentIds: recent.map(m => m.id), revisit, relatedInterest: related?.topic, ...(mind.mood && { moodShift }),
       lastPrivateInteraction: lastInteraction ? localTime(new Date(lastInteraction)) : undefined }
     const role = (key: Stage) => mind.organize && !revisit ? prompts[key] : '每轮根据本组经历完成' +
       ({ understanding: '证据梳理', decision: '判断变化并说明依据', action: '输出指定 JSON' })[key]
@@ -149,6 +149,7 @@ export function botState(root: string, call: BotChannel, random = Math.random, c
     const canSchedule = maySpeak && !!activity && activity.canPlan !== false
     const outputFormat = '仅输出 JSON，plan 写简短行动方案。需要回查时只填 perceptionRequest:具体问题，核对本机秒数填 "localTimeSeconds"。' +
         affectPrompt + expressionPrompt + goalPrompt +
+        '仅在允许主动发言时参考 idea.socialPace.initiate（0–100）权衡是否主动搭话；余力不足时可简短联系或留待以后。' +
         (triggered ? 'idea.motivations 按目标优先级、强度与等待时间列出到期动机。结合当前兴趣和挂念判断能否在一次行动中兼顾多项。线索只供思考，按实际约定与反馈判断，可静默；思念仅涉及原人物和原聊天，勿向别处转述。已有安排和中断事项避免重复。' : '') +
         (canSchedule ? habitPrompt : '') +
         (due && canSchedule ? reviewPrompt : '') +

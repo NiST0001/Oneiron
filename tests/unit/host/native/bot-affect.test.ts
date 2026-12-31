@@ -1,6 +1,67 @@
 import { expect, it } from 'vitest'
 import { experience, recover } from '../../../../src/main/bots/evolution/rhythm'
-import { affect, connection, resting } from '../../../../src/main/bots/evolution/affect'
+import { connection } from '../../../../src/main/bots/evolution/social'
+import { affect, resting } from '../../../../src/main/bots/evolution/affect'
+import { conversationPace } from '../../../../src/main/bots/thinking/social-drive'
+import { absorb } from '../../../../src/main/bots/thinking/psyche'
+
+it('changes initiative, follow-ups and closure smoothly with independent demand and capacity', () => {
+  const mind = affect(undefined, 'read')
+  const pace = (social: number, tolerance: number) => conversationPace({ ...mind, social, tolerance })
+  const eager = pace(90, 90), drained = pace(90, 10), content = pace(10, 90)
+  expect(eager.initiate).toBeGreaterThan(drained.initiate)
+  expect(drained.initiate).toBeGreaterThan(content.initiate)
+  expect(drained.followUp).toBeLessThan(content.followUp)
+  expect(drained.wrapUp).toBeGreaterThan(content.wrapUp)
+  for (const point of [15, 35]) {
+    expect(pace(point - 0.01, 65).initiate).toBeCloseTo(pace(point + 0.01, 65).initiate, 1)
+  }
+})
+
+it('separates demand from capacity and upgrades old readings without a time step', () => {
+  const start = affect(undefined, 'read', undefined, 0)
+  const old = JSON.parse(JSON.stringify({ ...start, social: 8, tolerance: undefined }))
+  expect(affect(old, 'read', undefined, 0)).toMatchObject({ social: 8, tolerance: 75 })
+  const hint = { social: 10, tolerance: -10, satisfaction: 10 }
+  const plain = affect(start, 'chat', hint, 0)
+  expect(plain).toMatchObject({ social: 49.5, tolerance: 74.9 })
+  expect(plain.satisfaction).toBeLessThan(54)
+  expect(affect(start, 'chat', hint, 0, undefined, undefined, { listening: true }))
+    .toMatchObject({ social: 50, tolerance: 75 })
+  expect(affect({ ...start, tolerance: 15 }, 'read', undefined, 3 * 3600_000).tolerance).toBeCloseTo(45)
+})
+
+it('settles one experience, restores capacity and eases fatigue with a trusted peer', () => {
+  const now = Date.now(), state = recover(undefined, now)
+  state.affect.fatigue = 40
+  state.rapport = { bonds: { user: 0.75, other: 0 }, at: now, value: 0.25 }
+  const talk = (extra = {}) => absorb(state, 'chat', { exchange: '被理解', ...extra },
+    [{ person: 'user', replyId: 'r' }], undefined, undefined, { network: true })
+  const warm = talk()
+  expect(warm.affect.tolerance).toBeGreaterThan(75)
+  expect(warm.affect.fatigue).toBeLessThan(39.9)
+  expect(warm.rapport!.bonds!.user).toBeGreaterThan(0.75)
+  expect(warm.rapport!.bonds!.other).toBe(0)
+  expect(talk({ affect: { satisfaction: 10 } }).affect.tolerance).toBeCloseTo(warm.affect.tolerance)
+  expect(talk({ exchange: '持续打扰' }).affect.tolerance).toBeLessThan(75)
+})
+
+it('charges a shared batch once by unique speaker and lets pressure fade during silence', () => {
+  const start = { ...recover(undefined, 0), rapport: { at: 0, value: 0, bonds: { friend: 1, tense: -1 } } }
+  const chat = (...people: string[]) => experience(start, 'chat', undefined, undefined, 0, {},
+    people.map(person => ({ person, replyId: person })))
+  expect(chat('friend').affect.tolerance).toBeCloseTo(74.95)
+  expect(chat('tense').affect.tolerance).toBeCloseTo(74.85)
+  expect(chat('friend', 'friend', 'tense').affect.tolerance).toBeCloseTo(74.9)
+  const first = chat('unknown')
+  const burst = experience(first, 'chat', undefined, undefined, 0)
+  expect(first.affect.tolerance - burst.affect.tolerance).toBeGreaterThan(0.1)
+  const later = experience(burst, 'chat', undefined, undefined, 300_000, { listening: true })
+  expect(later.lastContact).toBe(0)
+  expect(later.activity).toEqual(first.activity)
+  expect(later.affect.social).toEqual(recover(burst, later.at).affect.social)
+  expect(experience(later, 'chat', undefined, undefined, later.at).conversationDensity).toBe(2)
+})
 
 it('recovers toward individual levels from related, stable traits with opposite poles', () => {
   const start = affect(undefined, 'read', undefined, 0)
@@ -15,14 +76,19 @@ it('recovers toward individual levels from related, stable traits with opposite 
 it('uses confirmed outward bonds, independent interests, feedback and spaced practice', () => {
   const link = { from: 'self', to: 'user', status: 'confirmed' as const, label: '朋友' }
   const value = connection([link, { ...link, from: 'user', to: 'self' }, { ...link, to: 'b', status: 'reported' }],
-    [1,2,3].map(index => ({ index, direction: 1 })))
-  expect(value).toBe(0.5)
+    [1,2,3].map(index => ({ index, direction: 1 })), undefined, 0)
+  expect(value).toEqual({ value: 0.5, bonds: { user: 1 }, at: 0 })
+  const month = 30 * 86_400_000
+  const next = connection([{ ...link, to: 'b' }], [{ index: 1, direction: -1 }], value, month)
+  expect(next?.bonds).toEqual({ user: 0.5, b: -1 })
+  expect(connection([], undefined, next, month)).toBe(next)
+  expect(connection([{ ...link, status: 'ended' }], undefined, next, month)?.bonds).toEqual({ b: -1 })
   const state = experience(experience(undefined, 'tool'), 'tool')
   expect(state.practice?.days).toBe(1)
   const at = state.at + 24 * 3600_000
   const plain = recover({ ...state, practice: undefined }, at).affect!
   state.topics = [{ topic: '天文', interest: { strength: 50, sources: ['a','b'] }, motives: [] }]
-  state.rapport = { value: value!, at: state.at }
+  state.rapport = { ...value!, at: state.at }
   state.responses = [{ id: '1', at: state.at, person: 'user', topic: '天文', behavior: '分享', score: 0.7, signal: '欢迎', replies: ['a'] }]
   const rich = recover(state, at).affect!
   for (const key of ['focus','social','sharing','curiosity','satisfaction'] as const) expect(rich[key]).toBeGreaterThan(plain[key])
@@ -82,7 +148,7 @@ it('follows distinct half-lives, a local energy cycle and personality-dependent 
   expect(flow.focus - high.focus).toBeLessThan(affect(initial, 'tool', undefined, at).focus - initial.focus)
   expect(affect(high, 'read', undefined, at + hour, initial, focused).focus).toBeGreaterThan(later(1).focus)
   const social = { ...initial, social: 65 }
-  expect(affect(initial, 'chat', undefined, at, initial, social).social).toBeGreaterThan(48.5)
+  expect(affect(initial, 'chat', undefined, at, initial, social).tolerance).toBeGreaterThan(74.9)
   const chatted = experience(undefined, 'chat', undefined, undefined, at)
   expect(recover(chatted, at + 24 * hour).affect.social).toBeGreaterThan(54)
 })
@@ -90,11 +156,13 @@ it('follows distinct half-lives, a local energy cycle and personality-dependent 
 it('adds semantic changes to everyday activity without changing the source snapshot', () => {
   const before = affect(undefined, 'read', undefined, 1)
   const chat = affect(before, 'chat', { satisfaction: 6, curiosity: -3, focus: '5', at: 20 }, 1)
-  expect(chat).toMatchObject({ satisfaction: before.satisfaction + 6, curiosity: before.curiosity - 3, focus: before.focus, at: 1 })
+  expect(chat.satisfaction).toBeCloseTo(before.satisfaction + 3 * Math.tanh(1))
+  expect(chat.curiosity).toBeCloseTo(before.curiosity - 3 * Math.tanh(0.5))
+  expect(chat).toMatchObject({ focus: before.focus, at: 1 })
   expect(chat.social).toBeLessThan(before.social)
   expect(chat.sharing).toBeLessThan(before.sharing)
   const tool = affect(chat, 'tool', { curiosity: 100 }, 1)
-  expect(tool.curiosity).toBe(chat.curiosity + 10)
+  expect(tool.curiosity).toBeLessThanOrEqual(chat.curiosity + 3)
   expect(tool.energy).toBe(chat.energy)
   expect(tool.fatigue).toBe(chat.fatigue)
 })

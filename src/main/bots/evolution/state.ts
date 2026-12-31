@@ -8,11 +8,13 @@ import { importTopics, interestsOf, type LegacyTopics } from '../thinking/topic-
 import { messageSource, type TopicEvidence } from '../thinking/topic'
 import { reconcile, type WakeResult } from '../thinking/motives'
 import { readJson } from '../repository'
-import { recover, tempo, type Rhythm } from './rhythm'
+import { applyDelivery, recover, tempo, type Rhythm } from './rhythm'
 import type { Completion } from '../autonomy/wakeup'
 import { advanceNeeds } from '../autonomy/needs'
 import { recordEvents } from '../autonomy/events'
 import { advanceMotives, settleMotives, type Review } from '../feedback/fulfillment'
+import { conversationPace } from '../thinking/social-drive'
+import { relationshipCost, type Participation } from './social'
 import { applyWork, type Work } from './workload'
 import { noteHabit } from './habits'
 import { noteLonging, projectContactLimits } from './longing'
@@ -21,6 +23,11 @@ import { thoughtTriggers } from '../autonomy/triggers'
 import { reconcileGoals, reviseGoal, settleGoal } from './goals'
 import { dissonanceContext } from './dissonance'
 import { feelingView } from './feelings'
+
+type Observation = {
+  input?: Psyche; speakers?: Speakers; sent?: Receipt[]; wake?: WakeResult
+  privateText?: string; expressed?: string; work?: Work; pending?: Participation
+}
 
 export interface Mood { emotion: string | null; state: string | null; updatedAt?: number; settlesAt?: number }
 export interface Thought { continuedFrom?: string; activity?: string; at: number; direction: string; source: string; memories: string[]; summary: string; spoken: boolean }
@@ -120,17 +127,23 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
   }
   // Serialize only the read-modify-write; model calls stay outside the queue.
   let pending = Promise.resolve()
-  const update = (event: Parameters<typeof absorb>[1], data: {
-    work?: Work; review?: Review; succeeded?: readonly string[]; mind?: Mind; input?: Psyche; speakers?: Speakers; sent?: Receipt[]; wake?: WakeResult; privateText?: string; expressed?: string; interest?: TopicEvidence
+  const update = (event: Parameters<typeof absorb>[1], data: Observation & {
+    delivery?: { participation: Participation; audience: Speakers }
+    review?: Review; succeeded?: readonly string[]; mind?: Mind; interest?: TopicEvidence
   }, apply?: (state: Reflection, rhythm: Rhythm) => void) => {
     const mind = data.mind ?? currentMind()
     const result = pending.then(async () => {
       const state = await read()
       const { input, speakers, wake, privateText, sent, interest } = data
       const previous = state.rhythm ?? (data.work && recover(undefined, data.work.start))
-      const rhythm = absorb(previous, event, input, speakers, wake, interest, { ...mind, social: mind.people })
+      // Delivery confirms participation; the incoming speakers were already recorded at reading.
+      const peers = mind.network ? data.delivery?.audience ?? speakers ?? [] : []
+      const rhythm = data.delivery
+        ? applyDelivery(previous, data.delivery.participation, peers)
+        : absorb(previous, event, input, speakers, wake, interest, { ...mind, social: mind.people, pending: data.pending })
       if (event === 'rest') delete rhythm.work
-      else if (data.work) applyWork(rhythm, data.work, input, event, mind.mood)
+      else if (data.work) applyWork(rhythm, data.work, input, event, mind.mood,
+        relationshipCost(rhythm.rapport, peers, rhythm.at))
       advanceMotives(state.rhythm, rhythm, data.review)
       if (event === 'chat' && privateText !== undefined && speakers?.[0]?.replyId) {
         const id = speakers[0].replyId
@@ -162,9 +175,12 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
     pending = settleJsonQueue(result)
     return result
   }
-  const observe = (event: 'chat' | 'wake' | 'rest' | 'tool', input?: Psyche, speakers?: Speakers, sent: Receipt[] = [], wake?: WakeResult, privateText?: string, expressed?: string, work?: Work) =>
-    update(event, { input, speakers, sent, wake, privateText, expressed, work })
-  const recordWork = (work: Work, load?: Psyche['load']) => update('read', { work, input: { load } })
+  const record = (event: 'chat' | 'wake' | 'rest' | 'tool', data: Observation) => update(event, data)
+  const observe = (event: 'chat' | 'wake' | 'rest' | 'tool', input?: Psyche, speakers?: Speakers, sent: Receipt[] = [], wake?: WakeResult, privateText?: string) =>
+    update(event, { input, speakers, sent, wake, privateText })
+  const delivered = (participation: Participation, audience: Speakers) => update('read', { delivery: { participation, audience } })
+  const recordWork = (work: Work, effort?: Psyche['load'] | Pick<Psyche, 'load' | 'interest' | 'sameInterest'>) =>
+    update('read', { work, input: typeof effort === 'string' ? { load: effort } : effort })
   const recordTools = (succeeded: readonly string[], fulfill?: Psyche['fulfill']) =>
     update('tool', { succeeded, input: { fulfill } })
   const paused = async (person: string, action?: Psyche['contact']) => {
@@ -180,11 +196,13 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
     return { affect: rhythm.affect, ...innerView(rhythm, mind, local),
       ...(local && { goals: rhythm.goals, occasions: rhythm.occasions?.map(({ label }) => label),
         habits: rhythm.habits?.map(({ name }) => name), interestNames: interestsOf(rhythm.topics).map(i => i.topic) }),
-      windows: windows.map((speakers, i) => ({ window: i + 1, speakers: perspective(rhythm, speakers, { social: mind.people }) })) }
+      windows: windows.map((speakers, i) => ({ window: i + 1,
+        pace: conversationPace(rhythm.affect, mind.network ? relationshipCost(rhythm.rapport, speakers, rhythm.at) : 1),
+        speakers: perspective(rhythm, speakers, { social: mind.people }) })) }
   }
   const options: typeof choices = (rhythm, drive) => {
     if (accounts) rhythm.myQQ = accounts
     return choices(rhythm, drive)
   }
-  return { read, update, options, emotion, saveMood, observe, paused, recordSent, recordTools, recordWork, outlook, context, status: (wakeId?: string, goalId?: string) => thoughtStatus(root, accounts, currentMind(), wakeId, goalId) }
+  return { read, update, options, emotion, saveMood, record, observe, paused, recordSent, recordTools, recordWork, delivered, outlook, context, status: (wakeId?: string, goalId?: string) => thoughtStatus(root, accounts, currentMind(), wakeId, goalId) }
 }

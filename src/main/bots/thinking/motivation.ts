@@ -58,7 +58,9 @@ export function thoughtPlan(settings: ThoughtSettings, mind: Affect, random: () 
   const direction = settings.randomness && random() * 100 < settings.randomness
     ? choices.find(([, w]) => (ticket -= w) < 0)![0] : '回忆经历'
   const p = settings.initiative / 100 * energy
-  const baseline = p + social * p * (1 - p)
+  // Fatigue already scales p. Keep the configured initiative at normal capacity.
+  const willingness = social - (1 + social) * 0.7 * Math.max(0, 1 - mind.tolerance / 75)
+  const baseline = p + willingness * p * (1 - p)
   const bias = Math.max(-1, Math.min(1, (cues?.boost ?? 0) + (mind.energy - 85) / 100 + (mind.satisfaction - 50) / 200))
   return { direction, consider: random() < baseline + bias * baseline * (1 - baseline),
     moodShift: Math.round((random() * 2 - 1) * settings.moodSwing) }

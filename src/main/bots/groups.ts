@@ -15,6 +15,8 @@ export type { Group, GroupMember, GroupMode, GroupProgress } from '../../shared/
 export type Message = ProtocolMessage & { personId?: string }
 // Private handoff from inference to the delivery receipt. Never part of the public transcript.
 export interface ChannelMemory {
+  participation?: import('./evolution/social').Participation
+  participationOnly?: boolean
   independent: boolean
   continuation?: boolean
   window?: { first: number; keys: string[] }

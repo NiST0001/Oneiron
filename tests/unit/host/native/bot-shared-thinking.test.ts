@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { recover } from '../../../../src/main/bots/evolution/rhythm'
 import { botSettings } from '../../../../src/shared/bots'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { perceptionContext, ReadyWindows, windowPayload, windowPlans, windowWaits, type Ticket } from '../../../../src/main/bots/perception/windows'
@@ -17,16 +18,21 @@ function request(id: string, externalChannel = true, reading = false) {
 
 async function scenario(independent: boolean, run: (env: {
   runtime: Awaited<ReturnType<typeof createBotRuntime>>; hooks: Record<string, (...args: any[]) => any>
-  ctx: any; release(): void; calls: { name: string; payload: any }[]
-}) => Promise<void>, privateActive = false) {
+  rhythm(): Promise<ReturnType<typeof recover>>; ctx: any; release(): void; calls: { name: string; payload: any }[]
+}) => Promise<void>, privateActive = false, social?: number, embedding = true) {
   const root = await mkdtemp(join(tmpdir(), 'shared-think-'))
   try {
     await mkdir(join(root, 'runtime'))
+    if (social !== undefined) {
+      const rhythm = recover(undefined)
+      rhythm.affect.social = social
+      await writeFile(join(root, 'runtime', 'reflection.json'), JSON.stringify({ rhythm, recent: [] }))
+    }
     const model = { provider: 'fixture', id: 'test' }, settings = botSettings('cognition')
     settings.channelIndependentContext = independent
     settings.modelMemory = true
     settings.autoMemory = false
-    const bot = { ...member, settings, model, cwd: root, projects: [], tools: [], embedding: {} }
+    const bot = { ...member, settings, model, cwd: root, projects: [], tools: [], embedding: embedding ? {} : undefined }
     const hooks: Record<string, (...args: any[]) => any> = {}, calls: { name: string; payload: any }[] = []
     const ctx = { isIdle: () => !privateActive, sessionManager: { getBranch: () => [], getSessionId: () => 'session', getLeafId: () => null } }
     let release!: () => void
@@ -52,10 +58,59 @@ async function scenario(independent: boolean, run: (env: {
       return { name: task.name, status: 'completed', text }
     }, root, [], () => true)
     await runtime.extension({ on(key: string, fn: any) { hooks[key] = fn }, getActiveTools: () => [], setActiveTools() {} } as any)
-    await run({ runtime, hooks, ctx, release, calls })
+    const rhythm = async () => JSON.parse(await readFile(join(root, 'runtime', 'reflection.json'), 'utf8')).rhythm
+    await run({ runtime, hooks, ctx, release, calls, rhythm })
     await hooks.session_shutdown!()
   } finally { await rm(root, { force: true, recursive: true }) }
 }
+
+it.each([true, false])('settles a group conversation only on a nonempty delivery (external: %s)', external =>
+  scenario(false, async ({ runtime, rhythm, calls }) => {
+    const attempt = async (name: string, sent: string) => {
+      const input = request(name, external)
+      const reply = JSON.parse(await runtime.group(input, false))
+      expect(reply.text).toContain(name)
+      expect(reply.channelMemory.participation).toBeDefined()
+      expect((await rhythm()).lastContact).toBeUndefined()
+      const count = calls.length
+      const result = await runtime.group(JSON.stringify({ ...JSON.parse(input),
+        delivery: { memory: reply.channelMemory, sent } }), false)
+      expect(JSON.parse(result).error).toBeUndefined()
+      expect(calls).toHaveLength(count)
+      return rhythm()
+    }
+    const failed = await attempt('失败', '')
+    expect(failed.lastContact).toBeUndefined()
+    expect(failed.affect.social).toBeCloseTo(50)
+    const delivered = await attempt('成功', '第一段已发')
+    expect(delivered.conversationDensity).toBe(1)
+    expect(delivered.lastContact).toBeDefined()
+    expect(delivered.affect.social).toBeLessThan(50)
+  }))
+
+it('settles social participation without embedding or a second model call', () =>
+  scenario(false, async ({ runtime, rhythm, calls }) => {
+    const input = request('外群')
+    const reply = JSON.parse(await runtime.group(input, false))
+    expect(reply.channelMemory.participationOnly).toBe(true)
+    const before = calls.length
+    await runtime.group(JSON.stringify({ ...JSON.parse(input), delivery: {
+      memory: reply.channelMemory, sent: reply.text
+    } }), false)
+    expect((await rhythm()).conversationDensity).toBe(1)
+    expect(calls).toHaveLength(before)
+  }, false, undefined, false))
+
+it('guides low-social shared decisions and keeps silence and reply styles window-local', () => scenario(false, async ({ runtime, calls }) => {
+  await Promise.all(['参与', '静默'].map(name => runtime.group(request(name), false)))
+  expect(calls.map(c => c.name)).toEqual(['understanding', 'decision', 'group'])
+  expect(calls[1]!.payload.outputFormat).toContain('优先旁观')
+  const pace = calls[1]!.payload.psyche.windows[0].pace
+  expect(pace.initiate).toBeCloseTo(0)
+  expect(pace.wrapUp).toBeGreaterThan(pace.followUp)
+  expect(calls[2]!.payload.decision).toContain('参与')
+  expect(calls[2]!.payload.decision).not.toContain('社交意愿')
+}, false, 0))
 
 it('plans private, internal and external turns together, then returns only each owned action', () => scenario(false, async ({ runtime, hooks, ctx, release, calls }) => {
   const prompt = '私聊原文'

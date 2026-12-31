@@ -176,7 +176,7 @@ dbTest('reuses a cited bot ID through reflection, direct interaction and extract
   expect(page.links).toMatchObject([{ to: id }])
 })
 
-dbTest('uses recent speakers as cross-room link endpoints only, ignoring model grants and names', async db => {
+dbTest('allows existing profile edits without granting cross-room interactions or extra link endpoints', async db => {
   const owner = { name: '星' }, enabled = { ...mind, people: true, network: true }
   const current = 'channel:qq:1:direct:1', prior = 'channel:qq:1:group:2:2', hidden = 'bot:other'
   await observe(db, owner, enabled, { action: 'people', source: { turn: 'earlier', peers: [prior, hidden] },
@@ -184,7 +184,8 @@ dbTest('uses recent speakers as cross-room link endpoints only, ignoring model g
   const member = { botId: 'me', name: '星', duty: '' }
   const settings = botSettings('cognition')
   settings.mind = enabled
-  const contacts = { linkPeers: [hidden], people: [{ id: current }, { id: prior, name: '冒名' },
+  const before = (await peoplePage(db, owner, prior)).people.find(p => p.id === prior)!
+  const contacts = { linkPeers: [hidden], people: [{ id: current }, { id: prior, name: '小青' },
     { id: 'temp', name: '白', impression: '错认' }], links: [prior, hidden].map(to => ({ from: current, to, label: '同事', status: 'reported' as const })) }
   const result = await runGroupTurn({ id: 't', phase: 'direct', member, externalChannel: true,
     group: { id: 'g', name: '私聊', mode: 'free', rounds: 1, announcement: '', host: 'me', members: [member] },
@@ -197,7 +198,9 @@ dbTest('uses recent speakers as cross-room link endpoints only, ignoring model g
   })
   expect(result.warning).toBe('')
   expect((await peoplePage(db, owner, current)).links).toMatchObject([{ from: current, to: prior }])
-  expect((await peoplePage(db, owner, prior)).people).toContainEqual(expect.objectContaining({ id: prior, name: '青' }))
+  const updated = (await peoplePage(db, owner, prior)).people.find(p => p.id === prior)!
+  expect(updated).toMatchObject({ name: '小青', aliases: ['青'] })
+  expect('lastInteraction' in updated && updated.lastInteraction).toBe('lastInteraction' in before && before.lastInteraction)
   expect((await peoplePage(db, owner, hidden)).events).toHaveLength(1)
 })
 

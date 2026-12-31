@@ -177,7 +177,15 @@ impl BotPanel {
     pub(super) fn status_view(&mut self, form: Value, cx: &mut Context<Self>) {
         self.show(Page::Status, form);
         self.facts = Value::Null;
-        self.read_status(cx);
+        if self.wire.busy() {
+            // Retire the previous page's snapshot, then read the new page on receipt.
+            let scope = self.wire.scope().clone();
+            self.wire.set_scope(BusinessScope { active: false, ..scope.clone() });
+            self.wire.set_scope(scope);
+            self.refresh = true;
+        } else {
+            self.read_status(cx);
+        }
     }
 
     fn wake_history(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -246,7 +254,8 @@ impl BotPanel {
             let affect = &review["affect"];
             if affect.is_object() {
                 let axes = [
-                    ("energy", "精力"), ("curiosity", "好奇心"), ("social", "社交意愿"),
+                    ("energy", "精力"), ("curiosity", "好奇心"), ("social", "社交需求"),
+                    ("tolerance", "社交耐受度"),
                     ("sharing", "分享欲"), ("focus", "专注"), ("satisfaction", "满足感"),
                     ("fatigue", "心理疲劳"),
                 ];

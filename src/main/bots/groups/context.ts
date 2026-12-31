@@ -62,7 +62,7 @@ const guidance = {
 }
 
 function planningTask(turn: GroupTurn) {
-  if (turn.optionalReply) return '本轮无人点名。好奇、共鸣、关心或想接梗都可以成为参与的理由。'
+  if (turn.optionalReply) return '本轮无人点名。结合社交需求、交流余力、对发言者的关心和话题兴趣判断是否值得接话。'
   if (turn.externalChannel) return '结合对方意愿和当前情境，自主决定是否回应、回应谁。'
   if (turn.invited) return '优先处理点名内容，明确回应要点和需要接手的成员。'
   switch (turn.phase) {

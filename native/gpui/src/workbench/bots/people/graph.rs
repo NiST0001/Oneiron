@@ -150,7 +150,7 @@ impl BotPanel {
                 hint.push_str(&format!("\n{}", describe(&links[j], name)));
             }
             let face = self.badge(&title, image.as_ref(), (2. * r - 3.) * scale, false);
-            let enabled = self.ready();
+            let enabled = self.action_ready();
             let target = id.to_owned();
             let button = style::action((key.clone(), "open"), "", enabled, self.wire.scope().epoch, p, window, cx)
                 .size(px(2. * r * scale)).min_w_0().min_h_0().rounded_full().flex_none().p_0().gap_0()
@@ -166,7 +166,7 @@ impl BotPanel {
                 .when(enabled, |d| d.cursor_pointer())
                 .on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation())
                 .on_click(cx.listener(move |panel, event, _, cx| {
-                    if enabled && panel.ready() && primary_activation(event) {
+                    if enabled && panel.action_ready() && primary_activation(event) {
                         panel.open_person(&target, cx);
                         cx.stop_propagation();
                     }

@@ -12,6 +12,7 @@ export class BotTurn {
   contacts?: PeopleUpdate
   contact?: Psyche['contact']
   readonly earlierContacts: { update?: PeopleUpdate; linkPeers: string[] }[] = []
+  readonly privateCuts: number[] = []
   readonly privatePsyche: (Psyche | undefined)[] = []
   readonly plans: string[] = []
   linkPeers: string[] = []
@@ -19,7 +20,8 @@ export class BotTurn {
   toolsOnly = false
 
   workStarted?: number
-  load?: Psyche['load']
+  participation?: ChannelMemory['participation']
+  effort?: Pick<Psyche, 'load' | 'interest' | 'sameInterest'>
 
   private waits: { start: number; end: number }[] = []
 

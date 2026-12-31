@@ -552,7 +552,7 @@ export class Login {
       }
       const settleMemory = async (text: string) => {
         const sent = withToolReplies(text)
-        if (!memory || !active() || (!sent && memory.continuation)) return
+        if (!memory || !active() || (!sent && (memory.continuation || memory.participationOnly))) return
         const delivery = { memory, sent, ...(links && { attributed: attributedReply(sent, links) }) }
         try {
           const receipt = await this.scheduler.run(bot.botId, signal, () => this.runner(bot,

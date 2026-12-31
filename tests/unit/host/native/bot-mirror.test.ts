@@ -32,6 +32,12 @@ it('settles a forecast once per actual responder and carries the surprise into l
     expect(absorb(state, 'chat', { feedback }, [elsewhere]).responses).toBeUndefined()
     const plain = absorb(state, 'chat', { feedback }, [author], undefined, undefined, { social: false })
     expect(plain.responses?.[0]?.score).toBe(0.45)
+    const pending = { cost: 0, experience: undefined }
+    const received = absorb(state, 'chat', { feedback, listening: true, exchange: '被理解' },
+      [author], undefined, undefined, { pending, social: false })
+    expect(received.affect.tolerance).toBeCloseTo(75.85)
+    expect(pending.experience).toBeUndefined()
+    expect(received.lastContact).toBeUndefined()
     expect(plain.responses?.[0]?.comparison).toBeUndefined()
     expect(add).not.toHaveBeenCalled()
     const next = absorb(state, 'chat', input, [author, peer])

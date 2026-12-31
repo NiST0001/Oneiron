@@ -324,14 +324,16 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const emotion = plan.mood?.emotion || botState?.emotion
         const moodAnchor = mind.mood && emotion && raw?.moodId && round.memories.some(m => m.id === raw.moodId)
           ? { emotion, id: raw.moodId } : undefined
-        const change = raw && { ...raw, moodAnchor }
+        const change = raw || plan.endTurn ? { ...raw, moodAnchor, listening: !!plan.endTurn } : undefined
         round.contact = change?.contact
         if (activeWake) activeWake.psyche = change
         else if (ticket) {
           ticket.controller.signal.throwIfAborted()
-          round.load = change?.load
-          await state.observe('chat', change, audience(ticket.turn), [], undefined, undefined, undefined,
-            plan.endTurn ? round.takeWork() : undefined)
+          round.effort = { load: change?.load, interest: change?.interest, sameInterest: change?.sameInterest }
+          // Read and learn now. Only a confirmed message counts as taking part.
+          if (!plan.endTurn) round.participation = { cost: 0, load: change?.load }
+          await state.record('chat', { input: { ...change, listening: true }, speakers: audience(ticket.turn),
+            work: plan.endTurn ? round.takeWork() : undefined, pending: round.participation })
         } else round.privatePsyche.push(change)
       }
       if (mind.people) round.contacts = plan.contacts
@@ -417,7 +419,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const localWindow = () => ({ first: 0, keys: turn.messages.map(m => `group:${turn.group.id}:${m.seq}`) })
         if (turn.delivery) {
           const { memory, sent } = turn.delivery
-          if (!bot.embedding) return { text: '' }
+          if (sent && memory.participation) await state.delivered(memory.participation, audience(turn))
+          if (memory.participationOnly || !bot.embedding) return { text: '' }
           const entries = conversation(memory.input, turn.id, sent ? turn.delivery.attributed ?? sent : undefined)
           window = memory.window ?? (isolated ? localWindow() : await recentWindow(sid, branch, await groupHistory()))
           if (memoryPolicy(bot).modelMemory) {
@@ -479,18 +482,23 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
             const { reply, text, workerSession, tools } = await imageTurn.run(turn, run)
             action = workerSession
             const work = round.takeWork(tools.used)
+            if (work) work.pending = round.participation
             if (reply.status === 'completed' && cognitive && memoryPolicy(bot).enabled && tools.succeeded) {
-              await state.observe('tool', { load: round.load }, [], [], undefined, undefined, undefined, work)
-            } else if (work) await state.recordWork(work, round.load)
+              await state.record('tool', { input: round.effort, work })
+            } else if (work) await state.recordWork(work, round.effort)
             if (reply.status !== 'completed') throw new Error(reply.text)
             return text
           },
           async remember(entries, multiple) {
+            const participation = round.participation
+            const deferred = bot.embedding && (turn.externalChannel || multiple) && entries.length > 1
+            if (participation && !deferred) channelMemory = { independent: !!isolated, participation,
+              participationOnly: true, input: entries[0]!, tasks: [] }
             if (!bot.embedding) return
             const items = (cognitive || turn.reading) && action
               ? groupEvidence(entries[0]!, action.getBranch(), turn.externalChannel) : undefined
-            if ((turn.externalChannel || multiple) && entries.length > 1) {
-              channelMemory = { independent: !!isolated, window: { first: window.first, keys: window.keys },
+            if (deferred) {
+              channelMemory = { independent: !!isolated, participation, window: { first: window.first, keys: window.keys },
                 input: entries[0]!, evidence: items, tasks: round.tasks.slice(),
                 ...(round.tasks.length && { source: round.source, memories: round.memories.slice() }) }
               return
@@ -693,8 +701,8 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
               const psyche = wakeTurn.psyche
               const sentOnly = wakeTurn.receipts.length && psyche ? { contact: psyche.contact, fulfill: psyche.fulfill,
                 disclosure: psyche.disclosure, release: psyche.release } : undefined
-              await state.observe(rested ? 'rest' : 'wake', status === 'completed' ? psyche : sentOnly,
-                [], wakeTurn.receipts, outcome, undefined, undefined, work)
+              await state.record(rested ? 'rest' : 'wake', { input: status === 'completed' ? psyche : sentOnly,
+                sent: wakeTurn.receipts, wake: outcome, work })
                 .catch(error => console.warn('更新自主活动状态失败', error))
             }
           }
@@ -802,6 +810,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     pi.on('message_start', async ({ message }, ctx) => {
       if (!cognitive || !input || message.role !== 'user') return
       if (firstUser) { firstUser = false; return }
+      if (round.workStarted !== undefined) round.privateCuts.push(Date.now())
       try {
         const media = perceptionMedia!.store.take(contentText(message.content, ''))
         const images = typeof message.content === 'string' ? undefined : message.content.filter(part => part.type === 'image')

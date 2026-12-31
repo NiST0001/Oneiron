@@ -526,7 +526,7 @@ it('accepts explicitly empty stage fields without reporting a parse failure', as
 it('carries a semantic concern and a short-term change into the next ordinary decision only', async () => {
   const psyche = { affect: { curiosity: 9 }, motive: { kind: '跟进', topic: '首演', note: '想知道首演顺不顺利' } }
   const { stages, action } = await round('cognition', false, { count: 2, thinking: JSON.stringify({ goal: '问好', psyche }) })
-  expect(stages.decision.psyche.affect.curiosity).toBeGreaterThan(60)
+  expect(stages.decision.psyche.affect.curiosity).toBeCloseTo(55 + 3 * Math.tanh(9 / 6), 1)
   expect(stages.decision.psyche.windows[0].speakers[0].thoughts[0]).toMatchObject(psyche.motive)
   expect(JSON.stringify(action)).not.toContain('首演')
 })

@@ -1,7 +1,8 @@
 import { affect, levels, type Affect, type Resting } from './affect'
+import { noteParticipation, restingConnection, settleExchange, type ChatExperience, type Participation } from './social'
 import { retention } from './decay'
 import { reception, type FeedbackState } from '../feedback/responses'
-import type { Receipt } from '../feedback/audience'
+import type { Receipt, Speaker } from '../feedback/audience'
 import { established, type Topic, type TopicEvidence } from '../thinking/topic'
 import { ageTopics, recordInterest } from '../thinking/topic-state'
 import type { RecallMode, ThoughtSettings } from '../../../shared/bots'
@@ -14,7 +15,7 @@ import type { LongTermState } from '../thinking/long-term'
 import type { MirrorState } from '../thinking/mirror'
 import { lingering, type FeelingState, type Relief } from './feelings'
 import type { DissonanceState } from './dissonance'
-import { noteConversation, type TempoState } from './tempo'
+import type { TempoState } from './tempo'
 export { tempo } from './tempo'
 
 export const recallLabels = { weight: '重要记忆', recent: '近期联想', mood: '情绪关联', neglected: '久未回想', random: '随机回忆' }
@@ -32,7 +33,8 @@ export interface Rhythm extends NeedState, EventState, LongingState, HabitState,
   at: number; fatigue?: number; topics: Topic[]
   work?: { end: number; hours: number }
   resting?: Resting
-  rapport?: { value: number; at: number }
+  rapport?: { value: number; at: number; bonds?: Record<string, number> }
+  conversationDensity?: number
   practice?: { days: number; last: number }
   moodAnchor?: { emotion: string; id: string }
   myQQ?: string[]
@@ -45,7 +47,14 @@ export function recover(previous?: Rhythm, at = Date.now()) {
   return experience(previous, 'read', undefined, undefined, at)
 }
 
-export function experience(previous: Rhythm | undefined, event: Parameters<typeof affect>[1], evidence?: TopicEvidence, change?: unknown, at = Date.now()): CurrentRhythm {
+export function applyDelivery(previous: Rhythm | undefined, participation: Participation, speakers: Speaker[], at = Date.now()) {
+  const rhythm = experience(previous, 'delivery', undefined, undefined, at, participation, speakers)
+  settleExchange(rhythm, speakers, participation.experience, participation.cost)
+  return rhythm
+}
+
+export function experience(previous: Rhythm | undefined, event: Parameters<typeof affect>[1], evidence?: TopicEvidence, change?: unknown, at = Date.now(),
+  chat?: ChatExperience, speakers: Speaker[] = []): CurrentRhythm {
   const hours = previous ? Math.max(0, at - previous.at) / hour : 0
   const topics = ageTopics(previous?.topics ?? [], hours)
   const interest = topics.reduce((best, { interest }) =>
@@ -53,20 +62,17 @@ export function experience(previous: Rhythm | undefined, event: Parameters<typeo
   const rapport = previous?.rapport, practice = previous?.practice
   const decay = (since: number) => retention(Math.max(0, at - since), 30 * 24 * hour)
   const target = levels(previous?.resting, interest, reception(previous?.responses, at),
-    rapport ? rapport.value * decay(rapport.at) : 0,
+    restingConnection(rapport, at),
     practice ? Math.tanh(practice.days * decay(practice.last) / 10) : 0)
   const { fatigue, ...saved } = previous ?? {}
   const prior = previous?.affect ?? (fatigue == null ? undefined :
     { ...affect(undefined, 'read', undefined, previous!.at, target), fatigue })
   // After contact, solitude gradually rebuilds social drive over its own half-life.
   if (previous?.lastContact != null) target.social += 9
-  const current: CurrentRhythm = { ...saved, at, topics,
-    affect: affect(prior, event, change, at, target, previous?.resting) }
+  const next = { ...saved, at, topics }
+  if (event === 'delivery' || (event === 'chat' && !chat?.listening)) chat = noteParticipation(next, speakers, chat)
+  const current = Object.assign(next, { affect: affect(prior, event, change, at, target, previous?.resting, chat) })
   if (previous?.feelings) current.feelings = lingering(previous, at)
-  if (event === 'chat') {
-    current.lastContact = at
-    current.activity = noteConversation(current)
-  }
   if (event === 'chat' || event === 'tool') current.lastEffort = at
   if (event === 'tool') {
     const old = current.practice

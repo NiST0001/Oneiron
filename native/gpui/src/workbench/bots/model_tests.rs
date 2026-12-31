@@ -34,6 +34,14 @@ fn memory_follows_confirmed_bot_and_discards_late_pages() {
                     assert_eq!(p.facts["emotion"]["emotion"], "好奇");
                     p.refresh_status(std::time::Instant::now() + std::time::Duration::from_secs(3), cx);
                     assert!(p.can_dispatch(&request(3, "b")));
+                    assert!(p.action_ready() && !p.ready());
+                    p.toggle_fold("thought-interests".into(), cx);
+                    p.open_person("user", cx);
+                    assert!(!p.can_dispatch(&request(3, "b")));
+                    p.receive(&Response { connection_epoch: 1, ticket: 3, id: 3, method: AgentMethod::BusinessRequest,
+                        result: Ok(json!({"payload":{"emotion":{"emotion":"旧状态"}}})) }, cx);
+                    assert!(p.facts.is_null() && p.agent_folds["thought-interests"].open);
+                    assert_eq!(p.wire.pending_args("status").unwrap()["page"]["person"], "user");
                 }
                 p.follow_bot(None, cx);
                 assert!(p.facts.is_null());

@@ -1,3 +1,4 @@
+import { chargeTime, hourlyCost, type Participation } from './social'
 import type { Psyche } from '../thinking/psyche'
 import { topicKey } from '../thinking/topic'
 import { disposition, recoveryHours, type Affect } from './affect'
@@ -5,7 +6,7 @@ import { retention } from './decay'
 import type { Rhythm } from './rhythm'
 
 interface Interval { start: number; end: number }
-export interface Work extends Interval { tools?: boolean; waits?: Interval[] }
+export interface Work extends Interval { tools?: boolean; waits?: Interval[]; pending?: Participation }
 const hour = 3_600_000
 // Hourly energy expenditure and mental fatigue are independent.
 const rates = {
@@ -32,7 +33,7 @@ function weightedHours(start: number, duration: number, halfLife: number) {
 }
 
 export function applyWork(rhythm: Rhythm & { affect: Affect }, work: Work, input: Psyche | undefined,
-  event: string, mood: boolean) {
+  event: string, mood: boolean, relationship = 1) {
   // Waits are registered in start order. Advance past their union once.
   let cursor = Math.max(work.start, rhythm.work?.end ?? work.start)
   if (cursor >= work.end) return
@@ -55,6 +56,9 @@ export function applyWork(rhythm: Rhythm & { affect: Affect }, work: Work, input
   const sensitivity = disposition('fatigue', rhythm.resting)
   const cost = energy * (1 - stamina * 0.2) + stress * 3 - engaged * 2 - pleasure * 3
   const strain = fatigue * (1 + sensitivity * 0.2) * (1 - engaged * 0.25) + stress * 4
+  // Group actions finish in a separate tool/read update after the chat decision.
+  const talking = work.pending || (event === 'chat' && !input?.listening)
+  const social = talking ? hourlyCost(rhythm.resting, fatigue, stress, engaged, pleasure, relationship) : 0
   const mind = rhythm.affect
   const charge = (end: number) => {
     if (end <= cursor) return
@@ -63,10 +67,11 @@ export function applyWork(rhythm: Rhythm & { affect: Affect }, work: Work, input
     // Breaks halve the accumulated stretch every 15 minutes. Explicit rest resets it.
     const prior = last ? last.hours * retention((cursor - last.end) / hour, 0.25) : 0
     rhythm.work = { end, hours: Math.min(4, prior + duration) }
-    const hours = (key: 'energy' | 'fatigue') => {
+    const hours = (key: 'energy' | 'fatigue' | 'tolerance') => {
       const halfLife = recoveryHours(key, rhythm.resting)
       return weightedHours(prior, duration, halfLife) * retention(Math.max(0, rhythm.at - end) / hour, halfLife)
     }
+    if (social) chargeTime(mind, hours('tolerance') * social, work.pending)
     mind.energy = Math.max(0, Math.min(100, mind.energy - hours('energy') * cost))
     mind.fatigue = Math.min(100, mind.fatigue + hours('fatigue') * strain)
   }

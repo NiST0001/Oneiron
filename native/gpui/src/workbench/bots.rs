@@ -343,7 +343,13 @@ impl BotPanel {
         cx.notify();
     }
     fn ready(&self) -> bool { self.enabled && self.wire.scope().active && !self.wire.busy() }
-    // Arrow glyphs have different advances in proportional fonts.
+    // Polling a displayed status snapshot leaves local controls interactive.
+    // Writes and subsequent reads still require the original free wire slot.
+    fn action_ready(&self) -> bool {
+        self.ready() || (self.page == Page::Status && self.enabled && self.form["change"].is_null()
+            && self.wire.pending_args("status").is_some())
+    }
+
     fn fold_arrow(&self, key: &str) -> Div {
         Self::chevron(self.agent_folds.get(key).map_or(0., |f| f.amount))
     }
@@ -364,9 +370,9 @@ impl BotPanel {
 
     fn action(&self, id: impl Into<ElementId>, title: impl Into<gpui::SharedString>, window: &mut Window, cx: &mut Context<Self>,
         f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> style::Projected<Button> {
-        style::action(id, title, self.ready(), self.wire.scope().epoch, self.palette, window, cx)
+        style::action(id, title, self.action_ready(), self.wire.scope().epoch, self.palette, window, cx)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if this.ready() { this.picker.retire(); f(this, cx); cx.stop_propagation(); cx.notify(); }
+                if this.action_ready() { this.picker.retire(); f(this, cx); cx.stop_propagation(); cx.notify(); }
             }))
     }
     fn field(&mut self, path: &'static str, title: &str, body: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
