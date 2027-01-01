@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.69',
+    changes: [
+      '创作实体可以不设变体。只有一个变体时也能单独命名；名称留空时只显示和引用实体名，清空名称会保留原目录。'
+    ]
+  },
+  {
     version: '0.2.68',
     changes: [
       '创作文本停笔 3 秒后自动保存，输入法组字期间顺延。底栏显示当前行列、滚动进度和字号。',

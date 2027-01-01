@@ -31,13 +31,12 @@ pub(super) struct Look<'a> {
 pub(super) fn looks(project: &Value) -> Vec<Look<'_>> {
     let mut choices = Vec::new();
     for entity in rows(&project["entities"]) {
-        let name = label(&entity["name"]);
-        if entity["variantMode"] != "only" {
-            choices.push(Look { title: format!("@{name}·{}", entities::look_name(entity, entity)), reference: json!({"entityId":entity["id"]}),
+        if entity["variantMode"] != "only" || rows(&entity["variants"]).is_empty() {
+            choices.push(Look { title: format!("@{}", entities::look_title(entity, entity)), reference: json!({"entityId":entity["id"]}),
                 entity, variant: None });
         }
         for variant in rows(&entity["variants"]) {
-            choices.push(Look { title: format!("@{name}·{}", label(&variant["name"])),
+            choices.push(Look { title: format!("@{}", entities::look_title(entity, variant)),
                 reference: json!({"entityId":entity["id"],"variantId":variant["id"]}), entity, variant: Some(variant) });
         }
     }

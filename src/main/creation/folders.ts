@@ -104,7 +104,9 @@ export function assetLayout(project: CreationProject) {
     add(entity.folderId && directories.has(entity.folderId) ? entity.folderId : project.entityTags ? 'entity:' : 'type:' + entity.typeId, group, entity.name, undefined, entityFolder(entity.id, entity.variantMode === 'only' ? entity.variants[0]?.id : undefined))
     for (const variant of entity.variantMode === 'only' ? entity.variants : [undefined, ...entity.variants]) {
       const id = entityFolder(entity.id, variant?.id)
-      add(group, id, variant?.name ?? entity.baseName ?? '基础设定', '')
+      const name = variant ? variant.name || variant.unnamedDirectory || '未命名变体'
+        : entity.baseName || entity.unnamedDirectory || '基础设定'
+      add(group, id, name, '')
       folders.set(id, directories.get(id)!.slice('assets/'.length))
     }
   }

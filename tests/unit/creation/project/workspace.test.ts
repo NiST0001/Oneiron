@@ -371,6 +371,33 @@ it('实体编辑从文件导入的原件在保存后直接归位，素材库选�
   expect(await readFile(source)).toEqual(makeStaticPng())
 })
 
+it('程珢可以零变体保存，常服改为空名保留目录与引用，旧首项也可独立命名', async () => {
+  const { a, send } = await fixture()
+  const save = (project: CreationProject, entity: object) => send<OpenProject>('entities.save', { ...target(project), entity })
+  const open = () => send<OpenProject>('open', { projectId: a.id })
+  const prompt = (project: CreationProject, text: string) => resolveGenerationInput(project, {
+    kind: 'image', provider: 'jimeng-novel', prompt: text, assetIds: []
+  }).prompt
+  const blank = await save(a, { id: 'cheng', name: '程珢', variantMode: 'only', variants: [], description: '素描' })
+  expect((await open()).project.entities[0].variants).toEqual([])
+  expect(prompt(blank.project, '@程珢')).toBe('程珢\n描述：素描\n\n程珢')
+  const named = await save(blank.project, { ...blank.project.entities[0],
+    variants: [{ id: 'daily', name: '常服', description: '青衫' }] })
+  expect(prompt(named.project, '@程珢·常服')).toContain('青衫')
+  const dir = join(dirname(named.entry.file), 'assets/实体/程珢')
+  await save(named.project, { ...named.project.entities[0],
+    variants: [{ id: 'evening', name: '礼服' }, { ...named.project.entities[0].variants[0], name: '  ' }] })
+  const reopened = await open()
+  expect(await readdir(dir)).toContain('常服')
+  expect(reopened.project.entities[0].variants[1]).toMatchObject({ id: 'daily', name: '', description: '青衫' })
+  expect(prompt(reopened.project, '@程珢出门')).toBe('程珢\n描述：青衫\n\n程珢出门')
+  const legacy = await save(reopened.project, { id: 'old', name: '阿林', variantMode: 'independent',
+    baseName: '常服', description: '白衣', variants: [] })
+  expect(prompt(legacy.project, '@阿林·常服')).toContain('白衣')
+  await save(legacy.project, { ...legacy.project.entities[1], baseName: '' })
+  expect((await open()).project.entities[1].baseName).toBe('')
+})
+
 it('并列变体独立保存、展示与按组合名引用，移除第一项后保留其他目录', async () => {
   const { a, send } = await fixture()
   const saved = await send<OpenProject>('entities.save', { ...target(a), entity: {

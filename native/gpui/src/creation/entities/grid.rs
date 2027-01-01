@@ -85,7 +85,8 @@ impl CreationPanel {
                     continue;
                 };
                 let index = start + y * 2 + x;
-                let name = look_name(entity, look).to_owned();
+                let name = look_name(entity, look);
+                let name = if name.is_empty() { label(&entity["name"]) } else { name }.to_owned();
                 let id = entity["id"].clone();
                 let variant = if std::ptr::eq(entity, look) { Value::Null } else { look["id"].clone() };
                 let selected = popup.map_or_else(|| std::ptr::eq(display_look(entity), look), |(_, active)| active == index);
@@ -93,7 +94,7 @@ impl CreationPanel {
                 let path = featured_image(&self.data["project"]["assets"], entity, look)
                     .map_or("", |a| label(&a["thumbnail"]));
                 let card = style::selection_card(Button::new(key.clone()).when_some(handle.filter(|_| index == start), |b, h| b.track_focus(h)).disabled(!fold.open).focusable(fold.open && popup.is_none()).cursor_pointer()
-                    .accessibility_label(format!("{}·{name}", label(&entity["name"]))), selected, p)
+                    .accessibility_label(look_title(entity, look)), selected, p)
                     .w(px(w)).h(px(h)).p(px(2.)).gap_0().overflow_hidden()
                     .when(!path.is_empty(), |b| b.child(self.thumb(path, (w-4.).max(1.), (h-27.).max(1.))))
                     .child(div().w_full().truncate().text_size(type_px(14.)).when(selected, |d| d.underline().text_color(rgb(p.selection_ink()))).child(name));
@@ -141,7 +142,7 @@ impl CreationPanel {
         };
         let id = item["id"].clone();
         let name = label(&item["name"]);
-        let title = if property.is_none() { format!("{name}·{}", look_name(item, display_look(item))) }
+        let title = if property.is_none() { look_title(item, display_look(item)) }
             else { format!("#{} · {name}", index + 1) };
         let field = property;
         let key = ElementId::from(format!("entity-tile-{field:?}-{id}"));

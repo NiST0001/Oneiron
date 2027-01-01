@@ -22,8 +22,7 @@ pub(super) fn look_link(project: &Value, entity: &Value, variant: Option<&Value>
         .filter(|look| !std::ptr::eq(*look, entity)));
     let look = variant.unwrap_or(entity);
     let assets = &project["assets"];
-    let mut title = label(&entity["name"]).to_owned();
-    if variant.is_some() || entity["variantMode"].is_string() { title.push('·'); title.push_str(entities::look_name(entity, look)); }
+    let title = entities::look_title(entity, look);
     let media = entities::featured_image(assets, entity, look).or_else(|| {
         let entity = if entity["variantMode"].is_string() { look } else { entity };
         rows(look.get("assetIds").unwrap_or(&entity["assetIds"])).iter()
@@ -78,8 +77,12 @@ fn resolve(project: &Value, tail: &str) -> Option<(usize, Link)> {
     for e in rows(entities) {
         let name = label(&e["name"]);
         if !tail.starts_with(name) { continue; }
-        for look in std::iter::once(None).chain(entities::looks(e).map(Some)) {
-            let n = look.map_or_else(|| name.to_owned(), |v| format!("{name}·{}", entities::look_name(e,v)));
+        let mut unnamed = entities::looks(e).filter(|v| entities::look_name(e, v).is_empty());
+        let bare = unnamed.next();
+        let named = entities::looks(e).filter(|v| !entities::look_name(e, v).is_empty());
+        for look in std::iter::once(bare).chain(named.map(Some)) {
+            let n = look.map_or_else(|| name.to_owned(), |v| entities::look_title(e, v));
+            if n == name && unnamed.next().is_some() { continue; }
             let v = look.filter(|v| !std::ptr::eq(*v,e));
             let Some(rest) = tail.strip_prefix(&n) else { continue };
             if n.is_empty() || n.len() < best || rest.starts_with('·') || (n.ends_with(word) && rest.starts_with(word)) { continue; }

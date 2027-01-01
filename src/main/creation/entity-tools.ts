@@ -49,7 +49,10 @@ function editVariants(entity: CreationEntity, args: Args) {
   const { get } = byId(entity.variants)
   const variant = () => get(String(args.variantId))
   switch (args.action) {
-    case 'rename': variant().name = String(args.name ?? ''); break
+    case 'rename':
+      if (args.variantId === '' && entity.variantMode !== 'only') entity.baseName = String(args.name ?? '')
+      else variant().name = String(args.name ?? '')
+      break
     case 'reorder': {
       const order = new Set(strings(args.variantIds))
       if (order.size !== entity.variants.length) throw new Error('请按新顺序提供全部变体 ID')

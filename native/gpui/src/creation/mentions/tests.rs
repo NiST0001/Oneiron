@@ -109,6 +109,10 @@ fn references_search_all_folders_and_leave_caret_context_intact() {
     let e = json!({"name":"小满","variantMode":"only","variants":[{"id":"rain","name":"雨"}]});
     assert_eq!(variant_token(&e, 0).as_deref(), Some("@小满·雨"));
     assert_eq!(variant_token(&e, 1), None);
+    let blank = json!({"name":"程珢","variantMode":"only","variants":[{"id":"v","name":""}]});
+    assert_eq!(variant_token(&blank, 0).as_deref(), Some("@程珢"));
+    let old = json!({"name":"程珢","baseName":"常服","variants":[]});
+    assert_eq!(variant_token(&old, 0).as_deref(), Some("@程珢·常服"));
     let looks = json!({"name":"程","variantMode":"only","variants":[{"name":"黑色常服"},{"name":"常服"}]});
     assert_eq!(matching_variant(&looks, "常服"), 1);
     assert_eq!(matching_variant(&looks, "程·常服"), 1);

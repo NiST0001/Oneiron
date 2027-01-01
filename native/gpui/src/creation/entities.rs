@@ -64,8 +64,13 @@ pub(super) fn looks(entity: &Value) -> impl Iterator<Item=&Value> {
 
 pub(super) fn look_name<'a>(entity: &Value, look: &'a Value) -> &'a str {
     if !std::ptr::eq(entity, look) { return label(&look["name"]); }
-    if rows(&entity["variants"]).is_empty() { return label(&look["name"]); }
-    look["baseName"].as_str().unwrap_or("变体 1")
+    look["baseName"].as_str().unwrap_or_else(|| if rows(&look["variants"]).is_empty() { "" } else { "变体 1" })
+}
+
+pub(super) fn look_title(entity: &Value, look: &Value) -> String {
+    let name = label(&entity["name"]);
+    let suffix = look_name(entity, look);
+    if suffix.is_empty() { name.to_owned() } else { format!("{name}·{suffix}") }
 }
 
 // Freeze the effective legacy values before either sibling can be changed.
@@ -73,7 +78,7 @@ fn independent(entity: &mut Value) {
     if entity["variantMode"].is_string() { return; }
     let original = entity.clone();
     entity["variantMode"] = json!("independent");
-    if entity["baseName"].is_null() { entity["baseName"] = json!("变体 1"); }
+    if entity["baseName"].is_null() { entity["baseName"] = json!(look_name(&original, &original)); }
     if let Some(variants) = entity["variants"].as_array_mut() {
         for v in variants {
             for key in ["assetIds", "description", "voice", "coverId"] {
@@ -241,34 +246,35 @@ impl CreationPanel {
         let only = entity["variantMode"] == "only";
         let mut tabs = style::actions();
         if !only || rows(&entity["variants"]).is_empty() {
-            let base = self.action("entity-base", &base_name, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
+            let title = if base_name.trim().is_empty() { label(&entity["name"]) } else { &base_name };
+            let base = self.action("entity-base", title, window, cx, |this, _| this.switch_look(Value::Null)).max_w(px(220.)).truncate();
             tabs = tabs.child(studio::active(base, variant.is_none(), p, window, cx));
         }
         for (i, v) in rows(&entity["variants"]).iter().enumerate() {
             let id = label(&v["id"]);
             let key = format!("{id}:name");
             let name = self.fields.get(&key).map(|_| self.value(&key, cx)).unwrap_or_else(|| label(&v["name"]).to_owned());
-            let title = name;
-            let tab = self.action(format!("variant-{id}"), &title, window, cx,
+            let title = if name.trim().is_empty() { label(&entity["name"]) } else { &name };
+            let tab = self.action(format!("variant-{id}"), title, window, cx,
                 move |this, _| this.switch_look(json!(i))).max_w(px(220.)).truncate();
             tabs = tabs.child(studio::active(tab, variant == Some(i), p, window, cx));
         }
         tabs = tabs.child(self.action("variant-new", crate::i18n::tr("＋ 添加变体"), window, cx, move |this, _| {
             let Some(id) = new_local_id() else { this.error = Some(crate::i18n::tr("生成变体编号失败").into()); return; };
-            let variants = this.form["entity"]["variants"].as_array_mut().unwrap();
-            let i = variants.len();
-            variants.push(json!({"id":id,"name":format!("变体 {}", i + if only { 1 } else { 2 }),"values":{},"assetIds":[],"coverId":""}));
+            let i = rows(&this.form["entity"]["variants"]).len();
+            let mut next = json!({"id":id,"name":format!("变体 {}", i + if only { 1 } else { 2 }),"values":{},"assetIds":[],"coverId":""});
+            if only && i == 0 {
+                if !base_name.trim().is_empty() { next["name"] = json!(base_name.trim()); }
+                this.take_first_look(Some(&mut next));
+            }
+            this.form["entity"]["variants"].as_array_mut().unwrap().push(next);
             this.switch_look(json!(i));
         }));
-        if variant.is_some() || looks(&entity).count() > 1 {
+        if variant.is_some() || !only {
             tabs = tabs.child(self.action("variant-remove", crate::i18n::tr("移除当前变体"), window, cx, move |this, _| {
-                let e = &mut this.form["entity"];
-                if let Some(i) = variant { e["variants"].as_array_mut().unwrap().remove(i); }
-                else {
-                    e["variantMode"] = json!("only");
-                    for k in ["baseName","coverId","voice","excludedFields"] { remove_key(e, k); }
-                    e["values"] = json!({}); e["assetIds"] = json!([]); e["description"] = json!("");
-                }
+                if let Some(i) = variant { this.form["entity"]["variants"].as_array_mut().unwrap().remove(i); }
+                else { this.take_first_look(None); }
+                let e = &this.form["entity"];
                 let next = if e["variantMode"] == "only" && !rows(&e["variants"]).is_empty() { json!(0) } else { Value::Null };
                 this.switch_look(next);
             }));
@@ -299,9 +305,7 @@ impl CreationPanel {
         });
         let mut details = style::settings_surface(p, cx).gap_4().flex_basis(px(350.)).flex_grow(3.)
             .child(self.entity_live_input(&global, crate::i18n::tr("实体名称"), label(&entity["name"]), false, window, cx));
-        if !only || !rows(&entity["variants"]).is_empty() {
-            details = details.child(self.entity_live_input(&variant_key, crate::i18n::tr("变体名称"), look_name(&entity, look), false, window, cx));
-        }
+        details = details.child(self.entity_live_input(&variant_key, crate::i18n::tr("变体名称"), look_name(&entity, look), false, window, cx));
         details = details.child(self.entity_live_input(&format!("{key}:description"), crate::i18n::tr("描述"), label(&look["description"]), true, window, cx));
         let summary = div().w_full().flex().flex_wrap().gap_4()
             .child(style::settings_surface(p, cx).p_3().justify_center().flex_basis(px(320.)).flex_grow(2.).child(preview))
@@ -389,6 +393,32 @@ impl CreationPanel {
         }
     }
 
+    // The single editor used before the first variant owns live inputs as well as saved values.
+    fn take_first_look(&mut self, mut target: Option<&mut Value>) {
+        let e = &mut self.form["entity"];
+        let id = label(&e["id"]).to_owned();
+        self.fields.remove("entity-base-name");
+        let keys = std::iter::once("description".to_owned()).chain(
+            rows(&e["customFields"]).iter().map(|f| format!("value:{}", label(&f["name"]))));
+        for key in keys {
+            let old = format!("{id}:{key}");
+            let field = self.fields.remove(&old);
+            let body = self.bodies.remove(&old);
+            if let Some(v) = target.as_ref() {
+                let new = format!("{}:{key}", label(&v["id"]));
+                if let Some(input) = field { self.fields.insert(new.clone(), input); }
+                if let Some(input) = body { self.bodies.insert(new, input); }
+            }
+        }
+        for key in ["description","coverId","voice","excludedFields","values","assetIds"] {
+            if let Some(value) = e.as_object_mut().unwrap().remove(key)
+                && let Some(v) = target.as_mut() { v[key] = value; }
+        }
+        for key in ["baseName","unnamedDirectory"] { remove_key(e, key); }
+        e["variantMode"] = json!("only");
+        e["values"] = json!({}); e["assetIds"] = json!([]); e["description"] = json!("");
+    }
+
     fn switch_look(&mut self, variant: Value) {
         self.audition.stop();
         self.form["variant"] = variant;
@@ -437,10 +467,13 @@ impl CreationPanel {
             let key = format!("{}:name", label(&entity["id"]));
             entity["name"] = json!(self.value(&key, cx).trim());
         } else { read(&mut entity, true)?; }
-        if entity["variantMode"] != "only" && self.fields.contains_key("entity-base-name") {
-            let name = self.value("entity-base-name", cx);
-            let name = name.trim();
-            entity["baseName"] = json!(name);
+        if self.fields.contains_key("entity-base-name") {
+            let input = self.value("entity-base-name", cx);
+            let name = input.trim();
+            if entity["variantMode"] == "only" && rows(&entity["variants"]).is_empty() && !name.is_empty() {
+                entity["variantMode"] = json!("independent");
+            }
+            if entity["variantMode"] != "only" { entity["baseName"] = json!(name); }
         }
         for variant in entity["variants"].as_array_mut().into_iter().flatten() { read(variant, false)?; }
         self.read_relations(&mut entity, cx)?;

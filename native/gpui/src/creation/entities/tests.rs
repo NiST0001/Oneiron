@@ -7,7 +7,27 @@ fn empty_variants_fall_back_to_the_base_look() {
     form["entity"]["variants"] = json!([{"id":"night"}]);
     assert_eq!(current_look(&mut form)["id"], "night");
     let entity = json!({"id":"style","name":"风格","variants":[]});
-    assert_eq!(look_name(&entity, &entity), "风格");
+    assert_eq!(look_title(&entity, &entity), "风格");
+    let mut old = json!({"name":"程珢","baseName":"常服","variants":[]});
+    independent(&mut old);
+    assert_eq!(look_name(&old, &old), "常服");
+    assert_eq!(look_title(&old, &old), "程珢·常服");
+    old["baseName"] = json!("");
+    assert_eq!(look_title(&old, &old), "程珢");
+}
+
+#[test]
+fn first_variant_keeps_the_draft_without_changing_the_entity_name() {
+    let mut panel = CreationPanel::new(Default::default());
+    panel.form = json!({"entity":{"name":"程珢","variantMode":"only","variants":[],
+        "description":"青衫","assetIds":["a"],"values":{"衣着":"白"}}});
+    let mut variant = json!({"id":"v","name":"常服"});
+    panel.take_first_look(Some(&mut variant));
+    assert_eq!(variant["description"], "青衫");
+    assert_eq!(variant["assetIds"], json!(["a"]));
+    assert_eq!(variant["values"]["衣着"], "白");
+    assert_eq!(panel.form["entity"]["name"], "程珢");
+    assert_eq!(panel.form["entity"]["description"], "");
 }
 
 #[test]

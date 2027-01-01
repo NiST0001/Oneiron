@@ -121,7 +121,7 @@ fn matching_variant(entity: &Value, filter: &str) -> usize {
     let mut selected = 0;
     for (i, look) in entities::looks(entity).enumerate() {
         let variant = entities::look_name(entity, look).to_lowercase();
-        let full = format!("{name}·{variant}");
+        let full = entities::look_title(entity, look).to_lowercase();
         if variant == query || full == query { return i; }
         let score = (
             terms.iter().any(|&term| term == variant || term == full) as usize,
@@ -135,7 +135,7 @@ fn matching_variant(entity: &Value, filter: &str) -> usize {
 
 fn variant_token(entity: &Value, index: usize) -> Option<String> {
     let look = entities::looks(entity).nth(index)?;
-    Some(format!("@{}·{}", label(&entity["name"]), entities::look_name(entity, look)))
+    Some(format!("@{}", entities::look_title(entity, look)))
 }
 
 fn replace_trigger<M: InputModeKind>(input: &Entity<InputBaseState<M>>, range: Range<usize>, token: &str, window: &mut Window, cx: &mut App) {

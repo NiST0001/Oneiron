@@ -136,7 +136,7 @@ fn entity_choices(project: &Value, query: &str, folder: Option<&str>, items: &mu
         let local = folder.is_some_and(|key| rows(&entity["links"]).iter().any(|v| v == key));
         if folder.is_some_and(|key| !local && entity["folderId"].as_str().unwrap_or("entity:") != key) { continue; }
         if !matches(name) && !rows(&entity["tags"]).iter().any(|t| matches(label(t)))
-            && !entities::looks(entity).any(|v| matches(&format!("{name}·{}", entities::look_name(entity,v)))) { continue; }
+            && !entities::looks(entity).any(|v| matches(&entities::look_title(entity, v))) { continue; }
         let cover = entities::featured_image(&project["assets"], entity, entities::display_look(entity))
             .and_then(|image| assets.iter().position(|a| a["id"] == image["id"]));
         let count = entities::looks(entity).count();
