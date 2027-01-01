@@ -152,6 +152,7 @@ impl CreationPanel {
                 let id = this.text.pinned.clone();
                 this.text.drafts.insert(id.clone(),editor.read(cx).value().to_string());
                 if this.text.pending_save.as_ref().is_none_or(|(key,_)| key != &id) { this.text.clear_saved_draft(&id); }
+                this.schedule_text_save(id, cx);
                 cx.notify();
             }).detach();
             Self::watch_mentions("text.side", &editor, window, cx);

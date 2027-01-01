@@ -9,7 +9,7 @@ fn split_block(value: &Rope, selection: Range<usize>, ranges: &InlineRanges)
 }
 
 impl CreationPanel {
-    pub(super) fn text_rich_focus_index(&mut self, index: usize, offset: usize, window: &mut Window,
+    pub(in crate::creation::text) fn text_rich_focus_index(&mut self, index: usize, offset: usize, window: &mut Window,
         cx: &mut Context<Self>) {
         let Some(doc) = self.text.rich.as_mut() else { return; };
         let Some(block) = doc.blocks.get(index) else { return; };
@@ -37,7 +37,7 @@ impl CreationPanel {
         window.focus(&focus, cx);
     }
 
-    pub(in crate::creation::text) fn text_rich_key(&mut self, id: u64, event: &KeyDownEvent,
+    pub(super) fn text_rich_key(&mut self, id: u64, event: &KeyDownEvent,
         window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.text.mode != Mode::Render || !self.ready() { return false; }
         let Some(index) = self.text.rich.as_ref().and_then(|doc|

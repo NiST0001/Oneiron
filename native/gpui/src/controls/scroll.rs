@@ -451,12 +451,34 @@ impl SmoothScrollHandle {
     pub fn cancel(&self) {
         self.0.borrow_mut().motion.cancel();
     }
+    pub fn reading_percent(&self) -> u8 {
+        let Some((_, max, offset)) = self.0.borrow().target.viewport() else { return 0 };
+        if max.y <= px(0.) { 100 } else { (-offset.y / max.y * 100.).round().clamp(0., 100.) as u8 }
+    }
+
+    pub fn anchor_y(&self, y: Pixels) -> bool {
+        let mut s = self.0.borrow_mut();
+        let Some((_, max, mut offset)) = s.target.viewport() else { return false };
+        let y = y.clamp(-max.y.max(px(0.)), px(0.));
+        if (offset.y - y).abs() < px(0.5) { return false; }
+        s.motion.cancel();
+        offset.y = y;
+        s.target.write(offset);
+        true
+    }
+
     /// Keyboard paging shares the wheel target, velocity and frame pump.
-    pub fn page(&self, fraction: f32, window: &mut Window) {
+    pub fn follow_row(&self, top: Pixels, height: Pixels, pages: f32, window: &mut Window) {
         let mut s = self.0.borrow_mut();
         s.sync(Frame::read(window));
         let Some(geometry) = s.motion.geometry else { return };
-        let dy = geometry.bounds.size.height * fraction;
+        let viewport = geometry.bounds.size.height;
+        let current = s.motion.expected_offset.y;
+        let pending = px(s.motion.spring.target() as f32);
+        let target = pending + viewport * pages;
+        let bottom = (viewport - height).max(px(0.));
+        let wanted = (top + target - current).clamp(px(0.), bottom);
+        let dy = wanted - top + current - pending;
         if !s.enabled {
             s.motion.spring.scroll_by(f64::from(dy.as_f32()), true);
             if let Some(offset) = s.motion.changed_offset() {

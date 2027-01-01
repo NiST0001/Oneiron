@@ -164,6 +164,11 @@ impl RichBlock {
 }
 
 impl RichDoc {
+    pub(super) fn preceding_lines(&self, index: usize) -> usize {
+        self.blocks[..index].iter().map(|b| b.lines.len()).sum::<usize>()
+            + usize::from(matches!(self.blocks[index].kind, BlockKind::Code { .. }))
+    }
+
     pub(super) fn active_source_offset(&self, cx: &App) -> Option<usize> {
         let active = self.active?;
         let mut offset = 0;
@@ -213,6 +218,29 @@ impl RichDoc {
 }
 
 impl CreationPanel {
+    pub(super) fn rich_motion_target(&self, mut index: usize, mut row: usize, lines: isize, cx: &App)
+        -> (usize, usize, Entity<EditorState>) {
+        let blocks = &self.text.rich.as_ref().unwrap().blocks;
+        let count = |i: usize| blocks[i].editor.read(cx).display_map().display_row_count().max(1);
+        let mut remaining = lines.unsigned_abs();
+        while remaining > 0 {
+            let edge = if lines < 0 { row } else { count(index).saturating_sub(row + 1) };
+            let step = remaining.min(edge);
+            row = if lines < 0 { row - step } else { row + step };
+            remaining -= step;
+            if remaining == 0 { break; }
+            if lines < 0 && index > 0 {
+                index -= 1;
+                row = count(index) - 1;
+            } else if lines > 0 && index + 1 < blocks.len() {
+                index += 1;
+                row = 0;
+            } else { break; }
+            remaining -= 1;
+        }
+        (index, row, blocks[index].editor.clone())
+    }
+
     pub(in crate::creation) fn active_rich_editor(&self) -> Option<(usize, &Entity<EditorState>)> {
         let doc = self.text.rich.as_ref()?;
         let active = doc.active?;
@@ -227,7 +255,26 @@ impl CreationPanel {
 
     fn text_build_rich(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = self.text_current_value(cx).unwrap_or_default();
-        let parsed = parse_document(&source);
+        self.text.commands.reset();
+        self.build_rich_source(&source, window, cx);
+    }
+
+    pub(super) fn text_rich_edge(&mut self, last: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.text.rich.as_ref().unwrap();
+        let index = if last { doc.blocks.len().saturating_sub(1) } else { 0 };
+        self.text.preview_motion.cancel();
+        let scroll = &self.text.preview_scroll;
+        scroll.set_offset(if last { -scroll.max_offset() } else { Default::default() });
+        self.text_rich_focus_index(index, 0, window, cx);
+    }
+
+    pub(super) fn text_rebuild_rich(&mut self, source: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.build_rich_source(source, window, cx);
+        self.refresh_rich_source(None, cx);
+    }
+
+    fn build_rich_source(&mut self, source: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let parsed = parse_document(source);
         let palette = self.palette;
         let mut doc = RichDoc {
             loaded: self.text.loaded.clone(), palette, blocks: Vec::new(),
@@ -305,6 +352,11 @@ impl CreationPanel {
 
     // Inserted blocks already carry their source. Only rebuild the edited block's styles.
     fn text_sync_rich_source(&mut self, changed: Option<usize>, cx: &mut Context<Self>) {
+        self.text.commands.reset();
+        self.refresh_rich_source(changed, cx);
+    }
+
+    fn refresh_rich_source(&mut self, changed: Option<usize>, cx: &mut Context<Self>) {
         let Some(doc) = self.text.rich.as_mut() else { return; };
         self.text.report = None;
         self.form["scriptPick"] = Value::Null;
@@ -319,6 +371,7 @@ impl CreationPanel {
         (self.text.stats, self.text.outline) = summarize(doc.blocks.iter().flat_map(|b| b.lines.iter().cloned()));
         self.text.dirty = self.text.docs.get(&self.text.loaded).is_some_and(|saved| !doc.matches_source(&saved.content));
         self.text.outline_active = None;
+        self.schedule_text_save(self.text.loaded.clone(), cx);
     }
 
     pub(super) fn text_rich_goto(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {

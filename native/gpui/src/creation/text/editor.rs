@@ -17,7 +17,7 @@ pub(super) fn text_editor_style(palette: NativePalette) -> InputEditorStyle {
         background: gpui::transparent_black().into(),
         editor_gutter_background: Some(gpui::transparent_black().into()),
         selection: style::editor_selection(palette),
-        caret: rgb(colors.accent).into(),
+        caret: gpui::transparent_black().into(),
         ..Default::default()
     }
 }
@@ -68,6 +68,7 @@ impl CreationPanel {
     }
 
     pub(in crate::creation) fn text_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.watch_text_navigation(window, cx);
         self.text_prepare_editor(window, cx);
         self.follow_script_link(window, cx);
         let mut page = div().w_full().min_w_0().flex_1().min_h_0().flex().gap_3();
@@ -100,6 +101,7 @@ impl CreationPanel {
                     }
                 }
             }));
+        page = page.child(Self::text_viewport_probe(cx));
         if let Some(popup) = self.module_menu_popup(window, cx) { page = page.child(popup); }
         page
     }
@@ -192,7 +194,9 @@ impl CreationPanel {
                         window.prevent_default();
                         cx.stop_propagation();
                         let steps = crate::controls::grid_zoom::zoom_steps(&mut this.text.zoom_pixels, event.delta);
+                        this.text.view.pointer = Some(event.position);
                         this.text_step_font(this.text.font_size.step(steps), cx);
+                        this.text.view.pointer = None;
                     });
                 });
             }).absolute().size_full()
@@ -203,6 +207,7 @@ impl CreationPanel {
             .text_size(px(self.text.font_size.px())).line_height(px(self.text.font_size.line_height()))
             .child(Self::text_zoom_layer(cx))
             .child(Editor::new(editor))
+            .child(caret::layer(editor, self.palette, self.text.vim))
             .children(self.mention_links(editor, window, cx))
     }
 
@@ -357,7 +362,9 @@ impl CreationPanel {
                 .child(div().min_w_0().flex_1().truncate().text_size(type_px(20.)).font_weight(FontWeight::SEMIBOLD)
                     .child(name))
                 .when(can_save, |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(rgb(p.selection_ink()))))
-                .child(mode_code).child(mode_render).child(outline)
+                .child(mode_code).child(mode_render)
+                .when(ready_doc && !self.text.focus_mode, |d| d.child(self.text_vim_button(window, cx).h(px(32.))))
+                .child(outline)
                 .child(focus).child(save).child(reload);
         }
         let content_area = if asset.is_none() {
@@ -372,12 +379,12 @@ impl CreationPanel {
             div().flex_1().min_w_0().min_h_0().flex().gap_3()
                 .child(content_area).child(self.text_outline_panel(window, cx))
         } else { content_area };
-        let vim = self.text_vim_button(window, cx);
         if self.text.focus_mode {
             return div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_2()
-                .child(body)
                 .child(div().w_full().flex_none().flex().justify_center()
-                    .items_center().gap_2().child(vim).child(studio::caption(crate::i18n::tr("专注写作 · 按 Esc 退出"), p)));
+                    .items_center().gap_2().child(self.text_vim_button(window, cx))
+                    .child(studio::caption(crate::i18n::tr("专注写作 · 按 Esc 退出"), p)))
+                .child(body);
         }
         let status = if ready_doc {
             let state = if ready_doc && self.text.dirty { crate::i18n::tr("已修改") } else { crate::i18n::tr("已保存") };
@@ -395,11 +402,12 @@ impl CreationPanel {
                 this.text_step_font(next, cx);
             }).h(px(26.)).px_1().text_size(type_px(13.)).accessibility_label(crate::i18n::tr("增大字号"));
             let larger = if self.text.font_size.larger().is_none() { style::Projected(larger.0.disabled(true)) } else { larger };
+            let reading = self.text.view.label(self.text.font_size);
             let meta = div().flex_none().flex().items_center().gap_2()
-                .when(self.text.stats.chars > 0, |d| d.child(studio::caption(&writing_stats_label(&self.text.stats), p)))
-                .child(vim).child(smaller).child(larger);
-            Some(div().w_full().min_w_0().flex().items_center().gap_3()
+                .child(studio::caption(&reading, p)).child(smaller).child(larger);
+            Some(div().w_full().min_w_0().flex_none().flex().flex_wrap().items_center().gap_2()
                 .child(creation_hint(&text, p).min_w_0().flex_1().truncate())
+                .when(self.text.stats.chars > 0, |d| d.child(studio::caption(&writing_stats_label(&self.text.stats), p)))
                 .child(meta))
         } else { None };
         div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_2()

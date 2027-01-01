@@ -12,6 +12,7 @@ impl CreationPanel {
         let mut y = 0.;
         let mut spacer = 0.;
         let mut rows = Vec::new();
+        self.text.view.visible.clear();
         let Some(doc) = self.text.rich.as_mut() else { return div(); };
         for block in &mut doc.blocks {
             let kind = &block.kind;
@@ -28,7 +29,7 @@ impl CreationPanel {
             };
             // Keep the active editor mounted. Reserve cached heights outside a viewport of overscan.
             let cached = line_height * block.rows as f32 + padding;
-            if height > 0. && Some(id) != doc.active && (y + cached < top - height || y > top + height * 2.) {
+            if height > 0. && Some(id) != doc.active && !self.text.view.anchored(editor) && (y + cached < top - height || y > top + height * 2.) {
                 spacer += cached;
                 y += cached;
                 continue;
@@ -37,6 +38,7 @@ impl CreationPanel {
                 rows.push(div().flex_none().h(px(spacer)).into_any_element());
                 spacer = 0.;
             }
+            self.text.view.visible.push(editor.clone());
             let wrap = editor.read(cx).display_map().wrap_row_count().max(1);
             let count = if matches!(kind, BlockKind::Code { .. }) {
                 editor.read(cx).value().split('\n').count().max(wrap)
@@ -49,7 +51,8 @@ impl CreationPanel {
                 .text_size(px(size)).line_height(px(line_height)).font_weight(weight)
                 .when(mono, |d| d.font_family(style::CodeFont::family(cx)))
                 .text_color(rgb(ink))
-                .child(Editor::new(editor)).children(links);
+                .child(Editor::new(editor)).children(links)
+                .when(doc.active == Some(id), |d| d.child(caret::layer(editor, p, self.text.vim)));
             let mut row = div().id(("text-rich-row", id))
                 .flex_none().relative().w_full().min_w_0()
                 .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -88,7 +91,21 @@ impl CreationPanel {
             .w_full().flex_1().min_w_0().min_h_0().flex().flex_col()
             .child(div().w_full().max_w(px(READING_COLUMN)).self_center().flex_none().flex().flex_col()
                 .pb(px(80.)).children(rows));
-        div().relative().w_full().flex_1().min_h_0().flex().flex_col().child(Self::text_zoom_layer(cx)).child(scroll)
+        let caret = window.use_keyed_state("text-rich-follow", cx, |_, _| std::cell::Cell::new(None));
+        let motion = self.text.preview_motion.clone();
+        let active = self.active_rich_editor().map(|(_, editor)| editor.clone());
+        // Only a new caret position requests reveal. Wheel scrolling alone leaves it parked.
+        let follow = gpui::canvas(|_, _, _| (), move |_, _, window, cx| {
+            let Some(editor) = active.as_ref().filter(|e| e.focus_handle(cx).is_focused(window)) else { return };
+            let state = editor.read(cx);
+            let pos = state.cursor();
+            let Some(rect) = state.range_to_bounds(&(pos..pos)) else { return };
+            let key = Some((editor.entity_id(), pos));
+            if caret.read(cx).replace(key) != key {
+                motion.follow_row(rect.top() - motion.native().bounds().top(), rect.size.height, 0., window);
+            }
+        }).absolute().size_full();
+        div().relative().w_full().flex_1().min_h_0().flex().flex_col().child(Self::text_zoom_layer(cx)).child(scroll).child(follow)
     }
 }
 

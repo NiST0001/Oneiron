@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.68',
+    changes: [
+      '创作文本停笔 3 秒后自动保存，输入法组字期间顺延。底栏显示当前行列、滚动进度和字号。',
+      '改进光标跟随和缩放定位。Vim 普通模式新增首尾跳转、按词移动、整行复制与剪切、粘贴、撤销和重做。'
+    ]
+  },
+  {
     version: '0.2.67',
     changes: [
       '设置 → 外观 → 页面字体可搜索系统字体或选择本机字体文件，分别设置界面、代码和 Emoji 字体，选中即应用。',

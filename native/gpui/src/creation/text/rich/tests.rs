@@ -153,6 +153,11 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         assert!(max > px(0.), "rendered body should overflow its viewport: {max:?}");
         let before = panel.read(cx).text.preview_scroll.offset().y;
         let position = panel.read(cx).text.preview_scroll.bounds().center();
+        let anchor = panel.read(cx).text.view.visible.iter()
+            .find(|e| e.read(cx).input_bounds().contains(&position)).unwrap().clone();
+        let byte = anchor.read(cx).index_for_mouse_position(position).0;
+        let anchor_y = |cx: &App| anchor.read(cx).range_to_bounds(&(byte..byte)).unwrap().top();
+        let y = anchor_y(cx);
         for (dy, size) in [(1., 21.), (-1., 20.)] {
             handle.update(cx, |_, window, cx| {
                 window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
@@ -162,7 +167,9 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
             }).unwrap();
             draw(cx);
             assert_eq!(panel.read(cx).text.font_size.px(), size);
-            assert_eq!(panel.read(cx).text.preview_scroll.offset().y, before);
+            draw(cx);
+            draw(cx);
+            assert!((anchor_y(cx) - y).abs() <= px(1.), "anchor moved: {y:?} -> {:?}", anchor_y(cx));
         }
         handle.update(cx, |_, window, cx| {
             window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
@@ -237,10 +244,26 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         cx.set_reduce_motion(true);
         draw(cx);
         preview.set_offset(Default::default());
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| p.text_rich_focus_index(0, 0, window, cx));
+        }).unwrap();
+        draw(cx);
+        let caret = |cx: &App| {
+            let (index, editor) = panel.read(cx).active_rich_editor().unwrap();
+            (index, editor.read(cx).cursor())
+        };
+        key("down", cx);
+        assert!(caret(cx) > (0, 0));
+        key("k", cx);
+        assert_eq!(caret(cx), (0, 0));
         key("ctrl-d", cx);
-        assert_eq!(preview.offset().y, -preview.bounds().size.height * 0.5);
+        assert!(caret(cx).0 > 0);
+        // The caret must stay on a complete visual row when half a screen is fractional.
+        let line = panel.read(cx).active_rich_editor().unwrap().1.read(cx).line_height().unwrap();
+        assert!((preview.offset().y + preview.bounds().size.height * 0.5).abs() <= line * 0.5);
         key("ctrl-u", cx);
         assert_eq!(preview.offset().y, px(0.));
+        assert_eq!(caret(cx), (0, 0));
         assert_eq!(panel.read(cx).text_current_value(cx).unwrap(), result);
 
         handle.update(cx, |_, window, cx| {
@@ -252,9 +275,20 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         draw(cx);
         let source = panel.read(cx).text.editor.clone().unwrap();
         let motion = panel.read(cx).text.source_motion.clone();
+        source.update(cx, |state, cx| state.set_selected_range(0..0, cx));
+        draw(cx);
+        key("right", cx);
+        assert_eq!(source.read(cx).cursor(), "第".len());
+        key("h", cx);
+        assert_eq!(source.read(cx).cursor(), 0);
+        key("down", cx);
+        assert!(source.read(cx).cursor() > 0);
+        key("up", cx);
+        assert_eq!(source.read(cx).cursor(), 0);
         let offset = source.read(cx).scroll_offset().y;
         motion.set_animation_enabled(true);
         key("ctrl-d", cx);
+        assert!(source.read(cx).cursor() > 0);
         assert_eq!(source.read(cx).scroll_offset().y, offset);
         assert!(motion.advance_host(true).1, "source paging should start a smooth scroll");
         motion.cancel();
@@ -268,6 +302,35 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         draw(cx);
         assert_eq!(panel.read(cx).text.font_size.px(), 21.);
         assert_eq!(source.read(cx).value().as_ref(), result);
+        key("shift-g", cx);
+        assert!(source.read(cx).cursor() > result.len() / 2);
+        for name in ["g", "g", "y", "y", "p"] { key(name, cx); }
+        assert!(source.read(cx).value().len() > result.len());
+        key("u", cx);
+        assert_eq!(source.read(cx).value().as_ref(), result);
+        for name in ["ctrl-r", "d", "d"] { key(name, cx); }
+        assert_eq!(source.read(cx).value().as_ref(), result);
+
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| p.toggle_text_vim(window, cx));
+        }).unwrap();
+        assert!(panel.read(cx).text.vim == vim::Mode::Off);
+        source.update(cx, |s, cx| {
+            s.set_selected_range(0..0, cx);
+            s.set_scroll_y_f64(0., cx);
+        });
+        draw(cx);
+        let rows = (source.read(cx).input_bounds().size.height / source.read(cx).line_height().unwrap()).ceil() as usize;
+        for _ in 0..rows { key("down", cx); }
+        assert!(source.read(cx).cursor() > 0);
+        assert!(motion.advance_host(true).1, "ordinary arrows should smoothly reveal the caret");
+        assert_eq!(source.read(cx).value().as_ref(), result);
+        panel.update(cx, |p, cx| {
+            assert_eq!(p.text.autosave.timers.len(), 1);
+            p.text_save_due("doc".into(), cx);
+            assert!(p.text.autosave.timers.is_empty());
+            assert_eq!(p.text.pending_save.as_ref().unwrap().1, result);
+        });
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

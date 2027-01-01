@@ -9,6 +9,9 @@ mod outline;
 mod rich;
 mod review;
 mod vim;
+mod caret;
+mod viewport;
+mod autosave;
 
 use oneiron_native_dev::scroll::SmoothScrollHandle;
 
@@ -185,8 +188,12 @@ pub(in crate::creation) struct Desk {
     pub(super) preview_scroll: ScrollHandle,
     pub(super) font_size: TextSize,
     zoom_pixels: f32,
+    view: viewport::View,
     vim: vim::Mode,
-    vim_keys: Option<gpui::Subscription>,
+    commands: vim::Commands,
+    autosave: autosave::Autosave,
+    navigation_keys: Option<gpui::Subscription>,
+    vim_column: Option<(gpui::EntityId, usize, usize)>,
     source_motion: SmoothScrollHandle,
     side_motion: SmoothScrollHandle,
     preview_motion: SmoothScrollHandle,
@@ -208,8 +215,8 @@ impl Default for Desk {
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
             editor: None, folds: BTreeMap::new(), no_wrap: false, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
-            vim: vim::Mode::Off, vim_keys: None, source_motion: SmoothScrollHandle::editor(), side_motion: SmoothScrollHandle::editor(),
-            preview_motion: SmoothScrollHandle::new(preview_scroll.clone()), preview_scroll, font_size: TextSize::default(), zoom_pixels: 0., focus_mode: false,
+            autosave: Default::default(), commands: Default::default(), vim: vim::Mode::Off, navigation_keys: None, vim_column: None, source_motion: SmoothScrollHandle::editor(), side_motion: SmoothScrollHandle::editor(),
+            preview_motion: SmoothScrollHandle::new(preview_scroll.clone()), preview_scroll, font_size: TextSize::default(), zoom_pixels: 0., view: Default::default(), focus_mode: false,
             source_lines: Vec::new(), stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
             outline_scroll: ScrollHandle::new() }
     }
@@ -235,6 +242,7 @@ impl Desk {
     }
 
     fn invalidate(&mut self, id: &str) {
+        self.autosave.cancel(id);
         if self.pinned == id { self.pinned.clear(); self.side = None; }
         self.previous.remove(id);
         self.folds.remove(id);
@@ -254,6 +262,7 @@ impl CreationPanel {
     pub(super) fn text_step_font(&mut self, size: Option<TextSize>, cx: &mut Context<Self>) {
         let Some(size) = size else { return; };
         if self.text.font_size == size { return; }
+        self.capture_zoom(cx);
         self.text.font_size = size;
         cx.notify();
     }
@@ -377,6 +386,9 @@ impl CreationPanel {
             Some(draft) => (draft.clone(), *draft != doc.content),
             None => (doc.content.clone(), false),
         };
+        self.text.vim_column = None;
+        self.text.commands.reset();
+        self.text.view = Default::default();
         self.text.source_motion.cancel();
         self.text.preview_motion.cancel();
         self.text.loaded = id.to_owned();
@@ -458,6 +470,7 @@ impl CreationPanel {
     pub(super) fn text_resume(&mut self, cx: &mut Context<Self>) {
         if self.page == CreationPage::Text && self.ready() {
             self.text_request_read(cx);
+            self.flush_text_saves(cx);
         }
     }
 
@@ -471,6 +484,7 @@ impl CreationPanel {
     fn save_document(&mut self, id: String, content: String, cx: &mut Context<Self>) {
         if !self.ready() || self.page != CreationPage::Text { return; }
         let Some(doc) = self.text.docs.get(&id) else { return; };
+        self.text.autosave.cancel(&id);
         if content == doc.content { return; }
         let args = json!({"assetId": id, "content": content, "base": doc.hash});
         self.text.pending_save = Some((id, content));
@@ -594,6 +608,7 @@ impl CreationPanel {
         self.text.report = None;
         self.form["scriptPick"] = Value::Null;
         self.text.outline_active = active_outline(&self.text.outline, cursor);
+        self.schedule_text_save(self.text.loaded.clone(), cx);
         cx.notify();
     }
 }
