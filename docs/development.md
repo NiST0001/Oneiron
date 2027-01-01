@@ -487,6 +487,6 @@ P7 显式迁移、五叶 Dock/冻结分页收藏排序/显示偏好与阅读、�
 - [宿主适配](../src/host/README.md)：Node sidecar、runtime 和策略管道复用 `src/main/` 的领域服务与 `src/shared/` 协议。主题、模型显示、能力、提问和子代理设置各自持有 [JsonSettingsStore](../src/main/atomic-json-file.ts) 实例队列。
 - `scripts/`：开发启动、构建与独立候选维护工具；[单元测试](../tests/unit/README.md)按领域归组，[创作用例](../tests/unit/creation/)与其他单元测试共用[递归发现](../tests/test-files.ts)；[原生入口测试](../tests/native/)使用 `node:test`。
 
-根目录 `art/` 是 Git 忽略的本机原件和演示媒体。开场取 [Rust 百合](../native/gpui/src/opening/mark.rs)，像素城市取 [场景定义](../native/raytrace/src/landscape/scenes.rs)。界面优先使用已安装的 `Fusion Pixel 10px Mono zh-Hans`，缺失用系统字体；代码优先 Maple Mono，缺失用系统等宽字体。均可在「设置 → 外观」指定字体名或本机绝对路径。
+根目录 `art/` 是 Git 忽略的本机原件和演示媒体。开场取 [Rust 百合](../native/gpui/src/opening/mark.rs)，像素城市取 [场景定义](../native/raytrace/src/landscape/scenes.rs)。界面优先使用已安装的 `Maple Mono NF CN`，缺失用系统字体；代码优先 Maple Mono NF CN，缺失用系统等宽字体。均可在「设置 → 外观」指定字体名或本机绝对路径。
 
 [附件与文字引用](../src/main/agent/image-inputs.ts)共用文件读取逻辑。项目采用 [MIT 许可](../LICENSE)，依赖与素材另见[第三方声明](../native/licenses/THIRD_PARTY_NOTICES.md)。

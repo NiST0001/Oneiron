@@ -37,16 +37,14 @@ fn cards(settings: &WallpaperSettings) -> impl Iterator<Item = (Choice, &str)> {
     fixed.into_iter().chain(prints).chain([(Choice::Svg, crate::i18n::tr("SVG 背景"))])
 }
 
-const DEFAULT_FONT: &str = "Fusion Pixel 10px Mono zh-Hans";
-pub(crate) const DEFAULT_CODE_FONT: &str = "Maple Mono";
+const DEFAULT_FONT: &str = "Maple Mono NF CN";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FontTarget { Ui, Code, Emoji }
 
 impl FontTarget {
     pub(crate) fn default_name(self) -> &'static str {
         match self {
-            Self::Ui => DEFAULT_FONT,
-            Self::Code => DEFAULT_CODE_FONT,
+            Self::Ui | Self::Code => DEFAULT_FONT,
             Self::Emoji => gpui_wgpu::DEFAULT_EMOJI_FAMILY,
         }
     }
@@ -179,14 +177,14 @@ impl WallpaperEditor {
             }
         }).detach();
         Self {
-            font: cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("系统字体名称或本机字体文件绝对路径", window, cx))),
+            font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_FONT)),
             rows: cx.new(|cx| InputState::new(window, cx).placeholder("20")),
             colors: colors::ColorEditor::new(window, cx),
             run_style: RunStyle::default(),
             font_picker: PanelPicker::default(),
             font_focus: std::array::from_fn(|_| cx.focus_handle()),
             font_names: OnceCell::new(),
-            code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_CODE_FONT)),
+            code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_FONT)),
             emoji_font: cx.new(|cx| InputState::new(window, cx).placeholder(gpui_wgpu::DEFAULT_EMOJI_FAMILY)),
             svg, settings: WallpaperSettings::default(),
             blur: Rail::new(slider_range(Control::WallpaperBlur).unwrap(), 0., cx),
@@ -410,8 +408,8 @@ impl WallpaperEditor {
                 .map(|value| PickerChoice { label: value.clone(), value })).collect()
         });
         for (target, id, name, hint) in [
-            (FontTarget::Ui, "font-apply", crate::i18n::tr("界面字体"), crate::i18n::tr("系统字体名称或本机文件路径，留空恢复默认")),
-            (FontTarget::Code, "code-font-apply", crate::i18n::tr("代码字体"), crate::i18n::tr("用于代码块、差异预览和终端，留空恢复 Maple Mono")),
+            (FontTarget::Ui, "font-apply", crate::i18n::tr("界面字体"), crate::i18n::tr("系统字体名称或本机文件路径，留空恢复 Maple Mono NF CN")),
+            (FontTarget::Code, "code-font-apply", crate::i18n::tr("代码字体"), crate::i18n::tr("用于代码块、差异预览和终端，留空恢复 Maple Mono NF CN")),
             (FontTarget::Emoji, "emoji-font-apply", crate::i18n::tr("Emoji 字体"), crate::i18n::tr("留空恢复内置 Noto Color Emoji")),
         ] {
             let picker = self.font_picker.render_with_search(PickerView {
@@ -525,9 +523,10 @@ mod tests {
     fn default_families_use_installed_names_or_platform_fallbacks() {
         use super::FontTarget;
         let ui = FontTarget::Ui.choice("  ");
-        let pixel = "Fusion Pixel 10px Mono zh-Hans";
-        assert_eq!(ui.0, pixel);
-        assert_eq!(ui.named_family(vec![pixel.into()]).unwrap().as_str(), pixel);
+        let family = "Maple Mono NF CN";
+        assert_eq!(ui.0, family);
+        assert_eq!(FontTarget::Code.choice("").0, family);
+        assert_eq!(ui.named_family(vec![family.into()]).unwrap().as_str(), family);
         assert_eq!(ui.named_family(vec![]).unwrap().as_str(), ".SystemUIFont");
         assert_eq!(FontTarget::Code.choice("").named_family(vec![]).unwrap().as_str(), "monospace");
         assert!(FontTarget::Ui.choice("Missing").named_family(vec![]).is_err());

@@ -8,6 +8,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.70',
+    changes: [
+      '界面和代码默认优先使用 Maple Mono NF CN，未安装时使用系统字体。已保存的自定义字体保持原样。'
+    ]
+  },
+  {
     version: '0.2.69',
     changes: [
       '创作实体可以不设变体。只有一个变体时也能单独命名；名称留空时只显示和引用实体名，清空名称会保留原目录。'

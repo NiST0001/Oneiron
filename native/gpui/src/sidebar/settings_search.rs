@@ -4,7 +4,7 @@ use oneiron_raytrace_lab::{appearance::visible_targets, panel, panel_layout::{CA
 
 const ITEMS: [&str; 16] = [
     "个人资料|界面语言|统计显示|显示用时|显示估算费用|新会话位置 · 自动排列到最上面或最下面 置顶 置底|会话预览程度|历史导航条间距|历史导航最大条数|多模态输入|语音服务 · 语音识别 语音合成 音色 字幕 配音 STT ASR TTS Whisper FunASR Piper OpenAI|外部工具 · 即梦 CLI jimeng-novel 可灵 CLI kling Vidu CLI vidu-cli mmx bl pixverse genmedia replicate evolink comfy elevenlabs FFmpeg FFprobe FFplay Git Python 路径 检测版本|迁移旧配置 配置迁移 oneiron oneiron",
-    "启动动画 · 百合 聚拢 驻留 消散 方向 速度 持续时间 预览|背景 · 黎明海面 预览|像素动态背景|SVG 背景路径|页面字体 · 界面字体 · 字体名称或文件路径|代码字体 · Maple Mono 字体名称或文件路径|Emoji 字体 · Noto Color Emoji 表情 字体名称或文件路径|输入框 · 自动增高 最大可见行数|输入框 · 状态栏运行提示 动态文字 像素动画|画面参数 F12",
+    "启动动画 · 百合 聚拢 驻留 消散 方向 速度 持续时间 预览|背景 · 黎明海面 预览|像素动态背景|SVG 背景路径|页面字体 · 界面字体 · Maple Mono NF CN 字体名称或文件路径|代码字体 · Maple Mono NF CN 字体名称或文件路径|Emoji 字体 · Noto Color Emoji 表情 字体名称或文件路径|输入框 · 自动增高 最大可见行数|输入框 · 状态栏运行提示 动态文字 像素动画|画面参数 F12",
     "编译包信息|项目许可证|OFL-1.1 字体许可|版本与本机路径|Oneiron 配置目录|Pi Agent 根目录|检查更新|GitHub Releases|更新日志",
     "主会话模型|模型目录|显示模型|隐藏模型|推理支持",
     "预设 · 极简 标准 关闭技能|内置工具|扩展|技能 Skill|MCP 服务与工具|read 读取文件|bash 执行命令|PowerShell|edit 编辑文件|write 写入文件|grep 搜索文件|find 查找文件|ls 列出目录|codemode|tool_search|oneiron_task 任务|oneiron_ask_user 提问|oneiron_subagents 子代理",
@@ -136,7 +136,7 @@ fn settings_search_respects_navigation_and_indexes_renderer_fields() {
         assert!(results(true, section_title(index)).iter().any(|hit| hit.0 == index));
     }
     for (query, expected) in [
-        ("背景模糊", "背景模糊"), ("反光曝光", "反光曝光(EV)"), ("Maple Mono", "代码字体"),
+        ("背景模糊", "背景模糊"), ("反光曝光", "反光曝光(EV)"), ("Maple Mono NF CN", "界面字体"), ("代码字体 Maple", "代码字体"),
         ("最大可见行数", "最大可见行数"), ("状态栏 像素动画", "状态栏运行提示"),
         ("历史导航条间距", "历史导航条间距（px）"), ("新会话 最下", "新会话位置"),
     ] {
