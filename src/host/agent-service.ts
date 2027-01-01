@@ -58,6 +58,7 @@ import type { ProjectWorktreeRegistry } from '../main/git'
 import { QuestionSettingsStore, questionSettingsFilePath } from '../main/question-settings'
 import { RunStore } from '../main/run-store'
 import { UsageLedger } from '../main/usage-ledger'
+import { WorkerUsageLedger } from './agent-service/usage-worker'
 import { GitService } from '../main/git-service'
 import { VerificationService } from '../main/verification'
 import { IPC_EVENTS } from '../shared/ipc'
@@ -91,7 +92,7 @@ import { describeAgentSdkPaths } from './agent-sdk-paths'
 import { createNodeAgentRuntime } from './agent-runtime'
 import { AGENT_READ_ONLY_METHODS, agentReadOnlyMode, createReadOnlyAgentRuntime, isAgentReadOnlyMethod } from './agent-read-only'
 
-export interface AgentServicePaths { userData: string; sdkAgentDir: string; nodeExecutable: string; runtimeEntry: string; readOnly?: boolean; previewExecutable?: string; externalOpener?: string; nodePtyRoot?: string; notificationExecutable?: string; catalogSdkPaths?: NativeCatalogFixedPaths; clipboardWindow?: string }
+export interface AgentServicePaths { userData: string; sdkAgentDir: string; nodeExecutable: string; runtimeEntry: string; readOnly?: boolean; previewExecutable?: string; externalOpener?: string; nodePtyRoot?: string; notificationExecutable?: string; catalogSdkPaths?: NativeCatalogFixedPaths; clipboardWindow?: string; usageWorkerEntry?: string }
 export type { AgentEventSink }
 
 function absolute(path: string): void {
@@ -111,7 +112,7 @@ export async function openAgentService(paths: AgentServicePaths, publish: AgentE
 /** The surface and its frame are host-created, live for exactly one private connection. */
 export async function openAgentPipeService(paths: AgentServicePaths, publish: AgentEventSink) {
   const readOnly = agentReadOnlyMode(paths.readOnly)
-  paths = Object.freeze({ userData: paths.userData, sdkAgentDir: paths.sdkAgentDir,
+  paths = Object.freeze({ userData: paths.userData, sdkAgentDir: paths.sdkAgentDir, usageWorkerEntry: paths.usageWorkerEntry,
     nodeExecutable: paths.nodeExecutable, runtimeEntry: paths.runtimeEntry, readOnly, previewExecutable: paths.previewExecutable, externalOpener: paths.externalOpener,
     nodePtyRoot: paths.nodePtyRoot, notificationExecutable: paths.notificationExecutable, clipboardWindow: paths.clipboardWindow,
     catalogSdkPaths: paths.catalogSdkPaths === undefined ? undefined : describeNativeCatalogSdkPaths(paths.catalogSdkPaths) })
@@ -186,12 +187,16 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
   const subagents = new SubagentSettingsStore(() => subagentSettingsFilePath(userData))
   const organization = new SessionOrganizationStore(() => sessionOrganizationFilePath(userData))
   const bots = readOnly ? undefined : new BotCollection(userData, sdk.agentDir, settings)
-  const ledger = new UsageLedger({ ledgerPath: join(userData, 'oneiron-usage-ledger.json'), sessionRoot: sdk.sessions,
-    botSessionRoots: bots && (() => bots.usageSessionRoots()) })
+  const ledgerOptions = { ledgerPath: join(userData, 'oneiron-usage-ledger.json'), sessionRoot: sdk.sessions,
+    botSessionRoots: bots && (() => bots.usageSessionRoots()) }
+  const ledger = paths.usageWorkerEntry && !readOnly
+    ? new WorkerUsageLedger(paths.usageWorkerEntry, ledgerOptions) : new UsageLedger(ledgerOptions)
   // Cold construction only: the explicit Models snapshot opens credential-blind metadata.
   const catalog = createNativeModelCatalog({ agentDir: sdk.agentDir, fixedPaths: paths.catalogSdkPaths })
   const usageDomain = createNativeP4UsageDomain({ ledger: {
     getOverview: query => ledger.getDisplayOverview(query),
+    getSavedOverview: query => ledger.getSavedOverview(query),
+    getLiveOverview: query => ledger.getLiveOverview(query),
     setBackgroundCollectionEnabled: enabled => { owner.assertCurrent(); ledger.setBackgroundCollectionEnabled(enabled) }
   }, settings: {
     load: () => settings.load(),
@@ -703,7 +708,7 @@ export async function openAgentPipeService(paths: AgentServicePaths, publish: Ag
       settleShared(() => settings.shutdown()), catalog.shutdown(),
       ...[visibility, capability, questionSettings, subagents, organization, projects]
         .map(store => settleShared(() => store.shutdown())),
-      settleShared(() => ledger.flush())
+      settleShared(() => ledger instanceof WorkerUsageLedger ? ledger.shutdown() : ledger.flush())
     ])
     const failures = [...stopResults, ...stores].flatMap(result => result.status === 'rejected' ? [result.reason] : [])
     try { projectCatalog?.assertClosed() } catch (error) { failures.push(error) }

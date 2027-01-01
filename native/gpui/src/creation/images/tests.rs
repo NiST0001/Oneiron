@@ -3,7 +3,11 @@ use super::*;
 #[test]
 fn prompt_tiles_keep_their_marker_without_latching_selection_lights() {
     let id = json!("a");
-    let tile = |image: Value| reference_tile(&image, "@【海#a】", &id, "海".into());
+    let project = json!({"assets":[{"id":"a","kind":"image"},{"id":"b1","kind":"image"},
+        {"id":"b2","kind":"image"},{"id":"c","kind":"audio"}]});
+    let marked = links::referenced_images(&project, "@【海#a】 @【海#a】 @【雨#b】 @【风#c】");
+    assert_eq!(marked.iter().collect::<Vec<_>>(), ["a"]);
+    let tile = |image: Value| reference_tile(&image, &marked, &id, "海".into());
     assert_eq!(tile(json!({})), ("@ · 海".into(), false));
     assert!(!tile(json!({"pickImages":true})).1);
     assert_eq!(tile(json!({"assetIds":["a"]})), ("1 · 海".into(), false));

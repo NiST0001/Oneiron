@@ -800,9 +800,59 @@ describe('durable local usage ledger', () => {
     } finally { release.resolve() }
     expect((await overview).totals.total).toBe(30)
     const delays = vi.mocked(globalThis.setTimeout).mock.calls.slice(before).map(([, delay]) => delay)
-    expect(delays).toContain(0)
+    expect(delays).not.toContain(0)
     expect(delays).not.toContain(20)
     await f.ledger.flush()
+  })
+
+  it('absorbs pending notifications but keeps appends made during a foreground scan', async () => {
+    const f = await fixture()
+    expect(await f.ledger.getSavedOverview()).toBeNull()
+    const path = await f.file('live', [header('live'), assistant('first')])
+    f.ledger.setBackgroundCollectionEnabled(true)
+    f.ledger.scheduleSession(path)
+    const transactions = vi.spyOn(ledgerStore.UsageLedgerStore.prototype, 'transaction')
+    const prior = await f.ledger.getOverview()
+    await f.ledger.flush()
+    expect(transactions).toHaveBeenCalledTimes(1)
+    await fs.appendFile(path, jsonl([assistant('second', 20)]))
+    const read = sessionUsage.readSessionUsageSnapshot
+    vi.spyOn(sessionUsage, 'readSessionUsageSnapshot').mockImplementationOnce(async (...args) => {
+      expect(await f.ledger.getSavedOverview()).toEqual(prior)
+      f.ledger.scheduleSession(path)
+      return read(...args)
+    })
+    expect((await f.ledger.getOverview()).totals.total).toBe(30)
+    await fs.appendFile(path, jsonl([assistant('third', 30)]))
+    await f.ledger.flush()
+    expect(transactions).toHaveBeenCalledTimes(3)
+    expect((await f.ledger.getOverview()).totals.total).toBe(60)
+  })
+
+  it('keeps the persistent cache stamp across mount device changes only', () => {
+    const stamp = sessionUsage.sessionUsageFileStamp
+    const file = { dev: 49n, ino: 23n, size: 123n, mtimeNs: 1n, ctimeNs: 2n }
+    expect(stamp({ ...file, dev: 48n })).toBe(stamp(file))
+    for (const key of ['ino', 'size', 'mtimeNs', 'ctimeNs'] as const) {
+      expect(stamp({ ...file, [key]: file[key] + 1n })).not.toBe(stamp(file))
+    }
+  })
+
+  it('shows the published period when a session grows before commit', async () => {
+    const f = await fixture()
+    const path = await f.file('a', [header('a'), assistant('first')])
+    const prior = await f.ledger.getOverview()
+    await fs.appendFile(path, jsonl([assistant('second', 20)]))
+    const read = sessionUsage.readSessionUsageSnapshot
+    vi.spyOn(sessionUsage, 'readSessionUsageSnapshot').mockImplementationOnce(async (...args) => {
+      const snapshot = await read(...args)
+      await fs.appendFile(path, jsonl([assistant('third', 30)]))
+      return snapshot
+    })
+    expect(await f.ledger.getDisplayOverview({ year: '2026' })).toMatchObject({
+      revision: prior.revision, totals: prior.totals, period: { year: '2026' }, warnings: ['source-changed']
+    })
+    expect((await f.ledger.getOverview()).totals.total).toBe(60)
   })
 
   it('skips unchanged file contents and reads only changed stamps on later scans', async () => {
@@ -833,24 +883,64 @@ describe('durable local usage ledger', () => {
     f.ledger.scheduleSession(path)
     await f.ledger.flush()
     expect(read.mock.calls.map(([file]) => file)).toEqual([path])
-    expect(add).not.toHaveBeenCalled()
+    // Only the new receipt contributes to the day and all-time aggregates.
+    expect(add.mock.calls.map(([, usage]) => usage.total)).toEqual(Array(6).fill(30))
+    expect(await f.ledger.getSavedOverview()).toMatchObject({ revision: 2, records: 3, totals: { total: 60 } })
     await fs.unlink(path)
     await expect(new UsageLedger(f).getOverview()).resolves.toMatchObject({
       revision: 2, sessions: 2, records: 3, totals: { total: 60 }
     })
   })
 
-  it('projects unchanged overview reads once and skips aggregation in unchanged notification passes', async () => {
+  it('promotes pending appends while visible without rescanning unrelated files', async () => {
+    const f = await fixture()
+    const path = await f.file('session', [header('live'), assistant('one')])
+    await f.ledger.getOverview()
+    f.ledger.setBackgroundCollectionEnabled(true)
+    expect((await f.ledger.getLiveOverview())?.records).toBe(1)
+    expect(await f.ledger.getLiveOverview()).toBeNull()
+    await f.file('other', [header('other'), assistant('other')])
+    await fs.appendFile(path, jsonl([assistant('two', 20)]))
+    f.ledger.scheduleSession(path)
+    expect(await f.ledger.getLiveOverview()).toMatchObject({ records: 2, totals: { total: 30 } })
+    expect(await f.ledger.getLiveOverview()).toBeNull()
+    expect((await f.ledger.getLiveOverview({ year: '2026' }))?.records).toBe(2)
+  })
+
+  it('commits stable batches before a later file changes, then resolves cross-batch ancestry', async () => {
+    const f = await fixture()
+    const parent = await f.file('a', [header('parent'), assistant('one')])
+    for (let i = 0; i < 15; i++) await f.file(`b${i}`, [header(`other${i}`), assistant('one')])
+    const child = await f.file('z', [header('child', parent), assistant('one'), assistant('two', 20)])
+    const read = sessionUsage.readSessionUsageSnapshot
+    let changed = false
+    vi.spyOn(sessionUsage, 'readSessionUsageSnapshot').mockImplementation(async (...args) => {
+      const result = await read(...args)
+      if (!changed && args[0] === child) {
+        changed = true
+        await fs.appendFile(child, jsonl([assistant('three', 30)]))
+      }
+      return result
+    })
+    await expect(f.ledger.getOverview()).rejects.toThrow('Usage ledger unavailable')
+    expect(JSON.parse(published(f.ledgerPath)).data.sessions).toHaveLength(16)
+    expect(await f.ledger.getOverview()).toMatchObject({ sessions: 17, records: 18, totals: { total: 210 }, warnings: [] })
+    expect((await f.ledger.getSavedOverview())?.records).toBe(18)
+  })
+
+  it('reuses the persisted day index after restart and skips aggregation for unchanged scans', async () => {
     const f = await fixture()
     const path = await f.file('root', [header('root'), assistant('first')])
     const add = vi.spyOn(ledgerStore, 'addUsage')
     const first = await f.ledger.getOverview()
-    // One receipt contributes to totals, project, model, and any visible daily row.
-    const projectionAdds = 3 + first.daily.length
-    expect(add).toHaveBeenCalledTimes(2 * projectionAdds)
+    expect(add).toHaveBeenCalled()
     add.mockClear()
+    expect(await new UsageLedger(f).getSavedOverview()).toEqual(first)
     expect(await f.ledger.getOverview()).toEqual(first)
-    expect(add).toHaveBeenCalledTimes(projectionAdds)
+    expect(add).not.toHaveBeenCalled()
+    expect(await f.ledger.getSavedOverview({ date: '2026-06-01' })).toMatchObject({
+      revision: first.revision, totals: first.totals, period: { date: '2026-06-01' }
+    })
     add.mockClear()
     f.ledger.setBackgroundCollectionEnabled(true)
     f.ledger.scheduleSession(path)

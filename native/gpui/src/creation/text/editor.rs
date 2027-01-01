@@ -37,7 +37,7 @@ impl CreationPanel {
                     .searchable(false).replaceable(true)
                     .indent_guides(true).folding(true).soft_wrap(!self.text.no_wrap)
                     .placeholder(crate::i18n::editor_placeholder("开始写作…", window, cx));
-                let mut state = oneiron_native_dev::scroll::with_editor_scroll(state, cx);
+                let mut state = oneiron_native_dev::scroll::with_editor_scroll_handle(state, cx, self.text.source_motion.clone());
                 state.set_editor_style(text_editor_style(palette));
                 state.set_accessibility(InputAccessibility::new(Some(gpui::Role::TextInput))
                     .with_label(Some(crate::i18n::tr("文本内容").into())));
@@ -178,8 +178,30 @@ impl CreationPanel {
         bar
     }
 
+    pub(super) fn text_zoom_layer(cx: &Context<Self>) -> impl IntoElement + use<> {
+        let owner = cx.weak_entity();
+        gpui::canvas(|bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hit, window, _| {
+                window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, window, cx| {
+                    if phase != gpui::DispatchPhase::Capture || !hit.should_handle_scroll(window) { return; }
+                    let _ = owner.update(cx, |this, cx| {
+                        if event.modifiers != gpui::Modifiers::control() {
+                            this.text.zoom_pixels = 0.;
+                            return;
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        let steps = crate::controls::grid_zoom::zoom_steps(&mut this.text.zoom_pixels, event.delta);
+                        this.text_step_font(this.text.font_size.step(steps), cx);
+                    });
+                });
+            }).absolute().size_full()
+    }
+
     pub(super) fn text_source_view(&self, editor: &Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         div().relative().w_full().min_h_0().flex().flex_col().flex_1().overflow_hidden()
+            .text_size(px(self.text.font_size.px())).line_height(px(self.text.font_size.line_height()))
+            .child(Self::text_zoom_layer(cx))
             .child(Editor::new(editor))
             .children(self.mention_links(editor, window, cx))
     }
@@ -350,11 +372,12 @@ impl CreationPanel {
             div().flex_1().min_w_0().min_h_0().flex().gap_3()
                 .child(content_area).child(self.text_outline_panel(window, cx))
         } else { content_area };
+        let vim = self.text_vim_button(window, cx);
         if self.text.focus_mode {
             return div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_2()
                 .child(body)
                 .child(div().w_full().flex_none().flex().justify_center()
-                    .child(studio::caption(crate::i18n::tr("专注写作 · 按 Esc 退出"), p)));
+                    .items_center().gap_2().child(vim).child(studio::caption(crate::i18n::tr("专注写作 · 按 Esc 退出"), p)));
         }
         let status = if ready_doc {
             let state = if ready_doc && self.text.dirty { crate::i18n::tr("已修改") } else { crate::i18n::tr("已保存") };
@@ -374,7 +397,7 @@ impl CreationPanel {
             let larger = if self.text.font_size.larger().is_none() { style::Projected(larger.0.disabled(true)) } else { larger };
             let meta = div().flex_none().flex().items_center().gap_2()
                 .when(self.text.stats.chars > 0, |d| d.child(studio::caption(&writing_stats_label(&self.text.stats), p)))
-                .child(smaller).child(larger);
+                .child(vim).child(smaller).child(larger);
             Some(div().w_full().min_w_0().flex().items_center().gap_3()
                 .child(creation_hint(&text, p).min_w_0().flex_1().truncate())
                 .child(meta))

@@ -58,7 +58,7 @@ pub(crate) fn settings_read(request: &BusinessRequest) -> bool {
         | (Some("preferences"), Some("read" | "session.read" | "about" | "about.page" | "diagnostics.read"))
         | (Some("capabilities"), Some("snapshot" | "policy.get" | "trust.get" | "question.get" | "mode.get"))
         | (Some("notifications"), Some("settings"))
-        | (Some("usage"), Some("settings" | "overview"))
+        | (Some("usage"), Some("settings" | "savedOverview" | "liveOverview" | "overview"))
         | (Some("plugins"), Some("snapshot" | "installed" | "operation")))
         || (request.params["domain"] == "plugins" && request.params["operation"] == "catalog"
             && request.params["args"]["refresh"] == false)
@@ -694,7 +694,8 @@ impl BusinessWorkbench {
             PLUGINS => receive!(plugins), PREFERENCES => receive!(preferences),
             BOTS => receive!(bots), MEMORY => receive!(memory), BOT_STATUS => receive!(bot_status),
             CREATION.. => self.creation_dock.receive(tab - CREATION, response, cx) };
-        cx.notify();
+        // The usage entity owns its presentation, including unchanged live reads.
+        if tab != 6 { cx.notify(); }
     }
     pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
         let Some((_, tab)) = self.pending.remove(&ticket) else { return; };

@@ -14,6 +14,7 @@ import { experience, motivation, type Rhythm } from '../evolution/rhythm'
 export type Speakers = Speaker[]
 type Mind = { pending?: Participation; mood?: boolean; social?: boolean; network?: boolean; awareness?: boolean; values?: boolean }
 export interface Psyche {
+  voice?: import('../evolution/voice').VoiceChoice
   planReviews?: import('../../../shared/bots').PlanReview[]
   listening?: boolean
   exchange?: '共鸣' | '被理解' | '化解误会' | '被敷衍' | '持续打扰' | '平淡'

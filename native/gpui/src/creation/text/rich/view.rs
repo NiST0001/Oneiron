@@ -83,11 +83,12 @@ impl CreationPanel {
         }
         if spacer > 0. { rows.push(div().flex_none().h(px(spacer)).into_any_element()); }
         if changed { cx.notify(); }
-        let scroll = div().id("creation-text-rich-scroll").w_full().flex_1().min_w_0().min_h_0().flex().flex_col()
-            .smooth_y(window, cx, Some(&self.text.preview_scroll))
+        self.text.preview_motion.set_animation_enabled(!cx.reduce_motion() && p != NativePalette::Contrast);
+        let scroll = self.text.preview_motion.vertical_viewport("creation-text-rich-scroll", false)
+            .w_full().flex_1().min_w_0().min_h_0().flex().flex_col()
             .child(div().w_full().max_w(px(READING_COLUMN)).self_center().flex_none().flex().flex_col()
                 .pb(px(80.)).children(rows));
-        div().w_full().flex_1().min_h_0().flex().flex_col().child(scroll)
+        div().relative().w_full().flex_1().min_h_0().flex().flex_col().child(Self::text_zoom_layer(cx)).child(scroll)
     }
 }
 
@@ -104,7 +105,7 @@ fn block_typography(kind: &BlockKind, font: TextSize, palette: NativePalette)
         }
         BlockKind::Quote => (base, line, FontWeight::NORMAL, palette.colors().muted, false),
         BlockKind::Code { .. } => {
-            let size = (base - 1.).max(16.);
+            let size = base - 1.;
             (size, (size * 1.55).round(), FontWeight::NORMAL, palette.colors().text, true)
         }
         _ => (base, line, FontWeight::NORMAL, palette.colors().text, false),

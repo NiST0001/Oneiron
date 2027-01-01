@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { open, lstat, stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import { usageCheckpoint, type UsagePrefix } from './session-usage-prefix'
 import type { TokenUsage } from '../../shared/operations'
 import { MetadataLine, MetadataTokens, metadataFileStamp, scanMetadataLines } from './session-metadata-projection'
 
@@ -44,13 +46,14 @@ export interface SessionUsageSnapshot {
 
 /** A cache hint only after a complete validated read, not source authentication. */
 export function sessionUsageFileStamp(stat: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): string {
-  return digest([stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(value => value.toString()))
+  // Device numbers can change across mounts. Live reads and publication check dev separately.
+  return digest([stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(value => value.toString()))
 }
 
 type SessionTokenStat = Pick<BigIntStats, 'isFile' | 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctimeNs'>
 export interface SessionTokenFileHandle {
   stat(options: { bigint: true }): Promise<SessionTokenStat>
-  read(buffer: Buffer, offset: number, length: number, position: null): Promise<{ bytesRead: number }>
+  read(buffer: Buffer, offset: number, length: number, position: number | null): Promise<{ bytesRead: number }>
   close(): Promise<void>
 }
 
@@ -149,9 +152,42 @@ export async function readSessionTokenSnapshot(
   return receipt
 }
 
+// Only the retained index has a budget. Eviction leaves the full reader available.
+const prefixBudget = 16 * 1024 * 1024
+const prefixCache = Symbol('session usage prefixes')
+class UsagePrefixCache {
+  private readonly items = new Map<string, UsagePrefix>()
+  private weight = 0
+
+  // Transfer ownership of the mutable indexes to one read. Failed reads discard them.
+  take(path: string): UsagePrefix | undefined {
+    const value = this.items.get(path)
+    if (value) {
+      this.items.delete(path)
+      this.weight -= value.weight
+    }
+    return value
+  }
+
+  put(path: string, value: UsagePrefix): boolean {
+    if (value.weight > prefixBudget) return false
+    this.take(path)
+    while (this.weight + value.weight > prefixBudget) this.take(this.items.keys().next().value!)
+    this.items.set(path, value)
+    this.weight += value.weight
+    return true
+  }
+}
+
+/** One cache per ledger. Callers receive independent, complete snapshots. */
+export function createSessionUsageReader(read = readSessionUsageSnapshot): typeof readSessionUsageSnapshot {
+  const cache = new UsagePrefixCache()
+  return (path, expected, options) => read(path, expected, { ...options, [prefixCache]: cache })
+}
+
 /** Ledger reads every entry and never retains transcript content. */
 export async function readSessionUsageSnapshot(
-  path: string, expected?: { id: string; cwd: string }, options?: { yield?: () => Promise<void> }
+  path: string, expected?: { id: string; cwd: string }, options?: { yield?: () => Promise<void>; db?: DatabaseSync; [prefixCache]?: UsagePrefixCache }
 ): Promise<SessionUsageSnapshot> {
   const owner = expected === undefined ? undefined : snapshotSessionTokenOwner(expected)
   if (owner && !identity(owner.id)) throw new SessionUsageReadError()
@@ -159,19 +195,54 @@ export async function readSessionUsageSnapshot(
   const filesystem = localFilesystem
   const unknown = unknownReads.get(filesystem)?.get(resolve(path))
   if (unknown) throw unknown[0].error
-  return readStableFile(path, true, async (handle, before) => {
-    const fileHash = createHash('sha256')
-    const receipts: SessionUsageReceipt[] = []
-    let header: SessionUsageHeader | undefined
-    const entries = new Map<string, string>()
-    const events = new Map<string, string>()
+  const cache = options?.[prefixCache]
+  const checkpoint = options?.db && usageCheckpoint(options.db, path)
+  const result = await readStableFile(path, true, async (handle, before) => {
+    const chunk = Buffer.alloc(64 * 1024)
     const decoder = new TextDecoder('utf-8', { fatal: true })
-    let total = 0
+    let fileHash = createHash('sha256')
+    let bytes = 0
+    let prefix = cache?.take(path)
+    if (prefix && BigInt(prefix.snapshot.bytes) > before.size) prefix = undefined
+    const saved = prefix ? undefined : checkpoint?.load(before.size)
+    const previous = prefix?.snapshot ?? saved
+    if (previous) {
+      // Growth and SDK notifications cannot prove append-only writes. Batch the
+      // prefix IO, keeping the same FD for a full restart after an external edit.
+      const batch = previous.bytes <= chunk.length ? chunk : Buffer.allocUnsafe(Math.min(previous.bytes, 1024 * 1024))
+      while (bytes < previous.bytes) {
+        const { bytesRead } = await handle.read(batch, 0, Math.min(batch.length, previous.bytes - bytes), bytes)
+        if (!bytesRead) throw new Error('incomplete file')
+        const data = batch.subarray(0, bytesRead)
+        fileHash.update(data)
+        saved?.consume(data, bytes)
+        bytes += bytesRead
+        if (options?.yield) for (let i = 0; i < bytesRead; i += chunk.length) await options.yield()
+      }
+      if (fileHash.copy().digest('hex') !== previous.receipt) {
+        prefix = undefined
+        fileHash = createHash('sha256')
+        bytes = 0
+      } else if (saved) {
+        prefix = saved.restore(line => parseSessionHeader(JSON.parse(decoder.decode(line)), owner))
+      } else if (prefix) checkOwner(prefix.snapshot, owner)
+    }
+    let positions: UsagePrefix['positions'] = prefix ? prefix.positions : checkpoint ? [] : undefined
+    let lineStart = bytes
+    const receipts = prefix?.snapshot.receipts ?? []
+    let header: SessionUsageHeader | undefined = prefix?.snapshot
+    const entries = prefix?.entries ?? new Map<string, string>()
+    const events = prefix?.events ?? new Map<string, string>()
+    let total = prefix?.snapshot.total ?? 0
+    let weight = prefix?.weight ?? 1024 + 2 * path.length
     const consume = (line: Buffer): void => {
+      const offset = lineStart
+      lineStart += line.length + 1
       const value: unknown = JSON.parse(decoder.decode(line))
       if (!record(value)) throw new Error('record')
       if (!header) {
         header = parseSessionHeader(value, owner)
+        weight += 2 * (header.id.length + header.cwd.length + (header.parentSession?.length ?? 0))
         return
       }
       if (!text(value.type) || !ENTRY_TYPES.has(value.type)
@@ -182,6 +253,12 @@ export async function readSessionUsageSnapshot(
       if (old !== undefined) {
         if (old !== hash) throw new Error('conflicting entry')
         return
+      }
+      if (positions) {
+        // IDs are ASCII. Escaped spellings without a literal occurrence use full reads after restart.
+        const start = line.indexOf(value.id)
+        if (start < 0) positions = undefined
+        else positions.push([offset + start, value.id.length])
       }
       let count = 0
       let eventId: string | undefined
@@ -268,6 +345,7 @@ export async function readSessionUsageSnapshot(
             break
         }
       }
+      const event = eventId && digest(eventId)
       if (rawUsage) {
         if (Math.abs(at) > 8_640_000_000_000_000) throw new Error('usage date')
         const cost = rawUsage.cost as RecordValue
@@ -278,31 +356,34 @@ export async function readSessionUsageSnapshot(
         }
         // Only usage-bearing identity participates: fork re-chaining, labels,
         // summary targets and firstKeptEntryId are deliberately excluded.
-        const payloadHash = value.type === 'message' ? digest(value.message)
+        weight += 1024 + 2 * ((provider?.length ?? 0) + (modelId?.length ?? 0))
+        const payloadHash = value.type === 'message' ? eventHash ?? digest(value.message)
           : value.type === 'usage' ? digest(value.kind) : digest(value.summary)
         receipts.push({ entryId: value.id, source, ...(provider ? { provider, modelId } : {}), at, usage,
           digest: digest([value.type, source, provider ?? null, modelId ?? null, at, payloadHash,
             usage, rawUsage.cacheWrite1h ?? null, rawUsage.reasoning ?? null,
             [cost.input, cost.output, cost.cacheRead, cost.cacheWrite, cost.total], eventId ?? null]),
-          ...(eventId && eventHash ? { event: digest(eventId), eventDigest: eventHash } : {}) })
+          ...(event && eventHash ? { event, eventDigest: eventHash } : {}) })
       }
-      if (eventId && eventHash) {
-        const previous = events.get(eventId)
+      if (event && eventHash) {
+        const previous = events.get(event)
         if (previous !== undefined) {
           if (previous !== eventHash) throw new Error('conflicting original event')
           count = 0
-        } else events.set(eventId, eventHash)
+        } else {
+          weight += 256 + 2 * event.length
+          events.set(event, eventHash)
+        }
       }
+      weight += 256 + 2 * value.id.length
       entries.set(value.id, hash)
       total += count
       if (!Number.isSafeInteger(total)) throw new Error('total overflow')
     }
-    const chunk = Buffer.alloc(64 * 1024)
     let pending: Buffer[] = []
     let pendingBytes = 0
-    let bytes = 0
     while (true) {
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null)
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, cache ? bytes : null)
       if (bytesRead === 0) break
       bytes += bytesRead
       fileHash.update(chunk.subarray(0, bytesRead))
@@ -329,9 +410,14 @@ export async function readSessionUsageSnapshot(
     // An incomplete final line may be an in-flight append, never a partial total.
     if (pendingBytes !== 0 || BigInt(bytes) !== before.size) throw new Error('incomplete file')
     if (!header) throw new Error('header')
-    return { ...header, receipt: fileHash.digest('hex'),
+    const snapshot = { ...header, receipt: fileHash.digest('hex'),
       stamp: sessionUsageFileStamp(before), bytes, total, receipts }
+    return { snapshot, entries, events, weight, positions }
   }, filesystem)
+  const { snapshot } = result
+  if (result.weight <= prefixBudget) checkpoint?.save(result)
+  if (!cache?.put(path, result)) return snapshot
+  return { ...snapshot, receipts: snapshot.receipts.map(receipt => ({ ...receipt, usage: { ...receipt.usage } })) }
 }
 
 async function readSidebarTokens(
@@ -368,11 +454,15 @@ async function readSidebarTokens(
 
 type SessionUsageHeader = Pick<SessionUsageSnapshot, 'id' | 'cwd' | 'createdAt' | 'parentSession'>
 
+function checkOwner(value: SessionTokenOwner, owner?: SessionTokenOwner): void {
+  if (owner && (value.id !== owner.id || resolve(value.cwd) !== resolve(owner.cwd))) throw new Error('changed owner')
+}
+
 function parseSessionHeader(value: RecordValue, owner?: SessionTokenOwner): SessionUsageHeader {
   if (value.type !== 'session' || (value.version !== 2 && value.version !== 3)
     || !identity(value.id) || !timestamp(value.timestamp) || !field(value.cwd)
     || (value.parentSession !== undefined && (!field(value.parentSession) || !isAbsolute(value.parentSession)))) throw new Error('header')
-  if (owner && (value.id !== owner.id || resolve(value.cwd) !== resolve(owner.cwd))) throw new Error('changed owner')
+  checkOwner({ id: value.id, cwd: value.cwd }, owner)
   return { id: value.id, cwd: value.cwd, createdAt: Date.parse(value.timestamp as string),
     ...(value.parentSession !== undefined ? { parentSession: value.parentSession as string } : {}) }
 }

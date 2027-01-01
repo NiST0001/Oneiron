@@ -156,8 +156,19 @@ fn settings_headless_mount_navigation_reads_and_input_gate() {
                         "backgroundCollectionEnabled":false,"startDay":1
                     }})) }, cx);
             }));
-            let overview = requests.borrow()[1].clone();
+            let saved = requests.borrow()[1].clone();
+            assert_eq!(saved.params["operation"], "savedOverview");
+            assert_eq!(saved.params["args"]["startDay"], 1);
+            step!(|cx| workbench.update(cx, |p, cx| {
+                assert!(p.accepts(&saved, cx));
+                p.receive(&Response { id: saved.ticket, ticket: saved.ticket, connection_epoch: 7,
+                    method: saved.method, result: Ok(serde_json::json!({"payload":{
+                        "scope":"global", "costBasis":"sdk-estimate-usd", "overview":null
+                    }})) }, cx);
+            }));
+            let overview = requests.borrow()[2].clone();
             assert_eq!(overview.params["operation"], "overview");
+            assert_eq!(overview.params["args"], saved.params["args"]);
             assert!(overview.params["target"].is_null());
             step!(|cx| workbench.update(cx, |p, cx| {
                 assert!(p.accepts(&overview, cx));
@@ -165,13 +176,13 @@ fn settings_headless_mount_navigation_reads_and_input_gate() {
                 assert!(!p.accepts(&overview, cx));
                 p.rejected(overview.ticket, cx);
             }));
-            assert_eq!(requests.borrow().len(), 2);
+            requests.borrow_mut().clear();
             step!(|cx| workbench.update(cx, |p, cx| {
                 p.set_dock(None, false, true, cx);
                 p.set_dock(None, false, true, cx);
             }));
-            assert_eq!(requests.borrow().len(), 3);
-            let reopened = requests.borrow()[2].clone();
+            assert_eq!(requests.borrow().len(), 1);
+            let reopened = requests.borrow()[0].clone();
             assert_eq!(reopened.params["operation"], "settings");
             step!(|cx| workbench.update(cx, |p, cx| {
                 p.receive(&Response { id: reopened.ticket, ticket: reopened.ticket, connection_epoch: 7,
@@ -179,8 +190,18 @@ fn settings_headless_mount_navigation_reads_and_input_gate() {
                         "backgroundCollectionEnabled":true,"startDay":1
                     }})) }, cx);
             }));
-            assert_eq!(requests.borrow().len(), 4);
-            assert_eq!(requests.borrow()[3].params["operation"], "overview");
+            let cached = requests.borrow()[1].clone();
+            assert_eq!(cached.params["operation"], "savedOverview");
+            step!(|cx| workbench.update(cx, |p, cx| {
+                p.receive(&Response { id: cached.ticket, ticket: cached.ticket, connection_epoch: 7,
+                    method: cached.method, result: Ok(serde_json::json!({"payload":{
+                        "scope":"global", "costBasis":"sdk-estimate-usd", "overview":{
+                            "revision":5, "totals":{}, "coverage":{}, "warnings":[], "daily":[], "byModel":[], "byProject":[]
+                        }
+                    }})) }, cx);
+            }));
+            assert_eq!(requests.borrow().len(), 3);
+            assert_eq!(requests.borrow()[2].params["operation"], "overview");
             step!(|cx| workbench.update(cx, |p, cx| {
                 p.owner_closed(7, cx);
                 assert!(!p.creation_scope().active);

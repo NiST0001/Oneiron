@@ -1,5 +1,6 @@
 use super::{Mode, Picker, browser::{Action, Browser, GAP, HEIGHT}, views::View};
-use crate::{controls::{RowBand, StatusHint, content_glass::SurfaceLevel, primary_activation},
+use crate::{controls::{RowBand, StatusHint, content_glass::{self, SurfaceLevel}, primary_activation},
+    sidebar::{PlaceMark, place_icon},
     p4_models::panel_style as style, theme::NativePalette};
 use gpui::{AnyElement, App, Context, Div, ElementId, Entity, Focusable, FontWeight, Render, Role, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, Dialog, DialogBackdrop, DialogPopup, input::InputState};
@@ -83,24 +84,44 @@ impl Browser {
             ColumnView => self.views.mode == View::Columns, Zoom => self.views.enlarged, _ => false,
         };
         let id = ("file-tool", action as usize);
-        let button = if let Some(mark) = self.place_mark(action) {
+        let tab = matches!(action, ListView | GridView | ColumnView | Details);
+        let button = if tab {
+            let gain = style::selection_gain(id.into(), selected, self.palette, window, cx);
+            let base = crate::workbench_controls::button(id, title, self.palette)
+                .relative().cursor_pointer().h(px(38.)).text_size(px(16.));
+            let (button, hover) = style::feedback(base, id.into(), 0, true, self.palette, window, cx);
+            let ink = rgb(self.palette.colors().muted).blend(rgb(self.palette.colors().text).opacity(gain.max(hover)));
+            style::Projected(button.text_color(ink).when(!forced, |b| b.child(
+                div().absolute().bottom(px(3.)).left(px(12.)).right(px(12.)).h(px(2.5)).rounded_full()
+                    .bg(rgb(self.palette.selection_ink()).opacity(gain))
+            )))
+        } else if let Some(mark) = self.place_mark(action) {
             self.place_button(id.into(), title, hint.into(), mark, selected, enabled, window, cx)
+        } else if matches!(action, Refresh | Filters | Manage) {
+            let mark = match action { Refresh => PlaceMark::Refresh, Filters => PlaceMark::Filter, _ => PlaceMark::Tools };
+            let ink = if selected { self.palette.selection_ink() } else { self.palette.colors().text };
+            popup_button(id, "", enabled, self.palette, window, cx)
+                .gap_1().px_2().child(place_icon(mark, ink).size(px(18.)))
+                .when(!matches!(action, Refresh), |b| b.child(title))
         } else { popup_button(id, title, enabled, self.palette, window, cx) };
         button.accessibility_label(hint).flex_none()
             .when(matches!(action, Back | Forward | Up | Refresh | Go | Smaller | Larger), |b| b.px_0().w(px(36.)).text_size(px(23.))
                 .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.into(), forced)).into()))
             .when(matches!(action, ListView | GridView | ColumnView | Details | Zoom), |b| b.px_1().w(px(56.))
                 .aria_selected(selected).tooltip(move |_, cx| cx.new(|_| StatusHint(hint.into(), forced)).into()))
+            .when(matches!(action, Confirm), |b| b.w(px(118.)).px_2().font_weight(FontWeight::SEMIBOLD)
+                .text_color(style::selection_text(id, enabled, self.palette, window, cx)))
+            .when(matches!(action, Cancel), |b| b.w(px(78.)).px_1())
             .when(!enabled, |b| b.opacity(0.48))
-            .when(selected, |b| b.text_color(rgb(self.palette.selection_ink())).font_weight(FontWeight::SEMIBOLD)
-                .when(forced, |b| b.underline()))
+            .when(selected && !tab && !matches!(action, Confirm), |b| b.text_color(rgb(self.palette.selection_ink())))
+            .when(selected && forced, |b| b.underline())
             .on_click(cx.listener(move |this, event, window, cx| {
                 cx.stop_propagation();
                 if primary_activation(event) { this.action(action, window, cx); }
             }))
     }
 
-    fn row(&self, parent: Option<usize>, row: usize, layer: &dyn Fn(f32, f32) -> AnyElement,
+    fn row(&self, parent: Option<usize>, row: usize, layer: &dyn Fn(f32, f32, Option<f32>) -> AnyElement,
         window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let entry = parent.map_or_else(|| self.rows(), |i| &self.views.parents[i].rows).entry(row);
         let preview = self.preview.is_some();
@@ -128,20 +149,24 @@ impl Browser {
             .rounded(px(10.)).p_2().items_center().justify_start().gap_2()
             .when(!grid, |b| b.py_0().flex_row())
             .when(!self.reading || columns, |b| b.cursor_pointer());
-        let persistent = selected || cursor || grid && !forced;
+        let marked = selected || preview && cursor;
+        let corners = crate::controls::selection_corners_on(key.clone(), marked, p, SurfaceLevel::PopupRaised);
+        let gain = style::selection_gain(key.clone(), marked, p, window, cx);
+        let ink = rgb(p.colors().text).blend(rgb(p.selection_ink()).opacity(gain));
+        let persistent = selected || cursor || (grid || gain > 0.) && !forced;
         let button = style::glass_feedback(button, key, id, !self.reading || columns, persistent, p,
-            |lift| if persistent { layer(10., lift) } else { hover_layer(layer, lift) }, window, cx);
-        let ink = if selected || preview && cursor { p.selection_ink() } else { p.colors().text };
+            |lift| if persistent { layer(10., lift, Some(gain)) } else { hover_layer(&|r, h| layer(r, h, Some(0.)), lift) }, window, cx);
+        let button = button.relative().when(forced, |b| b.child(corners));
         let art = self.entry_art(entry, grid, window, cx);
         let text = div().min_w_0().flex_1().truncate().text_size(px((if grid || columns { 15. } else { 17. }) * zoom.sqrt()))
-            .line_height(px(22. * zoom.sqrt())).when(cursor, |d| d.underline()).child(label.clone());
+            .line_height(px(22. * zoom.sqrt())).when(cursor && (forced || window.last_input_was_keyboard()), |d| d.underline()).child(label.clone());
         let caption = div().min_w_0().flex().items_center().gap_1().child(text)
-            .when(selected && parent.is_none(), |d| d.child("✓"));
+            .when(forced && selected && parent.is_none(), |d| d.child("✓"));
         let button = if grid {
             button.child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(art))
                 .child(caption.w_full().flex_none().text_center())
         } else {
-            button.child(div().size(px(32. * zoom)).flex_none().flex().items_center().justify_center().child(art))
+            button.child(div().size(px(36. * zoom)).flex_none().flex().items_center().justify_center().child(art))
                 .child(caption.flex_1())
                 .when(details, |mut b| {
                     use super::directory::Sort;
@@ -167,7 +192,7 @@ impl Browser {
                 this.menu(targets, window, cx);
             }))
         });
-        style::Projected(button).text_color(rgb(ink)).on_click(cx.listener(move |this, event, window, cx| {
+        style::Projected(button).text_color(ink).on_click(cx.listener(move |this, event, window, cx| {
             let rows = match parent {
                 Some(i) => this.views.parents.get(i).map(|col| &col.rows),
                 None => Some(this.rows()),
@@ -189,7 +214,7 @@ impl Browser {
                 if self.search.read(cx).value().is_empty() { crate::i18n::tr("此目录为空") } else { crate::i18n::tr("没有匹配的项目") }, self.reading)
         };
         let owner = cx.weak_entity();
-        let layer = crate::controls::content_glass::picker_option(window);
+        let layer = content_glass::picker_face(window);
         let squares = self.preview.is_none() && self.views.mode == View::Grid;
         let active = self.preview.is_none() && parent.is_none();
         let zoom = if self.preview.is_some() { 1. } else { self.views.factor() };
@@ -205,7 +230,7 @@ impl Browser {
                     rows.map(|row| this.row(parent, first + row, &*layer, window, cx)).collect()
                 }).unwrap_or_default()
             };
-            if squares { RowBand::squares(len, 124. * zoom, 8., build) } else { RowBand::new(len, HEIGHT * zoom, GAP, build) }
+            if squares { RowBand::squares(len, self.picker.borrow().appearance().grid as f32 * zoom, 10., build) } else { RowBand::new(len, HEIGHT * zoom, GAP, build) }
         };
         let grouped = active && !self.dir.rows.sections.is_empty();
         let focus = parent.is_none() && self.list.is_focused(window) && window.last_input_was_keyboard();
@@ -246,7 +271,6 @@ impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use Action::*;
         if let Some((control, started)) = &self.manager.running { return self.transfer_view(control, *started, window, cx); }
-        if let Some(sheet) = &self.manager.sheet { return self.sheet_view(sheet, window, cx); }
         if let Some(quick) = &self.quick { return self.quick_view(quick, window, cx); }
         if let Some(editor) = &self.editor { return self.favorite_form(editor, window, cx); }
         self.gestures.begin_frame();
@@ -257,13 +281,23 @@ impl Render for Browser {
             Mode::Files if wide => crate::i18n::tr("选择文件 · 可多选"), Mode::Directory => crate::i18n::tr("选择目录"), _ => crate::i18n::tr("选择文件"),
         };
         let line = || div().flex().flex_none().items_center().gap_2().w_full();
-        let views = |window: &mut Window, cx: &mut Context<Self>| div().flex().flex_none().gap_1()
+        let views = |window: &mut Window, cx: &mut Context<Self>| div().relative().flex().flex_none().gap_1().px_1()
+            .when(p != NativePalette::Contrast, |d| d.child(content_glass::surface(SurfaceLevel::PopupRaised, 19.)))
             .children([ListView, GridView, ColumnView, Details].map(|a| self.tool(a, window, cx)));
-        let header = line().child(div().flex_none().font_weight(FontWeight::SEMIBOLD)
+        let header = line().child(place_icon(PlaceMark::Folder, p.selection_ink()).size(px(if wide { 26. } else { 21. })))
+            .child(div().flex_none().mr_2().font_weight(FontWeight::SEMIBOLD)
             .text_size(px(if wide { 22. } else { 18. })).child(title))
             .when(wide, |d| d.child(views(window, cx)))
             .child(div().min_w_0().flex_1().flex().justify_end()
-                .child(div().w_full().max_w(px(330.)).child(input(&self.search, p))));
+                .child(div().w_full().max_w(px(330.)).child(input(&self.search, p))))
+            .child(popup_button("files-settings", crate::i18n::tr("设置"), true, p, window, cx)
+                .flex_none().aria_selected(self.settings_open())
+                .text_color(style::selection_text("files-settings", self.settings_open(), p, window, cx))
+                .on_click(cx.listener(|this, e, window, cx| {
+                    if !primary_activation(e) || this.composing(window, cx) { return; }
+                    if this.settings_open() { this.dismiss(window, cx); }
+                    else { this.command(super::management::Cmd::Settings, window, cx); }
+                })));
         let editing = self.address.focus_handle(cx).is_focused(window);
         let path = if editing {
             div().min_w_0().flex_1().child(input(&self.address, p).capture_action(cx.listener(Self::address_tab))).into_any_element()
@@ -274,14 +308,25 @@ impl Render for Browser {
         let tools = div().flex().flex_none().items_center().gap_1()
             .child(self.tool(Filters, window, cx)).child(self.tool(Manage, window, cx))
             .when(viewport.width >= px(420.), |d| d.child(self.tool(Smaller, window, cx))
-                .child(div().flex_none().text_size(px(14.)).child(format!("{:.0}%", self.views.factor() * 100.)))
+                .child(div().flex_none().w(px(48.)).text_center().text_size(px(15.)).text_color(rgb(p.colors().muted))
+                    .child(format!("{:.0}%", self.views.factor() * 100.)))
                 .child(self.tool(Larger, window, cx)));
-        let mut content = div().flex().flex_1().min_h_0().min_w_0().gap_3().when(!wide, |d| d.flex_col());
-        if self.views.enlarged && let Some(path) = self.image_path() {
+        let mut content = div().flex().flex_1().min_h_0().min_w_0().when(!wide, |d| d.flex_col().gap_2());
+        if self.manager.sheet.is_none() && self.views.enlarged && let Some(path) = self.image_path() {
             content = content.track_focus(&self.list).child(self.picture(path, true, window, cx));
         } else {
             content = content.child(self.places_bar(wide, (!wide).then(|| views(window, cx)), window, cx));
-            content = if self.preview.is_none() && self.views.mode == View::Columns {
+            if wide {
+                content = if self.picker.borrow().places.display == super::places::Display::Icons {
+                    content.gap_3()
+                } else {
+                    content.child(self.divider(None, self.sidebar_width(window), window, cx))
+                };
+            }
+            content = if let Some(sheet) = &self.manager.sheet {
+                content.child(div().flex_1().min_w_0().min_h_0().overflow_hidden()
+                    .child(self.sheet_view(sheet, window, cx)))
+            } else if self.preview.is_none() && self.views.mode == View::Columns {
                 content.child(self.columns(window, cx))
             } else {
                 content.child(div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_1()
@@ -293,18 +338,22 @@ impl Render for Browser {
         style::notifications::sync("file-issue", self.issue.as_deref().map(crate::i18n::tr), window, cx);
         let summary = self.summary();
         let hint: SharedString = summary.clone().into();
-        let footer = line().child(div().id("file-summary").min_w_0().flex_1().truncate()
+        let footer = line()
+            .child(place_icon(if self.dir.count() > 1 { PlaceMark::Project } else { PlaceMark::Folder },
+                if self.dir.count() > 0 { p.selection_ink() } else { p.colors().muted }).size(px(18.)))
+            .child(div().id("file-summary").min_w_0().flex_1().truncate()
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), p == NativePalette::Contrast)).into())
-            .text_color(rgb(p.colors().muted))
+            .text_size(px(16.)).text_color(rgb(if self.dir.count() > 0 { p.colors().text } else { p.colors().muted }))
             .child(summary))
             .when(self.preview.is_none() && self.image_path().is_some(), |d| d.child(self.tool(Zoom, window, cx)))
             .child(self.tool(Cancel, window, cx)).child(self.tool(Confirm, window, cx));
         div().id("file-picker-content").relative().flex().flex_col().size_full().min_h_0()
             .p(px(if wide { 20. } else { 12. })).gap(px(if wide { 10. } else { 6. }))
             .capture_key_down(cx.listener(Self::key))
+            .child(self.capture_adjustments(cx))
             .child(header).child(if wide { nav.child(tools) } else {
                 div().flex().flex_col().flex_none().gap_1().child(nav).when(viewport.height >= px(355.), |d| d.child(tools))
-            }).child(content).child(footer)
-            .children(self.marquee(cx))
+            }).child(content).child(footer.when(self.manager.sheet.is_some(), |d| d.invisible()))
+            .when(self.manager.sheet.is_none(), |d| d.children(self.marquee(cx)))
     }
 }

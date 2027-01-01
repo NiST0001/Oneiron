@@ -16,12 +16,13 @@ fn display_address(path: &Path) -> String {
     path.to_string_lossy().replace(['\n', '\r'], " ")
 }
 
-pub(super) const HEIGHT: f32 = 40.;
-pub(super) const GAP: f32 = 4.;
+pub(super) const HEIGHT: f32 = 46.;
+pub(super) const GAP: f32 = 6.;
 
 pub(super) struct Browser {
     pub(super) picker: Picker,
     pub(super) views: Views,
+    pub(super) settings: super::settings::Settings,
     id: u64,
     prior: Option<FocusHandle>,
     pub(super) trap: FocusHandle,
@@ -63,13 +64,21 @@ impl Browser {
         let initial = picker.borrow().last_directory.clone().or_else(|| project.clone()).unwrap_or_else(|| home.clone());
         let address = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("输入路径", window, cx)));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索当前目录", window, cx)));
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.cancel_adjustment(window) { cx.notify(); }
+        }).detach();
         cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Focus) && this.manager.sheet.take().is_some() { cx.notify(); }
             if matches!(event, InputEvent::Change) { this.filter(cx); }
         }).detach();
         cx.subscribe_in(&address, window, |this, _, event: &InputEvent, window, cx| {
             match event {
                 InputEvent::Change => this.preview_address(window, cx),
-                InputEvent::Focus if this.edited(cx) => this.preview_address(window, cx),
+                InputEvent::Focus => {
+                    this.manager.sheet = None;
+                    if this.edited(cx) { this.preview_address(window, cx); }
+                    cx.notify();
+                }
                 InputEvent::Blur => {
                     if !this.reading && this.edited(cx) { this.reset_address(window, cx); }
                     cx.notify();
@@ -86,10 +95,10 @@ impl Browser {
         cx.on_release_in(window, |this, window, _| {
             if let Some(view) = &mut this.quick { view.release(window); }
         }).detach();
-        let mut views = Views::new(picker.borrow().view);
-        views.scale = picker.borrow().scale;
+        let mut views = Views::new(picker.borrow().places.view);
+        views.scale = picker.borrow().places.scale.clamp(-2, 6);
         let mut this = Self {
-            picker, views, id, editor: None, manager: Default::default(), quick: None,
+            picker, views, settings: Default::default(), id, editor: None, manager: Default::default(), quick: None,
             recursive: false, show_files: false, gestures: Default::default(), locations: Default::default(), stop: Default::default(), prior: window.focused(cx), trap: cx.focus_handle(), list: cx.focus_handle().tab_stop(true),
             address, search, scroll: Default::default(), places_scroll: Default::default(), preview_scroll: Default::default(), preview: None,
             dir: Directory::new(mode), home, project,
@@ -138,7 +147,11 @@ impl Browser {
         self.preview = None;
         self.views.enlarged = false;
         self.gestures.reset();
-        if visit != Visit::Refresh { self.manager.message = None; }
+        if visit != Visit::Refresh {
+            self.cancel_adjustment(window);
+            self.manager.message = None;
+            self.manager.sheet = None;
+        }
         self.issue = None;
         self.generation += 1;
         self.reading = true;
@@ -328,6 +341,7 @@ impl Browser {
     pub(super) fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         use Action::*;
         if !self.current() || self.composing(window, cx) { return; }
+        if self.manager.sheet.is_some() { self.dismiss(window, cx); }
         let (path, visit) = match action {
             Cancel => return self.finish(PickerOutcome::Cancelled, window, cx),
             ListView => return self.switch_view(View::List, window, cx),
@@ -454,9 +468,19 @@ impl Browser {
         if !self.current() || m.function || self.composing(window, cx) { return; }
         let command = (m.control || m.platform) && !m.alt && !m.shift;
         let plain = !m.modified() && !m.shift;
-        let list = self.list.is_focused(window);
+        if plain && k == "escape" && self.cancel_adjustment(window) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let mut list = self.list.is_focused(window);
         let search = self.search.focus_handle(cx).is_focused(window);
         let address = self.address.focus_handle(cx).is_focused(window);
+        if command && matches!(k, "l" | "f") { self.cancel_adjustment(window); }
+        if self.manager.sheet.is_some() && command && matches!(k, "1" | "2" | "3" | "4" | "l" | "f") {
+            self.dismiss(window, cx);
+            list = true;
+        }
         if let Some((task, _)) = &self.manager.running {
             if k == "escape" && plain { task.cancel(); }
         } else if let Some(sheet) = &self.manager.sheet {

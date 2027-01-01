@@ -39,7 +39,7 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
             window_background: background(palette).0,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display_id, extent, cx))),
             display_id, window_min_size: Some(size(px(540.), px(380.))), is_resizable: true,
-            app_id: Some("dev.oneiron.native".into()), ..Default::default()
+            app_id: Some("dev.oneiron.OneironFiles".into()), ..Default::default()
         };
         if picker.borrow().child.is_some() { return; }
         let state = picker.clone();
@@ -51,7 +51,7 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
                 let empty = cx.new(|_| gpui::Empty);
                 return cx.new(|cx| gpui_base::Root::new(empty, window, cx));
             }
-            window.set_window_title(crate::i18n::tr("Oneiron — 文件管理器"));
+            window.set_window_title("OneironFiles");
             state.borrow_mut().child = Some(window.window_handle());
             let closing = state.clone();
             window.on_window_should_close(cx, move |_, _| {
@@ -88,11 +88,21 @@ pub(crate) fn present(picker: Picker, project: Option<&str>, palette: NativePale
 impl Render for Chooser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.palette.colors();
+        let a = self.picker.borrow().appearance();
+        let accent = rgb(self.palette.selection_ink());
+        let optical = [
+            [a.frost, a.reflection, a.refraction, a.dispersion].map(|v| v as f32 / 100.),
+            [a.bevel as f32 / 100., a.pointer_light as f32 / 100., a.corner_light as f32 / 100., a.light_radius as f32],
+            [accent.r, accent.g, accent.b, 1.],
+        ];
+        let mut tint = background(self.palette).1;
+        if self.palette != NativePalette::Contrast { tint.a = a.opacity as f32 / 100.; }
         let popup = gpui_base::DialogPopup::new().relative().flex().flex_col().overflow_hidden()
-            .w(window.viewport_size().width).bg(background(self.palette).1).text_color(rgb(colors.text)).text_size(px(17.));
+            .w(window.viewport_size().width).bg(tint).text_color(rgb(colors.text)).text_size(px(17.));
         let body = panel::overlay(self.picker.clone(), self.project.as_deref(), popup, self.palette, window, cx);
         div().relative().size_full()
-            .when(self.palette != NativePalette::Contrast, |root| root.child(gpui::canvas(|_, _, _| (), |_, _, window, _| {
+            .when(self.palette != NativePalette::Contrast, |root| root.child(gpui::canvas(|_, _, _| (), move |_, _, window, _| {
+                window.set_picker_optics(optical);
                 // The dialog occludes its parent. Follow motion inside a single hitbox too.
                 window.on_mouse_event(|_: &gpui::MouseMoveEvent, phase, window, _| {
                     if phase.capture() { window.refresh(); }

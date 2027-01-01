@@ -1999,7 +1999,7 @@ impl WgpuRendererCore {
                                 let end = start + run.len();
                                 if run[0].background.picker_glass_params().is_some() {
                                     drop(pass);
-                                    picker.paint(&self.resources.device, encoder, run);
+                                    picker.paint(&self.resources.device, encoder, run, scene.picker_optics);
                                     pass = Self::main_pass(encoder, frame_view, wgpu::LoadOp::Load);
                                 } else {
                                     self.draw_instances(instance_bindings.quads.as_ref(), &self.draw_pipelines(false).quads,

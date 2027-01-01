@@ -3,6 +3,8 @@ use oneiron_files::{completion, directory, places};
 mod views;
 mod pictures;
 mod places_view;
+mod settings;
+mod divider;
 mod favorite_editor;
 mod management;
 mod query;
@@ -96,15 +98,14 @@ pub struct LocalFilePicker {
     prompt: Option<(Mode, Rc<RefCell<Reply>>)>,
     pub(crate) child: Option<gpui::AnyWindowHandle>,
     last_directory: Option<PathBuf>,
-    view: views::View,
     places: Places,
+    appearance_preview: Option<places::Appearance>,
     save_places: Option<Box<dyn Fn(PlaceEdit) -> Result<Places, String>>>,
     pictures: pictures::Loader,
     files: oneiron_files::session::Session,
     #[cfg(any(windows, target_os = "macos"))]
     copied_files: Option<gpui::ClipboardItem>,
     scan_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    scale: i8,
     reads: Vec<Task<()>>,
 }
 
@@ -112,6 +113,10 @@ impl LocalFilePicker {
     pub(crate) fn bind_places(&mut self, places: Places, save: impl Fn(PlaceEdit) -> Result<Places, String> + 'static) {
         self.places = places;
         self.save_places = Some(Box::new(save));
+    }
+
+    fn appearance(&self) -> places::Appearance {
+        self.appearance_preview.unwrap_or(self.places.appearance)
     }
 
     fn change_places(&mut self, edit: PlaceEdit) -> Result<(), String> {
@@ -140,6 +145,7 @@ impl LocalFilePicker {
 
     fn resolve(&mut self, id: u64, value: PickerOutcome) {
         if id != self.next_id { return; }
+        self.appearance_preview = None;
         let Some((_, reply)) = self.prompt.take() else { return };
         if !self.closing { self.child = None; }
         if let Some(stop) = self.scan_stop.take() { stop.store(true, std::sync::atomic::Ordering::Relaxed); }

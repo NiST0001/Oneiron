@@ -926,7 +926,17 @@ impl Background {
         }
     }
 
-    /// Mouse XY, window origin XY, scale, lift, tooltip flag and inherited opacity.
+    /// Negative material values carry a file card's diagonal cut in logical pixels.
+    pub fn picker_card(mut self, cut: f32, light: f32) -> Self {
+        self.colors[0].color.l = light;
+        self.colors[1].percentage = -cut;
+        self
+    }
+
+    /// Current selection fade of a file card.
+    pub fn picker_light(&self) -> f32 { self.colors[0].color.l }
+
+    /// Mouse XY, window origin XY, scale, lift, material and inherited opacity.
     pub fn picker_glass_params(&self) -> Option<[f32; 8]> {
         (self.pad == Self::PICKER_GLASS).then(|| {
             let [mouse, origin] = self.colors;

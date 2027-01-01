@@ -28,6 +28,7 @@ export type UsageOverviewWarning =
   | 'incomplete-history'
   | 'unresolved-lineage'
   | 'ledger-locked'
+  | 'source-changed'
   | 'collection-failed'
 
 /** Durable, deduplicated local ledger. Not a provider invoice or context usage. */

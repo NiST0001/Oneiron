@@ -2,13 +2,14 @@ import type { AppSettings } from '../../../main/app-settings'
 import type { UsageLedger } from '../../../main/usage-ledger'
 import type { UsageOverview, UsageOverviewQuery } from '../../../shared/usage-overview'
 import type { TokenUsage } from '../../../shared/operations'
-import { NATIVE_P4_USAGE_OPERATIONS, parseNativeP4UsageArgs,
+import { isUsageOverviewOperation, NATIVE_P4_USAGE_OPERATIONS, parseNativeP4UsageArgs,
   type NativeP4UsageOverview, type NativeP4UsageSettings } from '../../../shared/desktop-protocol/native-p4-usage'
 import { publishNativeBusinessWrite, type NativeBusinessContext, type NativeBusinessDomain } from './types'
 
 export interface NativeP4UsagePorts {
   /** The composition's existing global ledger; getOverview owns full collection and dedup/projection. */
   ledger: Pick<UsageLedger, 'getOverview' | 'setBackgroundCollectionEnabled'>
+    & Partial<Pick<UsageLedger, 'getSavedOverview' | 'getLiveOverview'>>
   settings: Pick<AppSettings, 'load' | 'usageBackgroundCollectionEnabled' | 'setUsageBackgroundCollectionEnabled'>
   /** Same loaded AppSettings/atomic owner as settings; never a second file or UI memory fallback.
    * save must recheck assertCurrent inside the owner's serialized patch, before atomic publication. */
@@ -59,13 +60,14 @@ export function createNativeP4UsageDomain(ports: NativeP4UsagePorts): NativeP4Us
     if (retired) throw new Error('Usage domain retired')
     context.assertCurrent()
     const args = parseNativeP4UsageArgs(operation, input)
-    if (operation === 'overview') {
-      // The original API collects the whole fixed history, resolves lineage, then filters.
-      // Never reconstruct period totals from daily (all-time daily contains only 30 days).
-      const overview = await ports.ledger.getOverview(args as UsageOverviewQuery)
-      context.assertCurrent()
-      if (retired) throw new Error('Usage domain retired')
-      return { scope: 'global', costBasis: 'sdk-estimate-usd', overview: aggregates(overview) } satisfies NativeP4UsageOverview
+    if (isUsageOverviewOperation(operation)) {
+      const query = args as UsageOverviewQuery
+      const overview = operation === 'overview'
+        ? await ports.ledger.getOverview(query)
+        : await ports.ledger[operation === 'savedOverview' ? 'getSavedOverview' : 'getLiveOverview']?.(query) ?? null
+      assertLive(context)
+      return { scope: 'global', costBasis: 'sdk-estimate-usd',
+        overview: overview && aggregates(overview) } satisfies NativeP4UsageOverview<UsageOverview | null>
     }
     await ports.settings.load()
     context.assertCurrent()

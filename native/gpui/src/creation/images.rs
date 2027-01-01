@@ -53,11 +53,16 @@ pub(super) fn image_index(project: &Value, history: &[usize], selected: &str) ->
     history.iter().copied().find(|&i| assets[i]["id"] == selected).or_else(|| history.first().copied())
 }
 
+enum ImageGrid {
+    Gallery(String),
+    References(std::collections::BTreeSet<String>),
+}
+
 // A prompt reference is a binding, not a manual selection in the picker.
-fn reference_tile(image: &Value, prompt: &str, id: &Value, title: String) -> (String, bool) {
+fn reference_tile(image: &Value, marked: &std::collections::BTreeSet<String>, id: &Value, title: String) -> (String, bool) {
     if let Some(n) = rows(&image["assetIds"]).iter().position(|key| key == id) {
         (format!("{} · {title}", n + 1), image["pickImages"] == true)
-    } else if mentions::referenced(prompt, id) {
+    } else if marked.contains(label(id)) {
         (format!("@ · {title}"), false)
     } else { (title, false) }
 }
@@ -132,10 +137,9 @@ impl CreationPanel {
         for id in rows(&image["assetIds"]) {
             if !references.contains(id) { references.push(id.clone()); }
         }
-        if prompt.contains("@【") {
-            for a in rows(&project["assets"]) {
-                if mentions::referenced(&prompt, &a["id"]) && !references.contains(&a["id"]) { references.push(a["id"].clone()); }
-            }
+        let marked = links::referenced_images(project, &prompt);
+        for key in &marked {
+            if !references.iter().any(|id| id == key) { references.push(json!(key)); }
         }
         let ids = references.as_slice();
         let entities = rows(&image["entities"]);
@@ -164,7 +168,7 @@ impl CreationPanel {
                 (a["kind"] == "image" && (ids.contains(&a["id"])
                     || image["pickImages"] == true && (assets::in_folder(a, assets::IMAGE_FOLDER) || assets::in_folder(a, "output:image")))).then_some(i)).collect();
             body = body.child(div().id("image-references").w_full().max_h(px(258.)).smooth_y(window, cx, Some(&self.asset_grid.references.scroll))
-                .flex().flex_col().child(self.image_grid(items, None, window, cx)));
+                .flex().flex_col().child(self.image_grid(items, ImageGrid::References(marked), window, cx)));
             for id in ids.iter().filter(|id| !rows(&project["assets"]).iter().any(|a| a["id"] == **id && a["kind"] == "image")) {
                 let id = id.clone();
                 body = body.child(self.action(format!("image-missing-{id}"), &crate::tr_format!("移除缺失的参考图 · {}", "Remove missing reference · {}", label(&id)),
@@ -245,32 +249,35 @@ impl CreationPanel {
             .tooltip(move |_, cx| cx.new(|_| tip.clone()).into()).into_any_element()
     }
 
-    fn image_grid(&self, items: Vec<usize>, current: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn image_grid(&self, items: Vec<usize>, source: ImageGrid, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let owner = cx.weak_entity();
-        let (surface, zoom) = if current.is_some() { (assets::Surface::Gallery, &self.asset_grid.gallery) }
-            else { (assets::Surface::References, &self.asset_grid.references) };
+        let (surface, zoom, keys) = match &source {
+            ImageGrid::Gallery(_) => (assets::Surface::Gallery, &self.asset_grid.gallery, "gallery-keys"),
+            ImageGrid::References(_) => (assets::Surface::References, &self.asset_grid.references, "ref-keys"),
+        };
         let scroll = zoom.scroll.clone();
         let side = zoom.sample(surface, &scroll, items.len(), self.palette, window, cx);
         let band = RowBand::squares(items.len(), side, surface.gap(), move |visible, grid, window, cx| {
             owner.update(cx, |view, cx| {
                 surface.measure(view, grid, items.len(), &scroll);
-                let prompt = current.is_none().then(|| view.value("image.prompt", cx)).unwrap_or_default();
-                let nav = keyboard::Grid::new(if current.is_some() { "gallery-keys" } else { "ref-keys" }, items.len(), grid, &scroll, &mut view.keys);
+                let current = match &source { ImageGrid::Gallery(id) => Some(id.as_str()), _ => None };
+                let nav = keyboard::Grid::new(keys, items.len(), grid, &scroll, &mut view.keys);
                 visible.map(|i| nav.cell(i, window, cx, |handle, moved, window, cx| {
                     let asset = &view.data["project"]["assets"][items[i]];
                     if moved.is_some() && current.is_some() {
-                        view.select_gallery_asset(studio::id(asset).to_owned(), current.as_deref());
+                        view.select_gallery_asset(studio::id(asset).to_owned(), current);
                     }
                     let asset = &view.data["project"]["assets"][items[i]];
                     let mut title = format!("#{} · {}", items[i] + 1, label(&asset["name"]));
-                    let (title, selected) = if let Some(current) = &current {
-                        let pinned = asset["id"] == view.form["compareImage"];
-                        if pinned { title = crate::tr_format!("对照 {title}", "Compare {title}"); }
-                        (title, pinned || label(&asset["id"]) == current)
-                    } else {
-                        reference_tile(&view.form["image"], &prompt, &asset["id"], title)
+                    let (title, selected) = match &source {
+                        ImageGrid::Gallery(id) => {
+                            let pinned = asset["id"] == view.form["compareImage"];
+                            if pinned { title = crate::tr_format!("对照 {title}", "Compare {title}"); }
+                            (title, pinned || label(&asset["id"]) == id)
+                        }
+                        ImageGrid::References(marked) => reference_tile(&view.form["image"], marked, &asset["id"], title),
                     };
-                    view.image_tile(asset, current.as_deref(), &title, selected, grid.bounds(i).size.width.as_f32(), handle, window, cx)
+                    view.image_tile(asset, current, &title, selected, grid.bounds(i).size.width.as_f32(), handle, window, cx)
                 })).collect()
             }).unwrap_or_default()
         });

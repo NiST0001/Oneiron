@@ -1,4 +1,4 @@
-# Oneiron 文件核心
+# OneironFiles 文件核心
 
 `oneiron-files` 是独立 Rust 库，单独维护 Cargo 清单和锁文件。Linux、Windows 与 macOS 共用目录、查询、传输和撤销模型。Windows GNU 与 macOS 的 x86_64 目标已通过离线 `cargo check`（含测试代码），链接和实机验证待各平台执行。当前宿主是 [GPUI 文件选择器](../gpui/src/system/file_picker.rs)。独立桌面程序可直接复用这套模型，另接窗口、文件操作入口和偏好存储。
 

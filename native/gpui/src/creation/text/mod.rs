@@ -8,6 +8,9 @@ mod library;
 mod outline;
 mod rich;
 mod review;
+mod vim;
+
+use oneiron_native_dev::scroll::SmoothScrollHandle;
 
 use outline::*;
 
@@ -19,20 +22,22 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Mode { #[default] Code, Render }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum TextSize { Small, #[default] Medium, Large }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TextSize(i32);
+
+impl Default for TextSize {
+    fn default() -> Self { Self(20) }
+}
 
 impl TextSize {
-    pub(super) fn px(self) -> f32 {
-        match self { Self::Small => 18., Self::Medium => 20., Self::Large => 23. }
+    fn px(self) -> f32 { self.0 as f32 }
+    fn line_height(self) -> f32 { (self.px() * 1.65).round() }
+    fn step(self, steps: i32) -> Option<Self> {
+        let next = Self(self.0.saturating_add(steps).clamp(12, 40));
+        (next != self).then_some(next)
     }
-    pub(super) fn line_height(self) -> f32 { (self.px() * 1.65).round() }
-    pub(super) fn smaller(self) -> Option<Self> {
-        match self { Self::Small => None, Self::Medium => Some(Self::Small), Self::Large => Some(Self::Medium) }
-    }
-    pub(super) fn larger(self) -> Option<Self> {
-        match self { Self::Small => Some(Self::Medium), Self::Medium => Some(Self::Large), Self::Large => None }
-    }
+    fn smaller(self) -> Option<Self> { self.step(-1) }
+    fn larger(self) -> Option<Self> { self.step(1) }
 }
 
 const OUTLINE_TEMPLATE: &str = r#"# 故事名
@@ -179,6 +184,12 @@ pub(in crate::creation) struct Desk {
     pub(super) docs_scroll: ScrollHandle,
     pub(super) preview_scroll: ScrollHandle,
     pub(super) font_size: TextSize,
+    zoom_pixels: f32,
+    vim: vim::Mode,
+    vim_keys: Option<gpui::Subscription>,
+    source_motion: SmoothScrollHandle,
+    side_motion: SmoothScrollHandle,
+    preview_motion: SmoothScrollHandle,
     pub(super) focus_mode: bool,
     source_lines: Vec<outline::Line>,
     stats: WritingStats,
@@ -190,13 +201,15 @@ pub(in crate::creation) struct Desk {
 
 impl Default for Desk {
     fn default() -> Self {
+        let preview_scroll = ScrollHandle::new();
         Self { project: String::new(), folder: "text".into(), expanded: BTreeSet::new(),
             search_query: String::new(), search_root: String::new(), selected: String::new(), loaded: String::new(),
             pinned: String::new(), side: None, previous: BTreeMap::new(), report: None,
             docs: BTreeMap::new(), drafts: BTreeMap::new(), dirty: false, mode: Mode::Code,
             editor: None, folds: BTreeMap::new(), no_wrap: false, rich: None, style_palette: None, editor_pending: None, need_read: false,
             pending_read: None, pending_save: None, docs_scroll: ScrollHandle::new(),
-            preview_scroll: ScrollHandle::new(), font_size: TextSize::default(), focus_mode: false,
+            vim: vim::Mode::Off, vim_keys: None, source_motion: SmoothScrollHandle::editor(), side_motion: SmoothScrollHandle::editor(),
+            preview_motion: SmoothScrollHandle::new(preview_scroll.clone()), preview_scroll, font_size: TextSize::default(), zoom_pixels: 0., focus_mode: false,
             source_lines: Vec::new(), stats: WritingStats::default(), outline: Vec::new(), outline_open: false, outline_active: None,
             outline_scroll: ScrollHandle::new() }
     }
@@ -364,6 +377,8 @@ impl CreationPanel {
             Some(draft) => (draft.clone(), *draft != doc.content),
             None => (doc.content.clone(), false),
         };
+        self.text.source_motion.cancel();
+        self.text.preview_motion.cancel();
         self.text.loaded = id.to_owned();
         self.form["scriptPick"] = Value::Null;
         self.text.report = None;

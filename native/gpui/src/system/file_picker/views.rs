@@ -5,8 +5,7 @@ use crate::controls::{RowGrid, SmoothScrollHandle};
 use gpui::{Context, ScrollHandle, Window, div, prelude::*, px, rgb};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum View { #[default] List, Grid, Columns, Details }
+pub(super) use super::places::View;
 
 pub(super) struct Column {
     pub path: PathBuf,
@@ -18,6 +17,8 @@ pub(super) struct Column {
 #[derive(Default)]
 pub(super) struct Views {
     pub mode: View,
+    pub widths: std::collections::HashMap<PathBuf, f32>,
+    pub resize: Option<super::divider::Resize>,
     pub parents: Vec<Column>,
     pub strip: ScrollHandle,
     pub crumbs: ScrollHandle,
@@ -34,13 +35,21 @@ impl Views {
 
 impl Browser {
     pub(super) fn zoom_view(&mut self, delta: i8, window: &mut Window, cx: &mut Context<Self>) {
-        self.views.scale = if delta == 0 { 0 } else { (self.views.scale + delta).clamp(-2, 6) };
-        self.picker.borrow_mut().scale = self.views.scale;
-        self.switch_view(self.views.mode, window, cx);
+        let scale = if delta == 0 { 0 } else { (self.views.scale + delta).clamp(-2, 6) };
+        if scale != self.views.scale { self.apply_view(self.views.mode, scale, window, cx); }
     }
 
     pub(super) fn switch_view(&mut self, mode: View, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker.borrow_mut().view = mode;
+        self.apply_view(mode, self.views.scale, window, cx);
+    }
+
+    fn apply_view(&mut self, mode: View, scale: i8, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_adjustment(window);
+        if (mode, scale) != (self.views.mode, self.views.scale) {
+            self.issue = self.picker.borrow_mut().change_places(super::PlaceEdit::View(mode, scale)).err();
+            if self.issue.is_some() { cx.notify(); return; }
+        }
+        self.views.scale = scale;
         self.views.enlarged = false;
         self.views.mode = mode;
         self.views.grid = None;
@@ -103,7 +112,7 @@ impl Browser {
     pub(super) fn reveal_column(&self) {
         if self.views.mode == View::Columns {
             // The wheel listener precedes the columns so nested lists get first offer.
-            self.views.strip.scroll_to_item(1 + self.views.parents.len() + usize::from(self.image_path().is_some()));
+            self.views.strip.scroll_to_item(1 + 2 * (self.views.parents.len() + usize::from(self.image_path().is_some())));
         }
     }
 
@@ -114,21 +123,23 @@ impl Browser {
     pub(super) fn columns(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let depth = self.views.parents.len();
         let mut strip = div().id("file-columns").flex().flex_1().min_w_0().min_h_0()
-            .smooth_x(window, cx, Some(&self.views.strip)).gap(px(6.));
+            .smooth_x(window, cx, Some(&self.views.strip));
+        let appearance = self.picker.borrow().appearance();
         for index in 0..=depth {
             let active = index == depth;
             let path = self.column_path(index);
             let label = name(path);
+            let width = self.views.widths.get(path).copied().unwrap_or(appearance.column as f32);
             let header = div().w_full().flex_none().truncate().px_2().text_size(px(15.)).line_height(px(28.))
                 .text_color(rgb(if active { self.palette.selection_ink() } else { self.palette.colors().text }))
                 .child(label);
             strip = strip.child(div().id(("file-column", index)).flex().flex_col().h_full().min_h_0()
-                .w(px(224.)).max_w_full().flex_none().gap_1()
-                .when(!active, |d| d.pr_1().border_r_1().border_color(rgb(self.palette.colors().border)))
-                .child(header).child(self.listing((!active).then_some(index), window, cx)));
+                .w(px(width)).flex_none().gap_1()
+                .child(header).child(self.listing((!active).then_some(index), window, cx)))
+                .child(self.divider(Some(index), width, window, cx));
         }
         if let Some(path) = self.image_path() {
-            strip = strip.child(div().w(px(250.)).max_w_full().h_full().flex_none().child(self.picture(path, false, window, cx)));
+            strip = strip.child(div().w(px(appearance.preview as f32)).max_w_full().h_full().flex_none().child(self.picture(path, false, window, cx)));
         }
         strip
     }

@@ -14,13 +14,13 @@ use std::{path::PathBuf, sync::Arc, time::{Instant, Duration}};
 pub(super) enum Cmd {
     NewFile, NewDir, ShowFiles, Rename, Copy, Cut, Paste, CopyPath, Trash, Restore, Delete, Undo, Redo,
     Open, OpenWith, Properties, Pack, Unpack, Favorite, Preview, Back, Apply,
-    Filters, Locations, Visit(PathBuf), Device(String, String), Connect, Recent, Bin,
+    Settings, Filters, Locations, Visit(PathBuf), Device(String, String), Connect, Recent, Bin,
     Kind(Option<bool>), Sort(super::directory::Sort), Group(super::directory::Group), Reverse, Recursive, Reset,
     Tree(PathBuf),
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Rows { Tree, Recent }
+pub(super) enum Rows { Tree, Recent, Settings }
 
 pub(super) struct Sheet {
     pub title: String, pub text: String, pub fields: Vec<(&'static str, Entity<InputState>)>,
@@ -102,15 +102,19 @@ impl Browser {
     }
 
     pub(super) fn present(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_adjustment(window);
         if let Some((_, input)) = sheet.fields.first() {
             input.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); });
         } else { window.focus(&self.list, cx); }
         self.manager.revision += 1;
+        self.views.enlarged = false;
+        self.gestures.reset();
         self.manager.sheet = Some(sheet);
         cx.notify();
     }
 
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_adjustment(window);
         self.manager.sheet = None;
         window.focus(&self.list, cx);
         cx.notify();
@@ -275,6 +279,13 @@ impl Browser {
                 self.visit(base, super::directory::Visit::Refresh, window, cx);
                 return Ok(());
             }
+            Settings => {
+                self.prepare_settings(cx);
+                let mut sheet = Sheet::new(crate::tr_format!("OneironFiles 设置", "OneironFiles Settings"), "");
+                sheet.rows = Some(Rows::Settings);
+                self.present(sheet, window, cx);
+                return Ok(());
+            }
             Back => { self.dismiss(window, cx); return Ok(()); }
             Visit(path) => { self.dismiss(window, cx); self.visit(path, super::directory::Visit::Open, window, cx); return Ok(()); }
             Favorite => { let path = first()?; self.dismiss(window, cx); self.edit_favorite(path, window, cx); return Ok(()); }
@@ -376,7 +387,9 @@ impl Browser {
                     if primary_activation(event) { this.command(act.clone(), window, cx); }
                 }))
         };
-        if let Some(rows) = sheet.rows {
+        if sheet.rows == Some(Rows::Settings) {
+            body = body.child(self.settings_body(window, cx));
+        } else if let Some(rows) = sheet.rows {
             let columns = if rows == Rows::Tree { 2 } else { 1 };
             let owner = cx.weak_entity();
             let layer = crate::controls::content_glass::picker_option(window);
@@ -417,8 +430,11 @@ impl Browser {
             footer = footer.child(popup_button("file-sheet-apply", label, true, p, window, cx).text_color(rgb(p.selection_ink()))
                 .on_click(cx.listener(|this, e, window, cx| { if primary_activation(e) { this.command(Cmd::Apply, window, cx); } })));
         }
-        div().id("file-manager-sheet").size_full().flex().flex_col().p_4().gap_3().track_focus(&self.list)
-            .capture_key_down(cx.listener(Self::key)).child(div().text_size(px(21.)).child(sheet.title.clone()))
+        div().id("file-manager-sheet").size_full().flex().flex_col().px_2().gap_2().track_focus(&self.list)
+            .child(div().relative().flex_none().text_size(px(21.)).truncate()
+                .when(self.settings_open() && p != crate::theme::NativePalette::Contrast, |title| title
+                    .px_3().py_2().child(crate::controls::content_glass::picker_face(window)(10., 0., Some(1.))))
+                .child(sheet.title.clone()))
             .child(style::scroll_viewport("file-sheet-items", &sheet.scroll, p, cx).flex_1().min_h_0().child(body.child(commands).child(fields))).child(footer)
     }
 

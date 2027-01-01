@@ -5,6 +5,7 @@ import {
 } from '../../../shared/desktop-protocol/native-business'
 import type { NativeBusinessContext, NativeBusinessDomain, NativeBusinessDomainName } from './types'
 import { isDesktopInspection } from '../../../shared/slash-commands'
+import { NATIVE_P4_USAGE_OVERVIEWS } from '../../../shared/desktop-protocol/native-p4-usage'
 import { NATIVE_P4_COMMAND_NAVIGATION, parseNativeP4Slash } from '../../../shared/desktop-protocol/native-p4-commands'
 
 const readOperations: Partial<Record<NativeBusinessDomainName, readonly string[]>> = {
@@ -16,7 +17,7 @@ const readOperations: Partial<Record<NativeBusinessDomainName, readonly string[]
   git: ['status', 'diff', 'history', 'worktrees', 'readConflict', 'changes'],
   workflows: ['verification.discover', 'verification.list', 'verification.detail', 'verification.policy.get'],
   sessions: ['snapshot', 'forkPoints', 'revert.status'],
-  usage: ['overview', 'settings'],
+  usage: [...NATIVE_P4_USAGE_OVERVIEWS, 'settings'],
   preferences: ['read', 'session.read', 'about', 'about.page', 'update.check', 'diagnostics.read'],
   notifications: ['settings'],
   plugins: ['snapshot', 'catalog', 'installed', 'operation'],

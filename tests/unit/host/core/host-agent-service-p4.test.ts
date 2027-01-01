@@ -302,6 +302,27 @@ it.each(['A→B→A', 'view epoch', 'view ABA', 'client'] as const)('rejects a l
   } finally { receipt.resolve(); await h.close() }
 })
 
+it('routes saved and live reads to the global ledger without full collection', async () => {
+  const { service } = await open()
+  try {
+    const saved = vi.spyOn(UsageLedger.prototype, 'getSavedOverview')
+    const live = vi.spyOn(UsageLedger.prototype, 'getLiveOverview').mockResolvedValue(null)
+    const collect = vi.spyOn(UsageLedger.prototype, 'getDisplayOverview')
+    const args = { month: '2026-06', startDay: 23 }
+    await expect(service.request(wire({ domain: 'usage', operation: 'savedOverview', target: null,
+      args, intentRevision: 1 }))).resolves.toMatchObject({
+      payload: { scope: 'global', costBasis: 'sdk-estimate-usd', overview: null }
+    })
+    await expect(service.request(wire({ domain: 'usage', operation: 'liveOverview', target: null,
+      args, intentRevision: 2 }))).resolves.toMatchObject({
+      payload: { scope: 'global', costBasis: 'sdk-estimate-usd', overview: null }
+    })
+    expect(saved).toHaveBeenCalledExactlyOnceWith(args)
+    expect(live).toHaveBeenCalledExactlyOnceWith(args)
+    expect(collect).not.toHaveBeenCalled()
+  } finally { await service.shutdown() }
+})
+
 it('forwards the saved period and collection time when another usage writer is active', async () => {
   const { paths, service } = await open()
   const path = join(paths.userData, 'oneiron-usage-ledger.json')

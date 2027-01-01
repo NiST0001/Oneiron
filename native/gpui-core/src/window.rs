@@ -5509,6 +5509,11 @@ impl Window {
         self.insert_quad(quad);
     }
 
+    /// Attach the file-window optics to the scene currently being painted.
+    pub fn set_picker_optics(&mut self, optics: [[f32; 4]; 3]) {
+        self.next_frame.scene.picker_optics = Some(optics);
+    }
+
     fn insert_quad(&mut self, quad: Quad) {
         let has_background = !quad.background.is_transparent();
         let has_border =

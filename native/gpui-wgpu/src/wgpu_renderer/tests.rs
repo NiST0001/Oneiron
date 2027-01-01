@@ -267,7 +267,7 @@ fn headless_picker_glass_samples_only_lower_draws() -> anyhow::Result<()> {
     scene.insert_primitive(solid_quad(20., 10., 3., 44., white));
     let mut face = solid_quad(8., 8., 80., 48., white);
     face.corner_radii = gpui::Corners::<gpui::Pixels>::from(10.).scale(1.);
-    face.background = gpui::Background::picker_glass([48., 32.], [0., 0.], 1., 0., false);
+    face.background = gpui::Background::picker_glass([48., 32.], [0., 0.], 1., 0., false).picker_card(9., 1.);
     scene.insert_primitive(face);
     scene.insert_primitive(solid_quad(38., 28., 4., 8., white));
     scene.insert_primitive(solid_quad(52., 10., 2., 20., white));
@@ -286,6 +286,8 @@ fn headless_picker_glass_samples_only_lower_draws() -> anyhow::Result<()> {
     let (_, _, pixels) = renderer.read_pixels()?;
     let pixel = |x: usize, y: usize| &pixels[(y * 96 + x) * 4..][..4];
     assert_eq!(pixel(8, 8), [0; 4]);
+    assert_eq!(pixel(11, 11), [0; 4]);
+    assert!(pixel(13, 13)[3] > 0);
     assert!((1..255).contains(&pixel(67, 32)[3]));
     assert!(pixel(24, 32)[0] > pixel(67, 32)[0] + 10);
     assert!(pixel(21, 32)[0] < 240);

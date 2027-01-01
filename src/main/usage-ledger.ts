@@ -2,7 +2,8 @@ import { lstat, opendir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import type { UsageLedgerCollector, UsageOverview, UsageOverviewQuery, UsageOverviewWarning } from '../shared/usage-overview'
 import { cycleMonth, usageDayPeriod, usagePeriod, usageYearPeriod, validateUsageOverviewQuery } from '../shared/usage-period'
-import { readSessionUsageSnapshot, sessionUsageFileStamp, SessionUsageReadError, type SessionUsageSnapshot } from './agent/session-token-total'
+import { aggregateIndex, appendAggregate, readAggregate } from './usage-aggregate'
+import { createSessionUsageReader, readSessionUsageSnapshot, sessionUsageFileStamp, SessionUsageReadError, type SessionUsageSnapshot } from './agent/session-token-total'
 import {
   addUsage, checkDirectories, directoryProof, UsageLedgerError, UsageLedgerStore, usageHash, zeroUsage,
   type LedgerDocument, type LedgerReceipt, type LedgerSession
@@ -26,6 +27,7 @@ interface AliasProof {
   id: string
   receipt: string
   stamp: string
+  device: bigint
   directories: Awaited<ReturnType<typeof directoryProof>>
 }
 interface TransactionIndex {
@@ -34,8 +36,6 @@ interface TransactionIndex {
   aliases: Map<string, { session: LedgerSession; alias: LedgerSession['aliases'][number] }>
 }
 interface Resolution {
-  records: Map<string, LedgerReceipt>
-  recordSessions: Map<string, string>
   resolved: Set<string>
   unresolved: Set<string>
   conflicts: Set<string>
@@ -49,8 +49,8 @@ class AliasConflict extends UsageLedgerError {
   constructor(readonly changed: boolean) { super('collection-failed') }
 }
 
-function snapshotProof(path: string, snapshot: SessionUsageSnapshot, directories: AliasProof['directories']): AliasProof {
-  return { path, id: sessionHash(snapshot.id), receipt: snapshot.receipt, stamp: snapshot.stamp, directories }
+function snapshotProof(path: string, snapshot: SessionUsageSnapshot, device: bigint, directories: AliasProof['directories']): AliasProof {
+  return { path, id: sessionHash(snapshot.id), receipt: snapshot.receipt, stamp: snapshot.stamp, device, directories }
 }
 
 /** Build only inside the owning store transaction; merge keeps both maps current. */
@@ -64,7 +64,7 @@ function indexTransaction(data: LedgerDocument): TransactionIndex {
 }
 
 /** Only this transaction's sources can establish edges; publication verifies them together. */
-function bindLineage(index: TransactionIndex, proofs: Map<string, AliasProof>): boolean {
+function bindLineage(index: TransactionIndex, proofs: Map<string, AliasProof>, sources: AliasProof[]): boolean {
   let changed = false
   for (const session of index.data.sessions) {
     if (!session.parent || session.parentId) continue
@@ -72,6 +72,12 @@ function bindLineage(index: TransactionIndex, proofs: Map<string, AliasProof>): 
     const current = index.aliases.get(session.parent)
     if (!proof || !current || current.session.id !== proof.id || current.alias.conflict
       || current.alias.receipt !== proof.receipt || current.alias.stamp !== proof.stamp) continue
+    // An earlier batch may have committed these aliases before this edge existed.
+    sources.push(proof)
+    for (const alias of session.aliases) {
+      const child = proofs.get(alias.path)
+      if (child?.id === session.id) sources.push(child)
+    }
     session.parentId = proof.id
     changed = true
   }
@@ -84,7 +90,10 @@ function bindLineage(index: TransactionIndex, proofs: Map<string, AliasProof>): 
  * short). No text/clock/usage-equality matching, and no parent-path file reads.
  * Each receipt is visited once; the explicit stack also bounds deep fork chains.
  */
-function resolveLineage(data: LedgerDocument): Resolution {
+type ReadReceipts = (session: LedgerSession) => LedgerReceipt[]
+type AcceptReceipt = (session: string, receipt: LedgerReceipt) => void
+
+function resolveLineage(data: LedgerDocument, accept?: AcceptReceipt, read: ReadReceipts = s => s.receipts): Resolution {
   const children = new Map<string, LedgerSession[]>()
   const sessions = new Map(data.sessions.map(session => [session.id, session]))
   const roots: LedgerSession[] = []
@@ -99,7 +108,7 @@ function resolveLineage(data: LedgerDocument): Resolution {
       }
     }
   }
-  const result: Resolution = { records: new Map(), recordSessions: new Map(), resolved: new Set(), unresolved: new Set(), conflicts: new Set() }
+  const result: Resolution = { resolved: new Set(), unresolved: new Set(), conflicts: new Set() }
   type Active = { receipt: LedgerReceipt; canonical: string }
   const entries = new Map<string, Active>()
   const events = new Map<string, Active>()
@@ -114,9 +123,9 @@ function resolveLineage(data: LedgerDocument): Resolution {
     }
     const addedEntries: string[] = []
     const addedEvents: string[] = []
-    const ownRecords: string[] = []
+    const ownRecords: LedgerReceipt[] = []
     let conflict = false
-    for (const receipt of frame.session.receipts) {
+    for (const receipt of read(frame.session)) {
       const byEntry = entries.get(receipt.entry)
       const byEvent = receipt.event ? events.get(receipt.event) : undefined
       if ((byEntry && !sameProof(byEntry.receipt, receipt))
@@ -126,19 +135,15 @@ function resolveLineage(data: LedgerDocument): Resolution {
       const active = { receipt, canonical }
       if (!byEntry) { entries.set(receipt.entry, active); addedEntries.push(receipt.entry) }
       if (receipt.event && !byEvent) { events.set(receipt.event, active); addedEvents.push(receipt.event) }
-      if (!byEntry && !byEvent) {
-        result.records.set(canonical, receipt)
-        result.recordSessions.set(canonical, frame.session.id)
-        ownRecords.push(canonical)
-      }
+      if (!byEntry && !byEvent) ownRecords.push(receipt)
     }
     if (conflict) {
       for (const key of addedEntries) entries.delete(key)
       for (const key of addedEvents) events.delete(key)
-      for (const key of ownRecords) { result.records.delete(key); result.recordSessions.delete(key) }
       result.conflicts.add(frame.session.id)
       continue
     }
+    if (accept) for (const receipt of ownRecords) accept(frame.session.id, receipt)
     result.resolved.add(frame.session.id)
     stack.push({ session: frame.session, exit: { entries: addedEntries, events: addedEvents } })
     for (const session of children.get(frame.session.id) ?? []) stack.push({ session })
@@ -148,7 +153,7 @@ function resolveLineage(data: LedgerDocument): Resolution {
 }
 
 /** Validate a whole snapshot before adding anything; old receipt evidence is immutable. */
-function mergeSnapshot(index: TransactionIndex, path: string, snapshot: SessionUsageSnapshot): boolean {
+function mergeSnapshot(index: TransactionIndex, path: string, snapshot: SessionUsageSnapshot, additions: Array<{ session: string; receipt: LedgerReceipt }>): boolean {
   const id = sessionHash(snapshot.id)
   const alias = pathHash(path)
   const parent = snapshot.parentSession ? pathHash(snapshot.parentSession) : undefined
@@ -169,9 +174,11 @@ function mergeSnapshot(index: TransactionIndex, path: string, snapshot: SessionU
   const previous = new Map(existing?.receipts.map(receipt => [receipt.entry, receipt]))
   const events = new Map(existing?.receipts.filter(receipt => receipt.event).map(receipt => [receipt.event!, receipt.eventDigest]))
   const added: LedgerReceipt[] = []
+  const canonical: LedgerReceipt[] = []
   for (const receipt of incoming) {
     const old = previous.get(receipt.entry)
     if (old && !sameProof(old, receipt)) throw unavailable()
+    if (!old && (!receipt.event || !events.has(receipt.event))) canonical.push(receipt)
     if (receipt.event) {
       const event = events.get(receipt.event)
       if (event !== undefined && event !== receipt.eventDigest) throw unavailable()
@@ -179,6 +186,7 @@ function mergeSnapshot(index: TransactionIndex, path: string, snapshot: SessionU
     }
     if (!old) { added.push(receipt); previous.set(receipt.entry, receipt) }
   }
+  if (existing) for (const receipt of canonical) additions.push({ session: id, receipt })
   const oldAlias = known?.alias
   if (existing) {
     for (const receipt of added) existing.receipts.push(receipt)
@@ -266,12 +274,16 @@ async function discover(root: string, directoryProofs: Map<string, AliasProof['d
   return result
 }
 
+class SourceChanged extends UsageLedgerError {
+  constructor() { super('collection-failed') }
+}
+
 /** Reuse transaction-local identities; each phase still checks their current paths. */
 async function verifySources(proofs: AliasProof[]): Promise<void> {
   const directories = new Map<string, AliasProof['directories'][number]>()
   const checkFile = async (proof: AliasProof): Promise<void> => {
     const current = await lstat(proof.path, { bigint: true })
-    if (!current.isFile() || current.isSymbolicLink() || sessionUsageFileStamp(current) !== proof.stamp) throw unavailable()
+    if (!current.isFile() || current.isSymbolicLink() || current.dev !== proof.device || sessionUsageFileStamp(current) !== proof.stamp) throw new SourceChanged()
   }
   for (const proof of proofs) {
     await checkFile(proof)
@@ -286,7 +298,8 @@ async function verifySources(proofs: AliasProof[]): Promise<void> {
   for (const proof of proofs) await checkFile(proof)
 }
 
-function overview(data: LedgerDocument, collection: Collection, unverifiedSources: number, query?: UsageOverviewQuery, resolution = resolveLineage(data)): UsageOverview {
+function overview(data: LedgerDocument, collection: Collection, unverifiedSources: number, query?: UsageOverviewQuery,
+  read?: ReadReceipts, index?: ReturnType<typeof aggregateIndex>): UsageOverview {
   const totals = zeroUsage()
   const byProject = new Map<string, UsageOverview['byProject'][number]>()
   const byModel = new Map<string, UsageOverview['byModel'][number]>()
@@ -311,15 +324,15 @@ function overview(data: LedgerDocument, collection: Collection, unverifiedSource
   }
   if (!period) for (const session of data.sessions) project(session.cwd).sessions++
   let firstRecordAt: number | null = null
-  for (const [key, receipt] of resolution.records) {
+  const resolution = resolveLineage(data, (id, receipt) => {
+    index?.add(id, receipt)
     availableMonths.add(cycleMonth(receipt.at, startDay))
     const recordDate = new Date(receipt.at).toISOString().slice(0, 10)
     availableYears.add(recordDate.slice(0, 4))
     availableDates.add(recordDate)
-    if (period && (receipt.at < period.startAt || receipt.at >= period.endAt)) continue
+    if (period && (receipt.at < period.startAt || receipt.at >= period.endAt)) return
     records++
     if (period) {
-      const id = resolution.recordSessions.get(key)!
       sessions.add(id)
       const ids = projectSessions.get(receipt.cwd) ?? new Set<string>()
       ids.add(id)
@@ -341,7 +354,7 @@ function overview(data: LedgerDocument, collection: Collection, unverifiedSource
       addUsage(day.usage, receipt.usage)
     }
     firstRecordAt = firstRecordAt === null ? receipt.at : Math.min(firstRecordAt, receipt.at)
-  }
+  }, read)
   const warnings = new Set<UsageOverviewWarning>()
   const hasConflicts = resolution.conflicts.size > 0 || data.sessions.some(session => session.aliases.some(alias => alias.conflict))
   if (collection.failed || hasConflicts) warnings.add('collection-failed')
@@ -371,9 +384,10 @@ function overview(data: LedgerDocument, collection: Collection, unverifiedSource
 /** Local, serialized collection. Background work yields; foreground reads all files. */
 export class UsageLedger implements UsageLedgerCollector {
   private readonly store: UsageLedgerStore
+  private readonly readUsage = createSessionUsageReader((...args) => readSessionUsageSnapshot(...args))
   private readonly root: string
   private tail: Promise<unknown> = Promise.resolve()
-  private overviewPending: Promise<{ data: LedgerDocument; collection: Collection; unverifiedSources: number }> | undefined
+  private overviewPending: Promise<{ data: LedgerDocument; collection: Collection; unverifiedSources: number; full?: UsageOverview }> | undefined
   private overviewQueries = new Map<string, Promise<UsageOverview>>()
   private dirty = new Set<string>()
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -383,6 +397,7 @@ export class UsageLedger implements UsageLedgerCollector {
   private backgroundStopped = false
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined
   private foregroundRequests = 0
+  private lastLive?: string
 
   private readonly botSessionRoots?: () => Promise<Scan>
 
@@ -437,7 +452,7 @@ export class UsageLedger implements UsageLedgerCollector {
       this.backgroundTimer = undefined
       // Queue the single catch-up scan behind any active notification pass.
       void this.enqueue(async () => {
-        if (!this.backgroundActive()) return
+        if (!this.backgroundActive() || this.overviewPending) return
         try { await this.collect(undefined, true) } catch { /* Foreground reports actual read failures. */ }
       })
     }, SETTLE_MS)
@@ -460,10 +475,11 @@ export class UsageLedger implements UsageLedgerCollector {
   }
 
   private async yieldCollection(background: boolean): Promise<void> {
-    // A queued panel read promotes an in-flight scan instead of waiting behind
-    // its low-power sleeps. Neither route blocks Electron's event loop.
-    await new Promise<void>(resolve => setTimeout(resolve,
-      background && !this.foregroundRequests ? BACKGROUND_YIELD_MS : 0))
+    if (background && !this.foregroundRequests) {
+      await new Promise<void>(resolve => setTimeout(resolve, BACKGROUND_YIELD_MS))
+    } else {
+      await new Promise<void>(resolve => setImmediate(resolve))
+    }
   }
 
   private drain(final = false): Promise<void> {
@@ -493,12 +509,17 @@ export class UsageLedger implements UsageLedgerCollector {
   }
 
   private async collect(paths?: string[], background = false, required = false,
-    assertCurrent?: () => Promise<void>): Promise<{ data: LedgerDocument; collection: Collection }> {
+    assertCurrent?: () => Promise<void>): Promise<{ data: LedgerDocument; collection: Collection; full?: UsageOverview }> {
     const yieldWork = () => this.yieldCollection(background)
     const shouldContinue = () => !background || this.backgroundActive() || this.foregroundRequests > 0
     const sources: AliasProof[] = []
+    let full: UsageOverview | undefined
     const partial = !required && (background || paths !== undefined)
-    const result = await this.store.transaction(async (data, hydrate) => {
+    const additions: Array<{ session: string; receipt: LedgerReceipt }> = []
+    let canAppend = !required
+    let previousRevision = 0
+    const result = await this.store.transaction(async (data, hydrate, db, checkpoint) => {
+      previousRevision = data.revision
       await assertCurrent?.()
       // Required archival needs an existing history root, including an empty directory.
       if (required && !paths) await directoryProof(this.root)
@@ -534,6 +555,7 @@ export class UsageLedger implements UsageLedgerCollector {
         discoveryIncomplete: scan.failed, failed: scan.failed }
       let dirty = data.revision === 0
       const proofs = new Map<string, AliasProof>()
+      let batchFiles = 0
       const ordered = scan.paths.slice().sort()
       for (let index = 0; index < ordered.length; index++) {
         const path = ordered[index]
@@ -554,16 +576,23 @@ export class UsageLedger implements UsageLedgerCollector {
           const known = transaction.aliases.get(pathHash(path))
           const previous = known?.alias
           if (!required && previous && !previous.conflict && previous.stamp === sessionUsageFileStamp(size)) {
-            const proof = { path, id: known!.session.id, receipt: previous.receipt, stamp: previous.stamp, directories }
+            const proof = { path, id: known!.session.id, receipt: previous.receipt, stamp: previous.stamp, device: size.dev, directories }
             sources.push(proof)
             proofs.set(pathHash(path), proof)
           } else {
-            const snapshot = await readSessionUsageSnapshot(path, undefined, { yield: yieldWork })
-            const proof = snapshotProof(path, snapshot, directories)
+            // Each async read already yields to Node. Throttle idle scans once per 64 chunks.
+            let chunks = 0
+            const snapshot = await this.readUsage(path, undefined, {
+              db: required ? undefined : db,
+              yield: background ? async () => { if (++chunks % 64 === 0) await yieldWork() } : undefined
+            })
+            const proof = snapshotProof(path, snapshot, size.dev, directories)
             sources.push(proof)
             const existing = transaction.sessions.get(proof.id)
-            if (partial && existing) hydrate(existing)
-            dirty = mergeSnapshot(transaction, path, snapshot) || dirty
+            if (!required && existing) hydrate(existing)
+            batchFiles++
+            if (!existing || !previous || previous.conflict) canAppend = false
+            dirty = mergeSnapshot(transaction, path, snapshot, additions) || dirty
             proofs.set(pathHash(path), proof)
             const session = transaction.sessions.get(proof.id)!
             if (required && snapshot.parentSession && !session.parentId) {
@@ -573,7 +602,7 @@ export class UsageLedger implements UsageLedgerCollector {
               if (parent && !parent.alias.conflict) {
                 const parentDirectories = await directoriesFor(dirname(parentPath))
                 const parentProof = { path: parentPath, id: parent.session.id, receipt: parent.alias.receipt,
-                  stamp: parent.alias.stamp, directories: parentDirectories }
+                  stamp: parent.alias.stamp, device: (await lstat(parentPath, { bigint: true })).dev, directories: parentDirectories }
                 sources.push(parentProof)
                 proofs.set(session.parent!, parentProof)
               }
@@ -590,29 +619,97 @@ export class UsageLedger implements UsageLedgerCollector {
           collection.unavailable++
           if (!(error instanceof SessionUsageReadError)) collection.failed = true
         }
+        // Migration and explicit archival keep their original single-commit semantics.
+        if (!required && checkpoint && dirty && batchFiles >= 16 && index + 1 < ordered.length) {
+          await checkpoint(() => verifySources(sources))
+          batchFiles = 0
+          dirty = false
+          sources.length = 0
+          additions.length = 0
+          canAppend = false
+        }
       }
-      dirty = bindLineage(transaction, proofs) || dirty
+      if (bindLineage(transaction, proofs, sources)) {
+        dirty = true
+        canAppend = false
+      }
       const resolution = required ? resolveLineage(data) : undefined
       if (required && (scan.failed || collection.failed || collection.unavailable > 0 || collection.successful.size !== scan.paths.length
         || [...proofs.values()].some(proof => !resolution!.resolved.has(proof.id)))) throw unavailable()
       // Background changes validate individual receipts; full projections require all ancestors.
-      if (dirty && !partial) overview(data, collection, 0, undefined, resolution)
+      if (dirty && required) overview(data, collection, 0)
       return { dirty, value: collection }
-    }, async () => { await verifySources(sources); await assertCurrent?.() }, partial)
-    return { data: result.data, collection: result.value }
+    }, async () => { await verifySources([...new Set(sources)]); await assertCurrent?.() }, !required, required ? undefined : (db, data, collection, read) => {
+      const changed = data.revision !== previousRevision
+      const appended = canAppend && changed && !collection.failed && appendAggregate(db, data, previousRevision, additions)
+      if (partial && (!changed || appended || !readAggregate(db))) return
+      // Clean scans can validate files using just the headers and the published index.
+      const cached = !collection.failed && !this.failures.size && readAggregate(db)
+      if (cached && cached.revision === data.revision && !cached.warnings.length) {
+        cached.coverage.discoveredSessions = collection.discovered.length
+        cached.coverage.collectedSessions = collection.successful.size
+        full = cached
+        return
+      }
+      const index = aggregateIndex(data)
+      full = overview(data, collection, this.failures.size - collection.unavailable, undefined, read, index)
+      if (partial) {
+        const prior = readAggregate(db)!
+        full.coverage.discoveredSessions = prior.coverage.discoveredSessions
+        full.coverage.collectedSessions = prior.coverage.collectedSessions
+      }
+      index.save(db, full)
+    })
+    return { data: result.data, collection: result.value, full }
   }
 
-  /** Display can still filter the last published revision while another writer owns the lock. */
+  /** Visible panels promote only the pending notification batch, never a directory scan. */
+  async getLiveOverview(query?: UsageOverviewQuery): Promise<UsageOverview | null> {
+    const selection = validateUsageOverviewQuery(query)
+    if (this.backgroundActive() && (this.dirty.size || this.scheduled)) {
+      this.foregroundRequests++
+      try { await this.drain() } finally { this.foregroundRequests-- }
+    }
+    return this.store.readSnapshot((db, revision, load, read) => {
+      const key = JSON.stringify([revision, selection, new Date().toISOString().slice(0, 10)])
+      if (!revision || this.lastLive === key) return null
+      const cached = readAggregate(db, selection)
+      const result = cached?.revision === revision ? cached : overview(load(), {
+        discovered: [], successful: new Set(), unavailable: 0, discoveryIncomplete: false, failed: false
+      }, this.failures.size, selection, read)
+      this.lastLive = key
+      return result
+    })
+  }
+
+  /** A separate read transaction lets the panel switch periods during collection. */
+  async getSavedOverview(query?: UsageOverviewQuery): Promise<UsageOverview | null> {
+    const selection = validateUsageOverviewQuery(query)
+    return this.store.readSnapshot((db, revision, load, read) => {
+      if (!revision) return null
+      const cached = readAggregate(db, selection)
+      if (cached && cached.revision <= revision) return cached
+      // A pre-index ledger can still display its last committed totals on first open.
+      return overview(load(), {
+        discovered: [], successful: new Set(), unavailable: 0, discoveryIncomplete: false, failed: false
+      }, 0, selection, read)
+    })
+  }
+
+  /** A busy writer or a changing source leaves the last published revision available. */
   async getDisplayOverview(query?: UsageOverviewQuery): Promise<UsageOverview> {
     const selection = validateUsageOverviewQuery(query)
     try {
       return await this.getOverview(selection)
     } catch (error) {
-      if (!(error instanceof UsageLedgerError) || error.code !== 'ledger-locked') throw error
+      const warning = error instanceof SourceChanged ? 'source-changed'
+        : error instanceof UsageLedgerError && error.code === 'ledger-locked' ? 'ledger-locked' : undefined
+      if (!warning) throw error
       return this.enqueue(async () => {
-        const data = await this.store.readPublished()
-        const saved = overview(data, { discovered: [], successful: new Set(), unavailable: 0, discoveryIncomplete: false, failed: false }, 0, selection)
-        saved.warnings.push('ledger-locked')
+        const saved = await this.getSavedOverview(selection) ?? overview(await this.store.readPublished(), {
+          discovered: [], successful: new Set(), unavailable: 0, discoveryIncomplete: false, failed: false
+        }, 0, selection)
+        saved.warnings.push(warning)
         return saved
       })
     }
@@ -627,10 +724,23 @@ export class UsageLedger implements UsageLedgerCollector {
     if (!this.overviewPending) {
       this.foregroundRequests++
       const operation = this.enqueue(async () => {
-        const snapshot = await this.collect()
-        // Each unavailable file in this scan already has one entry in failures.
-        // Older failures outside this scan are gaps in history, not a failed refresh.
-        return { ...snapshot, unverifiedSources: this.failures.size - snapshot.collection.unavailable }
+        // Only consume notifications already covered by this committed scan.
+        const pending = this.dirty
+        this.dirty = new Set()
+        try {
+          const snapshot = await this.collect()
+          for (const path of snapshot.collection.successful) pending.delete(path)
+          if (this.backgroundTimer) {
+            clearTimeout(this.backgroundTimer)
+            this.backgroundTimer = undefined
+          }
+          return { ...snapshot, unverifiedSources: this.failures.size - snapshot.collection.unavailable }
+        } finally {
+          if (this.backgroundEnabled) {
+            for (const path of pending) this.dirty.add(path)
+            if (this.dirty.size) this.arm()
+          }
+        }
       })
       // Queries share actual collection/FD closes, never another query's projection.
       this.overviewPending = operation.finally(() => {
@@ -639,7 +749,20 @@ export class UsageLedger implements UsageLedgerCollector {
         this.foregroundRequests--
       })
     }
-    const result = this.overviewPending.then(({ data, collection, unverifiedSources }) => overview(data, collection, unverifiedSources, selection))
+    const result = this.overviewPending.then(async ({ data, collection, unverifiedSources, full }) => {
+      if (full && !selection?.date && !selection?.month && !selection?.year && (selection?.startDay ?? 1) === 1) return full
+      if (full) {
+        const indexed = await this.store.readSnapshot((db, revision, load, read) => {
+          const value = readAggregate(db, selection)
+          if (value && value.revision === data.revision && revision === data.revision) {
+            return { ...value, coverage: full.coverage, warnings: full.warnings }
+          }
+          return overview(load(), collection, unverifiedSources, selection, read)
+        })
+        if (indexed) return indexed
+      }
+      return overview(data, collection, unverifiedSources, selection)
+    })
     this.overviewQueries.set(key, result)
     return result
   }

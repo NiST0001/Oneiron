@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { recover } from '../../../../src/main/bots/evolution/rhythm'
-import { botSettings } from '../../../../src/shared/bots'
+import { botSettings, mindOf } from '../../../../src/shared/bots'
 import { createBotRuntime } from '../../../../src/main/bots/runtime'
 import { perceptionContext, ReadyWindows, windowPayload, windowPlans, windowWaits, type Ticket } from '../../../../src/main/bots/perception/windows'
 
@@ -19,7 +19,7 @@ function request(id: string, externalChannel = true, reading = false) {
 async function scenario(independent: boolean, run: (env: {
   runtime: Awaited<ReturnType<typeof createBotRuntime>>; hooks: Record<string, (...args: any[]) => any>
   rhythm(): Promise<ReturnType<typeof recover>>; ctx: any; release(): void; calls: { name: string; payload: any }[]
-}) => Promise<void>, privateActive = false, social?: number, embedding = true) {
+}) => Promise<void>, privateActive = false, social?: number, embedding = true, growth = false) {
   const root = await mkdtemp(join(tmpdir(), 'shared-think-'))
   try {
     await mkdir(join(root, 'runtime'))
@@ -29,6 +29,7 @@ async function scenario(independent: boolean, run: (env: {
       await writeFile(join(root, 'runtime', 'reflection.json'), JSON.stringify({ rhythm, recent: [] }))
     }
     const model = { provider: 'fixture', id: 'test' }, settings = botSettings('cognition')
+    if (growth) settings.mind = { ...mindOf(settings), personality: true, growth: true }
     settings.channelIndependentContext = independent
     settings.modelMemory = true
     settings.autoMemory = false
@@ -54,7 +55,8 @@ async function scenario(independent: boolean, run: (env: {
       const text = task.name === 'understanding' ? JSON.stringify({ dialogue: ['核实'], waits: payload.windows?.filter((w: any) => w.room?.name === '续等').map((w: any) => ({ window: w.window, waitSeconds: 3 })) })
         : task.name === 'decision' ? JSON.stringify(payload.windows ? { windows: payload.windows.map((w: any) =>
           w.name === '静默' ? { window: w.window, endTurn: true } : { window: w.window, goal: w.name, replySeq: 2, memoryRequest: w.name + '记忆' }).reverse() }
-          : { goal: payload.room?.name ?? '软件内私聊' }) : payload.decision
+          : { goal: payload.room?.name ?? '软件内私聊', ...(growth && { psyche: {
+            voice: { seq: 2, try: '接梗', phrase: '猫饼', context: '开玩笑' } } }) }) : payload.decision
       return { name: task.name, status: 'completed', text }
     }, root, [], () => true)
     await runtime.extension({ on(key: string, fn: any) { hooks[key] = fn }, getActiveTools: () => [], setActiveTools() {} } as any)
@@ -63,6 +65,21 @@ async function scenario(independent: boolean, run: (env: {
     await hooks.session_shutdown!()
   } finally { await rm(root, { force: true, recursive: true }) }
 }
+
+it('passes the chosen style to action and learns the local phrase only from its own window', () =>
+  scenario(false, async ({ runtime, calls, rhythm }) => {
+    const input = request('猫饼')
+    const reply = JSON.parse(await runtime.group(input, false))
+    expect(calls.map(row => row.name)).toEqual(['understanding', 'decision', 'group'])
+    expect(calls[1]!.payload.outputFormat).toContain('psyche.voice')
+    expect(calls[2]!.payload.expressionTrial).toContain('接梗')
+    expect((await rhythm()).voice?.[0]?.last).toBeUndefined()
+    await runtime.group(JSON.stringify({ ...JSON.parse(input), delivery: { memory: reply.channelMemory, sent: '一张猫饼' } }), false)
+    expect((await rhythm()).voice?.[0]?.last).toMatchObject({ habit: '接梗', phrase: '猫饼' })
+    await runtime.group(request('隔壁'), false)
+    expect(calls[4]!.payload.psyche.windows[0].voice).toBeUndefined()
+    expect((await rhythm()).voice?.find(row => row.room === '隔壁')?.phrases).toBeUndefined()
+  }, false, undefined, false, true))
 
 it.each([true, false])('settles a group conversation only on a nonempty delivery (external: %s)', external =>
   scenario(false, async ({ runtime, rhythm, calls }) => {

@@ -68,10 +68,15 @@ impl Daily {
         }));
         view.update(cx, |this, cx| {
             if Rc::ptr_eq(&this.snapshot, &snapshot) && this.metric == metric && this.palette == palette { return; }
-            let current = this.series.days.get(this.selected).map(|d| d.date);
-            this.series = Series::new(&snapshot, metric);
-            this.selected = this.series.days.iter().position(|d| Some(d.date) == current)
-                .unwrap_or_else(|| this.series.days.len().saturating_sub(1));
+            if this.metric != metric || this.snapshot["daily"] != snapshot["daily"] {
+                let current = this.series.days.get(this.selected).map(|d| d.date);
+                this.series = Series::new(&snapshot, metric);
+                this.selected = this.series.days.iter().position(|d| Some(d.date) == current)
+                    .unwrap_or_else(|| this.series.days.len().saturating_sub(1));
+            } else if this.palette == palette {
+                this.snapshot = snapshot;
+                return;
+            }
             this.snapshot = snapshot;
             this.metric = metric;
             this.palette = palette;

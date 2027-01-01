@@ -126,7 +126,7 @@ impl CreationPanel {
         let pinned = history.iter().copied().find(|&i| assets[i]["id"] == self.form["compareImage"]);
         let index = image_index(project, &history, &self.selected);
         let count = history.len();
-        let grid = self.image_grid(history, index.map(|i| studio::id(&assets[i]).to_owned()), window, cx);
+        let grid = self.image_grid(history, ImageGrid::Gallery(index.map_or("", |i| studio::id(&assets[i])).to_owned()), window, cx);
         let grid = self.folder_motion("gallery-navigation", &self.asset_folder().unwrap_or_default(), String::new(), grid, window, cx);
         let gallery = self.module_asset_menu(pane(p, cx), None, cx)
             .child(style::actions().flex_none().justify_between()

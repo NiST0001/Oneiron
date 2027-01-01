@@ -5,6 +5,7 @@ import { fulfillmentPrompt } from '../feedback/fulfillment'
 import { goalActivity, reviewPrompt } from '../autonomy/goal-schedule'
 import { planPrompt, pendingPlans } from '../feedback/plans'
 import { goalPrompt } from '../thinking/long-term'
+import { personalVoice } from './voice'
 import { learning } from './personality'
 import { dissonanceContext, dissonancePrompt, introspect, introspectionPrompt, recordDissonance } from './dissonance'
 import { publishInitiative, type Immediate, type Publish } from '../autonomy/initiative'
@@ -137,7 +138,7 @@ export function botState(root: string, call: BotChannel, random = Math.random, c
     const people = mind.people ? { contacts, discovery: '对照人物档案和原文，主动找出遗漏的人物、称呼与身份' +
       (mind.network ? '，梳理谁与谁存在何种关系，区分提议、转述、确认与解除' : '') + '，逐项注明原记忆 ID。' } : {}
     const options = reviewOptions(current, drive)
-    const idea = { direction, source, socialPace: conversationPace(current.affect), need, events, motivations: thoughtMotives(triggers, thread, related || undefined), opportunities: seen.map(cue => cue.label), ...options, interestNames: interests.map(i => i.topic), thread, cues, recentIds: recent.map(m => m.id), revisit, relatedInterest: related?.topic, ...(mind.mood && { moodShift }),
+    const idea = { direction, source, ...(mind.growth && { personalVoice: personalVoice(current, current.at) }), socialPace: conversationPace(current.affect), need, events, motivations: thoughtMotives(triggers, thread, related || undefined), opportunities: seen.map(cue => cue.label), ...options, interestNames: interests.map(i => i.topic), thread, cues, recentIds: recent.map(m => m.id), revisit, relatedInterest: related?.topic, ...(mind.mood && { moodShift }),
       lastPrivateInteraction: lastInteraction ? localTime(new Date(lastInteraction)) : undefined }
     const role = (key: Stage) => mind.organize && !revisit ? prompts[key] : '每轮根据本组经历完成' +
       ({ understanding: '证据梳理', decision: '判断变化并说明依据', action: '输出指定 JSON' })[key]
@@ -149,6 +150,7 @@ export function botState(root: string, call: BotChannel, random = Math.random, c
     const canSchedule = maySpeak && !!activity && activity.canPlan !== false
     const outputFormat = '仅输出 JSON，plan 写简短行动方案。需要回查时只填 perceptionRequest:具体问题，核对本机秒数填 "localTimeSeconds"。' +
         affectPrompt + expressionPrompt + goalPrompt +
+        (mind.growth ? '结合 idea.personalVoice 中跨场景的表达反馈（正值受欢迎，负值需调整）和实际记忆，自省重复用语、解释过度或刻意模仿，按个性调整本次表达。' : '') +
         '仅在允许主动发言时参考 idea.socialPace.initiate（0–100）权衡是否主动搭话；余力不足时可简短联系或留待以后。' +
         (triggered ? 'idea.motivations 按目标优先级、强度与等待时间列出到期动机。结合当前兴趣和挂念判断能否在一次行动中兼顾多项。线索只供思考，按实际约定与反馈判断，可静默；思念仅涉及原人物和原聊天，勿向别处转述。已有安排和中断事项避免重复。' : '') +
         (canSchedule ? habitPrompt : '') +

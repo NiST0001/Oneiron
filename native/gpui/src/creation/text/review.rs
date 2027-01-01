@@ -143,7 +143,7 @@ impl CreationPanel {
             let value = self.text.drafts.get(&id).unwrap_or(&doc.content).clone();
             let editor = cx.new(|cx| {
                 let state = EditorState::new(window,cx).auto_close(false).smart_indent(false).soft_wrap(true).default_value(value);
-                let mut state = oneiron_native_dev::scroll::with_editor_scroll(state,cx);
+                let mut state = oneiron_native_dev::scroll::with_editor_scroll_handle(state, cx, self.text.side_motion.clone());
                 state.set_editor_style(editor::text_editor_style(palette));
                 state
             });

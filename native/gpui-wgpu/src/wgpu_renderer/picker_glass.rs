@@ -13,10 +13,10 @@ pub(super) struct PickerGlass {
 }
 
 // Bounds, visible clip, corner radii, pointer/origin and material, in vertex attribute order.
-type Pane = [[f32; 4]; 6];
+type Pane = [[f32; 4]; 9];
 
-fn pane(quad: &gpui::Quad, size: wgpu::Extent3d) -> Option<Pane> {
-    let [mx, my, x, y, scale, lift, tooltip, opacity] = quad.background.picker_glass_params()?;
+fn pane(quad: &gpui::Quad, size: wgpu::Extent3d, optics: [[f32; 4]; 3]) -> Option<Pane> {
+    let [mx, my, x, y, scale, lift, material, opacity] = quad.background.picker_glass_params()?;
     let b = quad.bounds;
     let c = quad.content_mask.bounds;
     let r = quad.corner_radii;
@@ -35,8 +35,9 @@ fn pane(quad: &gpui::Quad, size: wgpu::Extent3d) -> Option<Pane> {
         clip,
         [r.top_left.0, r.top_right.0, r.bottom_right.0, r.bottom_left.0],
         [mx, my, x, y],
-        [scale, lift, tooltip, opacity],
-        [size.width as f32, size.height as f32, 0., 0.],
+        [scale, lift, material, opacity],
+        [size.width as f32, size.height as f32, quad.background.picker_light(), 0.],
+        optics[0], optics[1], optics[2],
     ])
 }
 
@@ -108,7 +109,7 @@ impl PickerGlass {
             &[Some(wgpu::VertexBufferLayout {
                 array_stride: size_of::<Pane>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x2],
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4],
             })],
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -144,9 +145,10 @@ impl PickerGlass {
         &self.view
     }
 
-    pub(super) fn paint(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, quads: &[gpui::Quad]) {
+    pub(super) fn paint(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, quads: &[gpui::Quad], optics: Option<[[f32; 4]; 3]>) {
         let size = self.color.size();
-        let panes: Vec<_> = quads.iter().filter_map(|q| pane(q, size)).collect();
+        let optics = optics.unwrap_or([[1.; 4], [1., 1., 1., 120.], [1., 0.48, 0.1, 1.]]);
+        let panes: Vec<_> = quads.iter().filter_map(|q| pane(q, size, optics)).collect();
         if panes.is_empty() {
             return;
         }
@@ -164,7 +166,8 @@ impl PickerGlass {
                     break;
                 }
                 // Maximum shader excursion: frost disc + chromatic bend, or mirror offset.
-                let pad = (if p[4][2] > 0.5 { 30.0 } else { 13.0 }) * p[4][0] + 1.0;
+                let frost = if p[4][2] > 0.5 { 21.0 } else { 5.0 * p[6][0] };
+                let pad = (frost + 6.0 * p[6][2]).max(12.0) * p[4][0] + 1.0;
                 let [l, t, r, b] = p[1];
                 let origin = wgpu::Origin3d { x: (l - pad).floor() as u32, y: (t - pad).floor() as u32, z: 0 };
                 let extent = wgpu::Extent3d {

@@ -35,20 +35,42 @@ pub(super) fn look_link(project: &Value, entity: &Value, variant: Option<&Value>
     }
 }
 
+fn marker(tail: &str, open: char, close: char) -> Option<(usize, &str)> {
+    let (token, _) = tail.split_once(close)?;
+    let (_, key) = token.rsplit_once('#')?;
+    if token[open.len_utf8()..].contains([open, '\n']) || key.is_empty() || key.contains(char::is_whitespace) { return None; }
+    Some((token.len() + close.len_utf8(), key))
+}
+
+fn asset_keys(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("@【").filter_map(|(i, _)| {
+        let tail = &text[i+1..];
+        let (len, key) = marker(tail, '【', '】')?;
+        mention_boundary(text[..i].chars().next_back(), &tail[..len]).then_some(key)
+    })
+}
+
+pub(super) fn referenced(project: &Value, text: &str, asset_id: &Value) -> bool {
+    asset_keys(text).any(|key| label(asset_id).starts_with(key) && unique(&project["assets"], key).is_some())
+}
+
+pub(super) fn referenced_images(project: &Value, text: &str) -> std::collections::BTreeSet<String> {
+    asset_keys(text).filter_map(|key| unique(&project["assets"], key))
+        .filter(|asset| asset["kind"] == "image").map(|asset| id(asset).to_owned()).collect()
+}
+
 fn resolve(project: &Value, tail: &str) -> Option<(usize, Link)> {
     let entities = &project["entities"];
     if let Some(open @ ('【' | '〔')) = tail.chars().next() {
         let close = if open == '【' { '】' } else { '〕' };
-        let (token, _) = tail.split_once(close)?;
-        let (_, key) = token.rsplit_once('#')?;
-        if token[open.len_utf8()..].contains([open, '\n']) { return None; }
+        let (len, key) = marker(tail, open, close)?;
         let link = if open == '【' { asset_link(unique(&project["assets"], key)?) } else {
             let (key, variant) = key.split_once('/').map_or((key, None), |(k, v)| (k, Some(v)));
             let entity = unique(entities, key)?;
             let variant = match variant { Some(k) => Some(unique(&entity["variants"], k)?), None => None };
             look_link(project, entity, variant)
         };
-        return Some((token.len() + close.len_utf8(), link));
+        return Some((len, link));
     }
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let mut best = 0;

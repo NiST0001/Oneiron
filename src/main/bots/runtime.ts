@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
-import { createAssistantMessageEventStream, contentText, clampThinkingLevel, getSupportedThinkingLevels, type AssistantMessage, type Usage } from '@earendil-works/pi-ai'
+import { dirname, join } from 'node:path'
+import { contentText, clampThinkingLevel, getSupportedThinkingLevels, type Usage } from '@earendil-works/pi-ai'
 import type { SessionManager, AgentSession, ExtensionContext, ExtensionFactory, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { BotTurn } from './runtime/turn'
 import { privateOutcome, toolIssue } from './feedback/outcome'
@@ -12,9 +12,11 @@ import { decideActivity } from './autonomy/decision'
 import { botThinkingLevel, mindOf } from '../../shared/bots'
 import type { Bot, BotChannel, BotRun, BotTurnEntry, Fact, WakePlan } from '../../shared/bots'
 import { settleJsonQueue, writeAtomicJson } from '../atomic-json-file'
-import { emptyUsage, type createSubagentRunner, type SubagentResult } from '../agent/subagents'
+import type { createSubagentRunner, SubagentResult } from '../agent/subagents'
 import { sessionMode } from '../agent/wire'
 import { dailyDelay, localDay } from '../memory/maintenance'
+import { trial } from './evolution/voice'
+import { voiceEvidence, voiceInstruction } from './thinking/voice'
 import type { ChannelMemory, GroupTurn } from './groups'
 import { groupContext } from './groups/context'
 import { ReadyWindows, type Ticket, type WindowInput } from './perception/windows'
@@ -32,7 +34,7 @@ import type { GroupHistory } from '../../shared/bots'
 import { trackExtraction } from './feedback/memory-history'
 import { memoryBatch, type ExtractMemory } from './feedback/memory-batch'
 import { conversation, groupEvidence, privateExperience, wakeExperience } from './perception/experience'
-import { audience, destination, sentReceipt } from './feedback/audience'
+import { audience } from './feedback/audience'
 import type { Psyche } from './thinking/psyche'
 import { dialogueEntry } from './perception/dialogue'
 import { reflecting } from './repository'
@@ -44,9 +46,10 @@ import { wakeAction, wakeContext, WakeTurn, type WakeRecord } from './autonomy/w
 import { managedSessions } from './action/workers'
 import { registerLocalModels } from './local-models'
 import { isMessageProvider } from '../../shared/desktop-protocol/bot-channels'
-import { guestOperations } from './channels/onebot11/manage'
+import { actionChannels } from './runtime/action-channels'
+import { privateReplies } from './runtime/private-replies'
 import { botTools, toolGuidance } from './action/tools'
-import { pauseReply, replyLines, replyPreview } from './channels/replies'
+import { replyPreview } from './channels/replies'
 import { remainingProposals, relationshipTool, type RelationshipReceipt } from './action/relationship-tool'
 import { pluginDispatcher } from './plugins'
 import { actionModel, actionPrompt, selectModel, stagePrompts, stageRunner, trackRun } from './runtime/stages'
@@ -71,67 +74,20 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   const file = (name: string) => join(paths.runtime, name + '.json')
   const profile = () => readBotProfile(call)
   let bot = initial ?? await profile()
-  const splitReplies = new WeakSet<AssistantMessage>()
   let channelTurn: string | undefined
   const imageTurn = new AsyncLocalStorage<GroupTurn>()
   let round = new BotTurn()
   let activeWake: WakeTurn | undefined
-  const planActivity: BotChannel = async (op, signal) => {
-    const result = await call(op, signal)
-    if (activeWake && op.action === 'wakeup' && op.edit.operation !== 'list') {
-      activeWake.link(result as { changedId?: string; plans: WakePlan[] },
-        activeWake.immediate && op.edit.operation === 'schedule' && op.edit.continueGoal)
-    }
-    return result
-  }
-  const social: BotChannel = async (operation, signal) => {
-    const turn = imageTurn.getStore()
-    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'channelManage' || operation.action === 'outreach') &&
-      operation.request.operation === 'accounts') return [{ provider: turn.channelProvider, appId: turn.channelAppId }]
-    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'channelManage' &&
-      !Object.hasOwn(guestOperations, operation.request.operation)) {
-      throw new Error('此操作仅供主人和内部会话使用')
-    }
-    if (turn?.externalChannel && !turn.channelOwner && operation.action === 'channelConnection') throw new Error('仅主人可操作消息渠道')
-    const target = cognitive && memoryPolicy(bot).enabled ? destination(operation) : undefined
-    if (activeWake && (operation.action === 'channelConnection' || operation.action === 'channelManage' || operation.action === 'replyImage' || operation.action === 'channelChat' ||
-      ((operation.action === 'group' || operation.action === 'outreach') && operation.request.operation === 'send'))) {
-      const { wakeup } = await profile()
-      if (!wakeup?.enabled) throw new Error('自主活动已关闭')
-      if (target?.person && await state.paused(target.person, activeWake.psyche?.contact))
-        throw new Error('对方尚未回应或希望暂停，暂缓主动联系')
-    }
-    signal?.throwIfAborted()
-    const result = await call(operation, signal)
-    const receipt = sentReceipt(target, result)
-    if (receipt && receipt.room !== turn?.group.id) {
-      if (activeWake) activeWake.receipts.push({ ...receipt, written: target?.written })
-      else await state.recordSent({ ...receipt, written: target?.written }, round.contact).catch(error => console.warn('记录主动联系失败', error))
-    }
-    if (turn?.externalChannel && !turn.channelOwner && (operation.action === 'channelChat' || operation.action === 'replyImage') &&
-      operation.request.operation === 'download' && operation.request.output) {
-      return { ...result as object, path: basename(operation.request.output) }
-    }
-    return result
-  }
   const cognitive = bot.settings.mode === 'cognition'
-  // Pi has accepted the user message by agent_start. Finish its loop locally
-  // without a provider request, tool calls, or a cancellation receipt.
-  function bindPrivateStream(agent: Pick<AgentSession['agent'], 'streamFunction'>) {
-    if (!cognitive) return
-    const stream = agent.streamFunction
-    agent.streamFunction = (model, context, options) => {
-      if (!round.endTurn) return stream(model, context, options)
-      const local = createAssistantMessageEventStream()
-      const message: AssistantMessage & { oneironEndTurn: true } = { role: 'assistant', oneironEndTurn: true,
-        api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), content: [], stopReason: 'stop', usage: emptyUsage() }
-      if (options?.signal?.aborted) local.push({ type: 'error', reason: 'aborted', error: { ...message, stopReason: 'aborted' } })
-      else local.push({ type: 'done', reason: 'stop', message })
-      return local
-    }
-  }
+  const { splitReplies, bindPrivateStream, attach } = privateReplies(session, cognitive, () => round)
   const state = botState(paths.runtime, call, Math.random, () => mindOf(bot.settings), async () => {
     if (reflecting(bot)) await call({ action: 'thought.changed' }).catch(error => console.warn('更新自发思维时机失败', error))
+  })
+  const { social, planActivity, currentTurn } = actionChannels(call, {
+    cognitive, profile, state, currentTurn: () => imageTurn.getStore(),
+    get bot() { return bot },
+    get round() { return round },
+    get activeWake() { return activeWake }
   })
   const conversationModel = () => bot.conversationModel ?? actionModel(bot)
   const register = (runtime: ModelRuntime) => registerLocalModels(runtime, [bot.conversationModel ?? null, bot.model, ...Object.values(bot.settings.models),
@@ -256,16 +212,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
     }
     if (!cognitive) pi.on('session_start', (_, ctx) => scheduleDaily(ctx))
 
-    function publish(text: string, author: NonNullable<SubagentResult['answeredBy']>, source: string) {
-      const action = session()
-      const message: AssistantMessage = { role: 'assistant', ...author, timestamp: Date.now(),
-        content: [{ type: 'text', text }], stopReason: 'stop', usage: emptyUsage() }
-      if (source === 'oneiron-bot-reply') splitReplies.add(message)
-      const entryId = action.sessionManager.appendMessage(message)
-      action.agent.state.messages = [...action.agent.state.messages, message]
-      pi.appendEntry(source, { entryId })
-      return entryId
-    }
+    const publish = attach(pi, () => !!actionDone, () => foreground, report)
 
     const groupMedia = {
       model: () => perceptionMedia?.model() ?? selectModel(models(), actionModel(bot)),
@@ -318,9 +265,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
       if (!thought.plan) return { waitSeconds: thought.waitSeconds }
       const { plan, mind, identity, seconds, channelRequest, snapshot, actionFormat } = thought
       let botState = thought.botState
+      const raw = plan.psyche as Psyche | undefined
       if (channelRequest && typeof plan.memoryRequest === 'string' && plan.memoryRequest.trim()) round.tasks.push(plan.memoryRequest.trim())
       if (mind.memory) {
-        const raw = plan.psyche as Psyche | undefined
         const emotion = plan.mood?.emotion || botState?.emotion
         const moodAnchor = mind.mood && emotion && raw?.moodId && round.memories.some(m => m.id === raw.moodId)
           ? { emotion, id: raw.moodId } : undefined
@@ -331,8 +278,11 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
           ticket.controller.signal.throwIfAborted()
           round.effort = { load: change?.load, interest: change?.interest, sameInterest: change?.sameInterest }
           // Read and learn now. Only a confirmed message counts as taking part.
-          if (!plan.endTurn) round.participation = { cost: 0, load: change?.load }
-          await state.record('chat', { input: { ...change, listening: true }, speakers: audience(ticket.turn),
+          const speakers = audience(ticket.turn)
+          if (!plan.endTurn) round.participation = { cost: 0, load: change?.load,
+            ...(mind.growth && { voice: trial(speakers, change?.voice) }) }
+          await state.record('chat', { input: { ...change, listening: true }, speakers,
+            voiceEvidence: mind.growth ? voiceEvidence(ticket.turn, speakers, change?.voice) : undefined,
             work: plan.endTurn ? round.takeWork() : undefined, pending: round.participation })
         } else round.privatePsyche.push(change)
       }
@@ -346,7 +296,9 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         if (choice.kind !== 'now') return { autonomous: choice } as const
       }
       if (plan.endTurn) return { endTurn: true } as const
-      return { ...identity, botState, currentTime: localTime(new Date(), seconds), decision: plan.output, ...(plan.toolsOnly && { toolsOnly: true }), outputFormat: actionFormat,
+      return { ...identity, botState, currentTime: localTime(new Date(), seconds), decision: plan.output,
+        ...(mind.memory && mind.growth && !plan.toolsOnly && voiceInstruction(raw?.voice)),
+        ...(plan.toolsOnly && { toolsOnly: true }), outputFormat: actionFormat,
         ...(reading && { targets: reading.targets, replySeq: plan.replySeq }) }
     }
 
@@ -419,7 +371,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         const localWindow = () => ({ first: 0, keys: turn.messages.map(m => `group:${turn.group.id}:${m.seq}`) })
         if (turn.delivery) {
           const { memory, sent } = turn.delivery
-          if (sent && memory.participation) await state.delivered(memory.participation, audience(turn))
+          if (sent && memory.participation) await state.delivered(memory.participation, audience(turn), sent)
           if (memory.participationOnly || !bot.embedding) return { text: '' }
           const entries = conversation(memory.input, turn.id, sent ? turn.delivery.attributed ?? sent : undefined)
           window = memory.window ?? (isolated ? localWindow() : await recentWindow(sid, branch, await groupHistory()))
@@ -920,37 +872,6 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
         return { systemPrompt: actionPrompt(bot, 'private', prompt('action')) + hints }
       } catch (error) { ctx.abort(); await report(ctx, error); throw error }
     })
-    // Replace the SDK final before persistence. Only its first bubble owns model usage.
-    const tails = new WeakMap<AssistantMessage, ReturnType<typeof replyLines>>()
-    pi.on('message_end', ({ message }) => {
-      if (!actionDone || message.role !== 'assistant') return
-      const interrupted = ['length', 'aborted', 'error'].includes(message.stopReason)
-      if (!interrupted && message.stopReason !== 'stop') return
-      const text = contentText(message.content, '')
-      if (!text.includes(interrupted ? '[[N' : '[[NEXT') && !(cognitive && text.trim() === '[[PASS]]')) return
-      const [first, ...tail] = replyLines(text, interrupted)
-      if (first?.text === text) return
-      if (!interrupted && tail.length) tails.set(message, tail)
-      const content = message.content.filter(part => part.type !== 'text')
-      return { message: { ...message, content: first ? [...content, { type: 'text' as const, text: first.text }] : content } }
-    })
-    pi.on('turn_end', async ({ message }, ctx) => {
-      if (message.role !== 'assistant' || !foreground) return
-      const tail = tails.get(message)
-      if (!tail) return
-      tails.delete(message)
-      const signal = foreground
-      const { api, model, provider } = message
-      const resume = round.pauseWork()
-      try {
-        for (const line of tail) {
-          if (line.pause) await pauseReply(line.pause, signal)
-          if (signal.aborted) break
-          publish(line.text, { api, model, provider }, 'oneiron-bot-reply')
-        }
-      } catch (error) { if (!signal.aborted) await report(ctx, error) }
-      finally { resume?.() }
-    })
     pi.on('tool_execution_start', event => { actionDone?.progress(`正在调用 ${event.toolName}`) })
     pi.on('agent_settled', async (event, ctx) => {
       const end = Date.now()
@@ -1016,7 +937,7 @@ export async function createBotRuntime(call: BotChannel, sessionPath: string, se
   return { extension, pauseWork: () => round.pauseWork(), bindPrivateStream, perceptionMedia, splitReplies, replyPreview, group: (...args: Parameters<GroupCommand>) => group(...args), wake: (id: string, stop?: boolean) => wake(id, stop), compact: () => compact(), reflect: () => runReflection
     ? runReflection() : Promise.reject(new Error('智能体会话尚未就绪')), tools: botTools({
       call, social, planActivity, profile: () => bot,
-      currentTurn: () => imageTurn.getStore(), channelTurn: () => channelTurn, plugin: plugins.tool,
+      currentTurn, channelTurn: () => channelTurn, plugin: plugins.tool,
       cognition: cognitive ? {
         recall: query => recall(query, round.sharedRecall ?? round.memories),
         request: task => round.tasks.push(task), relationships, sessions: workers.tool

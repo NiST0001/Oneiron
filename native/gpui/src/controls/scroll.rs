@@ -298,12 +298,19 @@ pub fn textarea(window: &mut Window, cx: &mut gpui::Context<gpui_base::input::Te
 }
 
 pub fn with_editor_scroll<M: gpui_base::input::InputModeKind>(
+    state: gpui_base::input::InputBaseState<M>,
+    cx: &mut gpui::Context<gpui_base::input::InputBaseState<M>>,
+) -> gpui_base::input::InputBaseState<M> {
+    with_editor_scroll_handle(state, cx, SmoothScrollHandle::editor())
+}
+
+pub fn with_editor_scroll_handle<M: gpui_base::input::InputModeKind>(
     mut state: gpui_base::input::InputBaseState<M>,
     cx: &mut gpui::Context<gpui_base::input::InputBaseState<M>>,
+    scroll: SmoothScrollHandle,
 ) -> gpui_base::input::InputBaseState<M> {
     use gpui::EntityInputHandler;
     let editor = cx.weak_entity();
-    let scroll = SmoothScrollHandle::editor();
     state.set_scrollbar_renderer(Some(Rc::new(move |context, window, cx| {
         let bar = gpui_base::Scrollbar::new(&context).axis(context.axis());
         let (marked, height) = editor.update(cx, |input, cx|
@@ -444,6 +451,24 @@ impl SmoothScrollHandle {
     pub fn cancel(&self) {
         self.0.borrow_mut().motion.cancel();
     }
+    /// Keyboard paging shares the wheel target, velocity and frame pump.
+    pub fn page(&self, fraction: f32, window: &mut Window) {
+        let mut s = self.0.borrow_mut();
+        s.sync(Frame::read(window));
+        let Some(geometry) = s.motion.geometry else { return };
+        let dy = geometry.bounds.size.height * fraction;
+        if !s.enabled {
+            s.motion.spring.scroll_by(f64::from(dy.as_f32()), true);
+            if let Some(offset) = s.motion.changed_offset() {
+                s.target.write(offset);
+                window.refresh();
+            }
+        } else if s.motion.push(dy, Instant::now()) {
+            drop(s);
+            Self::schedule(&self.0, window);
+        }
+    }
+
     pub fn set_animation_enabled(&self, enabled: bool) {
         let mut s = self.0.borrow_mut();
         s.enabled = enabled;

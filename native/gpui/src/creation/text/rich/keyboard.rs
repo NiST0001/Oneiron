@@ -37,7 +37,7 @@ impl CreationPanel {
         window.focus(&focus, cx);
     }
 
-    pub(super) fn text_rich_key(&mut self, id: u64, event: &KeyDownEvent,
+    pub(in crate::creation::text) fn text_rich_key(&mut self, id: u64, event: &KeyDownEvent,
         window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.text.mode != Mode::Render || !self.ready() { return false; }
         let Some(index) = self.text.rich.as_ref().and_then(|doc|

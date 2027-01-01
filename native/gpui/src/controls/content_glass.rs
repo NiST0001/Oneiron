@@ -290,7 +290,7 @@ struct Surface { level: SurfaceLevel, radius: f32, lift: f32, composer: bool, ma
 
 impl RenderOnce for Surface {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        self.layer(current(window), std::convert::identity)
+        self.layer(current(window), std::convert::identity, None)
     }
 }
 
@@ -318,7 +318,7 @@ fn notification_coating() -> gpui::Background {
 }
 
 impl Surface {
-    fn layer<F: FnOnce(Bounds<Pixels>) -> Bounds<Pixels> + 'static>(self, lease: Option<Lease>, anchor: F) -> impl IntoElement + use<F> {
+    fn layer<F: FnOnce(Bounds<Pixels>) -> Bounds<Pixels> + 'static>(self, lease: Option<Lease>, anchor: F, card: Option<f32>) -> impl IntoElement + use<F> {
         // GPUI Deferred lays out its child under the collector, then takes it
         // out of the tree and prepaints it later (including gpui-base Popup).
         let lease = lease.map(Lease::deferred);
@@ -335,7 +335,11 @@ impl Surface {
             Some(rect)
         }, move |bounds, local, window, _| {
             if let Some(rect) = local {
-                let glass = picker_material(window, self.lift, false);
+                let mut glass = picker_material(window, self.lift, false);
+                if let Some(light) = card {
+                    glass = glass.picker_card(oneiron_raytrace_lab::glass_surface::session_card_cut(
+                        rect.size.width.into(), rect.size.height.into()), light);
+                }
                 window.paint_quad(gpui::fill(rect, glass).corner_radii(gpui::px(self.radius)));
             }
             if self.lift > 0. { paint_lift(bounds, self.radius, self.lift, window); }
@@ -355,7 +359,7 @@ pub(crate) fn floating(radius: f32, lift: f32, composer: bool) -> impl IntoEleme
 pub(crate) fn sidebar_overlay<F: FnOnce(Bounds<Pixels>) -> Bounds<Pixels> + 'static>(
     window: &Window, radius: f32, lift: f32, anchor: F,
 ) -> impl IntoElement + use<F> {
-    SurfaceLevel::SidebarOverlay.button_face(radius, lift).layer(current(window), anchor)
+    SurfaceLevel::SidebarOverlay.button_face(radius, lift).layer(current(window), anchor, None)
 }
 
 /// The session list and agent editor share the floating strip replay slot.
@@ -375,10 +379,15 @@ fn picker_glass(window: &Window, plate: AnyElement) -> PickerGlass {
 }
 
 pub(crate) fn picker_option(window: &Window) -> Rc<dyn Fn(f32, f32) -> AnyElement> {
+    let face = picker_face(window);
+    Rc::new(move |radius, lift| face(radius, lift, None))
+}
+
+pub(crate) fn picker_face(window: &Window) -> Rc<dyn Fn(f32, f32, Option<f32>) -> AnyElement> {
     let lease = current(window);
-    Rc::new(move |radius, lift| {
+    Rc::new(move |radius, lift, card| {
         Surface { level: SurfaceLevel::PopupRaised, radius, lift, composer: false, material: Some(GlassPose::picker) }
-            .layer(lease.clone(), std::convert::identity).into_any_element()
+            .layer(lease.clone(), std::convert::identity, card).into_any_element()
     })
 }
 

@@ -20,6 +20,21 @@ impl Scale {
     fn size(&self, level: i32) -> f32 { self.base * 1.3_f32.powi(level) }
 }
 
+pub(crate) fn zoom_steps(pixels: &mut f32, delta: ScrollDelta) -> i32 {
+    match delta {
+        ScrollDelta::Lines(lines) => {
+            *pixels = 0.;
+            if lines.y == 0. { 0 } else { lines.y.signum() as i32 }
+        }
+        ScrollDelta::Pixels(delta) => {
+            *pixels += delta.y.as_f32();
+            let steps = (*pixels / 32.).trunc() as i32;
+            *pixels %= 32.;
+            steps
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Zoom {
     #[cfg(feature = "creation")]
@@ -63,21 +78,6 @@ impl Zoom {
         side
     }
 
-    fn steps(&mut self, delta: ScrollDelta) -> i32 {
-        match delta {
-            ScrollDelta::Lines(lines) => {
-                self.pixels = 0.;
-                if lines.y == 0. { 0 } else { lines.y.signum() as i32 }
-            }
-            ScrollDelta::Pixels(delta) => {
-                self.pixels += delta.y.as_f32();
-                let steps = (self.pixels / 32.).trunc() as i32;
-                self.pixels %= 32.;
-                steps
-            }
-        }
-    }
-
     pub(crate) fn wheel<V: 'static>(&mut self, surface: Scale, scroll: &ScrollHandle, event: &ScrollEvent,
         enabled: bool, window: &mut Window, cx: &mut gpui::Context<V>) {
         if event.modifiers != gpui::Modifiers::control() {
@@ -94,7 +94,7 @@ impl Zoom {
             None => grid.nearest(event.position, count),
         };
         let Some(index) = nearest else { return };
-        let steps = self.steps(event.delta);
+        let steps = zoom_steps(&mut self.pixels, event.delta);
         if steps == 0 { return; }
         let layout = |level| grid.resized_squares(surface.size(level), surface.gap);
         let list = surface.list;

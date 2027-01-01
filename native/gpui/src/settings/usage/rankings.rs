@@ -6,11 +6,13 @@ use gpui::{Context, Div, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_base::Button;
 use serde_json::Value;
 
-fn ranked<'a>(v: &'a Value, key: &str, metric: Metric, provider: Option<&Value>, model: Option<&Value>) -> Vec<&'a Value> {
-    let mut rows: Vec<_> = v[key].as_array().into_iter().flatten().filter(|row| key != "byModel"
-        || model_matches(row, provider, model)).collect();
+fn ranked(v: &Value, key: &str, metric: Metric, provider: Option<&Value>, model: Option<&Value>) -> Vec<usize> {
+    let source = &v[key];
+    let mut rows: Vec<_> = source.as_array().into_iter().flatten().enumerate()
+        .filter_map(|(i, row)| (key != "byModel" || model_matches(row, provider, model)).then_some(i)).collect();
     // The host preserves deterministic identities on ties. Missing values stay after real zeroes.
-    rows.sort_by(|a, b| metric.value(&b["usage"]).partial_cmp(&metric.value(&a["usage"])).unwrap());
+    let value = |index: usize| metric.value(&source[index]["usage"]);
+    rows.sort_by(|&a, &b| value(b).partial_cmp(&value(a)).unwrap());
     rows
 }
 
@@ -32,6 +34,7 @@ fn labels(row: &Value, project: bool) -> (String, String) {
 
 impl UsagePanel {
     pub(super) fn reset_ranking(&mut self, index: usize) {
+        self.ranks[index] = None;
         self.pages[index] = 0;
         self.expanded[index] = None;
         self.scrolls[index] = Default::default();
@@ -54,18 +57,20 @@ impl UsagePanel {
         let p = self.palette;
         let c = p.colors();
         let metric = self.metric;
-        let rows = ranked(v, key, metric, self.provider.as_ref(), self.model.as_ref());
-        let peak = rows.first().and_then(|row| metric.value(&row["usage"])).unwrap_or(0.);
+        let filters = (!project).then(|| self.model_filters(v, window, cx));
+        let rows = self.ranks[index].get_or_insert_with(|| ranked(v, key, metric, self.provider.as_ref(), self.model.as_ref()));
+        let peak = rows.first().and_then(|&i| metric.value(&v[key][i]["usage"])).unwrap_or(0.);
         let pages = rows.len().div_ceil(PAGE_SIZE).max(1);
         let page = self.pages[index].min(pages - 1);
         self.pages[index] = page;
         let heading = crate::tr_format!("{} 项 · 按{}排序", "{} items · Sorted by {}", grouped(rows.len()), metric.label());
         let mut card = style::settings_card(title, &heading, p, cx).flex_basis(px(400.)).flex_grow(1.)
-            .when(!project, |d| d.child(self.model_filters(v, window, cx)));
+            .children(filters);
         if rows.is_empty() { return card.child(style::settings_hint(crate::i18n::tr("当前筛选暂无记录"), p)); }
         let mut list = style::scroll_viewport(key, &self.scrolls[index], p, cx)
             .w_full().min_w_0().max_h(px(344.)).flex().flex_col().gap_2();
-        for (rank, row) in rows.into_iter().enumerate().skip(page * PAGE_SIZE).take(PAGE_SIZE) {
+        for (rank, &i) in rows.iter().enumerate().skip(page * PAGE_SIZE).take(PAGE_SIZE) {
+            let row = &v[key][i];
             let identity = row_identity(key, row);
             let open = self.expanded[index].as_ref() == Some(&identity);
             let (name, full) = labels(row, project);
@@ -99,8 +104,9 @@ impl UsagePanel {
                 pager = pager.child(style::action((key, slot), name, next.is_some(), page as u64, p, window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(page) = next {
-                            this.reset_ranking(index);
                             this.pages[index] = page;
+                            this.expanded[index] = None;
+                            this.scrolls[index] = Default::default();
                             cx.notify();
                         }
                     })));
@@ -184,11 +190,11 @@ mod tests {
             {"provider":"b","modelId":"m","usage":{"total":2,"costUsd":9}},
             {"source":"tool-summary","usage":{"total":0}}
         ]});
-        let row = |metric| ranked(&snapshot, "byModel", metric, None, None)[0];
+        let row = |metric| &snapshot["byModel"][ranked(&snapshot, "byModel", metric, None, None)[0]];
         assert_eq!(row(Metric::Tokens)["provider"], "a");
         assert_eq!(row(Metric::Cost)["provider"], "b");
         let rows = ranked(&snapshot, "byModel", Metric::Cost, Some(&json!("a")), None);
-        assert_eq!(rows, [&snapshot["byModel"][0]]);
+        assert_eq!(rows, [0]);
         assert_eq!(labels(&snapshot["byModel"][2], false).0, "工具与摘要");
     }
 }

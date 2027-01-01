@@ -243,7 +243,8 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       model, tools: [], projects: [], cwd: home, embedding: null }
     const messages: unknown[] = [], commands: string[] = [], entries: string[] = [], stages: string[] = []
     let idle = false, result = JSON.stringify({ summary: 'checked', message: 'ready' })
-    const ctx = { isIdle: () => idle, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' } }
+    const ctx = { isIdle: () => idle, sessionManager: { getBranch: () => [], getSessionId: () => 'sid' },
+      ui: { notify(message: string) { throw new Error(message) } } }
     const session = { model, agent: { state: { messages: [] } }, getActiveToolNames: () => [],
       sessionManager: { appendMessage: (m: unknown) => messages.push(m) }, extensionRunner: { createCommandContext: () => ctx } }
     let outreachSignal: AbortSignal | undefined
@@ -312,7 +313,7 @@ it.each(['direct', 'cognition'] as const)('uses one grant for planning and messa
       await list()
       expect(commands.at(-1)).toBe('channelManage')
       await qq.execute('send', official as never, signal, undefined, {} as any)
-      expect(commands.at(-1)).toBe('onebot12')
+      expect(commands.at(-1)).toBe('outreach')
       expect(outreachSignal).toBe(signal)
       return { name: task.name, status: 'completed', answeredBy: { api: 'openai-completions', provider: 'fixture', model: 'offline' },
         text: result }

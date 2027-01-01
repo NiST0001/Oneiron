@@ -12,6 +12,7 @@ import type { OccasionState } from './occasions'
 import type { NeedState } from '../autonomy/needs'
 import type { EventState } from '../autonomy/events'
 import type { LongTermState } from '../thinking/long-term'
+import type { VoiceState } from './voice'
 import type { MirrorState } from '../thinking/mirror'
 import { lingering, type FeelingState, type Relief } from './feelings'
 import type { DissonanceState } from './dissonance'
@@ -29,7 +30,7 @@ export function recallMode(settings: ThoughtSettings, mood: string | undefined, 
   return roll < 55 ? 'neglected' : 'random'
 }
 
-export interface Rhythm extends NeedState, EventState, LongingState, HabitState, OccasionState, LongTermState, MirrorState, FeelingState, DissonanceState, TempoState {
+export interface Rhythm extends NeedState, EventState, LongingState, HabitState, OccasionState, LongTermState, VoiceState, MirrorState, FeelingState, DissonanceState, TempoState {
   at: number; fatigue?: number; topics: Topic[]
   work?: { end: number; hours: number }
   resting?: Resting

@@ -1,7 +1,6 @@
 //! Structured Markdown editing for the rendered writing mode.
 use super::editor::text_editor_style;
 use super::*;
-use oneiron_native_dev::scroll::SmoothViewport;
 use gpui::{
     Entity, FontWeight, HighlightStyle, KeyDownEvent, SharedString, StrikethroughStyle,
     Subscription, UnderlineStyle,

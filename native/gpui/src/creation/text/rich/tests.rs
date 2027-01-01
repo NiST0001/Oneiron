@@ -153,6 +153,17 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         assert!(max > px(0.), "rendered body should overflow its viewport: {max:?}");
         let before = panel.read(cx).text.preview_scroll.offset().y;
         let position = panel.read(cx).text.preview_scroll.bounds().center();
+        for (dy, size) in [(1., 21.), (-1., 20.)] {
+            handle.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                    position, modifiers: gpui::Modifiers::control(),
+                    delta: ScrollDelta::Lines(point(0., dy)), ..Default::default()
+                }), cx);
+            }).unwrap();
+            draw(cx);
+            assert_eq!(panel.read(cx).text.font_size.px(), size);
+            assert_eq!(panel.read(cx).text.preview_scroll.offset().y, before);
+        }
         handle.update(cx, |_, window, cx| {
             window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
                 position,
@@ -206,6 +217,57 @@ fn rendered_mode_scrolls_the_reading_viewport_instead_of_clipping_a_block() {
         }
         let result = panel.read(cx).text_current_value(cx).unwrap();
         assert!(result.contains("第@程·常服 "), "{}", result.lines().nth(2).unwrap());
+
+        let key = |name: &'static str, cx: &mut App| {
+            handle.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: gpui::Keystroke::parse(name).unwrap(), is_held: false, prefer_character_input: false,
+                }), cx);
+            }).unwrap();
+        };
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| p.toggle_text_vim(window, cx));
+        }).unwrap();
+        draw(cx);
+        key("i", cx);
+        assert!(panel.read(cx).text.vim == vim::Mode::Insert);
+        key("escape", cx);
+        assert!(panel.read(cx).text.vim == vim::Mode::Normal);
+        let preview = panel.read(cx).text.preview_scroll.clone();
+        cx.set_reduce_motion(true);
+        draw(cx);
+        preview.set_offset(Default::default());
+        key("ctrl-d", cx);
+        assert_eq!(preview.offset().y, -preview.bounds().size.height * 0.5);
+        key("ctrl-u", cx);
+        assert_eq!(preview.offset().y, px(0.));
+        assert_eq!(panel.read(cx).text_current_value(cx).unwrap(), result);
+
+        handle.update(cx, |_, window, cx| {
+            panel.update(cx, |p, cx| p.text_set_mode(Mode::Code, window, cx));
+        }).unwrap();
+        draw(cx);
+        draw(cx);
+        cx.set_reduce_motion(false);
+        draw(cx);
+        let source = panel.read(cx).text.editor.clone().unwrap();
+        let motion = panel.read(cx).text.source_motion.clone();
+        let offset = source.read(cx).scroll_offset().y;
+        motion.set_animation_enabled(true);
+        key("ctrl-d", cx);
+        assert_eq!(source.read(cx).scroll_offset().y, offset);
+        assert!(motion.advance_host(true).1, "source paging should start a smooth scroll");
+        motion.cancel();
+        let bounds = source.read(cx).input_bounds();
+        handle.update(cx, |_, window, cx| {
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                position: bounds.center(), modifiers: gpui::Modifiers::control(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(32.))), ..Default::default()
+            }), cx);
+        }).unwrap();
+        draw(cx);
+        assert_eq!(panel.read(cx).text.font_size.px(), 21.);
+        assert_eq!(source.read(cx).value().as_ref(), result);
         cx.to_async().spawn(async |cx| { cx.update(|cx| cx.quit()); }).detach();
     });
 }

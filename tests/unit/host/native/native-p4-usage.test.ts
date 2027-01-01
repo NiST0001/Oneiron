@@ -46,6 +46,25 @@ describe('native P4 global usage adapter (mock collection only)', () => {
     expect(h.settings.load).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['savedOverview', 'getSavedOverview'],
+    ['liveOverview', 'getLiveOverview']
+  ] as const)('%s shares filters and skips full collection on null or a legacy port', async (operation, method) => {
+    const h = harness()
+    const read = vi.fn().mockResolvedValueOnce({ ...overview(), receipts: ['PRIVATE'] }).mockResolvedValue(null)
+    const domain = createNativeP4UsageDomain({ ...h, ledger: { ...h.ledger, [method]: read } })
+    const query = { month: '2024-02', startDay: 31 }
+    const empty = { scope: 'global', costBasis: 'sdk-estimate-usd', overview: null }
+    await expect(domain.execute(operation, { ...query, year: '2024' }, h.context)).rejects.toThrow()
+    expect(read).not.toHaveBeenCalled()
+    await expect(domain.execute(operation, query, h.context)).resolves.toEqual({ ...empty, overview: overview() })
+    expect(read).toHaveBeenCalledWith(query)
+    await expect(domain.execute(operation, {}, h.context)).resolves.toEqual(empty)
+    await expect(h.domain.execute(operation, {}, h.context)).resolves.toEqual(empty)
+    expect(h.ledger.getOverview).not.toHaveBeenCalled()
+    expect(h.settings.load).not.toHaveBeenCalled()
+  })
+
   it('passes mutually exclusive filters to existing full-history API; global coverage and all-time totals survive', async () => {
     const h = harness()
     for (const query of [{}, { year: '2024', startDay: 31 }, { month: '2024-02', startDay: 31 }, { date: '2024-02-29', startDay: 31 }]) {

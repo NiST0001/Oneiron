@@ -16,6 +16,7 @@ import { advanceMotives, settleMotives, type Review } from '../feedback/fulfillm
 import { conversationPace } from '../thinking/social-drive'
 import { relationshipCost, type Participation } from './social'
 import { applyWork, type Work } from './workload'
+import { learnVoice, personalVoice, spoken, trial, voiceView } from './voice'
 import { noteHabit } from './habits'
 import { noteLonging, projectContactLimits } from './longing'
 import { noteOccasion } from './occasions'
@@ -26,7 +27,7 @@ import { feelingView } from './feelings'
 
 type Observation = {
   input?: Psyche; speakers?: Speakers; sent?: Receipt[]; wake?: WakeResult
-  privateText?: string; expressed?: string; work?: Work; pending?: Participation
+  privateText?: string; voiceEvidence?: string; expressed?: string; work?: Work; pending?: Participation
 }
 
 export interface Mood { emotion: string | null; state: string | null; updatedAt?: number; settlesAt?: number }
@@ -128,7 +129,7 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
   // Serialize only the read-modify-write; model calls stay outside the queue.
   let pending = Promise.resolve()
   const update = (event: Parameters<typeof absorb>[1], data: Observation & {
-    delivery?: { participation: Participation; audience: Speakers }
+    delivery?: { participation: Participation; audience: Speakers; text: string }
     review?: Review; succeeded?: readonly string[]; mind?: Mind; interest?: TopicEvidence
   }, apply?: (state: Reflection, rhythm: Rhythm) => void) => {
     const mind = data.mind ?? currentMind()
@@ -141,6 +142,16 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
       const rhythm = data.delivery
         ? applyDelivery(previous, data.delivery.participation, peers)
         : absorb(previous, event, input, speakers, wake, interest, { ...mind, social: mind.people, pending: data.pending })
+      if (mind.growth && mind.memory) {
+        if (event === 'chat' && speakers) {
+          learnVoice(rhythm, speakers, input?.voice, rhythm.at, privateText ?? data.voiceEvidence)
+          if (data.expressed) spoken(rhythm, undefined, trial(speakers, input?.voice), data.expressed)
+        }
+        if (data.delivery) {
+          const { audience, participation, text } = data.delivery
+          spoken(rhythm, audience[0]?.room, participation.voice, text)
+        }
+      }
       if (event === 'rest') delete rhythm.work
       else if (data.work) applyWork(rhythm, data.work, input, event, mind.mood,
         relationshipCost(rhythm.rapport, peers, rhythm.at))
@@ -178,7 +189,8 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
   const record = (event: 'chat' | 'wake' | 'rest' | 'tool', data: Observation) => update(event, data)
   const observe = (event: 'chat' | 'wake' | 'rest' | 'tool', input?: Psyche, speakers?: Speakers, sent: Receipt[] = [], wake?: WakeResult, privateText?: string) =>
     update(event, { input, speakers, sent, wake, privateText })
-  const delivered = (participation: Participation, audience: Speakers) => update('read', { delivery: { participation, audience } })
+  const delivered = (participation: Participation, audience: Speakers, text: string) =>
+    update('read', { delivery: { participation, audience, text } })
   const recordWork = (work: Work, effort?: Psyche['load'] | Pick<Psyche, 'load' | 'interest' | 'sameInterest'>) =>
     update('read', { work, input: typeof effort === 'string' ? { load: effort } : effort })
   const recordTools = (succeeded: readonly string[], fulfill?: Psyche['fulfill']) =>
@@ -196,7 +208,9 @@ export function reflectionState(root: string, call: BotChannel, currentMind = ()
     return { affect: rhythm.affect, ...innerView(rhythm, mind, local),
       ...(local && { goals: rhythm.goals, occasions: rhythm.occasions?.map(({ label }) => label),
         habits: rhythm.habits?.map(({ name }) => name), interestNames: interestsOf(rhythm.topics).map(i => i.topic) }),
+      ...(mind.memory && mind.growth && { personalVoice: personalVoice(rhythm, rhythm.at) }),
       windows: windows.map((speakers, i) => ({ window: i + 1,
+        ...(mind.memory && mind.growth && { voice: voiceView(rhythm, speakers, rhythm.at) }),
         pace: conversationPace(rhythm.affect, mind.network ? relationshipCost(rhythm.rapport, speakers, rhythm.at) : 1),
         speakers: perspective(rhythm, speakers, { social: mind.people }) })) }
   }

@@ -44,6 +44,7 @@ impl Browser {
     pub(super) fn edit_favorite(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if !self.current() || self.reading || self.composing(window, cx) { return; }
         cx.stop_propagation();
+        self.manager.sheet = None;
         let old = self.picker.borrow().places.find(&path).cloned();
         let existing = old.is_some();
         let folder = old.unwrap_or_else(|| Favorite { name: name(&path), path, color: WHITE, icon: String::new(), show_path: false, group: String::new() });

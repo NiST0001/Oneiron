@@ -130,22 +130,14 @@ class LedgerRows {
     const row = this.db.prepare('SELECT body FROM ledger WHERE id = 1').get()
     if (!row) return
     const file: LedgerFile = JSON.parse(String(row.body))
-    const byId = new Map<string, LedgerSession>()
     for (const row of this.db.prepare('SELECT body FROM sessions ORDER BY rowid').iterate()) {
       const body = String(row.body)
       const session: LedgerSession = { ...JSON.parse(body), receipts: [] }
       this.headers.set(session.id, body)
       file.data.sessions.push(session)
-      if (!partial) byId.set(session.id, session)
     }
-    if (!partial) {
-      // Read the full history in insertion order without one sorted query per session.
-      for (const row of this.db.prepare('SELECT session, body FROM receipts ORDER BY rowid').iterate()) {
-        byId.get(String(row.session))!.receipts.push(JSON.parse(String(row.body)))
-      }
-      for (const session of file.data.sessions) this.lengths.set(session.id, session.receipts.length)
-    }
-    validate(file.data)
+    if (partial) validate(file.data)
+    else this.hydrateAll(file.data)
     return file
   }
 
@@ -153,6 +145,36 @@ class LedgerRows {
     if (!this.headers.has(session.id) || this.lengths.has(session.id)) return
     for (const row of this.receipts.iterate(session.id)) session.receipts.push(JSON.parse(String(row.body)))
     this.lengths.set(session.id, session.receipts.length)
+  }
+
+  // For a rebuild keep only the current lineage in memory. Modified sessions
+  // already hold their new receipts and must remain intact until publication.
+  readReceipts(session: LedgerSession): LedgerReceipt[] {
+    if (!this.headers.has(session.id) || this.lengths.has(session.id)) return session.receipts
+    const receipts: LedgerReceipt[] = []
+    for (const row of this.receipts.iterate(session.id)) receipts.push(JSON.parse(String(row.body)))
+    validate({ version: 1, revision: 0, collectedAt: 0, sessions: [{ ...session, receipts }] })
+    return receipts
+  }
+
+  hydrateAll(data: LedgerDocument): void {
+    const pending = new Map(data.sessions.filter(s => this.headers.has(s.id) && !this.lengths.has(s.id)).map(s => [s.id, s]))
+    if (pending.size) {
+      for (const row of this.db.prepare('SELECT session, body FROM receipts ORDER BY rowid').iterate()) {
+        const id = String(row.session)
+        if (!this.lengths.has(id)) pending.get(id)!.receipts.push(JSON.parse(String(row.body)))
+      }
+      for (const session of pending.values()) this.lengths.set(session.id, session.receipts.length)
+    }
+    validate(data)
+  }
+
+  releaseBatch(data: LedgerDocument): void {
+    for (const { receipts, ...header } of data.sessions) {
+      this.headers.set(header.id, JSON.stringify(header))
+      receipts.length = 0
+    }
+    this.lengths.clear()
   }
 
   save(file: LedgerFile): void {
@@ -195,6 +217,22 @@ export class UsageLedgerStore {
     } finally { await file.close() }
   }
 
+  async readSnapshot<T>(read: (db: DatabaseSync, revision: number, load: () => LedgerDocument, receipts: (session: LedgerSession) => LedgerReceipt[]) => T): Promise<T | null> {
+    const file = await lstat(this.database).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (!file?.size) return null
+    const db = new DatabaseSync(this.database, { readOnly: true, timeout: 0 })
+    try {
+      db.exec('BEGIN')
+      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='ledger'").get()) return null
+      const row = db.prepare('SELECT body FROM ledger WHERE id = 1').get()
+      if (!row) return null
+      const rows = new LedgerRows(db)
+      return read(db, JSON.parse(String(row.body)).data.revision, () => rows.load(true)!.data, session => rows.readReceipts(session))
+    } finally { db.close() }
+  }
+
   readPublishedFile(): LedgerFile {
     const db = new DatabaseSync(this.database, { readOnly: true })
     try {
@@ -215,8 +253,10 @@ export class UsageLedgerStore {
     return data
   }
 
-  async transaction<T>(change: (data: LedgerDocument, hydrate: (session: LedgerSession) => void) => Promise<{ value: T; dirty: boolean }>,
-    verify?: (value: T) => Promise<void>, partial = false): Promise<{ data: LedgerDocument; value: T }> {
+  async transaction<T>(change: (data: LedgerDocument, hydrate: (session: LedgerSession) => void, database?: DatabaseSync,
+    checkpoint?: (verify: () => Promise<void>) => Promise<void>) => Promise<{ value: T; dirty: boolean }>,
+    verify?: (value: T) => Promise<void>, partial = false,
+    publish?: (db: DatabaseSync, data: LedgerDocument, value: T, read: (session: LedgerSession) => LedgerReceipt[]) => void): Promise<{ data: LedgerDocument; value: T }> {
     const lockPath = `${this.path}.lock`
     let lock: DatabaseSync | undefined
     let db: DatabaseSync | undefined
@@ -239,11 +279,21 @@ export class UsageLedgerStore {
       const published = rows.load(partial)
       const file = published ?? await this.legacy()
       const { data } = file
-      const { dirty, value } = await change(data, session => rows.hydrate(session))
-      if (dirty) {
+      const advance = () => {
         data.revision++
         data.collectedAt = Date.now()
       }
+      // Keep the cross-version writer slot while releasing each verified SQLite batch.
+      const connection = db
+      const { dirty, value } = await change(data, session => rows.hydrate(session), db, async check => {
+        advance()
+        rows.save(file)
+        await check()
+        connection.exec('COMMIT; BEGIN IMMEDIATE')
+        rows.releaseBatch(data)
+      })
+      if (dirty) advance()
+      publish?.(db, data, value, session => rows.readReceipts(session))
       if (dirty || !published) rows.save(file)
       await verify?.(value)
       db.exec('COMMIT')

@@ -99,7 +99,7 @@ pub(crate) fn selection_corners_gain(key: gpui::ElementId, selected: bool, palet
     gpui::canvas(move |slot, window, cx| {
         let frame = light_frame(window).filter(|_| !contrast);
         let target = if selected { 1_f32 } else { 0. };
-        let gain = if frame.is_some() {
+        let gain = if frame.is_some() || (!contrast && super::content_glass::picker_window(window, cx)) {
             let timing = super::motion_timing(if selected { 160 } else { 85 }, palette, window, cx);
             gpui_base::motion::transition((key, "corners"), target, timing, window, cx)
         } else { target };
@@ -108,7 +108,7 @@ pub(crate) fn selection_corners_gain(key: gpui::ElementId, selected: bool, palet
 
         let face = crate::p4_models::panel_style::projected_icon(slot);
         let cut = px(session_card_cut(face.size.width.into(), face.size.height.into()));
-        let Some(frame) = frame else { return Some((face, cut)); };
+        let Some(frame) = frame else { return Some((face, cut, gain)); };
         let mut frame = frame.borrow_mut();
         // Reserve four IDs even when the scroll mask clips individual corners.
         let first_id = (1 << 41) + 4 * frame.lights.len() as u64;
@@ -119,7 +119,7 @@ pub(crate) fn selection_corners_gain(key: gpui::ElementId, selected: bool, palet
             window.viewport_size(), first_id, [gain, 1.], plane));
         None
     }, move |_, mark, window, _| {
-        let Some((face, cut)) = mark else { return };
+        let Some((face, cut, gain)) = mark else { return };
         // Separate the static marks from the white high-contrast outline.
         let face = if contrast { face.dilate(px(-3.)) } else { face };
         let mut path = gpui::PathBuilder::stroke(px(CORNER_STROKE));
@@ -127,6 +127,6 @@ pub(crate) fn selection_corners_gain(key: gpui::ElementId, selected: bool, palet
             path.move_to(a);
             path.line_to(b);
         }
-        if let Ok(path) = path.build() { window.paint_path(path, gpui::rgb(palette.selection_ink())); }
+        if let Ok(path) = path.build() { window.paint_path(path, gpui::rgb(palette.selection_ink()).opacity(gain)); }
     }).absolute().inset_0().size_full()
 }

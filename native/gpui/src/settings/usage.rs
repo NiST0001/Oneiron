@@ -1,6 +1,6 @@
 //! P4 global SDK-estimate aggregates. The host owns full-history collection and
 //! lineage deduplication; this panel never sums the 30-day chart into a total.
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
 use gpui::{div, prelude::*, px, rgb, Context, EventEmitter, FocusHandle, Pixels, Window};
 use serde_json::{json, Value};
 use crate::{agent_wire::Response, business_wire::{BusinessPanelState, BusinessRequest, BusinessScope},
@@ -25,11 +25,14 @@ const PAGE_SIZE: usize = 20;
 #[repr(usize)]
 enum Picker { Year, Month, Date, StartDay, Provider, Model }
 type Choice = PickerChoice<Value>;
+#[derive(Clone, Copy, PartialEq)]
+enum Scan { Required, CacheMiss }
 pub struct UsagePanel {
-    state: BusinessPanelState, palette: NativePalette, snapshot: Option<Rc<Value>>,
-    checked_at: Option<String>,
+    state: BusinessPanelState, scan: BusinessPanelState,
+    palette: NativePalette, snapshot: Option<Rc<Value>>, checked_at: Option<String>,
     query: Value, background: Option<bool>, error: Option<&'static str>, preference_available: bool,
-    queued_refresh: bool, flight: Option<(u64, Option<Value>, bool)>, pages: [usize; 2],
+    queued_saved: bool, queued_scan: Option<Scan>, scan_retired: bool, pages: [usize; 2],
+    next_live: Option<Instant>, ranks: [Option<Vec<usize>>; 2],
     page_scroll: SmoothScrollHandle, scrolls: [SmoothScrollHandle; 2],
     metric: Metric, expanded: [Option<String>; 2], daily: Option<gpui::Entity<daily::Daily>>,
     provider: Option<Value>, model: Option<Value>,
@@ -39,12 +42,15 @@ pub struct UsagePanel {
 }
 impl EventEmitter<BusinessRequest> for UsagePanel {}
 impl UsagePanel {
-    pub fn can_dispatch(&self, request: &BusinessRequest) -> bool { self.state.can_dispatch(request) }
+    pub fn can_dispatch(&self, request: &BusinessRequest) -> bool {
+        self.state.can_dispatch(request) || (!self.scan_retired && self.scan.can_dispatch(request))
+    }
     pub fn new(tickets: Rc<Cell<u64>>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self { state: BusinessPanelState::new("usage", tickets), palette: NativePalette::default(),
+        Self { state: BusinessPanelState::new("usage", tickets.clone()), scan: BusinessPanelState::new("usage", tickets),
+            palette: NativePalette::default(),
             snapshot: None, checked_at: None, query: json!({}), background: None, error: None, preference_available: false,
-            queued_refresh: false, flight: None, pages: [0; 2], provider: None, model: None,
-            page_scroll: Default::default(), scrolls: Default::default(),
+            queued_saved: false, queued_scan: None, scan_retired: false, pages: [0; 2], provider: None, model: None,
+            next_live: None, ranks: Default::default(), page_scroll: Default::default(), scrolls: Default::default(),
             metric: Metric::default(), expanded: Default::default(), daily: None,
             picker: PanelPicker::default(), focus: std::array::from_fn(|_| cx.focus_handle()),
             topbar_inset: px(0.), dock: false }
@@ -62,6 +68,7 @@ impl UsagePanel {
         }
         if moved || owner_changed { self.page_scroll = Default::default(); }
         if moved {
+            if self.scan.pending_args("liveOverview").is_some() { self.scan_retired = true; }
             self.dock = dock;
             self.picker.retire();
             cx.notify();
@@ -73,11 +80,14 @@ impl UsagePanel {
             self.daily = None; self.provider = None; self.model = None;
         }
         let opening = scope.active && (owner_changed || !self.state.scope().active);
-        self.picker.retire(); self.queued_refresh = false;
-        if let Some((_, _, current)) = &mut self.flight { *current = false; }
+        self.picker.retire();
+        self.next_live = None;
+        self.queued_saved = opening;
+        self.queued_scan = opening.then_some(Scan::Required);
         self.background = None; self.preference_available = false;
+        self.scan.set_scope(scope.clone());
         self.state.set_scope(scope);
-        if opening { self.refresh(cx); }
+        self.flush_refresh(cx);
         cx.notify();
     }
     pub fn set_palette(&mut self, palette: NativePalette, cx: &mut Context<Self>) { self.palette = palette; cx.notify(); }
@@ -88,40 +98,83 @@ impl UsagePanel {
         cx.notify();
     }
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.state.scope().active { self.queued_refresh = true; self.flush_refresh(cx); cx.notify(); }
+        if self.state.scope().active { self.queued_scan = Some(Scan::Required); self.flush_refresh(cx); cx.notify(); }
+    }
+    pub fn refresh_visible(&mut self, now: Instant, cx: &mut Context<Self>) {
+        if !self.dock || !self.state.scope().active || self.background != Some(true) || self.error.is_some()
+            || self.state.busy() || self.scan.busy() || self.queued_saved || self.queued_scan.is_some() { return; }
+        let next = self.next_live.get_or_insert(now + Duration::from_secs(2));
+        if now < *next { return; }
+        *next = now + Duration::from_secs(2);
+        if let Some(request) = self.scan.request("liveOverview", self.query.clone()) {
+            self.scan_retired = false;
+            cx.emit(request);
+        }
+    }
+    fn select_period(&mut self, selection: Option<(&str, Value)>, cx: &mut Context<Self>) {
+        self.query = query_for(&self.query, selection);
+        self.queue_period();
+        self.flush_refresh(cx);
+    }
+    fn queue_period(&mut self) {
+        self.queued_saved = true;
+        if self.queued_scan == Some(Scan::CacheMiss) { self.queued_scan = None; }
+        // Retire even A → B → A, keeping the actual scan until its receipt.
+        self.scan_retired = self.scan.busy();
     }
     fn flush_refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.queued_refresh || self.state.busy() || !self.state.scope().active { return; }
+        if !(self.queued_saved || self.queued_scan.is_some()) || self.state.busy() || !self.state.scope().active { return; }
         if self.background.is_none() {
             self.request("settings", json!({}), cx);
-        } else {
-            self.queued_refresh = false;
-            self.request("overview", self.query.clone(), cx);
+        } else if self.queued_saved {
+            self.queued_saved = false;
+            self.request("savedOverview", self.query.clone(), cx);
+        } else if let Some(request) = self.scan.request("overview", self.query.clone()) {
+            self.queued_scan = None;
+            self.scan_retired = false;
+            self.error = None;
+            cx.emit(request);
         }
     }
     fn request(&mut self, operation: &str, args: Value, cx: &mut Context<Self>) {
-        let query = (operation == "overview").then(|| args.clone());
         if let Some(request) = self.state.request(operation, args) {
-            self.flight = Some((request.ticket, query, true)); self.error = None; cx.emit(request); cx.notify();
+            self.error = None; cx.emit(request); cx.notify();
         }
     }
     pub fn receive(&mut self, response: &Response, cx: &mut Context<Self>) {
-        let Some(reply) = self.state.receive(response) else { return; };
-        let query = self.flight.take().and_then(|(_, query, _)| query);
-        if reply.current && !(reply.operation == "overview" && self.queued_refresh) {
+        let Some((mut reply, params)) = self.state.receive_with_params(response)
+            .or_else(|| self.scan.receive_with_params(response)) else { return; };
+        let live = reply.operation == "liveOverview";
+        if live && (!reply.current || self.scan_retired || self.background != Some(true)
+            || reply.payload.get("overview") == Some(&Value::Null)
+            || self.snapshot.as_ref().is_some_and(|v| Some(v.as_ref()) == reply.payload.get("overview"))) {
+            self.flush_refresh(cx);
+            return;
+        }
+        let cached = reply.operation == "savedOverview";
+        let superseded = (cached && self.queued_saved) || (reply.operation == "overview" && self.scan_retired);
+        if reply.current && superseded && !cached && !reply.error
+            && reply.payload["overview"]["revision"].as_u64() > self.snapshot.as_ref().and_then(|s| s["revision"].as_u64()) {
+            // A completed scan can advance the ledger while another period is visible.
+            // Reproject the latest selection; never publish the retired period itself.
+            self.queue_period();
+        }
+        if reply.current && !superseded {
             if reply.error {
-                self.queued_refresh = false;
+                if reply.operation == "settings" { self.queued_saved = false; self.queued_scan = None; }
                 self.error = Some(match reply.operation.as_str() {
-                    "overview" if self.snapshot.is_some() => crate::i18n::tr("采集失败，仍显示上次统计。可重新采集。"),
-                    "overview" => crate::i18n::tr("用量账本暂时无法读取，请稍后重新采集。"),
+                    "overview" | "savedOverview" | "liveOverview" if self.snapshot.is_some() => crate::i18n::tr("采集失败，仍显示上次统计。可重新采集。"),
+                    "overview" | "savedOverview" | "liveOverview" => crate::i18n::tr("用量账本暂时无法读取，请稍后重新采集。"),
                     "settings" => crate::i18n::tr("用量设置读取失败，请重新刷新。"),
                     _ => crate::i18n::tr("用量设置保存失败，请重试。"),
                 });
             }
-            else if reply.operation == "overview" {
+            else if live || cached || reply.operation == "overview" {
+                let global = reply.payload["scope"] == "global" && reply.payload["costBasis"] == "sdk-estimate-usd";
                 let v = &reply.payload["overview"];
-                if reply.payload["scope"] == "global" && reply.payload["costBasis"] == "sdk-estimate-usd"
-                    && valid_overview(v) && query.is_some_and(|q| received_period_matches(&q, &v["period"])) {
+                if cached && global && reply.payload.get("overview") == Some(&Value::Null) {
+                    self.queued_scan.get_or_insert(Scan::CacheMiss);
+                } else if global && valid_overview(v) && received_period_matches(&params["args"], &v["period"]) {
                     let old_revision = self.snapshot.as_ref().and_then(|s| s["revision"].as_u64()).unwrap_or(0);
                     if v["revision"].as_u64().unwrap_or(0) >= old_revision {
                         if self.snapshot.as_ref().map(|old| &old["period"]) != Some(&v["period"]) {
@@ -129,8 +182,14 @@ impl UsagePanel {
                             self.daily = None;
                         }
                         // collectedAt belongs to the last ledger change, even after a fresh scan.
-                        self.checked_at = (!saved_overview(v)).then(|| chrono::Local::now().format("%m-%d %H:%M:%S").to_string());
-                        self.snapshot = Some(Rc::new(v.clone())); self.picker.retire(); self.error = None;
+                        if !live {
+                            self.checked_at = (!cached && !saved_overview(v)).then(|| chrono::Local::now().format("%m-%d %H:%M:%S").to_string());
+                            self.picker.retire();
+                        }
+                        for (index, key) in ["byProject", "byModel"].into_iter().enumerate() {
+                            if self.snapshot.as_ref().is_none_or(|old| old[key] != v[key]) { self.ranks[index] = None; }
+                        }
+                        self.snapshot = Some(Rc::new(reply.payload["overview"].take())); self.error = None;
                     }
                     else { self.error = Some(crate::i18n::tr("旧修订已忽略，保留上次成功快照。")); }
                 } else { self.error = Some(crate::i18n::tr("统计回执无效，保留上次成功快照。")); }
@@ -139,24 +198,26 @@ impl UsagePanel {
                 self.preference_available = reply.payload["startDay"].as_u64().is_some_and(|n| (1..=31).contains(&n));
                 if self.preference_available { self.query["startDay"] = reply.payload["startDay"].clone(); }
                 else { self.query["startDay"] = json!(1); }
-                if reply.operation == "setStartDay" { self.queued_refresh = true; }
-            } else { self.queued_refresh = false; self.error = Some(crate::i18n::tr("设置回执无效，保留原状态。")); }
+                if reply.operation == "setStartDay" { self.queue_period(); }
+            } else { self.queued_saved = false; self.queued_scan = None; self.error = Some(crate::i18n::tr("设置回执无效，保留原状态。")); }
         }
         self.flush_refresh(cx); cx.notify();
     }
     /// Positive non-admission only. Hiding the panel never clears real requests.
     pub fn rejected(&mut self, ticket: u64, cx: &mut Context<Self>) {
-        if !self.flight.as_ref().is_some_and(|(id, _, _)| *id == ticket) { return; }
-        self.state.rejected(ticket);
-        if self.flight.take().is_some_and(|(_, _, current)| current) {
-            self.queued_refresh = false;
-            if self.state.scope().active { self.error = Some(crate::i18n::tr("请求未准入，可显式重试。")); }
-        } else { self.flush_refresh(cx); }
+        let Some((reply, _)) = self.state.rejected_with_params(ticket)
+            .or_else(|| self.scan.rejected_with_params(ticket)) else { return; };
+        if reply.current && !(matches!(reply.operation.as_str(), "overview" | "liveOverview") && self.scan_retired)
+            && !(reply.operation == "savedOverview" && self.queued_saved) {
+            if reply.operation == "settings" { self.queued_saved = false; self.queued_scan = None; }
+            self.error = Some(crate::i18n::tr("请求未准入，可显式重试。"));
+        }
+        self.flush_refresh(cx);
         cx.notify();
     }
     pub fn closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
         self.state.owner_closed(epoch);
-        if !self.state.busy() { self.flight = None; }
+        self.scan.owner_closed(epoch);
         if self.state.scope().epoch == epoch {
             self.set_scope(BusinessScope { active: false, ..self.state.scope().clone() }, cx);
             self.error = Some(crate::i18n::tr("连接已关闭；历史快照保留。"));
@@ -174,8 +235,7 @@ impl UsagePanel {
             Picker::Model => { self.model = value.get(0).cloned(); self.reset_ranking(1); }
             _ => {
                 let key = match kind { Picker::Year => "year", Picker::Month => "month", _ => "date" };
-                self.query = query_for(&self.query, Some((key, value)));
-                self.refresh(cx);
+                self.select_period(Some((key, value)), cx);
             }
         }
         cx.notify();
@@ -202,7 +262,7 @@ impl UsagePanel {
         let period = self.snapshot.as_ref().map(|v| &v["period"]);
         let mut row = panel_style::actions().child(panel_style::action("usage-all", crate::i18n::tr("全部时间"), active, 0, self.palette, window, cx)
             .when(period.is_some_and(Value::is_null), |d| d.text_color(rgb(self.palette.selection_ink())))
-            .on_click(cx.listener(|this, _, _, cx| { this.query = query_for(&this.query, None); this.refresh(cx); })));
+            .on_click(cx.listener(|this, _, _, cx| { this.select_period(None, cx); })));
         for (kind, id, key, label, source) in [
             (Picker::Year, "usage-year", "year", crate::i18n::tr("UTC 年份"), "availableYears"),
             (Picker::Month, "usage-month", "month", crate::i18n::tr("UTC 月账期"), "availableMonths"),
@@ -241,6 +301,12 @@ impl UsagePanel {
             .when(!self.preference_available && self.background.is_some(), |d| d.child(crate::i18n::tr("起始日偏好暂不可用")))
     }
 
+    fn select_metric(&mut self, metric: Metric, cx: &mut Context<Self>) {
+        if self.metric == metric { return; }
+        self.metric = metric;
+        self.reset_ranking(0); self.reset_ranking(1);
+        cx.notify();
+    }
     fn chart_options(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let p = self.palette;
         let mut actions = panel_style::actions();
@@ -250,13 +316,7 @@ impl UsagePanel {
                 .selected(selected)
                 .text_color(panel_style::selection_text(id, selected, p, window, cx))
                 .when(selected, |b| b.underline())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.metric != metric {
-                        this.metric = metric;
-                        this.reset_ranking(0); this.reset_ranking(1);
-                        cx.notify();
-                    }
-                })));
+                .on_click(cx.listener(move |this, _, _, cx| this.select_metric(metric, cx))));
         }
         panel_style::actions().justify_between().child(div().text_size(px(23.))
             .font_weight(gpui::FontWeight::SEMIBOLD).child(crate::i18n::tr("趋势与分布"))).child(actions)
@@ -317,8 +377,9 @@ fn valid_overview(v: &Value) -> bool {
     v["revision"].as_u64().is_some() && v["totals"].is_object() && v["coverage"].is_object()
         && v["warnings"].is_array() && v["daily"].is_array() && v["byModel"].is_array() && v["byProject"].is_array()
 }
+fn saved_warning(w: &Value) -> bool { w == "ledger-locked" || w == "source-changed" }
 fn saved_overview(v: &Value) -> bool {
-    v["warnings"].as_array().is_some_and(|items| items.iter().any(|w| w == "ledger-locked"))
+    v["warnings"].as_array().is_some_and(|items| items.iter().any(saved_warning))
 }
 
 /// One explanation for the coverage of the accepted snapshot. A gap and its
@@ -334,7 +395,7 @@ fn coverage_note(v: &Value) -> String {
         }
     }
     if coverage["hasConflicts"] == true { parts.push(crate::i18n::tr("用量记录存在冲突").to_owned()); }
-    if parts.is_empty() && v["warnings"].as_array().is_some_and(|items| items.iter().any(|w| w != "ledger-locked")) {
+    if parts.is_empty() && v["warnings"].as_array().is_some_and(|items| items.iter().any(|w| !saved_warning(w))) {
         parts.push(crate::i18n::tr("部分历史用量待核实").to_owned());
     }
     parts.join(" · ")
@@ -361,13 +422,13 @@ impl Render for UsagePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         let c = p.colors();
-        let enabled = self.state.scope().active && !self.state.busy();
+        let enabled = self.state.scope().active && !self.state.busy() && self.scan.pending_args("overview").is_none() && self.queued_scan.is_none();
         if !self.dock { panel_style::locate::bind(self.page_scroll.native(), self.topbar_inset, window, cx); }
         let refresh = panel_style::action("usage-refresh", crate::i18n::tr("采集并刷新"), enabled, 0, p, window, cx)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let actions = panel_style::actions()
-            .children(self.checked_at.as_ref().map(|at| panel_style::settings_hint(&crate::tr_format!("最近核对 {at}", "Last checked {at}"), p)))
-            .child(panel_style::locate::marker(crate::i18n::tr("采集并刷新"), p)).child(refresh);
+            .child(panel_style::locate::marker(crate::i18n::tr("采集并刷新"), p)).child(refresh)
+            .children(self.checked_at.as_ref().map(|at| panel_style::settings_hint(&crate::tr_format!("最近核对 {at}", "Last checked {at}"), p)));
         let mut root = panel_style::settings_page(p).flex_none().gap_3()
             .child(panel_style::settings_header(crate::i18n::tr("使用总览"), crate::i18n::tr("全局本地账本 · SDK 美元估算"), p).child(actions))
             .child(self.time_filters(window, cx).child(panel_style::locate::marker(crate::i18n::tr("UTC 年份 日期 月账期"), p)))
@@ -378,7 +439,9 @@ impl Render for UsagePanel {
             let saved = saved_overview(&v);
             let when = v["collectedAt"].as_i64().and_then(chrono::DateTime::from_timestamp_millis)
                 .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
-            if saved { root = root.child(note(&crate::tr_format!("账本正在写入，显示 {when} 的已保存统计。稍后可再刷新。", "Ledger busy. Showing statistics saved {when}. Refresh later."))); }
+            if v["warnings"].as_array().is_some_and(|items| items.iter().any(|w| w == "source-changed")) {
+                root = root.child(note(&crate::tr_format!("采集时会话有变动，显示 {when} 的已保存统计。稍后可再刷新。", "Sessions changed during collection. Showing statistics saved {when}. Refresh later.")));
+            } else if saved { root = root.child(note(&crate::tr_format!("账本正在写入，显示 {when} 的已保存统计。稍后可再刷新。", "Ledger busy. Showing statistics saved {when}. Refresh later."))); }
             let mut metrics = panel_style::actions().gap_3();
             for (label, key) in [(crate::i18n::tr("会话"), "sessions"), (crate::i18n::tr("项目"), "projects"), (crate::i18n::tr("去重记录"), "records")] {
                 metrics = metrics.child(charts::figure(label, count(&v[key]), false, p));
@@ -393,7 +456,9 @@ impl Render for UsagePanel {
                 .child(div().w_full().min_w_0().flex().items_start().flex_wrap().gap_3()
                     .child(self.distribution(0, &v, window, cx))
                     .child(self.distribution(1, &v, window, cx)));
-            if !saved {
+            if !saved && self.checked_at.is_none() {
+                root = root.child(panel_style::settings_hint(&crate::tr_format!("账本更新 {when}", "Ledger updated {when}"), p));
+            } else if !saved {
                 let mut coverage = panel_style::actions().gap_3();
                 for (label, key) in [(crate::i18n::tr("发现会话"), "discoveredSessions"), (crate::i18n::tr("已采集"), "collectedSessions"),
                     (crate::i18n::tr("未读入"), "unavailableSessions"), (crate::i18n::tr("分支待核实"), "unresolvedSessions")] {
@@ -422,6 +487,8 @@ mod tests {
         v["coverage"] = json!({"discoveryIncomplete":true,"hasConflicts":true});
         assert_eq!(coverage_note(&v), "部分会话目录未读完 · 用量记录存在冲突");
         v["coverage"] = json!({});
+        v["warnings"] = json!(["source-changed"]);
+        assert!(saved_overview(&v) && coverage_note(&v).is_empty());
         v["warnings"] = json!(["ledger-locked"]);
         assert!(saved_overview(&v) && coverage_note(&v).is_empty());
         v["warnings"] = json!([]);
@@ -497,7 +564,7 @@ mod tests {
                 AnyWindowHandle::from(win).update(cx, |view, window, cx| {
                     let panel = view.downcast::<UsagePanel>().unwrap();
                     for metric in [Metric::Tokens, Metric::Cost] {
-                        panel.update(cx, |panel, cx| { panel.metric = metric; cx.notify(); });
+                        panel.update(cx, |panel, cx| panel.select_metric(metric, cx));
                         window.refresh();
                         window.draw(cx).clear(cx);
                         let panel = panel.read(cx);
@@ -512,6 +579,107 @@ mod tests {
                     }
                 }).unwrap();
             }
+            cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn live_usage_waits_for_visible_idle_collection_and_preserves_unchanged_views() {
+        gpui_platform::headless().run(|cx| {
+            gpui_base::init(cx);
+            cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
+                let tickets = Rc::new(Cell::new(0));
+                let mut panel = UsagePanel::new(tickets.clone(), window, cx);
+                let scope = BusinessScope { target: None, epoch: 7, selection: 1, active: true };
+                let reply = |ticket, payload: Value| Response { id: ticket, ticket, connection_epoch: 7,
+                    method: crate::agent_wire::AgentMethod::BusinessRequest, result: Ok(json!({"payload":payload})) };
+                let overview = |v: Value| json!({"scope":"global","costBasis":"sdk-estimate-usd","overview":v});
+                let mut data = json!({"revision":1,"period":null,"totals":{},"coverage":{},"warnings":[],
+                    "daily":[],"byModel":[],"byProject":[]});
+                let now = Instant::now();
+                let tick = |s| now + Duration::from_secs(s);
+                panel.set_presentation(scope.clone(), true, cx);
+                panel.receive(&reply(1, json!({"backgroundCollectionEnabled":true,"startDay":1})), cx);
+                panel.receive(&reply(2, overview(data.clone())), cx);
+                panel.refresh_visible(now, cx);
+                panel.refresh_visible(tick(3), cx);
+                assert_eq!(tickets.get(), 3);
+                panel.receive(&reply(3, overview(data.clone())), cx);
+                let initial = panel.snapshot.clone().unwrap();
+                let checked = panel.checked_at.clone();
+                panel.refresh_visible(tick(3), cx);
+                panel.refresh_visible(tick(4), cx);
+                assert_eq!(tickets.get(), 3);
+                panel.refresh_visible(tick(5), cx);
+                assert_eq!(panel.scan.pending_args("liveOverview"), Some(&panel.query));
+                panel.refresh_visible(tick(8), cx);
+                assert_eq!(tickets.get(), 4);
+                panel.receive(&reply(4, overview(Value::Null)), cx);
+                panel.refresh_visible(tick(8), cx);
+                panel.receive(&reply(5, overview(data.clone())), cx);
+                assert!(Rc::ptr_eq(&initial, panel.snapshot.as_ref().unwrap()));
+                panel.ranks = [Some(vec![]), Some(vec![])];
+                panel.pages = [1, 2];
+                panel.refresh_visible(tick(10), cx);
+                data["revision"] = json!(2);
+                data["byProject"] = json!([{"cwd":"/p"}]);
+                panel.receive(&reply(6, overview(data)), cx);
+                assert_eq!(panel.ranks, [None, Some(vec![])]);
+                assert_eq!(panel.pages, [1, 2]);
+                assert_eq!(panel.checked_at, checked);
+                panel.background = Some(false);
+                panel.refresh_visible(tick(12), cx);
+                assert_eq!(tickets.get(), 6);
+                panel.set_presentation(BusinessScope { active:false, ..scope }, true, cx);
+                panel.refresh_visible(tick(15), cx);
+                assert_eq!(tickets.get(), 6);
+                panel
+            })).unwrap();
+            cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cached_period_changes_run_alongside_the_scan_and_coalesce_to_the_latest_selection() {
+        gpui_platform::headless().run(|cx| {
+            gpui_base::init(cx);
+            cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| cx.new(|cx| {
+                let tickets = Rc::new(Cell::new(0));
+                let mut panel = UsagePanel::new(tickets.clone(), window, cx);
+                let response = |ticket, payload: Value| Response { id: ticket, ticket, connection_epoch: 7,
+                    method: crate::agent_wire::AgentMethod::BusinessRequest, result: Ok(json!({"payload":payload})) };
+                let snapshot = |revision: u64, period: Value| json!({"scope":"global", "costBasis":"sdk-estimate-usd",
+                    "overview":{"revision":revision,"period":period,"totals":{},"coverage":{},"warnings":[],
+                        "daily":[],"byModel":[],"byProject":[]}});
+                let year = json!({"year":"2024","startDay":1,"startAt":1,"endAt":2});
+                panel.set_scope(BusinessScope { target: None, epoch: 7, selection: 1, active: true }, cx);
+                panel.receive(&response(1, json!({"backgroundCollectionEnabled":false,"startDay":1})), cx);
+                panel.receive(&response(2, snapshot(1, Value::Null)), cx);
+                assert!(panel.checked_at.is_none() && panel.scan.busy());
+                panel.select_period(Some(("year", json!("2024"))), cx);
+                panel.select_period(None, cx);
+                panel.select_period(Some(("year", json!("2024"))), cx);
+                assert_eq!(tickets.get(), 4);
+                panel.receive(&response(4, snapshot(1, year.clone())), cx);
+                assert!(panel.snapshot.as_ref().unwrap()["period"].is_null());
+                assert_eq!(panel.state.pending_args("savedOverview").unwrap()["year"], "2024");
+                panel.receive(&response(5, snapshot(1, year.clone())), cx);
+                assert_eq!(panel.snapshot.as_ref().unwrap()["period"], year);
+                assert!(panel.scan.busy() && !panel.state.busy());
+                panel.receive(&response(3, snapshot(2, Value::Null)), cx);
+                assert_eq!(panel.snapshot.as_ref().unwrap()["period"], year);
+                panel.receive(&response(6, snapshot(2, year.clone())), cx);
+                assert_eq!(panel.snapshot.as_ref().unwrap()["revision"], 2);
+                assert!(!panel.scan.busy() && !panel.state.busy());
+                panel.refresh(cx);
+                assert_eq!(panel.scan.pending_args("overview").unwrap()["year"], "2024");
+                panel.receive(&response(7, snapshot(2, year)), cx);
+                assert!(panel.checked_at.is_some());
+                panel.select_period(None, cx);
+                panel.receive(&response(8, json!({"scope":"global","costBasis":"sdk-estimate-usd","overview":null})), cx);
+                assert_eq!(panel.scan.pending_args("overview"), Some(&json!({"startDay":1})));
+                panel
+            })).unwrap();
             cx.to_async().spawn(async |cx| cx.update(|cx| cx.quit())).detach();
         });
     }

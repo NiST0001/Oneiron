@@ -177,7 +177,8 @@ const tree=[
 ['E07','策略演化','已有','反思与成长存储共用学习维度，按证据更新策略和偏好。','把可复用做法带回决策。','成功经验|*感知:整理实践证据|*思考:判断策略变化|*行动:提出偏好与策略修订|*记忆:提炼明确偏好'],
 ['E08','人物思念','已有','按人物和原聊天记录来往，结合交流频率、挂念与回应估算何时会想起对方。','S08 到时交给思考。新来信更新时机，实际投递或回顾后结束这次思念提醒。','记录来往|估算思念时机|沿用联系边界|结束本次提醒'],
 ['E09','习惯形成','已有','从私聊共同活动和已完成的自主行动中学习跨日规律。','工作日与周末分开估算常做时段，S08 提醒思考，旧习惯随证据淡去。','*思考:辨认重复活动|按日记录证据|学习常做时段|回顾与淡忘'],
-['E10','时间节点感知','已有','从软件私聊原话记录约定、生日、纪念日和周期节点。','按本机日历交给 S08，可提前思考、改期或取消。精确定时沿 S02。','*感知:保留约定原话|*思考:识别节点与变更|核对原文|计算下次节点|接续周期']]],
+['E10','时间节点感知','已有','从软件私聊原话记录约定、生日、纪念日和周期节点。','按本机日历交给 S08，可提前思考、改期或取消。精确定时沿 S02。','*感知:保留约定原话|*思考:识别节点与变更|核对原文|计算下次节点|接续周期'],
+['E11','语言风格演化','已有','观察用语，在合适的场合尝试表达，并根据实际反应修正。','分别影响本人、当前聊天和与特定对象的交流。','*感知:观察说法|*思考:选择尝试|*行动:自主措辞|记录发言|*思考:评价表达效果|沉淀个人风格']]],
 ['S','自主调度','什么时候再想起或主动行动？','随机、心理需求、内外部事件、目标复查和生活线索共同决定思考时间，到期计划优先执行。',[
 ['S01','自发思维','已有','空闲时从重要记忆、近期经历、心情、兴趣或挂念出发。','随机、需求、事件、目标复查和 S08 线索共用 S04 判断，保留反思整理。发呆跳过模型。','随机回忆|分层联想|*感知:回顾经历|*思考:判断是否接续挂念|*行动:输出反思结果|发呆'],
 ['S02','计划唤醒','已有','按一次性计划与免打扰安排执行时机，忙时等空闲。','独立于自发思维时钟，到期优先派发。心智模式领取后交 S04，可直接续排。','!手动安排|*行动:调用唤醒工具|*思考:反思时提议排期|*思考:核对提前完成|免打扰顺延|空闲派发'],
@@ -240,14 +241,15 @@ const sources={
  P01:'media dialogue', P02:'context shared-window', P03:'experience feedback/memory-evidence',
  P04:'recall thinking/decision ../memory/bot-memory feedback/memory-policy', P05:'time windows', P06:'windows thinking/deliberation',
  T01:'cognition/personality-store evolution/personality', T02:'psyche social-drive decision evolution/state evolution/feelings evolution/social', T03:'mirror people identity cognition/social-store',
- T04:'topic topic-state', T05:'goal motives', T06:'motivation social-drive motives autonomy/triggers evolution/reflection', T07:'decision cognition/personality-store', T08:'evolution/feelings decision deliberation', T09:'long-term decision evolution/reflection',
- A01:'runtime/stages channels/replies', A02:'tools availability', A03:'workers', A04:'channels/social-action groups/runtime',
+ T04:'topic topic-state', T05:'goal motives', T06:'motivation social-drive motives autonomy/triggers evolution/reflection', T07:'decision cognition/personality-store', T08:'evolution/feelings decision deliberation ./prompts', T09:'long-term decision evolution/reflection',
+ A01:'runtime/stages runtime/private-replies channels/replies ./prompts', A02:'tools availability', A03:'workers', A04:'channels/social-action groups/runtime runtime/action-channels runtime/private-replies',
  A05:'autonomy/wake autonomy/decision ./runtime', A06:'channels/bridge channels/login',
- F01:'outcome private fulfillment evolution/state autonomy/needs ./runtime', F02:'thinking/psyche responses audience', F03:'plans thinking/goal ./operation-history autonomy/wake evolution/goals', F04:'deviation responses thinking/psyche evolution/dissonance evolution/reflection autonomy/wake', F05:'usage', F06:'extraction memory-batch memory-evidence',
+ F01:'outcome private fulfillment evolution/state autonomy/needs ./runtime', F02:'thinking/psyche responses audience runtime/action-channels', F03:'plans thinking/goal ./operation-history autonomy/wake evolution/goals', F04:'deviation responses thinking/psyche evolution/dissonance evolution/reflection autonomy/wake', F05:'usage', F06:'extraction memory-batch memory-evidence',
  E01:'reflection evidence', E02:'reflection personality decay cognition/personality-store', E03:'feelings decay affect social workload runtime/turn ../agent/runtime-host ../agent/ask-user rhythm state reflection feedback/fulfillment autonomy/needs thinking/psyche feedback/private feedback/responses groups/discussion channels/login autonomy/cues ./runtime', E04:'evidence cognition/social-store thinking/identity thinking/people action/relationship-tool action/availability channels/guest',
  E05:'thinking/topic thinking/motivation thinking/topic-state thinking/motives', E06:'goals state thinking/long-term feedback/deviation', E07:'personality reflection',
  E08:'longing state decay thinking/social-drive feedback/responses thinking/identity', E09:'habits tempo decay state thinking/decision reflection ./runtime', E10:'occasions tempo autonomy/deadline state thinking/decision perception/time',
- S01:'reflection-scheduler triggers evolution/reflection thinking/deliberation', S02:'wakeup wake decision ./runtime action/wakeup-tool feedback/plans evolution/state thinking/decision evolution/reflection', S03:'evolution/tempo thinking/motivation reflection-cycle reflection-scheduler ./repository ./collection', S04:'decision thinking/deliberation initiative evolution/reflection ./runtime wake evolution/goals', S05:'goal-schedule deadline initiative wake triggers evolution/reflection feedback/fulfillment',
+ E11:'voice thinking/voice thinking/decision state rhythm reflection ./runtime feedback/private',
+ S01:'reflection-scheduler triggers evolution/reflection thinking/deliberation', S02:'wakeup wake decision ./runtime runtime/action-channels action/wakeup-tool feedback/plans evolution/state thinking/decision evolution/reflection', S03:'evolution/tempo thinking/motivation reflection-cycle reflection-scheduler ./repository ./collection', S04:'decision thinking/deliberation initiative evolution/reflection ./runtime wake evolution/goals', S05:'goal-schedule deadline initiative wake triggers evolution/reflection feedback/fulfillment',
  S06:'needs triggers evolution/affect evolution/state feedback/fulfillment', S07:'events triggers reflection-scheduler evolution/state evolution/reflection',
  S08:'cues triggers reflection-scheduler evolution/feelings evolution/state evolution/reflection evolution/longing evolution/habits evolution/occasions'
 }
@@ -274,6 +276,7 @@ function promptFor(id,{actor,label,mode}){
  if(['S02','S04','S05','A05'].includes(id)&&actor==='思考代理')return '心智唤醒提示词 · 选择静默、现在行动（含纯私聊）或未来排期。计划到期也可直接续排。来源：autonomy/decision.ts、thinking/deliberation.ts。'
  if(id==='A05'&&actor==='行动代理')return '唤醒行动提示词 · 按本轮方案使用获准工具，分别报告实际成果和可选的主动消息。来源：autonomy/wake.ts。'
  if(id==='E09')return '习惯提示词 · 用简短行为名标记实际参与或决定开展的可重复活动，同类沿用原名。来源：evolution/habits.ts。'
+ if(id==='E11')return actor==='感知代理'?'保留本次评价原话与发言序号。':actor==='行动代理'?'以角色和本次目标为先，自然尝试选中的技巧。':'结合本聊天和个人习惯选择表达，区分内容评价与说话方式反馈。来源：thinking/voice.ts。'
  if(id==='E10')return actor==='感知代理'?'感知提示词 · 在记录里逐字保留私聊用户明确提到的约定、日期和周期。来源：thinking/decision.ts。':'时间节点提示词 · 对照用户原话提出新增、改期或取消，有疑问先回查。来源：evolution/occasions.ts。'
  if(id==='T09')return '长期目标提示词 · 私聊或自发反思时，结合既有进度提出目标或修订建议。来源：thinking/long-term.ts。'
  if(['E01','E02','E07','S01'].includes(id)||label.includes('反思')){
@@ -321,6 +324,7 @@ const changes={
       ['等待回应|暂缓与恢复','F02 结合回应及等待时间调整后续主动联系的时机。']],
  E08:[['记录来往|估算思念时机|沿用联系边界|结束本次提醒','F02 的回应和 E05 的挂念影响下次想起对方的时间。新来信替换旧时机，S08 只结束已回顾的那次。']],
  E09:[['按日记录证据|学习常做时段|回顾与淡忘','私聊和 F03 的成功记录积累成习惯，S08 回顾后当日同项自主行动跳过重复学习，保留真实用户活动。']],
+ E11:[['记录发言|沉淀个人风格','实际发言才登记尝试，原话与反馈按聊天分开，跨聊天只汇总同向技巧。']],
  E10:[['核对原文|计算下次节点|接续周期','私聊原话可改变或取消事项。S08 回顾后按原日期推算下一期。']],
  S08:[['按本轮回写','S01 提交时逐条核对本轮线索，更新各自的提醒、回顾日或已处理期次。']],
  S06:[['需求积累|精力与疲劳调节|预测心理唤醒','E03 改变下一次积累速率；回顾后只重算提醒，有对应回执才满足需求。']],
@@ -657,7 +661,7 @@ const tips={
   "静默结束":["思考代理可针对具体窗口决定本轮到此结束，例如群里问题已由其他人答清。",["判断参与必要性","结合点名、对话进展和自身能提供的帮助，逐个判断窗口是否需要参与。"],["明确结束本轮","决定保持安静时给出 endTurn，后续跳过该窗口的行动模型和工具。"]],
   "选择引用对象":["群内多人同时提问时，思考代理用本批发言序号说明准备回复谁。",["选首条引用","指定首条回复对应的来信序号，面向全群时填空值。"],["分列多人回复","有多位对象时，在各自步骤中注明对应序号，让行动代理分清每段回应。"]],
   "目标与约束":["思考代理把感知到的要求整理成这次要达到的结果和执行边界。",["明确本轮目标","说明用户当前真正想得到的结果，收到追加消息后以最新要求修订。"],["列出执行边界","写明范围、必须保留的内容及已撤销的要求，例如只改排布、保留原节点。"]],
-  "表达指令":["确定表达方式后，思考代理在方案中写清行动代理应怎样组织这次回复。",["写明回应顺序","交代先回应哪件事、再补充什么，例如先说明结果，再解释剩余问题。"],["给出措辞要求","把语气和篇幅写成具体指令，例如用两句话说明，避免堆叠术语。"]],
+  "表达指令":["思考代理给出回应要点、语气、篇幅和追问倾向，具体措辞交给行动代理。",["写明回应顺序","交代先回应哪件事、再补充什么，例如先说明结果，再解释剩余问题。"],["给出措辞要求","把语气和篇幅写成具体指令，例如用两句话说明，避免堆叠术语。"]],
   "待确认项":["现有信息还不足以确定下一步时，思考代理把需要向对方核实的事项交给行动代理。",["找出关键缺口","辨认哪条信息会改变执行方式，例如目标文件或交付范围仍有多种解释。"],["拟定确认问题","把关键缺口写成可直接回答的问题，和已有明确指令分开列出。"]]
  },
  T09:{
@@ -668,9 +672,9 @@ const tips={
   "选择策略":["每个阶段可单独说明打算如何达成结果。",["举例","盘点时先按目录生成清单，再逐项核对缺漏。"],["复查","结合 F04 记录的实际效果和剩余差距，决定沿用或更换做法。"]]
  },
  A01:{
-  "回复生成":["思考代理决定回应后，行动代理按方案写出对方能直接读到的内容。",["回应重点","先回答对方最关心的问题，例如任务做到哪一步。"],["交代结果","有实际操作时，说清已完成的部分和仍需确认的事项。"]],
+  "回复生成":["行动代理围绕目标自主措辞，核对回应效果。明确指定逐字发送时保留原文。",["回应重点","先回答对方最关心的问题，例如任务做到哪一步。"],["交代结果","有实际操作时，说清已完成的部分和仍需确认的事项。"]],
   "角色与语气":["行动代理结合角色设定和本轮表达建议，决定同一件事怎样说。",["保持角色口吻","沿用角色惯用的称呼和说话方式。"],["调整表达强度","根据本轮建议调整措辞，例如在对方着急时先简短说明结果。"]],
-  "分条与间隔":["回复中有分条标记时，程序按标记拆开消息，依次展示或发送。",["识别分隔符","普通换行保留在原消息中，代码块里的分条示例也照原文显示。"],["按秒停顿","例如 [[NEXT:1.5]] 表示等 1.5 秒再发下一条，填 0 则直接接上。"]],
+  "分条与间隔":["回复中有分条标记时，程序按标记拆开消息，依次展示或发送。软件内私聊的模型用量记在首条，后续各条按原会话追加。",["识别分隔符","普通换行保留在原消息中，代码块里的分条示例也照原文显示。"],["按秒停顿","例如 [[NEXT:1.5]] 表示等 1.5 秒再发下一条，填 0 则直接接上。"]],
   "指定首条引用":["外部群里多人同时发言时，思考代理可以指定第一条回复引用谁的话。",["找出回应对象","根据感知整理的发言者和消息序号，判断准备接哪一句话。"],["给出引用序号","把选中的本轮序号交给行动代理，也可明确让首条免引用。"]],
   "逐条选择引用":["外部群回复分成多条时，行动代理可以逐条决定接着回复谁。",["沿用上一条","接着解释同一个问题时，省略新标记即可沿用前一条引用。"],["换一条来信","例如下一段要回答第 3 条来信，在段首写 [[QUOTE:3]]。"],["清除引用","改为面向全群发言时，用 [[QUOTE:]] 结束上一条引用。"]],
   "余文续发":["QQ 官方单次回复额度用完后，对方可发送「继续」获取剩余内容。",["留下未发段落","程序保存剩余段落和间隔，并在当前批次提示如何继续。"],["接着上次发送","收到「继续」后直接取余文，保留跨段代码格式，省去重新生成。"]]
@@ -844,6 +848,14 @@ const tips={
   "计算下次节点":["沿本机公历计算一次、每周、每月或每年的时刻。",["提前准备","缺时间默认上午九点，可按明确需求提前若干分钟。"],["已有安排","同名目标或挂念已排期时跳过对应线索。"]],
   "接续周期":["按原事项和实际到期日记录已回顾的期次。",["提前回顾","提前准备也算本期已看过。"],["保留原日期","遇到缺少对应日期的月份或年份就跳过，下一期仍按原日期计算。"]]
  },
+ E11:{
+  "观察说法":["从本次发言中辨认值得学习的用词、梗与评价。",["保留出处","标明窗口、来信序号与短句，和引用分开。"]],
+  "选择尝试":["按角色和语境选择一种表达技巧。",["自省","看上次开头有无重复、篇幅和问句数量，结合实际反应调整分寸。"]],
+  "自主措辞":["行动代理围绕目标组织语言。",["灵活运用","保留角色个性、指定原文和格式。"]],
+  "记录发言":["私聊用成功正文，群聊和渠道按实际投递。",["局部记录","按聊天保存最近表达，核对使用过的本地用语。"]],
+  "评价表达效果":["区分对话内容和说话方式。",["核对反应","对应发言者当条原话支持时，评价上次短语或技巧一次，缺证据时留空。"]],
+  "沉淀个人风格":["用语留在当前聊天，技巧反馈分别影响该对象和该聊天。",["提炼共性","至少两个场景同向的抽象习惯进入个人风格，供后续思考与自省，反馈随时间淡化。"]]
+ },
  S01:{
   "随机回忆":["空闲时，系统从记忆库抽取一组经历，作为这次自发思考的起点。",["选择回忆方式","可以按重要程度抽取、随机挑选，也可以优先翻出很久没回顾的经历。"],["寻找联想起点","回顾近期经历时，已有兴趣可能引出相关记忆；按心情回忆时，优先沿用同一心情下选过的经历。"]],
   "分层联想":["系统沿记忆之间的相似度逐层寻找线索，例如从一次旅行想起沿途吃过的菜。",["找相近经历","用已保存的记忆向量寻找相似内容，跳过这次已经读过的条目。"],["沿线索深入","每个起点只选一条新线索继续往下找；联想深度限定最多走几层，随机程度影响是否提前停下。"]],
@@ -904,7 +916,7 @@ const tips={
 // 每条路径顺时针读取：[架构编号，当前操作，交给下一步的内容，实际执行者]。末项回到首项。
 const circuits=[
  ['运行总览','跨回合','消息、群讨论或到期唤醒触发。','此处沿心理节奏回到下一轮。来信也可直接触发感知；静默时跳过行动。',[
- ['P06','理解当前输入','感知记录','感知代理'],['T08','结合心理状态逐窗口决定参与','静默或行动方案','思考代理'],['A01','回复或调用工具','实际结果','行动代理'],
+ ['P06','理解当前输入','感知记录','感知代理'],['T08','结合心理状态逐窗口决定参与','静默或目标与要点','思考代理'],['A01','按目标自主措辞或调用工具','实际结果','行动代理'],
  ['F01','核对正文、工具结果与群和渠道发言回执','回合事件','代码'],['E03','结算社交负担与体验回补','节奏变化','代码'],['S03','调节自主节奏','后续触发','代码']]],
  ['社交反馈','逐窗口','收到来信或考虑主动联系。','需求和余力分开恢复；主动联系沿原授权。',[
  ['T02','读取需求与耐受度','交流余力','代码'],['T08','权衡搭话、追问和结束','交流方案','思考代理'],['A01','按方案发言或静默','实际发言','行动代理'],
@@ -953,6 +965,9 @@ const circuits=[
  ['习惯形成','跨日学习','从私聊共同活动或已完成的自主行动中学习规律。','工作日和周末分开计算。回顾后当天跳过同一自主行为的采样，后续独立经历继续修正规律。',[
  ['E09','辨认具体活动','行为名','思考代理'],['E09','按真实条目或成功回执采样','跨日记录','代码'],['E09','寻找常做时段','习惯时刻','代码'],
  ['S08','带入到期习惯','活动线索','代码'],['S04','判断是否再次开展','本轮选择','感知、思考代理'],['E09','标记已回顾日期','后续独立活动','代码']]],
+ ['语言风格','真实表达反馈','结合本次来信观察用语，按目标自主表达。','具体梗留在本聊天，抽象风格供下一轮参考。',[
+ ['E11','记录短语与语境','本地用语','感知代理 + 代码'],['T08','选择合适的技巧','表达方向','思考代理'],['A01','自主组织措辞','实际发言','行动代理'],
+ ['E11','按回执记录尝试','最近表达','代码'],['E11','核对后续反应原话','表达反馈','思考代理 + 代码'],['E11','分层更新习惯与自省','下轮风格','代码']]],
  ['时间节点','本机日历','用户在软件私聊中明确给出约定、生日或周期。','节点可提前触发思考。一次事项回顾后结束，周期事项沿原日期接续。改期和取消沿新原话更新。',[
  ['E10','核对原话与节点提议','有效约定','感知、思考代理 + 代码'],['E10','按日历和提前量计算','候选时刻','代码'],['S08','汇入自发思维时钟','到期说明','代码'],
  ['S04','结合近况判断是否行动','本轮选择','感知、思考代理'],['S08','提交本轮已见线索','对应期次','代码'],['E10','标记本期并接续周期','后续约定','代码']]],

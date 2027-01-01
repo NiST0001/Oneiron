@@ -59,6 +59,8 @@ pub struct Scene {
     pub quads: Vec<Quad>,
     /// A file-window pane samples earlier draws in this scene.
     pub has_picker_glass: bool,
+    /// Optical gains, light gains and tint for the current file window only.
+    pub picker_optics: Option<[[f32; 4]; 3]>,
     pub paths: Vec<PaintedPath>,
     pub underlines: Vec<Underline>,
     pub monochrome_sprites: Vec<MonochromeSprite>,
@@ -80,6 +82,7 @@ impl Scene {
         self.shadows.clear();
         self.quads.clear();
         self.has_picker_glass = false;
+        self.picker_optics = None;
         self.underlines.clear();
         self.monochrome_sprites.clear();
         self.subpixel_sprites.clear();

@@ -7,7 +7,7 @@ import { retention } from './decay'
 import { noteConversation } from './tempo'
 
 export type ChatExperience = Pick<Psyche, 'listening' | 'load'> & { pressure?: number }
-export interface Participation { load?: Psyche['load']; experience?: number; cost: number }
+export interface Participation { voice?: import('./voice').Trial; load?: Psyche['load']; experience?: number; cost: number }
 type Rapport = Rhythm['rapport']
 type Current = Rhythm & { affect: Affect }
 

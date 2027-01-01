@@ -61,21 +61,29 @@ fn folder_favorites_round_trip_by_path_alongside_other_preferences() {
     let fixture = Fixture::new("places");
     let path = fixture.0.join("sidebar.json");
     let open = || Store::open(Some(path.clone()));
-    let mut store = open();
+    let store = open();
     let mut other = open();
     assert!(!path.exists());
     let mut folder = Favorite { path: fixture.0.join("资料"), name: "参考".into(),
         color: 0x68aaff, icon: "📷".into(), show_path: false, group: "创作".into() };
     store.edit_file_places(PlaceEdit::Save(folder.clone())).unwrap();
+    assert!(!path.exists());
+    assert!(fixture.0.join("OneironFiles/settings.json").is_file());
     other.save_composer_rows(17).unwrap();
+    let original = fs::read(&path).unwrap();
+    store.edit_file_places(PlaceEdit::Appearance(super::places::Appearance { sidebar: 215, ..Default::default() })).unwrap();
     other.edit_file_places(PlaceEdit::Display(Display::Icons)).unwrap();
     folder.name = "相册".into();
     folder.show_path = true;
     store.edit_file_places(PlaceEdit::Save(folder.clone())).unwrap();
+    store.edit_file_places(PlaceEdit::View(super::views::View::Columns, 2)).unwrap();
     let reopened = open();
     let places = reopened.file_places().unwrap();
     assert_eq!(reopened.composer_rows(), 17);
     assert_eq!(places.display, Display::Icons);
+    assert_eq!(places.appearance.sidebar, 215);
+    assert_eq!((places.view, places.scale), (super::views::View::Columns, 2));
+    assert_eq!(fs::read(&path).unwrap(), original);
     assert_eq!(places.folders, [folder.clone()]);
     assert_eq!(places.folders[0].label(), folder.path.to_string_lossy());
     let second = Favorite { path: fixture.0.clone(), group: String::new(), ..folder.clone() };
@@ -87,6 +95,26 @@ fn folder_favorites_round_trip_by_path_alongside_other_preferences() {
     store.edit_file_places(PlaceEdit::Remove(second.path)).unwrap();
     store.edit_file_places(PlaceEdit::Remove(folder.path.clone())).unwrap();
     assert!(open().file_places().unwrap().folders.is_empty() && folder.path.is_dir());
+}
+
+#[test]
+fn files_settings_seed_once_and_keep_unrecognized_optics() {
+    use super::{PlaceEdit, places::{Display, View}};
+    use crate::system::ui_preferences::Store;
+    let fixture = Fixture::new("files-settings");
+    let path = fixture.0.join("ui.json");
+    let settings = fixture.0.join("OneironFiles/settings.json");
+    let old = br#"{"version":1,"globals":{},"instances":{},"file_sidebar":{"scale":2,"appearance":{"future":17}}}"#;
+    fs::write(&path, old).unwrap();
+    let store = Store::open(Some(path.clone()));
+    assert_eq!(store.file_places().unwrap().scale, 2);
+    assert!(!settings.exists());
+    store.edit_file_places(PlaceEdit::View(View::Grid, 3)).unwrap();
+    store.edit_file_places(PlaceEdit::Display(Display::Icons)).unwrap();
+    assert_eq!(fs::read(path).unwrap(), old);
+    let doc: serde_json::Value = serde_json::from_slice(&fs::read(settings).unwrap()).unwrap();
+    assert_eq!(doc["appearance"]["future"], 17);
+    assert_eq!(store.file_places().unwrap().scale, 3);
 }
 
 #[test]
@@ -330,7 +358,7 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             });
             assert!(rect.size.width > px(400.) && rect.size.height > px(200.), "{rect:?}");
             let click_at = |rect: gpui::Bounds<gpui::Pixels>, row: usize, clicks, modifiers: Modifiers, window: &mut Window, cx: &mut gpui::App| {
-                let position = point(rect.center().x, rect.top() + px(20. + row as f32 * 44.));
+                let position = point(rect.center().x, rect.top() + px(super::browser::HEIGHT * 0.5 + row as f32 * (super::browser::HEIGHT + super::browser::GAP)));
                 let button = MouseButton::Left;
                 window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: clicks, modifiers, ..Default::default() }), cx);
                 window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: clicks, modifiers, ..Default::default() }), cx);
@@ -369,7 +397,7 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             cx.update(|cx| assert_eq!(view.read(cx).address.read(cx).value().as_ref(), "A.png"));
             key!("escape");
             assert_eq!(cx.update(|cx| view.read(cx).dir.paths()), paths);
-            assert!(frame.borrow().surfaces.iter().filter(|(s, l)| *l == SurfaceLevel::PopupRaised && s.surface.height == 40.).count() >= 2);
+            assert!(frame.borrow().surfaces.iter().filter(|(s, l)| *l == SurfaceLevel::PopupRaised && s.surface.height == super::browser::HEIGHT).count() >= 2);
             key!("enter");
             assert_eq!(wait_for_selection(&picker, id).await, Some(PickerOutcome::Selected(paths)));
             step!(|window: &mut Window, cx: &mut gpui::App| {
@@ -556,7 +584,7 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
                 assert_eq!(v.dir.cursor, Some(63));
                 assert!(v.scroll.native().offset().y < px(-1000.));
             });
-            let visible = frame.borrow().surfaces.iter().filter(|(s, _)| s.surface.height == 40.).count();
+            let visible = frame.borrow().surfaces.iter().filter(|(s, _)| s.surface.height == super::browser::HEIGHT).count();
             assert!((2..=16).contains(&visible), "{visible} rows");
             key!("ctrl-2");
             let columns = step!(|window, cx: &mut gpui::App| {
@@ -579,8 +607,66 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
                 step!(|window, cx: &mut gpui::App| view.update(cx, |v,cx| v.command($cmd, window, cx)));
                 draw!();
             }}; }
+            let sidebar = || cx.update(|cx| view.read(cx).places_scroll.native().bounds());
+            let original = sidebar();
+            command!(Cmd::Recent);
+            assert_eq!(sidebar(), original);
+            key!("escape");
+            command!(Cmd::Settings);
+            step!(|window: &mut Window, cx: &mut gpui::App| {
+                let search = view.read(cx).search.clone();
+                search.update(cx, |s, cx| {
+                    s.set_value("临时", &mut *window, cx);
+                    s.set_value("", window, cx);
+                });
+            });
+            draw!();
+            assert!(cx.update(|cx| view.read(cx).settings_open()));
+            assert_eq!(sidebar(), original);
+            key!("escape");
+            key!("ctrl-3");
+            let column = cx.update(|cx| view.read(cx).scroll.native().bounds());
+            let start = point(column.right() + px(7.), column.center().y);
+            let end = point(start.x + px(40.), start.y);
+            step!(|window: &mut Window, cx: &mut gpui::App| {
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left, position: start, click_count: 1, ..Default::default()
+                }), cx);
+                assert!(view.read(cx).views.resize.is_some());
+                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: end, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default()
+                }), cx);
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left, position: end, click_count: 1, ..Default::default()
+                }), cx);
+            });
+            draw!();
+            assert_eq!(cx.update(|cx| view.read(cx).scroll.native().bounds().size.width), column.size.width + px(40.));
+            step!(|window: &mut Window, cx: &mut gpui::App| {
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left, position: end, click_count: 1, ..Default::default()
+                }), cx);
+                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: start, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default()
+                }), cx);
+                assert!(view.read(cx).views.resize.is_some());
+            });
             key!("ctrl-4");
-            assert_eq!(cx.update(|cx| view.read(cx).views.mode), super::views::View::Details);
+            cx.update(|cx| {
+                let v = view.read(cx);
+                assert!(v.views.resize.is_none());
+                assert_eq!(v.views.widths[&v.dir.path], 264.);
+                assert_eq!(v.views.mode, super::views::View::Details);
+            });
+            picker.borrow_mut().save_places = Some(Box::new(|_| Err("save failed".into())));
+            key!("ctrl-2");
+            key!("ctrl-=");
+            cx.update(|cx| {
+                let v = view.read(cx);
+                assert_eq!(v.issue.as_deref(), Some("save failed"));
+                assert_eq!((v.views.mode, v.views.scale), (super::views::View::Details, 0));
+            });
+            picker.borrow_mut().save_places = None;
             key!("ctrl-=");
             assert_eq!(cx.update(|cx| view.read(cx).views.scale), 1);
             key!("ctrl-0");
@@ -626,8 +712,9 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             key!("ctrl-1");
             key!("home");
             let rect = cx.update(|cx| view.read(cx).scroll.native().bounds());
-            let edge = point(rect.left()+px(6.), rect.top()+px(42.));
-            let end = point(rect.center().x, rect.top()+px(104.));
+            let pitch = super::browser::HEIGHT + super::browser::GAP;
+            let edge = point(rect.left()+px(6.), rect.top()+px(pitch - super::browser::GAP * 0.5));
+            let end = point(rect.center().x, rect.top()+px(2. * pitch + super::browser::HEIGHT * 0.5));
             step!(|window: &mut Window, cx: &mut gpui::App| {
                 window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
                     button: MouseButton::Left, position: edge, click_count: 1, ..Default::default()

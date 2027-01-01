@@ -8,7 +8,7 @@ pub(super) struct Reference<'a> {
     pub(super) detail: String,
 }
 
-fn look_uses(entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<String> {
+fn look_uses(project: &Value, entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<String> {
     let mut uses = Vec::new();
     let entity = if entity["variantMode"].is_string() { look } else { entity };
     let listed = rows(look.get("assetIds").unwrap_or(&entity["assetIds"])).contains(id);
@@ -18,20 +18,20 @@ fn look_uses(entity: &Value, look: &Value, fields: &[Value], id: &Value) -> Vec<
     }, |cover| cover == id);
     if cover { uses.push(crate::i18n::tr("封面").into()); }
     if listed { uses.push(crate::i18n::tr("参考素材").into()); }
-    if mentions::referenced(label(look.get("description").unwrap_or(&entity["description"])), id) { uses.push(crate::i18n::tr("描述").into()); }
+    if links::referenced(project, label(look.get("description").unwrap_or(&entity["description"])), id) { uses.push(crate::i18n::tr("描述").into()); }
     for field in fields.iter().chain(rows(&entity["customFields"])) {
         let name = label(&field["name"]);
-        if field["kind"] == "longText" && mentions::referenced(label(look["values"].get(name).unwrap_or(&entity["values"][name])), id) { uses.push(name.to_owned()); }
+        if field["kind"] == "longText" && links::referenced(project, label(look["values"].get(name).unwrap_or(&entity["values"][name])), id) { uses.push(name.to_owned()); }
         if !matches!(label(&field["kind"]), "image" | "video" | "audio") { continue; }
         if look["values"].get(name).unwrap_or(&entity["values"][name]) == id { uses.push(name.to_owned()); }
     }
     uses
 }
 
-fn track_uses(track: &Value, id: &Value) -> Vec<String> {
+fn track_uses(project: &Value, track: &Value, id: &Value) -> Vec<String> {
     let mut uses = Vec::new();
-    let inline = |item: &Value| mentions::referenced(label(&item["prompt"]), id) || mentions::referenced(label(&item["text"]), id)
-        || item["fields"].as_object().is_some_and(|fields| fields.values().any(|v| mentions::referenced(label(v), id)));
+    let inline = |item: &Value| links::referenced(project, label(&item["prompt"]), id) || links::referenced(project, label(&item["text"]), id)
+        || item["fields"].as_object().is_some_and(|fields| fields.values().any(|v| links::referenced(project, label(v), id)));
     if inline(&track["director"]) || rows(&track["director"]["assetIds"]).contains(id) { uses.push(crate::i18n::tr("片段参考").into()); }
     if rows(&track["director"]["animaticAssetIds"]).contains(id) { uses.push(crate::i18n::tr("预演视频附加原件").into()); }
     for (owner, key, title) in [(track, "clips", crate::i18n::tr("片段")), (track, "shots", crate::i18n::tr("镜头")), (track, "frames", crate::i18n::tr("关键帧")),
@@ -70,9 +70,9 @@ pub(super) fn placements<'a>(project: &'a Value, asset: &Value) -> Vec<Reference
         .map(|t| (label(&t["id"]), rows(&t["fields"]))).collect();
     for entity in rows(&project["entities"]) {
         let fields = types.get(label(&entity["typeId"])).copied().unwrap_or_default();
-        let mut places = look_uses(entity, entity, fields, id);
+        let mut places = look_uses(project, entity, entity, fields, id);
         for variant in rows(&entity["variants"]) {
-            let uses = look_uses(entity, variant, fields, id);
+            let uses = look_uses(project, entity, variant, fields, id);
             if !uses.is_empty() { places.push(crate::tr_format!("变体「{}」：{}", "Variant “{}”: {}", label(&variant["name"]), uses.join("、"))); }
         }
         if !places.is_empty() {
@@ -84,7 +84,7 @@ pub(super) fn placements<'a>(project: &'a Value, asset: &Value) -> Vec<Reference
         let mut places = Vec::new();
         if sequence["coverId"] == *id { places.push(crate::i18n::tr("封面").to_owned()); }
         for track in rows(&sequence["tracks"]).iter().flat_map(|t| std::iter::once(t).chain(rows(&t["generations"]))) {
-            let uses = track_uses(track, id);
+            let uses = track_uses(project, track, id);
             if !uses.is_empty() { places.push(format!("{}：{}", label(&track["name"]), uses.join("、"))); }
         }
         if !places.is_empty() {
@@ -92,7 +92,7 @@ pub(super) fn placements<'a>(project: &'a Value, asset: &Value) -> Vec<Reference
                 title: crate::tr_format!("视频 · {}", "Video · {}", label(&sequence["name"])), detail: places.join("；") });
         }
     }
-    for node in rows(&project["nodes"]).iter().filter(|n| n["assetId"] == *id || mentions::referenced(label(&n["prompt"]), id)) {
+    for node in rows(&project["nodes"]).iter().filter(|n| n["assetId"] == *id || links::referenced(project, label(&n["prompt"]), id)) {
         result.push(Reference { page: CreationPage::Nodes, object: label(&node["id"]),
             title: crate::tr_format!("节点 · {}{}", "Node · {}{}", images::media_title(label(&node["kind"])), if node["assetId"] == *id { crate::i18n::tr("输出") } else { crate::i18n::tr("引用") }), detail: label(&node["prompt"]).to_owned() });
     }
@@ -104,7 +104,7 @@ fn references<'a>(project: &'a Value, asset: &Value) -> Vec<Reference<'a>> {
     let mut result = placements(project, asset);
     for job in rows(&project["jobs"]) {
         let input = &job["input"];
-        let source = mentions::referenced(label(&input["prompt"]), id) || rows(&input["assetIds"]).contains(id) || rows(&job["references"]).iter().any(|a| a["id"] == *id);
+        let source = links::referenced(project, label(&input["prompt"]), id) || rows(&input["assetIds"]).contains(id) || rows(&job["references"]).iter().any(|a| a["id"] == *id);
         let output = job["outputId"] == *id || rows(&job["outputIds"]).contains(id)
             || asset["jobId"].is_string() && asset["jobId"] == job["id"];
         let role = match (source, output) {
@@ -146,6 +146,16 @@ impl CreationPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ambiguous_asset_numbers_do_not_create_false_placements() {
+        let project = json!({"assets":[{"id":"12345678a"},{"id":"12345678b"}],
+            "nodes":[{"id":"both","prompt":"@【海#12345678】"},{"id":"exact","prompt":"@【海#12345678b】"}]});
+        assert!(placements(&project, &project["assets"][0]).is_empty());
+        let uses = placements(&project, &project["assets"][1]);
+        assert_eq!(uses.len(), 1);
+        assert_eq!(uses[0].object, "exact");
+    }
 
     #[test]
     fn group_real_media_slots_and_generation_snapshots_by_destination() {

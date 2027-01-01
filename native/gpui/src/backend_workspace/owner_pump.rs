@@ -73,6 +73,12 @@ impl Workspace {
             self.catalog_navigation_tick(catalog_input_allowed, content, window, cx);
             self.catalog_navigation_event(&event, catalog_input_allowed, cx);
             if self.terminal.update(cx, |pane, cx| pane.owner_event(&event, cx)) { continue; }
+            // Live usage receipts only invalidate the usage view when its data changes.
+            if matches!(&event, OwnerEvent::Response(response) if response.method == Method::BusinessRequest
+                && response.result.as_ref().is_ok_and(|r| r["domain"] == "usage" && r["operation"] == "liveOverview")) {
+                self.workbench_owner_event(&event, content, window, cx);
+                continue;
+            }
             changed = true;
             self.children.observe(&event);
             self.sidebar_patch_event(&event);

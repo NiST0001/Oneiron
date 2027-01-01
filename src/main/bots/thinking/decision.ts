@@ -9,6 +9,7 @@ import { occasionPrompt } from '../evolution/occasions'
 import { feelingPrompt } from '../evolution/feelings'
 import { dissonancePrompt } from '../evolution/dissonance'
 import { pacePrompt } from './social-drive'
+import { voicePrompt } from './voice'
 import { mirrorPrompt } from './mirror'
 import { fulfillmentPrompt } from '../feedback/fulfillment'
 import { pendingPlans, planPrompt } from '../feedback/plans'
@@ -71,6 +72,7 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
   const personal = !ticket && !wakeActive && !combined && !room
   const outputFormat = [combined && windowPerception, format || PERCEPTION_FORMAT, !format && available && recallGuide,
     priorDecision !== undefined && '本轮收到追加消息。对照 priorDecision，明确最新要求、纠正或撤销。旧方案只代表计划。',
+    !format && mind.memory && mind.growth && '遇到有辨识度的说法、对上次措辞的评价或纠正，在 dialogue 中保留发言序号和相关短句原文，注明实际回应对象。',
     !format && personal && mind.memory && '若用户明确说出约定、日期或周期，在 dialogue 中逐字保留相关原话，供思考核对。',
     wakeActive && 'wakeIntent 是自主计划，区分自身目标和用户要求。',
     room && '保留发言人姓名、完整身份编号、诉求和引用归属。source 标明其他会话，user 是本机用户，self 是自己。',
@@ -91,6 +93,7 @@ export async function thinkWindows(input: WindowInput & { user: string; ticket?:
     }) : undefined
   const pending = track && round.canSchedule && (personal || wakeActive) ? pendingPlans(bot.wakeup?.plans?.filter(p => p.id !== currentWake)) : undefined
   const decisionFormat = [psyche && !schema && '参考 psyche.windows 中的对应窗口。' + pacePrompt, !schema && pending?.length && planPrompt, !schema && available && facts.length && recallGuide, track && !schema && psychePrompt,
+    psyche && !schema && mind.growth && voicePrompt,
     psyche && !schema && '仅按本次真实交流体验选填 psyche.exchange：共鸣、被理解、化解误会、被敷衍、持续打扰、平淡。区分礼貌应答与真实体验，同一体验只报一次。',
     track && !schema && personal && goalPrompt,
     track && !schema && personal && occasionPrompt,
