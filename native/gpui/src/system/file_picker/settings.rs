@@ -58,7 +58,7 @@ impl Browser {
         self.manager.sheet.as_ref().is_some_and(|s| s.rows == Some(Rows::Settings))
     }
 
-    pub(super) fn capture_adjustments(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn capture_adjustments(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let owner = cx.weak_entity();
         gpui::canvas(|_, _, _| (), move |_, _, window, _| {
             slider::capture_with_window(window, |_| Some(gpui::MouseButton::Left), move |input, _, window, cx| {

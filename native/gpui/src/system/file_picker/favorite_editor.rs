@@ -18,7 +18,7 @@ pub(super) struct Editor {
     pub icon: Entity<InputState>,
     pub color: Entity<InputState>,
     pub show_path: bool,
-    scroll: SmoothScrollHandle,
+    pub(super) scroll: SmoothScrollHandle,
     error: Option<String>,
 }
 
@@ -92,8 +92,7 @@ impl Browser {
             }
             if !editor.existing {
                 let scroll = self.places_scroll.native();
-                let tools = 4 + usize::from(self.project.is_some());
-                let end = px((tools + picker.places.folders.len()) as f32 * 42. + 8.);
+                let end = px(super::places_view::SHORTCUTS.len() as f32 * 42. + picker.places.folders.len() as f32 * 44. + 8.);
                 let offset = (scroll.bounds().size.height - end).min(px(0.));
                 scroll.set_offset(gpui::point(px(0.), offset));
             }
@@ -166,8 +165,7 @@ impl Browser {
                     if primary_activation(event) { this.finish_favorite(action, window, cx); }
                 })));
         }
-        div().id("file-picker-content").flex().flex_col().size_full().min_h_0().p_3().gap_2()
-            .capture_key_down(cx.listener(Self::key))
+        div().id("file-favorite-form").flex().flex_col().size_full().min_h_0().gap_2()
             .child(div().flex_none().text_size(px(21.)).child(if edit.existing { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏文件夹") }))
             .child(style::scroll_viewport("favorite-fields", &edit.scroll, p, cx).flex_1().min_h_0()
                 .child(div().w_full().flex().justify_center().child(form)))

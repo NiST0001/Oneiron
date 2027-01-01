@@ -1,6 +1,6 @@
 //! Restore the window's appearance and connect edits to its UI store.
 use super::{Destination, Graphics, MainView, RootView, SvgFrames, graphics_settings::GraphicsSettings, opening};
-use crate::dot_background::{PreparedBackground, WallpaperSettings, prepare_background, ui::{FontChoice, FontTarget, ImportPrint, RowChoice}};
+use crate::dot_background::{PreparedBackground, WallpaperSettings, prepare_background, ui::{BrowseFont, FontChoice, FontTarget, ImportPrint, RowChoice}};
 use crate::p4_models::panel_style::CodeFont;
 use crate::theme::{Role, UiColors};
 use gpui::{App, Context, Entity, FontFallbacks, SharedString, Window};
@@ -102,6 +102,23 @@ pub(super) fn subscribe(
         let result = this.graphics.borrow_mut().ui_store.save_composer_rows(rows.0);
         if result.is_ok() { this.content.update(cx, |view, cx| view.set_row_limit(rows.0, cx)); }
         editor.update(cx, |editor, cx| editor.set_status(result.err(), cx));
+    }).detach();
+    cx.subscribe_in(&font_editor, window, |this, editor, &BrowseFont(target), window, cx| {
+        use crate::system::file_picker::{self, Mode, PickerOutcome};
+        if this.settings_destination() != Some(Destination::Appearance) || !this.workbench_overlay_clear(window, cx) { return; }
+        let editor = editor.clone();
+        file_picker::choose(Mode::File, window, cx, move |root, _, outcome, _, cx| {
+            if root.settings_destination() != Some(Destination::Appearance) || root.graphics.borrow().closing { return; }
+            let path = match outcome {
+                PickerOutcome::Cancelled => return,
+                PickerOutcome::Unknown(error) => Err(error),
+                PickerOutcome::Selected(ref paths) => file_picker::chosen_path(paths).map_err(str::to_owned),
+            };
+            editor.update(cx, |view, cx| match path {
+                Ok(path) => cx.emit(target.choice(path)),
+                Err(error) => view.set_status(Some(error), cx),
+            });
+        });
     }).detach();
     cx.subscribe_in(&font_editor, window, |this, editor, choice: &FontChoice, window, cx| {
         if !this.settings_open || this.graphics.borrow().closing { return; }

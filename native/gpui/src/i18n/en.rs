@@ -3039,6 +3039,7 @@ pub(super) const LABELS: &[(&str, &str)] = &[
     ("系统凭据库不可用，请启用并解锁 Secret Service 或使用 env。", "Credential store unavailable. Enable and unlock Secret Service or use env."),
     ("系统凭据库写入失败", "Could not save the credential"),
     ("系统外链未打开", "External link not opened"),
+    ("系统字体", "System fonts"),
     ("系统字体名称或本机字体文件绝对路径", "System font name or absolute font path"),
     ("系统字体名称或本机文件路径，留空恢复默认", "System font name or local path. Leave blank for default."),
     ("系统打开", "Open externally"),

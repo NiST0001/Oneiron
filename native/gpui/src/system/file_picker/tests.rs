@@ -470,10 +470,35 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             assert!(picker.borrow().places.folders.is_empty());
             step!(|window, cx| click(1, 1, Modifiers::default(), window, cx));
             draw!();
-            press!(point(rect.center().x, rect.top() + px(20.)), MouseButton::Right);
+            press!(point(rect.center().x, rect.bottom() - px(10.)), MouseButton::Right);
+            let empty_menu = cx.update(|cx| {
+                let v = view.read(cx);
+                assert!(v.manager.targets.is_empty());
+                v.manager.sheet.as_ref().unwrap().scroll.native().bounds()
+            });
+            press!(point(empty_menu.center().x, empty_menu.top() + px(17.)), MouseButton::Left);
+            assert!(cx.update(|cx| view.read(cx).editor.is_some()));
+            key!("escape");
+            let anchor = point(rect.center().x, rect.top() + px(20.));
+            let menu_bounds = || cx.update(|cx| {
+                let v = view.read(cx);
+                let menu = v.manager.sheet.as_ref().unwrap();
+                assert_eq!(menu.menu_at, Some(anchor));
+                assert_eq!(v.scroll.native().bounds(), rect);
+                menu.scroll.native().bounds()
+            });
+            press!(anchor, MouseButton::Right);
+            let bounds = menu_bounds();
+            assert!(bounds.size.width > px(150.) && bounds.size.width < px(220.));
+            key!("escape");
+            assert!(cx.update(|cx| view.read(cx).manager.sheet.is_none()));
+            press!(anchor, MouseButton::Right);
+            press!(point(rect.left() + px(8.), rect.top() + px(6.)), MouseButton::Left);
+            assert!(cx.update(|cx| view.read(cx).manager.sheet.is_none()));
+            press!(anchor, MouseButton::Right);
+            let bounds = menu_bounds();
+            press!(point(bounds.center().x, bounds.top() + px(17.)), MouseButton::Left);
             step!(|window: &mut Window, cx: &mut gpui::App| {
-                assert!(view.read(cx).manager.sheet.is_some());
-                view.update(cx, |v,cx| v.command(super::management::Cmd::Favorite, window, cx));
                 let editor = view.read(cx).editor.as_ref().unwrap();
                 let [label, icon, color, _] = editor.fields().map(Clone::clone);
                 label.update(cx, |s, cx| s.replace_text_in_range(None, "参考库", window, cx));
@@ -491,8 +516,8 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
                     .filter(|s| s.height == 38. && px(s.x) < bar.right() && px(s.y) >= bar.top() && px(s.y) < bar.bottom()).collect();
                 let mut rows: Vec<_> = faces.iter().map(|s| s.y).collect();
                 rows.sort_by(f32::total_cmp);
-                assert!(rows.len() >= 6, "five sidebar tools and the favorite");
-                point(bar.center().x, px(rows[5] + 19.))
+                assert!(rows.len() >= 4, "three sidebar tools and the favorite");
+                point(bar.center().x, px(rows[3] + 19.))
             };
             press!(last_shortcut(), MouseButton::Left);
             read(&picker).await;
@@ -504,14 +529,15 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             press!(last_shortcut(), MouseButton::Right);
             assert!(cx.update(|cx| view.read(cx).editor.is_some()));
             // Select the right-hand label option, then save without confirming the file picker.
+            let fields = cx.update(|cx| view.read(cx).editor.as_ref().unwrap().scroll.native().bounds());
             let path_toggle = frame.borrow().surfaces.iter().map(|(s, _)| s.surface)
-                .filter(|s| s.height == 38. && s.width > 50.).min_by_key(|s| (s.y as i32, -(s.x as i32))).unwrap();
+                .filter(|s| s.height == 38. && s.width > 50. && fields.contains(&point(px(s.x), px(s.y)))).min_by_key(|s| (s.y as i32, -(s.x as i32))).unwrap();
             press!(point(px(path_toggle.x + path_toggle.width / 2.), px(path_toggle.y + 19.)), MouseButton::Left);
             key!("ctrl-enter");
             assert_eq!(picker.borrow().places.folders[0].label(), child.to_string_lossy());
             assert_eq!(picker.borrow().phase(shortcuts), Some(PickerPhase::Waiting));
             press!(last_shortcut(), MouseButton::Right);
-            let remove = frame.borrow().surfaces.iter().map(|(s, _)| s.surface).filter(|s| s.height == 38.)
+            let remove = frame.borrow().surfaces.iter().map(|(s, _)| s.surface).filter(|s| s.height == 38. && px(s.x) >= fields.left() && px(s.x) < fields.right() && px(s.y) >= fields.bottom() && px(s.y) < fields.bottom() + px(24.))
                 .max_by_key(|s| (s.y as i32, -(s.x as i32))).unwrap();
             press!(point(px(remove.x + remove.width / 2.), px(remove.y + 19.)), MouseButton::Left);
             assert!(picker.borrow().places.folders.is_empty() && child.is_dir());
@@ -670,7 +696,13 @@ fn browser_clicks_keys_and_close_return_to_the_request_owner() {
             key!("ctrl-=");
             assert_eq!(cx.update(|cx| view.read(cx).views.scale), 1);
             key!("ctrl-0");
+            let list_bounds = cx.update(|cx| view.read(cx).scroll.native().bounds());
             key!("ctrl-n");
+            cx.update(|cx| {
+                let v = view.read(cx);
+                assert_eq!(v.scroll.native().bounds(), list_bounds);
+                assert!(v.manager.sheet.as_ref().unwrap().scroll.native().bounds().size.width < px(500.));
+            });
             step!(|window, cx: &mut gpui::App| {
                 let field = view.read(cx).manager.sheet.as_ref().unwrap().fields[0].1.clone();
                 field.update(cx, |s, cx| s.set_value("本机.md", window, cx));

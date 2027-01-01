@@ -43,7 +43,6 @@ pub(super) struct Browser {
     pub(super) preview: Option<Preview>,
     pub(super) dir: Directory,
     pub(super) home: PathBuf,
-    pub(super) project: Option<PathBuf>,
     pub(super) palette: NativePalette,
     pub(super) issue: Option<String>,
     pub(super) reading: bool,
@@ -52,7 +51,7 @@ pub(super) struct Browser {
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
-    Home, Project, Root, Back, Forward, Up, Refresh, Hidden, Bookmark, Go, Confirm, Cancel,
+    Home, Root, Back, Forward, Up, Refresh, Hidden, Go, Confirm, Cancel,
     ListView, GridView, ColumnView, Details, Filters, Manage, Smaller, Larger, Zoom,
 }
 
@@ -61,7 +60,7 @@ impl Browser {
         let home = std::env::home_dir().filter(|p| p.is_absolute())
             .unwrap_or_else(|| std::path::absolute(MAIN_SEPARATOR_STR).unwrap_or_else(|_| std::env::temp_dir()));
         let project = project.map(PathBuf::from).filter(|p| p.is_absolute());
-        let initial = picker.borrow().last_directory.clone().or_else(|| project.clone()).unwrap_or_else(|| home.clone());
+        let initial = picker.borrow().last_directory.clone().or(project).unwrap_or_else(|| home.clone());
         let address = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("输入路径", window, cx)));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::placeholder("搜索当前目录", window, cx)));
         cx.observe_window_activation(window, |this, window, cx| {
@@ -101,7 +100,7 @@ impl Browser {
             picker, views, settings: Default::default(), id, editor: None, manager: Default::default(), quick: None,
             recursive: false, show_files: false, gestures: Default::default(), locations: Default::default(), stop: Default::default(), prior: window.focused(cx), trap: cx.focus_handle(), list: cx.focus_handle().tab_stop(true),
             address, search, scroll: Default::default(), places_scroll: Default::default(), preview_scroll: Default::default(), preview: None,
-            dir: Directory::new(mode), home, project,
+            dir: Directory::new(mode), home,
             palette: Default::default(), issue: None, reading: false, generation: 0,
         };
         window.focus(&this.list, cx);
@@ -332,7 +331,6 @@ impl Browser {
     pub(super) fn place_path(&self, action: Action) -> Option<&Path> {
         match action {
             Action::Home => Some(&self.home),
-            Action::Project => self.project.as_deref(),
             Action::Root => Some(root_path(&self.dir.path, &self.home)),
             _ => None,
         }
@@ -376,7 +374,6 @@ impl Browser {
                 else { window.focus(&self.list, cx); }
                 return;
             }
-            Bookmark => return self.edit_favorite(self.dir.path.clone(), window, cx),
             Go => {
                 let chosen = self.preview.as_ref().and_then(|p| p.cursor.map(|i| p.rows.entry(i).path.clone()));
                 (Some(chosen.unwrap_or_else(|| self.dir.resolve(&self.address.read(cx).value(), &self.home))), Visit::Open)
@@ -384,7 +381,7 @@ impl Browser {
             Back => (self.dir.back.last().cloned(), Visit::Back),
             Forward => (self.dir.forward.last().cloned(), Visit::Forward),
             Up => (self.dir.path.parent().map(PathBuf::from), Visit::Open),
-            Home | Project | Root => (self.place_path(action).map(PathBuf::from), Visit::Open),
+            Home | Root => (self.place_path(action).map(PathBuf::from), Visit::Open),
             Refresh => (Some(self.dir.path.clone()).filter(|p| !p.as_os_str().is_empty()), Visit::Refresh),
         };
         if let Some(path) = path {
@@ -500,7 +497,7 @@ impl Browser {
             if !event.is_held { self.finish_favorite(action, window, cx); }
         } else if list && !self.reading && self.management_key(event, window, cx) {
         } else if command && list && k == "d" && !self.dir.path.as_os_str().is_empty() {
-            if !event.is_held { self.action(Bookmark, window, cx); }
+            if !event.is_held { self.edit_favorite(self.dir.path.clone(), window, cx); }
         } else if command && list && matches!(k, "1" | "2" | "3" | "4") {
             self.action(match k { "1" => ListView, "2" => GridView, "3" => ColumnView, _ => Details }, window, cx);
         } else if plain && k == "f3" {

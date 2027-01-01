@@ -8,6 +8,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.2.67',
+    changes: [
+      '设置 → 外观 → 页面字体可搜索系统字体或选择本机字体文件，分别设置界面、代码和 Emoji 字体，选中即应用。',
+      '文件选择器的右键菜单在指针旁打开，筛选、收藏编辑、文件操作和传输进度改用居中浮窗，保留当前目录和选择。'
+    ]
+  },
+  {
     version: '0.2.66',
     changes: [
       '使用总览先显示已保存的统计，再在后台核对会话。开启后台采集后，全局统计页会定期更新有变化的图表。',

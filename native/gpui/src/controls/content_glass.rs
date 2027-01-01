@@ -20,8 +20,11 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_global(PanelGlass {
         regular: |radius, lift| floating(radius, lift, false).into_any_element(),
         selection: |radius, lift| selection_card(radius, lift, false).into_any_element(),
-        menu: |window, cx, radius| crate::glass_window::RootView::deferred_layer(
-            window, cx, radius, Some(GlassPose::default().context_menu())).map(IntoElement::into_any_element),
+        menu: |window, cx, radius| if picker_window(window, cx) {
+            Some(gpui::div().absolute().inset_0().rounded(gpui::px(radius))
+                .bg(picker_material(window, 0., true)).into_any_element())
+        } else { crate::glass_window::RootView::deferred_layer(
+            window, cx, radius, Some(GlassPose::default().context_menu())).map(IntoElement::into_any_element) },
         menu_item: |radius, lift| menu_item(radius, lift).into_any_element(),
         picker: |window, cx, radius| {
             let plate = crate::glass_window::RootView::deferred_layer(
@@ -298,7 +301,7 @@ pub(super) fn picker_window(window: &Window, cx: &App) -> bool {
     crate::system::file_picker::window_palette(window, cx) == Some(crate::theme::NativePalette::DivisionDark)
 }
 
-pub(super) fn picker_material(window: &Window, lift: f32, tooltip: bool) -> gpui::Background {
+pub(crate) fn picker_material(window: &Window, lift: f32, tooltip: bool) -> gpui::Background {
     let mouse = window.mouse_position();
     let origin = window.bounds().origin;
     gpui::Background::picker_glass([mouse.x.into(), mouse.y.into()], [origin.x.into(), origin.y.into()],

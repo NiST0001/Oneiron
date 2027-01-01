@@ -50,14 +50,12 @@ impl Browser {
         let d = &self.dir;
         let (title, hint, enabled) = match action {
             Home => (crate::i18n::tr("主目录"), crate::i18n::tr("主目录"), true),
-            Project => (crate::i18n::tr("当前项目"), crate::i18n::tr("当前项目"), self.project.is_some()),
             Root => (crate::i18n::tr("根目录"), crate::i18n::tr("根目录"), true),
             Back => ("‹", crate::i18n::tr("后退 · Alt+←"), !d.back.is_empty()),
             Forward => ("›", crate::i18n::tr("前进 · Alt+→"), !d.forward.is_empty()),
             Up => ("↑", crate::i18n::tr("上一级 · Alt+↑"), d.path.parent().is_some()),
             Refresh => ("↻", crate::i18n::tr("刷新 · F5"), !d.path.as_os_str().is_empty()),
             Hidden => (crate::i18n::tr("隐藏项"), crate::i18n::tr("显示隐藏项 · Ctrl+H"), true),
-            Bookmark => (if self.bookmarked() { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏当前") }, crate::i18n::tr("收藏当前目录或编辑收藏 · Ctrl+D"), !self.reading && !d.path.as_os_str().is_empty()),
             ListView => (crate::i18n::tr("列表"), crate::i18n::tr("列表 · Ctrl+1"), true),
             GridView => (crate::i18n::tr("网格"), crate::i18n::tr("网格 · Ctrl+2"), true),
             ColumnView => (crate::i18n::tr("分栏"), crate::i18n::tr("分栏 · Ctrl+3"), true),
@@ -77,8 +75,8 @@ impl Browser {
         };
         let forced = self.palette == NativePalette::Contrast;
         let selected = match action {
-            Home | Project | Root => self.place_path(action) == Some(d.path.as_path()),
-            Hidden => d.hidden, Bookmark => self.bookmarked(), Confirm => enabled,
+            Home | Root => self.place_path(action) == Some(d.path.as_path()),
+            Hidden => d.hidden, Confirm => enabled,
             ListView => self.views.mode == View::List, GridView => self.views.mode == View::Grid,
             Filters => self.recursive || self.dir.query != Default::default(), Details => self.views.mode == View::Details,
             ColumnView => self.views.mode == View::Columns, Zoom => self.views.enlarged, _ => false,
@@ -236,7 +234,8 @@ impl Browser {
         let focus = parent.is_none() && self.list.is_focused(window) && window.last_input_was_keyboard();
         let viewport = style::scroll_viewport(id, scroll, self.palette, cx)
             .flex_1().min_w_0().min_h_0().role(Role::ListBox).aria_label(label)
-            .when(parent.is_none() && self.preview.is_none(), |d| d.track_focus(&self.list).tab_stop(true)
+            .when(parent.is_none() && self.preview.is_none(), |d| d
+                .when(self.manager.sheet.is_none() && self.manager.running.is_none(), |d| d.track_focus(&self.list).tab_stop(true))
                 .on_mouse_down(gpui::MouseButton::Right, cx.listener(|this, _, window, cx| this.menu(vec![], window, cx))))
             .when(focus && self.dir.cursor.is_none(), |d| d.border_1().border_color(rgb(self.palette.selection_ink())))
             .when(count > 0 && !grouped, |d| d.child(band(0, count)))
@@ -270,9 +269,7 @@ impl Browser {
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use Action::*;
-        if let Some((control, started)) = &self.manager.running { return self.transfer_view(control, *started, window, cx); }
         if let Some(quick) = &self.quick { return self.quick_view(quick, window, cx); }
-        if let Some(editor) = &self.editor { return self.favorite_form(editor, window, cx); }
         self.gestures.begin_frame();
         let p = self.palette;
         let viewport = window.viewport_size();
@@ -312,7 +309,28 @@ impl Render for Browser {
                     .child(format!("{:.0}%", self.views.factor() * 100.)))
                 .child(self.tool(Larger, window, cx)));
         let mut content = div().flex().flex_1().min_h_0().min_w_0().when(!wide, |d| d.flex_col().gap_2());
-        if self.manager.sheet.is_none() && self.views.enlarged && let Some(path) = self.image_path() {
+        let sheet = self.manager.sheet.as_ref();
+        let menu = sheet.and_then(|s| s.menu_at.map(|at| self.file_menu(s, at, window, cx)));
+        let page = sheet.filter(|s| s.rows.is_some());
+        let dialog = if let Some((control, started)) = &self.manager.running {
+            Some((540., 240., self.transfer_view(control, *started, window, cx)))
+        } else if let Some(editor) = &self.editor {
+            Some((548., 562., self.favorite_form(editor, window, cx)))
+        } else if let Some(s) = sheet.filter(|s| s.rows.is_none() && s.menu_at.is_none()) {
+            let (w, h) = if s.query.is_some() { (660., 540.) }
+                else if s.submit.is_none() { (520., 370.) } else { (496., 244.) };
+            Some((w, h, self.sheet_view(s, window, cx)))
+        } else { None };
+        let modal = dialog.map(|(w, h, body)| {
+            div().absolute().inset_0().occlude().flex().justify_center().items_center()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .child(div().w(px(w)).h(px(h)).max_w(viewport.width - px(32.)).max_h(viewport.height - px(32.))
+                    .rounded(px(16.)).p_3().overflow_hidden()
+                    .when(p == NativePalette::Contrast, |d| d.bg(rgb(0)).border_1().border_color(rgb(0xffffff)))
+                    .when(p != NativePalette::Contrast, |d| d.bg(content_glass::picker_material(window, 0., true)))
+                    .child(body))
+        });
+        if page.is_none() && self.views.enlarged && let Some(path) = self.image_path() {
             content = content.track_focus(&self.list).child(self.picture(path, true, window, cx));
         } else {
             content = content.child(self.places_bar(wide, (!wide).then(|| views(window, cx)), window, cx));
@@ -323,7 +341,7 @@ impl Render for Browser {
                     content.child(self.divider(None, self.sidebar_width(window), window, cx))
                 };
             }
-            content = if let Some(sheet) = &self.manager.sheet {
+            content = if let Some(sheet) = page {
                 content.child(div().flex_1().min_w_0().min_h_0().overflow_hidden()
                     .child(self.sheet_view(sheet, window, cx)))
             } else if self.preview.is_none() && self.views.mode == View::Columns {
@@ -353,7 +371,9 @@ impl Render for Browser {
             .child(self.capture_adjustments(cx))
             .child(header).child(if wide { nav.child(tools) } else {
                 div().flex().flex_col().flex_none().gap_1().child(nav).when(viewport.height >= px(355.), |d| d.child(tools))
-            }).child(content).child(footer.when(self.manager.sheet.is_some(), |d| d.invisible()))
-            .when(self.manager.sheet.is_none(), |d| d.children(self.marquee(cx)))
+            }).child(content).child(footer.when(page.is_some(), |d| d.invisible()))
+            .when(sheet.is_none() && modal.is_none(), |d| d.children(self.marquee(cx)))
+            .children(modal)
+            .children(menu)
     }
 }

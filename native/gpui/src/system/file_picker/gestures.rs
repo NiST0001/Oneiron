@@ -79,13 +79,6 @@ impl Browser {
         if folder { self.drop_target(button, entry.path.clone(), cx) } else { button }
     }
 
-    pub(super) fn bookmark_drop<E: InteractiveElement>(&self, element: E, cx: &mut Context<Self>) -> E {
-        element.on_drop(cx.listener(|this, drag: &FileDrag, window, cx| {
-            if let Some([(path, true)]) = drag.files.get().map(Vec::as_slice) { this.edit_favorite(path.clone(), window, cx); }
-            else { this.issue = Some(crate::i18n::tr("请拖入一个文件夹").into()); cx.notify(); }
-        }))
-    }
-
     pub(super) fn drop_target<E: InteractiveElement>(&self, element: E, target: PathBuf, cx: &mut Context<Self>) -> E {
         let external = target.clone();
         element.on_drop(cx.listener(move |this, drag: &FileDrag, window, cx| {

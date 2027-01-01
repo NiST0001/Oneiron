@@ -20,18 +20,19 @@ pub(super) enum Cmd {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Rows { Tree, Recent, Settings }
+pub(super) enum Rows { Tree, Recent, Settings, Locations }
 
 pub(super) struct Sheet {
     pub title: String, pub text: String, pub fields: Vec<(&'static str, Entity<InputState>)>,
     pub choices: Vec<(String, Cmd)>, pub submit: Option<Cmd>, pub scroll: SmoothScrollHandle,
     pub rows: Option<Rows>,
+    pub menu_at: Option<gpui::Point<gpui::Pixels>>,
     pub error: Option<String>, pub query: Option<(super::directory::Query, bool)>,
 }
 impl Sheet {
     pub fn new(title: impl Into<String>, text: impl Into<String>) -> Self {
         Self { title: title.into(), text: text.into(), fields: vec![], choices: vec![], submit: None,
-            scroll: Default::default(), rows: None, error: None, query: None }
+            scroll: Default::default(), rows: None, menu_at: None, error: None, query: None }
     }
     pub fn add(&mut self, name: impl Into<String>, cmd: Cmd) { self.choices.push((name.into(), cmd)); }
     pub fn field(&mut self, label: &'static str, value: String, window: &mut Window, cx: &mut Context<Browser>) {
@@ -153,6 +154,9 @@ impl Browser {
         cx.stop_propagation();
         let mut menu = Sheet::new(if targets.is_empty() { crate::i18n::tr("文件管理").to_owned() } else { crate::tr_format!("已选 {} 项", "{} selected", targets.len()) },
             if targets.len() == 1 { paths_text(&targets) } else { self.dir.path.display().to_string() });
+        if targets.is_empty() && !self.dir.path.as_os_str().is_empty() {
+            menu.add(if self.bookmarked() { crate::i18n::tr("编辑收藏") } else { crate::i18n::tr("收藏当前") }, Favorite);
+        }
         if targets.len() == 1 {
             let path = &targets[0];
             let folder = self.dir.rows.find(path).map_or(true, |i| self.dir.entry(i).folder);
@@ -177,6 +181,7 @@ impl Browser {
             menu.add(if self.show_files { crate::i18n::tr("仅列文件夹") } else { crate::i18n::tr("同时显示文件") }, ShowFiles);
         }
         menu.add(crate::i18n::tr("位置与设备"), Locations);
+        menu.menu_at = Some(window.mouse_position());
         self.manager.targets = targets;
         self.present(menu, window, cx);
     }
@@ -190,7 +195,10 @@ impl Browser {
         }
         let result = self.execute(cmd, window, cx);
         if let Err(error) = result {
-            if let Some(sheet) = &mut self.manager.sheet { sheet.error = Some(error); }
+            if self.manager.sheet.as_ref().is_some_and(|s| s.menu_at.is_some()) {
+                self.dismiss(window, cx);
+                self.issue = Some(error);
+            } else if let Some(sheet) = &mut self.manager.sheet { sheet.error = Some(error); }
             else { self.issue = Some(error); }
         }
         cx.notify();
@@ -288,7 +296,7 @@ impl Browser {
             }
             Back => { self.dismiss(window, cx); return Ok(()); }
             Visit(path) => { self.dismiss(window, cx); self.visit(path, super::directory::Visit::Open, window, cx); return Ok(()); }
-            Favorite => { let path = first()?; self.dismiss(window, cx); self.edit_favorite(path, window, cx); return Ok(()); }
+            Favorite => { let path = targets.first().cloned().unwrap_or(base); self.dismiss(window, cx); self.edit_favorite(path, window, cx); return Ok(()); }
             Preview => { let path = first()?; self.dismiss(window, cx); self.quick_look(path, window, cx); return Ok(()); }
             Properties => {
                 first()?;
@@ -371,6 +379,39 @@ impl Browser {
         }).detach();
     }
 
+    pub(super) fn file_menu(&self, sheet: &Sheet, at: gpui::Point<gpui::Pixels>,
+        window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette;
+        let height = (px(34.) * sheet.choices.len() as f32).min(window.viewport_size().height - px(40.));
+        let mut items = div().flex().flex_col().w_full().flex_none();
+        for (i, (label, cmd)) in sheet.choices.iter().enumerate() {
+            let id = ("file-menu-item", i);
+            let action = cmd.clone();
+            let button = crate::workbench_controls::button(id, "", p)
+                .w_full().h(px(34.)).flex_none().justify_start().px_3().cursor_pointer()
+                .accessibility_label(label.clone())
+                .on_click(cx.listener(move |this, event, window, cx| {
+                    if primary_activation(event) {
+                        cx.stop_propagation();
+                        this.command(action.clone(), window, cx);
+                    }
+                }));
+            items = items.child(style::menu_feedback(button, id.into(), self.manager.revision, true, p, window, cx)
+                .child(div().truncate().text_size(px(16.)).child(label.clone())));
+        }
+        let menu = style::context_menu("files-context", &self.list, p, window, cx)
+            .w(px(216.)).max_w(window.viewport_size().width - px(20.))
+            .on_mouse_down_out(cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                if event.button != gpui::MouseButton::Right {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+                this.dismiss(window, cx);
+            }))
+            .child(style::scroll_viewport("files-context-items", &sheet.scroll, p, cx).h(height).child(items));
+        gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.)).child(menu)).into_any_element()
+    }
+
     pub(super) fn sheet_view(&self, sheet: &Sheet, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let p = self.palette;
         let mut body = div().flex().flex_col().flex_none().gap_2().w_full().min_w_0();
@@ -389,7 +430,7 @@ impl Browser {
         };
         if sheet.rows == Some(Rows::Settings) {
             body = body.child(self.settings_body(window, cx));
-        } else if let Some(rows) = sheet.rows {
+        } else if let Some(rows @ (Rows::Recent | Rows::Tree)) = sheet.rows {
             let columns = if rows == Rows::Tree { 2 } else { 1 };
             let owner = cx.weak_entity();
             let layer = crate::controls::content_glass::picker_option(window);
@@ -462,7 +503,7 @@ impl Browser {
             })));
         }
         div().id("file-task").size_full().flex().flex_col().justify_center().p_4().gap_3().track_focus(&self.list)
-            .capture_key_down(cx.listener(Self::key)).child(div().truncate().child(s.current.display().to_string()))
+            .child(div().truncate().child(s.current.display().to_string()))
             .child(div().w_full().h(px(6.)).bg(rgb(0x383838)).child(div().h_full().bg(rgb(0xffffff)).w(gpui::relative(fraction.min(1.)))))
             .child(div().whitespace_normal().child(message)).child(buttons)
     }

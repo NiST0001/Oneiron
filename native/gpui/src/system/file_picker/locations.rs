@@ -72,6 +72,7 @@ impl Browser {
             Cmd::Locations => {
                 let home = self.home.clone();
                 let mut sheet = Sheet::new(crate::i18n::tr("位置与设备"), "");
+                sheet.rows = Some(Rows::Locations);
                 sheet.add(crate::i18n::tr("最近访问"), Cmd::Recent);
                 sheet.add(crate::i18n::tr("回收站"), Cmd::Bin);
                 sheet.add(crate::i18n::tr("目录树"), Cmd::Tree(self.dir.path.clone()));

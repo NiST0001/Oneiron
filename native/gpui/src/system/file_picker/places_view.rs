@@ -1,7 +1,6 @@
 //! The same shortcuts become a horizontal strip in a narrow picker.
 use oneiron_native_dev::scroll::SmoothViewport;
 use super::{PlaceEdit, browser::{Action, Browser}, directory::Visit, places::{Display, Favorite}};
-use super::panel::popup_button;
 use crate::{controls::{RowBand, StatusHint, primary_activation},
     p4_models::panel_style as style, sidebar::{PlaceMark, place_icon}, theme::NativePalette};
 use gpui::{AnyElement, Context, Div, ElementId, MouseButton, SharedString, Window, div, prelude::*, px, rgb};
@@ -12,6 +11,7 @@ struct BookmarkDrag(std::path::PathBuf);
 
 
 const COMPACT: f32 = 46.;
+pub(super) const SHORTCUTS: [Action; 3] = [Action::Home, Action::Root, Action::Hidden];
 
 pub(super) fn folder_icon(icon: &str, color: u32) -> AnyElement {
     if icon.is_empty() { return place_icon(PlaceMark::Folder, color).size(px(21.)).into_any_element(); }
@@ -24,9 +24,9 @@ impl Browser {
 
     pub(super) fn place_mark(&self, action: Action) -> Option<PlaceMark> {
         Some(match action {
-            Action::Home => PlaceMark::Home, Action::Project => PlaceMark::Project,
+            Action::Home => PlaceMark::Home,
             Action::Root => PlaceMark::Drive, Action::Hidden => PlaceMark::Eye(self.dir.hidden),
-            Action::Bookmark => PlaceMark::Star, _ => return None,
+            _ => return None,
         })
     }
 
@@ -39,12 +39,25 @@ impl Browser {
             .when(selected, |d| d.child(div().flex_none().text_size(px(12.)).child("✓")))
     }
 
+    fn shortcut(&self, id: impl Into<ElementId>, selected: bool, enabled: bool,
+        window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
+        let id = id.into();
+        let layer = crate::controls::content_glass::picker_face(window);
+        let gain = style::selection_gain(id.clone(), selected, self.palette, window, cx);
+        let button = crate::workbench_controls::button(id.clone(), "", self.palette)
+            .disabled(!enabled).h(px(38.)).px_1().text_size(px(17.)).aria_selected(selected)
+            .when(enabled, |b| b.cursor_pointer());
+        style::Projected(style::glass_feedback(button, id, 0, enabled,
+            self.palette != NativePalette::Contrast || selected, self.palette,
+            |lift| layer(12., lift, Some(gain)), window, cx))
+    }
+
     pub(super) fn place_button(&self, id: ElementId, title: &str, hint: SharedString, mark: PlaceMark,
         selected: bool, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> style::Projected<Button> {
         let forced = self.palette == NativePalette::Contrast;
-        let ink = if selected || matches!(mark, PlaceMark::Project | PlaceMark::Star) { self.palette.selection_ink() } else { self.palette.colors().text };
+        let ink = if selected { self.palette.selection_ink() } else { self.palette.colors().text };
         let icon = place_icon(mark, ink).size(px(21.)).into_any_element();
-        popup_button(id, "", enabled, self.palette, window, cx).px_1().aria_selected(selected)
+        self.shortcut(id, selected, enabled, window, cx)
             .tooltip(move |_, cx| cx.new(|_| StatusHint(hint.clone(), forced)).into())
             .child(self.place_content(title, icon, selected && (forced || matches!(mark, PlaceMark::Eye(_)))))
     }
@@ -98,7 +111,8 @@ impl Browser {
             if compact && mode != Display::Both { continue; }
             let selected = display == mode;
             let tip: SharedString = crate::tr_format!("侧栏 · {hint}", "Sidebar · {hint}").into();
-            row = row.child(popup_button(("file-places-display", mode as usize), if compact { "»" } else { label }, true, self.palette, window, cx)
+            row = row.child(self.shortcut(("file-places-display", mode as usize), selected, true, window, cx)
+                .child(if compact { "»" } else { label })
                 .flex_none().px_0().w(px(if compact { COMPACT } else { 50. })).h(px(32.))
                 .text_size(px(if compact { 22. } else { 15. })).accessibility_label(tip.clone()).aria_selected(selected)
                 .tooltip(move |_, cx| cx.new(|_| StatusHint(tip.clone(), forced)).into())
@@ -116,7 +130,6 @@ impl Browser {
     }
 
     pub(super) fn places_bar(&self, wide: bool, views: Option<Div>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use Action::*;
         let picker = self.picker.borrow();
         let compact = picker.places.display == Display::Icons;
         let width = px(match (picker.places.display, wide) {
@@ -127,10 +140,8 @@ impl Browser {
         });
         let modes = self.display_switch(wide && compact, window, cx);
         let mut buttons = div().flex().flex_none().gap_1().when(wide, |d| d.flex_col());
-        for action in [Home, Project, Root, Hidden, Bookmark] {
-            if matches!(action, Project) && self.project.is_none() { continue; }
+        for action in SHORTCUTS {
             let tool = self.tool(action, window, cx).w(width);
-            let tool = if matches!(action, Bookmark) { self.bookmark_drop(tool, cx) } else { tool };
             buttons = buttons.child(if let Some(path) = self.place_path(action) { self.drop_target(tool, path.to_owned(), cx) } else { tool });
         }
         let mut extras = div().flex().flex_none().gap_1().when(wide, |d| d.flex_col());
@@ -141,7 +152,7 @@ impl Browser {
             ("♲", crate::i18n::tr("回收站"), super::management::Cmd::Bin)
         ].into_iter().enumerate() {
             let forced = self.palette == NativePalette::Contrast;
-            extras = extras.child(popup_button(("file-location", i), "", !self.reading, self.palette, window, cx)
+            extras = extras.child(self.shortcut(("file-location", i), false, !self.reading, window, cx)
                 .w(width).flex_none().px_1().accessibility_label(title)
                 .child(self.place_content(title, folder_icon(icon, self.palette.colors().text), false))
                 .tooltip(move |_, cx| cx.new(|_| StatusHint(title.into(), forced)).into())

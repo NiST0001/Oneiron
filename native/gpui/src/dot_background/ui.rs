@@ -2,7 +2,8 @@
 mod colors;
 use crate::controls::slider::{Edit, Rail};
 use oneiron_raytrace_lab::panel::{Control, slider_range};
-use std::sync::Arc;
+use std::{cell::OnceCell, rc::Rc, sync::Arc};
+use panel_style::{PanelPicker, PickerChoice, PickerView};
 use gpui::{App, Context, Div, ElementId, Entity, EntityInputHandler, EventEmitter, Focusable, FontWeight,
     Pixels, Render, RenderImage, Window, div, prelude::*, px, rgb};
 use gpui_base::{Button, input::{InputEvent, InputState}};
@@ -113,6 +114,9 @@ pub(crate) struct WallpaperEditor {
     font: Entity<InputState>,
     code_font: Entity<InputState>,
     emoji_font: Entity<InputState>,
+    font_picker: PanelPicker<FontTarget>,
+    font_focus: [gpui::FocusHandle; 3],
+    font_names: OnceCell<Rc<[PickerChoice<String>]>>,
     pub(crate) rows: Entity<InputState>,
     pub(crate) run_style: RunStyle,
     svg: Entity<InputState>,
@@ -142,6 +146,8 @@ pub(crate) struct RowChoice(pub usize);
 impl EventEmitter<RowChoice> for WallpaperEditor {}
 impl EventEmitter<RunStyle> for WallpaperEditor {}
 impl EventEmitter<FontChoice> for WallpaperEditor {}
+pub(crate) struct BrowseFont(pub FontTarget);
+impl EventEmitter<BrowseFont> for WallpaperEditor {}
 
 impl Choice {
     fn current(settings: &WallpaperSettings) -> Self {
@@ -177,6 +183,9 @@ impl WallpaperEditor {
             rows: cx.new(|cx| InputState::new(window, cx).placeholder("20")),
             colors: colors::ColorEditor::new(window, cx),
             run_style: RunStyle::default(),
+            font_picker: PanelPicker::default(),
+            font_focus: std::array::from_fn(|_| cx.focus_handle()),
+            font_names: OnceCell::new(),
             code_font: cx.new(|cx| InputState::new(window, cx).placeholder(DEFAULT_CODE_FONT)),
             emoji_font: cx.new(|cx| InputState::new(window, cx).placeholder(gpui_wgpu::DEFAULT_EMOJI_FAMILY)),
             svg, settings: WallpaperSettings::default(),
@@ -205,7 +214,11 @@ impl WallpaperEditor {
     }
 
     pub(crate) fn set_active(&mut self, active: bool) {
-        if !active { self.colors.stop_drag(); }
+        if !active {
+            self.colors.stop_drag();
+            self.font_picker.retire();
+            self.font_names.take();
+        }
         self.active = active;
     }
     /// Share the PreferencesPanel scroller while retaining the same inputs and drafts.
@@ -390,19 +403,37 @@ impl WallpaperEditor {
     fn font_controls(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let mut body = panel_style::settings_surface(p, cx);
+        let enabled = self.active && self.fonts.open();
+        let choices = self.font_names.get_or_init(|| {
+            let reset = PickerChoice { label: crate::i18n::tr("恢复默认").to_owned(), value: String::new() };
+            std::iter::once(reset).chain(cx.text_system().all_font_names().into_iter()
+                .map(|value| PickerChoice { label: value.clone(), value })).collect()
+        });
         for (target, id, name, hint) in [
             (FontTarget::Ui, "font-apply", crate::i18n::tr("界面字体"), crate::i18n::tr("系统字体名称或本机文件路径，留空恢复默认")),
             (FontTarget::Code, "code-font-apply", crate::i18n::tr("代码字体"), crate::i18n::tr("用于代码块、差异预览和终端，留空恢复 Maple Mono")),
             (FontTarget::Emoji, "emoji-font-apply", crate::i18n::tr("Emoji 字体"), crate::i18n::tr("留空恢复内置 Noto Color Emoji")),
         ] {
-            let action = panel_style::action(id, crate::i18n::tr("应用"), self.active && self.fonts.open(), 0, p, window, cx)
+            let picker = self.font_picker.render_with_search(PickerView {
+                kind: target, id, title: crate::i18n::tr("系统字体").to_owned(),
+                choices: choices.clone(), enabled, focus: &self.font_focus[target as usize],
+                palette: p, group: |_| None,
+            }, Some(crate::i18n::tr("搜索")),
+                |view: &mut Self| (view.active && view.fonts.open()).then_some(&mut view.font_picker),
+                |_| {}, move |_, value, cx| cx.emit(target.choice(&value)), window, cx);
+            let browse = panel_style::action((ElementId::from(id), "browse"), crate::i18n::tr("选择文件…"), enabled, 0, p, window, cx)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.fonts.open() && this.editing(window, cx) { cx.emit(BrowseFont(target)); }
+                }));
+            let action = panel_style::action((ElementId::from(id), "apply"), crate::i18n::tr("应用"), enabled, 0, p, window, cx)
                 .accessibility_label(crate::tr_format!("应用{name}", "Apply {name}"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.fonts.open() && this.editing(window, cx) {
                         cx.emit(target.choice(this.font_field(target).read(cx).value().as_ref()));
                     }
                 }));
-            body = body.child(panel_style::settings_row(name, "", p).child(action))
+            body = body.child(panel_style::settings_row(name, "", p)
+                    .child(div().w(px(170.)).max_w_full().child(picker)).child(browse).child(action))
                 .child(div().id(target.key()).aria_description(hint).child(panel_style::input(self.font_field(target), p, cx)));
         }
         body
@@ -468,7 +499,11 @@ impl Render for WallpaperEditor {
                 }, window, cx))
             .child(self.fonts.render("appearance-fonts", crate::i18n::tr("页面字体"), crate::i18n::tr("界面 · 代码 · Emoji").into(),
                 self.active, p, fonts, |view, window, cx| {
-                    if view.editing(window, cx) { view.fonts.toggle(cx); cx.notify(); }
+                    if view.editing(window, cx) {
+                        view.font_picker.retire();
+                        view.fonts.toggle(cx);
+                        cx.notify();
+                    }
                 }, window, cx))
             .child(self.composer.render("appearance-composer", crate::i18n::tr("输入框"), crate::i18n::tr("运行提示 · 自动增高").into(),
                 self.active, p, rows, |view, window, cx| {
@@ -556,6 +591,17 @@ mod tests {
                         assert!(!view.visible_inputs().any(|input| *input == view.font));
                         view.fonts.reveal();
                         assert_eq!(view.font.read(cx).value().as_ref(), "In progress");
+                        cx.notify();
+                    });
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    editor.as_ref().unwrap().update(cx, |view, cx| {
+                        let names = view.font_names.get().unwrap();
+                        assert_eq!(names[1..].iter().map(|item| item.value.clone()).collect::<Vec<_>>(),
+                            cx.text_system().all_font_names());
+                        for target in [FontTarget::Ui, FontTarget::Code, FontTarget::Emoji] {
+                            assert_eq!(target.choice(&names[0].value).0, target.default_name());
+                        }
 
                         let mut copies = view.settings.clone();
                         copies.import("oneiron-wallpaper 1 A\nsky 12 300 23".into());
